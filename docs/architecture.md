@@ -128,10 +128,11 @@ everything but a runner's machine API:
   (`X-Forwarded-For` and the like) is refused too, whatever the server listens on: a proxy on that machine forwarded it
   for someone else.
 
-A board has one path for other computers, `GET /fleet/connect`, where a machine opens its connection
+A board has a path for other computers, `GET /fleet/connect`, where a machine opens its connection
 ([ADR 0027](decisions/0027-runners-connect-outward.md), [Fleet](features/fleet.md#a-machine-that-connects-by-itself)).
 Any peer and Host may ask, an Origin is refused, and it needs a machine's credential as `Authorization: Bearer`, from
-loopback too.
+loopback too. A machine without one swaps a short code for it at `/fleet/join`, the only other path open to them
+([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
 
 On a board that hosts a runner, a request the guard let through that names a task the runner holds (a tool call on
 `/mcp`, or `/api/tasks/:ref` without an Origin) is sent on to the runner over loopback, where its own guard checks
@@ -204,7 +205,7 @@ ORM.
 | `task_labels`     | A task's labels, normalized; one row per task and label ([labels](features/labels.md))                                        |
 | `attention_dismissals` | Attention flags the user dismissed: task, reason key, the fingerprint of the state dismissed ([task lifecycle](features/task-lifecycle.md#dismissing-flags)) |
 | `fleet` | The machines a board is connected to: instance id, name, prefix, ordered routes and what each last said of itself ([Fleet](features/fleet.md#connecting-a-machine)). Not part of a backup; the token for each is in `machine-tokens.json` |
-| `task_holds`, `fleet_sync`, `held_edits`, `lost_holds` | A board's side of the tasks its machines hold: which machine holds which task, how far each machine's change log is applied, the edits made here that a machine hasn't taken, and the tasks a machine lost and hasn't given up yet ([Fleet](features/fleet.md#held-tasks)). Not part of a backup |
+| `task_holds`, `fleet_sync`, `held_edits`, `lost_holds`, `replaced_holds` | A board's side of the tasks its machines hold: which machine holds which task, how far each machine's change log is applied, the edits made here that a machine hasn't taken, and the tasks a machine lost and hasn't given up yet ([Fleet](features/fleet.md#held-tasks)). Not part of a backup |
 | `working_copies`, `change_log`, `copied_projects`, `applied_edits`, `runner_state` | A runner's side: which of its task rows are held for the board or only referred to, the ordered log of every change to a held task, which repository each of its projects is, the board's edits it has dealt with, and its log's epoch and number prefix. Not part of a backup |
 | `fleet_pairing_codes`, `fleet_tokens` | A runner's pairing state: the one-time code not yet used and the paired board's token, both as SHA-256 hashes ([Fleet](features/fleet.md#pairing)). Not part of a backup |
 | `devices` | Cortex only: a credential per browser, app and machine, as a SHA-256 hash, with its kind, name and last use ([Cortex](features/cortex.md#devices)). Not part of a backup |

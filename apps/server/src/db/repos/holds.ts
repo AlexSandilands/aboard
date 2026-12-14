@@ -27,6 +27,18 @@ export interface LostHoldRecord {
   forked: boolean;
 }
 
+/** A task the old install of a replaced machine had worked on (see the machine_join migration). */
+export interface ReplacedHoldRecord {
+  taskId: string;
+  /** The machine, whose place another install has now. */
+  machineId: string;
+  replacedAt: string;
+  /** The branch its work was last seen on there. */
+  branch: string | null;
+  /** The old install held it to the end: it goes to the replacement by itself. */
+  handOver: boolean;
+}
+
 /** How far the board has applied a machine's change log. */
 export interface FleetSyncRecord {
   machineId: string;
@@ -67,6 +79,14 @@ interface LostHoldRow {
   report_id: string | null;
   branch: string | null;
   forked: number;
+}
+
+interface ReplacedHoldRow {
+  task_id: string;
+  machine_id: string;
+  replaced_at: string;
+  branch: string | null;
+  hand_over: number;
 }
 
 interface EditRow {
@@ -151,6 +171,14 @@ const toLost = (r: LostHoldRow): LostHoldRecord => ({
   reportId: r.report_id,
   branch: r.branch,
   forked: r.forked !== 0,
+});
+
+const toReplaced = (r: ReplacedHoldRow): ReplacedHoldRecord => ({
+  taskId: r.task_id,
+  machineId: r.machine_id,
+  replacedAt: r.replaced_at,
+  branch: r.branch,
+  handOver: r.hand_over !== 0,
 });
 
 const toEdit = (r: EditRow): HeldEditRecord => ({
@@ -266,6 +294,7 @@ export function createHoldsRepo(sql: Sql) {
     },
     setForked(taskId: string): void {
       sql.run("UPDATE lost_holds SET forked = 1 WHERE task_id = ?", taskId);
+      sql.run("DELETE FROM replaced_holds WHERE task_id = ?", taskId);
     },
     deleteLost(taskId: string, machineId: string): void {
       sql.run("DELETE FROM lost_holds WHERE task_id = ? AND machine_id = ?", taskId, machineId);
@@ -274,6 +303,34 @@ export function createHoldsRepo(sql: Sql) {
       return sql
         .all<{ task_id: string }>("SELECT task_id FROM lost_holds WHERE machine_id = ?", machineId)
         .map((r) => r.task_id);
+    },
+    /** The machine's losses a task hasn't gone on from yet, on a fresh branch. */
+    unforkedBy(machineId: string): LostHoldRecord[] {
+      return sql
+        .all<LostHoldRow>("SELECT * FROM lost_holds WHERE machine_id = ? AND forked = 0", machineId)
+        .map(toLost);
+    },
+
+    replaced(taskId: string): ReplacedHoldRecord | null {
+      const row = sql.get<ReplacedHoldRow>("SELECT * FROM replaced_holds WHERE task_id = ?", taskId);
+      return row ? toReplaced(row) : null;
+    },
+    replacedOn(machineId: string): ReplacedHoldRecord[] {
+      return sql
+        .all<ReplacedHoldRow>("SELECT * FROM replaced_holds WHERE machine_id = ? ORDER BY replaced_at", machineId)
+        .map(toReplaced);
+    },
+    setReplaced(hold: ReplacedHoldRecord): void {
+      sql.run(
+        `INSERT INTO replaced_holds (task_id, machine_id, replaced_at, branch, hand_over) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (task_id) DO UPDATE SET machine_id = excluded.machine_id, replaced_at = excluded.replaced_at,
+           branch = coalesce(excluded.branch, branch), hand_over = excluded.hand_over`,
+        hold.taskId,
+        hold.machineId,
+        hold.replacedAt,
+        hold.branch,
+        hold.handOver ? 1 : 0,
+      );
     },
 
     sync(machineId: string): FleetSyncRecord {

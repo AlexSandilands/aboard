@@ -55,7 +55,7 @@ function railway(integrations: NonNullable<Parameters<typeof createTestHarness>[
 }
 
 describe("a cloud server's guard", () => {
-  it("answers no route without a credential but health and the sign-in pages", async () => {
+  it("answers no route without a credential but health, the sign-in pages and where a machine joins", async () => {
     const h = createTestHarness({ role: "cortex" });
     const open = new Set<string>();
     const asked = h.app.routes.filter((route) => route.method !== "ALL" && !route.path.includes("*"));
@@ -72,7 +72,9 @@ describe("a cloud server's guard", () => {
       "GET /auth/sign-in",
       "GET /auth/signed-out",
       "GET /auth/stand-in",
+      "GET /fleet/join",
       "POST /auth/sign-out",
+      "POST /fleet/join",
     ]);
   });
 

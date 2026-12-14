@@ -609,6 +609,11 @@ export const Machine = z.object({
   projectsSetUp: z.array(z.string()).nullable(),
   lastSeenAt: z.string().nullable(),
   createdAt: z.string(),
+  /**
+   * The machine it may be a new install of, going by its name ("engine 2" of "engine"), with why it can't take that
+   * one's place now (null when it can). Null when no other has the name.
+   */
+  replaces: z.object({ id: z.string(), name: z.string(), refusal: z.string().nullable() }).nullable(),
 });
 export type Machine = z.infer<typeof Machine>;
 
@@ -698,6 +703,13 @@ export const UpdateMachineInput = z.object({
 });
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
 
+/**
+ * `POST /api/fleet/:id/replace`: the machine's old install is gone, and the one given takes its place: its name, prefix,
+ * settings and tasks (ADR 0031). With the install as well as the machine, so a second click is known for one.
+ */
+export const ReplaceMachineInput = z.object({ machineId: z.string().min(1), instanceId: z.uuid() });
+export type ReplaceMachineInput = z.infer<typeof ReplaceMachineInput>;
+
 /** `POST /api/fleet/:id/pair`: pair again with a machine that dropped this board, by a new code from it. */
 export const RepairMachineInput = z.object({ code: z.string().trim().min(1).max(64) });
 export type RepairMachineInput = z.infer<typeof RepairMachineInput>;
@@ -709,6 +721,15 @@ export type RequestMachineUpdateInput = z.infer<typeof RequestMachineUpdateInput
 /** `POST /api/fleet/:id/t3/connect` answers the machine, its status read again, and the runner's warning. */
 export const ConnectMachineT3Response = z.object({ machine: Machine, warning: z.string().nullable() });
 export type ConnectMachineT3Response = z.infer<typeof ConnectMachineT3Response>;
+
+/** Where a machine connects to this board, for the command its owner runs there. */
+export const JoinAddress = z.object({
+  /** A cloud server's public address, or a board's on the tailnet; null when the board knows none. */
+  url: z.string().nullable(),
+  /** Whether another computer gets an answer there: not from a board that listens on its own computer only. */
+  listens: z.boolean(),
+});
+export type JoinAddress = z.infer<typeof JoinAddress>;
 
 /** `GET /api/fleet`. */
 export const FleetResponse = z.object({
@@ -725,6 +746,7 @@ export const FleetResponse = z.object({
    * older server, which reads as every provider added and on.
    */
   providersInUse: z.array(ProviderId).optional(),
+  joinAddress: JoinAddress,
 });
 export type FleetResponse = z.infer<typeof FleetResponse>;
 

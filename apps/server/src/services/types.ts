@@ -64,10 +64,12 @@ import type { StatsService } from "./stats.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
 import type { DevicesService } from "./devices.ts";
+import type { JoinCodesService } from "./joinCodes.ts";
 import type { FleetAuthService } from "./fleetAuth.ts";
 import type { FleetService } from "./fleet.ts";
 import type { HoldsService } from "./holds.ts";
 import type { DisconnectsService } from "./disconnects.ts";
+import type { ReplacementsService } from "./replacements.ts";
 import type { HeldIntentsService } from "./heldIntents.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerSailService } from "./runnerSail.ts";
@@ -115,12 +117,16 @@ export interface Services {
   fleetAuth: FleetAuthService;
   /** A cloud server's: the credentials of the owner's browsers, apps and machines. */
   devices: DevicesService;
+  /** The short codes a machine joins this board with. */
+  joinCodes: JoinCodesService;
   /** The machines this board is connected to, as stored. */
   fleet: FleetService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
   /** What follows when a machine isn't heard from any more, and when it is again. */
   disconnects: DisconnectsService;
+  /** A new install in a wiped machine's place. */
+  replacements: ReplacementsService;
   /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
   heldIntents: HeldIntentsService;
   /** A runner's side: the working copies it holds and their change log. */

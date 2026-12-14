@@ -30,6 +30,7 @@ import {
   type MachineRoute,
   type MachineSshCheck,
   type FleetResponse,
+  type JoinAddress,
   type MachineWait,
   type Project,
   type SshMachineRoute,
@@ -71,6 +72,8 @@ export interface FleetDeps {
   backgroundSshChecks?: boolean;
   /** Where release files are, instead of GitHub: lets a board run from source install and update a machine. */
   releaseUrl: string | null;
+  /** Where a machine that opens the connection itself reaches this board. */
+  joinAddress: () => JoinAddress;
   /**
    * After each pass of a machine's link that finds it connected: as it comes up, and on every check after (about every
    * 30 seconds), so what was given up on while it seemed up is looked at again too.
@@ -100,6 +103,11 @@ export interface FleetIntegration {
   update(id: string, input: UpdateMachineInput): Machine;
   /** Unpairs (telling the runner when it can be reached) and forgets the machine. The runner stays installed there. */
   remove(id: string): Promise<void>;
+  /**
+   * Puts the install of `fresh`, a machine that joined as another, in the place of the machine `id`, whose old install is
+   * gone (fleet.md#replacing-a-machine). Throws CONFLICT, with what to do, when it can't.
+   */
+  replace(id: string, fresh: { id: string; instanceId: string }, actor: string): Machine;
   /** Tries every route now, whatever their waits. */
   check(id: string): Promise<Machine>;
   /**
@@ -264,6 +272,17 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
   const targetOf = (machine: MachineRecord, url: string): MachineTarget => ({ instanceId: machine.instanceId, url });
 
+  /** Runs the machine itself says are going count too: the board may not have heard of one yet. */
+  const replaceRefusal = (old: MachineRecord, fresh: MachineRecord): string | null =>
+    deps.services().replacements.refusal(old, fresh) ??
+    ((live.get(fresh.id)?.status?.runsInFlight ?? 0) > 0
+      ? `${fresh.name} has a run going. Wait until it has finished.`
+      : null);
+  const replacesOf = (record: MachineRecord): Machine["replaces"] => {
+    const old = deps.services().replacements.candidate(record);
+    return old && { id: old.id, name: old.name, refusal: replaceRefusal(old, record) };
+  };
+
   const compose = (record: MachineRecord): Machine => {
     const entry = live.get(record.id);
     const state: LinkState = entry?.link.state() ?? {
@@ -308,6 +327,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
+      replaces: replacesOf(record),
       ...demoReports.get(record.id),
     };
   };
@@ -578,6 +598,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const activeDevice = (id: string): boolean => deps.services().devices.active(id);
 
   function admit(device: ConnectingDevice, descriptor: MachineDescriptor): void {
+    const madeFor = deps.services().devices.madeFor(device.id);
+    if (madeFor !== null && madeFor !== descriptor.instanceId) {
+      throw new Error("This credential was made for another machine. Join with a new code from the board.");
+    }
     const owner = fleet()
       .list()
       .find((m) => socketDevices(m.routes).includes(device.id));
@@ -591,27 +615,65 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     if (devices.length === 0) {
       throw new Error(`The board already reaches this machine itself, as ${known.name}. Remove it there first.`);
     }
-    if (devices.some(activeDevice)) {
+    // One it got with a join code is for this very install, so it may take the place of the one before (ADR 0031).
+    if (madeFor === null && devices.some(activeDevice)) {
       throw new Error(`This machine is ${known.name} on the board, with another credential. Revoke that one first.`);
     }
   }
 
+  /** Revokes a machine's credential and ends the connection it opened. */
+  function revokeDevice(deviceId: string, why: string): void {
+    if (activeDevice(deviceId)) deps.services().devices.revoke(deviceId);
+    deps.connections.drop(deviceId, why);
+  }
+
+  /**
+   * Once a machine is connected with a newer credential, the ones before it have served: those its record had, and any
+   * made for it that never got used. One made since is kept, as the machine may be about to connect with it.
+   */
+  function revokeEarlier(device: ConnectingDevice, instanceId: string, had: readonly string[]): void {
+    const made = deps.services().devices.ofInstance(instanceId);
+    const before = made.slice(
+      0,
+      Math.max(
+        0,
+        made.findIndex((d) => d.id === device.id),
+      ),
+    );
+    for (const id of new Set([...had, ...before.map((d) => d.id)])) {
+      if (id !== device.id) revokeDevice(id, "This machine joined again, with a new credential.");
+    }
+  }
+
   function joined(device: ConnectingDevice, descriptor: MachineDescriptor): void {
+    const machine = place(device, descriptor);
+    deps.services().joinCodes.joined(device.id, machine);
+  }
+
+  /** Gives a machine that connected its place in the Fleet: the one it had, or a new one. */
+  function place(device: ConnectingDevice, descriptor: MachineDescriptor): MachineRecord {
     const route: MachineRoute = { kind: "socket", deviceId: device.id };
     const known = fleet().byInstance(descriptor.instanceId);
     if (known && socketDevices(known.routes).includes(device.id)) {
       // Back on the way in it had. Its link may be waiting minutes for its next try.
       void entryOf(known.id).entry.link.check();
-      return;
+      return known;
     }
     if (known) {
-      // A new credential after the last was revoked takes that one's place.
+      // A new credential takes the last one's place, whether that was revoked or is still good until now.
       const routes = known.routes.filter((r) => r.kind !== "socket");
-      startLink(fleet().update(known.id, { routes: [route, ...routes] }));
+      const machine = fleet().update(known.id, { routes: [route, ...routes] });
+      revokeEarlier(device, descriptor.instanceId, socketDevices(known.routes));
+      startLink(machine);
       changed();
-      return;
+      return machine;
     }
-    remember({ instanceId: descriptor.instanceId, name: device.name, prefix: undefined, routes: [route] });
+    // Asked again here: another machine may have taken the name since the credential was made.
+    const name = fleet().freeName(device.name);
+    const machine = remember({ instanceId: descriptor.instanceId, name, prefix: undefined, routes: [route] });
+    if (name !== device.name) deps.services().devices.rename(device.id, name);
+    revokeEarlier(device, descriptor.instanceId, []);
+    return machine;
   }
 
   function heartbeat(deviceId: string): void {
@@ -768,6 +830,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       installCommandTailscale: runnerInstallCommand(BRAND.version, { tailscale: true, baseUrl: deps.releaseUrl }),
       releaseAvailable,
       providersInUse: providersInUse(deps.services()),
+      joinAddress: deps.joinAddress(),
     }),
 
     async connect(input) {
@@ -812,8 +875,11 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       live.delete(id);
       // Its credential was for this machine only, and would let it join again by itself.
       for (const deviceId of socketDevices(machine.routes)) {
-        if (activeDevice(deviceId)) deps.services().devices.revoke(deviceId);
-        deps.connections.drop(deviceId, "The board removed this machine.");
+        revokeDevice(deviceId, "The board removed this machine.");
+      }
+      // One it got with a code and hasn't used yet would too.
+      for (const { id: deviceId } of deps.services().devices.ofInstance(machine.instanceId)) {
+        revokeDevice(deviceId, "The board removed this machine.");
       }
       // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
       for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
@@ -823,6 +889,32 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
       fleet().remove(id);
       changed();
+    },
+
+    replace(id, fresh, actor) {
+      const old = fleet().get(id);
+      const joining = fleet()
+        .list()
+        .find((m) => m.id === fresh.id);
+      const busy = joining && replaceRefusal(old, joining);
+      if (busy) throw new AppError("CONFLICT", busy);
+      const { machine, revoked } = deps.services().replacements.replace(id, fresh, actor);
+      // Done already, by the click before this one.
+      if (!joining) return compose(machine);
+      for (const deviceId of revoked) deps.connections.drop(deviceId, "Another install has this machine's place.");
+      deps.secrets.remove(old.instanceId);
+      // Nothing of what either said of itself holds for the record as it is now.
+      for (const gone of [joining.id, id]) {
+        closeLink(live.get(gone));
+        live.delete(gone);
+      }
+      if (!machine.disconnectedAt) deps.onHeard?.(id);
+      startLink(machine);
+      logInfo(log, "fleet", `${machine.name} was replaced by the install that had joined as ${joining.name}`);
+      // What waited for a task the old install held (an archive, a delete, a move) is due now.
+      deps.services().heldIntents.applyDue();
+      changed();
+      return compose(machine);
     },
 
     async check(id) {

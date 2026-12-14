@@ -123,6 +123,7 @@ files under each app.
 - [0028 A lost machine's tasks wait for the user, and go on elsewhere on a branch of their own](decisions/0028-a-lost-machines-tasks-are-reassigned-by-hand.md)
 - [0029 On a cloud board a chosen machine only says where a task runs, and nobody else may choose it](decisions/0029-a-cloud-boards-pick-only-says-where.md)
 - [0030 On a cloud board nothing starts on a task the owner hasn't approved](decisions/0030-the-owner-approves-what-others-add.md)
+- [0031 A machine joins with a short code, and a new install takes an old machine's place only when the user says so](decisions/0031-a-machine-joins-with-a-short-code.md)
 
 ### Reference
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -31,7 +31,8 @@ import { runConnectCommand } from "../../connectCli.ts";
 import { openDatabase } from "../../db/database.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { STAND_IN_OWNER } from "../../signInConfig.ts";
-import { git } from "../../test/gitRepo.ts";
+import { createGitFixture, git } from "../../test/gitRepo.ts";
+import { defaultRunGit } from "../backup.ts";
 import { withoutProcesses } from "../../test/harness.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
 import { asRequester } from "../../services/requester.ts";
@@ -319,7 +320,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     await until(async () => expect((await statusOf(runner)).error).toContain("revoked"));
     await board.ctx.integrations.fleet.check(machine.id);
     expect(machinesOf(board)[0]?.connection).toBe("unreachable");
-    expect(machinesOf(board)[0]?.error).toContain("Its credential was revoked. Make a new one");
+    expect(machinesOf(board)[0]?.error).toContain("Its credential was revoked. Get a code under Add machine");
 
     // A new credential for the same machine takes the place of the revoked one: the machine stays itself.
     const next = await credential(board);
@@ -448,12 +449,12 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
 });
 
 describe("the connect command", { timeout: 30_000 }, () => {
-  const command = async (runner: RunningServer, args: string[], token = "") => {
+  const command = async (runner: RunningServer, args: string[], token = "", shown = false) => {
     const lines: string[] = [];
     const config = { ...(runner.ctx.config as Config) };
     const code = await runConnectCommand(args, {
       config,
-      readCredential: () => Promise.resolve(`${token}\n`),
+      readSecret: () => Promise.resolve({ secret: `${token}\n`, shown }),
       out: (line) => lines.push(line),
     });
     expect(lines.join("\n")).not.toContain(token || "nothing was given");
@@ -494,6 +495,138 @@ describe("the connect command", { timeout: 30_000 }, () => {
     const second = await command(runner, [other.url], (await credential(other)).token);
     expect(second).toMatchObject({ code: 1, text: expect.stringContaining("already works for another board") });
     expect((await statusOf(runner)).url).toBe(board.url);
+  });
+
+  describe("with a join code", () => {
+    /** Runs it as the window has it typed: nothing is read, so it works without a terminal. */
+    const withCode = async (runner: RunningServer, args: string[]) => {
+      const lines: string[] = [];
+      const code = await runConnectCommand(args, {
+        config: { ...(runner.ctx.config as Config) },
+        readSecret: () => Promise.reject(new Error("Nothing should be read")),
+        out: (line) => lines.push(line),
+      });
+      return { code, text: lines.join("\n") };
+    };
+    const codeOf = (board: RunningServer) => board.ctx.services.joinCodes.create();
+
+    it.each(["board", "cortex"] as const)("joins a %s, and joins it again as the same machine", async (role) => {
+      const board = role === "cortex" ? await startCortex() : await start({});
+      const runner = await start({ role: "runner" });
+      runner.ctx.services.settings.update({ machineName: "engine" });
+      const first = codeOf(board);
+      const done = await withCode(runner, [board.url, first.code]);
+      expect(done).toMatchObject({ code: 0, text: expect.stringMatching(/as engine\.\nConnected\./) });
+      const machine = await connected(board);
+      expect(machine.name).toBe("engine");
+      expect(board.ctx.services.joinCodes.get(first.id)).toMatchObject({
+        state: "joined",
+        machine: { id: machine.id, again: false },
+      });
+      const { credential: before } = await statusOf(runner);
+
+      const second = codeOf(board);
+      expect((await withCode(runner, [board.url, second.code.toLowerCase()])).code).toBe(0);
+      await until(() => expect(board.ctx.services.joinCodes.get(second.id).state).toBe("joined"));
+      expect(machinesOf(board)).toHaveLength(1);
+      expect(await connected(board)).toMatchObject({ id: machine.id, name: "engine" });
+      const { devices } = board.ctx.services;
+      expect(devices.active(before!)).toBe(false);
+      // Ending the old connection doesn't end the new one, nor make the runner think it was turned away.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await statusOf(runner)).toMatchObject({ state: "connected", error: null });
+    });
+
+    it("asks for the code when there is none, and takes it or a credential from standard input", async () => {
+      const board = await start({});
+      const runner = await start({ role: "runner" });
+      expect((await command(runner, [board.url], codeOf(board).code)).code).toBe(0);
+      const other = await start({ role: "runner" });
+      expect((await command(other, [board.url], (await credential(board, "laptop")).token)).code).toBe(0);
+      expect(machinesOf(board)).toHaveLength(2);
+
+      const nothing = await command(await start({ role: "runner" }), [board.url], "");
+      expect(nothing).toMatchObject({
+        code: 1,
+        text: expect.stringContaining("Make one on the board under Add machine"),
+      });
+    });
+
+    it("takes no credential as an argument, and nothing that can't be a code", async () => {
+      const board = await start({});
+      const runner = await start({ role: "runner" });
+      const { token } = await credential(board);
+      const told = await withCode(runner, [board.url, token]);
+      expect(told).toMatchObject({ code: 1, text: expect.stringContaining("That is a credential, not a code") });
+      expect(told.text).not.toContain(token);
+      // Nor typed at the prompt, which shows it.
+      expect(await command(runner, [board.url], token, true)).toMatchObject({
+        code: 1,
+        text: expect.stringContaining("it stays on this screen"),
+      });
+      for (const wrong of ["K7P4", "K7P4-9QXM-22", "K7P4/9QXM", "https"]) {
+        expect(await withCode(runner, [board.url, wrong])).toMatchObject({
+          code: 1,
+          text: expect.stringContaining("That isn't a code"),
+        });
+      }
+      expect((await withCode(runner, ["status", "K7P4-9QXM"])).code).toBe(2);
+      expect((await withCode(runner, [board.url, "K7P4", "9QXM"])).code).toBe(2);
+      expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
+    });
+
+    it("doesn't spend the code on a machine that works for another board", async () => {
+      const [board, other] = [await start({}), await start({})];
+      const runner = await start({ role: "runner" });
+      await withCode(runner, [board.url, codeOf(board).code]);
+      const { id, code } = codeOf(other);
+      expect(await withCode(runner, [other.url, code])).toMatchObject({
+        code: 1,
+        text: expect.stringContaining("already works for another board"),
+      });
+      expect(other.ctx.services.joinCodes.get(id).state).toBe("waiting");
+      expect((await statusOf(runner)).url).toBe(board.url);
+      await withCode(runner, ["stop"]);
+      expect((await withCode(runner, [other.url, code])).code).toBe(0);
+    });
+
+    it("says what to do about a code that isn't good, a board that isn't there and one that isn't ours", async () => {
+      const board = await start({});
+      const runner = await start({ role: "runner" });
+      const { code } = codeOf(board);
+      codeOf(board);
+      const says = async (url: string, text: string) =>
+        expect(await withCode(runner, [url, code])).toMatchObject({ code: 1, text: expect.stringContaining(text) });
+      await says(board.url, "wrong, already used or expired. Make a new one on the board");
+      await says("http://192.168.1.20:4317", "could be read on the way");
+      const page = await listening((_request, res) => res.end("<html>"));
+      await says(page, "Is the address right, and the board up to date?");
+      const away = await start({});
+      await away.close();
+      await says(away.url, "Nothing answers at");
+      expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
+    });
+
+    it("doesn't follow a redirect with the code, and gives it up when the answer got lost", async () => {
+      const runner = await start({ role: "runner" });
+      const asked: string[] = [];
+      const info = { id: BRAND.id, instanceId: randomUUID(), protocolVersion: MACHINE_PROTOCOL_VERSION };
+      const elsewhere = await listening((request, res) => {
+        asked.push(request.method!);
+        res.end(JSON.stringify(info));
+      });
+      const moved = await listening((_request, res) => res.writeHead(302, { location: elsewhere }).end());
+      expect((await withCode(runner, [moved, "K7P4-9QXM"])).code).toBe(1);
+      expect(asked).toEqual([]);
+
+      const cut = await listening((request, res) =>
+        request.method === "POST" ? void request.socket.destroy() : void res.end(JSON.stringify(info)),
+      );
+      expect(await withCode(runner, [cut, "K7P4-9QXM"])).toMatchObject({
+        code: 1,
+        text: expect.stringContaining("the code may be used up"),
+      });
+    });
   });
 });
 
@@ -1055,6 +1188,108 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await until(() => expect([limitOn("bridge"), limitOn("engine")]).toEqual([10, 2]));
     services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 3 });
     await until(() => expect([limitOn("bridge"), limitOn("engine")]).toEqual([10, 3]));
+  });
+});
+
+describe("a wiped machine of a board in the cloud", { timeout: 60_000 }, () => {
+  it("gets its place back: approvals, what it had started, and no way in for the old install, across a restart", async () => {
+    const config = serverConfig({
+      role: "cortex",
+      signIn: {
+        provider: { kind: "stand-in" },
+        ownerEmail: STAND_IN_OWNER,
+        redirectUrl: null,
+        cookieSecret: "a cookie secret that only tests use",
+      },
+    });
+    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    const first = await startServer(config, withoutProcesses({ log: quiet }));
+    const { services, integrations } = first.ctx;
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const repo = createGitFixture();
+    cleanups.push(() => repo.cleanup());
+    // Its origin goes by the project's address, and git fetches and pushes to the folder.
+    const folder = join(repo.root, "fresh-app");
+    git(repo.root, "clone", "--quiet", repo.origin, folder);
+    git(folder, "config", `url.${repo.origin}.insteadOf`, "git@github.com:acme/app.git");
+    git(folder, "remote", "set-url", "origin", "git@github.com:acme/app.git");
+
+    const joins = async (board: RunningServer) => {
+      const runner = await start({ role: "runner", userHome: repo.root }, { sailGit: defaultRunGit });
+      runner.ctx.services.settings.update({ machineName: "engine" });
+      const { code, id } = board.ctx.services.joinCodes.create();
+      const out = { out: () => {}, readSecret: () => Promise.reject(new Error("Nothing should be read")) };
+      expect(await runConnectCommand([board.url, code], { config: runner.ctx.config as Config, ...out })).toBe(0);
+      await until(() => expect(board.ctx.services.joinCodes.get(id).state).toBe("joined"));
+      return { runner, id: board.ctx.services.joinCodes.get(id).machine!.id!, code: id };
+    };
+    const copied = {
+      id: project.id,
+      title: "App",
+      remote: "github.com/acme/app",
+      remoteUrl: "git@github.com:acme/app.git",
+    };
+    /** The project's folder on the machine, and the board knowing of it. */
+    const setUp = async (board: RunningServer, machine: { runner: RunningServer; id: string }) => {
+      machine.runner.ctx.services.workingCopies.setCheckout(copied, folder);
+      await board.ctx.integrations.fleet.check(machine.id);
+      await until(() => expect(board.ctx.integrations.machineProjects.state(machine.id, project.id)).toBe("ready"));
+    };
+    const old = await joins(first);
+    await setUp(first, old);
+    const oldToken = createConnectionFile(homeOf(old.runner)).read()!.token;
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const planned = (title: string, runOn: string) =>
+      asOwner(() => {
+        const { id } = services.tasks.create({ projectId: project.id, title, plan });
+        services.tasks.setRunOn(id, runOn, "user");
+        return id;
+      });
+    const waiting = planned("Not started", old.id);
+    const begun = planned("Started", old.id);
+    await integrations.fleetSync.handOver(begun, old.id, "user");
+    old.runner.ctx.services.tasks.move(begun, { status: "in_progress" }, "claude");
+    await until(() => expect(services.tasks.summary(begun).status).toBe("in_progress"));
+    await old.runner.close();
+    await until(() => expect(machinesOf(first)[0]?.connection).not.toBe("connected"));
+
+    const fresh = await joins(first);
+    await setUp(first, fresh);
+    const forFresh = planned("Set to the new one", fresh.id);
+    // Its folder is gone again by the time it takes the old one's place.
+    const moved = join(repo.root, "elsewhere");
+    renameSync(folder, moved);
+    await first.ctx.integrations.fleet.check(fresh.id);
+    await until(() => expect(integrations.machineProjects.state(fresh.id, project.id)).not.toBe("ready"));
+    const offered = () => machinesOf(first).find((m) => m.id === fresh.id)!;
+    expect(offered()).toMatchObject({ name: "engine 2", replaces: { id: old.id, name: "engine" } });
+    services.disconnects.disconnected(old.id);
+    expect(offered().replaces?.refusal).toBeNull();
+    const { instanceId } = fresh.runner.ctx;
+    asOwner(() => integrations.fleet.replace(old.id, { id: fresh.id, instanceId }, "user"));
+
+    expect(services.joinCodes.get(fresh.code).machine).toMatchObject({ id: old.id, name: "engine" });
+    for (const id of [waiting, begun, forFresh]) {
+      expect(services.tasks.summary(id)).toMatchObject({ runOn: old.id, gate: { needed: false } });
+    }
+    // An agent's next touch doesn't pass for a change of machine either.
+    const agent = { kind: "client" as const, id: "agent", name: "laptop" };
+    asRequester(agent, () => services.tasks.update(forFresh, { labels: ["ui"] }, "agent"));
+    expect(services.tasks.summary(forFresh).gate?.needed).toBe(false);
+    expect(await upgradeStatus(`${first.url}${FLEET_CONNECT_PATH}`, oldToken)).toBe(401);
+    await until(() => expect(machinesOf(first)).toMatchObject([{ id: old.id, connection: "connected" }]));
+    expect(services.tasks.summary(begun).hold).toBeNull();
+
+    // The board restarts before the project's folder is chosen there.
+    await first.close();
+    const second = await start({ ...config, port: first.port });
+    expect(await connected(second)).toMatchObject({ id: old.id, name: "engine", instanceId });
+    renameSync(moved, folder);
+    await setUp(second, { runner: fresh.runner, id: old.id });
+    await until(() => expect(second.ctx.services.tasks.summary(begun).hold?.machineId).toBe(old.id));
+    expect(second.ctx.services.tasks.summary(begun)).toMatchObject({ status: "in_progress", gate: { needed: false } });
+    expect(second.ctx.services.holds.replaced(begun)).toBeNull();
+    expect(fresh.runner.ctx.services.tasks.summary(begun).status).toBe("in_progress");
   });
 });
 
