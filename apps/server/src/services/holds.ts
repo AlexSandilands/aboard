@@ -23,6 +23,7 @@ import {
   type HeldEditResult,
   type TaskDetail,
   type ReferencesUpdate,
+  type Requester,
   type TaskState,
 } from "@repo/contracts";
 import type { HeldEditRecord, HoldRecord, LostHoldRecord } from "../db/repos/holds.ts";
@@ -41,6 +42,8 @@ import {
   writeTaskState,
 } from "./taskState.ts";
 import { lateChanges } from "./lateUpdates.ts";
+import type { ApprovalsService } from "./approvals.ts";
+import { asRequester } from "./requester.ts";
 import type { ResolveMatch } from "./notifications.ts";
 import type { ProjectsService } from "./types.ts";
 
@@ -53,6 +56,13 @@ const HANDOVER_EVENTS = 50;
 const HANDOVER_RUNS = 500;
 /** Who refuses an edit in the Logbook: the board, on the machine's word. */
 const BOARD_ACTOR = "board";
+
+/** What a machine tells the board is its own doing, or an agent's there: never the owner's. */
+const machineRequester = (machine: MachineRecord): Requester => ({
+  kind: "runner",
+  id: machine.id,
+  name: machine.name,
+});
 
 /** Where a task ran, as the task keeps it (fleet.md#where-a-task-ran). */
 const ranOnOf = (machine: MachineRecord): RanOnRecord => ({
@@ -155,6 +165,7 @@ export function createHoldsService(
   core: Core,
   deps: {
     projects: ProjectsService;
+    approvals: Pick<ApprovalsService, "assertApproved" | "toMachine" | "replayed">;
     detail: (id: string) => TaskDetail;
     /** Keeps what a machine read of a held task's token usage, inside the write that applies its entry. */
     keepUsage: (machineId: string, taskId: string, rows: readonly CopiedUsage[]) => void;
@@ -304,9 +315,15 @@ export function createHoldsService(
     const base = statusChanged ? { ...task, position: positionAmong(lane, {}) } : task;
     const saved = writeTaskState(repos, base, payload.state, { actor: machine.name });
     holds.setBase(task.id, null);
-    for (const edit of holds.editsForTask(task.id)) {
-      if (edit.settledHead !== null && edit.settledHead <= entryId) finishEdit(edit);
-    }
+    const edits = holds.editsForTask(task.id);
+    const done = edits.filter((edit) => edit.settledHead !== null && edit.settledHead <= entryId);
+    for (const edit of done) finishEdit(edit);
+    const replanned = payload.events.some((event) => event.type === "plan_set");
+    const sentPlan = edits.some((edit) => edit.op === "plans.setPlan");
+    deps.approvals.replayed(task.id, {
+      plan: replanned ? (sentPlan ? "echoed" : "written") : null,
+      behind: edits.some((edit) => !done.includes(edit) && edit.op !== "approvals.approve"),
+    });
     if (payload.usage) deps.keepUsage(machine.id, task.id, payload.usage);
     for (const event of payload.events) fx.replay(task.id, event);
     fx.task(task.id);
@@ -350,6 +367,7 @@ export function createHoldsService(
       status: state.task.status,
       position: positionAmong(repos.tasks.lane(project.id, state.task.status), {}),
       ranOn: ranOnOf(machine),
+      origin: repos.inCloud ? { ...machineRequester(machine), cameFrom: null } : null,
     };
     repos.tasks.insert(task);
     holds.insert({ taskId: task.id, machineId: machine.id, heldAt: at, afterLogId: 0 });
@@ -438,6 +456,8 @@ export function createHoldsService(
           `${machine.name} had ${label} before and hasn't given it up yet; try again once it's connected and has`,
         );
       }
+      // A reassigned task goes on as it was, with its machine told what the board knows: approved or not.
+      if (!opts.from) deps.approvals.assertApproved(taskId);
       // A run going here would go on with the task held there, and its key no longer stops the machine's Sail
       // doing the same work: one engine per task. Start planned's own hand-over is the run that sends it.
       const going = repos.sailRuns
@@ -452,6 +472,7 @@ export function createHoldsService(
       }
       const project = deps.projects.get(task.projectId);
       const state = readTaskState(repos, task);
+      const approval = deps.approvals.toMachine(taskId);
       return {
         identity: identityOf(task),
         project: {
@@ -471,6 +492,7 @@ export function createHoldsService(
         // This board sets each project's folder on its machines (ADR 0019), and names the machine in what it says.
         checkouts: true,
         machineName: machine.name,
+        ...(approval !== undefined ? { approval } : {}),
         ...(opts.fork ? { fork: opts.fork } : {}),
       };
     },
@@ -559,7 +581,8 @@ export function createHoldsService(
     },
 
     apply(machineId, response, projectByRemote = new Map()) {
-      return core.write((fx) => {
+      const from = machineRequester(machineOf(machineId));
+      const work = (fx: Effects): ApplyResult => {
         const machine = machineOf(machineId);
         const sync = holds.sync(machineId);
         let cursor = sync.appliedLogId;
@@ -600,7 +623,8 @@ export function createHoldsService(
         }
         const stray = caughtUp ? response.held.filter((id) => holds.get(id)?.machineId !== machineId) : [];
         return { applied, appliedLogId: cursor, stray, error, more: error === null && cursor < response.head };
-      });
+      };
+      return asRequester(from, () => core.write(work));
     },
 
     pendingEdits: (machineId) => holds.editsForMachine(machineId).filter((e) => e.settledHead === null),
@@ -628,7 +652,7 @@ export function createHoldsService(
     },
 
     settleEdit(editId, result) {
-      core.write((fx) => {
+      const work = (fx: Effects): void => {
         const edit = holds.edit(editId);
         if (!edit) return;
         if (!result.applied) {
@@ -646,7 +670,10 @@ export function createHoldsService(
         if (result.head <= holds.sync(edit.machineId).appliedLogId) finishEdit(edit);
         else holds.settleEdit(editId, result.head);
         fx.task(edit.taskId);
-      });
+      };
+      const machine = repos.fleet.get(holds.edit(editId)?.machineId ?? "");
+      // The machine's answer, though the owner's own request may be what sent the edit.
+      if (machine) asRequester(machineRequester(machine), () => core.write(work));
     },
 
     allocateNumber: () => core.write(() => repos.tasks.nextNumber()),

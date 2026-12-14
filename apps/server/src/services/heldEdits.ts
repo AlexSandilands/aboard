@@ -26,7 +26,13 @@ interface Route {
 }
 
 /** Logbook entries about what only the board decides: they stay when the machine's entries replace an edit's. */
-const BOARD_EVENTS: ReadonlySet<string> = new Set(["epic_changed", "moved_project", "archived", "unarchived"]);
+const BOARD_EVENTS: ReadonlySet<string> = new Set([
+  "epic_changed",
+  "moved_project",
+  "archived",
+  "unarchived",
+  "approved",
+]);
 
 /** What only the board decides about a task, even while a machine holds it. */
 const BOARD_FIELDS = ["projectId", "archived", "epicId"] as const;
@@ -79,7 +85,7 @@ export function routeHeldEdits(
     return typeof taskId === "string" ? heldBySail(taskId) : null;
   };
 
-  type Wrapped = "tasks" | "plans" | "links" | "attention" | "reviews" | "sail" | "taskSessions";
+  type Wrapped = "tasks" | "plans" | "links" | "attention" | "reviews" | "sail" | "taskSessions" | "approvals";
   const routes: { [K in Wrapped]: Record<string, Route> } = {
     tasks: {
       update: {
@@ -148,6 +154,8 @@ export function routeHeldEdits(
       retry: { op: "sail.retry", taskOf: ofHeldRun },
       dismiss: { op: "sail.dismiss", taskOf: ofHeldRun },
     },
+    // What the machine is told is in the request beside the edit (sync.ts): its own Sail asks before it starts.
+    approvals: { approve: { op: "approvals.approve", taskOf: first, outbound: () => ({ args: [] }) } },
     // The request travels with the board's time, so the machine counts its wait from when Orchestrate asked; its id
     // with it (core.newId), so the machine's run has the key the board's would have had.
     taskSessions: {

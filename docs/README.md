@@ -78,7 +78,7 @@ files under each app.
 - [Desktop app](features/desktop.md): the Electron shell
 - [Releases](features/releases.md): cutting a release (by hand or with the release skill), the release notes format the desktop app reads, the installers and the pacman repo CI builds for it
 - [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, and held tasks: working copies, the change log, replay and machine-prefixed numbers
-- [Cortex](features/cortex.md): the board as a cloud server: the cortex role, sign-in and devices, its image and Railway setup, what needs a runner there, projects by repository address
+- [Cortex](features/cortex.md): the board as a cloud server: the cortex role, sign-in and devices, its image and Railway setup, what needs a runner there, approving tasks, projects by repository address
 - [GitHub setup](features/github-setup.md): the rulesets on `main` and release tags, repo options, Dependabot, applying them
 - [Notifications](features/notifications.md): the attention inbox, OS pop-ups, badges
 - [Rich Markdown editor](features/rich-editor.md): editing descriptions and notes as rich text, stored as exact Markdown
@@ -122,6 +122,7 @@ files under each app.
 - [0027 A runner opens the connection to its board, and one service per machine holds it](decisions/0027-runners-connect-outward.md)
 - [0028 A lost machine's tasks wait for the user, and go on elsewhere on a branch of their own](decisions/0028-a-lost-machines-tasks-are-reassigned-by-hand.md)
 - [0029 On a cloud board a chosen machine only says where a task runs, and nobody else may choose it](decisions/0029-a-cloud-boards-pick-only-says-where.md)
+- [0030 On a cloud board nothing starts on a task the owner hasn't approved](decisions/0030-the-owner-approves-what-others-add.md)
 
 ### Reference
 

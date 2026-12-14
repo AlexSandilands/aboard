@@ -44,6 +44,7 @@ export function httpStatusFor(code: ApiErrorCode): 400 | 404 | 409 | 422 | 500 {
     case "CONFLICT":
     // Not 501, which a browser or proxy may cache: what is refused today works once a runner can do it.
     case "NEEDS_RUNNER":
+    case "NEEDS_APPROVAL":
       return 409;
     case "PLAN_REQUIRED":
       return 422;

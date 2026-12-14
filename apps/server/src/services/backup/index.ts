@@ -9,7 +9,9 @@ import {
   type TaskNumberValue,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import type { ApprovalsService } from "../approvals.ts";
 import type { Core } from "../core.ts";
+import { isOwner } from "../requester.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
@@ -31,8 +33,14 @@ export interface BackupDiffResult {
 /** A row's JSON with its keys sorted, so the same row compares equal whatever order its columns came in. */
 const sortedRow = (row: BackupRow) =>
   JSON.stringify(Object.fromEntries(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1))));
+/** Who made and approved a task is about this board's gate: a backup from before it differs in nothing else. */
+const withoutGate = ({ origin_json: _origin, approval_json: _approval, ...row }: BackupRow): BackupRow => row;
+
 const bundleKey = (bundle: TaskBundle) =>
-  [sortedRow(bundle.task), ...TASK_BUNDLE_TABLES.map((table) => bundle[table].map(sortedRow).join("\n"))].join("\n\n");
+  [
+    sortedRow(withoutGate(bundle.task)),
+    ...TASK_BUNDLE_TABLES.map((table) => bundle[table].map(sortedRow).join("\n")),
+  ].join("\n\n");
 
 export interface BackupService extends TransferService {
   /** The whole board as a dump (see files.ts for writing it out). */
@@ -68,6 +76,7 @@ export function createBackupService(
     notifications: () => NotificationsService;
     /** In the cloud, where a project is named by its repository and has no folder. */
     byRepository?: boolean;
+    approvals: Pick<ApprovalsService, "restored">;
   },
 ): BackupService {
   const { db, repos } = core;
@@ -116,6 +125,7 @@ export function createBackupService(
     restoreBoard(dump, { attachmentsFrom }) {
       if (deps.byRepository) assertCloudDump(dump);
       const result = restoreBoardLive(db, dump, core.now());
+      deps.approvals.restored();
       copyAttachmentFiles(
         dump.tasks.flatMap((b) => b.task_attachments),
         attachmentsFrom,
@@ -167,7 +177,12 @@ export function createBackupService(
           throw new AppError("NOT_FOUND", `Task #${number}'s project (${projectId}) is not on the board`);
         }
         // Restoring a task brings it back to the board, even one that was in the backup's trash.
-        const task: BackupRow = { ...bundle.task, deleted_at: null };
+        const task: BackupRow = {
+          ...bundle.task,
+          deleted_at: null,
+          // A backup's word that a task is approved counts when the owner is the one restoring it.
+          ...(deps.byRepository && !isOwner() ? { approval_json: null } : {}),
+        };
         // Another task took its number since: it gets the next one, of the board's counter or of its machine's.
         if (repos.tasks.byNumberAny(wanted.number, wanted.prefix)) {
           task.number = wanted.prefix ? repos.tasks.nextMachineNumber(wanted.prefix) : repos.tasks.nextNumber();

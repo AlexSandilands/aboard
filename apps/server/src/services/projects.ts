@@ -393,9 +393,12 @@ export function createProjectsService(
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
         fx.project(id);
-        // Its planned tasks follow the default, and their cards say when they have no machine to start on.
+        // Its tasks not started yet follow the default: their cards say when they have no machine to start on, and the
+        // machine is part of what the owner approved (approvals.ts).
         if (repos.inCloud && next.runOn !== current.runOn) {
-          for (const task of repos.tasks.list({ projectId: id, status: "planned" })) fx.task(task.id);
+          for (const status of ["backlog", "planned"] as const) {
+            for (const task of repos.tasks.list({ projectId: id, status, includeArchived: true })) fx.task(task.id);
+          }
         }
         // Clients drop an archived lane's tasks; unarchiving must send them back.
         if (current.archivedAt && !next.archivedAt) {

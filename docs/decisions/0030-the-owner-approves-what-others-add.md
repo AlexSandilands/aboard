@@ -1,0 +1,45 @@
+# 0030 On a cloud board nothing starts on a task the owner hasn't approved
+
+Status: Accepted
+
+Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
+
+## Context
+
+A cloud board takes tasks from more places than the user's own agents: the assistant they talk to, agents on several
+machines, imports, and text that began as someone's email. Sail starts agents on the user's computers by itself. The
+flag that allows it can be set by any agent, once told to, so a task written from a hostile email could be flagged and run by
+the same agent that read it. The actor name an agent gives is free text, so it proves nothing.
+
+## Decision
+
+- **Approval is a yes of its own.** Sail starts a task only when it is flagged and approved. Neither stands in for the
+  other.
+- **Where a task came from is the credential that made it.** A task the owner makes in a signed-in browser is approved
+  by that. Any other waits: an agent's, the connector's, a machine's, an automation's, an import's. One made from an
+  email waits whoever makes it.
+- **Only the owner approves, in two ways.** Starting an agent on it from the board approves and starts in one click.
+  The connector passes on a spoken yes with a tool no other credential is offered.
+- **The yes is for what was read.** Until the task starts, a change by anyone else to its title, description, plan, project
+  or machine takes the approval back. Progress, notes, labels and the model tier don't. Once it has started, nothing its agent does
+  takes it back.
+- **The check is in the services**, below REST, MCP and Sail, and a machine makes it again for the tasks it holds.
+- **Tasks from before the gate count as approved.**
+
+## Consequences
+
+- Any agent can still add and flag tasks, which pile up until the owner looks. The board has a filter for them, and
+  there is no alert for each.
+- An agent that improves an approved plan before the start sends the task back for approval.
+- The connector is trusted to have heard the yes. Its credential can approve anything, so it is a device kind of its own.
+- A new way to start work has to ask `approvals.start`, and one that changes tasks for someone has to say who that is.
+
+## Alternatives considered
+
+| Option | Why not chosen |
+| ------ | -------------- |
+| Let the Sail flag be the approval | Agents set it, and it says nothing about what the task said at the time |
+| Trust the actor name or `created_by` | Anyone can type it |
+| An Approve button on the board | One more click before every start, and the start already says yes |
+| Approve a source once, such as one agent | That agent also reads email, web pages and issues, so its tasks are only as safe as what it read |
+| Hold back the tasks themselves until approved | Agents would lose the cheap backlog, and the owner the place to read what is waiting |

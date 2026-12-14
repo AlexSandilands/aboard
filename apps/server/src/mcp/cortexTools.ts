@@ -16,6 +16,11 @@ export const CORTEX_INSTRUCTIONS =
   "project's default, and nowhere else. A task with neither stays in Planned. When a result says a task has no " +
   "machine, ask the user which one it should run on and set it with update_task(machine); never choose for them, even " +
   "when only one is connected. The machine can change until the task starts.\n" +
+  "- Nothing starts on a task here until the user has approved it. A task they create on the board is approved; any other, " +
+  'yours included, says "Approval: needed" until they press Start on the board or tell their connector yes. Create ' +
+  'tasks freely, and pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
+  "title, description, plan, project or machine by anyone but the user cancels the approval, so don't make one they " +
+  "haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +
   "- What needs the user's computer answers NEEDS_RUNNER: starting or messaging threads, reading session " +
   "transcripts, local review rounds, custom automations, importing a ticket by its key, an epic's integration branch, and update_step's " +
   "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +

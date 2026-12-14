@@ -4,6 +4,7 @@ import {
   SAIL_START_PLANNED,
   ReviewSkillRef,
   activeWorkingBranch,
+  needsApproval,
   runAgentWorking,
   ranWhere,
   taskHandoffPrompt,
@@ -95,6 +96,7 @@ export function notStartable(task: TaskSummary): string | null {
   // is startable like any other; once the agent has moved it, it is no longer in Planned.
   if (task.progress.total === 0) return "it has no plan";
   if (task.blocked) return "it's blocked by unfinished tasks";
+  if (needsApproval(task)) return "it needs approval";
   return null;
 }
 

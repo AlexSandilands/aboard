@@ -16,6 +16,7 @@ import {
 import { AppError } from "../../errors.ts";
 import type { Core } from "../core.ts";
 import type { NotificationsService } from "../notifications.ts";
+import { currentRequester } from "../requester.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import { insertRows, upgradeDump } from "./restore.ts";
@@ -229,6 +230,9 @@ export function createTransferService(
         archived_at: null,
         moved_to_json: null,
         deleted_at: null,
+        // Another board's word on it isn't this one's: it waits for the owner here, where there is a gate.
+        origin_json: deps.byRepository ? JSON.stringify(currentRequester()) : null,
+        approval_json: null,
       };
       if (task.resolved_by_task_id && !repos.tasks.get(String(task.resolved_by_task_id))) {
         task.resolved_by_task_id = null;

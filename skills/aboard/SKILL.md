@@ -20,6 +20,14 @@ pass `repository` (the output of `git remote get-url origin`) wherever this says
 user's computer (threads, session transcripts, local review rounds, custom automations, `update_step`'s `images`) answers `NEEDS_RUNNER`
 there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 
+In the cloud nothing starts on a task until the user has approved it. A task they create on the board is approved; any
+other says **Approval: needed** in `get_task`, with where it came from, and waits until they press Start on the board or
+tell their connector yes. Create tasks as usual, and pass `cameFrom: "email"` for one made from an email. Until an approved
+task starts, changing its title, description, plan, project or machine takes the approval back, so make only the changes
+the user asked for; step progress, notes, labels and the Sail flag don't. `NEEDS_APPROVAL` means the same: tell the user,
+and don't start the work another way. Only the user's connector has `approve_task`: it says what the task is and where it
+came from, and calls the tool only once the user has said yes to that task.
+
 Tasks are referenced as `#42`, steps as `"2.3"` (phase 2, step 3). A task made on one of the user's connected
 machines while the board couldn't be reached carries that machine's prefix, `#E7`: use it as written. A link
 to the board names a task in `?task=`, by number or uuid: for `http://127.0.0.1:4317/?task=351`, call `get_task("351")`

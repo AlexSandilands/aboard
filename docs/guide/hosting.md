@@ -217,9 +217,24 @@ under **Settings → Projects → General → Runs on**. An agent can set it too
 - You can change the machine as often as you like until the task starts. The task stays on the server until then, so you
   can edit it while the machine is off. After that, [reassign it](fleet.md#reassigning-a-task).
 
-Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself.
+Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself, once
+you have [approved it](#approving-tasks).
 **Tasks at once**, in the Run on menu and on the machine's card in **Settings → Fleet**, is how many Sail runs there
 together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
+
+## Approving tasks
+
+A task you add yourself, signed in, is ready to start. One that an agent, an import or an automation added waits for your
+approval, however it is flagged, so nothing that came in by itself runs on your machines before you have read it.
+
+- The task's **Sail** section says **Needs approval** and where the task came from. To see all of them, turn on **Needs
+  approval** in the board's filter menu.
+- To approve one, start it: **New T3 Code thread** in its hand-off menu approves and starts it in one go. The **Start**
+  button beside a plan step only marks that step.
+- If an agent changes the title, description, plan, project or machine before the task starts, it needs your approval again.
+  Your own changes keep it, and once work has started nothing takes it back.
+
+Tasks that were on the server before it had approvals count as approved.
 
 ## Backups
 

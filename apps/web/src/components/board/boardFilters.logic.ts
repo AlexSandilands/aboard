@@ -5,6 +5,7 @@ import {
   type ModelTier,
   type TaskStatus,
   type TaskSummary,
+  needsApproval,
   parseProjectScope,
 } from "@repo/contracts";
 import { formatLabelFilter, parseLabelFilter } from "~/components/labels/labels.logic";
@@ -38,6 +39,8 @@ export interface FilterState {
   /** Free text: title, `#number`, ticket key or label. */
   text: string;
   attention: boolean;
+  /** Only tasks waiting for the owner's approval, on a board in the cloud. */
+  approval: boolean;
   hasPr: boolean;
   blocked: boolean;
   priority: boolean;
@@ -54,6 +57,7 @@ export const EMPTY_FILTERS: FilterState = {
   epicId: null,
   text: "",
   attention: false,
+  approval: false,
   hasPr: false,
   blocked: false,
   priority: false,
@@ -71,6 +75,7 @@ export const FILTER_PARAM_KEYS = [
   "sail",
   "q",
   "attention",
+  "approval",
   "pr",
   "blocked",
   "priority",
@@ -102,6 +107,7 @@ export function readFilters(params: BoardFilterParams): FilterState {
     epicId: params.epic || null,
     text: params.q?.trim() ?? "",
     attention: params.attention === true,
+    approval: params.approval === true,
     hasPr: params.pr === true,
     blocked: params.blocked === true,
     priority: params.priority === true,
@@ -124,6 +130,7 @@ export function filterParams(filters: FilterState, project?: string | null): Boa
     sail: formatChoices(filters.sail),
     q: filters.text || undefined,
     attention: filters.attention || undefined,
+    approval: filters.approval || undefined,
     pr: filters.hasPr || undefined,
     blocked: filters.blocked || undefined,
     priority: filters.priority || undefined,
@@ -162,6 +169,7 @@ export function activeFilterCount(filters: FilterState): number {
     filters.epicId !== null,
     filters.text !== "",
     filters.attention,
+    filters.approval,
     filters.hasPr,
     filters.blocked,
     filters.priority,
@@ -192,16 +200,17 @@ export function sailChoice(task: Pick<TaskSummary, "sail">): SailChoice {
 }
 
 /**
- * The filters that look at a task itself, never at its epic: its status, tier, Sail flag, blocked and priority.
+ * The filters that look at a task itself, never at its epic: its status, tier, Sail flag, approval, blocked and priority.
  * (The text, attention, PR and label filters also match a task through its epic.)
  */
-export type TaskOwnFilters = Pick<FilterState, "statuses" | "tiers" | "sail" | "blocked" | "priority">;
+export type TaskOwnFilters = Pick<FilterState, "statuses" | "tiers" | "sail" | "approval" | "blocked" | "priority">;
 
 export function hasTaskOwnFilters(filters: TaskOwnFilters): boolean {
   return (
     filters.statuses.length > 0 ||
     filters.tiers.length > 0 ||
     filters.sail.length > 0 ||
+    filters.approval ||
     filters.blocked ||
     filters.priority
   );
@@ -216,6 +225,7 @@ export function matchesTaskOwnFilters(task: TaskSummary, filters: TaskOwnFilters
   if (filters.statuses.length > 0 && !filters.statuses.includes(task.status)) return false;
   if (filters.tiers.length > 0 && !filters.tiers.includes(task.suggestedModel?.tier ?? "none")) return false;
   if (filters.sail.length > 0 && !filters.sail.includes(sailChoice(task))) return false;
+  if (filters.approval && !needsApproval(task)) return false;
   if (filters.blocked && !task.blocked) return false;
   if (filters.priority && !task.priority) return false;
   return true;

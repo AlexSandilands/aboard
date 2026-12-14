@@ -52,6 +52,12 @@ import {
   type TicketSystem,
   unansweredThreads,
   approvalBlock,
+  ApprovalHow,
+  approvalText,
+  isGated,
+  needsApproval,
+  notStartedYet,
+  originText,
 } from "@repo/contracts";
 
 /** A model choice as an agent writes it back: a tier, a custom model's id, or provider:model. */
@@ -256,6 +262,7 @@ export function summaryLine(task: TaskSummary, opts: { inEpic?: boolean } = {}):
   } else if (task.status === "backlog" && !task.manual) {
     parts.push("no plan");
   }
+  if (needsApproval(task)) parts.push("needs approval");
   if (task.parent && opts.inEpic !== false) parts.push(`in epic ${taskLabel(task.parent)}`);
   if (task.dueDate) parts.push(`due ${task.dueDate}`);
   if (task.blocked)
@@ -375,6 +382,14 @@ export function eventText(event: LogbookEntry): string {
       what = `created ${p.kind === "epic" ? "the epic" : `in ${statusLabel((str("status") ?? "backlog") as TaskStatus)}`}`;
       if (typeof p.epic === "number") what += ` in epic #${p.epic}`;
       if (str("template")) what += ` from template "${str("template")}"`;
+      break;
+    case "approved": {
+      const how = ApprovalHow.safeParse(p.how).data ?? "start";
+      what = `the user approved it ${how === "spoken" ? `with a spoken yes to ${event.actor}` : "with Start on the board"}`;
+      break;
+    }
+    case "approval_cancelled":
+      what = "approval cancelled: the task changed before it started";
       break;
     case "became_epic":
       what = "turned into an epic: the imported issue is one";
@@ -972,6 +987,8 @@ export function renderTaskDetail(
     startsOn?: { machineName: string; source: "task" | "project" } | null;
     /** On a cloud server, the line that says where the task runs instead (mcp/machines.ts). */
     machineLine?: string | null;
+    /** The caller is the user's connector, which may record their approval (approvalLine). */
+    canApprove?: boolean;
   } = {},
 ): string {
   const lines: string[] = [];
@@ -1055,6 +1072,8 @@ export function renderTaskDetail(
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
   }
   if (task.sail !== null) lines.push(`Sail: flagged ${task.sail ? "on" : "off"}`);
+  const approval = approvalLine(task, opts.canApprove ?? false);
+  if (approval) lines.push(approval);
   if (task.prReviewers) {
     const which =
       "count" in task.prReviewers
@@ -1194,6 +1213,30 @@ export function renderTaskDetail(
   return lines.join("\n");
 }
 
+/**
+ * Whether the user has approved a task of a cloud board, and where it came from; null on a board without the gate and
+ * for what the gate doesn't hold. `canApprove` is the connector, which passes on the user's yes.
+ */
+export function approvalLine(task: TaskSummary, canApprove: boolean): string | null {
+  const { gate } = task;
+  if (!gate || (!gate.needed && !isGated(task))) return null;
+  const from = gate.origin ? `It came from ${originText(gate.origin, "the user")}` : null;
+  if (gate.needed) {
+    return (
+      `Approval: needed. ${from ? `${from}. ` : ""}Nothing starts on it until the user approves it. ` +
+      (canApprove
+        ? "Tell them what it is and where it came from, and record their yes with approve_task"
+        : "They do that with Start on the board, or by telling their connector; there is no tool for you to do it, so don't start it another way")
+    );
+  }
+  if (!gate.approval) return null;
+  const at = `${gate.approval.at.slice(0, 16).replace("T", " ")} UTC`;
+  const cancels = notStartedYet(task.status)
+    ? " Until it starts, a change to its title, description, plan, project or machine by anyone but the user cancels that"
+    : "";
+  return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${cancels}`;
+}
+
 /** Short post-mutation rendering: header, current step and the plan. */
 export function renderTaskShort(
   task: TaskDetail,
@@ -1212,6 +1255,7 @@ export function renderTaskShort(
     selfLink?: SelfLinkAsk;
     selfLinkHints?: boolean;
     machineLine?: string | null;
+    canApprove?: boolean;
   } = {},
 ): string {
   return renderTaskDetail(task, project, { ...opts, logbook: 0 });

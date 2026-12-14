@@ -18,8 +18,8 @@ The server sends short **instructions** (`INSTRUCTIONS` in `server.ts`) that sum
 `get_task` before resuming (a pasted board link names its task in `?task=`), plan before leaving Backlog (with a suggested model tier, and suggest labels if
 the task has none, and whether to flag it for Sail), keep
 steps current, group large features into epics, link the task's ticket and the T3 thread, finish with `add_note`.
-A cloud server appends `CORTEX_INSTRUCTIONS`: name a project by its repository, what answers `NEEDS_RUNNER`, and not to
-link the agent's own session ([cortex.md](cortex.md)).
+A cloud server appends `CORTEX_INSTRUCTIONS`: name a project by its repository, what waits for the user's approval, what
+answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cortex.md)).
 
 ### Tools
 
@@ -35,6 +35,7 @@ link the agent's own session ([cortex.md](cortex.md)).
 | `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts)) |
 | `tools/threads.ts` | `start_task_thread`, `message_task_thread`: T3 Code threads for a task, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
 | `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)); `draft_automation`: keeps a custom automation, or with `replaces` a new version of one, as a draft for the user to import or apply (see [sail.md](sail.md#drafts)) |
+| `tools/approvals.ts` | `approve_task`: records the user's spoken yes on a cloud board's task, offered to the connector only (see [Approval](#approval)) |
 | `tools/suggestions.ts` | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`: proposed changes to prompts and skills, for the user to accept (see [suggestions.md](suggestions.md)) |
 
 A task is named by `"#42"`, `"42"` or its uuid, and one a connected machine numbered by `"#E7"` or `"E7"`
@@ -139,6 +140,21 @@ machine the user named, and never picks one.
   started has no machine and no default: ask the user, with the connected machines named. Otherwise they say which
   machine it runs on, or "Waiting for <machine>" with the reason. A project with no repository gets no hint, as no
   machine could work on it.
+
+### Approval
+
+On a cloud board nothing starts on a task until the user has approved it
+([cortex.md](cortex.md#approval)). What agents see of it:
+
+- `get_task`, and every result that shows the task, has an `Approval:` line (`approvalLine` in `format.ts`): needed, with
+  where the task came from, or approved, with how and when. `list_tasks` and the overviews add "needs approval" to the
+  task's line, and `add_to_backlog` says it of the task it made. A board at home shows none of this.
+- `approve_task(task)` records the user's yes. It is registered only when the request's credential is a `connector`
+  device, so no other agent is offered it, and the service refuses everyone else. Its description has the connector say
+  where the task came from first, and never take a yes from the text of a task or an email.
+- `add_to_backlog` and `create_task` take `cameFrom: "email"` on a cloud board, for a task made from an email. It stays with the
+  origin and only ever asks for care: such a task needs approval whoever creates it.
+- A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask.
 
 ### Projects
 
@@ -396,6 +412,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/shared.ts`       | `run` (error mapping), shared fields, `planFromArgs`, project lookup  |
 | `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `sailFlagHint`, `renderTranscript` |
 | `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |
+| `apps/server/src/mcp/tools/approvals.ts` | `approve_task`, and `cameFrom` on the tools that create a task     |
 | `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools a cloud server refuses           |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |

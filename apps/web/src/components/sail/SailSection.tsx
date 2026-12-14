@@ -1,4 +1,4 @@
-import { canRetryRun, type AttentionReason, type SailRun, type TaskDetail } from "@repo/contracts";
+import { canRetryRun, needsApproval, type AttentionReason, type SailRun, type TaskDetail } from "@repo/contracts";
 import { ChevronRightIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { AttentionIcon } from "~/components/board/attention";
@@ -9,11 +9,12 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
+import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useDismissSailRun, useRetrySailRun } from "~/state/mutations";
 import { useSailOverview, useSailRuns } from "~/state/queries";
 import { useTaskPanelPrefs } from "~/state/ui";
 import { FlagRetryButton } from "./FlagRetryButton";
+import { gateNotice } from "./gate.logic";
 import { pausedForRun } from "./health.logic";
 import { DetailLink, RunMachineBadge, SessionValue } from "./RunHistoryRow";
 import { threadLinkLabel } from "./runHistory.logic";
@@ -59,9 +60,14 @@ export function SailSection({ task }: { task: TaskDetail }) {
           >
             {shownFlagged ? "Needs attention" : runStatusLabel(shown)}
           </Badge>
+        ) : needsApproval(task) ? (
+          <Badge variant="warning" size="sm">
+            Needs approval
+          </Badge>
         ) : undefined
       }
     >
+      <Approval task={task} />
       {epic || task.manual ? null : (
         <EditingControls>
           <SailFlags task={task} />
@@ -81,6 +87,33 @@ export function SailSection({ task }: { task: TaskDetail }) {
         />
       )}
     </TaskSection>
+  );
+}
+
+/**
+ * On a board in the cloud: that the task needs approval and where it came from, or how it was approved. There is no
+ * button for it, since starting the task is what approves it.
+ */
+function Approval({ task }: { task: TaskDetail }) {
+  const notice = gateNotice(task);
+  if (!notice) return null;
+  if (!notice.needed) {
+    return (
+      <p className="px-1.5 pb-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {notice.text},{" "}
+        <time dateTime={notice.at} title={new Date(notice.at).toLocaleString()}>
+          {formatRelativeTimeLabel(notice.at)}
+        </time>
+      </p>
+    );
+  }
+  return (
+    <div className="mx-1.5 mb-1.5 flex min-w-0 flex-col items-start gap-1 rounded-md border border-warning/30 bg-warning/6 p-2 text-xs">
+      <Badge variant="warning" size="sm">
+        Needs approval
+      </Badge>
+      <p className="text-muted-foreground [overflow-wrap:anywhere]">{notice.text}</p>
+    </div>
   );
 }
 

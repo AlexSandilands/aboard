@@ -23,6 +23,7 @@ import {
   type TaskReference,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
+import { GATED_STATE } from "../db/repos/index.ts";
 import type { WorkingCopyRole } from "../db/repos/workingCopies.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError } from "../errors.ts";
@@ -369,6 +370,9 @@ export function createWorkingCopiesService(
         return call(sail.retry.bind(sail));
       case "sail.dismiss":
         return call(sail.dismiss.bind(sail));
+      case "approvals.approve":
+        // The request's `approval` says it.
+        return;
       case "taskSessions.request": {
         // The board named its own project; here the task is in this machine's copy of it.
         const [input] = request.args as [RequestTaskSessionInput];
@@ -592,6 +596,10 @@ export function createWorkingCopiesService(
           createdAt: now,
         });
         copies.deleteState(leavingKey(saved.id));
+        if (request.approval !== undefined) {
+          copies.setState(GATED_STATE, "1");
+          deps.services().approvals.fromBoard(saved.id, request.approval);
+        }
         fx.task(saved.id);
         return { head: copies.head() };
       });
@@ -713,6 +721,7 @@ export function createWorkingCopiesService(
           } finally {
             applying -= 1;
           }
+          if (request.approval !== undefined) deps.services().approvals.fromBoard(request.taskId, request.approval);
           fx.detail(request.taskId);
           return record(true, null);
         });

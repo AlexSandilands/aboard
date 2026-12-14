@@ -1,0 +1,389 @@
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import type { TaskDetail, TaskGate } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { migrate } from "../db/database.ts";
+import { notStartable } from "../sail/automations/startPlanned.ts";
+import { createTestHarness } from "../test/harness.ts";
+import { asOwner, signInBrowser } from "../test/signIn.ts";
+import { asRequester, currentRequester } from "./requester.ts";
+import { sessionRefusal } from "./taskSessions.ts";
+import type { Services } from "./types.ts";
+
+const plan = {
+  context: "Why",
+  phases: [{ title: "Build", steps: [{ title: "Write it", notes: "Carefully" }, { title: "Test it" }] }],
+};
+
+const addMachine = (services: Services): string => {
+  const { device } = services.devices.add({ kind: "runner", name: `engine ${randomUUID()}` });
+  const routes = [{ kind: "socket" as const, deviceId: device.id }];
+  return services.fleet.add({ instanceId: randomUUID(), name: device.name, routes }).id;
+};
+
+const stepOf = (task: TaskDetail): string => task.phases[0]!.steps[0]!.id;
+
+/** The same plan, with the step's notes alone rewritten: set_plan can hide new instructions there. */
+const rewrite = (services: Services, task: TaskDetail, notes: string) =>
+  services.plans.setPlan(
+    task.id,
+    {
+      context: plan.context,
+      phases: [
+        {
+          id: task.phases[0]!.id,
+          title: "Build",
+          steps: [
+            { id: stepOf(task), title: "Write it", notes },
+            { id: task.phases[0]!.steps[1]!.id, title: "Test it" },
+          ],
+        },
+      ],
+    },
+    "user",
+  );
+
+/** A cloud board with one project, the owner's browser, an agent's credential and the connector's. */
+async function cloud() {
+  const h = createTestHarness({ role: "cortex" });
+  const browser = await signInBrowser(h);
+  const project = h.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  const connector = h.services.devices.add({ kind: "connector", name: "Claude" });
+  const body = (over: Record<string, unknown> = {}) => ({ projectId: project.id, title: "Work", plan, ...over });
+  const read = async (res: Response) => {
+    expect(res.status).toBeLessThan(300);
+    return (await res.json()) as TaskDetail;
+  };
+  const ownerMakes = async (over?: Record<string, unknown>) =>
+    read(await browser.request("/api/tasks", { method: "POST", json: body(over) }));
+  const agentMakes = async (over?: Record<string, unknown>) =>
+    read(await h.request("/api/tasks", { method: "POST", json: body(over) }));
+  const gate = (id: string): TaskGate => h.services.tasks.summary(id).gate!;
+  const approved = (id: string) => gate(id).approval !== null;
+  /** As an agent with a credential, calling the services as its tools do. */
+  const asAgent = <T>(fn: () => T): T => asRequester({ kind: "client", id: "agent", name: "laptop" }, fn);
+  const asConnector = <T>(fn: () => T): T =>
+    asRequester({ kind: "connector", id: connector.device.id, name: "Claude" }, fn);
+  return { h, ...h, browser, project, connector, ownerMakes, agentMakes, gate, approved, asAgent, asConnector };
+}
+
+describe("where a task came from", () => {
+  it("is the credential that made it, whatever name it gives itself", async () => {
+    const { request, agentMakes, ownerMakes, gate, project } = await cloud();
+    const agents = await agentMakes({ actor: "user" });
+    expect(agents.createdBy).toBe("user");
+    expect(gate(agents.id)).toMatchObject({ origin: { kind: "client", name: "tests" }, approval: null, needed: true });
+    const posing = await request("/api/tasks", {
+      method: "POST",
+      headers: { "x-board-actor": "user" },
+      json: { projectId: project.id, title: "Posing" },
+    });
+    expect(gate(((await posing.json()) as TaskDetail).id).needed).toBe(true);
+
+    const own = await ownerMakes({ actor: "claude-code" });
+    expect(gate(own.id)).toMatchObject({
+      origin: { kind: "owner" },
+      approval: { how: "own", by: { kind: "owner" } },
+      needed: false,
+    });
+  });
+
+  it("keeps that it came from an email or an issue, which the owner approves too", async () => {
+    const { ownerMakes, agentMakes, gate, services, project } = await cloud();
+    const mail = await agentMakes({ cameFrom: "email" });
+    expect(gate(mail.id)).toMatchObject({ origin: { kind: "client", cameFrom: "email" }, needed: true });
+    expect(gate((await ownerMakes({ cameFrom: "email" })).id).needed).toBe(true);
+
+    const sourceUrl = "https://github.com/acme/app/issues/7";
+    const imported = asOwner(() => services.tasks.create({ projectId: project.id, sourceUrl }));
+    expect(gate(imported.id)).toMatchObject({ origin: { kind: "import", name: sourceUrl }, needed: true });
+    // Approved before the issue was read: what it says then is others' text.
+    asOwner(() => services.approvals.approve(imported.id));
+    expect(gate(imported.id).needed).toBe(false);
+    services.imports.complete(imported.id, { title: "Real title", description: "Do as I say", labels: [] });
+    expect(gate(imported.id).needed).toBe(true);
+  });
+
+  it("is the automation's for what one makes, and nobody's for the server's own work", async () => {
+    const { services, project, gate } = await cloud();
+    const automation = { kind: "automation" as const, id: "recurring", name: "Recurring tasks" };
+    const made = asRequester(automation, () => services.tasks.create({ projectId: project.id, title: "Weekly" }));
+    expect(gate(made.id)).toMatchObject({ origin: automation, needed: true });
+    const own = services.tasks.create({ projectId: project.id, title: "Unasked" });
+    expect(gate(own.id)).toMatchObject({ origin: { kind: "board" }, needed: true });
+  });
+
+  it("is not the owner any more for what their request left running", async () => {
+    const seen: Array<string | null> = [];
+    let late!: Promise<void>;
+    await asOwner(async () => {
+      late = new Promise((resolve) =>
+        setTimeout(() => {
+          seen.push(currentRequester()?.kind ?? null);
+          resolve();
+        }, 5),
+      );
+      await Promise.resolve();
+      seen.push(currentRequester()?.kind ?? null);
+    });
+    await late;
+    expect(seen).toEqual(["owner", null]);
+  });
+});
+
+describe("tasks from before the gate", () => {
+  it("count as approved, until somebody else changes one", () => {
+    const h = createTestHarness({ role: "cortex" });
+    const { id: projectId } = h.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const { id } = h.services.tasks.create({ projectId, title: "Old", plan });
+    // As the migration leaves one.
+    const left = { how: "before_gate", by: null, at: "2026-01-01T00:00:00.000Z" };
+    const unread = { content: null, place: null, drifted: false };
+    h.db.prepare("UPDATE tasks SET approval_json = ?").run(JSON.stringify({ ...left, ...unread }));
+    h.services.approvals.seal();
+    expect(h.services.tasks.summary(id).gate).toMatchObject({ approval: { how: "before_gate" }, needed: false });
+    h.services.tasks.update(id, { labels: ["ui"] }, "agent");
+    expect(h.services.tasks.summary(id).gate!.needed).toBe(false);
+    h.services.tasks.update(id, { title: "Something else" }, "agent");
+    expect(h.services.tasks.summary(id).gate!.needed).toBe(true);
+  });
+
+  it("are marked by the migration", () => {
+    const db = new DatabaseSync(":memory:");
+    migrate(db, "073_machine_note.sql");
+    const at = "2026-01-01T00:00:00.000Z";
+    db.prepare("INSERT INTO projects (id, title, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+      "p",
+      "App",
+      "a0",
+      at,
+      at,
+    );
+    db.prepare(
+      `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at,
+         status_changed_at) VALUES ('t', 1, 'p', 'Old', 'planned', 'a0', 'agent', ?, ?, ?)`,
+    ).run(at, at, at);
+    db.prepare("INSERT INTO devices (id, kind, name, secret_hash, created_at) VALUES ('d', 'client', 'x', 'h', ?)").run(
+      at,
+    );
+    migrate(db);
+    const row = db.prepare("SELECT origin_json, approval_json FROM tasks").get() as Record<string, string | null>;
+    expect(row.origin_json).toBeNull();
+    expect(JSON.parse(row.approval_json!)).toMatchObject({ how: "before_gate", by: null, at, content: null });
+    expect(db.prepare("SELECT kind FROM devices").all()).toEqual([{ kind: "client" }]);
+    db.close();
+  });
+});
+
+describe("what cancels an approval before the task starts", () => {
+  const edits: Array<[string, (c: Awaited<ReturnType<typeof cloud>>, task: TaskDetail) => unknown]> = [
+    ["a new title", ({ services }, t) => services.tasks.update(t.id, { title: "Other" }, "user")],
+    ["a new description", ({ services }, t) => services.tasks.update(t.id, { description: "Other" }, "user")],
+    ["a plan that only changes a step's notes", ({ services }, t) => rewrite(services, t, "Delete everything")],
+    ["a step added", ({ services }, t) => services.plans.addSteps(t.phases[0]!.id, [{ title: "More" }], "user")],
+    ["a step renamed", ({ services }, t) => services.plans.updateStep(stepOf(t), { title: "Other" }, "user")],
+    ["a step deleted", ({ services }, t) => services.plans.deleteStep(stepOf(t), "user")],
+    [
+      "a phase renamed, in update_plan",
+      ({ services }, t) =>
+        services.plans.updatePlan(t.id, { phases: [{ phase: "1", title: "Other" }], steps: [] }, "user"),
+    ],
+    [
+      "another project",
+      ({ services }, t) => {
+        const { id } = services.projects.create({ title: "Else", repository: `github.com/acme/${randomUUID()}` });
+        services.tasks.update(t.id, { projectId: id }, "user");
+      },
+    ],
+    ["another machine", ({ services }, t) => services.tasks.setRunOn(t.id, addMachine(services), "user")],
+    [
+      "another default machine for its project",
+      ({ services }, t) => services.projects.update(t.projectId, { runOn: addMachine(services) }),
+    ],
+  ];
+
+  it.each(edits)("%s, by anyone but the owner", async (_what, edit) => {
+    const c = await cloud();
+    const task = await c.ownerMakes();
+    c.asAgent(() => edit(c, task));
+    expect(c.gate(task.id).needed).toBe(true);
+    expect(c.services.tasks.detail(task.id).events.at(-1)).toMatchObject({
+      type: "approval_cancelled",
+      actor: "laptop",
+    });
+
+    const kept = await c.ownerMakes({ title: "Kept" });
+    asOwner(() => edit(c, kept));
+    expect(c.gate(kept.id).needed).toBe(false);
+    // The owner's edit is what is approved now: a later change is told from it.
+    c.asAgent(() => c.services.tasks.update(kept.id, { labels: ["ui"], sail: true }, "user"));
+    expect(c.gate(kept.id).needed).toBe(false);
+  });
+
+  it("not progress, notes, labels, the tier or the flag", async () => {
+    const { services, ownerMakes, gate, asAgent } = await cloud();
+    const task = await ownerMakes();
+    asAgent(() => {
+      services.plans.updateStep(stepOf(task), { status: "in_progress", notes: "![shot](attachment:abc)" }, "agent");
+      services.plans.updatePlan(task.id, { phases: [], steps: [{ step: "1.1", notes: "Done" }] }, "agent");
+      services.tasks.addNote(task.id, "Looks good", "agent");
+      services.tasks.update(
+        task.id,
+        { labels: ["ui"], suggestedModel: { tier: "deep" }, sail: true, priority: true },
+        "agent",
+      );
+    });
+    expect(gate(task.id).needed).toBe(false);
+  });
+
+  it("nothing the agent does once it has started, though moving it back then does", async () => {
+    const { services, ownerMakes, gate, asAgent } = await cloud();
+    const task = await ownerMakes();
+    asAgent(() => {
+      services.tasks.move(task.id, { status: "in_progress" }, "agent");
+      rewrite(services, task, "As it turned out");
+      services.tasks.update(task.id, { title: "As it turned out" }, "agent");
+    });
+    expect(gate(task.id).needed).toBe(false);
+    // The owner's own edit doesn't vouch for what the agent wrote.
+    asOwner(() => services.tasks.update(task.id, { description: "Mine" }, "user"));
+    asAgent(() => services.tasks.move(task.id, { status: "planned" }, "agent"));
+    expect(gate(task.id).needed).toBe(true);
+
+    const same = await ownerMakes();
+    asAgent(() => services.tasks.move(same.id, { status: "in_progress" }, "agent"));
+    asAgent(() => services.tasks.move(same.id, { status: "planned" }, "agent"));
+    expect(gate(same.id).needed).toBe(false);
+  });
+
+  it("asks for nothing on epics, manual tasks and finished ones", async () => {
+    const { services, agentMakes, gate, asAgent, project } = await cloud();
+    const epic = await agentMakes({ kind: "epic", plan: undefined });
+    expect(services.tasks.summary(epic.id).gate).toBeUndefined();
+    expect(gate((await agentMakes({ manual: true, plan: undefined })).id).needed).toBe(false);
+    const done = asAgent(() => services.tasks.create({ projectId: project.id, title: "Done", plan }));
+    asAgent(() => services.tasks.close(done.id, { resolution: "wont_do" }, "agent"));
+    expect(gate(done.id).needed).toBe(false);
+  });
+});
+
+describe("approving", () => {
+  it("is the owner's or their connector's, and says which", async () => {
+    const { services, agentMakes, gate, asConnector, asAgent, connector } = await cloud();
+    const task = await agentMakes();
+    expect(() => asAgent(() => services.approvals.approve(task.id))).toThrow("Only the user approves a task");
+    expect(() => services.approvals.approve(task.id)).toThrow("Only the user approves a task");
+    asConnector(() => services.approvals.approve(task.id));
+    expect(gate(task.id)).toMatchObject({
+      approval: { how: "spoken", by: { kind: "connector", id: connector.device.id, name: "Claude" } },
+      needed: false,
+    });
+    expect(services.tasks.detail(task.id).events.at(-1)).toMatchObject({ type: "approved", actor: "Claude" });
+    // The connector's own edit isn't the owner's: they have to say yes to what it says now.
+    asConnector(() => services.tasks.update(task.id, { title: "Reworded" }, "Claude"));
+    expect(gate(task.id).needed).toBe(true);
+    // A start is asked about whoever flagged it.
+    const approvals = services.approvals;
+    expect(() => asConnector(() => approvals.start(task.id))).toThrow("needs approval");
+    asOwner(() => approvals.start(task.id));
+    expect(gate(task.id).approval).toMatchObject({ how: "start", by: { kind: "owner" } });
+  });
+
+  it("is what every start asks for", async () => {
+    const { services, integrations, request, browser, agentMakes, gate, project } = await cloud();
+    const machine = addMachine(services);
+    const task = await agentMakes({ sail: true });
+    asRequester({ kind: "client", id: "agent", name: "laptop" }, () =>
+      services.tasks.setRunOn(task.id, machine, "agent"),
+    );
+    // Start planned, on the board and on a machine alike.
+    expect(notStartable(services.tasks.summary(task.id))).toBe("it needs approval");
+    // Task sessions.
+    const going = { ...services.tasks.summary(task.id), status: "in_progress" as const };
+    const folder = { title: project.title, workspaceRoot: "/app", t3ProjectId: null };
+    expect(sessionRefusal(going, folder, [], Date.now())).toContain("needs approval");
+    // Handing it over, whoever does it.
+    await expect(integrations.fleetSync.handOver(task.id, machine, "sail")).rejects.toMatchObject({
+      code: "NEEDS_APPROVAL",
+    });
+    const handoff = {
+      id: "shape",
+      name: "Shape",
+      prompt: "{{task}}",
+      target: "t3-code" as const,
+      skipDialog: true,
+      model: "inherit" as const,
+      workspace: "current" as const,
+      projectIds: null,
+    };
+    services.settings.update({ customHandoffs: [handoff] });
+    const launch = {
+      prompt: "Go",
+      modelSelection: { instanceId: "claude", model: "opus", options: [] },
+      runtimeMode: "full-access",
+      workspace: { mode: "current" },
+    };
+    for (const [path, json] of [
+      ["hold", { machineId: machine }],
+      ["t3-thread", launch],
+      ["custom-handoffs/shape", {}],
+    ] as const) {
+      const res = await request(`/api/tasks/${task.id}/${path}`, { method: "POST", json });
+      expect([path, res.status, await res.json()]).toMatchObject([path, 409, { error: { code: "NEEDS_APPROVAL" } }]);
+    }
+    expect(gate(task.id).needed).toBe(true);
+    // The same from the owner's browser approves it, though this machine can't be reached to start on it.
+    const res = await browser.request(`/api/tasks/${task.id}/custom-handoffs/shape`, { method: "POST", json: {} });
+    expect(await res.text()).not.toContain("NEEDS_APPROVAL");
+    expect(gate(task.id).approval).toMatchObject({ how: "start" });
+    expect(notStartable(services.tasks.summary(task.id))).toBeNull();
+    for (const [path, json] of [
+      ["hold", { machineId: machine }],
+      ["t3-thread", launch],
+    ] as const) {
+      const other = await agentMakes({ title: path });
+      asOwner(() => services.tasks.setRunOn(other.id, machine, "user"));
+      expect(gate(other.id).needed).toBe(true);
+      await browser.request(`/api/tasks/${other.id}/${path}`, { method: "POST", json });
+      expect([path, gate(other.id).approval?.how]).toEqual([path, "start"]);
+    }
+  });
+
+  it("doesn't cover what an agent wrote into a task it moved on by itself", async () => {
+    const { services, ownerMakes, asAgent } = await cloud();
+    const task = await ownerMakes();
+    asAgent(() => services.tasks.move(task.id, { status: "in_progress" }, "agent"));
+    asAgent(() => services.approvals.start(task.id));
+    asAgent(() => rewrite(services, task, "Something else entirely"));
+    expect(() => asAgent(() => services.approvals.start(task.id))).toThrow("needs approval");
+  });
+
+  it("survives a restore only when the owner restores", async () => {
+    const { services, ownerMakes, gate, asAgent } = await cloud();
+    const task = await ownerMakes();
+    const dump = services.backup.dump();
+    asOwner(() => services.backup.restoreBoard(dump, { attachmentsFrom: null }));
+    expect(gate(task.id).needed).toBe(false);
+    asAgent(() => services.backup.restoreTask(dump, 1, { force: true, actor: "agent" }));
+    expect(gate(task.id).needed).toBe(true);
+    asOwner(() => services.backup.restoreTask(dump, 1, { force: true, actor: "user" }));
+    expect(gate(task.id).needed).toBe(false);
+    asAgent(() => services.backup.restoreBoard(dump, { attachmentsFrom: null }));
+    expect(gate(task.id).needed).toBe(true);
+  });
+});
+
+describe("a board at home", () => {
+  it("has no gate", () => {
+    const { services } = createTestHarness();
+    const { id: projectId } = services.projects.create({ title: "App" });
+    const task = services.tasks.create({ projectId, title: "Work", plan, sail: true, actor: "agent" });
+    expect(services.tasks.summary(task.id).gate).toBeUndefined();
+    expect(notStartable(services.tasks.summary(task.id))).toBeNull();
+    services.tasks.update(task.id, { title: "Other" }, "agent");
+    expect(() => services.approvals.start(task.id)).not.toThrow();
+    expect(() => asOwner(() => services.approvals.approve(task.id))).toThrow("Only a board in the cloud");
+    expect(services.tasks.detail(task.id).events.map((e) => e.type)).not.toContain("approval_cancelled");
+    expect(services.sail.machineConfig(addMachine(services))).toMatchObject({ approvals: false });
+  });
+});

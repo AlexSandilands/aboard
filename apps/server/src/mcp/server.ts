@@ -25,6 +25,7 @@ import { registerPlanTools } from "./tools/plans.ts";
 import { registerLinkTools } from "./tools/links.ts";
 import { registerMergeTools } from "./tools/merge.ts";
 import { registerReviewTools } from "./tools/reviews.ts";
+import { registerApprovalTools } from "./tools/approvals.ts";
 import { registerThreadTools } from "./tools/threads.ts";
 import { registerSocialTools } from "./tools/social.ts";
 import { registerSuggestionTools } from "./tools/suggestions.ts";
@@ -121,6 +122,7 @@ export function registerBoardTools(server: McpServer, tc: ToolContext): void {
   registerReviewTools(server, tc);
   registerThreadTools(server, tc);
   registerSailTools(server, tc);
+  registerApprovalTools(server, tc);
   // Only while the user has it on, so it costs nothing otherwise and nothing else points agents to it.
   if (tc.services.settings.get().socialNetwork) registerSocialTools(server, tc);
   registerSuggestionTools(server, tc);

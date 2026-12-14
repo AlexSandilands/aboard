@@ -1,4 +1,11 @@
-import { taskLabel, reviewBadgeLabel, type AttentionReason, type TaskDetail, type TaskRelation } from "@repo/contracts";
+import {
+  needsApproval,
+  taskLabel,
+  reviewBadgeLabel,
+  type AttentionReason,
+  type TaskDetail,
+  type TaskRelation,
+} from "@repo/contracts";
 import { topAttention } from "~/components/board/board.logic";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { mayState } from "./automation.logic";
@@ -226,6 +233,7 @@ export type SectionTask = Pick<
   | "autoMerge"
   | "priority"
   | "manual"
+  | "gate"
   | "resolution"
   | "progress"
   | "currentStep"
@@ -344,9 +352,11 @@ export function relationChipGroups(task: Pick<SectionTask, "blockedBy" | "blocks
 
 /**
  * What Sail may do with the task, as the collapsed Sail section says it: "May start, merge", or "Not
- * automated", then how many of its runs the task picks its own model for. Auto-review is Local review's to say.
+ * automated", then how many of its runs the task picks its own model for, after "Needs approval" while that holds it. Auto-review is Local review's to say.
  */
-function sailSummary(task: Pick<SectionTask, "kind" | "sail" | "autoMerge" | "operationModels" | "manual">): string {
+function sailSummary(
+  task: Pick<SectionTask, "kind" | "sail" | "autoMerge" | "operationModels" | "manual" | "gate">,
+): string {
   // An epic has no flags: its section is only the runs.
   if (task.kind === "epic") return "Runs on this epic";
   // A manual task has no Sail, review or merge settings that apply to it: the section is only the runs.
@@ -356,6 +366,7 @@ function sailSummary(task: Pick<SectionTask, "kind" | "sail" | "autoMerge" | "op
   );
   const models = Object.keys(task.operationModels ?? {}).length;
   const parts = [
+    needsApproval(task) ? "Needs approval" : null,
     may.length ? `May ${may.join(", ")}` : "Not automated",
     models ? `${plural(models, "model")} set` : null,
   ];

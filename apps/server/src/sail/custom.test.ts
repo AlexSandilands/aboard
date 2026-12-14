@@ -11,6 +11,7 @@ import type { RunGit } from "../integrations/backup.ts";
 import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
 import type { ShellRequest, ShellResult } from "../integrations/shellCommand.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { underGate } from "../test/signIn.ts";
 import { SAIL_BACKGROUND_MAX, createSailEngine, type SailEngine } from "./engine.ts";
 import type { RunnerRequest, RunnerResult } from "./types.ts";
 
@@ -854,6 +855,21 @@ describe("custom automations: actions", () => {
     expect(request.workspace).toEqual({ branch: "feature/x" });
     expect(request.options).toMatchObject({ runner: "auto", budgetUsd: 5 });
     expect(runsOf()[0]).toMatchObject({ status: "succeeded", threadUrl: "t3code://threads/env/t1" });
+  });
+
+  it("starts an agent on a task that waits for approval only once it has it, though a command runs", async () => {
+    const h = setup();
+    const { s, task, define, pass, agentRuns, shellRuns, shell } = h;
+    underGate(h);
+    const trigger = { kind: "status_change" as const, to: "review" as const };
+    define({ name: "Agent", trigger, action: { kind: "agent", prompt: "Look at it" } });
+    define({ name: "Command", trigger, action: shell() });
+    s.tasks.move(task("Unread").id, { status: "review" }, "agent");
+    await pass();
+    expect([agentRuns.length, shellRuns.length]).toEqual([0, 1]);
+    underGate(h, false);
+    await pass();
+    expect([agentRuns.length, shellRuns.length]).toEqual([1, 1]);
   });
 
   it("gives the agent the extra tools the action allows, and none when it allows none", async () => {

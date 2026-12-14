@@ -353,6 +353,13 @@ describe("summarizeSection", () => {
     ).toBe("blocked by #4 · blocks #8");
   });
 
+  it("sail says first that the task needs approval", () => {
+    const origin = { kind: "client", id: "d1", name: "laptop", cameFrom: null } as const;
+    const gate = { origin, approval: null, needed: true };
+    expect(summarizeSection("sail", task({ sail: true, gate }))).toBe("Needs approval · May start");
+    expect(summarizeSection("sail", task({ sail: true, gate: { ...gate, needed: false } }))).toBe("May start");
+  });
+
   it("sail says what it may do with the task", () => {
     expect(summarizeSection("sail", task())).toBe("Not automated");
     expect(summarizeSection("sail", task({ sail: true, autoMerge: false, priority: true }))).toBe("May start");

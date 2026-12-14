@@ -440,6 +440,14 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       const reason = str(p.reason);
       return line("other", `took back a change made here: the machine refused it${reason ? ` (${reason})` : ""}`);
     }
+    // The approval gate of a board in the cloud (cortex.md#approval).
+    case "approved":
+      return line(
+        "other",
+        str(p.how) === "start" ? "approved this by starting it" : "passed on your spoken yes, which approved this",
+      );
+    case "approval_cancelled":
+      return line("other", "changed this before it started, so it needs your approval again");
     case "renumbered":
       return line("other", `gave this a new number: #${taskNum(p.from) ?? "?"} was taken`);
     default:

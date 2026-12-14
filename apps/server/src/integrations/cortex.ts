@@ -154,6 +154,8 @@ export interface CloudLookups {
   /** Whether the thread only asks about finished work, which never moves the task. */
   isFollowUp: (taskId: string, followUp: boolean | undefined) => boolean;
   handoffTarget: (handoffId: string) => CustomHandoff["target"];
+  /** Refuses a start on a task the owner hasn't approved; the owner's own start approves it (services/approvals.ts). */
+  approveStart: (taskId: string) => void;
 }
 
 /** `all` as the cortex role has it: what needs a computer goes to a connected machine, or answers NEEDS_RUNNER. */
@@ -195,11 +197,13 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     },
     async startT3Thread(taskId, input, actor) {
       assertThreadOnMachine(taskId, look.isFollowUp(taskId, input.followUp) ? null : input.moveTo);
+      look.approveStart(taskId);
       return all.startT3Thread(taskId, input, actor);
     },
     async startCustomHandoff(taskId, handoffId, input, actor) {
       if (look.handoffTarget(handoffId) !== "t3-code") throw needsRunner(SESSION, USE_A_THREAD);
       assertThreadOnMachine(taskId);
+      look.approveStart(taskId);
       return all.startCustomHandoff(taskId, handoffId, input, actor);
     },
     // Only a thread can move a task to another machine: a session opens in a terminal, which the server hasn't got.

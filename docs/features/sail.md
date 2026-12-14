@@ -440,6 +440,9 @@ for `task.sail === true` on top of its scope being on. The flag does nothing by 
 - Backups carry the column (the dump is `SELECT *` and the restore inserts by column name); a dump from before
   the column restores with every task at Default.
 - Agents can flag tasks but still can't change any Sail setting.
+- On a [cloud board](cortex.md#approval) the flag isn't enough: the owner has to approve the task too, and the Sail
+  section says whether they have. Start planned, task sessions, Fix PRs and custom agents leave an unapproved task
+  alone until then.
 
 ### Manual tasks
 
@@ -1429,7 +1432,7 @@ and can be retried.
 - **Asking.** An Orchestrate run calls `start_task_session(task, note)`, served to that run only
   (`mcp/runTools.ts`, set `orchestrate`). `TaskSessionsService.request` refuses, with the reason (`CONFLICT: Not
   started: …`), an epic, a manual task, an archived one, one in Planned (Start planned's; the refusal names
-  `retry_sail_run(…, "start_planned")`), Backlog or Done, a blocked task, a project with neither a folder nor a T3
+  `retry_sail_run(…, "start_planned")`), Backlog or Done, a blocked task, one that needs [approval](cortex.md#approval), a project with neither a folder nor a T3
   project, a task with a T3 thread or agent session at work (`agentAtWorkOn` in contracts: a busy thread that isn't a
   follow-up, one linked in the last two minutes, or a busy session), one with a Sail run queued or running, one
   outside the run's project, one held by a connected machine whose own Sail looks after it but whose version
@@ -1494,7 +1497,7 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
 
 - **Eligible** (`notStartable` is the rule; the action re-checks it, so a flag turned off between the check and the
   action skips the run): not an epic or archived, in Planned, `task.sail === true` (Default and Off never
-  start), a plan (`progress.total > 0`) and not `blocked` by unfinished tasks. The caps and quiet hours are the
+  start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and, on a cloud board, [approved](cortex.md#approval). The caps and quiet hours are the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the
