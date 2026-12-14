@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import {
   SAIL_ACTIVE_STATUSES,
   agentAtWorkOn,
   isRunningSession,
   taskLabel,
+  type GaveUp,
   type KeptWorktree,
   type LogPosition,
   type ReleaseQuery,
@@ -11,6 +13,7 @@ import {
 import {
   canonicalPath,
   defaultBranchOf,
+  mergedHeadsOf,
   isInside,
   removeWorktree,
   tipInMerged,
@@ -20,8 +23,12 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { taskCodeState } from "../codeState.ts";
+import type { TaskStopper } from "../stopTask.ts";
+import type { ThreadLink } from "../t3.ts";
+import { taskBranches } from "../taskBranches.ts";
 import { messageOf, type Logger } from "../util.ts";
 import type { MachineJobs } from "./jobs.ts";
+import { pushLeftovers } from "./leftovers.ts";
 import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
 
 // A runner giving a task back to its board (docs/features/fleet.md#handing-a-finished-task-back). A plain
@@ -36,6 +43,14 @@ export interface RunnerRelease {
   release(taskId: string, query: ReleaseQuery): Promise<LogPosition>;
   /** What a task held here has that origin doesn't, for the board before it moves the task elsewhere (#234). */
   codeState(taskId: string): Promise<TaskCodeState>;
+  /**
+   * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
+   * what wasn't, each to the branch it was on. The copy stays until the release that follows; asked again before that,
+   * it answers the same. Throws NOT_FOUND for a task not held here.
+   */
+  giveUp(taskId: string): Promise<GaveUp>;
+  /** The board keeps the task here after all: work on it may start again. */
+  keep(taskId: string): void;
 }
 
 export function createRunnerRelease(deps: {
@@ -44,9 +59,14 @@ export function createRunnerRelease(deps: {
   runGit: RunGit;
   /** Where this machine makes worktrees: only folders under it are ever removed. */
   worktreesDir: string;
+  stopper: Pick<TaskStopper, "stop">;
+  /** The worktree of a thread in this machine's T3 Code; null for another's, one with none, or when it can't say. */
+  threadWorktree: (link: ThreadLink) => Promise<string | null>;
   log?: Logger;
 }): RunnerRelease {
   const log = deps.log ?? console;
+  /** Give-ups going, so a board that asks again (its answer was lost) waits for the same one. */
+  const givingUp = new Map<string, Promise<GaveUp>>();
 
   /** What works on the task here, said as the reason the board can't have it yet; null when nothing does. */
   const busy = (s: Services, taskId: string): string | null => {
@@ -107,7 +127,77 @@ export function createRunnerRelease(deps: {
     return kept;
   };
 
+  const giveUpNow = async (taskId: string): Promise<GaveUp> => {
+    const s = deps.services();
+    const copies = s.workingCopies;
+    const machine = s.settings.get().machineName;
+    const task = s.tasks.summary(taskId);
+    const label = taskLabel(task);
+    copies.setLeaving(taskId, true);
+    const stopped = await deps.stopper.stop(taskId, `${label} is on another machine now`);
+    const root = s.projects.get(task.projectId).workspaceRoot;
+    const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [] };
+    if (!root) return nothing;
+    // Read again: the stop may have linked or ended something.
+    const now = s.tasks.summary(taskId);
+    const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
+    const found = await taskBranches({ task: now, root, defaultBranch, runGit: deps.runGit });
+    const worktrees = new Set(worktreesOf(s, taskId, true));
+    for (const link of now.links) {
+      if (link.kind !== "t3_thread") continue;
+      const path = await deps.threadWorktree(link).catch(() => null);
+      // A thread in the project's own checkout works in the user's folder, which is theirs to commit.
+      if (path && canonicalPath(path) !== canonicalPath(root)) worktrees.add(path);
+    }
+    const own = new Set([...worktrees].map(canonicalPath));
+    const pushed = await pushLeftovers({
+      runGit: deps.runGit,
+      worktrees: [...worktrees],
+      root,
+      branches: found.filter((b) => !b.inactive).map((b) => b.name),
+      never: [defaultBranch, now.integrationBranch].filter((name): name is string => !!name),
+      mergedHeads: mergedHeadsOf(now.links),
+      commitMessage: `wip: what ${machine} had left of ${label}`,
+    });
+    // A worktree of the task's branch that nobody made for an agent: whatever is uncommitted there is said, not taken.
+    for (const branch of found) {
+      if (!branch.worktreePath || own.has(canonicalPath(branch.worktreePath))) continue;
+      const status = await deps.runGit(["status", "--porcelain"], branch.worktreePath).catch(() => null);
+      if (!status?.stdout.trim()) continue;
+      pushed.kept.push({
+        path: branch.worktreePath,
+        branch: branch.name,
+        why: "uncommitted",
+        detail: "it isn't a worktree made for the task",
+      });
+    }
+    return { ...nothing, ...pushed };
+  };
+
   return {
+    async giveUp(taskId) {
+      const s = deps.services();
+      const copies = s.workingCopies;
+      if (copies.role(taskId) !== "held") {
+        throw new AppError("NOT_FOUND", `${s.settings.get().machineName} doesn't hold this task`);
+      }
+      const known = copies.gaveUp(taskId);
+      if (known) return known;
+      const going = givingUp.get(taskId);
+      if (going) return going;
+      const next = giveUpNow(taskId)
+        .then((report) => {
+          // Kept after all, or released, while it went on.
+          if (copies.leaving(taskId)) copies.setGaveUp(taskId, report);
+          return report;
+        })
+        .finally(() => givingUp.delete(taskId));
+      givingUp.set(taskId, next);
+      return next;
+    },
+
+    keep: (taskId) => deps.services().workingCopies.setLeaving(taskId, null),
+
     async release(taskId, query) {
       const s = deps.services();
       const copies = s.workingCopies;

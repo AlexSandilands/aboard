@@ -54,6 +54,8 @@ export const CLOUD_STANDS = {
   fleet: PARTLY,
   runnerHost: HERE,
   fleetSync: HERE,
+  // On the machine holding the task. Nothing works on one the server holds.
+  stopTask: HERE,
   heldFreshness: HERE,
   sailSync: HERE,
   remoteWork: HERE,

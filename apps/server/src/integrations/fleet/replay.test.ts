@@ -1,5 +1,5 @@
 import { ATTENTION_REQUEST_KEY } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 
 // Replay of a machine's change log on the board, and the board's own edits to a task the machine holds.
@@ -406,12 +406,16 @@ describe("taking a task back by force", () => {
     expect(back?.lastNote?.text).toBe("Never mind");
     expect(back?.events.find((e) => e.type === "released")?.payload).toMatchObject({ forced: true });
 
-    // What the machine did since is not the board's any more, and it is told to drop the task.
+    // What the machine did since is not the board's any more: it is in the Logbook, and the machine gives its copy up.
     runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
     await link(true);
     await sync();
     expect(onBoard().status).toBe("planned");
-    expect(runner.services.workingCopies.role(task.id)).toBeNull();
+    await vi.waitFor(() => expect(runner.services.workingCopies.role(task.id)).toBeNull());
+    expect(onBoard().events.find((e) => e.type === "late_update_refused")?.payload).toEqual({
+      machine: "engine",
+      changes: [{ what: "moved it from planned to in_progress" }],
+    });
   });
 
   it("leaves what the machine logged before a second hand-over out of the board", async () => {

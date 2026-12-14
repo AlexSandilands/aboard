@@ -22,6 +22,8 @@ export interface ShellRequest {
   /** Added to the server's environment, after the board's own variables are taken out. */
   env: Record<string, string>;
   timeoutMs: number;
+  /** Ends the command and what it started when aborted. */
+  signal?: AbortSignal;
 }
 
 export interface ShellResult {
@@ -71,6 +73,7 @@ export const runShellCommand: RunShell = async (request) => {
     env: childEnvironment(request.env),
     timeoutMs: request.timeoutMs,
     tail: SHELL_OUTPUT_TAIL,
+    ...(request.signal ? { signal: request.signal } : {}),
   });
   return { exitCode, output, timedOut };
 };

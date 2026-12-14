@@ -515,6 +515,7 @@ export const AttentionReason = z.object({
     "import_failed",
     "sail",
     "agent_request",
+    "machine_disconnected",
   ]),
   severity: z.enum(["warning", "error"]),
   message: z.string(),
@@ -677,6 +678,8 @@ export const TaskHold = z.object({
   machineId: z.string(),
   machineName: z.string(),
   since: IsoDate,
+  /** Since when the board counts the machine as disconnected (nothing heard for five minutes); null while it doesn't. */
+  disconnectedAt: IsoDate.nullable().optional(),
   /** Edits made on the board that the machine hasn't taken yet: they show here already, and may still be refused. */
   waiting: z.number().int().nonnegative(),
   /** The steps those edits change, so the panel can mark them as waiting. */
@@ -698,6 +701,21 @@ export const TaskRanOn = z.object({
   prefix: z.string(),
 });
 export type TaskRanOn = z.infer<typeof TaskRanOn>;
+
+/**
+ * The branch a task's work goes on since it was reassigned to another machine (fleet.md#handover-branches): made fresh
+ * from what was pushed of the branch before it, which nothing on the task writes to again.
+ */
+export const WorkingBranch = z.object({
+  /** Null when origin had none of the branches before it: the next agent makes one from the task's usual base. */
+  name: z.string().min(1).nullable(),
+  /** The branch it was forked from, and the commit it started at; null with `name`. */
+  from: z.string().min(1).nullable(),
+  base: z.string().min(1).nullable(),
+  /** Every branch the task's work was on before, oldest first: kept on origin as a record. */
+  retired: z.array(z.string()),
+});
+export type WorkingBranch = z.infer<typeof WorkingBranch>;
 
 export const TaskSummary = z.object({
   id: z.string(),
@@ -786,6 +804,8 @@ export const TaskSummary = z.object({
    * branch, which the task starts from and opens its pull request against. Null otherwise.
    */
   integrationBranch: z.string().nullable(),
+  /** Set once the task was reassigned to another machine with work pushed; null or absent otherwise. */
+  workingBranch: WorkingBranch.nullable().optional(),
   /** An integration epic's merge into the default branch; null for anything else. */
   integrationMerge: IntegrationMerge.nullable(),
   /** Local review badge; null when the task has never been reviewed. */

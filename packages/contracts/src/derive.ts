@@ -83,6 +83,8 @@ export interface AttentionInput {
   sail?: string | null;
   /** An agent's standing request for the user (request_attention); null when none. */
   request?: AttentionRequest | null;
+  /** The machine holding the task, when the board has lost contact with it; null otherwise. */
+  disconnected?: { machineId: string; machineName: string; since: string } | null;
   /** What the user dismissed on this task. One hides a reason only while its fingerprint still matches. */
   dismissals?: ReadonlyArray<AttentionDismissal>;
 }
@@ -99,7 +101,16 @@ export function deriveAttention(input: AttentionInput): {
   attention: AttentionReason[];
   dismissed: DismissedAttention[];
 } {
-  const { phases, links, status, review = null, issueImport = null, sail = null, request = null } = input;
+  const {
+    phases,
+    links,
+    status,
+    review = null,
+    issueImport = null,
+    sail = null,
+    request = null,
+    disconnected = null,
+  } = input;
   const reasons: AttentionReason[] = [];
   if (request) {
     reasons.push({
@@ -108,6 +119,16 @@ export function deriveAttention(input: AttentionInput): {
       message: request.message,
       key: ATTENTION_REQUEST_KEY,
       fingerprint: request.requestedAt,
+    });
+  }
+  // Done work waits on nothing there but the hand-back, which comes by itself.
+  if (disconnected && status !== "done") {
+    reasons.push({
+      kind: "machine_disconnected",
+      severity: "warning",
+      message: `${disconnected.machineName} is disconnected`,
+      key: `machine:${disconnected.machineId}`,
+      fingerprint: disconnected.since,
     });
   }
   if (sail) {

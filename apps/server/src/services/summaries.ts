@@ -166,6 +166,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       machineId: hold.machineId,
       machineName: machines.get(hold.machineId)?.name ?? "a machine",
       since: hold.heldAt,
+      disconnectedAt: machines.get(hold.machineId)?.disconnectedAt ?? null,
       waiting: count,
       waitingSteps: [...new Set(steps)],
       waitingEvents: open.flatMap((edit) => edit.eventIds),
@@ -187,6 +188,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     const review = deriveReviewSummary(rounds, findings, reviewMaxRounds, cleanPrReviewByTask.get(record.id) ?? null);
     const issueImport = toTaskImport(importsByTask.get(record.id));
     const blockedBy = relatedTasks(relations.filter((r) => r.blockedId === record.id).map((r) => r.blockerId));
+    const hold = holdOf(record.id);
     const attention = deriveAttention({
       phases,
       links,
@@ -196,13 +198,16 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       issueImport,
       sail: sailByTask.get(record.id) ?? null,
       request: record.attentionRequest,
+      disconnected: hold?.disconnectedAt
+        ? { machineId: hold.machineId, machineName: hold.machineName, since: hold.disconnectedAt }
+        : null,
       dismissals: dismissalsByTask.get(record.id) ?? [],
     });
     const summary: TaskSummary = {
       id: record.id,
       number: record.number,
       numberPrefix: record.numberPrefix,
-      hold: holdOf(record.id),
+      hold,
       ...(waitingOn.has(record.id) ? { waitingOnHeld: waitingOn.get(record.id) } : {}),
       runOn: record.runOn,
       ranOn: record.ranOn
@@ -247,6 +252,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       dueDate: record.dueDate,
       delivery: record.kind === "epic" ? record.delivery : null,
       integrationBranch: integrationBranchOf(record, record.parentId ? referenced.get(record.parentId) : undefined),
+      workingBranch: record.workingBranch,
       integrationMerge: epicBranchMerge(record, links),
       review,
       suggestedModel: record.suggestedModel,

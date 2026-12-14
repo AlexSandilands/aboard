@@ -1,0 +1,374 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import type { LogbookEntry } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
+import { createGitFixture, git } from "../../test/gitRepo.ts";
+import { testEnv } from "../../test/gitEnv.ts";
+import { createWorktree } from "../../sail/worktrees.ts";
+import { defaultRunGit, type RunGit } from "../backup.ts";
+import type { IntegrationOverrides } from "../index.ts";
+import type { FetchFn } from "../t3.ts";
+
+// Reassigning a task from a machine that went away to another one (docs/features/fleet.md#reassigning-a-task), with
+// real git: one origin, and each machine's own clone and worktrees. "engine" has the task, "laptop" takes it over.
+
+const stops: Array<() => void> = [];
+afterEach(() => {
+  for (const stop of stops.splice(0).toReversed()) stop();
+});
+
+const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }, { title: "Test it" }] }] };
+
+const typed = (events: readonly LogbookEntry[], type: string) =>
+  events.filter((e) => e.type === type).map((e) => e.payload);
+
+async function setup(laptopOverrides: IntegrationOverrides = {}) {
+  const repo = createGitFixture();
+  stops.push(() => repo.cleanup());
+  const clone = (name: string) => {
+    const dir = join(repo.root, name);
+    execFileSync("git", ["clone", "--quiet", repo.origin, dir], { env: testEnv(), stdio: "ignore" });
+    return dir;
+  };
+  /** Every git command a machine ran, to look for a push by force. */
+  const ran: string[][] = [];
+  const recording: RunGit = (args, cwd) => {
+    ran.push(args);
+    return defaultRunGit(args, cwd);
+  };
+  const engineRepo = clone("engine-app");
+  const laptopRepo = clone("laptop-app");
+  const worktrees = join(repo.root, "engine-worktrees");
+  mkdirSync(worktrees);
+  const pair = await createBoardAndRunner({
+    remotes: { "/work/app": "git@github.com:acme/app.git" },
+    autoSetUp: false,
+    runnerWorktreesDir: worktrees,
+    runner: { sailGit: recording, log: { warn: () => {} } },
+  });
+  stops.push(pair.stop);
+  const { board, runner: engine, machine, sync, link } = pair;
+  const laptop = await pair.addRunner("laptop", {
+    integrations: { sailGit: recording, log: { warn: () => {} }, ...laptopOverrides },
+  });
+  const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
+  const copied = {
+    id: project.id,
+    title: "App",
+    remote: "github.com/acme/app",
+    remoteUrl: "git@github.com:acme/app.git",
+  };
+  engine.services.workingCopies.setCheckout(copied, engineRepo);
+  laptop.app.services.workingCopies.setCheckout(copied, laptopRepo);
+
+  const task = board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN });
+  await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+
+  // The agent on engine: a worktree of its own, one commit pushed.
+  const worktree = await createWorktree(defaultRunGit, {
+    repo: engineRepo,
+    root: worktrees,
+    taskNumber: task.number,
+    runId: randomUUID(),
+  });
+  const commit = (file: string, message: string) => {
+    writeFileSync(join(worktree.path, file), `${message}\n`);
+    git(worktree.path, "add", file);
+    git(worktree.path, "commit", "--quiet", "-m", message);
+    return git(worktree.path, "rev-parse", "HEAD");
+  };
+  const pushedSha = commit("one.txt", "pushed work");
+  git(worktree.path, "push", "--quiet", "origin", worktree.branch);
+  engine.services.links.add(
+    task.id,
+    {
+      agentSession: {
+        harness: "claude-code",
+        sessionId: randomUUID(),
+        cwd: worktree.path,
+        machine: { id: engine.instanceId, name: "engine" },
+      },
+    },
+    "claude",
+  );
+  engine.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+  await sync();
+  await board.integrations.fleetSync.readBranches(machine.id);
+
+  const onBoard = () => board.services.tasks.detail(task.id);
+  const readLaptop = () => board.integrations.fleetSync.pump(laptop.machine.id);
+  const reassign = async () => {
+    const detail = await board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user");
+    await readLaptop();
+    return detail;
+  };
+  /** Reads engine's log until it has given the task up and said so. */
+  const engineLetsGo = async () => {
+    await sync();
+    await vi.waitFor(() => expect(engine.services.workingCopies.role(task.id)).not.toBe("held"), { timeout: 20_000 });
+    await sync();
+  };
+  const originHead = (branch: string) => git(repo.origin, "rev-parse", `refs/heads/${branch}`);
+  const originBranches = () => git(repo.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n");
+  return {
+    board,
+    engine,
+    machine,
+    laptop,
+    project,
+    task,
+    repo,
+    engineRepo,
+    worktree,
+    commit,
+    pushedSha,
+    ran,
+    sync,
+    link,
+
+    onBoard,
+    reassign,
+    engineLetsGo,
+    originHead,
+    originBranches,
+    readLaptop,
+  };
+}
+
+describe("reassigning a task", () => {
+  it("moves it to the new machine on a fresh branch from what was pushed", async () => {
+    const t = await setup();
+    const unpushed = t.commit("two.txt", "never pushed");
+    await t.link(false);
+
+    const detail = await t.reassign();
+    expect(detail.hold).toMatchObject({ machineId: t.laptop.machine.id, machineName: "laptop" });
+    const fresh = `${t.worktree.branch}-laptop`;
+    expect(t.onBoard().workingBranch).toEqual({
+      name: fresh,
+      from: t.worktree.branch,
+      base: t.pushedSha,
+      retired: [t.worktree.branch],
+    });
+    expect(t.originHead(fresh)).toBe(t.pushedSha);
+    expect(t.originHead(t.worktree.branch)).toBe(t.pushedSha);
+    expect(t.pushedSha).not.toBe(unpushed);
+    expect(t.onBoard().runOn).toBe(t.laptop.machine.id);
+
+    const { events } = t.onBoard();
+    expect(typed(events, "reassigned")).toEqual([{ from: "engine", to: "laptop" }]);
+    expect(typed(events, "branch_forked")).toEqual([
+      { machine: "engine", branch: fresh, from: t.worktree.branch, base: t.pushedSha },
+    ]);
+    // What the new machine's agents are given to start from: the fresh branch, never the old one.
+    const state = await t.laptop.app.integrations.runnerHost.release.codeState(t.task.id);
+    expect(state.branch).toBe(fresh);
+  });
+
+  it("refuses what the old machine says afterwards, in the Logbook, and has it stop and push to its own branch", async () => {
+    const t = await setup();
+    await t.link(false);
+    const left = t.commit("two.txt", "leftover work");
+    writeFileSync(join(t.worktree.path, "three.txt"), "not committed\n");
+    writeFileSync(join(t.worktree.path, ".env"), "TOKEN=secret\n");
+    const step = t.engine.services.tasks.detail(t.task.id).phases[0]!.steps[0]!;
+    t.engine.services.plans.updateStep(step.id, { status: "done", notes: "Wrote it" }, "claude");
+    t.engine.services.tasks.addNote(t.task.id, "Half way there", "claude");
+    await t.reassign();
+    const before = t.onBoard();
+
+    await t.link(true);
+    await t.engineLetsGo();
+
+    const after = t.onBoard();
+    expect(after.hold?.machineId).toBe(t.laptop.machine.id);
+    expect(after.phases).toEqual(before.phases);
+    expect(after.workingBranch).toEqual(before.workingBranch);
+    expect(typed(after.events, "late_update_refused").flatMap((p) => (p as { changes: unknown[] }).changes)).toEqual([
+      { what: 'marked step 1.1 "Write it" done', text: "Wrote it" },
+      { what: "wrote a note", text: "Half way there" },
+    ]);
+
+    // Pushed to the branch it was on, and nowhere else.
+    const tip = t.originHead(t.worktree.branch);
+    expect(git(t.repo.origin, "merge-base", "--is-ancestor", left, tip)).toBe("");
+    expect(git(t.repo.origin, "show", "--name-only", "--format=", tip)).toBe("three.txt");
+    expect(t.originHead(`${t.worktree.branch}-laptop`)).toBe(t.pushedSha);
+    expect(t.originBranches().toSorted()).toEqual(
+      ["feature", "main", t.worktree.branch, `${t.worktree.branch}-laptop`].toSorted(),
+    );
+    const [gaveUp] = typed(after.events, "machine_gave_up");
+    expect(gaveUp).toMatchObject({
+      machine: "engine",
+      pushed: [
+        { branch: t.worktree.branch, count: 2, commits: [{ sha: tip }, { sha: left, subject: "leftover work" }] },
+      ],
+      kept: [{ path: t.worktree.path, why: "uncommitted", detail: expect.stringContaining(".env") }],
+    });
+    // The worktree itself stays, with what wasn't pushed.
+    expect(existsSync(join(t.worktree.path, ".env"))).toBe(true);
+    const pushes = t.ran.filter((args) => args[0] === "push");
+    expect(pushes.length).toBeGreaterThan(0);
+    for (const args of pushes) expect(args.join(" ")).not.toMatch(/force|(^|\s)-f\b|\s\+/);
+
+    // Said once, and the machine can have the task again.
+    await t.sync();
+    expect(typed(t.onBoard().events, "machine_gave_up")).toHaveLength(1);
+    expect(t.board.services.holds.lost(t.task.id, t.machine.id)).toBeNull();
+  });
+
+  it("never writes over a branch that moved on meanwhile", async () => {
+    const t = await setup();
+    await t.link(false);
+    t.commit("two.txt", "leftover work");
+    // Someone else pushed to the old branch while the machine was away.
+    git(t.repo.checkout, "fetch", "--quiet", "origin");
+    git(t.repo.checkout, "checkout", "--quiet", "-b", "theirs", `origin/${t.worktree.branch}`);
+    writeFileSync(join(t.repo.checkout, "theirs.txt"), "theirs\n");
+    git(t.repo.checkout, "add", "theirs.txt");
+    git(t.repo.checkout, "commit", "--quiet", "-m", "theirs");
+    git(t.repo.checkout, "push", "--quiet", "origin", `theirs:${t.worktree.branch}`);
+    const theirs = t.originHead(t.worktree.branch);
+    await t.reassign();
+
+    await t.link(true);
+    await t.engineLetsGo();
+    expect(t.originHead(t.worktree.branch)).toBe(theirs);
+    expect(typed(t.onBoard().events, "machine_gave_up")).toMatchObject([
+      { pushed: [], kept: [{ path: t.worktree.path, branch: t.worktree.branch, why: "diverged" }] },
+    ]);
+  });
+
+  it("has a machine that still answers stop and push first, so the new branch has its last work", async () => {
+    const t = await setup();
+    const last = t.commit("two.txt", "last work");
+    t.engine.services.tasks.addNote(t.task.id, "Not read yet", "claude");
+    await t.reassign();
+    expect(t.onBoard().workingBranch?.base).toBe(last);
+    // Its last word was applied, not refused.
+    expect(typed(t.onBoard().events, "note")).toEqual([{ text: "Not read yet" }]);
+    await t.engineLetsGo();
+    expect(typed(t.onBoard().events, "late_update_refused")).toEqual([]);
+    expect(typed(t.onBoard().events, "machine_gave_up")).toMatchObject([{ pushed: [{ commits: [{ sha: last }] }] }]);
+  });
+
+  it("leaves the task where it was when the new machine can't take it", async () => {
+    const t = await setup();
+    // Origin refuses the new branch.
+    const hook = join(t.repo.origin, "hooks", "pre-receive");
+    writeFileSync(hook, "#!/bin/sh\necho nope >&2\nexit 1\n", { mode: 0o755 });
+    await expect(t.reassign()).rejects.toThrow(/laptop couldn't push the new branch/);
+    expect(t.onBoard().hold?.machineName).toBe("engine");
+    expect(t.onBoard().workingBranch).toBeNull();
+    expect(t.laptop.app.services.workingCopies.role(t.task.id)).toBeNull();
+    // Work may go on there.
+    expect(t.engine.services.workingCopies.leaving(t.task.id)).toBe(false);
+    expect(t.engine.services.workingCopies.role(t.task.id)).toBe("held");
+  });
+
+  it("is refused for a machine that isn't there, the one that has it, and a task nobody holds", async () => {
+    const t = await setup();
+    const { fleetSync, fleet } = t.board.integrations;
+    await expect(fleetSync.reassign(t.task.id, t.machine.id, "user")).rejects.toThrow("engine already has #1");
+    t.laptop.net.up = false;
+    await fleet.check(t.laptop.machine.id).catch(() => {});
+    await expect(fleetSync.reassign(t.task.id, t.laptop.machine.id, "user")).rejects.toThrow("laptop isn't connected");
+    expect(t.engine.services.workingCopies.leaving(t.task.id)).toBe(false);
+    const own = t.board.services.tasks.create({ projectId: t.project.id, title: "Here", plan: PLAN });
+    await expect(fleetSync.reassign(own.id, t.machine.id, "user")).rejects.toThrow("isn't held by a machine");
+  });
+
+  describe("with a pull request open from the old branch", () => {
+    const OLD = "https://github.com/acme/app/pull/7";
+    const openPr = (t: Awaited<ReturnType<typeof setup>>) => {
+      t.board.services.links.add(t.task.id, { value: OLD }, "user");
+      const link = t.onBoard().links.find((l) => l.kind === "pr")!;
+      t.board.services.links.setSnapshot(link.id, {
+        state: "open",
+        title: "Ship it",
+        checks: "passing",
+        reviewDecision: null,
+        mergeable: "mergeable",
+        headRef: t.worktree.branch,
+        updatedAt: null,
+      } as never);
+    };
+    const prLinks = (t: Awaited<ReturnType<typeof setup>>) =>
+      t.onBoard().links.flatMap((l) => (l.kind === "pr" ? [l.url] : []));
+
+    it("opens one from the new branch in its place", async () => {
+      const gh = createFakeGithub();
+      gh.prs.set("acme/app#7", fakePr());
+      const fetch: FetchFn = async (url, init) =>
+        url.endsWith("/pulls/7")
+          ? Response.json({
+              number: 7,
+              html_url: OLD,
+              title: "Ship it",
+              body: "Why",
+              state: "open",
+              draft: false,
+              base: { ref: "main", sha: "b" },
+              head: { ref: "old", sha: "h" },
+            })
+          : gh.fetch(url, init);
+      const t = await setup({ runGh: gh.runGh, githubFetch: fetch });
+      openPr(t);
+      await t.link(false);
+      await t.reassign();
+      await vi.waitFor(async () => {
+        await t.readLaptop();
+        expect(prLinks(t)).toEqual(["https://github.com/acme/app/pull/101"]);
+      });
+      expect(gh.mutations).toMatchObject([
+        { operation: "CreatePullRequest", input: { headRefName: `${t.worktree.branch}-laptop`, baseRefName: "main" } },
+      ]);
+      expect(gh.prs.get("acme/app#7")!.state).toBe("OPEN");
+      expect(typed(t.onBoard().events, "branch_forked")).toMatchObject([{ pullRequests: [OLD] }]);
+    });
+
+    it("leaves a note for the next agent when none can be opened", async () => {
+      const t = await setup();
+      openPr(t);
+      await t.link(false);
+      await t.reassign();
+      await vi.waitFor(async () => {
+        await t.readLaptop();
+        expect(typed(t.onBoard().events, "note")).toEqual([
+          { text: expect.stringMatching(/No pull request could be opened from .*-laptop in the place of .*\/pull\/7/) },
+        ]);
+      });
+      expect(prLinks(t)).toEqual([]);
+    });
+  });
+
+  it("starts from the usual base when nothing was pushed, and says so", async () => {
+    const t = await setup();
+    git(t.repo.origin, "update-ref", "-d", `refs/heads/${t.worktree.branch}`);
+    await t.link(false);
+    await t.reassign();
+    expect(t.onBoard().workingBranch).toEqual({ name: null, from: null, base: null, retired: [t.worktree.branch] });
+    expect(typed(t.onBoard().events, "branch_forked")).toEqual([
+      { machine: "engine", branch: null, from: null, base: null },
+    ]);
+  });
+
+  it("gives the branch a new name each time, and takes the task back to a machine that had it", async () => {
+    const t = await setup();
+    await t.reassign();
+    await t.engineLetsGo();
+    const first = t.onBoard().workingBranch!.name!;
+    await t.board.integrations.fleetSync.reassign(t.task.id, t.machine.id, "user");
+    await t.sync();
+    expect(t.onBoard().hold?.machineName).toBe("engine");
+    expect(t.onBoard().workingBranch).toMatchObject({
+      name: `${first}-engine`,
+      from: first,
+      retired: [t.worktree.branch, first],
+    });
+  });
+});

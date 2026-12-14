@@ -24,6 +24,8 @@ import {
   waitingOnHeldText,
   pendingCloneOutcome,
   ranLabel,
+  reassignOptions,
+  reassignText,
   runOnChipText,
   runOnGroups,
   runOnMenuLabel,
@@ -379,6 +381,43 @@ describe("a machine that can't open CLI sessions", () => {
       value: "engine",
       detail: "Connected · no CLI sessions until it's fixed",
       disabled: false,
+    });
+  });
+});
+
+describe("reassigning a held task", () => {
+  const held = (status: "in_progress" | "done" = "in_progress") => ({ status, hold: hold(0) });
+  const laptop = machine("laptop");
+  const box = machine("box");
+
+  it("offers every other machine, and says why one can't have it", () => {
+    const checkouts: CheckoutOf = (id) =>
+      id === "laptop" ? { state: "ready", path: "~/app" } : { state: "missing", path: "~/old" };
+    expect(reassignOptions(held(), project, [engine, laptop, box, studio], checkouts)).toEqual([
+      { machineId: "laptop", name: "laptop", disabledReason: null },
+      { machineId: "box", name: "box", disabledReason: "~/old isn't there any more" },
+      { machineId: "studio", name: "studio", disabledReason: "Can't be reached" },
+    ]);
+    expect(reassignOptions(held("done"), project, [engine, laptop])).toEqual([]);
+    expect(reassignOptions({ status: "in_progress", hold: null }, project, [engine, laptop])).toEqual([]);
+  });
+
+  it("says what happens to the old machine's work, whether it is there or not", () => {
+    const placement = (connection: Machine["connection"]) =>
+      placementOf(task({ status: "in_progress", hold: hold(0) }), project, [machine("engine", connection)]) as Extract<
+        Placement,
+        { state: "held" }
+      >;
+    expect(reassignText(placement("connected"), "laptop")).toContain(
+      "engine stops its agent and pushes its work first.",
+    );
+    expect(reassignText(placement("unreachable"), "laptop")).toContain("Once engine is back, its agent is stopped");
+  });
+
+  it("knows a machine the board gave up as disconnected", () => {
+    const gone = { ...hold(0), disconnectedAt: "2026-12-14T10:00:00.000Z" };
+    expect(placementOf(task({ status: "in_progress", hold: gone }), project, [studio])).toMatchObject({
+      disconnected: true,
     });
   });
 });

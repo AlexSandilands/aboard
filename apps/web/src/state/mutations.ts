@@ -250,9 +250,15 @@ export const useSetRunOn = (taskId: string, { handOver, ...opts }: MutationOpts 
     },
   );
 };
+/** Moves a held task to another machine, which goes on from what the old one pushed (fleet.md#reassigning-a-task). */
+export const useReassign = (taskId: string, opts?: MutationOpts) =>
+  useApiMutation(
+    (machineId: string) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/reassign`, { body: { machineId } }),
+    opts,
+  );
 /**
- * Takes a started task back from the machine holding it. `force` doesn't wait for a machine that can't be reached,
- * and loses what it changed since. The server refuses while a run for the task is going there; the caller shows why.
+ * Takes a started task back from the machine holding it. `force` doesn't wait for a machine that can't be reached: what
+ * it changed since goes in the Logbook instead. The server refuses while a run for the task is going there; the caller shows why.
  */
 export const usePullBack = (taskId: string, opts?: MutationOpts) =>
   useApiMutation(

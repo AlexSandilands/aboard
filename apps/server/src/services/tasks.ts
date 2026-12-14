@@ -617,6 +617,7 @@ export function createTasksService(
           deletedAt: null,
           runOn: null,
           ranOn: null,
+          workingBranch: null,
         };
         repos.tasks.insert(task);
         fx.log(task.id, actor, "created", {

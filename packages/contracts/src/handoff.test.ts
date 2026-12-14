@@ -39,6 +39,16 @@ describe("taskHandoffPrompt", () => {
     expect(blocked).toContain("Blocked by");
   });
 
+  it("says which branch a reassigned task goes on on, and which are a record", () => {
+    const at = (workingBranch: object) =>
+      taskHandoffPrompt({ task: { ...task, workingBranch } as typeof task, boardUrl: "http://x", mode: "work" });
+    const forked = at({ name: "feat-laptop", from: "feat", base: "abcdef1234567", retired: ["feat"] });
+    expect(forked).toContain("`feat-laptop`, a fresh branch made from `feat` at abcdef1");
+    expect(forked).toContain("start from `origin/feat-laptop`");
+    expect(forked).toContain("Never push to `feat`: it is kept as a record.");
+    expect(at({ name: null, from: null, base: null, retired: [] })).toContain("start a new branch for it.");
+  });
+
   it("asks a planning session to collaborate and not implement", () => {
     const prompt = taskHandoffPrompt({ task, boardUrl: "http://x", mode: "plan" });
     expect(prompt).toContain("Let's plan #9");

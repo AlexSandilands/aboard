@@ -17,6 +17,7 @@ import {
   TaskKind,
   TaskResolution,
   TaskStatus,
+  WorkingBranch,
 } from "./schemas.ts";
 
 // Working copies and their change log (docs/features/fleet.md#held-tasks): what a board (bridge) and a
@@ -65,6 +66,8 @@ export const CopiedTaskFields = z.object({
   dueDate: DueDate.nullable(),
   attentionRequest: AttentionRequest.nullable(),
   suggestedModel: SuggestedModel.nullable(),
+  /** Added after format 3 without raising it, like prReviewers. */
+  workingBranch: WorkingBranch.nullable().optional(),
 });
 export type CopiedTaskFields = z.infer<typeof CopiedTaskFields>;
 
@@ -401,6 +404,20 @@ export function readChangeLogEntry(stored: StoredChangeLogEntry): ChangeLogEntry
   return parsed.data;
 }
 
+/**
+ * What a machine given another machine's task starts from (fleet.md#handover-branches): a fresh branch at what `origin`
+ * has of the old one.
+ */
+export const HandoverFork = z.object({
+  /** The machine that had the task, for the sentences. */
+  from: z.string(),
+  /** The branches its work may be on, likeliest first: the first one `origin` has is forked. */
+  branches: z.array(z.string()),
+  /** The task's open pull requests from those branches, whose place a new one from the fresh branch takes. */
+  pullRequests: z.array(z.object({ linkId: z.string(), url: z.string() })),
+});
+export type HandoverFork = z.infer<typeof HandoverFork>;
+
 /** `POST /fleet/tasks`: the board handing a task over. */
 export const HandOverRequest = z.object({
   identity: TaskIdentity,
@@ -422,8 +439,58 @@ export const HandOverRequest = z.object({
   checkouts: z.boolean().optional(),
   /** What the board calls the machine, for the sentences the machine answers with; its own name otherwise. */
   machineName: z.string().max(100).optional(),
+  /** Set when the task is taken over from another machine (the `reassign` capability). */
+  fork: HandoverFork.optional(),
 });
 export type HandOverRequest = z.infer<typeof HandOverRequest>;
+
+/** `GET`: a `TaskCodeState` (runOn.ts). */
+export const fleetTaskCodePath = (taskId: string): string => `${fleetTaskPath(taskId)}/code`;
+
+/** `POST`: stop what works on a task here (fleet.md#stopping-a-running-task). Answers a `StoppedWork`. */
+export const fleetTaskStopPath = (taskId: string): string => `${fleetTaskPath(taskId)}/stop`;
+
+/** What a stop ended on the machine asked, each as a short phrase, and what it couldn't or wouldn't end. */
+export const StoppedWork = z.object({
+  stopped: z.array(z.string()),
+  left: z.array(z.string()),
+});
+export type StoppedWork = z.infer<typeof StoppedWork>;
+
+/**
+ * `POST`: the board tells a machine it lost a task (fleet.md#the-old-machine-gives-up): it stops what works on it and
+ * pushes what it hadn't, each to the branch that work was on. Answers a `GaveUp`. The copy stays until the `DELETE`
+ * that follows, so an answer that got lost can be asked for again.
+ */
+export const fleetTaskGiveUpPath = (taskId: string): string => `${fleetTaskPath(taskId)}/give-up`;
+
+export const GaveUp = StoppedWork.extend({
+  /** The same each time it is asked about one loss, so the board writes it down once. */
+  id: z.string(),
+  pushed: z.array(
+    z.object({
+      branch: z.string(),
+      /** Newest first, at most 20 of them. */
+      commits: z.array(z.object({ sha: z.string(), subject: z.string() })),
+      count: z.number().int().positive(),
+    }),
+  ),
+  /** Work that stays on the machine, with where and why. */
+  kept: z.array(
+    z.object({
+      path: z.string(),
+      branch: z.string().nullable(),
+      /** `diverged`: `origin`'s branch has commits this one doesn't, and nothing is overwritten. */
+      why: z.enum(["diverged", "uncommitted", "failed"]),
+      detail: z.string(),
+    }),
+  ),
+});
+export type GaveUp = z.infer<typeof GaveUp>;
+
+/** `POST /api/tasks/:id/reassign`: the machine that takes the task over from the one holding it. */
+export const ReassignInput = z.object({ machineId: z.string().min(1) });
+export type ReassignInput = z.infer<typeof ReassignInput>;
 
 /** `PUT /fleet/references`. */
 export const ReferencesUpdate = z.object({

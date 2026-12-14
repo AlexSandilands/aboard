@@ -1,6 +1,7 @@
 import {
   MovedTo,
   TaskPrReviewers,
+  WorkingBranch,
   overrideValue,
   parseModelChoice,
   parseTaskNumberRef,
@@ -84,6 +85,8 @@ export interface TaskRecord {
   runOn: string | null;
   /** The last machine that held it, kept once it is back (fleet.md#where-a-task-ran); null if none did. */
   ranOn: RanOnRecord | null;
+  /** The branch its work goes on since it was reassigned to another machine; null for one that never was. */
+  workingBranch: WorkingBranch | null;
 }
 
 /** A machine a task ran on. `machineId` is null once the machine is unknown here (a restore on another board). */
@@ -136,6 +139,7 @@ interface TaskRow {
   ran_on_machine_id: string | null;
   ran_on_machine_name: string | null;
   ran_on_machine_prefix: string | null;
+  working_branch_json: string | null;
 }
 
 /** A stored reviewers override, or null when it is none of the shapes (a hand-edited database). */
@@ -188,6 +192,7 @@ const toRecord = (r: TaskRow): TaskRecord => ({
     r.ran_on_machine_name !== null
       ? { machineId: r.ran_on_machine_id, name: r.ran_on_machine_name, prefix: r.ran_on_machine_prefix ?? "" }
       : null,
+  workingBranch: WorkingBranch.safeParse(parseJson(r.working_branch_json)).data ?? null,
 });
 
 const toRow = (t: TaskRecord): TaskRow => ({
@@ -233,6 +238,7 @@ const toRow = (t: TaskRecord): TaskRow => ({
   ran_on_machine_id: t.ranOn?.machineId ?? null,
   ran_on_machine_name: t.ranOn?.name ?? null,
   ran_on_machine_prefix: t.ranOn?.prefix ?? null,
+  working_branch_json: t.workingBranch ? JSON.stringify(t.workingBranch) : null,
 });
 
 export interface TaskFilter {

@@ -53,6 +53,13 @@ const names = (links: TaskLink[], opts?: Parameters<typeof linkBranches>[1]) =>
   linkBranches(links, opts).map((b) => b.name);
 
 describe("linkBranches", () => {
+  it("leads with the branch a reassigned task goes on on, and never offers the ones it was on", () => {
+    const links = [pr(1, "old", "open", "2026-11-01T00:00:00Z"), thread("a", "new-thread", "2026-11-02T00:00:00Z")];
+    const working = { name: "old-laptop", from: "old", base: "abc1234", retired: ["old"] };
+    expect(names(links, { working })).toEqual(["old-laptop", "new-thread"]);
+    expect(names(links, { working: { ...working, name: null, from: null, base: null } })).toEqual(["new-thread"]);
+  });
+
   it("puts open PRs first, then other active branches newest first, then merged or closed ones", () => {
     const links = [
       pr(1, "old-merged", "merged", "2026-11-01T00:00:00Z"),

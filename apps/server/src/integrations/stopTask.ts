@@ -1,0 +1,167 @@
+import { AGENT_HARNESSES, isRunningSession, taskLabel, type StoppedWork, type TaskLink } from "@repo/contracts";
+import { canonicalPath, isInside } from "../sail/worktrees.ts";
+import { RunAbandonedError, type Runner } from "../sail/types.ts";
+import type { Services } from "../services/types.ts";
+import type { AgentSessionsIntegration } from "./agentSessions.ts";
+import type { MachineJobs } from "./fleet/jobs.ts";
+import type { T3Integration, ThreadLink } from "./t3.ts";
+import { logInfo, messageOf, type Logger } from "./util.ts";
+
+// Stopping what works on a task on this computer (docs/features/fleet.md#stopping-a-running-task): Sail's headless
+// runs, the board's commands and scripts, threads in this computer's T3 Code, and CLI sessions in the worktrees made
+// for them. The agent is ended, its work stays where it is.
+
+/** How long a stopped run gets to end (its processes are killed first) before it is told of as left. */
+const SETTLE_MS = 15_000;
+
+export interface TaskStopper {
+  /** `inner`, with each task's runs stoppable. Every run on this computer goes through it. */
+  runner(inner: Runner): Runner;
+  /** Stops what works on the task here. Never throws: what it couldn't stop is in `left`, as a short phrase each. */
+  stop(taskId: string, reason: string): Promise<StoppedWork>;
+}
+
+export function createTaskStopper(deps: {
+  services: () => Pick<Services, "tasks" | "workingCopies">;
+  jobs: Pick<MachineJobs, "stopFor">;
+  t3: Pick<T3Integration, "interruptThread">;
+  /** Whether a thread is in this computer's T3 Code, which alone can stop it. */
+  ownThread: (link: ThreadLink) => boolean;
+  sessions: () => Pick<AgentSessionsIntegration, "end">;
+  /** This server's instance id: a session that names another machine ran there. */
+  instanceId: string;
+  /** Where this computer makes worktrees for agents. A session anywhere else may be the user's own. */
+  worktreesDir: string;
+  settleMs?: number;
+  log?: Logger;
+}): TaskStopper {
+  const log = deps.log ?? console;
+  interface Going {
+    name: string;
+    controller: AbortController;
+    done: Promise<void>;
+  }
+  const going = new Map<string, Set<Going>>();
+
+  const linksOf = (taskId: string): TaskLink[] => {
+    try {
+      return deps.services().tasks.summary(taskId).links;
+    } catch {
+      return [];
+    }
+  };
+
+  const stopThreads = async (taskId: string, reason: string, out: StoppedWork): Promise<void> => {
+    for (const link of linksOf(taskId)) {
+      if (link.kind !== "t3_thread" || !deps.ownThread(link)) continue;
+      const name = `the T3 Code thread "${link.snapshot?.title ?? link.ref.threadId}"`;
+      try {
+        if (await deps.t3.interruptThread(link, reason)) out.stopped.push(name);
+      } catch (error) {
+        // One that wasn't working when last read has nothing to stop, whatever T3 Code says now.
+        const status = link.snapshot?.status;
+        if (status === "done" || status === "idle" || status === "failed") continue;
+        out.left.push(`${name} (${messageOf(error)})`);
+      }
+    }
+  };
+
+  const stopSessions = async (taskId: string, out: StoppedWork): Promise<void> => {
+    const root = canonicalPath(deps.worktreesDir);
+    for (const link of linksOf(taskId)) {
+      if (link.kind !== "agent_session") continue;
+      if (link.ref.machine && link.ref.machine.id !== deps.instanceId) continue;
+      const name = `the ${AGENT_HARNESSES[link.ref.harness].label} session in ${link.ref.cwd}`;
+      try {
+        if (!isInside(canonicalPath(link.ref.cwd), root)) {
+          if (isRunningSession(link.snapshot?.status))
+            out.left.push(`${name} (it isn't in a worktree made for the task)`);
+          continue;
+        }
+        const ended = await deps.sessions().end(link);
+        if (ended === "stopped") out.stopped.push(name);
+        else if (ended === "still_running") out.left.push(`${name} (it wouldn't end)`);
+        else if (ended === "in_app" && link.snapshot?.status === "busy") out.left.push(`${name} (an app runs it)`);
+      } catch (error) {
+        out.left.push(`${name} (${messageOf(error)})`);
+      }
+    }
+  };
+
+  return {
+    runner: (inner) => ({
+      async start(request, update) {
+        const { taskId } = request.run;
+        if (!taskId) return inner.start(request, update);
+        // Being given up to another machine (runnerRelease.ts): nothing new starts on it here.
+        if (deps.services().workingCopies.leaving(taskId)) {
+          throw new RunAbandonedError("the task is on another machine now");
+        }
+        const controller = new AbortController();
+        const { signal } = controller;
+        let finished!: () => void;
+        const mine: Going = {
+          name: request.label ?? request.run.automation,
+          controller,
+          done: new Promise<void>((resolve) => (finished = resolve)),
+        };
+        const all = going.get(taskId) ?? new Set();
+        going.set(taskId, all.add(mine));
+        try {
+          const result = await inner.start(
+            {
+              ...request,
+              signal: request.signal ? AbortSignal.any([request.signal, signal]) : signal,
+              stillWanted: () => !signal.aborted && (request.stillWanted?.() ?? true),
+            },
+            update,
+          );
+          if (!signal.aborted) return result;
+          // Its thread started while it was being stopped.
+          await stopThreads(taskId, messageOf(signal.reason), { stopped: [], left: [] });
+          throw signal.reason;
+        } catch (error) {
+          // However it ended, it was stopped.
+          throw signal.aborted ? signal.reason : error;
+        } finally {
+          all.delete(mine);
+          if (all.size === 0) going.delete(taskId);
+          finished();
+        }
+      },
+    }),
+
+    async stop(taskId, reason) {
+      const out: StoppedWork = { stopped: [], left: [] };
+      const runs = [...(going.get(taskId) ?? [])];
+      for (const run of runs) run.controller.abort(new RunAbandonedError(reason));
+      for (const kind of deps.jobs.stopFor(taskId, reason))
+        out.stopped.push(`a ${kind === "shell" ? "command" : kind}`);
+      const settled = new Promise<"late">((resolve) => {
+        setTimeout(() => resolve("late"), deps.settleMs ?? SETTLE_MS).unref();
+      });
+      await Promise.all(
+        runs.map(async (run) => {
+          const late = (await Promise.race([run.done, settled])) === "late";
+          (late ? out.left : out.stopped).push(late ? `${run.name} (it is still ending)` : run.name);
+        }),
+      );
+      // After the runs: a thread one of them was starting is linked by now.
+      await stopThreads(taskId, reason, out);
+      await stopSessions(taskId, out);
+      const { tasks } = deps.services();
+      let label = taskId;
+      try {
+        label = taskLabel(tasks.summary(taskId));
+      } catch {
+        // Deleted meanwhile.
+      }
+      logInfo(
+        log,
+        "fleet",
+        `stopped ${label} (${reason}): ${out.stopped.join(", ") || "nothing was going"}${out.left.length > 0 ? `; left: ${out.left.join(", ")}` : ""}`,
+      );
+      return out;
+    },
+  };
+}

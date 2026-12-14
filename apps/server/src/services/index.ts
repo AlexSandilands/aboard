@@ -57,6 +57,7 @@ import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
 import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
+import { createDisconnectsService } from "./disconnects.ts";
 import type { T3ThreadUsage } from "../integrations/t3Usage.ts";
 import { createSuggestionsService } from "./suggestions.ts";
 import { createTemplatesService } from "./templates.ts";
@@ -310,10 +311,11 @@ export function createServices(deps: ServiceDeps): Services {
       keepRun: (run, machine) => all!.sail.keepFromMachine(run, machine),
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
-      endMachineRuns: (machineId, error) => void all!.sail.endMachineRuns(machineId, error),
+      endMachineRuns: (machineId, error, taskId) => void all!.sail.endMachineRuns(machineId, error, taskId),
       automationTitle: (key) => automationTitleOf(automations(), key),
       takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
+    disconnects: createDisconnectsService(core, { tasks: () => all!.tasks }),
     heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,
     runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),

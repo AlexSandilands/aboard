@@ -18,6 +18,7 @@ import { isTransientHostError, rateLimitOf, StaleReviewError } from "./gitHost.t
 import { GithubApiError } from "./githubApi.ts";
 import { mapPrSnapshot } from "./githubSnapshot.ts";
 import { MergeTargetError } from "./prMerge.ts";
+import { createGithubHost } from "./githubHost.ts";
 import type { PrPollerServices } from "./prPoller.ts";
 import type { FetchFn } from "./t3.ts";
 import type { LinkSnapshot, TasksService } from "../services/types.ts";
@@ -879,6 +880,43 @@ describe("the epic's pull request", () => {
     ]);
     expect(await github.ensureEpicPr(input)).toMatchObject({ number: 101, created: false });
     expect(gh.mutations).toHaveLength(1);
+  });
+
+  it("opens a pull request like the old one from the branch that goes on, once, and leaves the old one", async () => {
+    const gh = createFakeGithub();
+    gh.prs.set("o/r#7", fakePr({ headRefName: "feat/poller" }));
+    const fetch: FetchFn = async (url, init) =>
+      url.endsWith("/repos/o/r/pulls/7")
+        ? Response.json({
+            number: 7,
+            html_url: "https://github.com/o/r/pull/7",
+            title: "Add poller",
+            body: "Polls.\n",
+            state: "open",
+            draft: true,
+            base: { ref: "epic/3", sha: "b" },
+            head: { ref: "feat/poller", sha: "h" },
+          })
+        : gh.fetch(url, init);
+    const host = createGithubHost({ runGh: gh.runGh, fetch });
+    const ref = { host: "github.com", repo: "o/r", number: 7 };
+    const opened = { number: 101, url: "https://github.com/o/r/pull/101" };
+    expect(await host.continuePr(ref, "feat/poller-laptop")).toEqual({ ...opened, created: true });
+    expect(gh.mutations).toEqual([
+      {
+        operation: "CreatePullRequest",
+        input: {
+          repositoryId: "R_o/r",
+          baseRefName: "epic/3",
+          headRefName: "feat/poller-laptop",
+          title: "Add poller",
+          body: "Polls.\n\nCarries on from #7, whose branch `feat/poller` is left as it is.",
+          draft: true,
+        },
+      },
+    ]);
+    expect(await host.continuePr(ref, "feat/poller-laptop")).toEqual({ ...opened, created: false });
+    expect(gh.prs.get("o/r#7")!.state).toBe("OPEN");
   });
 
   it("refuses the default branch as the epic's branch, and updates a description", async () => {

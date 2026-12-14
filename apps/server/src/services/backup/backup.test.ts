@@ -574,6 +574,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           run_on: _ron,
           ran_on_machine_name: _rn,
           ran_on_machine_prefix: _rp,
+          working_branch_json: _wb,
           number_prefix: _np,
           attention_message: _atm,
           attention_actor: _aa,

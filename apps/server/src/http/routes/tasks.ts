@@ -11,6 +11,7 @@ import {
   LinkInput,
   MoveTaskInput,
   PlanInput,
+  ReassignInput,
   ReleaseInput,
   SetDeliveryInput,
   StartCustomHandoffInput,
@@ -163,6 +164,14 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     handle(async (c) =>
       c.json(await integrations.fleetSync.pullBack(taskId(c), await parseBody(c, ReleaseInput), actorOf(c))),
     ),
+  );
+  // Moving a started task from the machine holding it to another, which needn't be reachable (fleet.md#reassigning-a-task).
+  app.post(
+    "/api/tasks/:id/reassign",
+    handle(async (c) => {
+      const { machineId } = await parseBody(c, ReassignInput);
+      return c.json(await integrations.fleetSync.reassign(taskId(c), machineId, actorOf(c)));
+    }),
   );
   // Where the task runs (fleet.md#choosing-the-machine): set until it starts, by the user only. The panel's
   // pick also hands the task over (`handOver`, ADR 0023).

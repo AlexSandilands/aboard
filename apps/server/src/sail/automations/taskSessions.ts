@@ -48,12 +48,16 @@ export function sessionPr(task: Pick<TaskSummary, "links">): { link: PrLink; bra
   return null;
 }
 
-/** Where the session works: the open PR's branch at its head, else a new branch (an integration epic's, from it). */
+/**
+ * Where the session works: the open PR's branch at its head, else the branch made when the task was reassigned to
+ * another machine, else a new branch (an integration epic's, from it).
+ */
 export function sessionWorkspace(
-  task: Pick<TaskSummary, "links" | "integrationBranch">,
+  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">,
 ): Pick<RunnerRequest, "workspace" | "expectHead"> {
   const pr = sessionPr(task);
   if (pr) return { workspace: { branch: pr.branch }, expectHead: pr.head };
+  if (task.workingBranch?.name) return { workspace: { branch: task.workingBranch.name } };
   return task.integrationBranch ? { workspace: { prBase: task.integrationBranch } } : {};
 }
 
@@ -63,7 +67,9 @@ export function taskSessionPrompt(input: { task: TaskSummary; boardUrl: string; 
   const pr = sessionPr(task);
   const where = pr
     ? `Your work goes on the task's open pull request (${pr.link.url}): your worktree starts from its branch \`${pr.branch}\`, and the workspace note below says how to push to it. Don't open another pull request.`
-    : "Work from earlier sessions may only be on their own branches or worktrees, which you can't see: read the task's notes, steps and Logbook (get_task) first, and pick up from what they say is done.";
+    : task.workingBranch?.name
+      ? `Your work goes on the task's branch \`${task.workingBranch.name}\`, which your worktree starts from; the workspace note below says how to push to it.`
+      : "Work from earlier sessions may only be on their own branches or worktrees, which you can't see: read the task's notes, steps and Logbook (get_task) first, and pick up from what they say is done.";
   return [
     taskHandoffPrompt({ task, boardUrl: input.boardUrl, mode: "work", linkedThread: true }),
     "",

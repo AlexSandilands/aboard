@@ -102,6 +102,8 @@ function fakeProbe(
     },
     lockHolders: () => heldBy(locked),
     descendsFrom: () => false,
+    cwd: () => null,
+    end: () => {},
   };
   return { probe, calls };
 }
@@ -813,6 +815,78 @@ describe("the background poll", () => {
     return { integration, add, stored, runs, warnings, failListing: (e: Error | null) => (listError = e) };
   }
 
+  describe("ending a session", () => {
+    const probeOf = (alive: number[], own: Partial<ProcessProbe> = {}) => {
+      const ended: Array<[number, boolean]> = [];
+      const probe: ProcessProbe = {
+        ...fakeProbe(alive).probe,
+        end: (pid, force) => {
+          ended.push([pid, force]);
+          alive.splice(alive.indexOf(pid), 1);
+        },
+        ...own,
+      };
+      return { probe, ended };
+    };
+    const endOf = (integration: ReturnType<typeof pollWith>["integration"], link: TaskLink) =>
+      integration.end(link as Extract<TaskLink, { kind: "agent_session" }>);
+
+    it("asks a CLI's process to end, and leaves one an app runs", async () => {
+      const home = tempHome();
+      home.claudeFile(100, { sessionId: A, status: "busy", entrypoint: "cli" });
+      home.claudeFile(200, { sessionId: B, status: "busy", entrypoint: "sdk-ts" });
+      const { probe, ended } = probeOf([100, 200]);
+      const { integration, add } = pollWith(home, { probe });
+      expect(await endOf(integration, add(claude(A)))).toBe("stopped");
+      expect(await endOf(integration, add(claude(B)))).toBe("in_app");
+      expect(await endOf(integration, add(claude(A)))).toBe("not_running");
+      expect(ended).toEqual([[100, false]]);
+    });
+
+    it("ends a Codex process only when it runs in the session's folder", async () => {
+      const home = tempHome();
+      const ino = home.codexThreadLock(C);
+      const folder = join(home.root, "wt");
+      mkdirSync(folder);
+      const at = (cwd: string | null) => probeOf([1000], { lockHolders: () => heldBy([ino]), cwd: () => cwd });
+      // An app server that has the thread open runs elsewhere, and where nothing says it stays.
+      for (const cwd of [home.root, null]) {
+        const { probe, ended } = at(cwd);
+        const { integration, add } = pollWith(home, { probe });
+        expect(await endOf(integration, add(codex(C, folder)))).toBe("in_app");
+        expect(ended).toEqual([]);
+      }
+      const { probe, ended } = at(folder);
+      const { integration, add } = pollWith(home, { probe });
+      expect(await endOf(integration, add(codex(C, folder)))).toBe("stopped");
+      expect(ended).toEqual([[1000, false]]);
+    });
+
+    it("kills one that won't end when asked", async () => {
+      vi.useFakeTimers();
+      try {
+        const home = tempHome();
+        home.copilotLock(C, 300);
+        const alive = [300];
+        const forced: boolean[] = [];
+        const probe: ProcessProbe = {
+          ...fakeProbe(alive).probe,
+          end: (_pid, force) => {
+            forced.push(force);
+            if (force) alive.length = 0;
+          },
+        };
+        const { integration, add } = pollWith(home, { probe });
+        const ending = endOf(integration, add(copilot(C)));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await ending).toBe("stopped");
+        expect(forced).toEqual([false, true]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("still polls after a poll that failed", async () => {
     const home = tempHome();
     home.claudeFile(100, { sessionId: A, status: "idle" });
@@ -876,6 +950,8 @@ describe("the background poll", () => {
         startTimes: () => (hang ? new Promise(() => {}) : Promise.resolve(new Map([[100, "111"]]))),
         lockHolders: () => null,
         descendsFrom: () => false,
+        cwd: () => null,
+        end: () => {},
       };
       const { integration, add, stored, warnings } = pollWith(home, { probe });
       const link = add(claude(A));

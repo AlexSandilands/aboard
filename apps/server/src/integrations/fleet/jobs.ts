@@ -1,5 +1,5 @@
 import type { MachineJobError, MachineJobState } from "@repo/contracts";
-import { WorktreeHeadError } from "../../sail/types.ts";
+import { RunAbandonedError, WorktreeHeadError } from "../../sail/types.ts";
 import { messageOf } from "../util.ts";
 
 // A runner's jobs (docs/features/fleet.md#work-on-the-machine): work its board asked for on a task held
@@ -49,6 +49,8 @@ export interface MachineJobs {
   start<R extends JobRequest>(request: R, handler: JobHandler<R>, options?: JobOptions): MachineJobState;
   /** Stops a cancellable job that is still running; it ends as `cancelled`. False for any other. */
   cancel(id: string): boolean;
+  /** Stops the commands and scripts going for a task (its runs are the runner's to stop); returns their kinds. */
+  stopFor(taskId: string, reason: string): string[];
   /** The job with its updates after `after`, waiting up to `wait` ms while it is running and has none. */
   read(id: string, after: number, wait: number): Promise<MachineJobState>;
   /** Drops a finished job: the board has its outcome. A running one is kept. */
@@ -98,6 +100,8 @@ export function reviveJobError(error: MachineJobError | undefined): Error {
   if (error?.name === "WorktreeHeadError" && error.head !== undefined) {
     return new WorktreeHeadError(error.message, error.head, error.moved ?? false);
   }
+  // The run was stopped there on purpose (fleet.md#stopping-a-running-task): not a failure.
+  if (error?.name === "RunAbandonedError") return new RunAbandonedError(error.message);
   return new Error(error?.message ?? "The machine's job failed");
 }
 
@@ -205,6 +209,12 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
       if (!job || job.state !== "running" || !job.cancellable) return false;
       job.controller.abort(new JobCancelledError("The board cancelled it"));
       return true;
+    },
+
+    stopFor(taskId, reason) {
+      const going = [...jobs.values()].filter((j) => j.state === "running" && j.taskId === taskId && j.kind !== "run");
+      for (const job of going) job.controller.abort(new JobCancelledError(reason));
+      return going.map((job) => job.kind);
     },
 
     forget(id) {

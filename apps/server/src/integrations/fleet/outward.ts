@@ -4,6 +4,7 @@ import {
   BoardFrame,
   FLEET_CONNECT_PATH,
   FLEET_DESCRIPTOR_PATH,
+  HEARTBEAT_EVERY_MS,
   MACHINE_PROTOCOL_VERSION,
   MAX_FLEET_BODY_BYTES,
   MAX_FLEET_FRAME_BYTES,
@@ -56,6 +57,7 @@ export interface OutwardDeps {
   retryDelay?: (failures: number) => number;
   fileCheckMs?: number;
   pingEveryMs?: number;
+  heartbeatEveryMs?: number;
   log?: Logger;
 }
 
@@ -202,6 +204,7 @@ export function createOutward(deps: OutwardDeps): Outward {
           }
           pairing = pairingWith(head.board);
           welcomed(to, head.board, head.protocolVersion);
+          beat(ws);
         } else {
           answer(ws, head, body, to, pairing)
             // The board may have just ended it, which the answer to that had to go out before.
@@ -216,6 +219,20 @@ export function createOutward(deps: OutwardDeps): Outward {
         else reject(failure ?? new Error(`${origin} closed the connection before letting this machine in`));
       });
     });
+  }
+
+  /**
+   * Says once a minute that this machine is online and ready for work, for as long as `ws` is open. A ping only shows the
+   * socket is; this comes from the server itself, so one that hangs goes quiet (docs/features/fleet.md#disconnected).
+   */
+  function beat(ws: WebSocket): void {
+    const say = () => {
+      if (ws.readyState === ws.OPEN)
+        ws.send(encodeFrame({ type: "heartbeat", status: "ready" } satisfies MachineFrame));
+    };
+    say();
+    const timer = setInterval(say, deps.heartbeatEveryMs ?? HEARTBEAT_EVERY_MS).unref();
+    ws.once("close", () => clearInterval(timer));
   }
 
   function welcomed(to: StoredConnection, board: PairedBoard, protocolVersion: number): void {
