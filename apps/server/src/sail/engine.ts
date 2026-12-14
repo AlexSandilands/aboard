@@ -190,9 +190,6 @@ export function createSailEngine(deps: {
           run: started,
           actor: SAIL_ACTOR,
           update,
-          ...(deps.placement?.reviewsOthersIn
-            ? { reviewsOthersIn: (projectId: string) => deps.placement!.reviewsOthersIn!(projectId) }
-            : {}),
           ...(standby ? { standby } : {}),
         });
       const result = await self(() => asRequester(requester, perform));
@@ -338,6 +335,9 @@ export function createSailEngine(deps: {
       wake: schedule,
       gitHosts,
       repoOf: deps.repoOf ?? (() => Promise.resolve(null)),
+      ...(deps.placement?.reviewsOthersIn
+        ? { reviewsOthersIn: (projectId: string) => deps.placement!.reviewsOthersIn!(projectId) }
+        : {}),
       ...(standby ? { standby } : {}),
       ...(deps.placement?.handsOver ? { handsOver: (taskId: string) => deps.placement!.handsOver!(taskId) } : {}),
       ...(deps.placement?.handsOverByRoom ? { handsOverByRoom: true } : {}),

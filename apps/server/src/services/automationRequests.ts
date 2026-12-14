@@ -31,6 +31,7 @@ export interface AutomationRequestsService {
     filled?: {
       inputs?: Record<string, string>;
       slots?: Record<string, string[]>;
+      /** Absent keeps what a correction's automation was asked for; none at all is every project, as for a new one. */
       projectIds?: string[];
       /** Absent leaves the automation's own choice. */
       machineId?: string | null;
@@ -69,17 +70,38 @@ export function createAutomationRequestsService(
   const { repos } = core;
   const { customAutomations, sail } = deps;
 
-  /** Where a yes would switch it on: no project ids for everywhere. One that was on before goes back where it was. */
-  const scopeOf = (custom: CustomAutomation): string[] => {
+  /** The epics the automation's switches count for, by id: one archived, or any for a schedule, has no say. */
+  const epicsFor = ({ trigger }: Pick<CustomDefinition, "trigger">, ids: readonly (string | null)[]) =>
+    trigger.kind === "schedule"
+      ? []
+      : ids.flatMap((id) => {
+          const epic = id === null ? undefined : repos.tasks.get(id);
+          return epic?.kind === "epic" && epic.archivedAt === null ? [epic] : [];
+        });
+
+  /**
+   * Where a yes would switch it on: everywhere (null), or in these projects and epics. One that was on before goes back
+   * where it was, and none left of either is nowhere, never everywhere instead.
+   */
+  const scopeOf = (custom: CustomAutomation): { projectIds: string[]; epicIds: string[] } | null => {
+    const known = (ids: readonly (string | null)[]) =>
+      ids.filter((id): id is string => !!id && !!repos.projects.get(id));
     if (custom.proposal && custom.proposal.definition === null) {
-      return custom.proposal.projectIds.filter((id) => repos.projects.get(id));
+      const { projectIds } = custom.proposal;
+      return projectIds.length === 0 ? null : { projectIds: known(projectIds), epicIds: [] };
     }
     const rows = repos.sailSettings.all().filter((s) => s.automation === customAutomationKey(custom.id));
-    if (rows.some((s) => s.scopeKind === "board" && s.mode === "preview")) return [];
-    const projects = rows.filter((s) => s.scopeKind === "project");
-    const previewed = projects.filter((s) => s.mode === "preview");
-    const were = previewed.length > 0 ? previewed : projects.filter((s) => s.lastOnMode !== null);
-    return were.map((s) => s.scopeId!);
+    if (rows.some((s) => s.scopeKind === "board" && s.mode === "preview")) return null;
+    const scopes = rows.filter((s) => s.scopeKind !== "board");
+    // Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere.
+    const were = [
+      scopes.filter((s) => s.mode === "preview"),
+      scopes.filter((s) => s.lastOnMode === "on"),
+      scopes.filter((s) => s.lastOnMode === "preview"),
+    ].find((found) => found.length > 0);
+    if (!were) return null;
+    const ids = (kind: "project" | "epic") => were.filter((s) => s.scopeKind === kind).map((s) => s.scopeId);
+    return { projectIds: known(ids("project")), epicIds: epicsFor(custom, ids("epic")).map((epic) => epic.id) };
   };
 
   /** The machine its work in the project would run on; with a change, the one that comes with it. */
@@ -108,19 +130,32 @@ export function createAutomationRequestsService(
     const next = change ? definitionOf(change) : current;
 
     const all = repos.projects.list();
-    const chosen = change ? [] : scopeOf(custom);
-    // Asked for projects that are all gone, it isn't asked for everywhere instead.
-    const lost = !change && (proposal?.projectIds.length ?? 0) > 0 && chosen.length === 0;
+    const chosen = change ? null : scopeOf(custom);
+    const lost = chosen !== null && chosen.projectIds.length === 0 && chosen.epicIds.length === 0;
     const everywhere = change
       ? rows.some((s) => s.scopeKind === "board" && (s.mode === "on" || s.mode === "preview"))
-      : chosen.length === 0 && !lost;
+      : chosen === null;
     const off = new Set(rows.filter((s) => s.scopeKind === "project" && s.mode === "off").map((s) => s.scopeId));
     const enabled = new Set(
       rows
         .filter((s) => s.scopeKind === "project" && (change ? s.mode === "on" || s.mode === "preview" : false))
         .map((s) => s.scopeId),
     );
-    const projects = all.filter((p) => chosen.includes(p.id) || enabled.has(p.id) || (everywhere && !off.has(p.id)));
+    const whole = new Set(
+      all
+        .filter((p) => chosen?.projectIds.includes(p.id) || enabled.has(p.id) || (everywhere && !off.has(p.id)))
+        .map((p) => p.id),
+    );
+    // On in an epic of a project that is off, it runs on that epic's tasks: a yes is asked for there too.
+    const inEpics = epicsFor(
+      next,
+      change
+        ? rows.filter((s) => s.scopeKind === "epic" && (s.mode === "on" || s.mode === "preview")).map((s) => s.scopeId)
+        : (chosen?.epicIds ?? []),
+    );
+    const epicsOf = (projectId: string) =>
+      whole.has(projectId) ? [] : inEpics.filter((epic) => epic.projectId === projectId).map((epic) => epic.title);
+    const projects = all.filter((p) => whole.has(p.id) || epicsOf(p.id).length > 0);
 
     const board = deps.settings.get().automationVariables;
     const lacking = projects.filter((p) => missingVariables(next.action, effectiveVariables(board, p)).length > 0);
@@ -131,7 +166,9 @@ export function createAutomationRequestsService(
       ...new Set(lacking.flatMap((p) => missingVariables(next.action, effectiveVariables(board, p)))),
     ].join(", ");
     const refusal = lost
-      ? "The projects it was asked for are gone"
+      ? proposal
+        ? "The projects it was asked for are gone"
+        : "Where it was on is gone: switch it on where you want it on the Sail page"
       : blocked
         ? blocked
         : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
@@ -139,12 +176,14 @@ export function createAutomationRequestsService(
           : null;
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);
+      const epics = epicsOf(p.id);
       return {
         id: p.id,
         title: p.title,
         machineId: machine?.id ?? null,
         machineName: machine?.name ?? null,
         ...(p.repository === null ? { noRepository: true } : {}),
+        ...(epics.length > 0 ? { epics } : {}),
       };
     });
     const version = createHash("sha256")
@@ -156,7 +195,7 @@ export function createAutomationRequestsService(
           custom.machineId ?? null,
           rows.map((s) => [s.scopeKind, s.scopeId, s.mode, s.config]),
           everywhere,
-          where.map((p) => [p.id, p.machineId]),
+          where.map((p) => [p.id, p.machineId, p.epics ?? null]),
           lacking.map((p) => p.id),
         ]),
       )
@@ -179,14 +218,18 @@ export function createAutomationRequestsService(
   };
 
   return {
-    propose(input, { inputs = {}, slots = {}, projectIds = [], machineId } = {}) {
+    propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
       if (!deps.inCloud) throw new AppError("VALIDATION", "A board on a computer keeps drafts instead");
       const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
       return core.write(() => {
         const custom = customAutomations.propose(
           input,
           { inputs, slots },
-          { by, projectIds, ...(machineId === undefined ? {} : { machineId }) },
+          {
+            by,
+            ...(projectIds === undefined ? {} : { projectIds }),
+            ...(machineId === undefined ? {} : { machineId }),
+          },
         );
         const proposal = custom.proposal!;
         // The newest is the one that waits.
@@ -244,10 +287,12 @@ export function createAutomationRequestsService(
           if (pins && asked !== undefined) customAutomations.setMachine(id, asked);
         } else {
           const key = customAutomationKey(id);
-          const scopes = request.everywhere
-            ? [["board", null] as const]
-            : request.projects.map((p) => ["project", p.id] as const);
-          for (const [kind, scopeId] of scopes) sail.setScope(kind, scopeId, key, { mode: "on" });
+          const scope = scopeOf(custom);
+          if (scope === null) sail.setScope("board", null, key, { mode: "on" });
+          for (const projectId of scope?.projectIds ?? []) sail.setScope("project", projectId, key, { mode: "on" });
+          for (const epicId of scope?.epicIds ?? []) {
+            sail.setScope("epic", epicId, key, { mode: "on" }, repos.tasks.get(epicId)!.projectId);
+          }
         }
         deps.notifications.resolve({ keyPrefix: notificationKey(id) });
         return customAutomations.get(id);

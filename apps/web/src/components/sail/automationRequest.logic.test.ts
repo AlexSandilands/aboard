@@ -35,6 +35,13 @@ describe("requestPlaces", () => {
     });
   });
 
+  it("says when only an epic of the project is covered", () => {
+    const alpha = { id: "p", title: "Alpha", machineId: "m", machineName: "engine", epics: ["Checkout"] };
+    expect(requestPlaces(request({ projects: [alpha] })).rows).toMatchObject([
+      { title: "Alpha, only in its epic Checkout", where: "on engine" },
+    ]);
+  });
+
   it("asks for no machine where none can have the project", () => {
     const general = { id: "g", title: "General", machineId: null, machineName: null, noRepository: true };
     expect(requestPlaces(request({ projects: [general] }))).toMatchObject({

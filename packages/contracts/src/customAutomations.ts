@@ -301,6 +301,22 @@ export type CustomDefinition = Pick<CustomAutomation, "name" | "trigger" | "filt
 export const awaitsFirstYes = (custom: Pick<CustomAutomation, "proposal">): boolean =>
   custom.proposal != null && custom.proposal.definition === null;
 
+/** A project a yes has it run in, and on which machine there. */
+export interface AutomationRequestProject {
+  id: string;
+  title: string;
+  machineId: string | null;
+  machineName: string | null;
+  /** No machine can be chosen for it (`no-repository` in workPlace.ts). */
+  noRepository?: boolean;
+  /** Set when only these epics of it are covered, by title: the project itself is off. */
+  epics?: string[];
+}
+
+/** The project as it is read out: "Alpha, only in its epic Checkout". */
+export const requestProjectTitle = ({ title, epics }: Pick<AutomationRequestProject, "title" | "epics">): string =>
+  epics ? `${title}, only in its ${epics.length === 1 ? "epic" : "epics"} ${epics.join(", ")}` : title;
+
 /**
  * What a yes would do, as its page and the connector are shown it (`GET /api/sail/custom/:id/request`). `version` names
  * all of it: a yes to another version is refused.
@@ -315,14 +331,7 @@ export interface AutomationRequest {
   next: CustomDefinition;
   /** Where it runs (a change) or would be switched on, and on which machine there. `everywhere` covers later projects. */
   everywhere: boolean;
-  projects: Array<{
-    id: string;
-    title: string;
-    machineId: string | null;
-    machineName: string | null;
-    /** No machine can be chosen for it (`no-repository` in workPlace.ts). */
-    noRepository?: boolean;
-  }>;
+  projects: AutomationRequestProject[];
   /** Whether a change is to one that is on somewhere, so it takes effect at once. */
   live: boolean;
   /** Why it can't be said yes to yet; null when it can. */

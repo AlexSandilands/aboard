@@ -93,7 +93,7 @@ export interface CustomAutomationsService {
   propose(
     input: DraftAutomationInput,
     filled: { inputs: Record<string, string>; slots: Record<string, string[]> },
-    asked: Omit<AutomationProposal, "definition" | "note" | "at">,
+    asked: Omit<AutomationProposal, "definition" | "note" | "at" | "projectIds"> & { projectIds?: string[] },
   ): CustomAutomation;
   /** Takes what waits away, or records the yes that took it; nothing else of the automation changes. */
   setProposal(id: string, patch: { proposal: null; approval?: AutomationApproval }): CustomAutomation;
@@ -422,7 +422,7 @@ export function createCustomAutomationsService(
           "The automation brings a skill, which is a file on a computer, and this board runs in the cloud. Leave `skill` out, and put what it says in the prompt.",
         );
       }
-      checkProjects(asked.projectIds);
+      checkProjects(asked.projectIds ?? []);
       const taken = repos.sailCustom.byName(bundle.name);
       if (taken && !target) {
         throw new AppError(
@@ -454,7 +454,12 @@ export function createCustomAutomationsService(
           : checked(CreateCustomAutomationInput.parse(bundleToDefinition(bundle, filled)));
         const { name, trigger, filters, action } = def;
         if (asked.machineId !== undefined) assertPins(def, asked.machineId);
-        const { machineId = target?.machineId ?? null, ...rest } = waiting;
+        // A correction keeps where it was asked for, or a script meant for one project would wait to run in all of them.
+        const {
+          machineId = target?.machineId ?? null,
+          projectIds = target?.proposal?.projectIds ?? [],
+          ...rest
+        } = waiting;
         const next: CustomAutomation = {
           id: target?.id ?? randomUUID(),
           name,
@@ -464,7 +469,7 @@ export function createCustomAutomationsService(
           armedAt: now,
           armedProjects: {},
           machineId: trigger.kind === "schedule" ? machineId : null,
-          proposal: { ...rest, definition: null },
+          proposal: { ...rest, projectIds, definition: null },
           createdAt: target?.createdAt ?? now,
           updatedAt: now,
         };

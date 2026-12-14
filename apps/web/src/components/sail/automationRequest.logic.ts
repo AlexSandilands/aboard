@@ -1,4 +1,10 @@
-import { CHOOSE_A_MACHINE, NO_REPOSITORY, type AutomationApproval, type AutomationRequest } from "@repo/contracts";
+import {
+  CHOOSE_A_MACHINE,
+  NO_REPOSITORY,
+  requestProjectTitle,
+  type AutomationApproval,
+  type AutomationRequest,
+} from "@repo/contracts";
 
 // What an agent asks for on a cloud board's automations, as its page shows it
 // (docs/features/cortex.md#automations-agents-write).
@@ -10,9 +16,9 @@ export function requestPlaces(request: AutomationRequest): {
   note: string | null;
 } {
   const { everywhere, projects, next, skips, live, kind } = request;
-  const rows = projects.map(({ id, title, machineName, noRepository }) => ({
+  const rows = projects.map(({ id, title, epics, machineName, noRepository }) => ({
     id,
-    title,
+    title: requestProjectTitle({ title, ...(epics ? { epics } : {}) }),
     where: noRepository ? NO_REPOSITORY : machineName ? `on ${machineName}` : CHOOSE_A_MACHINE,
     tone: noRepository || machineName ? ("info" as const) : ("warning" as const),
   }));

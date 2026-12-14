@@ -281,6 +281,91 @@ describe("automations agents write on a cloud board", () => {
     expect(modes()).toEqual([["project", alpha, "on"]]);
   });
 
+  it("keeps a correction in the projects it was asked for, unless it names others", async () => {
+    const fixed = { ...nightly, action: { ...nightly.action, body: "console.log('fixed')" } };
+    const correct = (projects?: string[]) =>
+      agent.call("draft_automation", { automation: fixed, replaces: nightly.name, ...(projects ? { projects } : {}) });
+    const places = async () => {
+      const { everywhere, projects } = (await request())!;
+      return [everywhere, projects.map((p) => p.title)];
+    };
+    await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
+    expect((await correct()).text).not.toContain("every project");
+    expect(await places()).toEqual([false, ["Alpha"]]);
+    await correct(["Beta"]);
+    expect(await places()).toEqual([false, ["Beta"]]);
+    await correct([]);
+    expect(await places()).toMatchObject([true, expect.arrayContaining(["Alpha", "Beta"])]);
+
+    // Gone since, they aren't every project instead.
+    await correct(["Beta"]);
+    asOwner(() => h.services.projects.delete(beta));
+    await correct();
+    expect(await request()).toMatchObject({ everywhere: false, refusal: "The projects it was asked for are gone" });
+  });
+
+  it("says when one is on in an epic only, and switches it back on there and nowhere else", async () => {
+    const trigger = { kind: "status_change" as const, to: "done" as const, from: null };
+    const own = asOwner(() =>
+      h.services.customAutomations.create({
+        name: nightly.name,
+        trigger,
+        action: { kind: "script", language: "node", body: "old()" },
+        projectIds: [alpha],
+      }),
+    );
+    const key = customAutomationKey(own.id);
+    const epic = asOwner(() => h.services.tasks.create({ projectId: alpha, title: "Checkout", kind: "epic" }));
+    const set = (kind: "project" | "epic", mode: "on" | "off") =>
+      asOwner(() => h.services.sail.setScope(kind, kind === "epic" ? epic.id : alpha, key, { mode }, alpha));
+    set("project", "off");
+    set("epic", "on");
+
+    const changed = {
+      ...nightly,
+      trigger,
+      action: { ...nightly.action, body: "tidy()" },
+    };
+    await agent.call("draft_automation", { automation: changed, replaces: nightly.name });
+    const shown = await connector.call("get_automation", { automation: nightly.name });
+    expect(shown.text).toContain("- Alpha, only in its epic Checkout: on engine");
+    expect(shown.text).not.toContain("no project");
+    expect(await request()).toMatchObject({ live: true, everywhere: false, projects: [{ epics: ["Checkout"] }] });
+    expect(
+      (await connector.call("approve_automation", { automation: nightly.name, version: await version() })).isError,
+    ).toBe(false);
+    expect(modes()).toEqual(
+      expect.arrayContaining([
+        ["project", alpha, "off"],
+        ["epic", epic.id, "on"],
+      ]),
+    );
+
+    set("epic", "off");
+    expect(await request()).toMatchObject({
+      kind: "switch_on",
+      everywhere: false,
+      projects: [{ epics: ["Checkout"] }],
+    });
+    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+    expect(modes()).toEqual(
+      expect.arrayContaining([
+        ["project", alpha, "off"],
+        ["epic", epic.id, "on"],
+      ]),
+    );
+    expect(modes()).toHaveLength(2);
+
+    // With the epic archived there is nowhere to go back to, which isn't everywhere.
+    set("epic", "off");
+    asOwner(() => h.services.tasks.update(epic.id, { archived: true }, "user"));
+    expect(await request()).toMatchObject({
+      everywhere: false,
+      projects: [],
+      refusal: expect.stringContaining("Where it was on is gone"),
+    });
+  });
+
   it("refuses one that brings a skill, an unknown project, and a machine for one that runs on tasks", async () => {
     const skill = { name: "tidy", body: "---\nname: tidy\ndescription: Tidies\n---\nTidy." };
     const withSkill = { ...triage, action: { ...triage.action, skill: "tidy" }, skill };

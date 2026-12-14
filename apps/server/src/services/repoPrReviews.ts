@@ -1,6 +1,7 @@
 import {
   ESCALATION_REASON_TEXT,
   SAIL_ACTOR,
+  SAIL_REVIEW_PRS,
   type RepoPrHandoff,
   type RepoPrReviewed,
   type RepoPrReviewState,
@@ -28,7 +29,10 @@ export interface RepoPrReviewsService {
   rewait(state: RepoPrReviewState, reasonDetail: string): void;
   /** Lifts the PR off Needs you (and marks its notice read); false when it wasn't on it. */
   clearReady(host: string, repo: string, number: number): boolean;
-  /** On a cloud server: what the machine that reviews the project's other people's PRs did. */
+  /**
+   * On a cloud server: what the machine that reviews the project's other people's PRs did. Another machine's word is
+   * dropped: what it knows is older than what the one that has them since has said.
+   */
   keepFromMachine(reviewed: RepoPrReviewed, machineId: string): void;
 }
 
@@ -167,8 +171,9 @@ export function createRepoPrReviewsService(
       });
     },
     keepFromMachine(reviewed, machineId) {
-      // Its project was deleted here since.
-      if (repos.projects.get(reviewed.state.projectId)) keep(reviewed, machineId);
+      const { projectId } = reviewed.state;
+      // A project deleted here since has no owner either. A machine lets go only once its log is read (workPlaces.release).
+      if (repos.sailWork.owner(SAIL_REVIEW_PRS, projectId) === machineId) keep(reviewed, machineId);
     },
   };
 }

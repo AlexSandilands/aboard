@@ -85,7 +85,7 @@ export function PlacesSection({
     <DetailSection title="Runs on">
       {scheduled ? <ScheduleMachine custom={custom} /> : null}
       {rows.map(({ place, title }) => {
-        const line = placeLine(place);
+        const line = placeLine(place, custom);
         return (
           <SettingsRow
             key={place.projectId}

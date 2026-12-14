@@ -56,14 +56,17 @@ function github() {
   const pulls = new Map([[42, pull(42)]]);
   const reviews: Array<PostReviewInput & { number: number }> = [];
   const comments: Array<{ number: number; body: string }> = [];
+  const read = { lists: 0 };
   let id = 900;
   const change = (number: number, next: Partial<RepoPr>) => pulls.set(number, { ...pulls.get(number)!, ...next });
   const host: GitHostActions = {
     ...NO_GIT_HOSTS,
-    listOpenPrs: async () =>
-      [...pulls.values()]
+    listOpenPrs: async () => {
+      read.lists += 1;
+      return [...pulls.values()]
         .filter((pr) => pr.state === "open")
-        .map(({ number, author, draft }) => ({ number, author, draft })),
+        .map(({ number, author, draft }) => ({ number, author, draft }));
+    },
     readRepoPr: async ({ number }) => pulls.get(number)!,
     unchangedSince: async () => false,
     prHead: async ({ number }) => pulls.get(number)!.headOid,
@@ -86,10 +89,14 @@ function github() {
       return { id: Number(nodeId.slice(3)), nodeId, url: `https://github.com/acme/app#${nodeId}` };
     },
   };
-  return { host, pulls, change, reviews, comments };
+  return { host, pulls, change, reviews, comments, read };
 }
 
-async function setup(config: Record<string, unknown> = {}) {
+/** `everywhere` switches it on for the board, so every machine has the setting, whether or not it has the project. */
+async function setup(
+  config: Record<string, unknown> = {},
+  { everywhere = false, atHome = false }: { everywhere?: boolean; atHome?: boolean } = {},
+) {
   const hub = github();
   const answer = { verdict: { decision: "approve", summary: "Does what it says.", issues: [] } as RepoPrReviewVerdict };
   const machineOverrides = (asked: RunnerRequest[]) => ({
@@ -112,7 +119,7 @@ async function setup(config: Record<string, unknown> = {}) {
   const asked: RunnerRequest[] = [];
   const onServer: RunnerRequest[] = [];
   const pair = await createBoardAndRunner({
-    boardRole: "cortex",
+    ...(atHome ? {} : { boardRole: "cortex" as const }),
     board: machineOverrides(onServer),
     runner: machineOverrides(asked),
   });
@@ -124,7 +131,7 @@ async function setup(config: Record<string, unknown> = {}) {
   await board.integrations.fleet.check(machine.id);
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
   asOwner(() =>
-    board.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, {
+    board.services.sail.setScope(everywhere ? "board" : "project", everywhere ? null : project.id, SAIL_REVIEW_PRS, {
       mode: "on",
       config: { otherPrs: true, otherAuthors: "alice", otherApprove: true, ...config },
     }),
@@ -296,6 +303,68 @@ describe("other people's PRs in a cloud server's project", () => {
     hub.change(42, { state: "merged" });
     await pass(runner, spare.app);
     await spareSync();
+    expect(waiting()).toEqual([]);
+  });
+
+  it("are read by no machine that doesn't have the project, though it is on everywhere", async () => {
+    const { runner, machine, hub, asked, runOn, pass, sync } = await setup({}, { everywhere: true });
+    await sync();
+    await pass(runner);
+    expect([hub.read.lists, asked.length]).toEqual([0, 0]);
+    runOn(machine.id);
+    await sync();
+    await pass(runner);
+    expect([hub.read.lists, asked.length]).toEqual([1, 1]);
+  });
+
+  it("are read by no machine of a board at home, which reviews them itself", async () => {
+    const { runner, hub, asked, pass, sync } = await setup({}, { everywhere: true, atHome: true });
+    await sync();
+    await pass(runner);
+    expect([hub.read.lists, asked.length]).toEqual([0, 0]);
+  });
+
+  it("keeps one waiting that the next machine found, whatever the last one knows", async () => {
+    const { board, runner, machine, hub, project, runOn, pass, sync, waiting, addRunner, machineOverrides } =
+      await setup({ otherApprove: false }, { everywhere: true });
+    const second: RunnerRequest[] = [];
+    const spare = await addRunner("spare", { integrations: machineOverrides(second) });
+    const root = mkdtempSync(join(tmpdir(), "other-prs-"));
+    stops.push(() => rmSync(root, { recursive: true, force: true }));
+    spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
+    spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await board.integrations.fleet.check(spare.machine.id);
+    const spareSync = () => board.integrations.fleetSync.pump(spare.machine.id);
+    runOn(machine.id);
+    await sync();
+    await pass(runner);
+    await sync();
+    expect(waiting()).toHaveLength(1);
+
+    runOn(spare.machine.id);
+    await sync();
+    await sync();
+    await spareSync();
+    const later = new Date(Date.now() - 30 * 60_000).toISOString();
+    hub.change(42, {
+      headOid: NEXT_HEAD,
+      commits: [...hub.pulls.get(42)!.commits, { oid: NEXT_HEAD, committedDate: later, parents: 1 }],
+    });
+    await pass(spare.app);
+    await spareSync();
+    expect(second).toHaveLength(1);
+    expect(waiting()).toHaveLength(1);
+
+    await pass(runner);
+    await sync();
+    expect(waiting()).toHaveLength(1);
+
+    // Nor does the server take the last machine's word for it.
+    const { taskId: _taskId, ...state } = board.services.repoPrReviews.get("github.com", "acme/app", 42)!;
+    const gone = { state: { ...state, readySince: null }, closes: null, handoff: null };
+    board.services.repoPrReviews.keepFromMachine(gone, machine.id);
+    expect(waiting()).toHaveLength(1);
+    board.services.repoPrReviews.keepFromMachine(gone, spare.machine.id);
     expect(waiting()).toEqual([]);
   });
 

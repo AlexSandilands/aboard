@@ -20,11 +20,25 @@ export function nextRunText(nextAt: string, timeZone: string | null, browserZone
   return withZone(`Next run ${NEXT_RUN(clock.timeZone).format(new Date(nextAt))}`, clock);
 }
 
+/** What a project with no machine goes without, until one is chosen: work that belongs to a task runs where that is. */
+function withoutMachine(automation: string, custom: Pick<CustomAutomation, "trigger"> | undefined): string {
+  if (automation === SAIL_REVIEW_PRS) return "other people's pull requests aren't reviewed until you do";
+  return custom && custom.trigger.kind !== "schedule"
+    ? "until you do, it runs only for a task that has one"
+    : "nothing runs until you do";
+}
+
 /** The line under a project: which machine, why nothing runs there now, or when it runs next. */
-export function placeLine(place: SailPlace, browserZone?: string): { tone: "info" | "warning"; text: string } {
+export function placeLine(
+  place: SailPlace,
+  custom?: Pick<CustomAutomation, "trigger">,
+  browserZone?: string,
+): { tone: "info" | "warning"; text: string } {
   const { machineName, wait, nextAt, timeZone, source } = place;
   if (wait?.reason === "no-repository") return { tone: "info", text: `${wait.detail}.` };
-  if (!machineName) return { tone: "warning", text: `${CHOOSE_A_MACHINE}: nothing runs until you do.` };
+  if (!machineName) {
+    return { tone: "warning", text: `${CHOOSE_A_MACHINE}: ${withoutMachine(place.automation, custom)}.` };
+  }
   if (wait) {
     // Letting go names the machine it waits for, which isn't this one.
     const text = wait.reason === "letting-go" ? wait.detail : `Waiting for ${machineName}: ${wait.detail}`;

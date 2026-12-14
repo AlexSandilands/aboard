@@ -7,6 +7,7 @@ import {
   customAutomationId,
   customAutomationKey,
   describeCustomTrigger,
+  requestProjectTitle,
   type AutomationRequest,
   type CustomAutomation,
   type CustomDefinition,
@@ -83,7 +84,7 @@ const whereText = (request: AutomationRequest): string[] => {
   const scheduled = request.next.trigger.kind === "schedule";
   const lines = request.projects.map(
     (p) =>
-      `- ${p.title}: ${p.noRepository ? NO_REPOSITORY : p.machineName ? `on ${p.machineName}` : `no machine (${CHOOSE_A_MACHINE}: it waits until the user does)`}`,
+      `- ${requestProjectTitle(p)}: ${p.noRepository ? NO_REPOSITORY : p.machineName ? `on ${p.machineName}` : `no machine (${CHOOSE_A_MACHINE}: it waits until the user does)`}`,
   );
   return [
     request.everywhere ? "Runs in every project, ones added later too:" : "Runs in:",
@@ -182,7 +183,8 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
           .optional()
           .describe(
             "The projects a new automation is to run in, by title, repository or id, as the user said. Left out, it is " +
-              "every project. Not for a change: it stays on where it is.",
+              "every project. When you correct one that still waits for its first yes, left out keeps the projects it " +
+              "was asked for, and [] makes it every project. Not for a change to any other: it stays on where it is.",
           ),
         machine: z
           .string()
@@ -221,7 +223,9 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
           {
             inputs: args.inputs ?? {},
             slots: args.slots ?? {},
-            projectIds: [...new Set((args.projects ?? []).map((ref) => projectOf(services, ref).id))],
+            ...(args.projects
+              ? { projectIds: [...new Set(args.projects.map((ref) => projectOf(services, ref).id))] }
+              : {}),
             ...(args.machine ? { machineId: machineRef(ctx, args.machine) } : {}),
           },
         );

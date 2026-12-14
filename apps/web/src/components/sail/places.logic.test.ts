@@ -1,4 +1,4 @@
-import { SAIL_FIX_PRS, SAIL_ORCHESTRATE, type SailPlace } from "@repo/contracts";
+import { SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, type SailPlace } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { placeLine, placesInfo, placesOf } from "./places.logic";
 
@@ -30,6 +30,21 @@ describe("placeLine", () => {
     ).toEqual({ tone: "warning", text: "Choose a machine: nothing runs until you do." });
   });
 
+  it("says what still runs without one: work on a task that has its own", () => {
+    const none = { machineId: null, machineName: null, wait: { reason: "no-machine" as const, detail: "" } };
+    const onTasks = { trigger: { kind: "blocker_finished" as const } };
+    const nightly = { trigger: { kind: "schedule" as const, schedule: { kind: "hourly" as const, everyHours: 24 } } };
+    expect(placeLine(place({ ...none, automation: "custom:a" }), onTasks).text).toBe(
+      "Choose a machine: until you do, it runs only for a task that has one.",
+    );
+    expect(placeLine(place({ ...none, automation: "custom:a" }), nightly).text).toBe(
+      "Choose a machine: nothing runs until you do.",
+    );
+    expect(placeLine(place({ ...none, automation: SAIL_REVIEW_PRS })).text).toBe(
+      "Choose a machine: other people's pull requests aren't reviewed until you do.",
+    );
+  });
+
   it("asks for none where no machine can have the project", () => {
     const wait = { reason: "no-repository" as const, detail: "No repository, so no machine can work on it" };
     expect(placeLine(place({ machineId: null, machineName: null, wait }))).toEqual({
@@ -50,8 +65,8 @@ describe("placeLine", () => {
 
   it("gives the next run in the machine's time, naming its zone when the browser is in another", () => {
     const next = place({ nextAt: "2026-06-14T23:00:00.000Z" });
-    expect(placeLine(next, "Europe/London").text).toMatch(/Next run Monday.* 08:00 \(Asia\/Tokyo\)\.$/);
-    expect(placeLine(next, "Asia/Tokyo").text).toMatch(/Next run Monday.* 08:00\.$/);
+    expect(placeLine(next, undefined, "Europe/London").text).toMatch(/Next run Monday.* 08:00 \(Asia\/Tokyo\)\.$/);
+    expect(placeLine(next, undefined, "Asia/Tokyo").text).toMatch(/Next run Monday.* 08:00\.$/);
   });
 });
 

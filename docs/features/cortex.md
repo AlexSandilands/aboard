@@ -522,7 +522,8 @@ Limits:
 
 With **Other people's PRs** on in Review PRs, the project's machine watches its repository, reviews with its own provider and posts with
 its own GitHub login ([Sail](sail.md#other-peoples-prs)). Its config says which pull requests the board's tasks already work on
-(`otherPrs`), as those are reviewed where the task is, and what another machine last did with the rest.
+(`otherPrs`), as those are reviewed where the task is, and what another machine last did with the rest. A machine that doesn't have the
+project's Review PRs (`sail_work`) reads none of them, though it is on there, and the server drops what one says of them.
 
 The machine can't reach the owner, so each review that ends is a `repo_pr` entry in its
 [change log](fleet.md#the-change-log). `services/repoPrReviews.ts` keeps it on the server, with the machine, and does what needs the board: the row
@@ -537,12 +538,14 @@ saves the automation, switched **off**, and it runs nothing until the owner says
 script really runs in it.
 
 - **A new one** is in the list, off, and under **Needs you** with who wrote it. Until it gets its first yes an agent may
-  change it in place. At most 20 (`AUTOMATION_DRAFTS_MAX`) wait at a time.
+  change it in place, and it keeps the projects it was asked for unless the correction names others. At most 20 (`AUTOMATION_DRAFTS_MAX`) wait at a time.
 - **A change to any other** waits beside it, and the automation goes on as it was. Both kinds are in `sail_custom.proposal_json`.
 - **The yes** is given on its review page, signed in, or by the connector's `approve_automation`
   ([MCP](mcp.md#automations-on-a-cloud-board)), a tool no other credential is offered. It names `version`, a hash of all that was shown: the
-  definition with its whole command, script or prompt, its settings, the projects and their machines. If anything changed since, it is a
+  definition with its whole command, script or prompt, its settings, the projects and their machines, and the epics where it is on only in those. If anything changed since, it is a
   `CONFLICT`. Who said yes, how and when is kept in `sail_custom.approval_json` and shown on the automation.
+- **One that was on before** goes back on where it was, epics included. When none of that is left it can't be switched on this way,
+  rather than going on everywhere.
 - **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for. One that brings a
   skill isn't saved at all, as a skill is a file on a computer.
 
