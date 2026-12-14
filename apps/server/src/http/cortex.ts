@@ -10,7 +10,6 @@ const REFUSED: readonly (readonly [methods: string[], path: string, feature: str
   [["GET"], "/api/fs/browse", "Browsing folders"],
   [["GET", "POST"], "/api/skill-sync", "Installing the board's skill into agent apps"],
   [["GET", "POST"], "/api/skill-sync/*", "Installing the board's skill into agent apps"],
-  [["POST"], "/api/sail/custom/test-script", "Running a script"],
   [["GET"], "/api/tasks/:id/review-prompt", "Local review"],
   [["POST"], "/api/sail/orchestrate/:id/run", "Running Orchestrate"],
 ];

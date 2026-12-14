@@ -11,6 +11,7 @@ import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
 import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
 import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
+import { machineWorkWait } from "./integrations/fleet/workWait.ts";
 import { createServices } from "./services/index.ts";
 import { applyTimeZone, storedTimeZone } from "./services/timeZone.ts";
 import type { Services } from "./services/types.ts";
@@ -140,6 +141,8 @@ export function createContext(
       script: (request) => integrations.remoteWork.script(request),
       folder: (machineId, projectId) =>
         integrations.fleet.checkouts(machineId)?.find((c) => c.projectId === projectId)?.path ?? null,
+      wait: (machineId, projectId, needsAgent) =>
+        machineWorkWait(services!, integrations.fleet, machineId, projectId, needsAgent),
     },
     stoppable: {
       shell: (run) => integrations.runnerHost.stopper.command("command", run),

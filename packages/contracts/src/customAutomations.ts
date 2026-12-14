@@ -6,7 +6,7 @@ import { BRAND, brandEnv } from "./brand.ts";
 import { INHERIT, ModelChoice } from "./modelProfiles.ts";
 import type { OperationNeed } from "./operations.ts";
 import { requestNeeds, type RequestShapeId } from "./requestShapes.ts";
-import { WeeklySchedule } from "./recurring.ts";
+import { localStamp, nextDue, WeeklySchedule } from "./recurring.ts";
 import { CustomToolRule, userMcpServers } from "./toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "./schemas.ts";
 
@@ -557,6 +557,8 @@ export const TestScriptInput = z.object({
   role: z.enum(["action", "check"]),
   /** A task to give an action's values of, as when a task trigger fires; none runs it as a schedule would. */
   taskId: z.string().min(1).nullable().default(null),
+  /** On a cloud server, the saved automation it belongs to: it runs on the machine picked for that one. */
+  automationId: z.string().min(1).nullable().default(null),
   /** The automation's name and inputs (name to value), as the script gets them. */
   name: z.string().trim().max(CUSTOM_NAME_MAX).default(""),
   inputs: z.record(z.string(), z.string().max(CUSTOM_INPUT_VALUE_MAX)).default({}),
@@ -1015,4 +1017,22 @@ export function nextMinutesSlot(everyMinutes: number, now: Date): Date {
     if (slot > now) return slot;
   }
   return new Date(day[0], day[1], day[2] + 1);
+}
+
+/**
+ * The first slot after `now` of a scheduled trigger, on the clock `now` is read by; null when there is none within a
+ * year. `clockIn` and `fromClockIn` ask it for a machine's clock.
+ */
+export function nextScheduleSlot(
+  schedule: Extract<CustomTrigger, { kind: "schedule" }>["schedule"],
+  now: Date,
+): Date | null {
+  switch (schedule.kind) {
+    case "minutes":
+      return nextMinutesSlot(schedule.everyMinutes, now);
+    case "hourly":
+      return nextMinutesSlot(schedule.everyHours * 60, now);
+    default:
+      return nextDue(schedule, localStamp(now));
+  }
 }

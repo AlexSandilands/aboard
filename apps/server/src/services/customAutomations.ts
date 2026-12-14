@@ -134,6 +134,8 @@ export function createCustomAutomationsService(
     taskSummary: (id: string) => TaskSummary;
     repoUrl: RepoUrls;
     boardVariables: () => readonly AutomationVariable[];
+    /** On a cloud server: the machine a script's test runs on (testScript.ts). */
+    testOn?: Parameters<typeof createTestScript>[0]["machineFor"];
     notifications?: NotificationsService;
     /** The built-in automations, so a draft that tries to replace one is told it can't. */
     builtIn?: () => readonly { key: string; title: string }[];
@@ -146,6 +148,7 @@ export function createCustomAutomationsService(
     task: deps.taskSummary,
     repoUrl: deps.repoUrl,
     boardVariables: deps.boardVariables,
+    ...(deps.testOn ? { machineFor: deps.testOn } : {}),
   });
 
   const get = (id: string): CustomAutomation => {

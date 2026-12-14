@@ -18,6 +18,7 @@ import {
 import type { z } from "zod";
 import { AppError, notFound } from "../errors.ts";
 import type { RepoUrls } from "../integrations/gitRemote.ts";
+import type { SentWork } from "../integrations/shellCommand.ts";
 import { messageOf } from "../integrations/util.ts";
 import { InterpreterMissingError, type RunScript } from "../integrations/scriptRunner.ts";
 
@@ -35,6 +36,13 @@ export function createTestScript(deps: {
   repoUrl: RepoUrls;
   boardVariables: () => readonly AutomationVariable[];
   now?: () => number;
+  /**
+   * On a cloud server, which has no folder of its own: the machine the test runs on, for the signed-in owner only.
+   * Throws an AppError saying why there is none now.
+   */
+  machineFor?: (input: { projectId: string; taskId: string | null; automationId: string | null }) => SentWork & {
+    folder: string | null;
+  };
 }): (input: TestScriptInput) => Promise<TestScriptResult> {
   let running = false;
   const now = deps.now ?? Date.now;
@@ -43,7 +51,9 @@ export function createTestScript(deps: {
     const input = TestScriptInput.parse(raw);
     const project = deps.project(input.projectId);
     if (!project) throw notFound("Project", input.projectId);
-    if (!project.workspaceRoot) {
+    // Before anything else: on a cloud server this starts a process on one of the owner's computers.
+    const sentTo = deps.machineFor?.(input);
+    if (!sentTo && !project.workspaceRoot) {
       throw new AppError("VALIDATION", `${project.title} has no workspace folder to run the script in`);
     }
     // A check has no task, like the scheduled agent it belongs to; an action may be given one to read its values.
@@ -52,10 +62,15 @@ export function createTestScript(deps: {
     // value here is simply absent: a test runs anyway, where a real run would be skipped.
     const scope = {
       vars: effectiveVariables(deps.boardVariables(), project),
-      repoUrl: await deps.repoUrl(project.workspaceRoot).catch(() => ""),
+      repoUrl: sentTo
+        ? project.repository
+          ? `https://${project.repository}`
+          : ""
+        : await deps.repoUrl(project.workspaceRoot).catch(() => ""),
     };
+    const cwd = sentTo ? sentTo.folder : project.workspaceRoot;
     const values: CustomValues = {
-      ...customValues({ name: input.name }, project, task, {}, scope),
+      ...customValues({ name: input.name }, { ...project, workspaceRoot: cwd }, task, {}, scope),
       inputs: input.inputs,
     };
     // Only now: resolving the repository URL awaits, and a throw before here must not leave the flag set.
@@ -77,7 +92,9 @@ export function createTestScript(deps: {
       const ran = await deps.runScript({
         language: input.script.language,
         body: input.script.body,
-        cwd: project.workspaceRoot,
+        // The machine runs it in its own folder for the project.
+        cwd: cwd ?? "",
+        ...(sentTo ? { sentTo: { machineId: sentTo.machineId, projectId: sentTo.projectId } } : {}),
         env: customShellEnv(values),
         context: customScriptContext(values),
         timeoutMs: input.script.timeoutSeconds * 1000,

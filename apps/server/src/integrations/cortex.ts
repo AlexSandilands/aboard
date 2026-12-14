@@ -109,6 +109,7 @@ export const CLOUD_STANDS = {
   askSettings: { rejects: "Asking about settings" },
   sailPass: HERE,
   sailSettled: HERE,
+  sailPlaces: HERE,
   generateDigest: HERE,
   digestsIdle: HERE,
   bringImage: HERE,

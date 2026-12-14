@@ -3,6 +3,7 @@ import {
   DismissHintInput,
   ResumeAutoPauseInput,
   ListSailRunsQuery,
+  SetOrchestrateMachineInput,
   UpdateSailEngineInput,
   UpdateSailLimitsInput,
   UpdateSailSettingInput,
@@ -23,7 +24,7 @@ const epicParam = (c: Context): string => c.req.param("epicId") ?? "";
  * Retrying a run is the exception (retry_sail_run): it lifts no limit, since the engine still decides.
  * Dismissing a run's flag is REST only: it is the user's call that they have dealt with it.
  */
-export function registerSailRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerSailRoutes(app: Hono, { services, integrations, config }: AppContext): void {
   const sail = services.sail;
 
   app.get(
@@ -90,6 +91,27 @@ export function registerSailRoutes(app: Hono, { services, integrations }: AppCon
       const state = requestOrchestrateRun(services, idParam(c), new Date());
       integrations.sailPass();
       return c.json(state, 202);
+    }),
+  );
+
+  // Where work without a task runs on a cloud server, and Orchestrate's own machine there (docs/features/cortex.md#work-without-a-task).
+  app.get(
+    "/api/sail/places",
+    handle((c) => c.json(integrations.sailPlaces())),
+  );
+  app.put(
+    "/api/sail/orchestrate/:id/machine",
+    handle(async (c) => {
+      if (config.role !== "cortex") {
+        throw new AppError(
+          "VALIDATION",
+          "This board runs Orchestrate itself: only a board in the cloud has a machine do it",
+        );
+      }
+      const { machineId } = await parseBody(c, SetOrchestrateMachineInput);
+      services.workPlaces.setOrchestrateMachine(idParam(c), machineId);
+      integrations.sailPass();
+      return c.body(null, 204);
     }),
   );
 

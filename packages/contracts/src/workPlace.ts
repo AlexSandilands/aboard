@@ -70,6 +70,8 @@ export const SailPlace = SailWork.extend({
   wait: WorkWait.nullable(),
   /** The machine's time zone, by which its schedules and quiet hours go; null until it has said. */
   timeZone: z.string().nullable(),
+  /** When its schedule is next due, by that machine's clock; null for one that has none, or that is off here. */
+  nextAt: z.string().nullable(),
 });
 export type SailPlace = z.infer<typeof SailPlace>;
 

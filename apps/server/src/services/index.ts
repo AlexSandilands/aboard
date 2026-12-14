@@ -1,9 +1,11 @@
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
+  CHOOSE_A_MACHINE,
   SAIL_RECURRING,
   automationTitleOf,
   customAutomationId,
+  customAutomationKey,
   effectiveVariables,
   epicArmKey,
   type MachineCapability,
@@ -11,11 +13,12 @@ import {
   type NotifyInput,
   type ServerRole,
   type T3IntegrationStatus,
+  type WorkWait,
 } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
 import { createRunnerSailService } from "./runnerSail.ts";
 import type { Db } from "../db/database.ts";
-import { needsRunner } from "../errors.ts";
+import { AppError, needsRunner } from "../errors.ts";
 import { createRepos } from "../db/repos/index.ts";
 import { AUTOMATIONS } from "../sail/automations/index.ts";
 import { createCheckRuns, customAutomation } from "../sail/custom.ts";
@@ -35,6 +38,7 @@ import { createSecretsService } from "./secrets.ts";
 import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
 import { createCore } from "./core.ts";
+import { isOwner } from "./requester.ts";
 import { routeHeldEdits } from "./heldEdits.ts";
 import { createHeldIntentsService } from "./heldIntents.ts";
 import { createHoldsService } from "./holds.ts";
@@ -88,6 +92,8 @@ export interface ServiceDeps {
     script(request: ScriptRequest): Promise<ScriptResult> | null;
     /** The machine's folder for a project, as it last said; null without one. */
     folder(machineId: string, projectId: string): string | null;
+    /** Why the machine can't do work without a task in the project now; null when it can. */
+    wait(machineId: string, projectId: string, needsAgent: boolean): WorkWait | null;
   };
   /** Runs custom automations' shell commands; tests swap in a fake. */
   runShell?: RunShell;
@@ -255,8 +261,25 @@ export function createServices(deps: ServiceDeps): Services {
   // One cache for the server's life: custom automations read each project's repository URL on every pass.
   const repoUrl = createRepoUrls(deps.runGit ?? defaultRunGit);
   const boardVariables = () => settings.get().automationVariables;
+  const workPlaces = createWorkPlacesService(core);
+  /** A cloud server tests a script on the machine the automation would run it on, and for the signed-in owner only. */
+  const testOn = (input: { projectId: string; taskId: string | null; automationId: string | null }) => {
+    if (!isOwner()) throw new AppError("NEEDS_APPROVAL", "Only the user tests a script, signed in on the board");
+    const { projectId } = input;
+    const forTask = input.taskId ? workPlaces.machineForTask(input.taskId) : null;
+    const key = input.automationId ? customAutomationKey(input.automationId) : "";
+    const machineId = forTask?.id ?? workPlaces.placeOf(key, projectId).machineId;
+    if (!machineId) {
+      const { title } = projects.get(projectId);
+      throw new AppError("CONFLICT", `${CHOOSE_A_MACHINE} for ${title} first: the test runs there`);
+    }
+    const wait = deps.heldWork?.wait(machineId, projectId, false);
+    if (wait) throw new AppError("CONFLICT", `The test can't run now: ${wait.detail}`);
+    return { machineId, projectId, folder: deps.heldWork?.folder(machineId, projectId) ?? null };
+  };
   const customAutomations = createCustomAutomationsService(core, {
-    runScript: runScriptFile,
+    runScript: inCloud ? taskScript : runScriptFile,
+    ...(inCloud ? { testOn } : {}),
     taskSummary: (id) => tasks.service.summary(id),
     repoUrl,
     boardVariables,
@@ -311,7 +334,6 @@ export function createServices(deps: ServiceDeps): Services {
 
   const devices = createDevicesService(core);
   const fleet = createFleetService(core);
-  const workPlaces = createWorkPlacesService(core);
   const joinCodes = createJoinCodesService(core, { devices, fleet });
   all = {
     projects,

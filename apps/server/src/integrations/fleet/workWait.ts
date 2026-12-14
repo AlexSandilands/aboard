@@ -1,4 +1,17 @@
-import { CHOOSE_A_MACHINE, type SailPlace, type SailWork, type WorkWait } from "@repo/contracts";
+import {
+  CHOOSE_A_MACHINE,
+  SAIL_ORCHESTRATE,
+  SAIL_REVIEW_PRS,
+  clockIn,
+  customAutomationId,
+  customAutomationKey,
+  fromClockIn,
+  nextScheduleSlot,
+  type CustomTrigger,
+  type SailPlace,
+  type SailWork,
+  type WorkWait,
+} from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
 
@@ -29,9 +42,15 @@ export function machineWorkWait(
 }
 
 /** Where an automation's work in a project runs, and why it doesn't now. */
-export function sailPlace(services: Services, fleet: Reach, { automation, projectId }: SailWork): SailPlace {
+export function sailPlace(
+  services: Services,
+  fleet: Reach,
+  { automation, projectId }: SailWork,
+  now = new Date(),
+): SailPlace {
   const { machineId, machineName, source, picked } = services.workPlaces.placeOf(automation, projectId);
-  const needsAgent = services.sail.automations().find((a) => a.key === automation)?.needsAgent ?? true;
+  const entry = services.sail.automations().find((a) => a.key === automation);
+  const needsAgent = entry?.needsAgent ?? true;
   const owner = services.workPlaces.ownerOf(automation, projectId);
   const before = owner && owner !== machineId ? services.fleet.list().find((m) => m.id === owner) : undefined;
   const wait = ((): WorkWait | null => {
@@ -39,6 +58,8 @@ export function sailPlace(services: Services, fleet: Reach, { automation, projec
     if (before) return { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` };
     return machineWorkWait(services, fleet, machineId, projectId, needsAgent);
   })();
+  const timeZone = machineId ? services.fleet.get(machineId).timeZone : null;
+  const on = entry !== undefined && services.sail.resolve(entry, projectId).enabled;
   return {
     automation,
     projectId,
@@ -47,6 +68,30 @@ export function sailPlace(services: Services, fleet: Reach, { automation, projec
     source,
     picked,
     wait,
-    timeZone: machineId ? services.fleet.get(machineId).timeZone : null,
+    timeZone,
+    nextAt: on && timeZone ? nextAt(services, automation, timeZone, now) : null,
   };
+}
+
+/** When a scheduled automation is next due by a machine's clock. Orchestrate says it itself (`orchestrateState`). */
+function nextAt(services: Services, automation: string, zone: string, now: Date): string | null {
+  const id = customAutomationId(automation);
+  const trigger: CustomTrigger | null = id ? services.customAutomations.get(id).trigger : null;
+  if (trigger?.kind !== "schedule") return null;
+  const slot = nextScheduleSlot(trigger.schedule, clockIn(zone, now));
+  return slot && fromClockIn(zone, slot).toISOString();
+}
+
+/** Every place work without a task runs on a cloud server: each automation that has some, in each project. */
+export function sailPlaces(services: Services, fleet: Reach, now = new Date()): SailPlace[] {
+  const automations = [
+    SAIL_ORCHESTRATE,
+    SAIL_REVIEW_PRS,
+    ...services.customAutomations.list().map((custom) => customAutomationKey(custom.id)),
+  ];
+  return services.projects
+    .list()
+    .flatMap(({ id: projectId }) =>
+      automations.map((automation) => sailPlace(services, fleet, { automation, projectId }, now)),
+    );
 }

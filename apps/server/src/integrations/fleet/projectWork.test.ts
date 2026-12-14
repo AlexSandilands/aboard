@@ -2,8 +2,9 @@ import { CustomAction, customAutomationKey, SAIL_REVIEW_PRS, type CustomTrigger 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { asRequester } from "../../services/requester.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { ScriptRequest } from "../scriptRunner.ts";
 import type { ShellRequest } from "../shellCommand.ts";
@@ -34,7 +35,7 @@ interface Did {
   scripts: ScriptRequest[];
 }
 
-const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent: null }) => ({
+const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent: null }, printed = { stdout: "" }) => ({
   // Signed in to Claude, so an agent can start there.
   runnerHost: {
     logins: {
@@ -71,7 +72,7 @@ const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent:
     return Promise.resolve({
       exitCode: 0,
       output: "ran",
-      stdout: "",
+      stdout: printed.stdout,
       stderr: "",
       stdoutTruncated: false,
       timedOut: false,
@@ -84,7 +85,9 @@ const nothing = (): Did => ({ agents: [], commands: [], scripts: [] });
 async function setup() {
   const did = nothing();
   const hold: { agent: Promise<void> | null } = { agent: null };
-  const pair = await createBoardAndRunner({ boardRole: "cortex", runner: overridesFor(did, hold) });
+  /** What the machine's scripts print. */
+  const printed = { stdout: "" };
+  const pair = await createBoardAndRunner({ boardRole: "cortex", runner: overridesFor(did, hold, printed) });
   stops.push(pair.stop);
   const { board, runner, machine, clock, setUpFor } = pair;
   // What the services stamp is the real time: the engines' clocks run on from it.
@@ -124,7 +127,22 @@ async function setup() {
   };
   const finish = (taskId: string) => asOwner(() => board.services.tasks.move(taskId, { status: "done" }, "user"));
   const runs = (key: string) => board.services.sail.history({ automation: key, limit: 50 }).runs;
-  return { ...pair, did, hold, project, runOn, automation, passes, later, task, finish, runs, cortex: board, runner };
+  return {
+    ...pair,
+    did,
+    hold,
+    printed,
+    project,
+    runOn,
+    automation,
+    passes,
+    later,
+    task,
+    finish,
+    runs,
+    cortex: board,
+    runner,
+  };
 }
 
 describe("a scheduled automation of a cloud server", () => {
@@ -386,5 +404,197 @@ describe("an automation set off by a task no machine holds", () => {
     await sync();
     await passes(board, runner);
     expect(did.agents).toHaveLength(1);
+  });
+});
+
+describe("a schedule by its machine's clock", () => {
+  it("says where it runs, and when next by the machine's time", async () => {
+    const { board, machine, project, clock, runOn, automation } = await setup();
+    runOn(machine.id);
+    const { key } = automation(
+      "Morning",
+      { kind: "schedule", schedule: { kind: "weekly", days: [0, 1, 2, 3, 4, 5, 6], time: "09:00" } },
+      SHELL,
+    );
+    board.services.fleet.observe(machine.id, { version: "1.0.0", protocolVersion: 1, timeZone: "Asia/Tokyo" });
+    clock.now = new Date("2026-06-15T12:00:00.000Z");
+    const place = () => board.integrations.sailPlaces().find((p) => p.automation === key && p.projectId === project.id);
+    expect(place()).toMatchObject({ machineName: machine.name, timeZone: "Asia/Tokyo", wait: null });
+    // 09:00 in Tokyo, which has no summer time, is midnight UTC.
+    expect(place()!.nextAt).toBe("2026-06-16T00:00:00.000Z");
+
+    asOwner(() => board.services.sail.setScope("board", null, key, { mode: "off" }));
+    expect(place()!.nextAt).toBeNull();
+    runOn(null);
+    expect(place()).toMatchObject({ machineId: null, wait: { reason: "no-machine", detail: "Choose a machine" } });
+  });
+});
+
+describe("a script of a cloud server's automation", () => {
+  const CHECK = { language: "sh" as const, body: "list-tickets", timeoutSeconds: 60 };
+
+  it("is tested on the machine, by the signed-in owner only", async () => {
+    const { board, runner, machine, project, did, runOn, link } = await setup();
+    const input = { projectId: project.id, script: CHECK, role: "action" as const, name: "Draft" };
+    const test = () => asOwner(() => board.services.customAutomations.testScript(input));
+    await expect(test()).rejects.toThrow("Choose a machine for App first");
+    runOn(machine.id);
+    for (const kind of ["client", "connector", "runner"] as const) {
+      await expect(
+        asRequester({ kind, id: "d1", name: "Agent" }, () => board.services.customAutomations.testScript(input)),
+      ).rejects.toThrow("Only the user tests a script");
+    }
+    await expect(board.services.customAutomations.testScript(input)).rejects.toThrow("Only the user tests a script");
+    expect(did.scripts).toEqual([]);
+
+    const result = await test();
+    expect(result).toMatchObject({ exitCode: 0, error: null });
+    const folder = runner.services.projects.list()[0]!.workspaceRoot;
+    expect(did.scripts).toMatchObject([{ body: "list-tickets", cwd: folder }]);
+    expect(Object.values(did.scripts[0]!.env)).toContain("https://github.com/acme/app");
+
+    await link(false);
+    await expect(test()).rejects.toThrow("The test can't run now");
+    expect(did.scripts).toHaveLength(1);
+  });
+
+  it("runs on the machine when a task sets it off", async () => {
+    const { board, machine, did, runOn, automation, passes, task, finish, later, runs } = await setup();
+    runOn(machine.id);
+    const { key } = automation("Release", ON_DONE, CustomAction.parse({ kind: "script", ...CHECK }));
+    const done = task("Ship it");
+    later(1);
+    finish(done.id);
+    await passes(board, board);
+    expect(did.scripts).toMatchObject([{ body: "list-tickets" }]);
+    expect(runs(key)).toMatchObject([{ status: "succeeded", sentTo: { id: machine.id } }]);
+  });
+
+  it("checks on the machine, whose Sail starts one agent for each thing it finds, once", async () => {
+    const { board, runner, machine, did, printed, runOn, automation, passes, later, sync, runs } = await setup();
+    runOn(machine.id);
+    const { key } = automation("Tickets", HOURLY, CustomAction.parse({ kind: "agent", prompt: "Do it", check: CHECK }));
+    await sync();
+    printed.stdout = '{"key":"T-1"}\n';
+    later(61);
+    await passes(board, runner, runner);
+    await sync();
+    later(60);
+    await passes(board, runner, runner);
+    await sync();
+    expect(did.scripts).toHaveLength(2);
+    expect(did.agents).toHaveLength(1);
+    expect(runs(key)).toMatchObject([{ status: "succeeded", machine: { id: machine.id }, taskId: null }]);
+  });
+});
+
+describe("a restart while a machine works for a task nobody holds", () => {
+  /** An agent going on the machine, with the pass of the server's that started it. */
+  async function going() {
+    const all = await setup();
+    const { board, runner, machine, hold, runOn, automation, task, finish, later, did } = all;
+    // A read of a job is held until the job says something, or the machine's process ends with its memory of it.
+    const { jobs } = runner.integrations.runnerHost;
+    const read = jobs.read.bind(jobs);
+    let restart!: () => void;
+    const restarted = new Promise<void>((resolve) => (restart = resolve));
+    vi.spyOn(jobs, "read").mockImplementation((id, after, wait) =>
+      Promise.race([read(id, after, wait), restarted.then(() => ({ id, state: "unknown" as const, updates: [] }))]),
+    );
+    runOn(machine.id);
+    const { key } = automation("Write it up", ON_DONE, AGENT);
+    const done = task("One");
+    let end!: () => void;
+    hold.agent = new Promise((resolve) => (end = resolve));
+    later(1);
+    finish(done.id);
+    const pass = board.integrations.sailSettled();
+    await expect.poll(() => did.agents.length).toBe(1);
+    return { ...all, key, done, end, restart, pass };
+  }
+
+  it("reads the agent's job again after the server's own restart, and starts no second one", async () => {
+    const { board, did, key, runs, end, pass, passes } = await going();
+    const recovered = board.services.sail.recover();
+    expect(recovered.reattach).toHaveLength(1);
+    const read = board.integrations.reattach(recovered.reattach);
+    end();
+    await read;
+    await pass;
+    await passes(board, board);
+    expect(did.agents).toHaveLength(1);
+    expect(runs(key)).toHaveLength(1);
+    expect(runs(key)[0]).toMatchObject({ status: "succeeded", costUsd: 0.5 });
+  });
+
+  it("fails the run when the machine restarts, and doesn't start it again", async () => {
+    const { board, runner, did, key, runs, end, restart, pass, passes } = await going();
+    // Its record of the run stays.
+    runner.services.sail.recover();
+    restart();
+    await pass;
+    end();
+    await passes(board, board);
+    expect(did.agents).toHaveLength(1);
+    expect(runs(key)).toMatchObject([{ status: "failed", needsAttention: true }]);
+  });
+});
+
+describe("what an agent sent to a machine may do to the task it is about", () => {
+  const call = async (pair: Pair, name: string, args: Record<string, unknown>) => {
+    const state = { settled: false };
+    const answered = Promise.resolve(
+      pair.runner.app.request("/mcp", {
+        method: "POST",
+        headers: {
+          host: "127.0.0.1:4318",
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }),
+    ).finally(() => (state.settled = true));
+    while (!state.settled) {
+      await pair.sync();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const body = (await (await answered).json()) as {
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    };
+    return { refused: body.result.isError === true, text: body.result.content[0]!.text };
+  };
+
+  it("notes and links it on the server while its run goes, and changes nothing else", async () => {
+    const all = await setup();
+    const { board, machine, hold, runOn, automation, task, finish, later, did, sync } = all;
+    runOn(machine.id);
+    automation("Write it up", ON_DONE, AGENT);
+    const [done, other] = [task("One"), task("Two")];
+    const label = (id: string) => `#${board.services.tasks.summary(id).number}`;
+    await sync();
+    expect(await call(all, "add_note", { task: label(done.id), text: "Too early" })).toMatchObject({ refused: true });
+
+    let end!: () => void;
+    hold.agent = new Promise((resolve) => (end = resolve));
+    later(1);
+    finish(done.id);
+    const pass = board.integrations.sailSettled();
+    await expect.poll(() => did.agents.length).toBe(1);
+    await sync();
+    expect(await call(all, "add_note", { task: label(done.id), text: "Wrote it up" })).toMatchObject({
+      refused: false,
+    });
+    expect(board.services.tasks.detail(done.id).lastNote).toMatchObject({ text: "Wrote it up" });
+    // Not another task, and not what moves or rewrites this one.
+    expect(await call(all, "add_note", { task: label(other.id), text: "Hi" })).toMatchObject({ refused: true });
+    for (const name of ["move_task", "update_task", "close_task"]) {
+      const args = { task: label(done.id), status: "planned", title: "Mine", outcome: "wont_do", reason: "no" };
+      expect((await call(all, name, args)).refused).toBe(true);
+    }
+    expect(board.services.tasks.summary(done.id)).toMatchObject({ status: "done", title: "One" });
+
+    end();
+    await pass;
+    expect(await call(all, "add_note", { task: label(done.id), text: "Too late" })).toMatchObject({ refused: true });
   });
 });
