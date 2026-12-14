@@ -262,8 +262,9 @@ export async function routeCall(ctx: AppContext, request: Request, env: unknown)
   const open = namesNoBoard(request) && !routed.has(request);
   const parsed = server ? await toolCallOf(request) : null;
   const [wanted] = parsed && parsed !== "batch" ? strings(parsed.args.board) : [];
-  // A task number is looked for on every board the call may be for. A board that is named settles it.
-  if (hostedRunner && !wanted?.trim() && !routed.has(request)) {
+  // A task number is looked for on every board the call may be for. A board that is named settles it. A board's own
+  // address, which its runs and machines are given, stays the board's: the runner's tasks are another board's.
+  if (hostedRunner && (open || !server) && !wanted?.trim()) {
     const boards = open && server ? server.boards.readable().map((b) => b.ctx.services) : [ctx.services];
     const elsewhere = await routeMcpCall(hostedRunner, boards, request);
     if (elsewhere) return elsewhere;
