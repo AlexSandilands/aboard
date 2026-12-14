@@ -64,7 +64,8 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
       // The first board's pages have no board in their address, so that its links and what a browser keeps stay as they
       // were.
       if (opensPage && host.first()?.id === board && host.scope(board).pagePath() === "") {
-        return moved(`${path}${url.search}`);
+        // One slash in front: two would be the address of another site.
+        return moved(`${path.replace(/^\/+/, "/")}${url.search}`);
       }
       return of(board)(request, env);
     }

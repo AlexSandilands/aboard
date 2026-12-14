@@ -139,12 +139,16 @@ describe("the Boards page", () => {
   });
 
   it("says what deleting takes along", () => {
-    expect(deleteText({ taskCount: 1200 }, false)).toContain(`its ${(1200).toLocaleString()} tasks for good`);
-    expect(deleteText({ taskCount: 1 }, false)).toContain("its one task for good");
-    expect(deleteText({ taskCount: 0 }, false)).toContain("everything on it for good");
-    expect(deleteText({ taskCount: null }, false)).toContain("its tasks for good");
-    expect(deleteText({ taskCount: 1 }, false)).not.toContain("bucket");
-    expect(deleteText({ taskCount: 1 }, true)).toContain("The bucket keeps its copy for seven more days");
+    const local = { inCloud: false, bucket: false };
+    expect(deleteText({ taskCount: 1200 }, local)).toContain(`its ${(1200).toLocaleString()} tasks for good`);
+    expect(deleteText({ taskCount: 1 }, local)).toContain("its one task for good");
+    expect(deleteText({ taskCount: 0 }, local)).toContain("everything on it for good");
+    expect(deleteText({ taskCount: null }, local)).toContain("its tasks for good");
+    expect(deleteText({ taskCount: 1 }, local)).not.toContain("bucket");
+    expect(deleteText({ taskCount: 1 }, local)).toContain("worktrees");
+    const cloud = deleteText({ taskCount: 1 }, { inCloud: true, bucket: true });
+    expect(cloud).toContain("The bucket keeps its copy for seven more days");
+    expect(cloud).not.toContain("worktrees");
   });
 
   it("refuses a name another board has, whatever its case", () => {

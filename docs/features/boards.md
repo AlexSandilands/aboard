@@ -100,7 +100,8 @@ MCP tool does any of it.
 ### Deleting
 
 The board's whole folder goes, the worktrees its sessions ran in too, so one with changes that aren't committed is
-refused (`uncommittedWork`): a session can go on after its board was archived. Files that are in use stay until the next
+refused (`uncommittedWork`): a session can go on after its board was archived. Git removes the others, so their
+branches stay in the repository and can be checked out again. Files that are in use stay until the next
 start, which removes only those (`files_left` in `server.sqlite`). The first board's are in the data dir itself, where an
 older version makes a board of its own once the database is gone: that one is kept and taken onto the list, while the
 deleted board's own database never is.

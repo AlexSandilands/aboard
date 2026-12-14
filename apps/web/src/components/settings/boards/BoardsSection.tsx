@@ -105,7 +105,8 @@ function ArchiveCallout({ board, onDone }: { board: ListedBoard; onDone: () => v
 
 function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => void }) {
   const remove = useDeleteBoard();
-  const bucket = useCloudBackups(useInCloud()).data?.bucket != null;
+  const inCloud = useInCloud();
+  const bucket = useCloudBackups(inCloud).data?.bucket != null;
   const [typed, setTyped] = useState("");
   const fieldId = useId();
   const matches = typedBoardName(typed, board.name);
@@ -113,7 +114,7 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
   return (
     <Callout tone="error">
       <p>
-        <strong className="font-semibold">Delete {board.name}?</strong> {deleteText(board, bucket)}
+        <strong className="font-semibold">Delete {board.name}?</strong> {deleteText(board, { inCloud, bucket })}
       </p>
       <div className="flex flex-col gap-1">
         <label htmlFor={fieldId} className="text-xs">

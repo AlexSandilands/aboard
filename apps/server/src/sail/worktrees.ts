@@ -226,24 +226,25 @@ export async function tipInMerged(
 /** How deep under a worktree folder one is: `sessions/<repo>/<name>` at most. */
 const WORKTREE_DEPTH = 3;
 
+/** The worktrees in the folder `root`, whoever's they are. */
+export function worktreesUnder(root: string, depth = WORKTREE_DEPTH): string[] {
+  if (existsSync(join(root, ".git"))) return [root];
+  if (depth === 0 || !existsSync(root)) return [];
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((entry) => worktreesUnder(join(root, entry.name), depth - 1));
+}
+
 /**
- * The worktrees under `root` with changes that aren't committed, which go with the folder: a commit is in the
- * repository the worktree is of. One git can't read counts too: nobody knows what is in it.
+ * Those of `worktrees` with changes that aren't committed, which are nowhere else: a commit is in the repository the
+ * worktree is of. One git can't read counts too: nobody knows what is in it.
  */
-export async function uncommittedWork(runGit: RunGit, root: string): Promise<string[]> {
+export async function uncommittedWork(runGit: RunGit, worktrees: readonly string[]): Promise<string[]> {
   const found: string[] = [];
-  const look = async (folder: string, depth: number): Promise<void> => {
-    if (existsSync(join(folder, ".git"))) {
-      const status = await runGit(["status", "--porcelain"], folder).catch(() => null);
-      if (!status || status.code !== 0 || status.stdout.trim()) found.push(folder);
-      return;
-    }
-    if (depth === 0) return;
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (entry.isDirectory()) await look(join(folder, entry.name), depth - 1);
-    }
-  };
-  if (existsSync(root)) await look(root, WORKTREE_DEPTH);
+  for (const path of worktrees) {
+    const status = await runGit(["status", "--porcelain"], path).catch(() => null);
+    if (!status || status.code !== 0 || status.stdout.trim()) found.push(path);
+  }
   return found;
 }
 

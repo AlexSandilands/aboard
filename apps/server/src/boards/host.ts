@@ -7,11 +7,13 @@ import {
   boardBasePath,
   boardMachineName,
   linkedAgents,
+  linkMachineOf,
   machineNameFrom,
   nextBoardColor,
   taskLabel,
   typedBoardName,
   type ListedBoard,
+  type TaskLink,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
@@ -28,7 +30,7 @@ import { newPriceList } from "../integrations/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
-import { uncommittedWork } from "../sail/worktrees.ts";
+import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
 import { createFailureLimit } from "../services/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
@@ -505,8 +507,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           throw new AppError("VALIDATION", `That isn't the board's name. Type "${record.name}" to delete it.`);
         }
         // Sessions in them outlive an archived board, so what they left is only known by looking.
-        const { worktreesDir } = boardConfig(config, record);
-        const unsaved = inMemory ? [] : await uncommittedWork(overrides?.runGit ?? defaultRunGit, worktreesDir);
+        const runGit = overrides?.runGit ?? defaultRunGit;
+        const worktrees = inMemory ? [] : worktreesUnder(boardConfig(config, record).worktreesDir);
+        const unsaved = await uncommittedWork(runGit, worktrees);
         if (unsaved.length > 0) {
           throw new AppError(
             "CONFLICT",
@@ -523,6 +526,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           // Its machines have nothing to connect to any more.
           store.devices.deleteOfBoard(id);
         });
+        // By git, so that their repositories don't keep the branches for folders that are gone. The branches stay.
+        for (const path of worktrees) {
+          await removeWorktree(runGit, path, { branchPrefixes: [] }).catch((error: unknown) =>
+            log.warn(`[boards] git still lists the worktree ${path}: ${messageOf(error)}`),
+          );
+        }
         const left = removeBoardFiles(config, record);
         store.boards.setFilesLeft(id, left);
         if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
@@ -585,7 +594,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         deletedStays = true;
         continue;
       }
-      const left = removeBoardFiles(config, gone, gone.filesLeft ?? undefined);
+      const left = removeBoardFiles(config, gone, gone.filesLeft);
       store.boards.setFilesLeft(gone.id, left);
       if (gone.first && left.includes(BOARD_DB_FILE)) deletedStays = true;
     }
@@ -657,14 +666,20 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 /**
  * What archiving a board would cut short, or null: Sail's runs and their agents, here and on its machines, and the
  * sessions and threads of its tasks that are at work, whoever started them. With the tasks, as far as they are known.
+ * Not those of archived tasks or removed machines: their status isn't read any more, so it could say so for good.
  */
 function activeWork({ services }: BoardContext): { tasks: string[] } | null {
   const now = new Date();
   const runs = services.sail.status().active;
   const ofRuns = new Set(runs.map((run) => run.taskId));
+  const machines = new Set(services.fleet.list().map((machine) => machine.instanceId));
+  const readHere = (link: TaskLink) => {
+    const machine = linkMachineOf(link);
+    return machine === null || machines.has(machine);
+  };
   const atWork = services.tasks
-    .summaries({ includeArchived: true })
-    .filter((task) => ofRuns.has(task.id) || linkedAgents(task, now.getTime()).length > 0);
+    .summaries()
+    .filter((task) => ofRuns.has(task.id) || linkedAgents(task, now.getTime()).some(readHere));
   if (atWork.length === 0 && !runs.some((run) => run.machine) && agentsAtWork(services, now) === 0) return null;
   return { tasks: atWork.map(taskLabel) };
 }

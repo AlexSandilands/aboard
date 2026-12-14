@@ -280,6 +280,9 @@ describe("the boards of a server", TIMEOUT, () => {
     };
     expect(await leadsTo("/")).toBeNull();
     expect(await leadsTo(`/b/${main!.id}/settings?task=1`)).toBe("/settings?task=1");
+    // Never to another site, which is what two slashes in front would be.
+    expect(await leadsTo(`/b/${main!.id}//evil.example/`)).toBe("/evil.example/");
+    expect(await leadsTo(`/b/${main!.id}/\\evil.example/`)).toBe("/evil.example/");
     expect(await leadsTo(`/b/${id}/settings`)).toBeNull();
     expect(await leadsTo(`/?task=${work.id}`)).toBeNull();
     expect(await leadsTo(`/?task=${home.id}`)).toBe(`/b/${id}/?task=${home.id}`);
@@ -396,6 +399,27 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     services.links.setSnapshot(link!.id, { status: "input", inApp: false });
     expect((await archive(s, id)).status).toBe(409);
     services.links.setSnapshot(link!.id, { status: "not_running", inApp: false });
+
+    // A machine that was removed says nothing any more.
+    const machine = { id: crypto.randomUUID(), name: "Gone" };
+    const there = { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/work", machine } as const;
+    services.links.setSnapshot(services.links.add(task.id, { agentSession: there }, "user").id, {
+      status: "busy",
+      inApp: false,
+    });
+    expect((await archive(s, id)).status).toBe(200);
+  });
+
+  it("is archived whatever an archived task's session last said, as nothing reads it any more", async () => {
+    const s = await boardsServer();
+    const { id } = await s.add("Personal");
+    const { services } = s.host.readable().find((b) => b.id === id)!.ctx;
+    const task = await addTask(s, `/b/${id}`, "Home");
+    const session = { harness: "codex", sessionId: crypto.randomUUID(), cwd: s.config.homeDir } as const;
+    const link = services.links.add(task.id, { agentSession: session }, "user");
+    services.links.setSnapshot(link.id, { status: "running", inApp: false });
+    expect((await archive(s, id)).status).toBe(409);
+    services.tasks.update(task.id, { archived: true }, "user");
     expect((await archive(s, id)).status).toBe(200);
   });
 
@@ -421,6 +445,9 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     git(worktree, "commit", "--quiet", "-m", "draft");
     expect((await remove(s, id, "Personal")).status).toBe(204);
     expect(existsSync(folder)).toBe(false);
+    // What was committed is still in the repository, and git lets it be checked out again.
+    git(repo, "switch", "--quiet", "work");
+    expect(existsSync(join(repo, "draft.txt"))).toBe(true);
   });
 
   it("deletes an archived board for good, once its name is typed", async () => {
@@ -443,9 +470,13 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     const { id } = await s.add("Personal");
     await addTask(s, `/b/${id}`, "Home");
     mkdirSync(join(s.config.homeDir, "runner"), { recursive: true });
+    // The whole board as it was before a restore.
+    const replaced = `${s.config.dbPath}.before-restore-2026-01-01T00-00-00-000Z`;
+    writeFileSync(replaced, "");
     await archive(s, main!.id);
     expect((await remove(s, main!.id, "Main")).status).toBe(204);
     expect(existsSync(s.config.dbPath)).toBe(false);
+    expect(existsSync(replaced)).toBe(false);
     expect(existsSync(join(s.config.homeDir, "runner"))).toBe(true);
     const again = await s.restart();
     expect((await again.list()).map((b) => [b.name, b.isDefault, b.taskCount])).toEqual([["Personal", true, 1]]);

@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configWith, type Config } from "../config.ts";
 import type { BoardRecord } from "../db/repos/boards.ts";
@@ -27,7 +27,7 @@ export function boardConfig(config: Config, board: Place): Config {
 }
 
 /** What the first board has in the data dir. The rest of that folder is the server's and the other boards'. */
-const FIRST_BOARDS_OWN = [
+const FIRST_BOARDS_FILES = [
   BOARD_DB_FILE,
   `${BOARD_DB_FILE}-wal`,
   `${BOARD_DB_FILE}-shm`,
@@ -40,19 +40,26 @@ const FIRST_BOARDS_OWN = [
   "instance-id",
 ];
 
+/** All of it, with the databases that restores replaced and kept beside it (services/backup/restore.ts). */
+const firstBoardsOwn = (folder: string): string[] => [
+  ...FIRST_BOARDS_FILES,
+  ...readdirSync(folder).filter((name) => name.startsWith(`${BOARD_DB_FILE}.before-restore-`)),
+];
+
 /** The name in `filesLeft` of a board's whole folder. */
 const WHOLE_FOLDER = ".";
 
 /**
- * Removes a deleted board's files, or only those of `names`, and returns the names of what is still there: on Windows a
+ * Removes a deleted board's files, or only what was `left` of them, and returns the names of what is still there: on Windows a
  * file still open stays. Never ask again for a name that was gone: in the data dir it can be another board's by then.
  */
 export function removeBoardFiles(
   config: Pick<Config, "homeDir" | "dbPath">,
   board: Place,
-  names: readonly string[] = board.first ? FIRST_BOARDS_OWN : [WHOLE_FOLDER],
+  left?: readonly string[] | null,
 ): string[] {
   const folder = boardFolder(config, board);
+  const names = left ?? (board.first ? firstBoardsOwn(folder) : [WHOLE_FOLDER]);
   for (const name of names) {
     try {
       rmSync(join(folder, name), { recursive: true, force: true, maxRetries: 3 });
