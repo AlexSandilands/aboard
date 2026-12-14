@@ -115,7 +115,7 @@ function DeviceRow({ device, current, now }: { device: ListedDevice; current: st
   return (
     <li className="flex flex-col gap-2 py-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="min-w-0 flex-1 basis-48">
+        <div className="min-w-0 flex-1 basis-36">
           {doing === "rename" ? (
             <RenameField device={device} onDone={done} />
           ) : (
