@@ -1,3 +1,4 @@
+import { zonedFormat } from "~/lib/boardClock.logic";
 import { formatTokens } from "~/components/task/usage.logic";
 import {
   STATS_PERIODS,
@@ -229,31 +230,42 @@ export function changeVsPrevious(total: number | null, previousTotal: number | n
   };
 }
 
-const SHORT_DATE = new Intl.DateTimeFormat("en-US", {
+const SHORT_DATE = zonedFormat("en-US", {
   month: "short",
   day: "numeric",
 });
 
-const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
+const WEEKDAY = zonedFormat("en-US", { weekday: "short" });
 
-const FULL_DAY = new Intl.DateTimeFormat("en-US", {
+const FULL_DAY = zonedFormat("en-US", {
   weekday: "short",
   month: "short",
   day: "numeric",
 });
 
-/** A bucket's start as "Oct 6" for a week or "Mon 13" for a day: its label on an axis and in a table. */
-export function bucketLabel(bucket: StatsBucket, kind: StatsBucketKind = "week"): string {
+const DAY_OF_MONTH = zonedFormat("en-US", { day: "numeric" });
+
+/**
+ * A bucket's start as "Oct 6" for a week or "Mon 13" for a day: its label on an axis and in a table. Buckets start at
+ * midnight on the board's clock, so `timeZone` is the board's when it has one of its own.
+ */
+export function bucketLabel(bucket: StatsBucket, kind: StatsBucketKind = "week", timeZone?: string): string {
   const start = new Date(bucket.start);
-  if (kind !== "day") return SHORT_DATE.format(start);
+  if (kind !== "day") return SHORT_DATE(timeZone).format(start);
   // Spelled out so the weekday leads in any locale's ordering: "Mon 13".
-  return `${WEEKDAY.format(start)} ${start.getDate()}`;
+  return `${WEEKDAY(timeZone).format(start)} ${DAY_OF_MONTH(timeZone).format(start)}`;
 }
 
 /** What a bucket is called in a tooltip: "Week of Oct 6" or "Mon, Oct 13", marked partial for the current (last) one. */
-export function bucketTitle(bucket: StatsBucket, index: number, count: number, kind: StatsBucketKind = "week"): string {
+export function bucketTitle(
+  bucket: StatsBucket,
+  index: number,
+  count: number,
+  kind: StatsBucketKind = "week",
+  timeZone?: string,
+): string {
   const start = new Date(bucket.start);
-  const name = kind === "day" ? FULL_DAY.format(start) : `Week of ${SHORT_DATE.format(start)}`;
+  const name = kind === "day" ? FULL_DAY(timeZone).format(start) : `Week of ${SHORT_DATE(timeZone).format(start)}`;
   return `${name}${index === count - 1 ? " (so far)" : ""}`;
 }
 

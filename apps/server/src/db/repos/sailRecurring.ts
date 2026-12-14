@@ -51,6 +51,9 @@ export function createSailRecurringRepo(sql: Sql) {
       const row = sql.get<RuleRow>("SELECT * FROM sail_recurring WHERE id = ?", id);
       return row ? toRule(row) : null;
     },
+    all(): RecurringRule[] {
+      return sql.all<RuleRow>("SELECT * FROM sail_recurring").map(toRule);
+    },
     /** Oldest first, so a project's rules keep the order they were made in. */
     forProject(projectId: string): RecurringRule[] {
       return sql

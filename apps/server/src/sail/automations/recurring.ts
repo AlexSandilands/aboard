@@ -8,6 +8,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
+import { recurringSlotKey } from "../../services/recurring.ts";
 import type { Services } from "../../services/types.ts";
 import { defineAutomation, type Candidate } from "../types.ts";
 
@@ -62,7 +63,7 @@ export const recurring = defineAutomation({
         const open = openTaskOf(services, rule);
         return [
           {
-            dedupeKey: `recurring:${rule.id}:${dueAt}`,
+            dedupeKey: recurringSlotKey(rule.id, dueAt),
             summary: open
               ? `skip recurring rule "${rule.name}": ${taskLabel(open)} is still open`
               : `create a task from recurring rule "${rule.name}"`,

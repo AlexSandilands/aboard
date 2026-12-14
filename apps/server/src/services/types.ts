@@ -2,6 +2,7 @@ import type { UsageService } from "./usage.ts";
 import type { RepoPrReviewsService } from "./repoPrReviews.ts";
 import type { TaskSessionsService } from "./taskSessions.ts";
 import type {
+  FillTimeZoneResult,
   HostedRunnerSetting,
   T3Access,
   AgentSessionSnapshot,
@@ -427,7 +428,12 @@ export interface LinksService {
 
 export interface SettingsService {
   get(): AppSettings;
+  /** A time zone in it switches this process's clock and starts the schedules from now. A cloud server's only. */
   update(input: UpdateSettingsInput): AppSettings;
+  /** Sets the time zone only while there is none, so that two browsers can't overwrite each other. */
+  fillTimeZone(zone: string): FillTimeZoneResult;
+  /** When the time zone last moved the clock (an instant), or null: a schedule's slots before it aren't owed. */
+  timeZoneChangedAt(): string | null;
   /** The stored T3 token (server-side only). */
   t3Token(): string | null;
   /**

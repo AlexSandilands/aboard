@@ -107,6 +107,12 @@ describe("labels", () => {
     expect(nextDueLabel(rule({ nextDueAt: null }), true, now)).toBe("No upcoming slot");
   });
 
+  it("shows the next run on the board's clock", () => {
+    const due = rule({ nextDueAt: "2026-10-19T08:00:00.000Z" });
+    expect(nextDueLabel(due, true, now, "Europe/London")).toMatch(/09:00|9:00/);
+    expect(nextDueLabel(due, true, now, "Asia/Tokyo")).toMatch(/17:00|5:00/);
+  });
+
   it("says what became of the last task", () => {
     expect(lastTaskLabel(rule())).toBeNull();
     const last = (over: Partial<NonNullable<RecurringRuleView["lastTask"]>>) =>

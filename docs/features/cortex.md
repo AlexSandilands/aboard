@@ -391,6 +391,32 @@ The server starts no agent itself. `sail/placement.ts` sorts the automations in 
   unblocks them. A custom automation can still be imported over REST and comes in in Preview as on a board, but it
   records nothing.
 
+### Time zone
+
+A cloud host's clock is usually UTC, so a board here has a time zone of its own (`AppSettings.timeZone`, Settings →
+Board → Time zone). It covers everything the server does by a local time: digests, recurring tasks, muted pop-ups, its
+own daily limits and where a day starts in Stats. A board on a computer goes by that computer's clock: it has no such
+setting, reads null and refuses one. Each machine goes by its own clock too, its quiet hours and daily caps included.
+
+- **The whole process switches** (`applyTimeZone` in `services/timeZone.ts` sets `process.env.TZ`): at the start, before
+  anything reads a local time, and as a change is saved. Every `Date` then follows, so no code passes a zone along.
+  SQLite's `'localtime'` does **not** follow, so don't use it. Unset, the host's clock stays.
+- **Names only**, such as `Europe/London` (`TimeZone` in contracts). Node takes a wrong `TZ` for UTC without a word, so
+  nothing else may be stored. One zone can have two names (`Asia/Calcutta`, `Asia/Kolkata`): compare them with
+  `sameTimeZone`.
+- **Filled in once, from the first browser** that opens the board signed in while it is empty
+  (`POST /api/settings/time-zone`, `useFillTimeZone`). The server only takes it while the setting is empty, so two
+  browsers can't overwrite each other, and only the browser that filled it in shows the notice.
+- **It doesn't follow a traveller.** Only the setting's own row says that the browser is elsewhere, with **Use it**.
+- **After a change, schedules carry on from that moment.** Nothing repeats and nothing is caught up. `recurring.clockMoved`
+  moves each rule's cursor to now on the new clock, backwards too, except past a slot that was already handled; the digest
+  counts `settings.timeZoneChangedAt()` as it counts a change to its settings. Another name for the same zone restarts
+  nothing.
+- **Times show in the board's zone** wherever the browser is, and the zone is named only when the browser is in another
+  one (`useBoardClock`, `lib/boardClock.logic.ts`). A change reaches every open window as `time_zone.changed`. When something happened (a run, a logbook entry) stays in the
+  browser's own time.
+- It isn't in [backup files](backup.md), and machines aren't sent it. A board restored from its bucket keeps it.
+
 ### After a restart
 
 What a runner did while the server was down is unknown, so nothing about runners is counted from before the start. The
@@ -455,6 +481,8 @@ In Cortex the web app shows it in the project's settings, where it can be change
 
 | Option | Why not chosen |
 | ------ | -------------- |
+| Pass the time zone to everything that reads a local time | Slots, caps, quiet hours and Stats all use `Date`'s local methods; one missed would be wrong without a sign |
+| A time zone for each schedule | One owner, and one more thing to set for every rule |
 | A Litestream container beside the server's | Railway's volumes attach to one service, and everyone would have to set up a second one |
 | Trust any proxy's `X-Forwarded-For` | A client can start the list wherever the proxy adds to it. A short list of proxies known to replace it can be checked |
 | Check the role in each route and tool | Every new route would have to remember to, and a timer has no route |
@@ -484,6 +512,8 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts` | Signing in and out, its pages and the two cookies |
 | `apps/server/src/http/routes/devices.ts` | `/api/session` and `/api/devices` |
 | `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS and the stand-in |
+| `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts` | Time zone names, and switching the process to one |
+| `apps/web/src/lib/boardClock.logic.ts` | Which zone times show in, and when it is named |
 | `apps/server/src/services/devices.ts`, `services/credentials.ts` | Issuing, checking and revoking credentials |
 | `packages/contracts/src/devices.ts` | Devices, the session and their paths |
 | `apps/server/src/services/approvals.ts`, `services/requester.ts` | The approval gate, and who a change is made for |

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "~/lib/utils";
+import { useBoardClock } from "~/state/queries";
 import {
   axisLabelIndices,
   bucketLabel,
@@ -160,6 +161,7 @@ export function YAxis({
 /** Bucket-start labels along the bottom, thinned so a year of weeks stays readable. `centers` is each bucket's x. */
 export function XAxis({ buckets, centers }: { buckets: ReadonlyArray<StatsBucket>; centers: ReadonlyArray<number> }) {
   const kind = useBucketKind();
+  const { timeZone } = useBoardClock();
   return (
     <g aria-hidden>
       {axisLabelIndices(buckets.length, kind === "day" ? 7 : 6).map((i) => (
@@ -170,7 +172,7 @@ export function XAxis({ buckets, centers }: { buckets: ReadonlyArray<StatsBucket
           textAnchor="middle"
           className="fill-muted-foreground text-[10px]"
         >
-          {bucketLabel(buckets[i]!, kind)}
+          {bucketLabel(buckets[i]!, kind, timeZone)}
         </text>
       ))}
     </g>
@@ -286,7 +288,8 @@ export function ChartTooltip({
 /** The tooltip's title for a bucket: "Week of Oct 6" or "Mon, Oct 13", marked as partial for the last one. */
 export function useBucketTitle(): (bucket: StatsBucket, index: number, count: number) => string {
   const kind = useBucketKind();
-  return (bucket, index, count) => bucketTitle(bucket, index, count, kind);
+  const { timeZone } = useBoardClock();
+  return (bucket, index, count) => bucketTitle(bucket, index, count, kind, timeZone);
 }
 
 /** The chart's values as a table for screen readers, which can't read an SVG's marks. */
@@ -302,6 +305,7 @@ export function ChartTable({
   format: (value: number | null) => string;
 }) {
   const kind = useBucketKind();
+  const { timeZone } = useBoardClock();
   return (
     <table className="sr-only">
       <caption>{caption}</caption>
@@ -318,7 +322,7 @@ export function ChartTable({
       <tbody>
         {buckets.map((bucket, i) => (
           <tr key={bucket.start}>
-            <th scope="row">{bucketLabel(bucket, kind)}</th>
+            <th scope="row">{bucketLabel(bucket, kind, timeZone)}</th>
             {series.map((s) => (
               <td key={s.key}>{format(s.values[i] ?? null)}</td>
             ))}
