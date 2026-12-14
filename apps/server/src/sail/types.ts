@@ -372,6 +372,17 @@ export class HandedOverError extends Error {
   }
 }
 
+/**
+ * The machine the run's task is set to run on went away as the task was handed to it, on a cloud server, where the task
+ * waits for that machine (fleet.md#waiting-for-a-machine). The message says why, with no full stop.
+ */
+export class MachineWaitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MachineWaitError";
+  }
+}
+
 /** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
 export class RunAbandonedError extends Error {
   constructor(message: string) {

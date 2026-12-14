@@ -315,7 +315,7 @@ export function HandoffMenu({
           <HintedItem
             icon={<T3Icon className="size-4.5 self-start sm:size-4" />}
             label="New T3 Code thread…"
-            hint={cloudThreadHint(task, runOn.placement, runOn.project, runOn.machines)}
+            hint={cloudThreadHint(task, runOn.project, runOn.machines)}
           />
         ) : null}
         {inCloud ? (

@@ -57,6 +57,21 @@ const MIN_EVERY_MINUTES = 5;
 export const runsWithoutComputer = (automation: Pick<Automation, "key" | "needsAgent">): boolean =>
   !automation.needsAgent && customAutomationId(automation.key) === null;
 
+/**
+ * The automations a cloud server has switches for though it starts no agent: a machine runs them over the tasks it
+ * holds. Orchestrate and Task sessions aren't among them, since the board's own look over a project starts the first.
+ */
+const CLOUD_MACHINE_AUTOMATIONS: ReadonlySet<string> = new Set([
+  SAIL_START_PLANNED,
+  SAIL_REVIEW_PRS,
+  SAIL_FIX_PRS,
+  SAIL_MERGE_EPIC_PRS,
+]);
+
+/** Whether an automation can be switched on at a cloud server: it runs there, or on the machines it hands tasks to. */
+export const runsFromCloud = (automation: Pick<Automation, "key" | "needsAgent">): boolean =>
+  runsWithoutComputer(automation) || CLOUD_MACHINE_AUTOMATIONS.has(automation.key);
+
 const customOf = (s: Services, key: string): CustomAutomation | null => {
   const id = customAutomationId(key);
   if (!id) return null;
@@ -98,6 +113,21 @@ export function boardPlacement(
       const { machineId } = taskRunsOn(s, taskId);
       return machineId !== null && runsSail(machineId) !== false;
     },
+  };
+}
+
+/**
+ * A cloud server's (fleet.md#choosing-a-machine-on-cortex): a board's, less what starts an agent on it. Start planned
+ * only hands tasks over, and only ones whose machine can take them now (`canTake`). One with no machine, or whose
+ * machine is away, isn't a candidate yet, so it spends no attempt: the pass after its machine is back starts it.
+ */
+export function cloudPlacement(onBoard: Placement, canTake: (taskId: string) => boolean): Placement {
+  return {
+    ...onBoard,
+    runsHere: (automation) => runsWithoutComputer(automation) || automation.key === SAIL_START_PLANNED,
+    owns: (candidate, automation) =>
+      onBoard.owns(candidate, automation) &&
+      (automation.key !== SAIL_START_PLANNED || (candidate.taskId != null && canTake(candidate.taskId))),
   };
 }
 

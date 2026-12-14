@@ -20,6 +20,7 @@ import type { ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
 import { registerReadTools } from "./tools/read.ts";
 import { registerTaskTools } from "./tools/tasks.ts";
+import { registerMachineTools } from "./tools/machines.ts";
 import { registerPlanTools } from "./tools/plans.ts";
 import { registerLinkTools } from "./tools/links.ts";
 import { registerMergeTools } from "./tools/merge.ts";
@@ -38,6 +39,7 @@ const INSTRUCTIONS = `${BRAND.name} is the user's local kanban board for trackin
 - Sail, the automation built into the board, can start flagged Planned tasks by itself. When a planning result says the Sail flag isn't set, ask the user whether to flag the task, then apply their answer with update_task(sail: "on" | "off"); never set it unasked. You can only flag tasks: Sail's own settings are the user's alone, and no tool changes them. When a Sail run on a task failed or was cut short (a board restart, say), retry_sail_run(task) lets it try again once the cause is gone; don't push an empty commit to re-trigger it.
 - Custom automations: when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), draft_automation writes it as a draft and returns a link to its import page. Nothing is saved until the user reviews and imports it there; it then comes in in Preview (it records what it would do, though a check script runs for real) until they turn it on, so give them the link and never say it is set up. To change one of their custom automations, pass replaces (its id or name) with the whole new version: the user applies it from a before/after diff, and it keeps its id, switches and run history. If the ${BRAND.id}-automations skill is installed, read it before drafting: it covers triggers, variables, inputs, tool slots, the script contract and testing.
 - Priority tasks show in a lane above every project, and Sail starts them first. Set it with update_task(priority: true | false), or priority on create_task / add_to_backlog, only when the user has asked for it.
+- Machines: the user can connect other machines, and a task can be set to run on one of them, or follow its project's default. list_machines shows each one and whether it is online and ready. Set it with machine on create_task / add_to_backlog / update_task only when the user has named the machine; never pick one yourself.
 - merge_task_pr merges a task's PR into the default branch, only for a task flagged with update_task(autoMerge: "on"), which you set only when the user says so. The board refuses, with the reason, until the PR is reviewed, green and mergeable; fix what it names or wait, and never merge with gh or git instead. Where the user has switched on Sail's Merge ready PRs with Into main, Sail merges flagged tasks by itself once they're ready, one at a time, so you needn't call it.
 - set_plan REPLACES the whole plan: steps you don't pass back with their id are deleted with their status and notes. Use it to write or deliberately rewrite a plan. To change an existing plan, use update_plan (several changes at once: notes, moves, phase renames, statuses that really changed together), update_step (one step) or add_steps (append).
 - Keep steps current with update_step (in_progress when you start, done when finished): update each step the moment it changes, one call per step, and never save the updates for the end of a phase. If steps can only be verified together, still mark each in_progress as you start it and done once it is written, with testing as its own step. Results point out when no step is in progress or the plan has gone stale. Before asking the user a question and waiting for the answer, mark the current step blocked with a note saying what you need; set it back to in_progress once answered. move_task to review when the work is done (with auto-review on, finish the review loop first, then always open the PR, or push to the one already linked), link PRs when opened; done when merged/verified.
@@ -111,6 +113,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
 export function registerBoardTools(server: McpServer, tc: ToolContext): void {
   registerReadTools(server, tc);
   registerTaskTools(server, tc);
+  registerMachineTools(server, tc);
   registerPlanTools(server, tc);
   registerLinkTools(server, tc);
   registerMergeTools(server, tc);

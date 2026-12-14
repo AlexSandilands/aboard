@@ -516,6 +516,7 @@ export const AttentionReason = z.object({
     "sail",
     "agent_request",
     "machine_disconnected",
+    "choose_machine",
   ]),
   severity: z.enum(["warning", "error"]),
   message: z.string(),

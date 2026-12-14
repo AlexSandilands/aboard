@@ -17,6 +17,7 @@ import { machineAgentHold, STARTS_AGENTS, type AgentHold } from "../limits.ts";
 import {
   defineAutomation,
   HandedOverError,
+  MachineWaitError,
   RunAbandonedError,
   type ActionResult,
   type Candidate,
@@ -231,8 +232,9 @@ export const startPlanned = defineAutomation({
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
       .flatMap(({ project }, projectIndex) =>
-        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in.
-        !project.workspaceRoot && !project.t3ProjectId
+        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in. A cloud
+        // server's projects have no folder, only a repository, and start on a machine.
+        !project.workspaceRoot && !project.t3ProjectId && !project.repository
           ? []
           : services.tasks
               .summaries({ projectId: project.id, status: "planned" })
@@ -240,6 +242,7 @@ export const startPlanned = defineAutomation({
               // Its project waits for its held tasks to come back, so a hand-over is refused: wait with it rather than
               // spend the task's one attempt on a refusal.
               .filter((task) => !(project.waiting && handsOver?.(task.id)))
+              .filter((task) => project.workspaceRoot || project.t3ProjectId || handsOver?.(task.id))
               .map((task) => ({ task, projectIndex })),
       )
       .sort(
@@ -339,6 +342,11 @@ export const startPlanned = defineAutomation({
       // Nothing started here: the machine's own run of the start is the one that counts.
       if (error instanceof HandedOverError) {
         return { status: "skipped", summary: handedOverSummary(services, task, error) };
+      }
+      // The machine went away as it was handed over. The task goes on waiting for it, and the key is given up so the
+      // pass after it is back starts it.
+      if (error instanceof MachineWaitError) {
+        return { status: "skipped", release: true, summary: `${taskLabel(task)} waits: ${error.message}` };
       }
       // A headless run only ends when the agent does: one that hit its budget or timeout did start.
       const begun = services.tasks.summary(task.id).status !== "planned";

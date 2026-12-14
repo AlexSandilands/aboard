@@ -72,7 +72,7 @@ import { createFleetSync } from "./fleet/sync.ts";
 import { createSailSync } from "./fleet/sailSync.ts";
 import { createRunnerRelease } from "./fleet/runnerRelease.ts";
 import { createStuckStarts } from "./fleet/stuckStarts.ts";
-import { handOverFirst } from "./fleet/startOn.ts";
+import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./fleet/jobs.ts";
@@ -94,7 +94,7 @@ import {
 import { fixOperations } from "./fleet/fixOperations.ts";
 import { machineOperations, type MachineOperation } from "./fleet/operations.ts";
 import type { FolderRules } from "./fleet/projectFolders.ts";
-import { boardPlacement, runnerPlacement, runsWithoutComputer } from "../sail/placement.ts";
+import { boardPlacement, cloudPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector, type LoginProbes } from "./fleet/logins.ts";
@@ -607,6 +607,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
               services: deps.services,
               sync: fleetSync,
               runsSail: (machineId) => fleet.can(machineId, "sail"),
+              ...(isCortex
+                ? { waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId) }
+                : {}),
             },
             remoteWork.runner(stopper.runner(localRunner)),
           ).start(request, update),
@@ -628,7 +631,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     (machineId) => fleet.can(machineId, "sail"),
     (taskId) => fleetSync.handingOver(taskId),
   );
-  const ownPlacement = isCortex ? { ...onBoard, runsHere: runsWithoutComputer } : onBoard;
+  const ownPlacement = isCortex
+    ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId))
+    : onBoard;
   const sail = createSailEngine({
     services: deps.services,
     bus: deps.bus,
@@ -757,6 +762,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const stuckStarts = createStuckStarts({
     services: deps.services,
     runsSail: (machineId) => fleet.can(machineId, "sail"),
+    inCloud: isCortex,
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
@@ -769,10 +775,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       observe: (machineId, held) => sailSync.observe(machineId, held),
     },
     // Where a task not held yet would run (its own choice, then its project's): dependents set to the same machine
-    // go with a flagged task, so the machine can start them while the board is off.
+    // go with a flagged task, so the machine can start them while the board is off. A cloud server is never off, and
+    // keeps each task until it starts.
     freshness: heldFreshness,
     contact,
-    machineFor: overrides.machineFor ?? ((taskId) => taskRunsOn(deps.services(), taskId).machineId),
+    machineFor: overrides.machineFor ?? ((taskId) => (isCortex ? null : taskRunsOn(deps.services(), taskId).machineId)),
     // A start handed to a machine that never gets going there is the user's to hear of.
     afterRead: (machineId, result) => stuckStarts.read(machineId, result),
     bus: deps.bus,

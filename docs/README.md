@@ -121,6 +121,7 @@ files under each app.
 - [0026 A cloud server has one owner, who signs in with WorkOS, and a credential of its own for each device](decisions/0026-cortex-sign-in-and-devices.md)
 - [0027 A runner opens the connection to its board, and one service per machine holds it](decisions/0027-runners-connect-outward.md)
 - [0028 A lost machine's tasks wait for the user, and go on elsewhere on a branch of their own](decisions/0028-a-lost-machines-tasks-are-reassigned-by-hand.md)
+- [0029 On a cloud board a chosen machine only says where a task runs, and nobody else may choose it](decisions/0029-a-cloud-boards-pick-only-says-where.md)
 
 ### Reference
 

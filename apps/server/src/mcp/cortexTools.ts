@@ -12,6 +12,10 @@ export const CORTEX_INSTRUCTIONS =
   "project with `repository`, the address of its git remote (`git remote get-url origin`, or " +
   '"github.com/owner/repo"), wherever a tool says to pass workspacePath: a workspacePath alone is refused. Each ' +
   "repository is one project here.\n" +
+  "- This board runs nothing itself: every task runs on one of the user's machines, the one set on the task or its " +
+  "project's default, and nowhere else. A task with neither stays in Planned. When a result says a task has no " +
+  "machine, ask the user which one it should run on and set it with update_task(machine); never choose for them, even " +
+  "when only one is connected. The machine can change until the task starts.\n" +
   "- What needs the user's computer answers NEEDS_RUNNER: starting or messaging threads, reading session " +
   "transcripts, local review rounds, custom automations, importing a ticket by its key, an epic's integration branch, and update_step's " +
   "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +

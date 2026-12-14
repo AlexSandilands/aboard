@@ -166,8 +166,8 @@ A request with the wrong headers gets a 403, and `docker compose logs cortex` sa
 Open the address and sign in. It is the board you know, with a few differences:
 
 - Agents run on your machines, never on the server. [Connect one](#connecting-a-machine), give the project its repository
-  under **Settings → Projects**, and choose the machine under **Run on** in the task. A T3 Code thread then starts there.
-  Until that is done, the hand-off menu says what is missing.
+  under **Settings → Projects**, and [choose a machine](#choosing-where-a-task-runs) for the task. A T3 Code thread then
+  starts there. Until that is done, the hand-off menu says what is missing.
 - Claude Code and other terminal sessions can't be opened from it. Copy the prompt and paste it where you work.
 - When the connection drops, the board stays on screen and can be read but not changed. It reconnects by itself.
 - **Sign out** is at the bottom of the sidebar.
@@ -200,6 +200,24 @@ A computer of yours can connect to the server and hold tasks for it. The server 
    The answer has the machine's `token`, which is shown only once.
 2. On the machine, [with the runner installed](fleet.md#a-machine-that-connects-by-itself), run
    `aboard-server connect https://<address>` and paste the token when it asks.
+3. In **Settings → Fleet**, set up your projects on the machine and sign its agents in
+   ([how](fleet.md#projects)).
+
+## Choosing where a task runs
+
+Every task on the server needs one of your machines. Pick it under **Run on** in the task, or set one for a whole project
+under **Settings → Projects → General → Runs on**. An agent can set it too, when you tell it which machine.
+
+- **Choose a machine** on a task means it has none and its project has no default. It stays in Planned until you pick one.
+- **Waiting for laptop** means the machine can't take the task now, and the task says why: it is offline, needs an
+  update, doesn't have the project set up, or has no agent signed in. The task starts there once that is sorted. It never goes to another
+  machine by itself.
+- You can change the machine as often as you like until the task starts. The task stays on the server until then, so you
+  can edit it while the machine is off. After that, [reassign it](fleet.md#reassigning-a-task).
+
+Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself.
+**Tasks at once**, in the Run on menu and on the machine's card in **Settings → Fleet**, is how many Sail runs there
+together: ten on a big desktop, say, and two on a small server.
 
 ## Backups
 

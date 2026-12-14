@@ -262,6 +262,25 @@ describe("Sail on a machine", () => {
     expect(onRunner).toEqual([]);
   });
 
+  it("has no more of its runs going at once than the limit the board keeps for it", async () => {
+    const { board, project, machine, first, onRunner, runnerPass, sync } = await setup();
+    const more = ["Third", "Fourth", "Fifth"].map((title) => {
+      const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+      const task = board.services.tasks.create({ projectId: project.id, title, plan });
+      board.services.tasks.move(task.id, { status: "planned" }, "user");
+      board.services.tasks.update(task.id, { sail: true }, "user");
+      return task.id;
+    });
+    for (const id of [first.id, ...more]) await board.integrations.fleetSync.handOver(id, machine.id, "user");
+    board.services.sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
+    await sync();
+    // One pass fills the room there is.
+    await runnerPass();
+    expect(onRunner).toHaveLength(2);
+    // The board's own limit is its own.
+    expect(board.services.sail.engine().maxConcurrent).toBe(1);
+  });
+
   it("runs a scheduled automation pinned to the machine there, and not on the board", async () => {
     const { board, runner, machine, project, sync, cloned, setUpFor } = await setup();
     const custom = board.services.customAutomations.create({

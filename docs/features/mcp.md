@@ -27,6 +27,7 @@ link the agent's own session ([cortex.md](cortex.md)).
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
 | `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_templates`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only) |
 | `tools/tasks.ts`   | `add_to_backlog`, `create_task`, `create_epic`, `move_task`, `close_task`, `update_task`, `add_note`, `request_attention` |
+| `tools/machines.ts` | `list_machines`: the connected machines, whether each is online and ready, and the user's note on it (read-only; see [Machines](#machines)) |
 | `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                   |
 | `tools/links.ts`   | `link` (PR URL, ticket key or URL, URL, a T3 thread `{environmentId, threadId}` or bare thread ID, or the agent's own session, with the `launch` token the board's first message gave it, if any; idempotent), `unlink` (a link's URL, ticket key or id) |
 | `tools/merge.ts`   | `merge_task_pr`: merges a task flagged for auto-merge's PR into the default branch (see [github-prs.md](github-prs.md#merge_task_pr)) |
@@ -119,6 +120,25 @@ title, or, for `create_task`, no plan, when the template supplies one. Agents ca
 
 Every tool validates its input with zod and calls a service; none holds rules of its own
 ([ADR 0001](../decisions/0001-service-layer.md)).
+
+### Machines
+
+`mcp/machines.ts` holds what agents are told about the machine a task runs on
+([Run on](fleet.md#choosing-the-machine)). The choice is the user's, and every text says so: an agent passes on the
+machine the user named, and never picks one.
+
+- `add_to_backlog`, `create_task` and `update_task` take `machine`: a machine's name (any case) or id, or `"here"` for
+  the board's own computer, which a cloud board refuses. `update_task` takes `null` to follow the project's default. It
+  is checked before anything is saved, so a name the board doesn't know creates no task. It only saves the choice:
+  unlike a pick in the task panel, it never hands the task over, and a started task refuses it. An agent on a machine
+  can't set it.
+- `list_machines` lists each machine with online or offline, ready or why not, the user's note, and, given a project, its
+  default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine)) and says
+  nothing of free slots.
+- On a cloud board, `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
+  started has no machine and no default: ask the user, with the connected machines named. Otherwise they say which
+  machine it runs on, or "Waiting for <machine>" with the reason. A project with no repository gets no hint, as no
+  machine could work on it.
 
 ### Projects
 

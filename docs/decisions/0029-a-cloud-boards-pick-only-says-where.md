@@ -1,0 +1,41 @@
+# 0029 On a cloud board a chosen machine only says where a task runs, and nobody else may choose it
+
+Status: Accepted
+
+Amends [0023](0023-picking-a-machine-hands-the-task-over.md) for a [cloud server](0025-cortex-cloud-server.md). A board on a
+computer keeps 0023 as it is.
+
+## Context
+
+On a board at home a task runs on that computer unless the user picks a machine, and picking one in the panel hands the
+task over there and then. A cloud server has no computer: every task needs a machine, and the machines are often asleep.
+Handing over at the pick would make each edit to a task not yet started wait for a laptop to wake, and a task with no
+machine has nowhere to run by default.
+
+## Decision
+
+- **The pick is only a setting.** The task stays on the cloud board, and can be changed there, until Sail starts it or a
+  session is started on it. Until then the machine can change freely. After that only the user
+  [reassigns](0028-a-lost-machines-tasks-are-reassigned-by-hand.md) it.
+- **A chosen machine is the only one that may run the task.** When it can't, the task waits and says what for. There is
+  no fallback, and waiting isn't a failed run.
+- **Nothing picks a machine for the user.** A task with neither a machine nor a project default stays in Planned and
+  asks for one. An agent passes on a machine the user named, and otherwise asks.
+- **Ready means online, project set up and an agent signed in.** Free slots don't count: the machine starts its tasks as
+  it has room, up to a limit the board keeps for each machine.
+
+## Consequences
+
+- An offline machine can be chosen. The task starts when it is back.
+- A task can wait a long time for one machine while another is idle. The user changes the machine.
+- Choosing by load or by what a machine is good at would need a decision of its own. A machine's note is for people and
+  agents to read, and routes nothing.
+
+## Alternatives considered
+
+| Option | Why not chosen |
+| ------ | -------------- |
+| Hand over at the pick, as at home | Editing a task that hasn't started would depend on a machine being awake |
+| Fall back to another machine that is ready | The user chose that machine for a reason the board doesn't know |
+| Let the agent that writes the task pick one | It doesn't know the machines, and a guess starts work on the wrong computer |
+| Fail the run when the machine is offline, as at home | A sleeping laptop is normal there, and each failure would need a retry by hand |

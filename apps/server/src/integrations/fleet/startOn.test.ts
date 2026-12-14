@@ -2,7 +2,9 @@ import { SAIL_REVIEW_PRS, SAIL_START_PLANNED, RUN_HERE } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
-import { handOverAtStart } from "./startOn.ts";
+import { createSailEngine } from "../../sail/engine.ts";
+import { boardPlacement } from "../../sail/placement.ts";
+import { handOverAtStart, handOverFirst, waitAfterFailure } from "./startOn.ts";
 
 const stops: Array<() => void> = [];
 afterEach(() => {
@@ -99,6 +101,58 @@ describe("where a task runs, on the board", () => {
     expect(board.services.holds.get(task.id)).toBeNull();
     // Still the start of this entry into Planned, so the board doesn't start the task again by itself.
     expect(board.services.sail.runsForTask(task.id)[0]?.dedupeKey).toBe(start.run.dedupeKey);
+  });
+
+  it("waits for a machine that went away during it on a cloud server, where a local board's start fails", async () => {
+    const { board, machine, project, task, link } = await setup();
+    const s = board.services;
+    const { fleet, fleetSync } = board.integrations;
+    s.tasks.setRunOn(task.id, machine.id, "user");
+    s.tasks.update(task.id, { sail: true }, "user");
+    s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
+    const engine = (inCloud: boolean) =>
+      createSailEngine({
+        services: () => s,
+        bus: board.bus,
+        runner: handOverFirst(
+          {
+            services: () => s,
+            sync: fleetSync,
+            runsSail: () => true,
+            ...(inCloud ? { waitOn: (id, machineId) => waitAfterFailure(s, fleet, id, machineId) } : {}),
+          },
+          { start: () => Promise.reject(new Error("nothing starts here")) },
+        ),
+        placement: boardPlacement(
+          () => s,
+          () => true,
+        ),
+        log: { warn: () => {} },
+      });
+    const pass = async (inCloud: boolean) => {
+      const sail = engine(inCloud);
+      await sail.pass();
+      await sail.idle();
+      return s.sail.runsForTask(task.id)[0];
+    };
+    await link(false);
+    expect(await pass(true)).toMatchObject({
+      status: "skipped",
+      summary: expect.stringContaining("engine is offline"),
+    });
+    expect(s.tasks.summary(task.id)).toMatchObject({ hold: null, attention: [] });
+
+    // Its key was given up, so the pass after the machine is back starts it.
+    await link(true);
+    await pass(true);
+    expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+
+    await fleetSync.release(task.id, {}, "user");
+    s.tasks.move(task.id, { status: "backlog" }, "user");
+    s.tasks.move(task.id, { status: "planned" }, "user");
+    s.tasks.setRunOn(task.id, machine.id, "user");
+    await link(false);
+    expect(await pass(false)).toMatchObject({ status: "failed" });
   });
 
   it("keeps the run's key for a machine that doesn't run Sail, which the run is sent to", async () => {

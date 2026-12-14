@@ -970,6 +970,8 @@ export function renderTaskDetail(
      * connected machine's name and whose choice it is. Null or absent for this machine.
      */
     startsOn?: { machineName: string; source: "task" | "project" } | null;
+    /** On a cloud server, the line that says where the task runs instead (mcp/machines.ts). */
+    machineLine?: string | null;
   } = {},
 ): string {
   const lines: string[] = [];
@@ -1035,6 +1037,8 @@ export function renderTaskDetail(
           `${what[waiting.action]}. The board takes them back once nothing works on them there, then does it; the user can cancel it from this task`,
       );
     }
+  } else if (opts.machineLine) {
+    lines.push(opts.machineLine);
   } else if (opts.startsOn) {
     const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";
     // A Backlog task goes there with the first session the user starts on it from the board (ADR 0020).
@@ -1045,7 +1049,7 @@ export function renderTaskDetail(
     lines.push(
       `Machine: ${opts.startsOn.machineName} (${whose}; ${goes}. Until then the board still holds it, so it can be ` +
         `changed on the board but not from ${opts.startsOn.machineName}; the user can hand it over now by picking ` +
-        `${opts.startsOn.machineName} under Run on in the task's panel. Only the user changes where a task runs)`,
+        `${opts.startsOn.machineName} under Run on in the task's panel. Change it with update_task(machine) only when the user says so)`,
     );
   } else if (task.ranOn) {
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
@@ -1207,6 +1211,7 @@ export function renderTaskShort(
     trustedBots?: readonly string[];
     selfLink?: SelfLinkAsk;
     selfLinkHints?: boolean;
+    machineLine?: string | null;
   } = {},
 ): string {
   return renderTaskDetail(task, project, { ...opts, logbook: 0 });

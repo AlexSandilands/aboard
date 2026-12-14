@@ -16,6 +16,7 @@ import {
   FleetConnectInfo,
   MACHINE_PROTOCOL_VERSION,
   MachineFrame,
+  SAIL_START_PLANNED,
   type AddDeviceResult,
   type BoardFrame,
   type Machine,
@@ -66,9 +67,10 @@ const outwardEvery = (timing: { heartbeatEveryMs: number }): IntegrationOverride
   runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100, ...timing } },
 });
 
-const startCortex = (overrides: IntegrationOverrides = {}) =>
+const startCortex = (overrides: IntegrationOverrides = {}, config: Partial<Config> = {}) =>
   start(
     {
+      ...config,
       role: "cortex",
       signIn: {
         provider: { kind: "stand-in" },
@@ -642,6 +644,162 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
     await expect(cortex.ctx.integrations.moveCheck(chosen.id, machine.id, "session")).rejects.toMatchObject({
       code: "NEEDS_RUNNER",
     });
+  });
+});
+
+describe("a task of a board in the cloud and the machine it runs on", { timeout: 30_000 }, () => {
+  /** A cloud board with one project, and a machine by each name with the project's folder set up (`without`: not) and
+   *  an agent signed in (`signedOut`: not). */
+  async function cloudWith(names: string[], without: string[] = [], signedOut: string[] = []) {
+    // With its pollers, which Sail is one of.
+    const cortex = await startCortex({}, { pollers: true });
+    const { services, integrations } = cortex.ctx;
+    services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const machines: Record<string, { id: string; runner: RunningServer; leave: () => Promise<void> }> = {};
+    for (const name of names) {
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-machine-")));
+      cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+      const folder = join(home, "app");
+      mkdirSync(folder);
+      git(folder, "init", "--quiet");
+      git(folder, "remote", "add", "origin", "git@github.com:acme/app.git");
+      // Signed in to an agent, which a machine needs before Sail hands it anything.
+      const logins = {
+        find: (command: string) => (command === "claude" ? "/usr/bin/claude" : null),
+        run: () => Promise.resolve({ code: signedOut.includes(name) ? 1 : 0, stdout: "", stderr: "" }),
+      };
+      const { runnerHost } = outwardEvery({ heartbeatEveryMs: 30_000 });
+      const runner = await start({ role: "runner", userHome: home }, { runnerHost: { ...runnerHost, logins } });
+      connectTo(runner, cortex, services.devices.add({ kind: "runner", name }).token);
+      const { id } = await vi.waitFor(() => {
+        const machine = machinesOf(cortex).find((m) => m.name === name && m.connection === "connected");
+        expect(machine).toBeDefined();
+        return machine!;
+      }, 10_000);
+      await until(() => expect(integrations.machineProjects.state(id, project.id)).not.toBe("unknown"));
+      if (!without.includes(name)) await integrations.machineProjects.set(id, project.id, folder);
+      const leave = async () => {
+        await runner.close();
+        await until(() => expect(machinesOf(cortex).find((m) => m.id === id)?.connection).not.toBe("connected"));
+      };
+      machines[name] = { id, runner, leave };
+    }
+    services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const planned = (title: string, runOn: string | null) => {
+      const task = services.tasks.create({ projectId: project.id, title, plan });
+      if (runOn) services.tasks.setRunOn(task.id, runOn, "user");
+      services.tasks.update(task.id, { sail: true }, "user");
+      return task.id;
+    };
+    /** Long enough for a pass over the board as it now is. */
+    const passes = async () => {
+      integrations.sailPass();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    };
+    const holder = (id: string) => services.tasks.summary(id).hold?.machineName ?? null;
+    const has = (name: string, id: string) => {
+      try {
+        return machines[name]!.runner.ctx.services.tasks.summary(id).id === id;
+      } catch {
+        return false;
+      }
+    };
+    return { cortex, services, integrations, project, machines, planned, passes, holder, has };
+  }
+
+  it("goes to the machine it is set to run on when Sail starts it, and to no other", async () => {
+    const { services, project, machines, planned, passes, holder, has, integrations } = await cloudWith([
+      "bridge",
+      "engine",
+    ]);
+    const onBridge = planned("For bridge", machines.bridge!.id);
+    const onEngine = planned("For engine", machines.engine!.id);
+    integrations.sailPass();
+    await until(() => expect([holder(onBridge), holder(onEngine)]).toEqual(["bridge", "engine"]));
+    expect([has("bridge", onBridge), has("engine", onBridge)]).toEqual([true, false]);
+    expect([has("bridge", onEngine), has("engine", onEngine)]).toEqual([false, true]);
+
+    // Without a machine it waits on the board, flagged, until its project gets a default.
+    const nobody = planned("For nobody yet", null);
+    await passes();
+    expect(holder(nobody)).toBeNull();
+    expect(services.sail.runsForTask(nobody, 10)).toEqual([]);
+    expect(services.tasks.summary(nobody).attention).toMatchObject([{ kind: "choose_machine" }]);
+    services.projects.update(project.id, { runOn: machines.engine!.id });
+    expect(services.tasks.summary(nobody).attention).toEqual([]);
+    await until(() => expect(holder(nobody)).toBe("engine"));
+  });
+
+  it("stays on the board when a machine is picked, and can change it until it starts", async () => {
+    const { services, integrations, machines, project, holder, has, passes } = await cloudWith(["bridge", "engine"]);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const { id } = services.tasks.create({ projectId: project.id, title: "Picked", plan });
+    await integrations.chooseRunOn(id, machines.bridge!.id, "user");
+    await passes();
+    expect([holder(id), has("bridge", id)]).toEqual([null, false]);
+    // Only a task Sail may start asks for a machine under Needs attention.
+    expect(services.tasks.summary(id).attention).toEqual([]);
+
+    await machines.engine!.leave();
+    expect((await integrations.chooseRunOn(id, machines.engine!.id, "user")).runOn).toBe(machines.engine!.id);
+    services.tasks.update(id, { title: "Renamed while engine is away" }, "user");
+    expect(services.tasks.detail(id)).toMatchObject({ title: "Renamed while engine is away", hold: null });
+    await integrations.chooseRunOn(id, machines.bridge!.id, "user");
+    services.tasks.update(id, { sail: true }, "user");
+    await until(() => expect(holder(id)).toBe("bridge"));
+    expect(has("bridge", id)).toBe(true);
+    await expect(integrations.chooseRunOn(id, machines.engine!.id, "user")).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("waits for its machine, with no run spent and no other one taking it", async () => {
+    const { services, machines, planned, passes, holder, integrations, project } = await cloudWith(
+      ["bridge", "engine", "laptop", "tower"],
+      ["laptop"],
+      ["tower"],
+    );
+    await machines.engine!.leave();
+    const waiting = planned("Waits for engine", machines.engine!.id);
+    await passes();
+    expect(holder(waiting)).toBeNull();
+    expect(services.sail.runsForTask(waiting, 10)).toEqual([]);
+    expect(services.tasks.summary(waiting).attention).toEqual([]);
+    expect(integrations.fleet.waitFor(machines.engine!.id, project)).toMatchObject({
+      reason: "offline",
+      detail: "engine is offline",
+    });
+    expect(integrations.fleet.waitFor(machines.laptop!.id, project)).toMatchObject({
+      reason: "not-set-up",
+      detail: "App isn't set up on laptop",
+    });
+    expect(integrations.fleet.waitFor(machines.tower!.id, project)).toMatchObject({
+      reason: "signed-out",
+      detail: "No agent is signed in on tower",
+    });
+    expect(integrations.fleet.waitFor(machines.bridge!.id, project)).toBeNull();
+    // The other machine is free to be chosen instead.
+    await integrations.chooseRunOn(waiting, machines.bridge!.id, "user");
+    await until(() => expect(holder(waiting)).toBe("bridge"));
+  });
+
+  it("is handed over by a session started on it in Planned", async () => {
+    const { services, integrations, project, machines } = await cloudWith(["engine"]);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const { id } = services.tasks.create({ projectId: project.id, title: "By hand", plan });
+    await expect(integrations.t3LaunchOptions(id)).rejects.toMatchObject({ code: "NEEDS_RUNNER" });
+    await integrations.chooseRunOn(id, machines.engine!.id, "user");
+    await expect(integrations.t3LaunchOptions(id)).rejects.toThrow("T3 Code isn't running on engine");
+  });
+
+  it("follows the limit the board keeps for each machine", async () => {
+    const { services, machines } = await cloudWith(["bridge", "engine"]);
+    services.sail.setMachineLimits(machines.bridge!.id, { maxConcurrent: 10 });
+    services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 2 });
+    const limitOn = (name: string) => machines[name]!.runner.ctx.services.sail.engine().maxConcurrent;
+    await until(() => expect([limitOn("bridge"), limitOn("engine")]).toEqual([10, 2]));
+    services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 3 });
+    await until(() => expect([limitOn("bridge"), limitOn("engine")]).toEqual([10, 3]));
   });
 });
 

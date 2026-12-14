@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -72,6 +73,84 @@ describe("MCP on a cloud server", () => {
     expect(text).toContain(`http://127.0.0.1:4317/api/attachments/${image.id} (bug.png`);
     expect((await h.request(`/api/attachments/${image.id}`)).status).toBe(200);
     expect((await call("move_task", { task: "#1", status: "review" })).text).not.toContain("screenshot");
+  });
+
+  describe("the machine a task runs on", () => {
+    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
+    const addMachine = (name: string, note: string | null = null) => {
+      const routes = [{ kind: "direct" as const, url: `http://${name}.test:4318` }];
+      const { id } = h.services.fleet.add({ instanceId: randomUUID(), name, routes });
+      return h.services.fleet.update(id, { note });
+    };
+    const runOnOf = (ref: string) => h.services.tasks.summary(h.services.tasks.resolveId(ref)).runOn;
+
+    it("has the agent ask the user when a task has none and its project has no default", async () => {
+      addMachine("bridge", "strong GPU");
+      addMachine("engine");
+      const added = await call("add_to_backlog", { repository, title: "First" });
+      expect(added.text).toContain("No machine: ");
+      expect(added.text).toContain("Ask the user which machine it should run on");
+      expect(added.text).toContain("never pick one yourself");
+      expect(added.text).toContain('bridge (bridge is offline; "strong GPU"), engine (engine is offline)');
+      expect((await call("create_task", { repository, title: "Second", phases })).text).toContain("No machine: ");
+      expect(runOnOf("#2")).toBeNull();
+      expect((await call("get_task", { task: "#2" })).text).toContain("No machine: ");
+    });
+
+    it("sets the machine the user named, and says what it waits for", async () => {
+      const bridge = addMachine("bridge");
+      const created = await call("create_task", { repository, title: "First", phases, machine: "Bridge" });
+      expect(runOnOf("#1")).toBe(bridge.id);
+      expect(created.text).not.toContain("No machine");
+      expect(created.text).toContain("Waiting for bridge: bridge is offline");
+      const engine = addMachine("engine");
+      await call("update_task", { task: "#1", machine: "engine" });
+      expect(runOnOf("#1")).toBe(engine.id);
+      expect((await call("update_task", { task: "#1", machine: null })).text).toContain("No machine: ");
+      expect(runOnOf("#1")).toBeNull();
+    });
+
+    it("follows the project's default without asking", async () => {
+      const bridge = addMachine("bridge");
+      await call("add_to_backlog", { repository, title: "First" });
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id }, "user");
+      const { text } = await call("add_to_backlog", { repository, title: "Second" });
+      expect(text).not.toContain("No machine");
+      expect(text).toContain("Waiting for bridge");
+    });
+
+    it("refuses an unknown machine, its own computer and a manual task's, making nothing", async () => {
+      addMachine("bridge");
+      for (const extra of [{ machine: "devbox" }, { machine: "here" }, { machine: "bridge", manual: true }]) {
+        const refused = await call("create_task", { repository, title: "First", phases, ...extra });
+        expect(refused.isError).toBe(true);
+      }
+      expect(h.services.projects.list().filter((p) => p.repository)).toEqual([]);
+      expect((await call("create_task", { repository, title: "First", phases, machine: "devbox" })).text).toContain(
+        "Connected machines: bridge.",
+      );
+    });
+
+    it("refuses to change the machine of a task that started", async () => {
+      addMachine("bridge");
+      await call("create_task", { repository, title: "First", phases });
+      await call("move_task", { task: "#1", status: "in_progress" });
+      expect((await call("update_task", { task: "#1", machine: "bridge" })).text).toContain("CONFLICT");
+    });
+
+    it("lists the machines with whether each is online and ready", async () => {
+      expect((await call("list_machines", {})).text).toContain("No machine is connected");
+      const bridge = addMachine("bridge", "strong GPU");
+      addMachine("engine");
+      await call("add_to_backlog", { repository, title: "First" });
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id }, "user");
+      const { text } = await call("list_machines", { repository });
+      expect(text).toContain(
+        "- bridge (the project's default): offline, not ready: bridge is offline. Note: strong GPU",
+      );
+      expect(text).toContain("- engine: offline, not ready: engine is offline");
+      expect(text).not.toContain("here:");
+    });
   });
 
   it("doesn't have the user choose an integration branch it can't make", async () => {
