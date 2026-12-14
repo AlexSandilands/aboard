@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { machineWait, type WaitMachine } from "./machineWait.ts";
+import type { ProviderId } from "./providers.ts";
+import { needsMachine } from "./runOn.ts";
+
+const engine: WaitMachine = {
+  name: "engine",
+  connection: "connected",
+  logins: [{ name: "claude", state: "ok", detail: null }],
+  t3: null,
+  readiness: null,
+  runsSail: true,
+  projectsSetUp: ["app"],
+};
+const app = { id: "app", title: "App", repository: "github.com/acme/app" };
+const reasonOf = (machine: Partial<WaitMachine>, project: Parameters<typeof machineWait>[1] = app) =>
+  machineWait({ ...engine, ...machine }, project, ["claude-code"])?.reason ?? null;
+
+describe("why a machine can't take a task now", () => {
+  it("is nothing for one that is online, set up and signed in", () => {
+    expect(reasonOf({})).toBeNull();
+  });
+
+  it("names what is missing, its connection first", () => {
+    const out = { logins: [{ name: "claude" as const, state: "logged-out" as const, detail: null }] };
+    expect(reasonOf({ connection: "unreachable", ...out, projectsSetUp: [] })).toBe("offline");
+    expect(reasonOf({ connection: "connecting" })).toBe("offline");
+    expect(reasonOf({ connection: "unpaired" })).toBe("offline");
+    expect(reasonOf({ connection: "needs-update" })).toBe("update");
+    expect(reasonOf({ runsSail: false })).toBe("update");
+    expect(reasonOf({ projectsSetUp: [], ...out })).toBe("not-set-up");
+    expect(reasonOf(out)).toBe("signed-out");
+  });
+
+  it("holds a task only when no provider in use works there", () => {
+    const out = [{ name: "claude" as const, state: "logged-out" as const, detail: null }];
+    const t3 = (state: NonNullable<WaitMachine["t3"]>["state"]) =>
+      ({ state, detail: null }) as NonNullable<WaitMachine["t3"]>;
+    const agy = (state: "ok" | "missing") =>
+      [{ id: "cli:antigravity", state, detail: null, fix: null }] as WaitMachine["readiness"];
+    const wait = (machine: Partial<WaitMachine>, inUse: ProviderId[]) =>
+      machineWait({ ...engine, logins: out, ...machine }, app, inUse)?.reason ?? null;
+
+    expect(wait({ readiness: agy("ok") }, ["claude-code", "antigravity"])).toBeNull();
+    expect(wait({ readiness: agy("missing") }, ["claude-code", "antigravity"])).toBe("signed-out");
+    expect(wait({ t3: t3("connected") }, ["t3-code", "claude-code"])).toBeNull();
+    expect(wait({ t3: t3("not-running") }, ["t3-code", "claude-code"])).toBe("signed-out");
+
+    expect(wait({ t3: t3("connected") }, ["t3-code"])).toBeNull();
+    expect(wait({ t3: null }, ["t3-code"])).toBeNull();
+    expect(wait({ t3: t3("not-running") }, ["t3-code"])).toBe("t3");
+    expect(machineWait({ ...engine, t3: t3("not-connected") }, app, ["t3-code"])?.detail).toContain(
+      "T3 Code isn't connected",
+    );
+  });
+
+  it("is the board itself when it has no provider on, unless it didn't say which it uses", () => {
+    expect(machineWait(engine, app, [])).toMatchObject({ reason: "no-provider" });
+    expect(machineWait(engine, app, undefined)).toBeNull();
+  });
+
+  it("stops nothing on what the machine hasn't said, or a project that needs no folder", () => {
+    expect(reasonOf({ projectsSetUp: null, logins: null, runsSail: null })).toBeNull();
+    expect(reasonOf({ projectsSetUp: [] }, { id: "general", title: "General", repository: null })).toBeNull();
+    expect(reasonOf({ projectsSetUp: [] }, null)).toBeNull();
+  });
+});
+
+describe("a task that needs a machine chosen", () => {
+  it("is a code task in Planned with none, that nothing holds", () => {
+    const task = { status: "planned", hold: null, kind: "task", manual: false, archivedAt: null };
+    expect(needsMachine(task, null)).toBe(true);
+    expect(needsMachine(task, "engine")).toBe(false);
+    for (const other of [
+      { status: "backlog" },
+      { status: "in_progress" },
+      { hold: {} },
+      { kind: "epic" },
+      { manual: true },
+      { archivedAt: "2026-01-01" },
+    ]) {
+      expect(needsMachine({ ...task, ...other }, null)).toBe(false);
+    }
+  });
+});

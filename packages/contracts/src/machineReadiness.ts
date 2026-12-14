@@ -21,7 +21,7 @@ import { MACHINE_PUSH_CHECKING } from "./fleet.ts";
 import type { ModelChoice } from "./modelProfiles.ts";
 import { MODEL_TIERS } from "./modelTiers.ts";
 import { OPERATIONS, resolveOperationModel, type OperationId, type OperationNeed } from "./operations.ts";
-import { OFFERED_HARNESSES, PROVIDERS, type ProviderId } from "./providers.ts";
+import { OFFERED_HARNESSES, OFFERED_PROVIDERS, PROVIDERS, type ProviderId } from "./providers.ts";
 import type { AppSettings } from "./schemas.ts";
 
 // What a connected machine is ready for (docs/features/fleet.md#ready-for): which providers are worth
@@ -393,6 +393,24 @@ export function machineReadiness(
   }
   groups.push(group("cli", cli, cliState(cli)));
   return { groups, notChecked: activeProviders.filter((id) => !inUse.has(id)) };
+}
+
+/**
+ * Whether every provider in use is known not to start an agent on the machine: its login is out or its CLI missing, or
+ * T3 Code can't start threads there. What the machine hasn't reported counts as working, so only what is known stops a
+ * task. Unlike the headless group's state, which is about the logins alone.
+ */
+export function noProviderWorks(
+  machine: Pick<Machine, "logins" | "readiness" | "t3">,
+  providersInUse: readonly ProviderId[] = OFFERED_PROVIDERS,
+): boolean {
+  return providersInUse.every((id) => {
+    if (id === "t3-code") return machine.t3 != null && machine.t3.state !== "connected";
+    const loginName = HARNESS_LOGINS[id];
+    const login = machine.logins?.find((l) => l.name === loginName)?.state;
+    if (loginName) return login === "logged-out" || login === "missing";
+    return machine.readiness?.find((item) => item.id === `cli:${id}`)?.state === "missing";
+  });
 }
 
 // ── Before a session is offered ──────────────────────────────────────────

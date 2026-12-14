@@ -417,6 +417,7 @@ const ATTENTION_LABELS: Record<AttentionReason["kind"], string> = {
   sail: "Sail",
   agent_request: "Asked for you",
   machine_disconnected: "Disconnected",
+  choose_machine: "Choose a machine",
 };
 
 /**

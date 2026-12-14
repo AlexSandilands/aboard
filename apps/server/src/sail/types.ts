@@ -89,6 +89,8 @@ export interface CheckContext<C> {
    * start runs no agent here. Unset on a runner.
    */
   handsOver?: (taskId: string) => boolean;
+  /** Whether a machine is handed only as many tasks as it has room to start (Placement.handsOverByRoom). */
+  handsOverByRoom?: boolean;
   /**
    * Whether this server acts on the task's candidates (Placement.owns): false for a task a machine that runs Sail
    * holds. The engine drops the others anyway; a check that shares out room leaves them out first.
@@ -369,6 +371,17 @@ export class HandedOverError extends Error {
   ) {
     super(`Handed the task to ${machineName}`);
     this.name = "HandedOverError";
+  }
+}
+
+/**
+ * The machine the run's task is set to run on went away as the task was handed to it, on a cloud server, where the task
+ * waits for that machine (fleet.md#waiting-for-a-machine). The message says why, with no full stop.
+ */
+export class MachineWaitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MachineWaitError";
   }
 }
 

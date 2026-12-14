@@ -48,6 +48,7 @@ import {
 } from "../shared.ts";
 import { openRoundPointer } from "./reviews.ts";
 import { renderLogbook } from "../logbookFormat.ts";
+import { machineLine } from "../machines.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import { fixPrsTrustedBots } from "../../sail/automations/fixPrs.ts";
 import type { Services } from "../../services/types.ts";
@@ -335,7 +336,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           trustedBots: fixPrsTrustedBots(services, task),
           modelSettings: services.settings.get(),
           epicBranch: epicBranchOf(services, task),
-          startsOn: startsOnOf(services, task),
+          ...(inCloud(ctx) ? { machineLine: machineLine(ctx, task) } : { startsOn: startsOnOf(services, task) }),
           selfLinkHints: !inCloud(ctx),
           ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),
         });

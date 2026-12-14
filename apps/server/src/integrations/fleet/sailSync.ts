@@ -116,6 +116,8 @@ export function createSailSync(deps: {
       for (const id of ids) {
         // Not reachable now: the next round of its log sends it.
         sync(id).catch((error: unknown) => {
+          // Stopped meanwhile: the database may be closed, and nobody is left to tell.
+          if (!unsubscribe) return;
           if (deps.fleet.list().machines.find((m) => m.id === id)?.connection === "connected") {
             log.warn(`[fleet] couldn't send Sail's settings: ${messageOf(error)}`);
           }

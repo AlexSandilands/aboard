@@ -393,6 +393,10 @@ export function createProjectsService(
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
         fx.project(id);
+        // Its planned tasks follow the default, and their cards say when they have no machine to start on.
+        if (repos.inCloud && next.runOn !== current.runOn) {
+          for (const task of repos.tasks.list({ projectId: id, status: "planned" })) fx.task(task.id);
+        }
         // Clients drop an archived lane's tasks; unarchiving must send them back.
         if (current.archivedAt && !next.archivedAt) {
           for (const task of repos.tasks.list({ projectId: id })) fx.task(task.id);

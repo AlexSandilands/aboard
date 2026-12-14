@@ -26,6 +26,8 @@ export function createStuckStarts(deps: {
   services: () => Services;
   /** Whether the machine runs Sail itself: false for a runner from before it, null while unknown. */
   runsSail: (machineId: string) => boolean | null;
+  /** The cortex role, which starts nothing itself: the way out is another machine. */
+  inCloud?: boolean;
   now?: () => Date;
   log?: Logger;
 }): StuckStarts {
@@ -78,7 +80,8 @@ export function createStuckStarts(deps: {
       s.attention.request(
         task.id,
         `${machine.name} hasn't started ${taskLabel(task)} ${STUCK_START_MS / 60_000} minutes after taking it, ` +
-          "though its Sail has room. Check Sail on that machine, or pull the task back to start it here.",
+          "though its Sail has room. Check Sail on that machine, or " +
+          (deps.inCloud ? "move the task to another one." : "pull the task back to start it here."),
         START_ACTOR,
       );
     }

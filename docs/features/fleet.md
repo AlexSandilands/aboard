@@ -562,7 +562,7 @@ its credential. `connect stop` on the machine ends that side only: the board sti
 pairing is refused on one that connects to another.
 
 **What needs an ssh route still does.** A CLI session in a terminal on the machine is opened over ssh, so a machine with
-only its own connection has none. On a cloud server, Sail doesn't yet start agents on machines ([cortex](cortex.md)).
+only its own connection has none.
 
 #### A board on the user's network
 
@@ -1071,8 +1071,9 @@ machine), then this machine. A machine the board no longer has counts as no choi
 `services/runOn.ts` `taskRunsOn`; the web app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
 
 - **Setting it.** `PUT /api/tasks/:id/run-on {runOn, handOver?}` (`tasks.setRunOn`, which logs `run_on`) and
-  `PATCH /api/projects/:id {runOn}`. With `handOver`, the task also goes to its machine now (below). Only the user sets it: no MCP tool does. An epic, a manual or archived task has
-  none, and an unknown machine is refused.
+  `PATCH /api/projects/:id {runOn}`. With `handOver`, the task also goes to its machine now (below). An agent sets it
+  only to the machine the user named (`machine` on the [MCP tools](mcp.md#machines)), and that never hands over. An
+  epic, a manual or archived task has none, and an unknown machine is refused.
 - **Only a machine with the project's folder.** A new choice of a machine known not to have the project's folder
   ([projects on a machine](#projects-on-a-machine)) is refused (CONFLICT): "<project> isn't set up on <machine>: set it
   up first", or "<project>'s folder on <machine> isn't there any more: set it up again first" for one that went
@@ -1194,8 +1195,60 @@ machine), then this machine. A machine the board no longer has counts as no choi
 - **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one (for a Backlog task, that
   a session the user starts on it from the board hands it there first; that the board holds it until then, so devbox
   can't change it, and that the user can hand it over from the panel), `Held by: devbox (…)` once it has (and that it
-  comes back by itself once finished, or when the user pulls it back), and `Ran on: devbox` once it is back; only the
-  user changes where a task runs.
+  comes back by itself once finished, or when the user pulls it back), and `Ran on: devbox` once it is back. The choice is
+  the user's: an agent sets the machine they name and never picks one ([Machines](mcp.md#machines)).
+
+### Choosing a machine on Cortex
+
+A [cloud server](cortex.md) has no computer of its own, so every task of its board needs a machine: its own `runOn`, or
+its project's. No machine owns a task there. The pick only says where it will run
+([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md)):
+
+- **The task stays on the board until it starts.** The panel's pick sends `handOver` as ever, but `launchOn.choose` only
+  saves it in the cloud, whatever state the machine is in, so an edit before the start never waits on a machine. The
+  task goes to its machine when Sail starts it (`handOverFirst`) or when a session or thread is started on it from the
+  board, Planned as well as Backlog (`handsOverAtLaunch(task, inCloud)`). Until then the machine can change freely;
+  after that it is a [reassign](#reassigning-a-task).
+- **No machine and no default** (`needsMachine`): the panel's chip and the card say "Choose a machine", and Start planned
+  leaves the task in Planned. With Sail on for the task (its effective flag) and a repository on the project, it is also
+  in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off it isn't: nothing is waiting.
+  Nothing ever picks a machine for the user.
+- **A chosen machine is the only one that may run it.** There is no fallback to another (#362).
+- **Which automations run.** Start planned, Review PRs, Fix PRs and Merge ready PRs act on tasks a machine holds or can be given
+  (`CLOUD_MACHINE_AUTOMATIONS` in `sail/placement.ts`). Anything else that needs an agent answers
+  [`NEEDS_RUNNER`](cortex.md#what-needs-a-runner).
+
+### Waiting for a machine
+
+`machineWait` in contracts says why a machine can't take a task of a project now, from what it last reported: it is
+offline (or no longer accepts the board), it needs an update first, the project isn't set up there, the board has no
+provider switched on, or every provider the board uses is known not to work on it (`noProviderWorks`: a login out, a
+CLI missing, T3 Code not connected). What the machine hasn't reported stops nothing. Null means it is ready. Free slots are not part of it: a task
+that only waits for room is an ordinary Planned one (below). One function answers Sail, the MCP tools (`fleet.waitFor`) and the web app, so they never disagree.
+
+On a cloud board a task in Planned whose machine can't take it says "Waiting for <machine>" with the reason, on the chip, on
+the card and to agents. Start planned checks before it hands over (`canTakeNow` in `startOn.ts`) and leaves the task
+alone, with no failed run. A machine that goes away during the hand-over ends the run skipped, with its key released
+(`MachineWaitError`), so Sail starts the task once the machine is back. A local board keeps its rule: the run fails
+with the reason, for the user to retry.
+
+**Only as many as it has room for.** On a cloud board Start planned hands a machine no more flagged tasks than it can start
+(`handsOverByRoom`, `machineRoom` in `startPlanned.ts`): its limit, less its runs and agents at work, the tasks it was
+handed and hasn't started, and those on their way. The rest stay on the board, where they can be edited and set to another
+machine, and go as room frees. Quiet hours and the daily caps aren't counted, since the machine goes by its own clock; in
+them it holds at most that many unstarted tasks. A local board hands over every flagged task at once, since it may be off
+when the machine has room.
+
+### A machine's note and its limit
+
+A machine can have a **note** (`fleet.note`, up to 120 characters, e.g. "strong GPU"), edited in its card in Settings,
+Fleet. The Run on picker and `list_machines` show it. It is only words: nothing routes a task by it.
+
+On a cloud board each machine also has its own **tasks at once** (Sail's `maxConcurrent`), editable in its card and in
+the Run on picker. Both write the machine's Sail limits (`PUT /api/sail/fleet/:id/limits`), which the board stores and
+sends to the machine with the rest of its [Sail settings](#sail-on-the-machine); the machine's own engine holds to it
+(`sail/limits.ts`). Two machines can differ: ten on a desktop, two on a small server. A local board keeps the same
+setting where it was, in Sail's settings.
 
 A task-less scheduled automation's own machine pin is #184's, with Sail on the machine: a job today needs a held
 task.

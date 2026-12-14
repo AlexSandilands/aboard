@@ -196,7 +196,13 @@ The name is yours to change. The prefix is one to three letters or digits, sugge
 tasks made on that machine while the board can't be reached, like `#E7`, so each machine has its own, and it can't
 be changed once a task carries it.
 
+You can also give a machine a **note**, such as "strong GPU". It shows where you pick a machine, and agents can read it.
+It doesn't change where anything runs.
+
 ## Choosing where a task runs
+
+This is how it works on a board on your computer. [A board on a server](hosting.md#choosing-where-a-task-runs) differs a
+little.
 
 Once a machine is connected, a task that hasn't started can be set to run on it:
 

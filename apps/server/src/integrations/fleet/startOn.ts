@@ -1,7 +1,8 @@
-import { SAIL_START_PLANNED, HANDOVER_KEY_PREFIX } from "@repo/contracts";
-import { HandedOverError, type Runner, type RunnerRequest } from "../../sail/types.ts";
+import { SAIL_START_PLANNED, HANDOVER_KEY_PREFIX, type MachineWait } from "@repo/contracts";
+import { HandedOverError, MachineWaitError, type Runner, type RunnerRequest } from "../../sail/types.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
+import type { FleetIntegration } from "./index.ts";
 import type { FleetSync } from "./sync.ts";
 
 // A task set to run on a connected machine goes there when it starts (docs/features/fleet.md#choosing-the-machine).
@@ -56,22 +57,65 @@ export async function handOverAtStart(
 }
 
 /**
+ * Whether the machine a task is set to run on can take it now: what a cloud server's Start planned asks first
+ * (cloudPlacement). False with no machine, and for one that hasn't said which projects it has yet, since a hand-over
+ * would only be refused.
+ */
+export function canTakeNow(
+  services: Services,
+  fleet: Pick<FleetIntegration, "waitFor" | "can" | "checkouts" | "updatesWithApp">,
+  taskId: string,
+): boolean {
+  if (services.holds.get(taskId)) return false;
+  const { machineId } = taskRunsOn(services, taskId);
+  if (!machineId) return false;
+  const project = services.projects.get(services.tasks.summary(taskId).projectId);
+  if (fleet.waitFor(machineId, project) !== null || fleet.can(machineId, "sail") === null) return false;
+  const choosesFolders = fleet.can(machineId, "checkouts") !== false && !fleet.updatesWithApp(machineId);
+  return !choosesFolders || fleet.checkouts(machineId) !== null;
+}
+
+/** Why a machine that just failed to take a task can't have it now, asked after looking at it again; null when it can. */
+export async function waitAfterFailure(
+  services: Services,
+  fleet: Pick<FleetIntegration, "waitFor" | "refresh">,
+  taskId: string,
+  machineId: string,
+): Promise<MachineWait | null> {
+  await fleet.refresh(machineId);
+  const project = services.projects.get(services.tasks.summary(taskId).projectId);
+  return fleet.waitFor(machineId, project);
+}
+
+/**
  * A board's runner: a run that starts a task set to run on a machine hands it over first (handOverAtStart). When that
  * machine's own Sail starts it, nothing more happens here (HandedOverError, which Start planned ends as skipped);
  * sending the run as well would start it twice. Otherwise the run goes on to `next`, which sends a held task's run to
  * its machine.
+ *
+ * On a cloud server (`waitOn`), a hand-over that failed because the machine went away meanwhile isn't a failed start:
+ * the task waits for it (MachineWaitError).
  */
 export function handOverFirst(
   deps: {
     services: () => Services;
     sync: Pick<FleetSync, "handOver">;
     runsSail: (machineId: string) => boolean | null;
+    waitOn?: (taskId: string, machineId: string) => Promise<MachineWait | null>;
   },
   next: Runner,
 ): Runner {
   return {
     async start(request, update) {
-      const handed = await handOverAtStart(deps.services(), deps.sync, request, deps.runsSail);
+      const handed = await handOverAtStart(deps.services(), deps.sync, request, deps.runsSail).catch(
+        async (error: unknown) => {
+          const { taskId } = request.run;
+          const machineId = deps.waitOn && taskId ? taskRunsOn(deps.services(), taskId).machineId : null;
+          // Deleted or unreadable meanwhile: the hand-over's own error says it.
+          const wait = machineId ? await deps.waitOn!(taskId!, machineId).catch(() => null) : null;
+          throw wait ? new MachineWaitError(wait.detail) : error;
+        },
+      );
       if (handed?.sail) throw new HandedOverError(handed.machineId, handed.machineName);
       return next.start(request, update);
     },

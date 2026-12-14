@@ -53,16 +53,44 @@ export function runOnLocked(task: { status: string; hold?: unknown }): boolean {
 /**
  * Whether a session started on the task hands it to the machine it is set to run on first (ADR 0020): a code task in
  * Backlog that no machine holds. A Planned task starts the normal way (Sail's Start planned), and a started one
- * stays where it started.
+ * stays where it started. On a cloud server (`inCloud`) a Planned task goes too: a session can't start anywhere else.
  */
-export function handsOverAtLaunch(task: {
-  status: string;
-  hold?: unknown;
-  kind?: string;
-  manual?: boolean;
-  archivedAt?: string | null;
-}): boolean {
-  return task.status === "backlog" && !task.hold && task.kind !== "epic" && !task.manual && !task.archivedAt;
+export function handsOverAtLaunch(
+  task: {
+    status: string;
+    hold?: unknown;
+    kind?: string;
+    manual?: boolean;
+    archivedAt?: string | null;
+  },
+  inCloud = false,
+): boolean {
+  const waits = task.status === "backlog" || (inCloud && task.status === "planned");
+  return waits && !task.hold && task.kind !== "epic" && !task.manual && !task.archivedAt;
+}
+
+/**
+ * Whether a cloud server's task is one that needs a machine chosen before it can start: a code task in Planned that no
+ * machine holds and `machineId` (resolveRunOn) names none for.
+ */
+export function needsMachine(
+  task: {
+    status: string;
+    hold?: unknown;
+    kind?: string;
+    manual?: boolean;
+    archivedAt?: string | null;
+  },
+  machineId: string | null,
+): boolean {
+  return (
+    machineId === null &&
+    task.status === "planned" &&
+    !task.hold &&
+    task.kind !== "epic" &&
+    !task.manual &&
+    !task.archivedAt
+  );
 }
 
 // Moving a started task (#234, ADR 0020): a session that writes code, started from the hand-off window on another

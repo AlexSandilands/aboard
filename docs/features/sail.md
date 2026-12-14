@@ -189,7 +189,8 @@ so they need no hook of their own. Events published while the engine itself writ
    isn't held: it starts no agent, so the caps and quiet hours don't apply to it, and it counts toward neither the daily run cap nor the concurrency count.
    Before any of that, a candidate another server's engine owns is dropped (`sail/placement.ts`): on a board, a
    task a machine holds that runs Sail itself, or a scheduled automation pinned to a machine; on a runner, anything
-   but the tasks it holds and the automations pinned to it ([Fleet](fleet.md#sail-on-the-machine)).
+   but the tasks it holds and the automations pinned to it ([Fleet](fleet.md#sail-on-the-machine)). A cloud server
+   hands its tasks to their machines and runs no agent itself ([Cortex](cortex.md#sail)).
 7. Records a `queued` run, marks it `running`, and calls the action. Agent actions, and automations marked
    `background` (custom shell commands and scripts), go on in the background; other board-only actions are awaited, one
    after another.

@@ -1,5 +1,6 @@
 import {
   taskLabel,
+  SAIL_ACTIVE_STATUSES,
   SAIL_START_PLANNED,
   ReviewSkillRef,
   activeWorkingBranch,
@@ -11,12 +12,14 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import { messageOf } from "../../integrations/util.ts";
+import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineAgentHold, STARTS_AGENTS, type AgentHold } from "../limits.ts";
+import { machineAgentHold, machineWorkingAgents, STARTS_AGENTS, type AgentHold } from "../limits.ts";
 import {
   defineAutomation,
   HandedOverError,
+  MachineWaitError,
   RunAbandonedError,
   type ActionResult,
   type Candidate,
@@ -138,6 +141,60 @@ export function workingAgents(services: Services, now: Date): number {
   }).length;
 }
 
+/** One per entry into Planned, so moving a task out and back in is another try. */
+const startKey = (task: TaskSummary) => `start:${task.id}:${task.statusChangedAt}`;
+
+/** The agent automations, whose runs take room. */
+const agentKeys = (services: Services) =>
+  services.sail
+    .automations()
+    .filter((a) => a.needsAgent)
+    .map((a) => a.key);
+
+/**
+ * How many more tasks a machine can start now, as far as the board knows: its limit, less its runs and agents at work,
+ * the tasks it was handed and hasn't started, and those on their way to it. Quiet hours and the daily caps are left to
+ * the machine, which goes by its own clock: it then keeps at most this many waiting there.
+ */
+export function machineRoom(services: Services, machineId: string, now: Date): number {
+  const { sail, tasks, holds } = services;
+  const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
+  const planned = tasks.summaries({ status: "planned" });
+  const waiting = planned.filter((task) => {
+    if (holds.get(task.id)?.machineId !== machineId) return false;
+    // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
+    if (notStartable(task) !== null || sail.hasRun(SAIL_START_PLANNED, startKey(task), false)) return false;
+    const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
+    return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
+  });
+  const onTheWay = planned.filter(
+    (task) =>
+      !holds.get(task.id) &&
+      taskRunsOn(services, task.id).machineId === machineId &&
+      sail
+        .runsForTask(task.id, 20)
+        .some(
+          (r) =>
+            r.automation === SAIL_START_PLANNED && !r.machine && !r.dryRun && SAIL_ACTIVE_STATUSES.includes(r.status),
+        ),
+  );
+  const { active } = sail.usage(agentKeys(services), new Date(0).toISOString(), machineId);
+  const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
+  return Math.max(0, sail.machineLimits(machineId).limits.maxConcurrent - taken);
+}
+
+/** The first of `candidates` each machine has room for, in their order. */
+function withinRoom(services: Services, candidates: Candidate[], now: Date): Candidate[] {
+  const room = new Map<string, number>();
+  return candidates.filter((c) => {
+    const { machineId } = taskRunsOn(services, c.taskId!);
+    if (!machineId) return false;
+    const left = room.get(machineId) ?? machineRoom(services, machineId, now);
+    room.set(machineId, left - 1);
+    return left > 0;
+  });
+}
+
 /** What the runner recorded, without the agent's answer. */
 const patchOf = ({ result: _result, output: _output, ...patch }: RunnerResult) => patch;
 
@@ -226,13 +283,14 @@ export const startPlanned = defineAutomation({
   schema: ConfigSchema,
   fields: FIELDS,
   defaults: DEFAULTS,
-  check: ({ services, projects, engine, now, handsOver, ownsTask }) => {
+  check: ({ services, projects, engine, now, handsOver, handsOverByRoom, ownsTask }) => {
     const self = services.sail.automations().find((a) => a.key === SAIL_START_PLANNED);
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
       .flatMap(({ project }, projectIndex) =>
-        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in.
-        !project.workspaceRoot && !project.t3ProjectId
+        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in. A cloud
+        // server's projects have no folder, only a repository, and start on a machine.
+        !project.workspaceRoot && !project.t3ProjectId && !(handsOverByRoom && project.repository)
           ? []
           : services.tasks
               .summaries({ projectId: project.id, status: "planned" })
@@ -240,6 +298,7 @@ export const startPlanned = defineAutomation({
               // Its project waits for its held tasks to come back, so a hand-over is refused: wait with it rather than
               // spend the task's one attempt on a refusal.
               .filter((task) => !(project.waiting && handsOver?.(task.id)))
+              .filter((task) => project.workspaceRoot || project.t3ProjectId || handsOver?.(task.id))
               .map((task) => ({ task, projectIndex })),
       )
       .sort(
@@ -256,7 +315,7 @@ export const startPlanned = defineAutomation({
         return [
           {
             candidate: {
-              dedupeKey: `start:${task.id}:${task.statusChangedAt}`,
+              dedupeKey: startKey(task),
               summary: `start ${taskLabel(task)} "${task.title}"`,
               taskId: task.id,
               // Only handed to a machine that starts it itself: no agent here, so the board's quiet hours and caps
@@ -279,15 +338,12 @@ export const startPlanned = defineAutomation({
       // A task a machine's own Sail starts takes none of this server's room, even before its run is back here.
       .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
-    const handOvers = fresh.filter((c) => c.startsNoAgent);
+    const handedOver = fresh.filter((c) => c.startsNoAgent);
+    const handOvers = handsOverByRoom ? withinRoom(services, handedOver, now) : handedOver;
     const starts = fresh.filter((c) => !c.startsNoAgent);
     if (starts.length === 0) return [...handOvers, ...previewed];
     // The engine's cap counts runs, which for T3 end once the thread starts: leave room for the threads still working.
-    const agents = services.sail
-      .automations()
-      .filter((a) => a.needsAgent)
-      .map((a) => a.key);
-    const running = services.sail.usage(agents, new Date(0).toISOString()).active;
+    const running = services.sail.usage(agentKeys(services), new Date(0).toISOString()).active;
     return [
       ...handOvers,
       ...starts.slice(0, Math.max(0, engine.maxConcurrent - running - workingAgents(services, now))),
@@ -339,6 +395,11 @@ export const startPlanned = defineAutomation({
       // Nothing started here: the machine's own run of the start is the one that counts.
       if (error instanceof HandedOverError) {
         return { status: "skipped", summary: handedOverSummary(services, task, error) };
+      }
+      // The machine went away as it was handed over. The task goes on waiting for it, and the key is given up so the
+      // pass after it is back starts it.
+      if (error instanceof MachineWaitError) {
+        return { status: "skipped", release: true, summary: `${taskLabel(task)} waits: ${error.message}` };
       }
       // A headless run only ends when the agent does: one that hit its budget or timeout did start.
       const begun = services.tasks.summary(task.id).status !== "planned";
