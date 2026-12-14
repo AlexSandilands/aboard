@@ -34,11 +34,13 @@ export function resolveWorkPlace(
 }
 
 /**
- * Why the work doesn't run now. `no-machine`: none is chosen. `letting-go`: the machine it ran on hasn't said it let go
+ * Why the work doesn't run now. `no-machine`: none is chosen. `no-repository`: the project has no repository address, so
+ * no machine can have a clone of it and there is none to choose. `letting-go`: the machine it ran on hasn't said it let go
  * of it, so the new one hasn't been given it. The rest are the machine's own (machineWait.ts).
  */
 export const WORK_WAIT_REASONS = [
   "no-machine",
+  "no-repository",
   "letting-go",
   "offline",
   "update",
@@ -46,12 +48,15 @@ export const WORK_WAIT_REASONS = [
   "signed-out",
   "t3",
   "no-provider",
-] as const satisfies readonly ("no-machine" | "letting-go" | MachineWaitReason)[];
+] as const satisfies readonly ("no-machine" | "no-repository" | "letting-go" | MachineWaitReason)[];
 export const WorkWaitReason = z.enum(WORK_WAIT_REASONS);
 export type WorkWaitReason = z.infer<typeof WorkWaitReason>;
 
 /** What the Sail page says where no machine is chosen. */
 export const CHOOSE_A_MACHINE = "Choose a machine";
+
+/** What it says of a project no machine can be chosen for: the General project, or one added without its address. */
+export const NO_REPOSITORY = "No repository, so no machine can work on it";
 
 export const WorkWait = z.object({
   reason: WorkWaitReason,

@@ -30,6 +30,14 @@ describe("placeLine", () => {
     ).toEqual({ tone: "warning", text: "Choose a machine: nothing runs until you do." });
   });
 
+  it("asks for none where no machine can have the project", () => {
+    const wait = { reason: "no-repository" as const, detail: "No repository, so no machine can work on it" };
+    expect(placeLine(place({ machineId: null, machineName: null, wait }))).toEqual({
+      tone: "info",
+      text: "No repository, so no machine can work on it.",
+    });
+  });
+
   it("says what it waits for", () => {
     expect(placeLine(place({ wait: { reason: "offline", detail: "engine is offline" } }))).toEqual({
       tone: "warning",

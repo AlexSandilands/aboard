@@ -689,6 +689,9 @@ export function requestOrchestrateRun(
     if (services.sail.status().paused) return "Sail is paused: resume it to run Orchestrate";
     if (state.running) return `Orchestrate is already running in ${project.title}`;
     const { machineId, machineName, limits } = place;
+    if (machineId === null && project.repository === null) {
+      return `${project.title} has no repository, so no machine can run Orchestrate there`;
+    }
     if (machineId === null) return `${project.title} has no machine for Orchestrate to run on: choose one first`;
     if (wait) return `Orchestrate can't run in ${project.title} on ${machineName} now: ${wait.detail}`;
     const hold = machineId

@@ -30,7 +30,15 @@ describe("requestPlaces", () => {
   it("lists the projects with their machines", () => {
     expect(requestPlaces(request())).toEqual({
       heading: "In one project:",
-      rows: [{ id: "p", title: "Alpha", machine: "engine" }],
+      rows: [{ id: "p", title: "Alpha", where: "on engine", tone: "info" }],
+      note: null,
+    });
+  });
+
+  it("asks for no machine where none can have the project", () => {
+    const general = { id: "g", title: "General", machineId: null, machineName: null, noRepository: true };
+    expect(requestPlaces(request({ projects: [general] }))).toMatchObject({
+      rows: [{ where: "No repository, so no machine can work on it", tone: "info" }],
       note: null,
     });
   });

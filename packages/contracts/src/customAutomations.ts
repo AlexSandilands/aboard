@@ -315,7 +315,14 @@ export interface AutomationRequest {
   next: CustomDefinition;
   /** Where it runs (a change) or would be switched on, and on which machine there. `everywhere` covers later projects. */
   everywhere: boolean;
-  projects: Array<{ id: string; title: string; machineId: string | null; machineName: string | null }>;
+  projects: Array<{
+    id: string;
+    title: string;
+    machineId: string | null;
+    machineName: string | null;
+    /** No machine can be chosen for it (`no-repository` in workPlace.ts). */
+    noRepository?: boolean;
+  }>;
   /** Whether a change is to one that is on somewhere, so it takes effect at once. */
   live: boolean;
   /** Why it can't be said yes to yet; null when it can. */

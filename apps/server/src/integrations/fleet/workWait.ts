@@ -1,5 +1,6 @@
 import {
   CHOOSE_A_MACHINE,
+  NO_REPOSITORY,
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
   clockIn,
@@ -54,6 +55,7 @@ export function sailPlace(
   const owner = services.workPlaces.ownerOf(automation, projectId);
   const before = owner && owner !== machineId ? services.fleet.list().find((m) => m.id === owner) : undefined;
   const wait = ((): WorkWait | null => {
+    if (services.projects.get(projectId).repository === null) return { reason: "no-repository", detail: NO_REPOSITORY };
     if (!machineId) return { reason: "no-machine", detail: CHOOSE_A_MACHINE };
     if (before) return { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` };
     return machineWorkWait(services, fleet, machineId, projectId, needsAgent);

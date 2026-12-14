@@ -3,6 +3,7 @@ import {
   automationRequestPath,
   awaitsFirstYes,
   CHOOSE_A_MACHINE,
+  NO_REPOSITORY,
   customAutomationId,
   customAutomationKey,
   describeCustomTrigger,
@@ -82,7 +83,7 @@ const whereText = (request: AutomationRequest): string[] => {
   const scheduled = request.next.trigger.kind === "schedule";
   const lines = request.projects.map(
     (p) =>
-      `- ${p.title}: ${p.machineName ? `on ${p.machineName}` : `no machine (${CHOOSE_A_MACHINE}: it waits until the user does)`}`,
+      `- ${p.title}: ${p.noRepository ? NO_REPOSITORY : p.machineName ? `on ${p.machineName}` : `no machine (${CHOOSE_A_MACHINE}: it waits until the user does)`}`,
   );
   return [
     request.everywhere ? "Runs in every project, ones added later too:" : "Runs in:",

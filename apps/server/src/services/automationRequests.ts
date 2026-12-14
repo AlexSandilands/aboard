@@ -139,7 +139,13 @@ export function createAutomationRequestsService(
           : null;
     const where = projects.map((p) => {
       const machine = machineIn(custom, next, p);
-      return { id: p.id, title: p.title, machineId: machine?.id ?? null, machineName: machine?.name ?? null };
+      return {
+        id: p.id,
+        title: p.title,
+        machineId: machine?.id ?? null,
+        machineName: machine?.name ?? null,
+        ...(p.repository === null ? { noRepository: true } : {}),
+      };
     });
     const version = createHash("sha256")
       .update(

@@ -63,7 +63,8 @@ export function createWorkPlacesService(core: Pick<Core, "repos" | "write">): Wo
     if (!project) throw new AppError("NOT_FOUND", `Project ${projectId} not found`);
     const names = new Map(repos.fleet.all().map((m) => [m.id, m.name]));
     const picked = pickOf(automation, projectId);
-    const resolved = resolveWorkPlace(picked, project.runOn, (id) => names.has(id));
+    // Without an address no machine can clone it, whatever is picked for the automation as a whole.
+    const resolved = resolveWorkPlace(picked, project.runOn, (id) => project.repository !== null && names.has(id));
     return { ...resolved, picked, machineName: resolved.machineId ? names.get(resolved.machineId)! : null };
   };
 

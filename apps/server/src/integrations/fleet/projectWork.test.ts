@@ -245,6 +245,18 @@ describe("a scheduled automation of a cloud server", () => {
     ).toMatchObject({ machineId: null, wait: { reason: "no-machine", detail: "Choose a machine" } });
   });
 
+  it("gives a machine nothing of a project with no repository, even with the machine picked", async () => {
+    const { board, machine, automation, sync } = await setup();
+    const general = board.services.projects.general();
+    const { key, id } = automation("Nightly", HOURLY, SHELL);
+    asOwner(() => board.services.customAutomations.setMachine(id, machine.id));
+    await sync();
+    expect(board.services.workPlaces.ownerOf(key, general.id)).toBeNull();
+    expect(
+      sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: general.id }),
+    ).toMatchObject({ machineId: null, wait: { reason: "no-repository" } });
+  });
+
   it("goes on at the install that replaced its machine, without the slots the old one did", async () => {
     const { board, runner, machine, did, project, runOn, automation, passes, later, sync, link, addRunner } =
       await setup();

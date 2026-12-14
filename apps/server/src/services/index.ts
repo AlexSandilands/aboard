@@ -276,7 +276,9 @@ export function createServices(deps: ServiceDeps): Services {
     const key = input.automationId ? customAutomationKey(input.automationId) : "";
     const { id: machineId, name } = forTask ?? placed(key, projectId);
     if (!machineId) {
-      const { title } = projects.get(projectId);
+      const { title, repository } = projects.get(projectId);
+      if (repository === null)
+        throw new AppError("CONFLICT", `${title} has no repository, so no machine can run the test`);
       throw new AppError("CONFLICT", `${CHOOSE_A_MACHINE} for ${title} first: the test runs there`);
     }
     const wait = deps.heldWork?.wait(machineId, projectId, false);

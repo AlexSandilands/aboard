@@ -94,7 +94,8 @@ export function PlacesSection({
               <span className={line.tone === "warning" ? "text-warning-foreground" : undefined}>{line.text}</span>
             }
             control={
-              automation.key === SAIL_ORCHESTRATE ? (
+              // Nothing to pick where no machine can have the project.
+              place.wait?.reason === "no-repository" ? undefined : automation.key === SAIL_ORCHESTRATE ? (
                 <MachineSelect
                   label={`Orchestrate in ${title} runs on`}
                   follow="Project's machine"

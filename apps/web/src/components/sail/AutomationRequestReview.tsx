@@ -1,7 +1,6 @@
 import {
   actionRunsCode,
   actionScripts,
-  CHOOSE_A_MACHINE,
   customAllowedTools,
   type AutomationRequest,
   type CustomAutomation,
@@ -125,8 +124,8 @@ export function AutomationRequestReview({
               {places.rows.map((row) => (
                 <li key={row.id} className="flex flex-wrap gap-x-2">
                   <span className="min-w-0 [overflow-wrap:anywhere]">{row.title}</span>
-                  <span className={row.machine ? "text-muted-foreground" : "text-warning-foreground"}>
-                    {row.machine ? `on ${row.machine}` : CHOOSE_A_MACHINE}
+                  <span className={row.tone === "info" ? "text-muted-foreground" : "text-warning-foreground"}>
+                    {row.where}
                   </span>
                 </li>
               ))}

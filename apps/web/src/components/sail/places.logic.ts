@@ -23,6 +23,7 @@ export function nextRunText(nextAt: string, timeZone: string | null, browserZone
 /** The line under a project: which machine, why nothing runs there now, or when it runs next. */
 export function placeLine(place: SailPlace, browserZone?: string): { tone: "info" | "warning"; text: string } {
   const { machineName, wait, nextAt, timeZone, source } = place;
+  if (wait?.reason === "no-repository") return { tone: "info", text: `${wait.detail}.` };
   if (!machineName) return { tone: "warning", text: `${CHOOSE_A_MACHINE}: nothing runs until you do.` };
   if (wait) {
     // Letting go names the machine it waits for, which isn't this one.
