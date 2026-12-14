@@ -47,8 +47,18 @@ export const BoardFrame = z.discriminatedUnion("type", [
 ]);
 export type BoardFrame = z.infer<typeof BoardFrame>;
 
-/** What the machine sends: its answer to a call, by the call's id. It never asks anything. */
+/** How often a connected machine says it is there and ready. */
+export const HEARTBEAT_EVERY_MS = 60_000;
+
+/** A board hears nothing from a machine for this long: it counts as disconnected, and its tasks need a decision. */
+export const DISCONNECT_AFTER_MS = 5 * 60_000;
+
+/**
+ * What the machine sends: its answer to a call, by the call's id, and every minute that it is online and ready for work. It
+ * never asks anything.
+ */
 export const MachineFrame = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("heartbeat"), status: z.literal("ready") }),
   z.object({
     type: z.literal("response"),
     id: FrameId,

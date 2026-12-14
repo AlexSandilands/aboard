@@ -11,6 +11,7 @@ import {
   sessionLinkLine,
   t3ThreadLinkLine,
 } from "./selfLink.ts";
+import { activeWorkingBranch } from "./taskBranches.ts";
 
 /**
  * "work" picks the task up; "plan" asks the agent to shape the plan with the user first; "orchestrate" (epics
@@ -71,6 +72,7 @@ export interface HandoffPromptInput {
         | "parent"
         | "links"
         | "status"
+        | "workingBranch"
       >
     >;
   /** Board origin, e.g. `http://127.0.0.1:5317`. */
@@ -223,6 +225,30 @@ export function integrationBranchLine(task: HandoffPromptInput["task"]): string 
 }
 
 /**
+ * For a task that was reassigned from one machine to another: the branch its work goes on now, and the ones it must
+ * leave alone (fleet.md#handover-branches). Null for every other task.
+ */
+export function workingBranchLine(task: Pick<HandoffPromptInput["task"], "workingBranch" | "links">): string | null {
+  const working = task.workingBranch;
+  if (!working) return null;
+  const old = working.retired.map((branch) => `\`${branch}\``).join(", ");
+  const record = old
+    ? ` Never push to ${old}: ${working.retired.length === 1 ? "it is" : "they are"} kept as a record.`
+    : "";
+  if (!working.name) {
+    return `This task came from another machine, which had pushed nothing to carry on from: start a new branch for it.${record}`;
+  }
+  if (!activeWorkingBranch(task)) {
+    return `This task came from another machine, and the pull request from its branch \`${working.name}\` has merged: start a new branch for what is left.${record}`;
+  }
+  return (
+    `This task came from another machine. Its work goes on on \`${working.name}\`, a fresh branch made from ` +
+    `\`${working.from}\` at ${working.base!.slice(0, 7)}: start from \`origin/${working.name}\`, push there and have the ` +
+    `task's pull request come from it.${record}`
+  );
+}
+
+/**
  * Prompt that hands a task to an agent session (pasted into any harness, or sent as a T3 thread's first
  * message). It points at the task instead of copying it, so the agent reads the live plan and notes.
  */
@@ -286,6 +312,8 @@ export function taskHandoffPrompt({
         ];
   const branch = mode === "work" ? integrationBranchLine(task) : null;
   if (branch) lines.push("", branch);
+  const working = mode === "work" ? workingBranchLine(task) : null;
+  if (working) lines.push("", working);
   // Planning sessions ignore the suggestion: it is about implementing, and planning is often a stronger model.
   const model =
     mode === "work" && !linkedThread && !linkedSession
@@ -377,7 +405,7 @@ function subagentPrompt(task: HandoffPromptInput["task"], boardUrl: string): str
     "",
     `Call get_task("${task.id}") on the ${BRAND.id} MCP server first: it has the description, plan, current step and latest handover notes.`,
     `Then follow the ${BRAND.id} skill: pick up from the current step, keep steps current with update_step (mark each in_progress when you start it and done the moment it finishes, never all at the end of a phase) and work in the git worktree or branch you were given.`,
-    ...[integrationBranchLine(task)].filter((line): line is string => line !== null),
+    ...[integrationBranchLine(task), workingBranchLine(task)].filter((line): line is string => line !== null),
     SCREEN_CAPTURE_LINE,
     "You can't ask the user anything. If you need an answer, mark the step blocked with a note saying what you need, then stop and report back. Don't set the task's Sail flag: that is the user's call.",
     "When the work is done, move_task to review. If the result says a review round is open, don't run the review loop and don't open a pull request, even though the result describes the loop and a self-review: stop and report back that round's number, as the orchestrator runs the review. If no round opens, open the pull request and link it.",

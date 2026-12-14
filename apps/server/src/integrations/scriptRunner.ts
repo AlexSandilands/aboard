@@ -23,6 +23,8 @@ export interface ScriptRequest {
   /** Written to the script's stdin as JSON. */
   context: unknown;
   timeoutMs: number;
+  /** Ends the script and what it started when aborted. */
+  signal?: AbortSignal;
 }
 
 export interface ScriptResult {
@@ -165,6 +167,7 @@ export const runScript: RunScript = async (request) => {
       stdin: asciiJson(request.context),
       timeoutMs: request.timeoutMs,
       tail: SHELL_OUTPUT_TAIL,
+      ...(request.signal ? { signal: request.signal } : {}),
     });
     return { exitCode, output, timedOut, stdout, stdoutTruncated, stderr };
   } finally {

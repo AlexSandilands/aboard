@@ -604,7 +604,7 @@ export function createSessionLaunch(deps: {
       // Moved, the session starts from what is pushed: the branches the task's links name, from origin (which a move
       // fetches, here or there), never a worktree or local branch this machine may still have from before.
       const movedBranches = moved
-        ? linkBranches(task.links, { exclude: [defaultBranch, task.integrationBranch] })
+        ? linkBranches(task.links, { exclude: [defaultBranch, task.integrationBranch], working: task.workingBranch })
         : null;
       return {
         clis: LAUNCHABLE_HARNESSES.map((harness) =>
@@ -786,10 +786,10 @@ export function withOriginBranches(branches: readonly string[], task: readonly T
  * worktree starts from what was pushed (the machine fetches first), and no worktree a machine kept from before.
  */
 export function withMovedT3Branches(
-  task: Pick<TaskSummary, "links" | "integrationBranch">,
+  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">,
   options: T3LaunchOptions,
 ): T3LaunchOptions {
-  const branches = linkBranches(task.links, { exclude: [task.integrationBranch] });
+  const branches = linkBranches(task.links, { exclude: [task.integrationBranch], working: task.workingBranch });
   const missing = branches
     .filter((b) => !options.refs.some((r) => r.isRemote && r.name === `origin/${b.name}`))
     .map((b) => ({ name: `origin/${b.name}`, isRemote: true, current: false, isDefault: false, worktreePath: null }));

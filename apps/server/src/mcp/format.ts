@@ -8,6 +8,7 @@ import {
   readsSessionStatus,
   storedTaskNumber,
   taskLabel,
+  workingBranchLine,
   AGENT_HARNESSES,
   cacheReadShare,
   totalTokens,
@@ -428,6 +429,32 @@ export function eventText(event: LogbookEntry): string {
       break;
     case "sail_run":
       what = sailRunEventText(p);
+      break;
+    case "late_update_refused": {
+      // Uncut, unlike the generic fallback: this is the only place the old machine's words are.
+      const changes = Array.isArray(p.changes) ? (p.changes as Array<{ what?: unknown; text?: unknown }>) : [];
+      const said = changes.map((c) => `${String(c.what)}${typeof c.text === "string" ? `: ${c.text}` : ""}`);
+      what = `not applied, from ${str("machine") ?? "the old machine"} after it lost the task: ${said.join("; ")}`;
+      break;
+    }
+    case "machine_gave_up": {
+      const texts = (k: string) => (Array.isArray(p[k]) ? (p[k] as string[]) : []);
+      const pushed = Array.isArray(p.pushed) ? (p.pushed as Array<{ branch: string; count: number }>) : [];
+      const kept = Array.isArray(p.kept) ? (p.kept as Array<{ path: string; detail: string }>) : [];
+      const did = [
+        ...texts("stopped").map((s) => `stopped ${s}`),
+        ...texts("left").map((s) => `couldn't stop ${s}`),
+        ...pushed.map((b) => `pushed ${b.count} commit(s) to ${b.branch}`),
+        ...kept.map((k) => `not pushed, still in ${k.path}: ${k.detail}`),
+      ];
+      const machine = str("machine") ?? "the old machine";
+      what = `${machine} ${p.stays ? "made way for a reassign that failed, and keeps the task" : "let go of the task"}: ${did.join("; ")}`;
+      break;
+    }
+    case "branch_forked":
+      what = str("branch")
+        ? `work goes on on ${str("branch")}, forked from ${str("from") ?? "?"} at ${(str("base") ?? "").slice(0, 7)}`
+        : `${str("machine") ?? "the old machine"} had pushed nothing to go on from: the work starts on a new branch`;
       break;
     // An archive, delete or move waiting for the machine holding the task.
     case "intent_waiting":
@@ -963,6 +990,8 @@ export function renderTaskDetail(
       ? `Delivery: was through ${task.integrationBranch}, the epic's integration branch; this task is Done`
       : deliveryLine(task);
   if (delivery) lines.push(delivery);
+  const working = epic || task.status === "done" ? null : workingBranchLine(task);
+  if (working) lines.push(`Branch: ${working}`);
   if (task.labels.length) lines.push(`Labels: ${task.labels.join(", ")}`);
   if (task.suggestedModel) {
     const { tier, reason } = task.suggestedModel;

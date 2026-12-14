@@ -53,6 +53,25 @@ const names = (links: TaskLink[], opts?: Parameters<typeof linkBranches>[1]) =>
   linkBranches(links, opts).map((b) => b.name);
 
 describe("linkBranches", () => {
+  it("leads with the branch a reassigned task goes on on, and never offers the ones it was on", () => {
+    const links = [pr(1, "old", "open", "2026-11-01T00:00:00Z"), thread("a", "new-thread", "2026-11-02T00:00:00Z")];
+    const working = { name: "old-laptop", from: "old", base: "abc1234", retired: ["old"] };
+    expect(names(links, { working })).toEqual(["old-laptop", "new-thread"]);
+    expect(names(links, { working: { ...working, name: null, from: null, base: null } })).toEqual(["new-thread"]);
+    // Also ahead of another open pull request, until its own is merged.
+    const other = pr(8, "other", "open", "2030-01-01T00:00:00.000Z");
+    expect(names([other], { working })).toEqual(["old-laptop", "other"]);
+    const merged = pr(7, "old-laptop", "merged", "2029-01-01T00:00:00.000Z");
+    const later = thread("later", "follow-up", "2031-01-01T00:00:00.000Z");
+    expect(linkBranches([merged, later], { working })).toMatchObject([
+      { name: "follow-up", inactive: false },
+      { name: "old-laptop", inactive: true },
+    ]);
+    // One opened from it again: it is the task's branch as before.
+    const again = pr(9, "old-laptop", "open", "2032-01-01T00:00:00.000Z");
+    expect(names([merged, again, other], { working })[0]).toBe("old-laptop");
+  });
+
   it("puts open PRs first, then other active branches newest first, then merged or closed ones", () => {
     const links = [
       pr(1, "old-merged", "merged", "2026-11-01T00:00:00Z"),

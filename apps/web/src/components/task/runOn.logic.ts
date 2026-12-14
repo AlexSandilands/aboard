@@ -64,6 +64,8 @@ export type Placement =
       /** Archive, delete or move asked here, done once the machine gives the task back. */
       intents: readonly HeldIntent[];
       offline: boolean;
+      /** The board gave the machine up as disconnected, and turned Sail off for the task (fleet.md#disconnected-machines). */
+      disconnected?: boolean;
     }
   /** Back on this board after a machine held it: the card keeps the machine's letter as history. */
   | { state: "ran"; machineName: string; prefix: string };
@@ -83,6 +85,7 @@ export function placementOf(
       waiting: task.hold.waiting,
       intents: task.hold.intents ?? [],
       offline: machine ? machineOffline(machine) : false,
+      ...(task.hold.disconnectedAt ? { disconnected: true } : {}),
     };
   }
   // Where it last ran, unless it is about to start somewhere: the machine's current name, if the board still has it.
@@ -303,6 +306,40 @@ export function handOverTo(
   return machines.find((m) => m.id === machineId)?.name ?? null;
 }
 
+/**
+ * The machines a held task can be reassigned to (fleet.md#reassigning-a-task): each other one the board knows, with why
+ * it can't have the task when it can't. Empty for a finished task, which nothing goes on with.
+ */
+export function reassignOptions(
+  task: Pick<TaskSummary, "hold" | "status">,
+  project: RunOnProject | undefined,
+  machines: readonly MachineLike[],
+  checkoutOf: CheckoutOf = () => undefined,
+  loading: (machineId: string) => boolean = () => false,
+): Array<{ machineId: string; name: string; disabledReason: string | null }> {
+  if (!task.hold || task.status === "done") return [];
+  return runOnOptions(project, machines, checkoutOf, loading).flatMap((o) =>
+    o.machine && o.machine.id !== task.hold!.machineId
+      ? [
+          {
+            machineId: o.machine.id,
+            name: o.machine.name,
+            // Set up is done in the machine's own menu: this popover has no room for it.
+            disabledReason: o.disabled || o.needsSetUp ? o.detail.replace(/ · Set up…$/, "") : null,
+          },
+        ]
+      : [],
+  );
+}
+
+/** What reassigning does, for its confirmation. */
+export function reassignText(placement: Extract<Placement, { state: "held" }>, to: string): string {
+  const from = placement.machineName;
+  return placement.offline
+    ? `${to} goes on from what ${from} pushed, on a new branch. Once ${from} is back, its agent is stopped, its work that wasn't pushed goes to its old branch, and what it said meanwhile goes in the Logbook.`
+    : `${from} stops its agent and pushes its work first. ${to} then goes on from there, on a new branch; the old branch stays as it is.`;
+}
+
 /** The held chip's popover: since when the machine has the task. One picked in the panel may not have started yet. */
 export function heldSinceText(
   task: Pick<TaskSummary, "status">,
@@ -310,8 +347,8 @@ export function heldSinceText(
 ): string {
   const name = placement.machineName;
   return task.status === "backlog" || task.status === "planned"
-    ? `Handed to ${name}, not started yet · stays there until it's pulled back`
-    : `Runs on ${name} since it started · stays there until it's pulled back`;
+    ? `Handed to ${name}, not started yet · stays there until it's pulled back or reassigned`
+    : `Runs on ${name} since it started · stays there until it's pulled back or reassigned`;
 }
 
 /** The chip once a machine holds the task. */

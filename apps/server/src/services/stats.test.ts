@@ -1329,6 +1329,7 @@ describe("machines", () => {
     platform: null,
     logins: null,
     lastSeenAt: null,
+    disconnectedAt: null,
     createdAt: at(1).toISOString(),
   });
 

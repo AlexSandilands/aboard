@@ -416,6 +416,7 @@ const ATTENTION_LABELS: Record<AttentionReason["kind"], string> = {
   import_failed: "Import failed",
   sail: "Sail",
   agent_request: "Asked for you",
+  machine_disconnected: "Disconnected",
 };
 
 /**

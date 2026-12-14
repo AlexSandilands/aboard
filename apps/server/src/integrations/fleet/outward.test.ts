@@ -25,6 +25,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Config } from "../../config.ts";
 import { runConnectCommand } from "../../connectCli.ts";
+import { openDatabase } from "../../db/database.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { STAND_IN_OWNER } from "../../signInConfig.ts";
 import { git } from "../../test/gitRepo.ts";
@@ -59,6 +60,25 @@ async function start(config: Partial<Config>, overrides: IntegrationOverrides = 
   });
   return server;
 }
+
+/** A runner's outward connection as the tests have it, with `timing` on top. */
+const outwardEvery = (timing: { heartbeatEveryMs: number }): IntegrationOverrides => ({
+  runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100, ...timing } },
+});
+
+const startCortex = (overrides: IntegrationOverrides = {}) =>
+  start(
+    {
+      role: "cortex",
+      signIn: {
+        provider: { kind: "stand-in" },
+        ownerEmail: STAND_IN_OWNER,
+        redirectUrl: null,
+        cookieSecret: "a cookie secret that only tests use",
+      },
+    },
+    overrides,
+  );
 
 /** A credential for a machine, made as the user makes one on a board at home. */
 async function credential(board: RunningServer, name = "engine"): Promise<AddDeviceResult> {
@@ -121,6 +141,78 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     expect(await session.json()).toMatchObject({ board: { instanceId: board.ctx.instanceId } });
     const refused = await fleet.request(machine.id, "/fleet/tasks", { method: "POST", body: "{}" });
     expect(refused.status).toBe(400);
+  });
+
+  it("says every so often that it is online and ready, once the board let it in", async () => {
+    const runner = await start({ role: "runner" }, outwardEvery({ heartbeatEveryMs: 40 }));
+    const board = await fakeBoard();
+    createConnectionFile(homeOf(runner)).write({ url: board.url, token: "id.secret", board: board.identity });
+    const machine = await board.connection();
+    await machine.ask(FLEET_DESCRIPTOR_PATH);
+    expect(machine.heartbeats).toEqual([]);
+
+    machine.send({ type: "welcome", board: board.identity, protocolVersion: MACHINE_PROTOCOL_VERSION });
+    await until(() => expect(machine.heartbeats.length).toBeGreaterThan(2));
+    expect(machine.heartbeats[0]).toEqual({ type: "heartbeat", status: "ready" });
+  });
+
+  it.each(["board", "cortex"] as const)(
+    "is heard from by its heartbeat, and gone once a %s hears nothing for a while",
+    async (role) => {
+      // Looked at often, and given up on soon; the clock is the real one.
+      const contact = { disconnectAfterMs: 400, lookEveryMs: 25 };
+      const board =
+        role === "cortex" ? await startCortex({ fleet: { contact } }) : await start({}, { fleet: { contact } });
+      const runner = await start({ role: "runner" }, outwardEvery({ heartbeatEveryMs: 50 }));
+      const { token } = board.ctx.services.devices.add({ kind: "runner", name: "engine" });
+      connectTo(runner, board, token);
+      const machine = await connected(board);
+      const stored = () => board.ctx.services.fleet.get(machine.id);
+      const { tasks, projects } = board.ctx.services;
+      const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+      const task = tasks.create({ projectId: projects.create({ title: "Notes" }).id, title: "Held", sail: true, plan });
+      await board.ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
+
+      // Only the heartbeat moves this between two checks of the link, which are half a minute apart.
+      const { lastSeenAt } = stored();
+      await until(() => expect(stored().lastSeenAt! > lastSeenAt!).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(stored().disconnectedAt).toBeNull();
+
+      await runner.close();
+      await until(() => expect(stored().disconnectedAt).toEqual(expect.any(String)));
+      expect(tasks.summary(task.id)).toMatchObject({
+        sail: false,
+        attention: [{ kind: "machine_disconnected", message: "engine is disconnected" }],
+      });
+    },
+  );
+
+  it("doesn't count as disconnected when its board was the one away", async () => {
+    const config = serverConfig();
+    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    const first = await startServer(config, withoutProcesses({ log: quiet }));
+    const machine = first.ctx.services.fleet.add({
+      instanceId: randomUUID(),
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "gone" }],
+    });
+    // Last heard from long before the board went away.
+    await first.close();
+    const db = openDatabase(config.dbPath);
+    db.exec("UPDATE fleet SET last_seen_at = '2020-01-01T00:00:00.000Z', created_at = '2020-01-01T00:00:00.000Z'");
+    db.close();
+
+    const contact = { disconnectAfterMs: 500, lookEveryMs: 20 };
+    const startedAt = Date.now();
+    const again = await startServer(config, withoutProcesses({ log: quiet, fleet: { contact } }));
+    cleanups.push(() => again.close());
+    const stored = () => again.ctx.services.fleet.get(machine.id);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(stored().disconnectedAt).toBeNull();
+    // It still has to come back within the time every machine gets.
+    await until(() => expect(stored().disconnectedAt).not.toBeNull());
+    expect(Date.parse(stored().disconnectedAt!) - startedAt).toBeGreaterThanOrEqual(500);
   });
 
   it("serves the machine API over the connection and nothing else of the runner", async () => {
@@ -492,17 +584,6 @@ describe("the path machines connect at", { timeout: 30_000 }, () => {
 });
 
 describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
-  const startCortex = () =>
-    start({
-      role: "cortex",
-      signIn: {
-        provider: { kind: "stand-in" },
-        ownerEmail: STAND_IN_OWNER,
-        redirectUrl: null,
-        cookieSecret: "a cookie secret that only tests use",
-      },
-    });
-
   it("connects with a credential the owner made, and only a machine's", async () => {
     const cortex = await startCortex();
     const runner = await start({ role: "runner" });
@@ -646,16 +727,22 @@ async function fakeBoard() {
         sockets.once("connection", (socket, request) => resolve([socket, request.headers.authorization])),
       );
       let id = 0;
+      const heartbeats: MachineFrame[] = [];
+      ws.on("message", (data) => {
+        const head = decodeFrame(MachineFrame, bytesOf(data))?.head;
+        if (head?.type === "heartbeat") heartbeats.push(head);
+      });
       const send = (frame: BoardFrame) => ws.send(encodeFrame(frame));
       return {
         authorization,
+        heartbeats,
         send,
         ask: (path: string, method: "GET" | "POST" = "GET") =>
-          new Promise<MachineFrame>((resolve) => {
+          new Promise<Extract<MachineFrame, { type: "response" }>>((resolve) => {
             const mine = ++id;
             ws.on("message", (data) => {
               const head = decodeFrame(MachineFrame, bytesOf(data))?.head;
-              if (head?.id === mine) resolve(head);
+              if (head?.type === "response" && head.id === mine) resolve(head);
             });
             send({ type: "request", id: mine, method, path, headers: {} });
           }),

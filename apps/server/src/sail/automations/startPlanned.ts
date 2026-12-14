@@ -2,6 +2,7 @@ import {
   taskLabel,
   SAIL_START_PLANNED,
   ReviewSkillRef,
+  activeWorkingBranch,
   runAgentWorking,
   ranWhere,
   taskHandoffPrompt,
@@ -302,6 +303,7 @@ export const startPlanned = defineAutomation({
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
       unattendedNote(config.skill),
     ].join("\n");
+    const working = activeWorkingBranch(task);
     let started: RunnerResult;
     try {
       started = await runner.start({
@@ -320,12 +322,15 @@ export const startPlanned = defineAutomation({
         operation: "taskRun",
         shape: "taskRun",
         options: config,
-        // An integration epic's task starts from its branch whatever the setting says: its PR goes there.
-        ...(task.integrationBranch
-          ? { workspace: { prBase: task.integrationBranch } }
-          : config.baseRef.trim()
-            ? { workspace: { baseRef: config.baseRef.trim() } }
-            : {}),
+        // A task reassigned before it left Planned may have work already (fleet.md#handover-branches). An integration
+        // epic's task starts from its branch whatever the setting says: its PR goes there.
+        ...(working
+          ? { workspace: { branch: working } }
+          : task.integrationBranch
+            ? { workspace: { prBase: task.integrationBranch } }
+            : config.baseRef.trim()
+              ? { workspace: { baseRef: config.baseRef.trim() } }
+              : {}),
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {

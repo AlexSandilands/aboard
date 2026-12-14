@@ -128,7 +128,9 @@ export function runnerPlacement(
     },
     owns(candidate, automation) {
       const s = services();
-      if (candidate.taskId) return s.workingCopies.role(candidate.taskId) === "held";
+      if (candidate.taskId) {
+        return s.workingCopies.role(candidate.taskId) === "held" && !s.workingCopies.leaving(candidate.taskId);
+      }
       // The standby's look over a project, which covers only the tasks held here (orchestrate.ts).
       if (automation.key === SAIL_ORCHESTRATE) return standby(automation) !== null;
       return customOf(s, automation.key)?.machineId === instanceId;

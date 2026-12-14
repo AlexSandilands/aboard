@@ -538,6 +538,11 @@ export interface T3Integration {
    * the running one. `commandId` de-duplicates retries. Needs the orchestration:operate scope.
    */
   sendToThread(link: ThreadLink, text: string, commandId: string): Promise<void>;
+  /**
+   * Stops the turn going in a linked thread, as its Stop button does, and holds whatever is queued behind it. False
+   * when none is going. Needs the orchestration:operate scope.
+   */
+  interruptThread(link: ThreadLink, reason: string): Promise<boolean>;
   /** The thread's workspace from the live shell; null when T3 can't say. */
   threadWorkspace(link: ThreadLink): Promise<ThreadWorkspace | null>;
   /** A thread's token usage from its projection; null when T3 isn't reachable or the board has no token. */
@@ -1134,6 +1139,25 @@ export function createT3Integration(deps: {
     void pollLive();
   };
 
+  const interruptThread = async (link: ThreadLink, reason: string): Promise<boolean> => {
+    const { origin, bearer } = await threadAccess(link);
+    const thread = await threadWorkspace(link);
+    if (!thread?.latestRunId || !ACTIVE_RUN_STATUSES.has(thread.runStatus)) return false;
+    await withRpc(origin, bearer, (rpc) =>
+      rpc.request("orchestration.dispatchCommand", {
+        type: "run.interrupt",
+        commandId: randomUUID(),
+        threadId: link.ref.threadId,
+        runId: thread.latestRunId,
+        reason,
+        // Or the next queued message would start the agent again.
+        holdQueue: true,
+      }),
+    );
+    void pollLive();
+    return true;
+  };
+
   const resolveThread = async (value: string): Promise<ResolvedThread | null> => {
     await ensureDiscovered();
     if (!discovery.detected && isT3ThreadId(value)) {
@@ -1239,6 +1263,7 @@ export function createT3Integration(deps: {
     launchTaskThread,
     sendToThread,
     threadWorkspace,
+    interruptThread,
     retryPreparation,
     resolveThread,
     async importProjects(ids) {

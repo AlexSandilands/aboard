@@ -12,6 +12,7 @@ import type { Placement } from "./placement.ts";
 import { sendReminders } from "./reminders.ts";
 import {
   NO_RUNNER,
+  RunAbandonedError,
   type ActionResult,
   type Automation,
   type AutomationConfig,
@@ -207,6 +208,18 @@ export function createSailEngine(deps: {
           log.warn(`[sail] couldn't record ${automation.key} deferring: ${messageOf(finishError)}`);
           return;
         }
+      }
+      // Stopped on purpose (fleet.md#stopping-a-running-task): nothing for anyone to look at.
+      if (error instanceof RunAbandonedError) {
+        try {
+          const summary = `Stopped: ${error.message}`;
+          const stopped = self(() => s.sail.finish(run.id, { status: "skipped", summary }));
+          logEnded(s, stopped, startedAt);
+          ended(stopped);
+        } catch (finishError) {
+          log.warn(`[sail] couldn't record ${automation.key} stopping: ${messageOf(finishError)}`);
+        }
+        return;
       }
       try {
         const failed = self(() =>

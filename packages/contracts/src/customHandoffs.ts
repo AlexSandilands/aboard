@@ -39,7 +39,7 @@ const TASK_PLACEHOLDER = /\{\{\s*task\s*\}\}/;
 export const NO_TASK_BRANCH = "(no branch yet)";
 
 type HandoffTask = Pick<TaskSummary, "id" | "number" | "title"> &
-  Partial<Pick<TaskSummary, "links" | "integrationBranch">>;
+  Partial<Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">>;
 
 /** The CLI a target starts; null for a T3 Code thread. */
 export const handoffTargetHarness = (target: HandoffTarget): AgentHarness | null =>
@@ -81,7 +81,7 @@ export function customHandoffReference(task: HandoffTask, boardUrl: string): str
  * integration branch. Null when its links name none. A session's branch needs git, so it isn't counted here.
  */
 export const customHandoffBranch = (task: HandoffTask): string | null =>
-  linkBranches(task.links ?? [], { exclude: [task.integrationBranch] })[0]?.name ?? null;
+  linkBranches(task.links ?? [], { exclude: [task.integrationBranch], working: task.workingBranch })[0]?.name ?? null;
 
 /**
  * A custom hand-off's first message for a task: the placeholders filled in, the task's reference line on top when the

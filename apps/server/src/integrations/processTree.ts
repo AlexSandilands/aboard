@@ -24,6 +24,28 @@ function killGroup(pid: number, signal: NodeJS.Signals = "SIGTERM"): void {
 }
 
 /**
+ * Ends a process this server didn't start (a CLI session in someone's terminal), with its group when it leads one, as a
+ * shell's job does.
+ */
+export function endProcess(pid: number, force: boolean): void {
+  if (process.platform === "win32") {
+    // A console program has no window to ask, so it is always by force.
+    spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => {});
+    return;
+  }
+  const signal = force ? "SIGKILL" : "SIGTERM";
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/**
  * Ends the process and everything it started: an agent's shells and test runs must not outlive a timeout. `force`
  * sends SIGKILL off Windows, for a tree that ignored the first attempt (taskkill /F is forced already).
  */

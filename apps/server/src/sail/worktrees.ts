@@ -150,6 +150,8 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   mkdirSync(dirname(path), { recursive: true });
   const added = await runGit(["worktree", "add", "--no-track", "-b", branch, path, start], checkout);
   if (added.code !== 0) throw gitError(`Couldn't add a worktree from ${start}`, added);
+  // For whoever pushes the work later without having made the worktree (fleet/leftovers.ts). Best effort.
+  if (pushTo && !req.readOnly) await runGit(["config", pushToKey(branch), pushTo], checkout).catch(() => null);
   let pushGuard: PushGuard | null = null;
   if (req.pushGuard) {
     try {
@@ -162,6 +164,31 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
     }
   }
   return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard };
+}
+
+/** The git config a worktree's branch keeps the branch on origin its work goes to in. */
+const pushToKey = (branch: string): string => `branch.${branch}.agentpushto`;
+
+/**
+ * The branch on origin the work on a local branch goes to: the one its worktree was made for (a pull request's), the
+ * one it tracks, else its own name. A branch that tracks the default branch was started from it, not made for it. So may
+ * one that tracks another task's branch have been: a tracked one counts only when it is among `known`.
+ */
+export async function pushToOf(
+  runGit: RunGit,
+  cwd: string,
+  branch: string,
+  known: ReadonlySet<string>,
+): Promise<string> {
+  const recorded = await runGit(["config", "--get", pushToKey(branch)], cwd);
+  if (recorded.code === 0 && recorded.stdout.trim()) return recorded.stdout.trim();
+  if (await refExists(runGit, cwd, `refs/remotes/origin/${branch}`)) return branch;
+  const remote = await runGit(["config", "--get", `branch.${branch}.remote`], cwd);
+  const merge = await runGit(["config", "--get", `branch.${branch}.merge`], cwd);
+  const tracked = merge.stdout.trim().replace(/^refs\/heads\//, "");
+  if (remote.stdout.trim() !== "origin" || merge.code !== 0 || !tracked) return branch;
+  if (!known.has(tracked)) return branch;
+  return tracked === (await defaultBranchOf(runGit, cwd)) ? branch : tracked;
 }
 
 /** What the task's merged PRs ended at, as the board polled them. */

@@ -411,17 +411,23 @@ export function createRunnerWork(deps: {
     }
   };
 
-  const shell: JobHandler<MachineJobRequest> = (job) => {
+  const shell: JobHandler<MachineJobRequest> = (job, _update, signal) => {
     const { request } = ShellParams.parse(job.params);
-    return deps.runShell({ ...request, cwd: checkoutOf(job.taskId), taskId: job.taskId } satisfies ShellRequest);
+    return deps.runShell({
+      ...request,
+      cwd: checkoutOf(job.taskId),
+      taskId: job.taskId,
+      signal,
+    } satisfies ShellRequest);
   };
 
-  const script: JobHandler<MachineJobRequest> = (job) => {
+  const script: JobHandler<MachineJobRequest> = (job, _update, signal) => {
     const { request } = ScriptParams.parse(job.params);
     return deps.runScript({
       ...request,
       cwd: checkoutOf(job.taskId),
       taskId: job.taskId,
+      signal,
     } as ScriptRequest);
   };
 

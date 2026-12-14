@@ -1,7 +1,7 @@
 import type { UsageService } from "../services/usage.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   AGENT_HARNESSES,
@@ -41,6 +41,8 @@ import {
   sshRouteOf,
   tmuxSessionName,
 } from "./remoteTerminal.ts";
+import { canonicalPath, isInside } from "../sail/worktrees.ts";
+import { endProcess } from "./processTree.ts";
 import { messageOf } from "./util.ts";
 import { track } from "./loopMonitor.ts";
 import {
@@ -114,6 +116,10 @@ export interface ProcessProbe {
   lockHolders(command: string): LockHolders | null;
   /** Whether a process whose name starts with `command` is this pid's parent, or its parent's, and so on. */
   descendsFrom(pid: number, command: string): boolean;
+  /** The folder the process runs in; null where the board can't tell (only Linux's /proc is read). */
+  cwd(pid: number): string | null;
+  /** Ends the process and what it started: asked first, or by force. */
+  end(pid: number, force: boolean): void;
 }
 
 /** Locked inodes, each with the pids that hold a lock on it. */
@@ -181,6 +187,11 @@ export const START_TIME_TTL_MS = 5 * 60_000;
 export interface SessionStatusReader {
   /** Snapshots for each ref, keyed by `${harness}:${sessionId}`. */
   read(refs: readonly AgentSessionRef[]): Promise<Map<string, AgentSessionSnapshot>>;
+  /**
+   * The processes that have the session open now and are its own: an app's that runs it among others (T3 Code, the
+   * Agent SDK) is told by `inApp`, and has no pids here.
+   */
+  processes(ref: AgentSessionRef): Promise<{ pids: number[]; inApp: boolean }>;
 }
 
 export const sessionKey = (ref: Pick<AgentSessionRef, "harness" | "sessionId">) => `${ref.harness}:${ref.sessionId}`;
@@ -251,25 +262,33 @@ export function createSessionStatusReader(deps: {
     }
   };
 
+  /** The `inuse.<pid>.lock` files of a Copilot session; none when it has no folder yet. */
+  const copilotPids = (sessionId: string): number[] => {
+    try {
+      return readdirSync(join(deps.dirs.copilotDir, "session-state", sessionId)).flatMap((name) => {
+        const match = /^inuse\.(\d+)\.lock$/.exec(name);
+        return match ? [Number(match[1])] : [];
+      });
+    } catch {
+      return [];
+    }
+  };
+
   /** `<copilotDir>/session-state/<id>/inuse.<pid>.lock` exists while a Copilot CLI process has the session open. */
   const copilot = (ref: AgentSessionRef): AgentSessionSnapshot => {
     const root = join(deps.dirs.copilotDir, "session-state");
-    let names: string[];
     try {
       readdirSync(root);
     } catch {
       return SNAPSHOT_UNKNOWN;
     }
     try {
-      names = readdirSync(join(root, ref.sessionId));
+      readdirSync(join(root, ref.sessionId));
     } catch {
       // Copilot hasn't written this session (yet), so nothing has it open.
       return SNAPSHOT_NOT_RUNNING;
     }
-    const pids = names.flatMap((name) => {
-      const match = /^inuse\.(\d+)\.lock$/.exec(name);
-      return match ? [Number(match[1])] : [];
-    });
+    const pids = copilotPids(ref.sessionId);
     return pids.some((pid) => deps.probe.isAlive(pid)) ? { status: "running", inApp: false } : SNAPSHOT_NOT_RUNNING;
   };
 
@@ -323,7 +342,49 @@ export function createSessionStatusReader(deps: {
       pids.some((pid) => deps.probe.descendsFrom(pid, T3_PROCESS)),
     );
 
+  const lockPids = (dir: string, file: string, command: string): number[] => {
+    try {
+      return [...(deps.probe.lockHolders(command)?.get(statSync(join(dir, file)).ino) ?? [])];
+    } catch {
+      return [];
+    }
+  };
+
   return {
+    async processes(ref) {
+      if (ref.harness === "claude-code") {
+        const found = await sameProcess(
+          (scanClaudeSessions(deps.dirs.claudeDir)?.sessions ?? []).filter(
+            (s) => s.sessionId.toLowerCase() === ref.sessionId && deps.probe.isAlive(s.pid),
+          ),
+        );
+        const own = found.filter((s) => !inApp(s.entrypoint));
+        return { pids: own.map((s) => s.pid), inApp: own.length < found.length };
+      }
+      const held =
+        ref.harness === "copilot-cli"
+          ? copilotPids(ref.sessionId).filter((pid) => deps.probe.isAlive(pid))
+          : ref.harness === "codex"
+            ? lockPids(
+                join(deps.dirs.codexHome, "thread-writer-locks"),
+                `${ref.sessionId}.lock`,
+                AGENT_HARNESSES.codex.cli,
+              )
+            : lockPids(
+                join(deps.dirs.antigravityDir, "presence"),
+                `${ref.sessionId}.lock`,
+                AGENT_HARNESSES.antigravity.cli,
+              );
+      // A Codex process may be an app's server, which has other sessions open too: only one that runs in the session's
+      // own folder is the session's.
+      const own = held.filter((pid) => {
+        if (deps.probe.descendsFrom(pid, T3_PROCESS)) return false;
+        const cwd = deps.probe.cwd(pid);
+        if (cwd === null) return ref.harness === "copilot-cli";
+        return isInside(canonicalPath(cwd), canonicalPath(ref.cwd));
+      });
+      return { pids: own, inApp: own.length < held.length };
+    },
     async read(refs) {
       const out = new Map<string, AgentSessionSnapshot>();
       await claude(
@@ -483,11 +544,22 @@ export const systemProcessProbe: ProcessProbe = {
   startTimes: (pids) => (process.platform === "win32" && pids.length ? windowsStartTimes(pids) : Promise.resolve(null)),
   lockHolders: procLockHolders,
   descendsFrom: procDescendsFrom,
+  cwd: (pid) => {
+    try {
+      return readlinkSync(`/proc/${pid}/cwd`);
+    } catch {
+      return null;
+    }
+  },
+  end: endProcess,
 };
 
 // ── The integration: polling and resuming ────────────────────────────────
 
 export const SESSION_INTERVAL_MS = 20_000;
+/** How long a session that was asked to end gets before it is killed, and how often that is looked at. */
+const END_GRACE_MS = 5_000;
+const END_LOOK_MS = 100;
 /** A poll that takes this long is given up on, so one hung read (PowerShell, a stalled disk) can't end polling. */
 export const SESSION_POLL_TIMEOUT_MS = 30_000;
 
@@ -533,6 +605,11 @@ export interface AgentSessionsIntegration {
   refresh(link: TaskLink): Promise<boolean>;
   /** Refreshes the link of this session, if the board has one: its Sail run was linked or ended. */
   refreshSession(sessionId: string): Promise<void>;
+  /**
+   * Ends a CLI session on this machine (fleet.md#stopping-a-running-task): `stopped`, `not_running`, or `in_app` for
+   * one an app runs, whose process isn't the session's to end. `still_running` when it outlived being killed.
+   */
+  end(link: SessionLink): Promise<"stopped" | "not_running" | "in_app" | "still_running">;
   /** What to paste to resume by hand, for the shell "Open in terminal" would use. */
   resumeCommand(linkId: string, mode: ResumeMode): ResumeCommand;
   /**
@@ -781,6 +858,25 @@ export function createAgentSessionsIntegration(deps: {
     async refreshSession(sessionId) {
       const links = sessionLinks().filter((l) => l.ref.sessionId === sessionId.toLowerCase());
       if (links.length) await store(links);
+    },
+
+    async end(link) {
+      const open = async () => {
+        const found = await reader.processes(link.ref);
+        // Never this server, whatever a stale session file says.
+        return { ...found, pids: found.pids.filter((pid) => pid !== process.pid) };
+      };
+      const probe = deps.probe ?? systemProcessProbe;
+      const first = await open();
+      if (first.pids.length === 0) return first.inApp ? "in_app" : "not_running";
+      for (const force of [false, true]) {
+        for (const pid of first.pids) probe.end(pid, force);
+        for (let waited = 0; waited < END_GRACE_MS; waited += END_LOOK_MS) {
+          if (!first.pids.some((pid) => probe.isAlive(pid))) return "stopped";
+          await new Promise((resolve) => setTimeout(resolve, END_LOOK_MS));
+        }
+      }
+      return first.pids.some((pid) => probe.isAlive(pid)) ? "still_running" : "stopped";
     },
 
     resumeCommand(linkId, mode) {

@@ -68,6 +68,38 @@ function keptText(value: unknown): string {
   const what = kept.length === 1 ? "1 worktree" : `${kept.length} worktrees`;
   return `. Kept ${what} there with work not pushed: ${kept.map((k) => k.path).join(", ")}`;
 }
+
+/** The changes of a machine that lost the task, as a list: each with what it wrote there (fleet.md#late-updates). */
+function lateChangesText(value: unknown): string | null {
+  if (!Array.isArray(value)) return null;
+  const changes = value.flatMap((c: { what?: unknown; text?: unknown } | null) => {
+    const what = str(c?.what);
+    const text = str(c?.text);
+    return what ? [`- ${what}${text ? `:\n\n${text.replace(/^(?=.)/gm, "  ")}` : ""}`] : [];
+  });
+  return changes.length > 0 ? changes.join("\n") : null;
+}
+
+/** What a machine that lost the task stopped, pushed and kept, as a list (fleet.md#the-old-machine-gives-up). */
+function gaveUpText(p: Record<string, unknown>): string | null {
+  const texts = (value: unknown) =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  const rows = (value: unknown) =>
+    Array.isArray(value) ? value.filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null) : [];
+  const lines = [
+    ...texts(p.stopped).map((what) => `- Stopped ${what}`),
+    ...texts(p.left).map((what) => `- Couldn't stop ${what}`),
+    ...rows(p.pushed).flatMap((push) => {
+      const commits = rows(push.commits);
+      const count = num(push.count) ?? commits.length;
+      const shown = commits.map((c) => `  - \`${(str(c.sha) ?? "").slice(0, 7)}\` ${str(c.subject) ?? ""}`);
+      const more = count > commits.length ? [`  - and ${count - commits.length} more`] : [];
+      return [`- Pushed ${plural(count, "commit")} to \`${str(push.branch) ?? "?"}\``, ...shown, ...more];
+    }),
+    ...rows(p.kept).map((kept) => `- Not pushed, still in \`${str(kept.path) ?? "?"}\`: ${str(kept.detail) ?? "?"}`),
+  ];
+  return lines.length > 0 ? lines.join("\n") : null;
+}
 const INTENT_NOUN: Record<string, string> = {
   archive: "archive",
   delete: "delete",
@@ -356,6 +388,41 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
         return line("other", `handed this back: ${why}${keptText(p.kept)}`);
       }
       return line("other", `took this back from ${machine}`);
+    }
+    case "machine_disconnected": {
+      const machine = str(p.machine) ?? "the machine";
+      return line("other", `lost contact with ${machine}${p.sailOff === true ? " and turned Sail off for this" : ""}`);
+    }
+    case "machine_reconnected":
+      return line("other", `reached ${str(p.machine) ?? "the machine"} again`);
+    case "reassigned":
+      return line("other", `reassigned this from ${str(p.from) ?? "its machine"} to ${str(p.to) ?? "another machine"}`);
+    case "late_update_refused":
+      return line(
+        "other",
+        `didn't apply what ${str(p.machine) ?? "the old machine"} did after it lost this`,
+        lateChangesText(p.changes),
+      );
+    case "machine_gave_up":
+      return line(
+        "other",
+        p.stays
+          ? `stopped the work on ${str(p.machine) ?? "its machine"} for a reassign that failed, so this stays there`
+          : `had ${str(p.machine) ?? "the old machine"} let go of this`,
+        gaveUpText(p),
+      );
+    case "branch_forked": {
+      const branch = str(p.branch);
+      const old = str(p.machine) ?? "the old machine";
+      if (!branch) return line("other", `found nothing pushed by ${old} to go on from, so this starts on a new branch`);
+      const urls = Array.isArray(p.pullRequests)
+        ? p.pullRequests.filter((u): u is string => typeof u === "string")
+        : [];
+      return line(
+        "other",
+        `forked ${branch} from ${str(p.from) ?? "the old branch"} at ${(str(p.base) ?? "").slice(0, 7)}`,
+        urls.length > 0 ? `In the place of ${urls.join(", ")}, which is left as it is.` : null,
+      );
     }
     // An archive, delete or move waiting for the machine holding the task (fleet.md#archiving-deleting-and-moving-a-held-task).
     case "intent_waiting": {

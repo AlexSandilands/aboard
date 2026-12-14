@@ -257,6 +257,12 @@ ordinary PR.
 
 Merging is UI only, with one exception for agents: [`merge_task_pr`](#merge_task_pr).
 
+### Carrying a PR on from another branch
+
+`GitHost.continuePr(ref, head)` opens a pull request from `head` with the base, title, text and draft state of an existing
+one, and a line saying which it carries on from; one already open from `head` into that base is taken as it is. The old PR
+isn't touched. A machine uses it when it takes over another's task ([Fleet](fleet.md#handover-branches)).
+
 ### The squash commit message
 
 GitHub's default squash message stacks every commit's message, so `Co-Authored-By` trailers land in the middle of

@@ -65,6 +65,7 @@ import type { DevicesService } from "./devices.ts";
 import type { FleetAuthService } from "./fleetAuth.ts";
 import type { FleetService } from "./fleet.ts";
 import type { HoldsService } from "./holds.ts";
+import type { DisconnectsService } from "./disconnects.ts";
 import type { HeldIntentsService } from "./heldIntents.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerSailService } from "./runnerSail.ts";
@@ -116,6 +117,8 @@ export interface Services {
   fleet: FleetService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
+  /** What follows when a machine isn't heard from any more, and when it is again. */
+  disconnects: DisconnectsService;
   /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
   heldIntents: HeldIntentsService;
   /** A runner's side: the working copies it holds and their change log. */

@@ -53,6 +53,7 @@ import type {
   TaskLink,
   TerminalInfo,
   MoveCheck,
+  StoppedWork,
 } from "@repo/contracts";
 import type { DigestStart } from "../sail/digest.ts";
 import type { SailRecovery } from "../services/sail.ts";
@@ -74,6 +75,8 @@ import type { RunnerWork } from "./fleet/runnerWork.ts";
 import type { SailSync } from "./fleet/sailSync.ts";
 import type { RunnerInteractive } from "./fleet/runnerInteractive.ts";
 import type { RunnerRelease } from "./fleet/runnerRelease.ts";
+import type { TakeOver } from "./fleet/handoverFork.ts";
+import type { TaskStopper } from "./stopTask.ts";
 import type { HeldFreshness } from "./fleet/freshness.ts";
 import type { FleetSync } from "./fleet/sync.ts";
 import type { SelfUpdater } from "./fleet/selfUpdate.ts";
@@ -122,6 +125,10 @@ export interface RunnerHost {
   t3Projects: RunnerT3Projects;
   /** Gives a held task back to the board, refusing while it is busy here and cleaning up its worktrees when asked. */
   release: RunnerRelease;
+  /** Starts another machine's task on a fresh branch here (fleet.md#handover-branches). */
+  takeOver: TakeOver;
+  /** Stops what works on a task on this computer. */
+  stopper: TaskStopper;
 }
 
 /** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
@@ -143,6 +150,11 @@ export interface Integrations {
   readonly runnerHost: RunnerHost;
   /** A board's hand-overs, replay and edit queue for the tasks its machines hold. */
   readonly fleetSync: FleetSync;
+  /**
+   * Stops what works on a task, wherever that is (fleet.md#stopping-a-running-task): on the machine holding it, else on
+   * this computer. The task itself stays as it is. Answers what was stopped and what wasn't, as short phrases.
+   */
+  stopTask(taskId: string, reason: string): Promise<StoppedWork>;
   /** Whether the board's copy of each machine's held tasks is current after a wake (machines/freshness.ts). */
   readonly heldFreshness: HeldFreshness;
   /** The board's Sail sent to the machines that run their own, and what each has of it. */

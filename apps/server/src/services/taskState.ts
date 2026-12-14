@@ -36,6 +36,7 @@ const fieldsOf = (task: TaskRecord): CopiedTaskFields => ({
   dueDate: task.dueDate,
   attentionRequest: task.attentionRequest,
   suggestedModel: task.suggestedModel,
+  workingBranch: task.workingBranch,
 });
 
 /** The task's state as it stands in this database. */
@@ -330,5 +331,6 @@ export function blankTask(
     deletedAt: null,
     runOn: null,
     ranOn: null,
+    workingBranch: null,
   };
 }
