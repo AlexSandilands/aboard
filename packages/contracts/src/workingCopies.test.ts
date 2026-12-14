@@ -48,15 +48,19 @@ describe("the change log's format", () => {
           taskId: stored.taskId,
           at: stored.at,
         });
-        // What each kind carries: a run, a notification, or the task's state.
+        // What each kind carries: a run, a notification, someone else's pull request, or the task's state.
         const carried =
           entry.kind === "run"
             ? entry.payload.run.id
-            : entry.kind === "notice"
-              ? "notice" in entry.payload
-                ? entry.payload.notice.dedupeKey
-                : JSON.stringify(entry.payload.resolve)
-              : entry.payload.state.task.title;
+            : entry.kind === "repo_pr"
+              ? "url" in entry.payload
+                ? entry.payload.url
+                : JSON.stringify(entry.payload)
+              : entry.kind === "notice"
+                ? "notice" in entry.payload
+                  ? entry.payload.notice.dedupeKey
+                  : JSON.stringify(entry.payload.resolve)
+                : entry.payload.state.task.title;
         expect(carried).toEqual(expect.any(String));
       }
     }
