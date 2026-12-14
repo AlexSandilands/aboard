@@ -59,7 +59,9 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
       continue;
     }
     if (res.status === 401)
-      throw new ConnectError("The board doesn't accept that credential. Was it copied whole, or revoked?");
+      throw new ConnectError(
+        "The board doesn't accept that credential. Was it copied whole, revoked, or left unused for 10 minutes?",
+      );
     if (res.status === 403)
       throw new ConnectError("The board refused. Is the credential one for a machine (the kind `runner`)?");
     const info = res.ok ? FleetConnectInfo.safeParse(await res.json().catch(() => null)) : null;

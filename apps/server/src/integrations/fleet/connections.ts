@@ -137,6 +137,7 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
   /** Every open socket, so closing the server ends one that is still saying who it is too. */
   const sockets = new Set<WebSocket>();
   const REVOKED = "Its credential was revoked.";
+  const NOT_IN_TIME = "Its credential was revoked, or ran out before the machine joined.";
 
   const drop = (deviceId: string, why: string) => {
     const connection = connected.get(deviceId);
@@ -165,13 +166,13 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
         if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id);
       });
       keepAlive(socket, deps.pingEveryMs ?? PING_EVERY_MS, () => {
-        if (!deps.active(device.id)) connection.end(REVOKED);
+        if (!deps.active(device.id)) connection.end(connected.get(device.id) === connection ? REVOKED : NOT_IN_TIME);
       });
       let descriptor: MachineDescriptor;
       try {
         const res = await connection.send(FLEET_DESCRIPTOR_PATH, {}, HANDSHAKE_TIMEOUT_MS);
         descriptor = await deps.readDescriptor(res, device.name);
-        if (!deps.active(device.id)) throw new Error(REVOKED);
+        if (!deps.active(device.id)) throw new Error(NOT_IN_TIME);
         deps.admit(device, descriptor);
       } catch (error) {
         log.warn(`[fleet] refused the connection of ${device.name}: ${messageOf(error)}`);

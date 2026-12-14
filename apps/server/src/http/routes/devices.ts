@@ -3,9 +3,12 @@ import {
   DEVICES_PATH,
   RenameDeviceInput,
   SESSION_PATH,
+  SIGN_OUT_OTHERS_PATH,
   type AddDeviceResult,
   type DeviceList,
+  type DeviceMachine,
   type SessionInfo,
+  type SignOutOthersResult,
 } from "@repo/contracts";
 import type { Hono } from "hono";
 import type { AppContext } from "../../app.ts";
@@ -33,10 +36,37 @@ export function registerDeviceRoutes(app: Hono, { services, integrations, config
     );
     // Covers the path itself too, and whatever is added under it.
     app.use(`${DEVICES_PATH}/*`, ownerOnly);
+    app.post(
+      SIGN_OUT_OTHERS_PATH,
+      handle((c) => {
+        // Never null behind `ownerOnly`: it let a browser through.
+        const signedOut = devices.signOutOthers(deviceOf(c)!.id);
+        return c.json({ signedOut: signedOut.length } satisfies SignOutOthersResult);
+      }),
+    );
   }
+
+  /** The machines that joined, by the credential each connects with. */
+  const machinesByDevice = (): Map<string, DeviceMachine> =>
+    new Map(
+      integrations.fleet
+        .list()
+        .machines.flatMap(({ id, name, connection, lastSeenAt, routes }) =>
+          routes.flatMap((r) =>
+            r.kind === "socket"
+              ? [[r.deviceId, { id, name, online: connection === "connected", lastSeenAt }] as const]
+              : [],
+          ),
+        ),
+    );
+
   app.get(
     DEVICES_PATH,
-    handle((c) => c.json({ devices: devices.list(), current: deviceOf(c)?.id ?? null } satisfies DeviceList)),
+    handle((c) => {
+      const machines = machinesByDevice();
+      const listed = devices.list().map((device) => ({ ...device, machine: machines.get(device.id) ?? null }));
+      return c.json({ devices: listed, current: deviceOf(c)?.id ?? null } satisfies DeviceList);
+    }),
   );
   app.post(
     DEVICES_PATH,

@@ -90,7 +90,7 @@ function refusalLog() {
 export interface PublicGuardOptions {
   config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy">>;
   signIn: SignInConfig;
-  devices: Pick<DevicesService, "verify">;
+  devices: Pick<DevicesService, "verify" | "keep">;
 }
 
 /**
@@ -171,6 +171,11 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
         c,
         "Only the owner changes this, signed in with a browser: it decides what tasks are started with",
       );
+    }
+    // An agent's first request. A machine's credential is in use once it has joined, which the Fleet says.
+    if (accepted.kind !== "browser" && accepted.kind !== "runner" && accepted.expiresAt !== null) {
+      devices.keep(accepted.id);
+      accepted.expiresAt = null;
     }
     setCaller(c, { device: accepted, address });
     return withHeaders(c, next, origin);
