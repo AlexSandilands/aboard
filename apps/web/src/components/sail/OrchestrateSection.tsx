@@ -41,7 +41,9 @@ export function OrchestrateSection({
                 <p
                   aria-live="polite"
                   className={cn(
-                    "min-w-0 flex-1 truncate text-2xs",
+                    "min-w-0 flex-1 text-2xs",
+                    // Why nothing runs has to be readable to the end; the buttons leave it half the width.
+                    line.kind === "held" ? "text-pretty wrap-break-word" : "truncate",
                     line.kind === "countdown" ? "text-foreground tabular-nums" : "text-muted-foreground",
                     line.kind === "running" && "text-info-foreground",
                   )}
