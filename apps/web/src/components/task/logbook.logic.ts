@@ -414,7 +414,7 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
         : [];
       return line(
         "other",
-        `forked ${branch} from ${str(p.from) ?? "the old branch"} at ${(str(p.base) ?? "").slice(0, 7)} to go on from ${old}'s work`,
+        `forked ${branch} from ${str(p.from) ?? "the old branch"} at ${(str(p.base) ?? "").slice(0, 7)}`,
         urls.length > 0 ? `In the place of ${urls.join(", ")}, which is left as it is.` : null,
       );
     }

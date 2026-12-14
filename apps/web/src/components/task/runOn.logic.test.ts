@@ -248,9 +248,11 @@ describe("the chip's words", () => {
 
   it("says whether a held task has started there", () => {
     const at = (status: "backlog" | "planned" | "in_progress") => heldSinceText({ status }, held(0));
-    expect(at("backlog")).toBe("Handed to engine, not started yet · stays there until it's pulled back");
+    expect(at("backlog")).toBe("Handed to engine, not started yet · stays there until it's pulled back or reassigned");
     expect(at("planned")).toBe(at("backlog"));
-    expect(at("in_progress")).toBe("Runs on engine since it started · stays there until it's pulled back");
+    expect(at("in_progress")).toBe(
+      "Runs on engine since it started · stays there until it's pulled back or reassigned",
+    );
   });
 
   it("names the machine a pick hands the task to, through the project's default too", () => {

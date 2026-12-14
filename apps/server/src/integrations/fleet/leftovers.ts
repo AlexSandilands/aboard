@@ -99,7 +99,7 @@ export async function pushLeftovers(input: {
     }
     if (stays.length > 0) {
       const named = stays.slice(0, 5).join(", ") + (stays.length > 5 ? ` and ${stays.length - 5} more` : "");
-      keep(`not pushed, as they may hold a secret or are large: ${named}`);
+      keep(`may hold a secret, or too large: ${named}`);
     }
   };
 

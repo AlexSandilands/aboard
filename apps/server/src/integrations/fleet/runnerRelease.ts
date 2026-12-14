@@ -157,7 +157,8 @@ export function createRunnerRelease(deps: {
       branches: found.filter((b) => !b.inactive).map((b) => b.name),
       never: [defaultBranch, now.integrationBranch].filter((name): name is string => !!name),
       mergedHeads: mergedHeadsOf(now.links),
-      commitMessage: `wip: what ${machine} had left of ${label}`,
+      // No task number: GitHub would link it to an issue of its own.
+      commitMessage: `wip: what ${machine} had left`,
     });
     // A worktree of the task's branch that nobody made for an agent: whatever is uncommitted there is said, not taken.
     for (const branch of found) {

@@ -287,8 +287,9 @@ export function registerFleetApiRoutes(
       );
       // A project new here gets the board's Sail switches for it now.
       if (!known) services.runnerSail.reapply();
-      // Logged as what happened here since, so the board gets it with the next read.
-      if (branch) await integrations.runnerHost.takeOver.taken(request, branch);
+      // Logged as what happened here since, so the board gets it with the next read. Not waited for: the board moves
+      // the hold once it has this answer, and opening a pull request takes a while.
+      if (branch) void integrations.runnerHost.takeOver.taken(request, branch);
       return c.json(position);
     }),
   );

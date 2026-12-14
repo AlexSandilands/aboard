@@ -347,8 +347,8 @@ export function heldSinceText(
 ): string {
   const name = placement.machineName;
   return task.status === "backlog" || task.status === "planned"
-    ? `Handed to ${name}, not started yet · stays there until it's pulled back`
-    : `Runs on ${name} since it started · stays there until it's pulled back`;
+    ? `Handed to ${name}, not started yet · stays there until it's pulled back or reassigned`
+    : `Runs on ${name} since it started · stays there until it's pulled back or reassigned`;
 }
 
 /** The chip once a machine holds the task. */

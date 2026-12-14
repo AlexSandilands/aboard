@@ -194,6 +194,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   let started = false;
   /** Tasks being handed over: the machine has them before the board has recorded it. */
   const handing = new Set<string>();
+  /** Tasks on their way to a machine: it may log them before the board has the hold, so its log waits (`round`). */
+  const arriving = new Map<string, { machineId: string; settled: Promise<void> }>();
   /** One sender per machine, so edits arrive in the order they were made. */
   const sending = new Map<string, Promise<void>>();
   const loops = new Set<string>();
@@ -343,6 +345,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     deps.sail?.observe(machineId, changes.sail);
     // The next round sends the settings again if the machine has lost them.
     deps.work?.observeSettings(machineId, changes.settingsRevision);
+    // Entries of a task the machine took just now would be skipped as not its own, for good, without the hold.
+    for (const { taskId } of changes.entries) {
+      const on = taskId ? arriving.get(taskId) : undefined;
+      if (on?.machineId === machineId) await on.settled;
+    }
     const madeThere = changes.entries.some((entry) => entry.kind === "created");
     const result = services().holds.apply(machineId, changes, madeThere ? await projectsByRemote() : undefined);
     // Said once per entry: the loop comes back to it until the board can read it.
@@ -626,6 +633,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         `${machine.name} runs a version that clones projects by itself; update it first, then choose ${project.title}'s folder there`,
       );
     }
+    let settled!: () => void;
+    arriving.set(taskId, { machineId, settled: new Promise((resolve) => (settled = resolve)) });
+    const arrived = () => {
+      arriving.delete(taskId);
+      settled();
+    };
     try {
       await deps.work?.syncSettings(machineId);
       // Its Sail runs the task by the board's switches from the moment it has it.
@@ -644,6 +657,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           actor,
           takeOver ? { from: takeOver.machineId } : {},
         );
+        arrived();
         logInfo(
           log,
           "fleet",
@@ -664,6 +678,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     } catch (error) {
       logInfo(log, "fleet", `couldn't hand ${taskLabel(task)} to ${machine.name}: ${messageOf(error)}`);
       throw error;
+    } finally {
+      arrived();
     }
   }
 

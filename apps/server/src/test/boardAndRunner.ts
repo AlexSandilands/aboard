@@ -28,6 +28,12 @@ export interface PairOptions {
   runnerWorktreesDir?: string;
 }
 
+/** The link to a machine added beside the first: `answering` runs before an answer of its reaches the board. */
+interface OtherLink {
+  up: boolean;
+  answering: ((path: string) => Promise<void>) | null;
+}
+
 /**
  * A board and a runner, each the real app on its own in-memory database, paired and connected. The board's
  * requests to the runner are handed straight to the runner's app; `net.up = false` makes them fail as a machine
@@ -76,7 +82,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   runner.services.settings.update({ machineName: "engine" });
 
   /** The machines added beside the first one (`addRunner`), by host. */
-  const others = new Map<string, { app: ReturnType<typeof createTestHarness>; net: { up: boolean } }>();
+  const others = new Map<string, { app: ReturnType<typeof createTestHarness>; net: OtherLink }>();
 
   const fetchFn = (async (input: string, init?: RequestInit) => {
     const other = others.get(new URL(input).host);
@@ -88,6 +94,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
         ...rest,
         headers: { ...Object.fromEntries(new Headers(init?.headers)), host },
       });
+      await other.net.answering?.(pathname);
       if (!other.net.up) throw new TypeError("fetch failed");
       return res;
     }
@@ -153,7 +160,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     });
     app.services.settings.update({ machineName: name });
     const host = `100.101.102.${110 + others.size}:4318`;
-    const reach = { up: true };
+    const reach: OtherLink = { up: true, answering: null };
     others.set(host, { app, net: reach });
     const added = await board.integrations.fleet.connect({
       via: "code",

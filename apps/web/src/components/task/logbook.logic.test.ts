@@ -241,7 +241,7 @@ describe("a task a machine holds", () => {
       ].join("\n"),
     );
     expect(text("branch_forked", { machine: "engine", branch: "feat-laptop", from: "feat", base: "abcdef1234" })).toBe(
-      "forked feat-laptop from feat at abcdef1 to go on from engine's work",
+      "forked feat-laptop from feat at abcdef1",
     );
     expect(text("branch_forked", { machine: "engine", branch: null, from: null, base: null })).toBe(
       "found nothing pushed by engine to go on from, so this starts on a new branch",

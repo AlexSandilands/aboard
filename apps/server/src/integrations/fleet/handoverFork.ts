@@ -115,18 +115,28 @@ export function createTakeOver(deps: {
     async taken({ identity, fork }, branch) {
       if (!fork) return;
       const s = deps.services();
-      s.workingCopies.forked(identity.id, branch, fork);
+      try {
+        s.workingCopies.forked(identity.id, branch, fork);
+      } catch (error) {
+        log.warn(`[fleet] couldn't record the branch ${branch.name ?? "(none)"}: ${messageOf(error)}`);
+        return;
+      }
       if (!branch.name) return;
+      const held = () => s.workingCopies.role(identity.id) === "held";
       for (const { url } of fork.pullRequests) {
+        // Taken back meanwhile: whoever has the task now sees to its pull request.
+        if (!held()) return;
         try {
           const old = classifyLink(url);
           const ref = old?.kind === "pr" ? old.ref : null;
           const host = ref ? await deps.hosts.resolve(ref.host) : null;
           if (!ref || !host) throw new Error("no git host here serves it");
           const opened = await host.continuePr(ref, branch.name);
+          if (!held()) return;
           s.links.add(identity.id, { value: opened.url }, TAKE_OVER_ACTOR);
         } catch (error) {
           log.warn(`[fleet] couldn't open a pull request in the place of ${url}: ${messageOf(error)}`);
+          if (!held()) return;
           const why = messageOf(error).replace(/[.\s]+$/, "");
           const note = `No pull request could be opened from ${branch.name} in the place of ${url} (${why}). Open one from ${branch.name} and link it; leave the old one as it is.`;
           try {

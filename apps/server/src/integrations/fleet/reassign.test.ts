@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { LogbookEntry } from "@repo/contracts";
+import { FLEET_TASKS_PATH, type LogbookEntry } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
@@ -280,6 +280,22 @@ describe("reassigning a task", () => {
     expect(t.engine.services.workingCopies.leaving(t.task.id)).toBe(false);
     const own = t.board.services.tasks.create({ projectId: t.project.id, title: "Here", plan: PLAN });
     await expect(fleetSync.reassign(own.id, t.machine.id, "user")).rejects.toThrow("isn't held by a machine");
+  });
+
+  it("keeps what the new machine logs before the board has moved the hold", async () => {
+    const t = await setup();
+    await t.link(false);
+    const reading: Promise<unknown>[] = [];
+    // The board's open read of laptop's log gets the fork before the hand-over's own answer arrives.
+    t.laptop.net.answering = async (path) => {
+      if (path !== FLEET_TASKS_PATH || reading.length > 0) return;
+      reading.push(t.readLaptop());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+    await t.board.integrations.fleetSync.reassign(t.task.id, t.laptop.machine.id, "user");
+    await Promise.all(reading);
+    expect(typed(t.onBoard().events, "branch_forked")).toHaveLength(1);
+    expect(t.onBoard().workingBranch?.name).toBe(`${t.worktree.branch}-laptop`);
   });
 
   describe("with a pull request open from the old branch", () => {
