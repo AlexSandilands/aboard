@@ -406,27 +406,36 @@ describe("reassigning a task", () => {
     });
   });
 
-  it("goes on from the follow-up's branch once the fresh one's pull request has merged", async () => {
-    const t = await setup();
-    await t.reassign();
-    await t.engineLetsGo();
-    const fresh = t.onBoard().workingBranch!.name!;
-    // The board last looked while the fresh branch was still what the work was on.
-    await t.board.integrations.fleetSync.readBranches(t.laptop.machine.id);
-    expect(t.board.services.holds.get(t.task.id)?.branch).toBe(fresh);
-    const { links, tasks } = t.laptop.app.services;
-    const url = "https://github.com/acme/app/pull/8";
-    links.add(t.task.id, { value: url }, "claude");
-    const merged = tasks.detail(t.task.id).links.find((l) => l.url === url)!;
-    links.setSnapshot(merged.id, openSnapshot(fresh, "merged"));
-    links.add(t.task.id, { t3Thread: { environmentId: "env-1", threadId: "next" } }, "user");
-    const thread = tasks.detail(t.task.id).links.find((l) => l.kind === "t3_thread")!;
-    links.setSnapshot(thread.id, { branch: "follow-up", archived: false, status: "idle" } as never);
-    git(t.repo.origin, "branch", "follow-up", "main");
-    await t.readLaptop();
-    const detail = await t.board.integrations.fleetSync.reassign(t.task.id, t.machine.id, "user");
-    expect(detail.workingBranch?.from).toBe("follow-up");
-  });
+  it.each([
+    ["is there", true],
+    ["is away", false],
+  ])(
+    "goes on from the follow-up's branch once the fresh one's pull request has merged, when its machine %s",
+    async (_, there) => {
+      const t = await setup();
+      await t.reassign();
+      await t.engineLetsGo();
+      const fresh = t.onBoard().workingBranch!.name!;
+      // The board last looked while the fresh branch was still what the work was on.
+      await t.board.integrations.fleetSync.readBranches(t.laptop.machine.id);
+      expect(t.board.services.holds.get(t.task.id)?.branch).toBe(fresh);
+      const { links, tasks } = t.laptop.app.services;
+      const url = "https://github.com/acme/app/pull/8";
+      links.add(t.task.id, { value: url }, "claude");
+      const merged = tasks.detail(t.task.id).links.find((l) => l.url === url)!;
+      links.setSnapshot(merged.id, openSnapshot(fresh, "merged"));
+      const machine = { id: t.laptop.app.instanceId, name: "laptop" };
+      links.add(t.task.id, { t3Thread: { environmentId: "env-1", threadId: "next", machine } }, "user");
+      const thread = tasks.detail(t.task.id).links.find((l) => l.kind === "t3_thread")!;
+      links.setSnapshot(thread.id, { branch: "follow-up", archived: false, status: "idle" } as never);
+      git(t.repo.origin, "branch", "follow-up", "main");
+      await t.readLaptop();
+      t.laptop.net.up = there;
+      await t.board.integrations.fleet.check(t.laptop.machine.id);
+      const detail = await t.board.integrations.fleetSync.reassign(t.task.id, t.machine.id, "user");
+      expect(detail.workingBranch?.from).toBe("follow-up");
+    },
+  );
 
   it.each([
     ["starts from the usual base when all that was pushed has merged", false],
