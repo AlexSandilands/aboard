@@ -27,7 +27,6 @@ export function useFillTimeZone(): void {
     const { filled, settings } = await api<FillTimeZoneResult>("/api/settings/time-zone", { method: "POST", body });
     queryClient.setQueryData(queryKeys.settings, withPendingSettingsWrites(queryClient, settings));
     if (!filled) return;
-    void queryClient.invalidateQueries({ queryKey: ["stats"] });
     const toastId = toastManager.add({
       type: "info",
       title: `Time zone set to ${settings.timeZone}`,

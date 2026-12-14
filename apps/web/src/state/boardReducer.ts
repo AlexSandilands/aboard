@@ -44,6 +44,8 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
     case "notifications.changed":
     case "suggestions.changed":
     case "providers.changed":
+    // A cloud board's time zone is a setting; useBoardEvents patches it there.
+    case "time_zone.changed":
     // Connected machines are Settings' own list; useBoardEvents refetches it.
     case "fleet.changed":
     case "runner.changed":

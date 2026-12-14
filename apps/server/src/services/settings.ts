@@ -394,6 +394,7 @@ export function createSettingsService(
     }
     const moved = !sameTimeZone(zone, localTimeZone());
     repos.settings.set(TIME_ZONE_KEY, zone);
+    fx.timeZone(zone);
     if (!moved) return;
     applyTimeZone(zone);
     repos.settings.set(TIME_ZONE_CHANGED_KEY, core.now().toISOString());

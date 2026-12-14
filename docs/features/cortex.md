@@ -413,7 +413,7 @@ setting, reads null and refuses one. Each machine goes by its own clock too, its
   counts `settings.timeZoneChangedAt()` as it counts a change to its settings. Another name for the same zone restarts
   nothing.
 - **Times show in the board's zone** wherever the browser is, and the zone is named only when the browser is in another
-  one (`useBoardClock`, `lib/boardClock.logic.ts`). When something happened (a run, a logbook entry) stays in the
+  one (`useBoardClock`, `lib/boardClock.logic.ts`). A change reaches every open window as `time_zone.changed`. When something happened (a run, a logbook entry) stays in the
   browser's own time.
 - It isn't in [backup files](backup.md), and machines aren't sent it. A board restored from its bucket keeps it.
 

@@ -1,5 +1,4 @@
 import { type AppSettings, localTimeZone } from "@repo/contracts";
-import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -20,17 +19,11 @@ import { filterZones, optionFor, zoneOptions, type ZoneOption } from "./timeZone
 
 /** Settings → Board → Time zone, on a board in the cloud: the zone its clock runs in. */
 export function TimeZoneSection({ settings }: { settings: AppSettings }) {
-  const queryClient = useQueryClient();
   const update = useUpdateSettings("Couldn't save the time zone");
   const zone = settings.timeZone;
   const browser = localTimeZone();
   const elsewhere = zone === null || clockOf(zone, browser).named !== null;
-  const save = (timeZone: string) =>
-    update.mutate(
-      { timeZone },
-      // Its days and weeks start at another hour now.
-      { onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["stats"] }) },
-    );
+  const save = (timeZone: string) => update.mutate({ timeZone });
   return (
     <SettingsSection id="board.time-zone.settings" title="Time zone">
       <SettingsRow

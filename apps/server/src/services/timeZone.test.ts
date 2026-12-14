@@ -250,6 +250,18 @@ describe("setting the time zone", () => {
     expect(localTimeZone()).toBe("UTC");
   });
 
+  it("is told to every open window, before the schedules they refetch", () => {
+    const h = createTestHarness({ role: "cortex" });
+    const told = () => h.events.splice(0).filter((e) => e.type === "time_zone.changed" || e.type === "sail.changed");
+    h.services.settings.fillTimeZone(LONDON);
+    expect(told()).toMatchObject([{ type: "time_zone.changed", timeZone: LONDON }, { type: "sail.changed" }]);
+    h.services.settings.update({ timeZone: NEW_YORK });
+    expect(told()).toMatchObject([{ type: "time_zone.changed", timeZone: NEW_YORK }, { type: "sail.changed" }]);
+    // Nothing was filled in, so there is nothing to tell.
+    h.services.settings.fillTimeZone(LONDON);
+    expect(told()).toEqual([]);
+  });
+
   it("is the owner's alone: an agent may read it", async () => {
     const h = createTestHarness({ role: "cortex" });
     expect((await h.request("/api/settings", set(LONDON))).status).toBe(403);
