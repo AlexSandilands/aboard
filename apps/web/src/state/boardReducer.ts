@@ -49,6 +49,8 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
     // Connected machines are Settings' own list; useBoardEvents refetches it.
     case "fleet.changed":
     case "runner.changed":
+    // The server's list of boards, read apart from any board; useBoardEvents refetches it.
+    case "boards.changed":
     // A restore replaced the whole board; useBoardEvents refetches everything, the snapshot included.
     case "board.reset":
       return board;

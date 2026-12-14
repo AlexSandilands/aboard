@@ -42,11 +42,17 @@ import { applyTimeZone, keepingClock, storedTimeZone, TIME_ZONE_KEY } from "./ti
 import type { SettingsService } from "./types.ts";
 
 /** Whether this board hosts a runner for another board (hostedRunner.ts). This machine's, so never exported. */
-const HOSTED_RUNNER_KEY = "hostedRunner";
+export const HOSTED_RUNNER_KEY = "hostedRunner";
 /** What the stored T3 token allows, known only when it came from a pairing link. This machine's, like the token. */
 const T3_ACCESS_KEY = "t3Access";
 /** When the time zone last moved the clock, an instant. It goes with the zone, so never exported either. */
-const TIME_ZONE_CHANGED_KEY = "timeZoneChangedAt";
+export const TIME_ZONE_CHANGED_KEY = "timeZoneChangedAt";
+
+/**
+ * In the first board's settings: what it last held of the server's (boards/mirror.ts). Goes with its table of devices, so
+ * a restore that replaces that table drops it.
+ */
+export const SERVER_COPY_KEY = "serverCopy";
 
 type StoredSettings = Omit<AppSettings, "t3TokenSet" | "machineName" | "machineNameIsDefault"> & {
   t3Token: string | null;
@@ -380,26 +386,37 @@ export function createSettingsService(
     inCloud: boolean;
     /** The clock went to another zone, inside the write that moved it. */
     clockMoved: () => void;
+    /** Tells every board here that the zone is now `zone`, and whether that moved the clock; this one alone unless set. */
+    zoneSet?: (zone: string, moved: boolean) => void;
   },
 ): SettingsService {
-  const { repos } = core;
-  const load = () => loadSettings(repos);
+  const { repos, server } = core;
+  const load = (): StoredSettings => ({ ...loadSettings(repos), timeZone: storedTimeZone(server) });
 
-  const setTimeZone = (zone: string, fx: Effects): void => {
-    if (!deps.inCloud) {
-      throw new AppError(
-        "VALIDATION",
-        "A board on a computer goes by that computer's clock: it has no time zone to set",
-      );
-    }
+  const timeZoneIs = (zone: string, moved: boolean): void =>
+    core.write((fx) => {
+      fx.timeZone(zone);
+      if (!moved) return;
+      deps.clockMoved();
+      fx.sail();
+    });
+  const zoneSet = deps.zoneSet ?? timeZoneIs;
+  const zoneNeedsCloud = (): void => {
+    if (deps.inCloud) return;
+    throw new AppError("VALIDATION", "A board on a computer goes by that computer's clock: it has no time zone to set");
+  };
+
+  const setTimeZone = (zone: string): void => {
     const moved = !sameTimeZone(zone, localTimeZone());
-    repos.settings.set(TIME_ZONE_KEY, zone);
-    fx.timeZone(zone);
-    if (!moved) return;
-    applyTimeZone(zone);
-    repos.settings.set(TIME_ZONE_CHANGED_KEY, core.now().toISOString());
-    deps.clockMoved();
-    fx.sail();
+    keepingClock(() =>
+      server.write(() => {
+        server.settings.set(TIME_ZONE_KEY, zone);
+        if (moved) server.settings.set(TIME_ZONE_CHANGED_KEY, core.now().toISOString());
+        // Before any board is told: the schedules start again by the new clock.
+        if (moved) applyTimeZone(zone);
+        zoneSet(zone, moved);
+      }),
+    );
   };
 
   const get = (): AppSettings => {
@@ -418,7 +435,6 @@ export function createSettingsService(
     update(input) {
       const save = (fx: Effects) => {
         const blankToNull = (v: string | null) => (v ? v : null);
-        if (input.timeZone !== undefined) setTimeZone(input.timeZone, fx);
         if (input.ticketSystems !== undefined) {
           repos.settings.set("ticketSystems", input.ticketSystems.map(normalizeTicketSystem));
         }
@@ -514,21 +530,22 @@ export function createSettingsService(
           } satisfies StoredNotificationSettings);
         }
       };
-      keepingClock(() => core.write(save));
+      if (input.timeZone !== undefined) zoneNeedsCloud();
+      // The zone is the server's, kept apart from this board's: last, so nothing refused above has moved the clock.
+      const { timeZone, ...own } = input;
+      if (Object.keys(own).length > 0) core.write(save);
+      if (timeZone !== undefined) setTimeZone(timeZone);
       return get();
     },
+    timeZoneIs,
     fillTimeZone(zone) {
-      const filled = keepingClock(() =>
-        core.write((fx) => {
-          if (load().timeZone !== null) return false;
-          setTimeZone(zone, fx);
-          return true;
-        }),
-      );
+      zoneNeedsCloud();
+      const filled = storedTimeZone(server) === null;
+      if (filled) setTimeZone(zone);
       return { filled, settings: get() };
     },
     timeZoneChangedAt: () => {
-      const at = repos.settings.get(TIME_ZONE_CHANGED_KEY);
+      const at = server.settings.get(TIME_ZONE_CHANGED_KEY);
       return deps.inCloud && typeof at === "string" ? at : null;
     },
     t3Token: () => load().t3Token,
@@ -540,9 +557,9 @@ export function createSettingsService(
       }),
     hostedRunner: () =>
       HostedRunnerSetting.catch({ enabled: false, bind: "loopback" }).parse(
-        repos.settings.get(HOSTED_RUNNER_KEY) ?? {},
+        server.settings.get(HOSTED_RUNNER_KEY) ?? {},
       ),
-    setHostedRunner: (value) => core.write(() => repos.settings.set(HOSTED_RUNNER_KEY, value)),
+    setHostedRunner: (value) => server.write(() => server.settings.set(HOSTED_RUNNER_KEY, value)),
     providersSeedPending: () => repos.settings.all().get(PROVIDERS_DETECT_SEED_KEY) === true,
     clearProvidersSeed: () => core.write(() => repos.settings.delete(PROVIDERS_DETECT_SEED_KEY)),
   };

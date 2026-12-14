@@ -449,6 +449,8 @@ export interface SettingsService {
   fillTimeZone(zone: string): FillTimeZoneResult;
   /** When the time zone last moved the clock (an instant), or null: a schedule's slots before it aren't owed. */
   timeZoneChangedAt(): string | null;
+  /** The server's time zone was set to `zone`, on this board or another: says so, and starts the schedules again if it `moved` the clock. */
+  timeZoneIs(zone: string, moved: boolean): void;
   /** The stored T3 token (server-side only). */
   t3Token(): string | null;
   /**

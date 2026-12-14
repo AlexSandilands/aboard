@@ -67,6 +67,7 @@ files under each app.
 - [Live sync](features/live-sync.md): server-sent events and the web app's cache
 - [Labels](features/labels.md): task labels, colours, filtering, and asking agents to suggest them
 - [Appearance](features/appearance.md): themes (T3 Code's palettes, custom themes, the editor, import), contrast, glass, panel animations, fonts, the boot paint
+- [Boards](features/boards.md): several boards on one server, their addresses, archiving and deleting, what they share
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
 - [Board filters and saved views](features/saved-views.md): filters as URL params, matching, named views kept on the server
 - [GitHub PRs](features/github-prs.md): live PR state and merging, on github.com and Enterprise hosts
@@ -125,6 +126,7 @@ files under each app.
 - [0030 On a cloud board nothing starts on a task the owner hasn't approved](decisions/0030-the-owner-approves-what-others-add.md)
 - [0031 A machine joins with a short code, and a new install takes an old machine's place only when the user says so](decisions/0031-a-machine-joins-with-a-short-code.md)
 - [0032 On a cloud board, work without a task runs on the project's machine, and one server acts on each piece of it](decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)
+- [0033 A server holds several boards, each a database and folder of its own](decisions/0033-a-server-holds-several-boards.md)
 
 ### Reference
 

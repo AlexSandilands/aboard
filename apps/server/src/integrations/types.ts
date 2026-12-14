@@ -89,9 +89,9 @@ import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { SessionTranscript, TranscriptRead } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 
-/** What a runner asks of the board that runs beside it in the machine's background service. */
+/** What a runner asks of the server that runs beside it in the machine's background service, with every board on it. */
 export interface LocalBoard {
-  instanceId: string;
+  instanceIds: readonly string[];
   /** Runs going here that a restart of the service would cut short. */
   workInFlight(): number;
   /** Why an agent on this machine couldn't reach the runner's tasks through that board's MCP; null when it can. */

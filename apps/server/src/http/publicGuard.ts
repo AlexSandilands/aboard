@@ -73,10 +73,13 @@ export const internalRequester = (request: Request): Requester | null => interna
  * Lets only the owner at a signed-in browser through: what manages devices. Every other credential is held by a
  * program, and an agent that reads what others wrote could be talked into adding a device for them.
  */
-export const ownerOnly: MiddlewareHandler = async (c, next) =>
-  deviceOf(c)?.kind === "browser"
-    ? next()
-    : forbidden(c, "Only the owner can manage devices, signed in with a browser");
+export const ownerOnly: MiddlewareHandler = ownerOnlyTo("manage devices");
+
+/** `ownerOnly` for something else the owner alone does, as the refusal says it. */
+export function ownerOnlyTo(what: string): MiddlewareHandler {
+  return async (c, next) =>
+    deviceOf(c)?.kind === "browser" ? next() : forbidden(c, `Only the owner can ${what}, signed in with a browser`);
+}
 
 /** How often the log repeats one reason for refusing: a stranger can cause any of them at will. */
 const REFUSAL_LOG_MS = 60 * 1000;
@@ -166,8 +169,9 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
     const accepted = device && (device.kind === "browser") === (bearer === undefined) ? device : null;
     if (!accepted) {
       if (method === "GET" && !isProgramPath(path) && c.req.header("accept")?.includes("text/html")) {
-        const { search } = new URL(c.req.url);
-        return c.redirect(`${SIGN_IN_PAGE_PATH}?${new URLSearchParams({ returnTo: path + search }).toString()}`);
+        // The whole path, with the board in front of it.
+        const { pathname, search } = new URL(c.req.url);
+        return c.redirect(`${SIGN_IN_PAGE_PATH}?${new URLSearchParams({ returnTo: pathname + search }).toString()}`);
       }
       c.header("www-authenticate", "Bearer");
       return unauthorized(c);

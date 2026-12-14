@@ -5,6 +5,20 @@ type Listener = (event: BoardEvent) => void;
 /** In-process pub/sub for board changes. Services publish after commit; SSE and pollers subscribe. */
 export class EventBus {
   private readonly listeners = new Set<Listener>();
+  private readonly endings = new Set<() => void>();
+  /** The board isn't running any more, or runs anew with a bus of its own: whoever listens here should connect again. */
+  ended = false;
+
+  /** Ends every stream that follows this board. */
+  end(): void {
+    this.ended = true;
+    for (const ending of this.endings) ending();
+  }
+
+  onEnd(ending: () => void): () => void {
+    this.endings.add(ending);
+    return () => this.endings.delete(ending);
+  }
 
   publish(event: BoardEvent): void {
     for (const listener of this.listeners) {

@@ -106,10 +106,11 @@ export function createSkillSyncService(
   core: Core,
   opts: { userHome: string; harnessHomes?: Partial<HarnessHomes> },
 ): SkillSyncService {
-  const { repos } = core;
+  // The copies are this computer's, so every board here goes by one record of them.
+  const { settings } = core.server;
 
   const load = (): StoredSkillSync => {
-    const stored = repos.settings.all().get(SKILL_SYNC_KEY) as
+    const stored = settings.get(SKILL_SYNC_KEY) as
       | { harnesses?: Partial<Record<SkillSyncHarness, SavedHarnessRecord>>; snippetCopiedHash?: string | null }
       | undefined;
     const harnesses: StoredSkillSync["harnesses"] = {};
@@ -119,7 +120,7 @@ export function createSkillSyncService(
     }
     return { harnesses, snippetCopiedHash: stored?.snippetCopiedHash ?? null };
   };
-  const save = (next: StoredSkillSync) => core.write(() => repos.settings.set(SKILL_SYNC_KEY, next));
+  const save = (next: StoredSkillSync) => core.server.write(() => settings.set(SKILL_SYNC_KEY, next));
   const record = (harness: SkillSyncHarness) => load().harnesses[harness] ?? OFF;
   const setRecord = (harness: SkillSyncHarness, rec: HarnessRecord) => {
     const current = load();

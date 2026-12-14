@@ -75,6 +75,12 @@ export interface Config {
    * updates with the app, never at a board's request, and won't pair with the board hosting it.
    */
   hostedBy?: string | null;
+  /** With `hostedBy`: the instance ids of every board in that process, none of which it works for (ADR 0033). */
+  besideBoards?: () => readonly string[];
+  /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
+  basePath?: string;
+  /** With `basePath`: what is in front of its pages, which is nothing for the first board. Asked each time: it is told apart once archived. */
+  pagePath?: () => string;
   /** A board's: the data dir of this machine's own runner. While one runs there, the board doesn't host another. */
   otherRunnerHome?: string;
   /** A cloud server's, which doesn't start without it: who may sign in, and through what (ADR 0026). */
@@ -85,8 +91,13 @@ export interface Config {
   bucket?: BucketConfig | null;
 }
 
+/** `config` with some of it replaced. Its port stays `config`'s own: one asked for as 0 is only known once the server listens. */
+export function configWith<C extends Pick<Config, "port">, O extends object>(config: C, own: O): C & O {
+  return Object.defineProperty({ ...config, ...own }, "port", { get: () => config.port, enumerable: true });
+}
+
 /**
- * Where the user opens the board: this server when it serves the built web app, else the Vite dev server. A cloud server
+ * Where the user opens the board, without a slash at the end: this server when it serves the built web app, else the Vite dev server. A cloud server
  * is opened at the address its owner signs in at.
  */
 export function boardUrlOf({
@@ -95,10 +106,21 @@ export function boardUrlOf({
   webPort,
   role,
   signIn,
-}: Pick<Config, "port" | "webPort"> & Partial<Pick<Config, "webDist" | "role" | "signIn">>): string {
-  if (signIn) return publicOrigin(signIn, port);
-  return `http://127.0.0.1:${role === "cortex" || (webDist && existsSync(webDist)) ? port : webPort}`;
+  pagePath,
+}: Pick<Config, "port" | "webPort"> & Partial<Pick<Config, "webDist" | "role" | "signIn" | "pagePath">>): string {
+  const basePath = pagePath?.() ?? "";
+  if (signIn) return publicOrigin(signIn, port) + basePath;
+  return `http://127.0.0.1:${role === "cortex" || (webDist && existsSync(webDist)) ? port : webPort}${basePath}`;
 }
+
+/**
+ * This server's MCP endpoint for what a board starts itself: its runs, sessions and threads get the board's own address,
+ * so they can't reach another board through it.
+ */
+export const boardMcpUrl = ({
+  port,
+  basePath = "",
+}: Pick<Config, "port"> & Partial<Pick<Config, "basePath">>): string => `http://127.0.0.1:${port}${basePath}/mcp`;
 
 /**
  * `~/.<id>`, or `~/.<id>-<role>` for any other role: with its own data dir (and port), a runner beside a board on the
@@ -262,7 +284,7 @@ export const hostedRunnerHome = (board: Pick<Config, "homeDir">): string => join
  * board's data dir, so it shares no table, backup or worktree with the board, and the sandbox's throwaway board takes
  * its runner with it.
  */
-export function hostedRunnerConfig(board: Config, instanceId: string, bind: ServerBind): Config {
+export function hostedRunnerConfig(board: Config, instanceIds: () => string[], bind: ServerBind): Config {
   const homeDir = hostedRunnerHome(board);
   mkdirSync(homeDir, { recursive: true });
   return {
@@ -278,6 +300,7 @@ export function hostedRunnerConfig(board: Config, instanceId: string, bind: Serv
     attachmentsDir: join(homeDir, "attachments"),
     modelPricesPath: join(homeDir, "model-prices.json"),
     hostedRunnerPort: undefined,
-    hostedBy: instanceId,
+    hostedBy: instanceIds()[0] ?? null,
+    besideBoards: instanceIds,
   };
 }

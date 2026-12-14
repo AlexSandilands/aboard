@@ -11,6 +11,7 @@ import {
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { AppContext } from "../app.ts";
+import { boardMcpUrl } from "../config.ts";
 import type { CallTool } from "../integrations/fleet/sync.ts";
 import { routeMcpCall } from "../http/hostedForward.ts";
 import { asInternal } from "../http/publicGuard.ts";
@@ -162,7 +163,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       if (refused) return { text: refused, isError: true };
     } else if (!RUNNER_READ_TOOLS.has(name))
       return { text: `CONFLICT: ${name} can't be run for a machine`, isError: true };
-    const request = new Request(`http://127.0.0.1:${ctx.config.port}/mcp`, {
+    const request = new Request(boardMcpUrl(ctx.config), {
       method: "POST",
       headers: {
         host: `127.0.0.1:${ctx.config.port}`,
@@ -188,7 +189,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
 export function registerMcp(app: Hono, ctx: AppContext): void {
   app.post("/mcp", async (c) => {
     // A call about a task this machine holds for another board is that board's runner's (hostedRunner.ts).
-    const elsewhere = ctx.hostedRunner ? await routeMcpCall(ctx.hostedRunner, c.req.raw) : null;
+    const elsewhere = ctx.hostedRunner ? await routeMcpCall(ctx.hostedRunner, [ctx.services], c.req.raw) : null;
     if (elsewhere) return elsewhere;
     const server = createMcpServer(ctx, c.req.raw);
     const transport = new WebStandardStreamableHTTPServerTransport({

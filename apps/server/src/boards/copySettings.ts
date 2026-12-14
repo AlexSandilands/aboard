@@ -1,0 +1,32 @@
+import { SAIL_ENGINE_KEY } from "../services/sail.ts";
+import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
+import { EXPORTED_SETTINGS } from "../services/settings.ts";
+import { transaction, type Db } from "../db/database.ts";
+import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createSql } from "../db/repos/sql.ts";
+
+/** What a backup leaves out because it is this computer's, which a new board on this computer wants. */
+const THIS_COMPUTERS = ["t3Token", "t3Access", "terminal", "terminalOpenIn", "machineName", "socialNetwork"];
+/** Not a new board's: what names a project, and the views, which filter by them. */
+const ANOTHER_BOARDS = new Set([GENERAL_PROJECT_KEY, "savedViews"]);
+
+/**
+ * What a new board takes over from the one it is made from. An allow-list, as a backup's is: a setting added later stays
+ * out until someone decides otherwise. Sail's limits and defaults come along, and none of its switches: they are in
+ * tables of their own, so on the new board nothing runs until the user switches it on. Neither does the backup.
+ */
+export const COPIED_SETTINGS: ReadonlySet<string> = new Set(
+  [...EXPORTED_SETTINGS, ...THIS_COMPUTERS].filter((key) => !ANOTHER_BOARDS.has(key)),
+);
+
+export function copySettings(from: Db, to: Db): void {
+  const source = createSettingsRepo(createSql(from));
+  const target = createSettingsRepo(createSql(to));
+  transaction(to, () => {
+    for (const [key, value] of source.all()) {
+      if (!COPIED_SETTINGS.has(key)) continue;
+      // Preview everything is a switch of the other board's Sail, not a limit.
+      target.set(key, key === SAIL_ENGINE_KEY ? { ...(value as object), dryRun: false } : value);
+    }
+  });
+}

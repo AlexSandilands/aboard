@@ -1,0 +1,93 @@
+import { z } from "zod";
+import { LabelHue } from "./labels.ts";
+
+// The boards of one server (docs/features/boards.md, ADR 0033). Each is a database and folder of its own, at an address
+// of its own; an address that names no board is the default board's.
+
+/** The server's boards. Reading is for everybody who may use one; changing them is the owner's. */
+export const BOARDS_PATH = "/api/boards";
+
+/** Eight random letters and digits. It is part of an address and names a folder, so nothing else is taken for one. */
+export const BOARD_ID_PATTERN = /^[a-z0-9]{8}$/;
+export const BoardId = z.string().regex(BOARD_ID_PATTERN);
+
+/** Where a board is opened, and what everything it serves (`/api`, `/mcp`, `/events`, `/fleet`) is under. */
+export const boardBasePath = (id: string): string => `/b/${id}`;
+
+/**
+ * Takes the board out of a path: `/b/k3f9x2ab/api/tasks` is `/api/tasks` on the board `k3f9x2ab`. `board` is null for a path
+ * that names none, which is the default board's.
+ */
+export function splitBoardPath(pathname: string): { board: string | null; path: string } {
+  const [, board, rest] = /^\/b\/([a-z0-9]{8})(\/.*)?$/.exec(pathname) ?? [];
+  return board ? { board, path: rest ?? "/" } : { board: null, path: pathname };
+}
+
+/** A board's name: how people and agents tell one from another, so no two on a server share one (ignoring case). */
+export const BoardName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  // It goes into prompts and tool results, as one line.
+  .refine((name) => !/\p{Cc}/u.test(name), "A name is one line");
+
+/**
+ * - `open`: it runs.
+ * - `archived`: kept as it was, read-only, with nothing running.
+ * - `failed`: it should run, but couldn't be opened; `error` says why.
+ */
+export const BoardState = z.enum(["open", "archived", "failed"]);
+export type BoardState = z.infer<typeof BoardState>;
+
+export const ListedBoard = z.object({
+  id: BoardId,
+  name: z.string(),
+  color: LabelHue,
+  state: BoardState,
+  /** Why it couldn't be opened; null unless it failed, or is archived and can't be read. */
+  error: z.string().nullable(),
+  /** The board an address without a board opens. */
+  isDefault: z.boolean(),
+  createdAt: z.string(),
+  /** When something on it last changed, or it was last opened; null while neither has happened. */
+  lastUsedAt: z.string().nullable(),
+  archivedAt: z.string().nullable(),
+  /** Its tasks, archived ones included and deleted ones not; null when it can't be read. */
+  taskCount: z.number().int().nullable(),
+  /** The folder it is stored in: on this computer, or on a cloud server's volume. */
+  folder: z.string(),
+  /** Where it is opened, on this server: `/` for the default board. */
+  path: z.string(),
+});
+export type ListedBoard = z.infer<typeof ListedBoard>;
+
+/** `GET /api/boards`: oldest first. `current` is the board whose address was asked. */
+export const BoardList = z.object({
+  boards: z.array(ListedBoard),
+  current: z.string(),
+  /** Whether whoever asked may make, change and delete boards. */
+  canManage: z.boolean(),
+});
+export type BoardList = z.infer<typeof BoardList>;
+
+/** `POST /api/boards`: a new board with the settings of the one whose address it was sent to. */
+export const CreateBoardInput = z.object({ name: BoardName, color: LabelHue });
+export type CreateBoardInput = z.infer<typeof CreateBoardInput>;
+
+/** `PATCH /api/boards/:id` */
+export const UpdateBoardInput = z.object({ name: BoardName.optional(), color: LabelHue.optional() });
+export type UpdateBoardInput = z.infer<typeof UpdateBoardInput>;
+
+/** `DELETE /api/boards/:id`: the board's name as the user typed it. */
+export const DeleteBoardInput = z.object({ name: z.string() });
+export type DeleteBoardInput = z.infer<typeof DeleteBoardInput>;
+
+/** Whether what was typed is the board's name: every letter of it, though not the spaces around it. */
+export const typedBoardName = (typed: string, name: string): boolean => typed.trim() === name;
+
+/** Hues that are far apart, for a new board: the first nobody has yet, else the next one round. */
+const BOARD_HUES = [220, 150, 30, 280, 340, 190, 90, 0, 250, 60] as const;
+
+export const nextBoardColor = (taken: readonly number[]): number =>
+  BOARD_HUES.find((hue) => !taken.includes(hue)) ?? BOARD_HUES[taken.length % BOARD_HUES.length]!;

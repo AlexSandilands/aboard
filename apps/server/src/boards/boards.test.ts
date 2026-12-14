@@ -1,0 +1,346 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { BOARDS_PATH, type AppSettings, type BoardList, type BoardSnapshot, type TaskDetail } from "@repo/contracts";
+import { afterEach, describe, expect, it } from "vitest";
+import { openDatabase } from "../db/database.ts";
+import { openServerDatabase } from "../db/serverDatabase.ts";
+import { startServer } from "../server.ts";
+import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { withoutProcesses } from "../test/harness.ts";
+import { serverConfig } from "../test/serverConfig.ts";
+
+// Each test runs whole servers.
+const TIMEOUT = { timeout: 60_000 };
+const quiet = { log: { warn: () => {}, info: () => {} } };
+
+const addTask = async (s: BoardsServer, board: string, title: string) => {
+  const { generalProjectId } = await s.json<BoardSnapshot>(`${board}/api/board`);
+  return s.json<TaskDetail>(`${board}/api/tasks`, { method: "POST", json: { title, projectId: generalProjectId } });
+};
+const tasksOf = async (s: BoardsServer, board: string) =>
+  (await s.json<BoardSnapshot>(`${board}/api/board`)).tasks.map((t) => `#${t.number} ${t.title}`);
+
+/** Reads a board's live updates until `done`, and returns what came. */
+async function follow(s: BoardsServer, board: string) {
+  const abort = new AbortController();
+  const res = await fetch(`${s.server.url}${board}/events`, { signal: abort.signal });
+  const events: Array<{ type: string }> = [];
+  let ended = false;
+  const reader = res.body!.getReader();
+  const read = async () => {
+    const decoder = new TextDecoder();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      rest += decoder.decode(value, { stream: true });
+      const parts = rest.split("\n\n");
+      rest = parts.pop()!;
+      for (const part of parts) {
+        const data = /^data: (.+)$/m.exec(part)?.[1];
+        if (data && data !== "{}") events.push(JSON.parse(data) as { type: string });
+      }
+    }
+    ended = true;
+  };
+  const reading = read().catch(() => {});
+  return {
+    events,
+    ended: () => ended,
+    stop: async () => {
+      abort.abort();
+      await reading;
+    },
+  };
+}
+
+describe("the boards of a server", TIMEOUT, () => {
+  afterEach(stopServers);
+
+  it("has the one board it always had, where it was", async () => {
+    const s = await boardsServer();
+    const [board, ...others] = await s.list();
+    expect(others).toEqual([]);
+    expect(board).toMatchObject({
+      name: "Main",
+      state: "open",
+      isDefault: true,
+      path: "/",
+      folder: s.config.homeDir,
+      taskCount: 0,
+    });
+    expect(existsSync(join(s.config.homeDir, "data.sqlite"))).toBe(true);
+    expect(existsSync(join(s.config.homeDir, "boards"))).toBe(false);
+    expect(await s.json("/api/health")).toMatchObject({ ok: true, role: "board" });
+  });
+
+  it("keeps tasks, numbers, settings, images and live updates apart", async () => {
+    const s = await boardsServer();
+    const personal = await s.add("Personal");
+    const at = `/b/${personal.id}`;
+    expect(personal).toMatchObject({ path: `${at}/`, folder: join(s.config.homeDir, "boards", personal.id) });
+
+    const [here, there] = [await follow(s, ""), await follow(s, at)];
+    const mine = await addTask(s, "", "Work");
+    const theirs = await addTask(s, at, "Home");
+    expect([mine.number, theirs.number]).toEqual([1, 1]);
+    expect(await tasksOf(s, "")).toEqual(["#1 Work"]);
+    expect(await tasksOf(s, at)).toEqual(["#1 Home"]);
+    // The first board has an address with its id too.
+    const [first] = await s.list();
+    expect(await tasksOf(s, `/b/${first!.id}`)).toEqual(["#1 Work"]);
+    expect((await s.request(`${at}/api/tasks/${mine.id}`)).status).toBe(404);
+
+    await s.json(`${at}/api/settings`, { method: "PATCH", json: { autoReview: true } });
+    expect((await s.json<AppSettings>("/api/settings")).autoReview).toBe(false);
+    expect((await s.json<AppSettings>(`${at}/api/settings`)).autoReview).toBe(true);
+
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const image = await s.json<{ id: string }>(`${at}/api/attachments?taskId=${theirs.id}&filename=a.png`, {
+      method: "POST",
+      headers: { "content-type": "image/png" },
+      body: png,
+    });
+    expect((await s.request(`${at}/api/attachments/${image.id}`)).status).toBe(200);
+    expect((await s.request(`/api/attachments/${image.id}`)).status).toBe(404);
+    expect(existsSync(join(personal.folder, "attachments", theirs.id))).toBe(true);
+
+    await expect.poll(() => there.events.some((e) => e.type === "task.upserted")).toBe(true);
+    const titles = (events: Array<{ type: string }>) =>
+      events.flatMap((e) =>
+        e.type === "task.upserted" ? [(e as unknown as { task: { title: string } }).task.title] : [],
+      );
+    expect(new Set(titles(here.events))).toEqual(new Set(["Work"]));
+    expect(new Set(titles(there.events))).toEqual(new Set(["Home"]));
+    await Promise.all([here.stop(), there.stop()]);
+
+    const ids = s.host.contexts().map((ctx) => ctx.instanceId);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("brings them back after a restart, with what was made on each", async () => {
+    const first = await boardsServer();
+    const personal = await first.add("Personal");
+    await addTask(first, `/b/${personal.id}`, "Home");
+    const s = await first.restart();
+    expect((await s.list()).map((b) => [b.name, b.state, b.taskCount])).toEqual([
+      ["Main", "open", 0],
+      ["Personal", "open", 1],
+    ]);
+  });
+
+  it("gives a new board the settings of the one it is made from, with Sail and the backup off", async () => {
+    const s = await boardsServer();
+    await s.json("/api/settings", {
+      method: "PATCH",
+      json: { autoReview: true, t3Token: "secret", backupEnabled: true, trashRetentionDays: 3, machineName: "desk" },
+    });
+    await s.json("/api/sail/engine", { method: "PATCH", json: { maxConcurrent: 4, dryRun: true } });
+    const services = () => s.host.contexts().map((ctx) => ctx.services);
+    services()[0]!.sail.setScope("board", null, "start_planned", { mode: "on" });
+    expect(services()[0]!.sail.modes()).not.toEqual([]);
+    const { id } = await s.add("Personal");
+
+    const settings = await s.json<AppSettings>(`/b/${id}/api/settings`);
+    expect(settings).toMatchObject({
+      autoReview: true,
+      t3TokenSet: true,
+      trashRetentionDays: 3,
+      machineName: "desk",
+      backupEnabled: false,
+    });
+    const sail = services()[1]!.sail;
+    expect(sail.engine()).toMatchObject({ maxConcurrent: 4, dryRun: false });
+    expect(sail.modes()).toEqual([]);
+  });
+
+  it("runs the others when one can't be opened, and says why at its address", async () => {
+    const first = await boardsServer();
+    const personal = await first.add("Personal");
+    await addTask(first, "", "Work");
+    await first.stop();
+    writeFileSync(join(personal.folder, "data.sqlite"), "this is no database, whatever it is named");
+    const s = await boardsServer(first.config, quiet);
+    const [main, broken] = await s.list();
+    expect(main).toMatchObject({ state: "open", taskCount: 1 });
+    expect(broken).toMatchObject({ name: "Personal", state: "failed", taskCount: null });
+    expect(broken!.error).toMatch(/not a database/);
+
+    const at = `/b/${personal.id}`;
+    const res = await s.request(`${at}/api/board`);
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain(`The board \\"Personal\\" couldn't be opened`);
+    // It still lists the boards, which is how the page there says what is wrong.
+    expect((await s.json<BoardList>(`${at}${BOARDS_PATH}`)).current).toBe(personal.id);
+  });
+
+  it("doesn't start a board whose database is gone as an empty one", async () => {
+    const first = await boardsServer();
+    const personal = await first.add("Personal");
+    await first.stop();
+    const { rmSync } = await import("node:fs");
+    rmSync(personal.folder, { recursive: true });
+    const s = await boardsServer(first.config, quiet);
+    expect((await s.list())[1]).toMatchObject({ state: "failed", error: expect.stringContaining("isn't there") });
+    expect(existsSync(personal.folder)).toBe(false);
+  });
+
+  it("doesn't start when its only board can't be opened", async () => {
+    const config = serverConfig();
+    writeFileSync(config.dbPath, "this is no database, whatever it is named");
+    await expect(startServer(config, withoutProcesses(quiet))).rejects.toThrow(/not a database/);
+  });
+
+  it("refuses a list a newer version wrote, and leaves it as it is", async () => {
+    const config = serverConfig();
+    const db = openServerDatabase(join(config.homeDir, "server.sqlite"));
+    db.exec("PRAGMA user_version = 99");
+    db.close();
+    await expect(startServer(config, withoutProcesses(quiet))).rejects.toThrow(/newer version/);
+  });
+
+  it("answers for no board at an address of none", async () => {
+    const s = await boardsServer();
+    expect((await s.request("/b/zzzzzzzz/api/board")).status).toBe(404);
+    expect((await s.request("/b/zzzzzzzz/mcp", { method: "POST", json: {} })).status).toBe(404);
+  });
+
+  it("renames a board, and refuses a name another has", async () => {
+    const s = await boardsServer();
+    const { id } = await s.add("Personal");
+    const rename = (name: string) => s.request(`${BOARDS_PATH}/${id}`, { method: "PATCH", json: { name } });
+    expect((await rename("Home")).status).toBe(200);
+    expect((await rename("main")).status).toBe(409);
+    expect((await s.request(BOARDS_PATH, { method: "POST", json: { name: "HOME", color: 1 } })).status).toBe(409);
+    expect((await s.list()).map((b) => b.name)).toEqual(["Main", "Home"]);
+  });
+
+  it("lets nothing but a page of its own change the boards", async () => {
+    const s = await boardsServer();
+    const { id } = await s.add("Personal");
+    const bare = (path: string, method: string) =>
+      fetch(`${s.server.url}${path}`, { method, headers: { "content-type": "application/json" }, body: "{}" });
+    expect((await bare(BOARDS_PATH, "POST")).status).toBe(403);
+    expect((await bare(`${BOARDS_PATH}/${id}`, "PATCH")).status).toBe(403);
+    expect((await bare(`${BOARDS_PATH}/${id}/archive`, "POST")).status).toBe(403);
+    expect((await bare(`${BOARDS_PATH}/${id}`, "DELETE")).status).toBe(403);
+    expect((await bare(`/b/${id}${BOARDS_PATH}/${id}`, "DELETE")).status).toBe(403);
+    expect(await s.list()).toHaveLength(2);
+  });
+});
+
+describe("archiving, restoring and deleting", TIMEOUT, () => {
+  afterEach(stopServers);
+
+  const archive = (s: BoardsServer, id: string) => s.request(`${BOARDS_PATH}/${id}/archive`, { method: "POST" });
+  const remove = (s: BoardsServer, id: string, name: string) =>
+    s.request(`${BOARDS_PATH}/${id}`, { method: "DELETE", json: { name } });
+
+  it("makes a board read-only and stops it, and starts it again", async () => {
+    const s = await boardsServer();
+    const { id } = await s.add("Personal");
+    const at = `/b/${id}`;
+    const task = await addTask(s, at, "Home");
+    const stream = await follow(s, at);
+    expect((await archive(s, id)).status).toBe(200);
+    await expect.poll(stream.ended).toBe(true);
+
+    expect(await tasksOf(s, at)).toEqual(["#1 Home"]);
+    const refused = await s.request(`${at}/api/tasks/${task.id}`, { method: "PATCH", json: { title: "Changed" } });
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("archived");
+    // Past the route and the service, the database refuses too.
+    const ctx = s.host.readable().find((b) => b.id === id)!.ctx;
+    expect(() => ctx.services.tasks.update(task.id, { title: "Changed" }, "user")).toThrow(/archived/);
+    expect(() => (ctx as unknown as { db: { exec(sql: string): void } }).db.exec("DELETE FROM tasks")).toThrow(
+      /readonly/,
+    );
+    expect(await s.list()).toContainEqual(expect.objectContaining({ id, state: "archived", taskCount: 1 }));
+
+    // Still so after a restart.
+    const again = await s.restart();
+    expect(
+      (await again.request(`${at}/api/tasks`, { method: "POST", json: { title: "x", projectId: task.projectId } }))
+        .status,
+    ).toBe(409);
+    expect((await again.request(`${BOARDS_PATH}/${id}/restore`, { method: "POST" })).status).toBe(200);
+    await addTask(again, at, "Again");
+    expect(await tasksOf(again, at)).toEqual(expect.arrayContaining(["#1 Home", "#2 Again"]));
+  });
+
+  it("keeps a board that runs, whichever it is", async () => {
+    const s = await boardsServer();
+    const [main] = await s.list();
+    expect((await archive(s, main!.id)).status).toBe(409);
+    const { id } = await s.add("Personal");
+    await addTask(s, "", "Work");
+    expect((await archive(s, main!.id)).status).toBe(200);
+    // Addresses without a board are the other's now.
+    expect((await s.json<BoardList>(BOARDS_PATH)).current).toBe(id);
+    expect((await s.list()).find((b) => b.isDefault)?.id).toBe(id);
+    expect((await archive(s, id)).status).toBe(409);
+    expect(await tasksOf(s, `/b/${main!.id}`)).toEqual(["#1 Work"]);
+  });
+
+  it("isn't archived while agents are at work for it", async () => {
+    const s = await boardsServer();
+    const { id } = await s.add("Personal");
+    const { services } = s.host.readable().find((b) => b.id === id)!.ctx;
+    const task = await addTask(s, `/b/${id}`, "Home");
+    const run = services.sail.record({
+      automation: "review_prs",
+      candidate: { dedupeKey: "k", summary: "review", taskId: task.id },
+      dryRun: false,
+    })!;
+    services.sail.start(run.id);
+    const refused = await archive(s, id);
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("1 agent is at work");
+    services.sail.finish(run.id, { status: "succeeded", summary: "done" });
+    expect((await archive(s, id)).status).toBe(200);
+  });
+
+  it("deletes an archived board for good, once its name is typed", async () => {
+    const s = await boardsServer();
+    const { id, folder } = await s.add("Personal");
+    expect((await remove(s, id, "Personal")).status).toBe(409);
+    await archive(s, id);
+    expect((await remove(s, id, "personal")).status).toBe(400);
+    expect(existsSync(folder)).toBe(true);
+    expect((await remove(s, id, " Personal ")).status).toBe(204);
+    expect(existsSync(folder)).toBe(false);
+    expect((await s.list()).map((b) => b.name)).toEqual(["Main"]);
+    expect((await s.request(`/b/${id}/api/board`)).status).toBe(404);
+    expect((await (await s.restart()).list()).map((b) => b.name)).toEqual(["Main"]);
+  });
+
+  it("deletes the first board and leaves what is the server's and the others'", async () => {
+    const s = await boardsServer();
+    const [main] = await s.list();
+    const { id } = await s.add("Personal");
+    await addTask(s, `/b/${id}`, "Home");
+    mkdirSync(join(s.config.homeDir, "runner"), { recursive: true });
+    await archive(s, main!.id);
+    expect((await remove(s, main!.id, "Main")).status).toBe(204);
+    expect(existsSync(s.config.dbPath)).toBe(false);
+    expect(existsSync(join(s.config.homeDir, "runner"))).toBe(true);
+    const again = await s.restart();
+    expect((await again.list()).map((b) => [b.name, b.isDefault, b.taskCount])).toEqual([["Personal", true, 1]]);
+    expect(existsSync(s.config.dbPath)).toBe(false);
+  });
+
+  it("takes in a board an older version made after the first was deleted", async () => {
+    const s = await boardsServer();
+    const [main] = await s.list();
+    await s.add("Personal");
+    await archive(s, main!.id);
+    await remove(s, main!.id, "Main");
+    await s.stop();
+    openDatabase(s.config.dbPath).close();
+    const again = await boardsServer(s.config);
+    expect((await again.list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
+  });
+});

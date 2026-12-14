@@ -153,6 +153,10 @@ const agentKeys = (services: Services) =>
     .filter((a) => a.needsAgent)
     .map((a) => a.key);
 
+/** Every agent Sail has at work on this server for a board: its runs, and the threads they started that still work. */
+export const agentsAtWork = (services: Services, now: Date): number =>
+  services.sail.usage(agentKeys(services), new Date(0).toISOString()).active + workingAgents(services, now);
+
 /**
  * How many more tasks a machine can start now, as far as the board knows: its limit, less its runs and agents at work,
  * the tasks it was handed and hasn't started, and those on their way to it. Quiet hours and the daily caps are left to
@@ -353,7 +357,10 @@ export const startPlanned = defineAutomation({
     const running = services.sail.usage(agentKeys(services), new Date(0).toISOString()).active;
     return [
       ...handOvers,
-      ...starts.slice(0, Math.max(0, engine.maxConcurrent - running - workingAgents(services, now))),
+      ...starts.slice(
+        0,
+        Math.max(0, engine.maxConcurrent - running - workingAgents(services, now) - services.sail.agentsElsewhere()),
+      ),
       ...previewed,
     ];
   },

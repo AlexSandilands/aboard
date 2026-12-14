@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventBus } from "./bus.ts";
-import type { Config } from "./config.ts";
+import type { BoardScope } from "./boards/types.ts";
+import { configWith, type Config } from "./config.ts";
 import { openDatabase, type Db } from "./db/database.ts";
 import { createRepos } from "./db/repos/index.ts";
 import { instanceIdOf } from "./instance.ts";
@@ -69,11 +70,13 @@ export function createContext(
       instanceId?: string;
     },
   given: IntegrationOverrides = {},
+  /** The board's view of the server it shares with others (boards/host.ts); none for a runner, or a test of one board. */
+  server?: BoardScope,
 ): AppContext & { db: Db } {
   const overrides = config.role === "cortex" ? withoutComputer(given) : given;
   const db = openDatabase(config.dbPath);
-  // Before anything reads the local time of a date.
-  if (config.role === "cortex") {
+  // Before anything reads the local time of a date. A server with a list of boards did it before it opened any.
+  if (config.role === "cortex" && !server) {
     const zone = storedTimeZone(createRepos(db));
     if (zone) applyTimeZone(zone);
   }
@@ -92,8 +95,9 @@ export function createContext(
   const integrations = createIntegrations(
     {
       // Next to the database unless set, so a test's worktrees land in its own temp folder.
-      config: {
-        ...config,
+      config: configWith(config, {
+        // What this board starts calls this board, and the links it gives open it.
+        ...(server ? { basePath: server.basePath, pagePath: server.pagePath } : {}),
         worktreesDir: config.worktreesDir ?? join(dirname(config.dbPath), "worktrees"),
         attachmentsDir,
         instanceId,
@@ -106,12 +110,13 @@ export function createContext(
             : join(dirname(config.dbPath), "repos"),
         backupDefaultDir:
           config.dbPath === ":memory:" ? join(tmpdir(), "backup-test") : join(dirname(config.dbPath), "backup"),
-      },
+      }),
       bus,
       services: () => {
         if (!services) throw new Error("services not ready");
         return services;
       },
+      ...(server ? { server } : {}),
     },
     overrides,
   );
@@ -149,6 +154,7 @@ export function createContext(
       script: (run) => integrations.runnerHost.stopper.command("script", run),
     },
     readRemote: overrides.readRemote ?? readRemote,
+    ...(server ? { shared: server } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.automations ? { automations: overrides.automations } : {}),
     ...(overrides.runShell ? { runShell: overrides.runShell } : {}),
@@ -156,5 +162,14 @@ export function createContext(
     ...(overrides.runGit ? { runGit: overrides.runGit } : {}),
   });
   const { signInProvider } = overrides;
-  return { db, bus, services, integrations, config, instanceId, ...(signInProvider ? { signInProvider } : {}) };
+  return {
+    db,
+    bus,
+    services,
+    integrations,
+    config: server ? configWith(config, { basePath: server.basePath, pagePath: server.pagePath }) : config,
+    instanceId,
+    ...(server ? { server } : {}),
+    ...(signInProvider ? { signInProvider } : {}),
+  };
 }

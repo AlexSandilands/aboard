@@ -51,7 +51,7 @@ export function skipCommitSync(): void {
   commitSync = "NORMAL";
 }
 
-function configure(db: Db): void {
+export function configure(db: Db): void {
   db.exec(
     `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${commitSync}; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`,
   );

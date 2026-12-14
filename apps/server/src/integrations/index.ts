@@ -34,7 +34,9 @@ import type { Automation, Runner } from "../sail/types.ts";
 import type { RunShell } from "./shellCommand.ts";
 import type { RunScript } from "./scriptRunner.ts";
 import type { EventBus } from "../bus.ts";
-import { boardUrlOf, type Config } from "../config.ts";
+import { boardLabel } from "../boards/label.ts";
+import type { BoardScope } from "../boards/types.ts";
+import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import type { SignInProvider } from "./signIn/types.ts";
 import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
@@ -140,7 +142,21 @@ export interface IntegrationDeps {
     | "port"
     | "webPort"
   > &
-    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn" | "bind" | "bucket">> & {
+    Partial<
+      Pick<
+        Config,
+        | "token"
+        | "webDist"
+        | "role"
+        | "releaseUrl"
+        | "hostedBy"
+        | "signIn"
+        | "bind"
+        | "bucket"
+        | "basePath"
+        | "pagePath"
+      >
+    > & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
       fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
@@ -155,6 +171,8 @@ export interface IntegrationDeps {
   bus: EventBus;
   /** Late-bound: services are created after integrations (they read t3Status). */
   services: () => Services;
+  /** The board's view of the server it shares with others; none for a runner, or a test of one board. */
+  server?: Pick<BoardScope, "priceList" | "name" | "boards">;
 }
 
 /** Test seams: replace process spawning and network access. */
@@ -281,11 +299,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     createHeadlessExecutor({
       ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
       userHome: deps.config.userHome,
-      boardMcp: () => ({ url: `http://127.0.0.1:${deps.config.port}/mcp`, token: deps.config.token ?? null }),
+      boardMcp: () => ({ url: boardMcpUrl(deps.config), token: deps.config.token ?? null }),
       runTools: {
         mint: (runId, scope, ttlMs) => {
           const { token, revoke } = runTools.tokens.mint(runId, scope, ttlMs);
-          return { url: `http://127.0.0.1:${deps.config.port}${RUN_TOOLS_PATH}`, token, revoke };
+          return {
+            url: `http://127.0.0.1:${deps.config.port}${deps.config.basePath ?? ""}${RUN_TOOLS_PATH}`,
+            token,
+            revoke,
+          };
         },
       },
       ...(overrides.driverFor ? { driverFor: overrides.driverFor } : {}),
@@ -740,13 +762,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     cachePath: deps.config.modelPricesPath,
     fetch: overrides.modelPricesFetch ?? ((input, init) => fetch(input, init)),
     enabled: () => deps.services().settings.get().modelPriceFetch,
+    ...(deps.server ? { list: deps.server.priceList } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const fleetSecrets =
     overrides.fleet?.secrets ??
     (deps.config.fleetSecretsPath ? createFleetSecrets(deps.config.fleetSecretsPath) : createMemoryFleetSecrets());
-  const thisBoard = () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName });
+  const thisBoard = () => ({
+    instanceId: deps.config.instanceId,
+    name: boardLabel(deps.services().settings.get().machineName, deps.server),
+  });
   const connections = createMachineConnections({
     board: thisBoard,
     active: (deviceId) => deps.services().devices.active(deviceId),

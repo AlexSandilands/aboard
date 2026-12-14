@@ -393,7 +393,7 @@ function stubServices(tasks: StubTask[], projects: string[] = []): Services {
 async function stubbed(board: Services, runner: Services, runs = 0) {
   const hosted = createHostedRunner({
     board: { homeDir: mkdtempSync(join(tmpdir(), `${BRAND.id}-route-`)) } as Config,
-    boardInstanceId: "00000000-0000-4000-8000-000000000000",
+    boardInstanceIds: () => ["00000000-0000-4000-8000-000000000000"],
     boardServices: () => board,
     start: () =>
       Promise.resolve({
@@ -434,7 +434,7 @@ describe("which board a call belongs to", () => {
       ["pr"],
     );
     const hosted = await stubbed(board, runner);
-    const to = (names: Partial<typeof none>) => hosted.route({ ...none, ...names }).to;
+    const to = (names: Partial<typeof none>) => hosted.route({ ...none, ...names }, [board]).to;
 
     expect(to({ tasks: ["r5"] })).toBe("runner");
     expect(to({ tasks: ["#5"] })).toBe("runner");
@@ -445,10 +445,10 @@ describe("which board a call belongs to", () => {
     expect(to({ projectIds: ["pr"] })).toBe("runner");
     expect(to({ projectIds: ["pb"] })).toBe("board");
     // A number on both, whether the runner holds its task or only refers to it.
-    const held = hosted.route({ ...none, tasks: ["#1"] });
+    const held = hosted.route({ ...none, tasks: ["#1"] }, [board]);
     expect(held).toMatchObject({ to: "ambiguous" });
     expect(held.to === "ambiguous" && held.message).toContain("which this machine holds for desk (id r1)");
-    const referred = hosted.route({ ...none, tasks: ["#9"] });
+    const referred = hosted.route({ ...none, tasks: ["#9"] }, [board]);
     expect(referred.to === "ambiguous" && referred.message).toContain(
       "which a task this machine holds for it refers to",
     );

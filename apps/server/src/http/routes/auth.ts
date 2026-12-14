@@ -14,6 +14,7 @@ import { STAND_IN_PATH, standInCode, type StandInAccount } from "../../integrati
 import type { SignInProvider } from "../../integrations/signIn/types.ts";
 import { logInfo, messageOf } from "../../integrations/util.ts";
 import { scrub } from "../../logging.ts";
+import type { DevicesService } from "../../services/devices.ts";
 import { createFailureLimit } from "../../services/failureLimit.ts";
 import { publicOrigin, type SignInConfig } from "../../signInConfig.ts";
 import {
@@ -84,10 +85,9 @@ const signInAgain = (label: string) => `<a class="button primary" href="${SIGN_I
  */
 export function registerAuthRoutes(
   app: Hono,
-  { config, services }: AppContext,
+  { config, devices }: { config: Pick<AppContext["config"], "port" | "webDist">; devices: DevicesService },
   { signIn, provider }: { signIn: SignInConfig; provider: SignInProvider },
 ): void {
-  const { devices } = services;
   const origin = () => publicOrigin(signIn, config.port);
   const redirectUrl = () => signIn.redirectUrl ?? `${origin()}${SIGN_IN_CALLBACK_PATH}`;
   // Each failure is a call to the sign-in service that anyone can cause, and it limits how many we may make.

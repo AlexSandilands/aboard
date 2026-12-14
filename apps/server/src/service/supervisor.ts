@@ -1,6 +1,8 @@
+import { join } from "node:path";
 import type { ServicePart, ServiceSwitches } from "@repo/contracts";
 import type { Config } from "../config.ts";
 import { unknownMigrations } from "../db/database.ts";
+import { SERVER_DB_FILE, serverDatabaseIsNewer } from "../db/serverDatabase.ts";
 import { messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { RunningServer, ServiceParts } from "../server.ts";
@@ -38,10 +40,15 @@ const NAMES: Record<ServicePart, string> = { runner: "runner", server: "local se
 const PARTS: readonly ServicePart[] = ["runner", "server"];
 
 /** The runs stopping it would cut short: a board's own, and those of a runner it hosts. */
-const runsOf = ({ ctx }: RunningServer): number =>
+const runsOf = ({ ctx, contexts, hostedRunner }: RunningServer): number =>
   ctx.config.role === "runner"
     ? ctx.integrations.runnerHost.workInFlight()
-    : ctx.integrations.asLocalBoard().workInFlight() + (ctx.hostedRunner?.own().runs ?? 0);
+    : contexts().reduce((sum, board) => sum + board.integrations.asLocalBoard().workInFlight(), 0) +
+      (hostedRunner?.own().runs ?? 0);
+
+/** Whether a newer version used the data in `homeDir` last. A board other than the first says so at its own address. */
+const dataIsNewer = ({ dbPath, homeDir }: Pick<Config, "dbPath" | "homeDir">): boolean =>
+  unknownMigrations(dbPath).length > 0 || serverDatabaseIsNewer(join(homeDir, SERVER_DB_FILE));
 
 export function createSupervisor(deps: SupervisorDeps): Supervisor {
   const log = deps.log ?? console;
@@ -80,14 +87,14 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
-  const hostedRuns = () => running.server?.ctx.hostedRunner?.own().runs ?? 0;
+  const hostedRuns = () => running.server?.hostedRunner?.own().runs ?? 0;
 
   /**
    * Makes way for the service's runner: the local server may be hosting one of its own, from while this one was off, and
    * a machine has one. False while that one still has runs going.
    */
   async function hostedRunnerGone(): Promise<boolean> {
-    const hosted = running.server?.ctx.hostedRunner;
+    const hosted = running.server?.hostedRunner;
     if (!hosted?.own().running) return true;
     if (hostedRuns() > 0) {
       say("runner", "the runner starts when the runs of the one the local server hosts have ended");
@@ -107,7 +114,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       const other = await runningServer(config.homeDir);
       if (other) throw new Error(`another one is running on its data dir, at ${other.url}`);
       // The app updates by itself and this service by its runner, so the app may have left the data at a newer version.
-      if (part === "server" && unknownMigrations(config.dbPath).length > 0) {
+      if (part === "server" && dataIsNewer(config)) {
         throw new Error(
           "its data was last used by a newer version, which this one could damage. Update the service: run the " +
             "install command again",
@@ -155,7 +162,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     // still going is left to finish them.
     const finishing = switches.runner && hostedRuns() > 0;
     if (!finishing && runnerNow().some((value, i) => value !== before[i])) {
-      await running.server?.ctx.hostedRunner?.start();
+      await running.server?.hostedRunner?.start();
     }
   }
 
