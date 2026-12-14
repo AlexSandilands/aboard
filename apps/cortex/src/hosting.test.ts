@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { brandEnv } from "@repo/contracts";
 import { loadBucket } from "@repo/server/bucket";
-import { describe, expect, it } from "vitest";
-import { litestreamConfig, serverEnv, type Env } from "./hosting.ts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { boardsToRestore, replicateConfig, restoreConfig, serverEnv, type Env } from "./hosting.ts";
 
 const branded = (values: Env): Env =>
   Object.fromEntries(Object.entries(values).map(([key, value]) => [brandEnv(key), value]));
@@ -42,16 +46,39 @@ describe("serverEnv", () => {
   });
 });
 
-describe("litestreamConfig", () => {
+describe("Litestream's config", () => {
   const keys = { BUCKET: "boards", BUCKET_ACCESS_KEY_ID: "key", BUCKET_SECRET_ACCESS_KEY: "secret" };
-  const config = (values: Env) => litestreamConfig(loadBucket(branded({ ...keys, ...values }))!, "/data/data.sqlite");
-  const replica = (values: Env) =>
-    (JSON.parse(config(values)) as { dbs: Array<{ replica: Record<string, unknown> }> }).dbs[0]!.replica;
+  const bucket = (values: Env) => loadBucket(branded({ ...keys, ...values }))!;
+  type Entry = { path?: string; dir?: string; replica: Record<string, unknown> };
+  const entries = (text: string) => (JSON.parse(text) as { dbs: Entry[] }).dbs;
+  const places = (text: string) => entries(text).map((entry) => [entry.path ?? entry.dir, entry.replica.path]);
+  const replica = (values: Env) => entries(replicateConfig(bucket(values), "/data"))[0]!.replica;
 
-  it("copies to the folder the images go beside, and leaves out what isn't set", () => {
-    expect(replica({})).toMatchObject({ bucket: "boards", path: "cortex", "access-key-id": "key" });
+  it("copies the list, the first board and every other one, also those made later", () => {
+    const text = replicateConfig(bucket({ BUCKET_PATH: "mine" }), "/data");
+    expect(places(text)).toEqual([
+      [join("/data", "server.sqlite"), "mine-server"],
+      [join("/data", "data.sqlite"), "mine"],
+      [join("/data", "boards"), "mine-boards"],
+    ]);
+    expect(entries(text)[2]).toMatchObject({ pattern: "data.sqlite", recursive: true, watch: true });
+  });
+
+  it("brings each board back from where the watched folder's copy of it goes", () => {
+    const boards = [
+      { id: "aaaaaaaa", first: true },
+      { id: "bbbbbbbb", first: false },
+    ];
+    expect(places(restoreConfig(bucket({}), "/data", boards))).toEqual([
+      [join("/data", "server.sqlite"), "cortex-server"],
+      [join("/data", "data.sqlite"), "cortex"],
+      [join("/data", "boards", "bbbbbbbb", "data.sqlite"), "cortex-boards/bbbbbbbb/data.sqlite"],
+    ]);
+  });
+
+  it("leaves out what isn't set", () => {
+    expect(replica({})).toMatchObject({ bucket: "boards", "access-key-id": "key" });
     expect(replica({})).not.toHaveProperty("endpoint");
-    expect(replica({ BUCKET_PATH: "mine" })).toMatchObject({ path: "mine" });
   });
 
   it("is told about Railway's buckets", () => {
@@ -61,8 +88,44 @@ describe("litestreamConfig", () => {
   });
 
   it("hides a $ from Litestream, which would read a variable's name after it", () => {
-    const text = config({ BUCKET_SECRET_ACCESS_KEY: "se$cret" });
+    const text = replicateConfig(bucket({ BUCKET_SECRET_ACCESS_KEY: "se$cret" }), "/data");
     expect(text).not.toContain("$");
     expect(text).toContain(String.raw`se\x24cret`);
+  });
+});
+
+describe("boardsToRestore", () => {
+  let dataDir: string;
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(tmpdir(), "cortex-restore-"));
+  });
+  afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
+  const list = (sql: string) => {
+    const db = new DatabaseSync(join(dataDir, "server.sqlite"));
+    db.exec(`CREATE TABLE boards (id TEXT, name TEXT, created_at TEXT, archived_at TEXT, is_first INTEGER); ${sql}`);
+    db.close();
+  };
+
+  it("is the one board of a bucket from before there was a list", () => {
+    expect(boardsToRestore(dataDir)).toEqual([{ id: "", first: true, name: null }]);
+  });
+
+  it("is every board on the list, archived ones too", () => {
+    list(`INSERT INTO boards VALUES
+      ('bbbbbbbb', 'Old work', '2026-01-02', '2026-03-01', 0), ('aaaaaaaa', 'Main', '2026-01-03', NULL, 1)`);
+    expect(boardsToRestore(dataDir)).toEqual([
+      { id: "aaaaaaaa", first: true, name: "Main", archived: false },
+      { id: "bbbbbbbb", first: false, name: "Old work", archived: true },
+    ]);
+  });
+
+  it("leaves out a first board that was deleted", () => {
+    list("INSERT INTO boards VALUES ('bbbbbbbb', 'Work', '2026-01-02', NULL, 0)");
+    expect(boardsToRestore(dataDir).map((board) => board.first)).toEqual([false]);
+  });
+
+  it("throws for a list that can't be read, so nothing starts over it", () => {
+    writeFileSync(join(dataDir, "server.sqlite"), "not a database at all");
+    expect(() => boardsToRestore(dataDir)).toThrow("file is not a database");
   });
 });

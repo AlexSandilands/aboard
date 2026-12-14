@@ -229,7 +229,10 @@ export const taskSessions = defineAutomation({
     const running = services.sail.usage(agents, new Date(0).toISOString()).active;
     return [
       ...handOvers,
-      ...fresh.slice(0, Math.max(0, engine.maxConcurrent - running - workingAgents(services, now))),
+      ...fresh.slice(
+        0,
+        Math.max(0, engine.maxConcurrent - running - workingAgents(services, now) - services.sail.agentsElsewhere()),
+      ),
       ...previewed,
     ];
   },

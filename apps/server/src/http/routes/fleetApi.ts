@@ -63,6 +63,7 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
+import { boardsBeside } from "../../hostedRunner.ts";
 import { CONNECTION_PAIRING_ID } from "../../integrations/fleet/outward.ts";
 import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/fleet/projectFolders.ts";
 import { machinePairingOf, peerAddress } from "../guard.ts";
@@ -142,8 +143,7 @@ export function registerFleetApiRoutes(
     handle(async (c) => {
       const input = await parseBody(c, PairMachineInput);
       // A runner a board hosts works for other boards: the one it runs inside has the tasks already.
-      const own = config.hostedBy ?? integrations.runnerHost.localBoard()?.instanceId;
-      if (input.board.instanceId === own) {
+      if (boardsBeside(config, integrations.runnerHost).includes(input.board.instanceId)) {
         throw new AppError("CONFLICT", "This is the board's own machine: its tasks already run here.");
       }
       const connected = outward?.board();

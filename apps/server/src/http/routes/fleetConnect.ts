@@ -3,6 +3,7 @@ import { upgradeWebSocket } from "@hono/node-server";
 import type { Hono } from "hono";
 import type { WebSocket } from "ws";
 import type { AppContext } from "../../app.ts";
+import { boardLabel } from "../../boards/label.ts";
 import { deviceOf } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { handle } from "../respond.ts";
@@ -11,11 +12,15 @@ import { handle } from "../respond.ts";
  * Where a machine connects to this board (docs/features/fleet.md#a-machine-that-connects-by-itself, ADR 0027). The guard
  * has checked the credential; only a machine's opens a connection, so that an agent's can't pose as one.
  */
-export function registerFleetConnectRoute(app: Hono, { services, integrations, instanceId }: AppContext): void {
+export function registerFleetConnectRoute(app: Hono, { services, integrations, instanceId, server }: AppContext): void {
   app.get(
     FLEET_CONNECT_PATH,
     async (c, next) => {
-      if (deviceOf(c)?.kind !== "runner") return forbidden(c, "Only a machine's credential connects a machine");
+      const device = deviceOf(c);
+      if (device?.kind !== "runner") return forbidden(c, "Only a machine's credential connects a machine");
+      // Devices are the server's, but a machine works for the board that let it join.
+      if (services.devices.ofAnotherBoard(device.id)) return forbidden(c, "This machine works for another board here");
+      if (server?.readOnly()) return forbidden(c, "This board is archived, so machines don't connect to it");
       return next();
     },
     // Goes on to the next handler when the request asks for no upgrade.
@@ -27,7 +32,7 @@ export function registerFleetConnectRoute(app: Hono, { services, integrations, i
       const { id, name } = deviceOf(c)!;
       return c.json({
         id: BRAND.id,
-        board: { instanceId, name: services.settings.get().machineName },
+        board: { instanceId, name: boardLabel(services.settings.get().machineName, server) },
         protocolVersion: MACHINE_PROTOCOL_VERSION,
         device: { id, name },
       } satisfies FleetConnectInfo);

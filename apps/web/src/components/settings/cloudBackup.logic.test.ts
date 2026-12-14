@@ -110,9 +110,9 @@ describe("connectOutcome", () => {
 });
 
 it("warns only with neither backup", () => {
-  expect(hasBackup({ bucket: null, repository: null })).toBe(false);
+  expect(hasBackup({ bucket: null, repository: null, otherBoardsRepository: null })).toBe(false);
   const repository = { name: "a/b", url: "", keysUrl: "", keyReadable: true, public: null };
-  expect(hasBackup({ bucket: null, repository })).toBe(true);
+  expect(hasBackup({ bucket: null, repository, otherBoardsRepository: null })).toBe(true);
 });
 
 it("opens GitHub's page for a private repository", () => {

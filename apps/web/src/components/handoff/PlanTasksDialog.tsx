@@ -9,13 +9,14 @@ import {
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { ArrowUpIcon } from "lucide-react";
 import { useState } from "react";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { modelLevels } from "~/components/models/choicePicker.logic";
-import { copyToClipboard } from "~/components/task/InlineInput";
+import { copyPrompt } from "~/components/task/InlineInput";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -48,7 +49,7 @@ export function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
       project,
       tasks,
       skill: planSkillOf(project, settings),
-      boardUrl: window.location.origin,
+      boardUrl: boardUrl(),
       linked,
       ...(harness ? { harness } : {}),
     });
@@ -95,7 +96,7 @@ function Picker({ project, target, onDone }: { project: Project; target: PlanTar
     const dialogs = useDialogs.getState();
     if (target.kind === "t3") dialogs.openPlanT3Launch(project.id, ids);
     else if (target.kind === "session") dialogs.openPlanSession(project.id, ids, target.harness);
-    else copyToClipboard(promptFor(false), "planning prompt");
+    else copyPrompt(promptFor(false), "planning prompt");
     useBoardPick.getState().clearPicked();
     onDone();
   };

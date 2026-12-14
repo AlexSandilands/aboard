@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the cloud server's image as a host would, with a throwaway volume and an S3 server beside it: what it refuses,
 # a start without a bucket, a copy in the bucket, the board back on an empty volume with its pasted images, one restored
-# to an earlier time, and a backup pushed over SSH to a git server that stands in for GitHub (the Cortex image workflow). It needs Docker and takes an image already built:
+# to an earlier time, several boards and an older bucket with one, and a backup pushed over SSH to a git server that stands in for GitHub (the Cortex image workflow). It needs Docker and takes an image already built:
 #
 #   .github/scripts/cortex-image-test.sh <image>
 set -euo pipefail
@@ -75,25 +75,26 @@ stop() {
   [ "$code" = 0 ] || fail "it stopped with $code"
 }
 
-# sql <statement>: runs it on the board's database, as the server's user. Litestream locks the database for a moment
+# sql <statement> [board id]: runs it on the first board's database, or on that one's, as the server's user. Litestream locks the database for a moment
 # as it copies, so this waits for that as long as the server does (busy_timeout in apps/server/src/db/database.ts).
 sql() {
   docker exec -u node "$server" node -e '
-    const db = new (require("node:sqlite").DatabaseSync)("/data/data.sqlite", { timeout: 5000 });
-    console.log(JSON.stringify(db.prepare(process.argv[1]).all()));' "$1"
+    const db = new (require("node:sqlite").DatabaseSync)(process.argv[2], { timeout: 5000 });
+    console.log(JSON.stringify(db.prepare(process.argv[1]).all()));' "$1" "/data/${2:+boards/$2/}data.sqlite"
 }
 
+# write <text> [board id], and holds <text> [board id] to look for it
 write() {
-  sql "INSERT INTO settings (key, value_json) VALUES ('image-test', '\"$1\"') ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json" > /dev/null
+  sql "INSERT INTO settings (key, value_json) VALUES ('image-test', '\"$1\"') ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json" ${2:+"$2"} > /dev/null
 }
 
 holds() {
   local found
-  found=$(sql "SELECT value_json FROM settings WHERE key = 'image-test'")
+  found=$(sql "SELECT value_json FROM settings WHERE key = 'image-test'" ${2:+"$2"})
   grep -qF "$1" <<< "$found" || fail "the board should hold \"$1\", and has $found"
 }
 
-# api <method> <path> [JSON]: the answer to the owner, signed in from inside the container. A path of /api/attachments
+# api <method> <path> [JSON]: the answer to the owner, signed in from inside the container. A board's /api/attachments
 # is sent the smallest PNG instead of JSON. Needs a server started with "${inside[@]}".
 api() {
   docker exec -u node "$server" node -e '
@@ -114,7 +115,7 @@ api() {
       const owner = /href="([^"]+code=owner[^"]+)"/.exec(await (await ask(page)).text())[1];
       await ask(owner.replaceAll("&#38;", "&"));
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-      const image = method === "POST" && path === "/api/attachments";
+      const image = method === "POST" && path.endsWith("/api/attachments");
       const res = await ask(path, {
         method,
         headers: { origin, "content-type": image ? "image/png" : "application/json" },
@@ -239,6 +240,96 @@ new_volume fifth
 start "${bucket[@]}" "${inside[@]}"
 healthy
 [ "$(api GET "/api/attachments/$image_id")" = "the image" ] || fail "the image didn't come back"
+stop
+
+# boards: each board's name and state, one to a line
+boards() {
+  api GET /api/boards | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).boards.map((b) => b.name + " " + b.state).sort().join("\n")'
+}
+
+step "Copies several boards, two of them made while it runs, and brings all but the deleted one back"
+several=("${bucket[@]}" "${inside[@]}" -e "${prefix}_BUCKET_PATH=several")
+new_volume several
+start "${several[@]}"
+healthy
+write first
+work=$(api POST /api/boards '{"name":"Work","color":200}' | field id)
+old=$(api POST /api/boards '{"name":"Old work","color":100}' | field id)
+gone=$(api POST /api/boards '{"name":"Gone","color":20}' | field id)
+write work "$work"
+write old "$old"
+write gone "$gone"
+for board in "$work" "$old" "$gone"; do
+  for _ in $(seq 60); do
+    found=$(docker exec "$bucket_server" find "/buckets/boards/several-boards/$board" -name '*.ltx' 2> /dev/null) || true
+    [ -n "$found" ] && break
+    sleep 0.5
+  done
+  [ -n "$found" ] || fail "a board made while it runs isn't in the bucket"
+done
+sleep 3
+before_delete=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+sleep 3
+image_id=$(api POST "/b/$old/api/attachments" | field id)
+api POST "/api/boards/$old/archive" > /dev/null
+api POST "/api/boards/$gone/archive" > /dev/null
+api DELETE "/api/boards/$gone" '{"name":"Gone"}' > /dev/null
+for _ in $(seq 60); do
+  copy=$(docker exec "$bucket_server" find "/buckets/boards/several-boards/$old/images" -name "$image_id.*" 2> /dev/null) || true
+  [ -n "$copy" ] && break
+  sleep 0.5
+done
+[ -n "$copy" ] || fail "the archived board's image isn't in the bucket"
+stop
+new_volume severalback
+start "${several[@]}"
+healthy
+logged 'brought back the board "Work"'
+holds first
+holds work "$work"
+holds old "$old"
+[ "$(boards)" = "$(printf 'Main open\nOld work archived\nWork open')" ] || fail "the wrong boards came back: $(boards)"
+[ "$(api GET "/b/$old/api/attachments/$image_id")" = "the image" ] || fail "the archived board's image didn't come back"
+write later "$work"
+stop
+
+step "Finds one of several boards for a restore by hand"
+docker run --rm --network "$run" -v "$volume:/data" "${settings[@]}" "${several[@]}" "$image" \
+  litestream restore -o /data/by-hand.sqlite "/data/boards/$work/data.sqlite"
+docker run --rm -v "$volume:/data" --entrypoint sh "$image" -c 'test -s /data/by-hand.sqlite' || fail "no board was restored by hand"
+
+step "Brings a deleted board back by hand, with the list from before it was deleted"
+docker run --rm --network "$run" -v "$volume:/data" "${settings[@]}" "${several[@]}" "$image" \
+  litestream restore -timestamp "$before_delete" -o /data/earlier.sqlite /data/server.sqlite
+docker run --rm -v "$volume:/data" --entrypoint sh "$image" -c \
+  'cd /data && rm -rf server.sqlite-wal server.sqlite-shm .server.sqlite-litestream && mv earlier.sqlite server.sqlite'
+start "${several[@]}"
+healthy
+holds gone "$gone"
+[ "$(boards)" = "$(printf 'Gone open\nMain open\nOld work open\nWork open')" ] || fail "the deleted board isn't back: $(boards)"
+stop
+
+step "Doesn't start while one board's copy can't be read, and says which"
+# The volume loses that board only, and its copy in the bucket is damaged.
+docker run --rm -v "$volume:/data" --entrypoint sh "$image" -c "rm -rf /data/boards/$work"
+docker exec "$bucket_server" sh -c "cp -a /buckets/boards/several-boards/$work /buckets/whole && \
+  find /buckets/boards/several-boards/$work -name '*.ltx' -exec sh -c 'echo damaged > \"\$1\"' sh {} \;"
+refuses 'a backup of the board "Work"' -v "$volume:/data" "${several[@]}"
+docker exec "$bucket_server" sh -c "rm -rf /buckets/boards/several-boards/$work && mv /buckets/whole /buckets/boards/several-boards/$work"
+start "${several[@]}"
+healthy
+holds later "$work"
+stop
+
+step "Brings the one board back from a bucket from before there were several"
+docker exec "$bucket_server" rm -rf /buckets/boards/several-server /buckets/boards/several-boards
+# It remembers what a folder had.
+docker restart -t 5 "$bucket_server" > /dev/null
+new_volume older
+start "${several[@]}"
+healthy
+holds first
+[ "$(boards)" = "Main open" ] || fail "an older bucket has one board: $(boards)"
 stop
 
 step "Backs up to a git server over SSH with a deploy key"

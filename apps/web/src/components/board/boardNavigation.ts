@@ -1,4 +1,5 @@
 import { formatProjectScope, parseProjectScope, type BoardFilterParams } from "@repo/contracts";
+import { pagePath } from "~/lib/boardAddress";
 import { useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { boardSearchAt } from "~/components/layout/appModal.logic";
@@ -16,7 +17,7 @@ import { clearedParams, FILTER_PARAM_KEYS, filterParams, readFilters, type Filte
  * a window opened, so opening a task from Settings doesn't carry the project page's `?project=` onto the board.
  */
 export function boardSearchFrom(prev: BoardSearch): BoardSearch {
-  return boardSearchAt(window.location.pathname, prev, useSettingsNav.getState().boardReturn);
+  return boardSearchAt(pagePath(), prev, useSettingsNav.getState().boardReturn);
 }
 
 /**

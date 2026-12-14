@@ -11,8 +11,8 @@ import {
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { AppContext } from "../app.ts";
+import { boardMcpUrl } from "../config.ts";
 import type { CallTool } from "../integrations/fleet/sync.ts";
-import { routeMcpCall } from "../http/hostedForward.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { machineRequester } from "../services/holds.ts";
 import {
@@ -23,6 +23,7 @@ import {
   guardRunnerTools,
   refuseSentTaskCall,
 } from "./runnerTools.ts";
+import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
 import { toolReply, type ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
@@ -87,17 +88,17 @@ function actorFromUserAgent(userAgent: string | null): string | undefined {
 function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const runner = ctx.config.role === "runner";
   const cortex = ctx.config.role === "cortex";
+  const extra = runner
+    ? RUNNER_INSTRUCTIONS
+    : cortex
+      ? CORTEX_INSTRUCTIONS
+      : ctx.hostedRunner?.running()
+        ? HOSTED_RUNNER_INSTRUCTIONS
+        : "";
+  const boards = reachesSeveralBoards(ctx, request);
   const server = new McpServer(
     { name: BRAND.id, version: "0.1.0" },
-    {
-      instructions: runner
-        ? `${INSTRUCTIONS}${RUNNER_INSTRUCTIONS}`
-        : cortex
-          ? `${INSTRUCTIONS}${CORTEX_INSTRUCTIONS}`
-          : ctx.hostedRunner?.running()
-            ? `${INSTRUCTIONS}${HOSTED_RUNNER_INSTRUCTIONS}`
-            : INSTRUCTIONS,
-    },
+    { instructions: `${INSTRUCTIONS}${extra}${boards ? boardsInstructions(ctx) : ""}` },
   );
   const fallbackActor = actorFromUserAgent(request.headers.get("user-agent"));
   // A caller that sends the actor header is pinned to it, whatever `actor` argument its agent passes (apart from
@@ -110,6 +111,8 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
       pinnedActor || explicit?.trim() || server.server.getClientVersion()?.name || fallbackActor || "agent",
     client: () => server.server.getClientVersion()?.name || fallbackActor,
   };
+  if (boards) withBoards(server, ctx, request);
+  guardArchivedBoard(server, ctx);
   // Before the tools: on a runner or a cloud server each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
   if (cortex) guardCortexTools(server);
@@ -162,7 +165,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       if (refused) return { text: refused, isError: true };
     } else if (!RUNNER_READ_TOOLS.has(name))
       return { text: `CONFLICT: ${name} can't be run for a machine`, isError: true };
-    const request = new Request(`http://127.0.0.1:${ctx.config.port}/mcp`, {
+    const request = new Request(boardMcpUrl(ctx.config), {
       method: "POST",
       headers: {
         host: `127.0.0.1:${ctx.config.port}`,
@@ -188,7 +191,8 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
 export function registerMcp(app: Hono, ctx: AppContext): void {
   app.post("/mcp", async (c) => {
     // A call about a task this machine holds for another board is that board's runner's (hostedRunner.ts).
-    const elsewhere = ctx.hostedRunner ? await routeMcpCall(ctx.hostedRunner, c.req.raw) : null;
+    // On an address without a board, one about another board's task is that board's.
+    const elsewhere = await routeCall(ctx, c.req.raw, c.env);
     if (elsewhere) return elsewhere;
     const server = createMcpServer(ctx, c.req.raw);
     const transport = new WebStandardStreamableHTTPServerTransport({

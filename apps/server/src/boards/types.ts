@@ -1,0 +1,74 @@
+import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
+import type { AppContext } from "../app.ts";
+import type { PriceListState } from "../integrations/modelPrices.ts";
+import type { ServerData } from "../services/core.ts";
+import type { FailureLimit } from "../services/failureLimit.ts";
+
+// What a board knows of the server it is on (ADR 0033). A board needs none of it to do its own work; what has to look
+// across boards goes through `AppContext.server`, which a runner and a test of one board have none of.
+
+/** A board that can be read: it runs, or it is archived. */
+export interface ReadableBoard {
+  id: string;
+  name: string;
+  archived: boolean;
+  ctx: AppContext;
+  /** Its whole app, behind its own guard. A request's path is a board's with or without the board in front. */
+  fetch(request: Request, env?: unknown): Promise<Response>;
+}
+
+/** A board as a tool names it: cheap to read, whatever state it is in. */
+export interface BoardSummary extends Pick<ListedBoard, "id" | "name" | "state" | "error"> {}
+
+/** The server's boards, for the routes and tools that act on more than their own. */
+export interface Boards {
+  /** Every board as the Boards page lists it. */
+  list(): ListedBoard[];
+  /** Every board, without what has to be read from its database. Oldest first. */
+  all(): BoardSummary[];
+  /** The boards that can be read now, the default one first and the archived ones last. */
+  readable(): ReadableBoard[];
+  /** The board an address without a board opens. It may have failed to open, and then it isn't in `readable`. */
+  defaultId(): string;
+  /** Whether the server has more boards that run than one, so that a board has to be named. */
+  several(): boolean;
+  create(input: CreateBoardInput, from: string): Promise<ListedBoard>;
+  update(id: string, input: UpdateBoardInput): ListedBoard;
+  /** Makes it read-only and stops what it runs. CONFLICT for the last one, and while agents are at work for it. */
+  archive(id: string): Promise<ListedBoard>;
+  /** An archived board runs again; one that couldn't be opened is tried again. */
+  restore(id: string): Promise<ListedBoard>;
+  /** For good. `typed` has to be its name, and it has to be archived, or not to open at all. */
+  delete(id: string, typed: string): Promise<void>;
+  /** The machine each `runner` credential belongs to, on whichever board it joined. */
+  machines: () => Map<string, DeviceMachine & { board: string }>;
+  /** A credential was revoked: whatever is connected with it is cut off, on every board. */
+  credentialRevoked: (deviceId: string) => void;
+}
+
+/** One board's own view of its server. */
+export interface BoardScope extends ServerData {
+  boardId: string;
+  /** Where everything the board serves is, under the server's address: `/b/<id>`. */
+  basePath: string;
+  /** What is in front of its pages: nothing for the first board while it runs, so its links stay as they were. */
+  pagePath: () => string;
+  name(): string;
+  /** How a prompt names it, for an agent that reaches every board; null while there is no other. */
+  ref: () => BoardRef | null;
+  boards: Boards;
+  /** The machine name it goes by until it is given one: the first board's with its own name. Null for the first. */
+  defaultMachineName: () => string | null;
+  /** Where the other boards here are backed up to, for one that has no backup yet. */
+  otherBackupRemote: () => string | null;
+  readOnly: () => string | null;
+  /** Why the latest changes to the list of boards aren't in a cloud server's bucket. */
+  listCopyProblem: () => string | null;
+  zoneSet: (zone: string, moved: boolean) => void;
+  agentsElsewhere: () => number;
+  wrongCodes: FailureLimit;
+  failedSignIns: FailureLimit;
+  priceList: PriceListState;
+  /** Something was done on it: kept to the minute, for the Boards page. */
+  used(): void;
+}

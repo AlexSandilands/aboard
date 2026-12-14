@@ -6,6 +6,7 @@
  *   pnpm sandbox --desktop                            also opens the Electron shell on the sandbox (isolated only)
  *   pnpm sandbox --runner                             also runs a second server in the runner role, as a remote machine would
  *   pnpm sandbox --cortex                             also runs a second server in the cortex role, as in the cloud
+ *   pnpm sandbox --boards                             three more boards: one to switch to, an archived one and one that can't be opened
  *   pnpm sandbox --pollers                            leaves the background work on: Sail's engine, the review watchdog, session status
  *   pnpm sandbox --prod                               serves a production build instead of Vite's dev server (no hot reload)
  *   pnpm sandbox --live                               Vite only, on the real server's data (writes are rejected)
@@ -60,6 +61,8 @@ interface SandboxState {
   home: string;
   /** Serving a production build of the web app (`--prod`) rather than Vite's dev server. */
   prod?: boolean;
+  /** Started with `--boards`, so with several of them. */
+  boards?: boolean;
   /** The Electron shell `--desktop` opened on this sandbox; stopping the sandbox closes it. */
   desktop?: { pid: number; startedAt: number };
   /** The second server `--runner` started in the runner role, with a data dir of its own. */
@@ -362,17 +365,18 @@ function parseArgs(argv: string[], isScenarioName: (name: string) => boolean) {
   const prod = argv.includes("--prod");
   const runner = argv.includes("--runner");
   const cortex = argv.includes("--cortex");
+  const boards = argv.includes("--boards");
   const pollers = argv.includes("--pollers");
   const seedIndex = argv.indexOf("--seed");
   const seed = seedIndex >= 0 ? argv[seedIndex + 1] : "basic";
   const unknown = argv.find(
     (arg, i) =>
-      !["--live", "--desktop", "--prod", "--runner", "--cortex", "--pollers", "--seed"].includes(arg) &&
+      !["--live", "--desktop", "--prod", "--runner", "--cortex", "--boards", "--pollers", "--seed"].includes(arg) &&
       !(seedIndex >= 0 && i === seedIndex + 1),
   );
   if (unknown !== undefined) {
     fail(
-      `unknown argument "${unknown}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --cortex, --pollers)`,
+      `unknown argument "${unknown}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --cortex, --boards, --pollers)`,
     );
   }
   if (live && desktop) fail("--desktop has no effect with --live: the shell must never attach to the real board");
@@ -380,17 +384,18 @@ function parseArgs(argv: string[], isScenarioName: (name: string) => boolean) {
   if (live && cortex) fail("--cortex needs the isolated sandbox: it never runs beside the real board");
   if (!seed || (seed !== "none" && !isScenarioName(seed)))
     fail(
-      `unknown seed "${seed}" (basic, review, threads, showcase, social, stats, dense, sail, crowded, branches, machine, none)`,
+      `unknown seed "${seed}" (basic, review, threads, showcase, social, stats, dense, sail, crowded, branches, machine, personal, none)`,
     );
   if (live && seedIndex >= 0) fail("--seed has no effect with --live, which shows the real board");
+  if (live && boards) fail("--boards has no effect with --live, which shows the real boards");
   if (live && pollers) fail("--pollers has no effect with --live: the real server runs its own");
-  return { live, seed, desktop, prod, runner, cortex, pollers };
+  return { live, seed, desktop, prod, runner, cortex, boards, pollers };
 }
 
 async function start(argv: string[]): Promise<void> {
   // Loaded here so `status` and `stop` don't open SQLite (and print its experimental warning).
   const { isScenarioName, seedDatabase } = await import("../src/dev/seeds.ts");
-  const { live, seed, desktop, prod, runner, cortex, pollers } = parseArgs(argv, isScenarioName);
+  const { live, seed, desktop, prod, runner, cortex, boards, pollers } = parseArgs(argv, isScenarioName);
   const existing = readState();
   if (existing && ownedPids(existing).includes(existing.pid)) {
     // Same checkout: hand back the running one instead of a port clash. A dev sandbox hot-reloads its edits; a
@@ -405,6 +410,8 @@ async function start(argv: string[]): Promise<void> {
       fail("the running sandbox has no runner; run `pnpm sandbox stop` first, then --runner");
     if (cortex && !existing.cortex)
       fail("the running sandbox has no cloud server; run `pnpm sandbox stop` first, then --cortex");
+    if (boards && !existing.boards)
+      fail("the running sandbox has one board; run `pnpm sandbox stop` first, then --boards");
     console.log(
       `[sandbox] already running (${existing.mode}${existing.prod ? ", production build" : ""}` +
         `${existing.seed ? `, seed ${existing.seed}` : ""}${existing.runner ? ", with a runner" : ""}${existing.cortex ? ", with a cloud server" : ""}); run \`pnpm sandbox stop\` first for a fresh one`,
@@ -507,6 +514,11 @@ async function start(argv: string[]): Promise<void> {
         ...(runner ? { runnerDataDir: join(home, "runner", "data") } : {}),
       });
     }
+    if (boards) {
+      const { seedBoards } = await import("../src/dev/seedBoards.ts");
+      seedBoards(dataDir);
+      if (cortex) seedBoards(join(home, "cortex", "data"), { empty: true });
+    }
     env[brandEnv("HOME")] = dataDir;
     // `--pollers` leaves the background work on (Sail's engine, the review watchdog, session status), for trying
     // what only they do; it all stays in the sandbox's own data dirs.
@@ -600,6 +612,7 @@ async function start(argv: string[]): Promise<void> {
     startedAt: Date.now(),
     seed: live ? null : seed,
     ...(prod ? { prod } : {}),
+    ...(boards ? { boards } : {}),
     ...(runnerPort !== null
       ? { runner: { url: `http://127.0.0.1:${runnerPort}`, port: runnerPort, home: join(home, "runner") } }
       : {}),
@@ -655,5 +668,5 @@ else if (command === "status") {
   await start(command === undefined ? [] : [command, ...rest]);
 else
   fail(
-    `unknown command "${command}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --cortex, --pollers)`,
+    `unknown command "${command}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --cortex, --boards, --pollers)`,
   );

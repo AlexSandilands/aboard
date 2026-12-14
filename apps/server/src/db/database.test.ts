@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 // The migrations before 069 are checked at the schema they left, with the names it had.
 import { SCHEMA_BEFORE_SAIL } from "../test/boardBeforeSail.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
@@ -15,6 +15,16 @@ describe("migrations", () => {
   afterEach(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = null;
+    vi.restoreAllMocks();
+  });
+
+  it("closes a file that is no database, which Windows would keep from being replaced", () => {
+    dir = mkdtempSync(join(tmpdir(), "board-db-"));
+    const path = join(dir, "board.db");
+    writeFileSync(path, "this is no database, whatever it is named");
+    const close = vi.spyOn(DatabaseSync.prototype, "close");
+    expect(() => openDatabase(path)).toThrow(/not a database/);
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("seeds the task number counter from existing tasks", () => {

@@ -290,6 +290,14 @@ export function createProjectsService(
       if (!storedGeneralId()) service.general();
     },
 
+    knows({ projectId, workspacePath, repository }) {
+      if (projectId) return repos.projects.get(projectId) !== null;
+      const path = workspacePath?.trim();
+      if (path && !hooks.byRepository && matchPath(path)) return true;
+      const address = repository?.trim() ? repositoryAddressOf(repository.trim()) : null;
+      return address !== null && repos.projects.byRepository(address).length > 0;
+    },
+
     resolve(ref, opts) {
       return opts?.autoCreate ? service.resolveOrCreate(ref).project : find(ref, false);
     },

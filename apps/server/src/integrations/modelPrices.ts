@@ -41,37 +41,53 @@ export interface ModelPriceService {
   stop(): void;
 }
 
+/** The list as this process has it. The boards of one server share it, so it is fetched once for all of them. */
+export interface PriceListState {
+  table: PriceTable | null;
+  fetchedAt: number | null;
+  /** Fetched by this server run, with no failure since. */
+  fresh: boolean;
+  lastFailedAt: number | null;
+  loaded: boolean;
+  inflight: Promise<ModelPricesStatus> | null;
+}
+
+export const newPriceList = (): PriceListState => ({
+  table: null,
+  fetchedAt: null,
+  fresh: false,
+  lastFailedAt: null,
+  loaded: false,
+  inflight: null,
+});
+
 export function createModelPriceService(deps: {
   /** Null keeps nothing on disk (an in-memory test board). */
   cachePath: string | null;
   fetch: FetchFn;
   /** The modelPriceFetch setting: off fetches nothing and uses no fetched price. */
   enabled: () => boolean;
+  /** Shared with the server's other boards; this one's own unless set. */
+  list?: PriceListState;
   now?: () => Date;
   log?: Logger;
 }): ModelPriceService {
   const now = () => (deps.now ? deps.now() : new Date()).getTime();
   const log = deps.log ?? console;
-  let table: PriceTable | null = null;
-  let fetchedAt: number | null = null;
-  /** Fetched by this server run, with no failure since. */
-  let fresh = false;
-  let lastFailedAt: number | null = null;
-  let loaded = false;
-  let inflight: Promise<ModelPricesStatus> | null = null;
+  const list = deps.list ?? newPriceList();
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const loadFromDisk = () => {
-    if (loaded) return;
-    loaded = true;
+    if (list.loaded) return;
+    list.loaded = true;
     if (!deps.cachePath) return;
     try {
       const file = CacheFile.parse(JSON.parse(readFileSync(deps.cachePath, "utf8")));
       const at = Date.parse(file.fetchedAt);
       const parsed = parseLiteLlmPrices(file.document);
       if (Number.isNaN(at) || parsed.entries.length === 0) return;
-      table = parsed;
-      fetchedAt = at;
+      list.table = parsed;
+      list.fetchedAt = at;
     } catch {
       // Missing or corrupt: the next fetch replaces it, and until then the built-in table prices.
     }
@@ -92,16 +108,16 @@ export function createModelPriceService(deps: {
 
   const status = (): ModelPricesStatus => {
     loadFromDisk();
-    const models = table?.entries.length ?? null;
-    const failed = lastFailedAt === null ? null : new Date(lastFailedAt).toISOString();
+    const models = list.table?.entries.length ?? null;
+    const failed = list.lastFailedAt === null ? null : new Date(list.lastFailedAt).toISOString();
     if (!deps.enabled()) {
       return { source: "built_in", asOf: MODEL_PRICES_AS_OF, status: "off", models, lastFailedAt: failed };
     }
-    if (table && fetchedAt !== null) {
+    if (list.table && list.fetchedAt !== null) {
       return {
         source: "litellm",
-        asOf: new Date(fetchedAt).toISOString(),
-        status: fresh ? "fresh" : "cached",
+        asOf: new Date(list.fetchedAt).toISOString(),
+        status: list.fresh ? "fresh" : "cached",
         models,
         lastFailedAt: failed,
       };
@@ -127,15 +143,15 @@ export function createModelPriceService(deps: {
       (await fetchOne(LITELLM_PRICES_API_URL, "application/vnd.github.raw+json"));
     const at = now();
     if (!got) {
-      lastFailedAt = at;
-      fresh = false;
+      list.lastFailedAt = at;
+      list.fresh = false;
       log.warn("[model-prices] couldn't fetch LiteLLM's price list; using the last one kept, or the built-in table");
       return status();
     }
-    table = got.parsed;
-    fetchedAt = at;
-    fresh = true;
-    lastFailedAt = null;
+    list.table = got.parsed;
+    list.fetchedAt = at;
+    list.fresh = true;
+    list.lastFailedAt = null;
     writeCache(got.document, at);
     return status();
   };
@@ -143,22 +159,22 @@ export function createModelPriceService(deps: {
   const refresh: ModelPriceService["refresh"] = (opts = {}) => {
     loadFromDisk();
     if (!deps.enabled()) return Promise.resolve(status());
-    if (inflight) return inflight;
+    if (list.inflight) return list.inflight;
     const t = now();
     const maxAge = opts.force ? PRICES_FLOOR_MS : PRICES_TTL_MS;
-    if (fetchedAt !== null && t - fetchedAt < maxAge) return Promise.resolve(status());
-    if (lastFailedAt !== null && t - lastFailedAt < PRICES_FLOOR_MS) return Promise.resolve(status());
-    inflight = fetchNow().finally(() => {
-      inflight = null;
+    if (list.fetchedAt !== null && t - list.fetchedAt < maxAge) return Promise.resolve(status());
+    if (list.lastFailedAt !== null && t - list.lastFailedAt < PRICES_FLOOR_MS) return Promise.resolve(status());
+    list.inflight = fetchNow().finally(() => {
+      list.inflight = null;
     });
-    return inflight;
+    return list.inflight;
   };
 
   return {
     current() {
       const s = status();
       return {
-        table: s.source === "litellm" ? table : null,
+        table: s.source === "litellm" ? list.table : null,
         source: { source: s.source, asOf: s.asOf, status: s.status },
       };
     },

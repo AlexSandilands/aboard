@@ -11,8 +11,10 @@ export interface BucketConfig {
   /** Where the store is, for anything but AWS. */
   endpoint: string | null;
   region: string | null;
-  /** The folder the database goes to. The images go to one beside it (`imagesFolder`). */
+  /** The folder the database goes to. */
   path: string;
+  /** The folder the images go to: beside the database's, so neither touches the other's files. */
+  images: string;
   /** Whether the bucket goes in the address's path rather than its host name. */
   pathStyle: boolean;
   /** Railway's own buckets, which Litestream has to be told about. */
@@ -29,6 +31,12 @@ const KEYS = {
   path: "BUCKET_PATH",
   pathStyle: "BUCKET_PATH_STYLE",
 } as const;
+
+/**
+ * How long the bucket keeps what was changed or deleted: how far back Litestream can take a database there, and so how
+ * long the images a board had then, and the copies of a deleted board, have to stay.
+ */
+export const BUCKET_KEEPS_MS = 7 * 24 * 60 * 60 * 1000;
 
 const DEFAULT_PATH = "cortex";
 
@@ -79,11 +87,32 @@ export function loadBucket(env: Record<string, string | undefined>): BucketConfi
     endpoint: endpoint ?? null,
     region: value("region") ?? null,
     path: value("path") ?? DEFAULT_PATH,
+    images: firstBoardsImages(value("path") ?? DEFAULT_PATH),
     pathStyle: pathStyle === undefined ? endpoint !== undefined && !railway : pathStyle === "true",
     railway,
   };
 }
 
-/** The folder in the bucket the images go to: beside Litestream's, so neither touches the other's files. */
-export const imagesFolder = ({ path }: Pick<BucketConfig, "path">): string =>
-  `${path.replace(/^\/+|\/+$/g, "")}-images`;
+const trimmed = (path: string): string => path.replace(/^\/+|\/+$/g, "");
+
+// A server's folders in the bucket are side by side, so none is in another: `cortex` and `cortex-images` are the first
+// board's, as they were before a server could hold several.
+
+const firstBoardsImages = (path: string): string => `${trimmed(path)}-images`;
+
+/** Where the list of boards goes, with the devices and what else is the server's. */
+export const serverBucketPath = ({ path }: Pick<BucketConfig, "path">): string => `${trimmed(path)}-server`;
+
+/** The folder with every board but the first, each in one named after its id. */
+export const boardsBucketPath = ({ path }: Pick<BucketConfig, "path">): string => `${trimmed(path)}-boards`;
+
+/** Where a board goes in the server's bucket. `file` is its database's name, which Litestream makes a folder of. */
+export function boardInBucket<B extends Pick<BucketConfig, "path" | "images">>(
+  server: B,
+  { id, first }: { id: string; first: boolean },
+  file: string,
+): B {
+  if (first) return server;
+  const folder = `${boardsBucketPath(server)}/${id}`;
+  return { ...server, path: `${folder}/${file}`, images: `${folder}/images` };
+}

@@ -19,6 +19,7 @@ import {
   AppRouteModalClose,
   closeAppWindow,
 } from "~/components/layout/AppRouteModal";
+import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
 import { OfflineBanner } from "~/components/layout/OfflineBanner";
 import {
   SidebarContent,
@@ -84,6 +85,7 @@ export function SettingsShell() {
         <SettingsRail />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <OfflineBanner />
+          <ArchivedBanner />
           <Outlet />
         </div>
       </div>

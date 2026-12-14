@@ -2,11 +2,11 @@ import { WifiOffIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useReadOnly } from "~/state/connection";
+import { useOffline, useReadOnly } from "~/state/connection";
 
 /** Says that a cloud board has lost its server, over the board and in the Settings window. Nothing while it is there. */
 export function OfflineBanner() {
-  const offline = useReadOnly();
+  const offline = useOffline();
   return (
     // Always there, so that a screen reader hears it fill and empty.
     <div role="status" className="shrink-0">
@@ -28,16 +28,31 @@ export function OfflineBanner() {
 }
 
 /**
- * Switches off every control inside while a cloud board is offline, and keeps what was typed in them. A disabled
+ * Switches off every control inside while the board takes no edits (a cloud board is offline, or the board is archived), and keeps what was typed in them. A disabled
  * fieldset does it, which nothing inside can undo: wrap the controls that edit, not a whole section, so what only reads
  * (a disclosure, a row that opens a task, Copy URL) still works. A menu's items are outside it, in a portal, and take
  * `useReadOnly` themselves. The API client refuses whatever is missed.
  *
+ * `ofServer` is for what is the server's and not the board's, such as its devices: an archived board leaves that alone.
+ *
  * It takes no part in the layout unless given a `className`: around several blocks, that spaces them as their parent does.
  */
-export function EditingControls({ children, className }: { children: ReactNode; className?: string }) {
+export function EditingControls({
+  children,
+  className,
+  ofServer = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  ofServer?: boolean;
+}) {
+  const readOnly = useReadOnly();
+  const offline = useOffline();
   return (
-    <fieldset disabled={useReadOnly()} className={className ? cn("min-w-0 empty:hidden", className) : "contents"}>
+    <fieldset
+      disabled={ofServer ? offline : readOnly}
+      className={className ? cn("min-w-0 empty:hidden", className) : "contents"}
+    >
       {children}
     </fieldset>
   );

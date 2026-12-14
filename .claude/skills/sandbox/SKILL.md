@@ -11,7 +11,7 @@ code. One command does all of it; don't rebuild it by hand.
 
 ## Pick a mode
 
-- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|huge|sail|crowded|branches|machine|handback|none]`. This checkout's server on
+- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|huge|sail|crowded|branches|machine|handback|personal|none]`. This checkout's server on
   a temp data dir and its own home folder for skills, pollers off, T3 Code integration off, Vite with hot reload. Use it for anything:
   web, server or contracts changes, and anything that writes.
 - **Desktop:** `pnpm sandbox --desktop [--seed ...]`. The isolated sandbox plus the Electron shell attached
@@ -29,6 +29,9 @@ code. One command does all of it; don't rebuild it by hand.
   reload: start again after a web change), and everything needs a credential: open `<cortex.url>`, click **Sign in** and
   pick **Sign in as the owner** (a stand-in for WorkOS). Call `/api` from that page, or add an agent
   there under Settings → Integrations → Devices for `curl` and `/mcp`. The same limits as `--runner`.
+- **Several boards:** add `--boards`. Three more boards beside the seeded one: Personal to switch to, Old work
+  (archived) and Side projects (its file is missing, so it can't be opened). With `--cortex` the cloud server has them too,
+  empty. Not combinable with `--live`, and not added to a running sandbox ([Boards](../../../docs/features/boards.md)).
 - **Background work on:** add `--pollers`. The isolated sandbox runs with its pollers off, so Sail's engine, the
   review watchdog and session status never act. With this they do, on the board and on a `--runner`, in the
   sandbox's own data dirs: for trying a Sail run or a board review end to end. Nothing is enabled until you
@@ -73,6 +76,7 @@ Seeds (`apps/server/src/dev/seeds.ts`):
 - `handback`: a made-up machine "Engine" holding an In progress and a Done task, and a task it handed back by
   itself, for the card's machine letter (held and "ran on") and the panel's "Ran on Engine". The machine never
   connects, so its held tasks show it as away.
+- `personal`: two small projects of things at home; `--boards` uses it for the Personal board.
 - `none`: an empty board.
 
 ## Steps

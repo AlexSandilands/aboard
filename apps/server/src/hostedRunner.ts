@@ -12,6 +12,7 @@ import { canonicalPath, isInside } from "./sail/worktrees.ts";
 import { hostedRunnerConfig, hostedRunnerHome, type Config } from "./config.ts";
 import { AppError } from "./errors.ts";
 import { tailnetAddress } from "./http/addresses.ts";
+import type { RunnerHost } from "./integrations/types.ts";
 import { messageOf } from "./integrations/util.ts";
 import { withLogPrefix } from "./logging.ts";
 import { mainCheckoutOf } from "./services/projects.ts";
@@ -38,7 +39,9 @@ export interface HostedServer {
 export interface HostedRunnerDeps {
   /** The board's config, as it runs (its port known). */
   board: Config;
-  boardInstanceId: string;
+  /** Every board of this server, none of which the runner works for. */
+  boardInstanceIds: () => string[];
+  /** The default board, whose T3 token the runner uses. The setting itself is the server's, the same on each board. */
   boardServices: () => Services;
   /** startServer, passed in so this module needn't import the server that imports it. */
   start(config: Config): Promise<HostedServer>;
@@ -55,6 +58,13 @@ export interface HostedRunnerDeps {
   otherRunner?: () => Promise<string | null>;
   log?: Pick<Console, "info" | "warn">;
 }
+
+/** The instance ids of the boards a runner runs beside, in this process or this machine's service: never its own board's. */
+export const boardsBeside = (
+  config: Pick<Config, "hostedBy" | "besideBoards">,
+  runnerHost: Pick<RunnerHost, "localBoard">,
+): readonly string[] =>
+  config.besideBoards?.() ?? (config.hostedBy ? [config.hostedBy] : (runnerHost.localBoard()?.instanceIds ?? []));
 
 /** Where a call belongs. `ambiguous` carries the sentence to answer it with. */
 export type HostedRoute = { to: "board" } | { to: "runner"; url: string } | { to: "ambiguous"; message: string };
@@ -86,8 +96,11 @@ export interface HostedRunner {
   pairingCode(): HostedRunnerPairingCode;
   /** Drops the board it works for: its token stops working at once. */
   unpair(): HostedRunnerStatus;
-  /** Which store a call on this board's MCP or API belongs to. */
-  route(names: CallNames): HostedRoute;
+  /**
+   * Which store a call on this server's MCP or API belongs to. `boards` are the boards the call may be for: the one whose
+   * address it was sent to, or every one where the address names none.
+   */
+  route(names: CallNames, boards: readonly Services[]): HostedRoute;
   /** The runner this board started itself: whether it runs, and the runs that stopping it would end. */
   own(): { running: boolean; runs: number };
   /** Whether the runner runs now, so the board can tell its agents. */
@@ -150,7 +163,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
             `(\`${SERVER_LAUNCHER_NAME} service uninstall\`), or use that one.`,
         );
       }
-      const config = hostedRunnerConfig(deps.board, deps.boardInstanceId, setting.bind);
+      const config = hostedRunnerConfig(deps.board, deps.boardInstanceIds, setting.bind);
       // Its lines go to the board's log, so they carry a prefix: everything the runner starts inherits it.
       const started = await withLogPrefix("[runner]", () => deps.start(config));
       if (closed || byService()) {
@@ -210,7 +223,10 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
   };
 
   /** What `ref` names on each side: on the board, and as a task the runner holds or only refers to. */
-  function lookup(ref: string): { board: string | null; held: string | null; reference: string | null } {
+  function lookup(
+    ref: string,
+    boards: readonly Services[],
+  ): { board: { services: Services; id: string } | null; held: string | null; reference: string | null } {
     const find = (services: Services): string | null => {
       try {
         return services.tasks.resolveId(ref);
@@ -218,7 +234,13 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
         return null;
       }
     };
-    const board = find(deps.boardServices());
+    let board: { services: Services; id: string } | null = null;
+    for (const services of boards) {
+      const id = find(services);
+      if (!id) continue;
+      board = { services, id };
+      break;
+    }
     const services = active()?.ctx.services;
     const runner = services ? find(services) : null;
     const role = services && runner ? services.workingCopies.role(runner) : null;
@@ -307,7 +329,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       return this.status();
     },
 
-    route({ tasks, paths, projectIds }) {
+    route({ tasks, paths, projectIds }, boards) {
       const hosted = active();
       if (!hosted) return { to: "board" };
       const runner = { to: "runner" as const, url: hosted.url };
@@ -317,19 +339,19 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
 
       let board = false;
       let held = false;
-      const both: string[] = [];
+      const both: Array<{ ref: string; here: { services: Services; id: string } }> = [];
       for (const ref of tasks) {
-        const found = lookup(ref);
+        const found = lookup(ref, boards);
         // A number on both boards is never guessed, whether the runner holds its task or only refers to it (the
         // epic or a blocker of a task it holds): one call could otherwise act on the wrong board's task.
-        if ((found.held || found.reference) && found.board) both.push(ref);
+        if ((found.held || found.reference) && found.board) both.push({ ref, here: found.board });
         else if (found.held || found.reference) held = true;
         else if (found.board) board = true;
       }
       if (both.length > 0) {
         const services = hosted.ctx.services;
-        const lines = both.map((ref) => {
-          const here = deps.boardServices().tasks.summary(deps.boardServices().tasks.resolveId(ref));
+        const lines = both.map(({ ref, here: found }) => {
+          const here = found.services.tasks.summary(found.id);
           const there = services.tasks.summary(services.tasks.resolveId(ref));
           const owner = services.fleetAuth.pairings()[0]?.board.name ?? "another board";
           const whose =
@@ -359,7 +381,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       const services = hosted.ctx.services;
       const runnerProject = projectIds.some((id) => {
         const has = (s: Services) => s.projects.list().some((p) => p.id === id);
-        return has(services) && !has(deps.boardServices());
+        return has(services) && !boards.some(has);
       });
       return runnerProject ? runner : { to: "board" };
     },

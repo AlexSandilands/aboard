@@ -10,7 +10,9 @@ import { generateKeyBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
 import type { EventBus } from "../bus.ts";
 import { nowIso, parseJson, transaction, type Db } from "../db/database.ts";
+import type { DevicesRepo } from "../db/repos/devices.ts";
 import type { Repos } from "../db/repos/index.ts";
+import type { SettingsRepo } from "../db/repos/settings.ts";
 import { AppError } from "../errors.ts";
 import { loadSailStatus } from "./sail.ts";
 import { endQuietNotice, unreadNotifications } from "./notifications.ts";
@@ -89,9 +91,22 @@ interface Pending {
   timeZone: string | null;
 }
 
+/**
+ * What a board shares with the others on its server (ADR 0033): the devices, and the settings of this process or computer
+ * (`SERVER_SETTINGS` in boards/types.ts). A server with no list of boards (a runner, a test of one board) keeps them in
+ * the board's own database.
+ */
+export interface ServerData {
+  devices: DevicesRepo;
+  settings: SettingsRepo;
+  /** Runs `fn` in a transaction of its own database, which an archived board may write to as well. */
+  write: <T>(fn: () => T) => T;
+}
+
 export interface Core {
   db: Db;
   repos: Repos;
+  server: ServerData;
   bus: EventBus;
   t3Status: () => T3IntegrationStatus;
   /** The clock, swapped in by tests. */
@@ -123,6 +138,9 @@ export function createCore(deps: {
   bus: EventBus;
   t3Status: () => T3IntegrationStatus;
   now?: () => Date;
+  server?: ServerData;
+  /** Why this board can't be changed, or null: it is archived. */
+  readOnly?: () => string | null;
 }): Core {
   const { db, repos, bus } = deps;
   const now = deps.now ?? (() => new Date());
@@ -287,53 +305,58 @@ export function createCore(deps: {
     for (const event of events) bus.publish(event);
   };
 
+  const write: Core["write"] = (fn) => {
+    if (pending) return fn(effectsFor(pending));
+    const refused = deps.readOnly?.() ?? null;
+    if (refused) throw new AppError("CONFLICT", refused);
+    const p: Pending = {
+      tasks: new Set(),
+      replanned: new Set(),
+      workedOn: new Set(),
+      details: new Set(),
+      projects: new Set(),
+      deletedProjects: new Set(),
+      deletedTasks: new Set(),
+      labelColors: false,
+      sail: false,
+      finishing: new Set(),
+      notified: [],
+      notificationsChanged: false,
+      suggestions: false,
+      providers: false,
+      timeZone: null,
+    };
+    pending = p;
+    let result: ReturnType<typeof fn>;
+    try {
+      result = transaction(db, () => {
+        const fx = effectsFor(p);
+        const value = fn(fx);
+        if (beforeCommitHooks.length > 0) {
+          const tasks = [...new Set([...p.tasks, ...p.details])].filter((id) => !p.deletedTasks.has(id));
+          for (const hook of beforeCommitHooks)
+            hook({ tasks, replanned: [...p.replanned], workedOn: [...p.workedOn] }, fx);
+        }
+        readFinished(p);
+        dropLapsedDismissals(p);
+        return value;
+      });
+    } finally {
+      pending = null;
+    }
+    flush(p);
+    for (const hook of afterCommitHooks) hook();
+    return result;
+  };
+
   return {
     db,
     repos,
+    server: deps.server ?? { devices: repos.devices, settings: repos.settings, write: (fn) => write(() => fn()) },
     bus,
     t3Status: deps.t3Status,
     now,
-    write<T>(fn: (fx: Effects) => T): T {
-      if (pending) return fn(effectsFor(pending));
-      const p: Pending = {
-        tasks: new Set(),
-        replanned: new Set(),
-        workedOn: new Set(),
-        details: new Set(),
-        projects: new Set(),
-        deletedProjects: new Set(),
-        deletedTasks: new Set(),
-        labelColors: false,
-        sail: false,
-        finishing: new Set(),
-        notified: [],
-        notificationsChanged: false,
-        suggestions: false,
-        providers: false,
-        timeZone: null,
-      };
-      pending = p;
-      let result: T;
-      try {
-        result = transaction(db, () => {
-          const fx = effectsFor(p);
-          const value = fn(fx);
-          if (beforeCommitHooks.length > 0) {
-            const tasks = [...new Set([...p.tasks, ...p.details])].filter((id) => !p.deletedTasks.has(id));
-            for (const hook of beforeCommitHooks)
-              hook({ tasks, replanned: [...p.replanned], workedOn: [...p.workedOn] }, fx);
-          }
-          readFinished(p);
-          dropLapsedDismissals(p);
-          return value;
-        });
-      } finally {
-        pending = null;
-      }
-      flush(p);
-      for (const hook of afterCommitHooks) hook();
-      return result;
-    },
+    write,
     newId() {
       const id = supplied?.shift() ?? randomUUID();
       recording?.push(id);

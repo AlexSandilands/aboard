@@ -1,4 +1,5 @@
 import { useLocation, useSearch } from "@tanstack/react-router";
+import { pagePath } from "~/lib/boardAddress";
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { Board } from "~/components/board/Board";
 import {
@@ -15,7 +16,7 @@ import { useMarkTaskNotificationsRead } from "~/state/mutations";
 import { useSettingsNav, useTaskPanelPrefs } from "~/state/ui";
 
 /** The app loaded on the board itself, so a panel on its first board mount is restored, not opened. */
-const loadedOnBoard = typeof window !== "undefined" && window.location.pathname === "/";
+const loadedOnBoard = typeof window !== "undefined" && pagePath() === "/";
 let boardMounted = false;
 
 /**

@@ -34,7 +34,9 @@ import type { Automation, Runner } from "../sail/types.ts";
 import type { RunShell } from "./shellCommand.ts";
 import type { RunScript } from "./scriptRunner.ts";
 import type { EventBus } from "../bus.ts";
-import { boardUrlOf, type Config } from "../config.ts";
+import { boardLabel } from "../boards/label.ts";
+import type { BoardScope } from "../boards/types.ts";
+import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import type { SignInProvider } from "./signIn/types.ts";
 import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
@@ -140,7 +142,22 @@ export interface IntegrationDeps {
     | "port"
     | "webPort"
   > &
-    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn" | "bind" | "bucket">> & {
+    Partial<
+      Pick<
+        Config,
+        | "token"
+        | "webDist"
+        | "role"
+        | "releaseUrl"
+        | "hostedBy"
+        | "signIn"
+        | "bind"
+        | "bucket"
+        | "basePath"
+        | "pagePath"
+        | "boardRef"
+      >
+    > & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
       fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
@@ -155,6 +172,18 @@ export interface IntegrationDeps {
   bus: EventBus;
   /** Late-bound: services are created after integrations (they read t3Status). */
   services: () => Services;
+  /** The board's view of the server it shares with others; none for a runner, or a test of one board. */
+  server?: Pick<
+    BoardScope,
+    | "boardId"
+    | "priceList"
+    | "name"
+    | "boards"
+    | "defaultMachineName"
+    | "otherBackupRemote"
+    | "readOnly"
+    | "listCopyProblem"
+  >;
 }
 
 /** Test seams: replace process spawning and network access. */
@@ -281,11 +310,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     createHeadlessExecutor({
       ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
       userHome: deps.config.userHome,
-      boardMcp: () => ({ url: `http://127.0.0.1:${deps.config.port}/mcp`, token: deps.config.token ?? null }),
+      boardMcp: () => ({ url: boardMcpUrl(deps.config), token: deps.config.token ?? null }),
       runTools: {
         mint: (runId, scope, ttlMs) => {
           const { token, revoke } = runTools.tokens.mint(runId, scope, ttlMs);
-          return { url: `http://127.0.0.1:${deps.config.port}${RUN_TOOLS_PATH}`, token, revoke };
+          return {
+            url: `http://127.0.0.1:${deps.config.port}${deps.config.basePath ?? ""}${RUN_TOOLS_PATH}`,
+            token,
+            revoke,
+          };
         },
       },
       ...(overrides.driverFor ? { driverFor: overrides.driverFor } : {}),
@@ -295,10 +328,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const isCortex = deps.config.role === "cortex";
   /** This server as a link made on it names it, on a runner. */
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
+  // What this board starts on this computer reaches every board of the server over `/mcp`, so it is told which is its own.
+  const ownBoardRef = () => deps.config.boardRef?.() ?? null;
   const ownT3 = createT3Integration({
     t3Home: deps.config.t3Home,
     bus: deps.bus,
     services: deps.services,
+    boardRef: ownBoardRef,
     ...(overrides.fetch ? { fetch: overrides.fetch } : {}),
     ...(overrides.openSocket ? { openSocket: overrides.openSocket } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -389,6 +425,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.runGit ? { projectGit: overrides.runGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  /** Archiving or restoring a board makes all of this anew. */
+  const isArchived = () => (deps.server?.readOnly() ?? null) !== null;
   const bucketConfig = isCortex ? deps.config.bucket : null;
   const bucket = bucketConfig
     ? createBucketIntegration({
@@ -396,6 +434,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         store: createBucketStore(bucketConfig, overrides.bucketFetch ? { fetch: overrides.bucketFetch } : {}),
         services: deps.services,
         dbPath: deps.config.dbPath,
+        readOnly: isArchived(),
+        listProblem: () => deps.server?.listCopyProblem() ?? null,
         ...(overrides.log ? { log: overrides.log } : {}),
         ...(overrides.now ? { now: overrides.now } : {}),
       })
@@ -408,6 +448,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       bucket,
       cloneDir: deps.config.backupDefaultDir,
       instanceId: deps.config.instanceId,
+      defaultMachineName: () => deps.server?.defaultMachineName() ?? null,
+      otherRemote: () => deps.server?.otherBackupRemote() ?? null,
       fetch: overrides.backupFetch ?? fetch,
     });
   }
@@ -422,6 +464,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: backupGit ?? defaultRunGit,
     defaultDir: deps.config.backupDefaultDir,
     instanceId: deps.config.instanceId,
+    otherRemote: () => deps.server?.otherBackupRemote() ?? null,
   });
   /**
    * A moved thread's options (#234): the task's branches as its links name them, each on origin's refs so the new
@@ -480,6 +523,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     spawn: overrides.spawnTerminal ?? spawnTerminal,
     runGit: overrides.sailGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
+    boardRef: ownBoardRef,
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
     ...(isRunner
       ? {}
@@ -740,13 +784,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     cachePath: deps.config.modelPricesPath,
     fetch: overrides.modelPricesFetch ?? ((input, init) => fetch(input, init)),
     enabled: () => deps.services().settings.get().modelPriceFetch,
+    ...(deps.server ? { list: deps.server.priceList } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const fleetSecrets =
     overrides.fleet?.secrets ??
     (deps.config.fleetSecretsPath ? createFleetSecrets(deps.config.fleetSecretsPath) : createMemoryFleetSecrets());
-  const thisBoard = () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName });
+  const thisBoard = () => ({
+    instanceId: deps.config.instanceId,
+    name: boardLabel(deps.services().settings.get().machineName, deps.server),
+  });
   const connections = createMachineConnections({
     board: thisBoard,
     active: (deviceId) => deps.services().devices.active(deviceId),
@@ -1049,11 +1097,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     start() {
       if (!deps.config.pollers || started) return;
       started = true;
+      bucket?.start();
+      // Its images may still be on their way to or from the bucket. It does nothing else by itself.
+      if (isArchived()) return;
       loopMonitor.start();
       hosts.start();
       poller.start();
       backup.start();
-      bucket?.start();
       sail.start();
       modelPrices.start();
       // What these read and tidy is on the user's computer: T3 Code, sessions, worktrees, transcripts.
@@ -1216,7 +1266,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       return links;
     },
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),
-    messageT3Thread: (link, text) => t3.sendToThread(link, text, randomUUID()),
+    messageT3Thread: (link, text) => t3.sendToThread(link, text, randomUUID(), { asTyped: true }),
     async resolveLinkInput(input) {
       // A thread linked on a runner is in this machine's T3 Code: the link says so, for the board it is shown on.
       const here = (ref: T3ThreadRef): T3ThreadRef => (isRunner ? { ...ref, machine: thisMachine() } : ref);

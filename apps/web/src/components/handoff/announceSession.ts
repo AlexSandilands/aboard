@@ -1,5 +1,6 @@
 import type { AgentHarness, StartSessionResult } from "@repo/contracts";
-import { copyToClipboard } from "~/components/task/InlineInput";
+import { copyPrompt, copyToClipboard } from "~/components/task/InlineInput";
+import { forThisBoard } from "~/lib/boardAddress";
 import { toastManager } from "~/components/ui/toast";
 import { harnessLabel, startedDescription } from "./sessionLaunch.logic";
 
@@ -61,7 +62,7 @@ export function announceSession(
               children: "Copy prompt",
               onClick: () => {
                 toastManager.close(toastId);
-                copyToClipboard(prompt, "prompt");
+                copyPrompt(prompt, "prompt");
               },
             },
           }
@@ -70,7 +71,7 @@ export function announceSession(
   };
   // The CLI got a short pointer to the task; the full prompt goes on the clipboard to paste into it.
   if (result.shortPrompt) {
-    navigator.clipboard.writeText(prompt).then(
+    navigator.clipboard.writeText(forThisBoard(prompt)).then(
       () => announce(true),
       () => announce(false),
     );

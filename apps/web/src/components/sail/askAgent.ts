@@ -1,4 +1,5 @@
 import { toastManager } from "~/components/ui/toast";
+import { forThisBoard } from "~/lib/boardAddress";
 
 /**
  * "Ask an agent to fix": copies a prompt that hands an agent what went wrong, for the user to paste into a session of
@@ -6,7 +7,7 @@ import { toastManager } from "~/components/ui/toast";
  */
 export async function copyFixPrompt(prompt: string, done = "Prompt copied"): Promise<void> {
   try {
-    await navigator.clipboard.writeText(prompt);
+    await navigator.clipboard.writeText(forThisBoard(prompt));
     toastManager.add({
       type: "success",
       title: done,

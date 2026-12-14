@@ -67,6 +67,20 @@ describe("loop monitor", () => {
     runner.stop();
   });
 
+  it("hands over to another that was started when the one that runs stops", () => {
+    const [first, second, third] = [monitor(), monitor(), monitor()];
+    first.start();
+    second.start();
+    third.start();
+    second.stop();
+    first.stop();
+    tick(500);
+    expect(warn).toHaveBeenCalledTimes(1);
+    third.stop();
+    tick(500);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps an async job running until it settles, and forgets it then, even when it fails", async () => {
     let finish!: () => void;
     const job = track("GET /api/tasks/:id", () => new Promise<void>((resolve) => (finish = resolve)));

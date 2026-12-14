@@ -12,7 +12,8 @@ import { cn } from "~/lib/utils";
 import { useSetLabelColor, useSetTaskLabels } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { LabelChip, useLabelColors } from "./LabelChip";
-import { SUGGESTED_HUES, labelCounts, labelHue, labelStyle, shuffleHue, suggestLabels } from "./labels.logic";
+import { HueSwatches } from "./HueSwatches";
+import { labelCounts, labelHue, shuffleHue, suggestLabels } from "./labels.logic";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 
 const HUE_GRADIENT = `linear-gradient(to right, ${Array.from({ length: 13 }, (_, i) => `oklch(0.62 0.16 ${i * 30})`).join(", ")})`;
@@ -178,22 +179,7 @@ function ColorPopover({ label, colors }: { label: string; colors: Readonly<Recor
               {overridden || draft !== null ? `${hue}°` : "Auto"}
             </span>
           </div>
-          <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Suggested colours">
-            {SUGGESTED_HUES.map((h) => (
-              <button
-                key={h}
-                type="button"
-                aria-label={`Hue ${h}°`}
-                aria-pressed={hue === h}
-                style={labelStyle(h)}
-                className={cn(
-                  "h-6 cursor-pointer rounded-md bg-(--label) outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  hue === h && "ring-2 ring-foreground/70 ring-offset-1 ring-offset-popover",
-                )}
-                onClick={() => commit(h)}
-              />
-            ))}
-          </div>
+          <HueSwatches hue={hue} onPick={commit} />
           <input
             type="range"
             min={0}

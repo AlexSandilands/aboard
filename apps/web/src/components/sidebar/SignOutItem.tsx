@@ -2,7 +2,7 @@ import { SIGN_OUT_PATH } from "@repo/contracts";
 import { LogOutIcon } from "lucide-react";
 import { SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useReadOnly } from "~/state/connection";
+import { useOffline } from "~/state/connection";
 import { useInCloud } from "~/state/queries";
 
 /**
@@ -10,7 +10,7 @@ import { useInCloud } from "~/state/queries";
  * the server answers with a page that says so.
  */
 export function SignOutItem() {
-  const offline = useReadOnly();
+  const offline = useOffline();
   if (!useInCloud()) return null;
   return (
     <SidebarMenuItem className="ms-auto shrink-0">

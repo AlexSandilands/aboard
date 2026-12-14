@@ -41,6 +41,8 @@ import {
   linkBranches,
   type T3LaunchOptions,
   remoteRepo,
+  type BoardRef,
+  withBoardNote,
 } from "@repo/contracts";
 import { createWorktree, defaultBranchOf } from "../sail/worktrees.ts";
 import { AppError } from "../errors.ts";
@@ -238,6 +240,8 @@ export function createSessionLaunch(deps: {
   runGit: RunGit;
   /** Where the board keeps worktrees; sessions' go in its `sessions` folder. */
   worktreesDir: string;
+  /** The board, where a session here reaches several (withBoardNote). */
+  boardRef?: () => BoardRef | null;
   /** Refreshes a new session link's status, so the card shows it without waiting for the poll. */
   linked?: (linkId: string) => void;
   /** The machine holding a task, which makes a session's folder and link there; a board's only. */
@@ -395,8 +399,12 @@ export function createSessionLaunch(deps: {
 
     // The prompt as it can go on this command line, else a short one built from the task alone (the web app copies
     // the full prompt to the clipboard instead).
-    const fitted = textArgument(session.prompt, h.platform);
-    const short = () => session.short(h.platform);
+    const board = remote ? null : (deps.boardRef?.() ?? null);
+    // The name is the user's own text, so it is made safe for this command line; the id is what the agent passes.
+    const noted = (prompt: string) =>
+      withBoardNote(prompt, board && { id: board.id, name: nameArgument(board.name, h.platform) });
+    const fitted = textArgument(noted(session.prompt), h.platform);
+    const short = () => fitShort(noted(session.short(h.platform)), h.platform);
     let shortReason = "error" in fitted ? `The prompt couldn't go on the command line: ${fitted.error}.` : null;
     let argv = argvFor("value" in fitted ? fitted.value : short());
     let spec: LaunchSpec | null = null;

@@ -1,5 +1,5 @@
 import { ApiErrorBody, BRAND, FLEET_JOIN_PATH, JoinInfo, JoinResult, type JoinInput } from "@repo/contracts";
-import { safeOrigins } from "../fleetClient.ts";
+import { safeBoardAddresses } from "../fleetClient.ts";
 
 // The machine's side of joining a board with a short code (docs/features/fleet.md#joining-with-a-code, ADR 0031). It only
 // gets the credential: `<id>-server connect` keeps it for the runner, and anything else on the machine may do the same.
@@ -49,7 +49,7 @@ const ask = (origin: string, init: RequestInit = {}) =>
 
 /** Which board answers at `url`, and at which of its addresses. */
 async function findBoard(url: string): Promise<{ origin: string; info: JoinInfo }> {
-  for (const origin of await safeOrigins(url)) {
+  for (const origin of await safeBoardAddresses(url)) {
     const res = await ask(origin).catch(() => null);
     if (!res) continue;
     const info = JoinInfo.safeParse(await res.json().catch(() => null));

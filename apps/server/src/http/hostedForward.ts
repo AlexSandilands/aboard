@@ -1,6 +1,8 @@
+import { splitBoardPath } from "@repo/contracts";
 import type { Hono } from "hono";
 import { AppError } from "../errors.ts";
 import type { CallNames, HostedRunner } from "../hostedRunner.ts";
+import type { Services } from "../services/types.ts";
 import { errorResponse } from "./respond.ts";
 
 // Calls on this board that belong to the runner it hosts for another board (hostedRunner.ts): agents on this machine
@@ -15,7 +17,8 @@ const DECODED_HEADERS = ["content-encoding", "content-length", "transfer-encodin
 /** Sends `request` (with `body`, read already) to the same path on the runner at `base`, and returns its answer. */
 export async function forwardToRunner(base: string, request: Request, body?: string): Promise<Response> {
   const from = new URL(request.url);
-  const to = new URL(`${from.pathname}${from.search}`, base);
+  // The runner has no boards: what is in front of the path is this server's.
+  const to = new URL(`${splitBoardPath(from.pathname).path}${from.search}`, base);
   const headers = new Headers(request.headers);
   for (const name of HOP_HEADERS) headers.delete(name);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
@@ -45,6 +48,36 @@ export function callNames(args: Args): CallNames {
   };
 }
 
+/** A tool call as it was sent. */
+export interface ToolCall {
+  id?: unknown;
+  name: string;
+  args: Args;
+  /** The whole body, to pass on as it came. */
+  text: string;
+}
+
+/** The tool call `request` is, read from a copy; "batch" for several in one, null for anything else. */
+export async function toolCallOf(request: Request): Promise<ToolCall | "batch" | null> {
+  const text = await request.clone().text();
+  let call: JsonRpcCall | JsonRpcCall[];
+  try {
+    call = JSON.parse(text) as JsonRpcCall | JsonRpcCall[];
+  } catch {
+    return null;
+  }
+  if (Array.isArray(call)) return call.some((one) => one?.method === "tools/call") ? "batch" : null;
+  if (!call || typeof call !== "object" || call.method !== "tools/call") return null;
+  const args = call.params?.arguments;
+  const named = typeof call.params?.name === "string" ? call.params.name : "";
+  return {
+    id: call.id,
+    name: named,
+    args: args && typeof args === "object" && !Array.isArray(args) ? (args as Args) : {},
+    text,
+  };
+}
+
 interface JsonRpcCall {
   jsonrpc?: unknown;
   id?: unknown;
@@ -56,21 +89,17 @@ interface JsonRpcCall {
  * The answer to a call on this board's `/mcp` that isn't the board's, or null to run it here: a tool call about a
  * task the runner holds goes to the runner; one whose task number names a task on each is refused, with both ids.
  */
-export async function routeMcpCall(hosted: HostedRunner, request: Request): Promise<Response | null> {
+export async function routeMcpCall(
+  hosted: HostedRunner,
+  boards: readonly Services[],
+  request: Request,
+): Promise<Response | null> {
   if (!hosted.running()) return null;
-  const text = await request.clone().text();
-  let call: JsonRpcCall;
-  try {
-    call = JSON.parse(text) as JsonRpcCall;
-  } catch {
-    return null;
-  }
-  if (!call || typeof call !== "object" || Array.isArray(call) || call.method !== "tools/call") return null;
-  const args = call.params?.arguments;
-  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  const route = hosted.route(callNames(args as Args));
+  const call = await toolCallOf(request);
+  if (!call || call === "batch") return null;
+  const route = hosted.route(callNames(call.args), boards);
   if (route.to === "board") return null;
-  if (route.to === "runner") return forwardToRunner(route.url, request, text);
+  if (route.to === "runner") return forwardToRunner(route.url, request, call.text);
   return Response.json({
     jsonrpc: "2.0",
     id: call.id ?? null,
@@ -90,11 +119,11 @@ const fromBrowser = (request: Request): boolean =>
  * and changes it through the board's address as an agent does, and a number both boards use is refused. Never a
  * browser's: the board's own pages show only its own tasks.
  */
-export function registerHostedRunnerForwarding(app: Hono, hosted: HostedRunner): void {
+export function registerHostedRunnerForwarding(app: Hono, hosted: HostedRunner, services: Services): void {
   const forward = async (c: Parameters<Parameters<Hono["use"]>[1]>[0], next: () => Promise<void>) => {
     const ref = c.req.param("ref");
     if (!ref || fromBrowser(c.req.raw)) return next();
-    const route = hosted.route({ tasks: [ref], paths: [], projectIds: [] });
+    const route = hosted.route({ tasks: [ref], paths: [], projectIds: [] }, [services]);
     // A number both boards use is refused here as on MCP, with both ids: never guessed to be this board's.
     if (route.to === "ambiguous") {
       return errorResponse(c, new AppError("CONFLICT", route.message.replace(/^CONFLICT: /, "")));
