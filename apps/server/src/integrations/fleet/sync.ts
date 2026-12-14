@@ -1007,12 +1007,16 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     resuming.add(machineId);
     try {
       for (const { taskId } of services().holds.replacedOn(machineId)) {
+        // In the trash, where a restore brings it back with what is kept here.
+        if (!onBoard(taskId)) continue;
         const task = services().tasks.summary(taskId);
         // Taken elsewhere, finished or put back since: whoever goes on with it starts from the fork all the same.
         const goesOn = task.status === "in_progress" || task.status === "review";
         if (!goesOn || task.hold || task.archivedAt !== null || task.manual || isUnapproved(task)) continue;
         const project = services().projects.get(task.projectId);
         if ((task.runOn ?? project.runOn) !== machineId || !connectedTo(machineId)) continue;
+        // The user went on with it here meanwhile: it goes once that agent has stopped.
+        if (agentAtWorkOn(task, now().getTime(), null)) continue;
         const failed = resumeFailedAt.get(taskId);
         if (failed !== undefined && now().getTime() - failed < HAND_BACK_RETRY_MS) continue;
         // Until the user has chosen its folder there, it waits here.

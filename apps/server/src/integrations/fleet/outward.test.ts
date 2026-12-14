@@ -449,12 +449,12 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
 });
 
 describe("the connect command", { timeout: 30_000 }, () => {
-  const command = async (runner: RunningServer, args: string[], token = "") => {
+  const command = async (runner: RunningServer, args: string[], token = "", shown = false) => {
     const lines: string[] = [];
     const config = { ...(runner.ctx.config as Config) };
     const code = await runConnectCommand(args, {
       config,
-      readSecret: () => Promise.resolve(`${token}\n`),
+      readSecret: () => Promise.resolve({ secret: `${token}\n`, shown }),
       out: (line) => lines.push(line),
     });
     expect(lines.join("\n")).not.toContain(token || "nothing was given");
@@ -559,6 +559,11 @@ describe("the connect command", { timeout: 30_000 }, () => {
       const told = await withCode(runner, [board.url, token]);
       expect(told).toMatchObject({ code: 1, text: expect.stringContaining("That is a credential, not a code") });
       expect(told.text).not.toContain(token);
+      // Nor typed at the prompt, which shows it.
+      expect(await command(runner, [board.url], token, true)).toMatchObject({
+        code: 1,
+        text: expect.stringContaining("it stays on this screen"),
+      });
       for (const wrong of ["K7P4", "K7P4-9QXM-22", "K7P4/9QXM", "https"]) {
         expect(await withCode(runner, [board.url, wrong])).toMatchObject({
           code: 1,

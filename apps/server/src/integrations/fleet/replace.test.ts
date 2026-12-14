@@ -123,6 +123,15 @@ async function setup() {
     await board.integrations.fleetSync.handOverReplaced(machine.id);
   };
   const detail = (id: string) => services.tasks.detail(id);
+  /** Reaches the machine until the task is there: a pass that is on its way already takes another's place. */
+  const goesThere = (id: string) =>
+    vi.waitFor(
+      async () => {
+        await reachFresh();
+        expect(detail(id).hold?.machineId).toBe(machine.id);
+      },
+      { timeout: 10_000 },
+    );
   const card = async (id: string) =>
     ((await (await board.request("/api/fleet")).json()) as FleetResponse).machines.find((m) => m.id === id)!;
   return {
@@ -139,12 +148,14 @@ async function setup() {
     add,
     handOver,
     startOnEngine,
+    sync,
     wipe,
     replaceWith,
     replace,
     refused,
     setUpOnFresh,
     reachFresh,
+    goesThere,
     detail,
     card,
   };
@@ -352,5 +363,53 @@ describe("replacing a machine", () => {
     expect(t.detail(task.id).hold).toBeNull();
     await t.board.integrations.fleetSync.handOver(task.id, t.machine.id, "user");
     expect(t.detail(task.id).workingBranch?.from).toBe(worktree.branch);
+  });
+
+  it.each(["planned", "done"] as const)("still forks a task that was pushed and then %s there", async (status) => {
+    const t = await setup();
+    const { task, worktree } = await t.startOnEngine("Ship it");
+    t.engine.services.tasks.move(task.id, { status }, "claude");
+    await t.sync();
+    expect(t.detail(task.id)).toMatchObject({ status, hold: { machineId: t.machine.id } });
+    await t.wipe();
+    await t.replace();
+    expect(t.services.holds.replaced(task.id)).toMatchObject({ branch: worktree.branch, handOver: false });
+    if (status === "done") t.services.tasks.move(task.id, { status: "in_progress" }, "user");
+    t.setUpOnFresh();
+    await t.reachFresh();
+    expect(t.detail(task.id).hold).toBeNull();
+    await t.board.integrations.fleetSync.handOver(task.id, t.machine.id, "user");
+    expect(t.detail(task.id).workingBranch?.from).toBe(worktree.branch);
+  });
+
+  it("passes over a waiting task in the trash, which goes there once it is restored", async () => {
+    const t = await setup();
+    const { task: trashed } = await t.startOnEngine("Trashed");
+    const { task: other } = await t.startOnEngine("Ship it");
+    await t.wipe();
+    await t.replace();
+    t.services.tasks.delete([trashed.id], {}, "user");
+    t.setUpOnFresh();
+    await t.goesThere(other.id);
+    expect(t.services.holds.replaced(trashed.id)).toMatchObject({ handOver: true });
+    t.services.tasks.restore([trashed.id], "user");
+    await t.goesThere(trashed.id);
+  });
+
+  it("leaves a waiting task here while an agent on the board's computer works on it", async () => {
+    const t = await setup();
+    const { task } = await t.startOnEngine("Gone on with here");
+    const { task: other } = await t.startOnEngine("Ship it");
+    await t.wipe();
+    await t.replace();
+    const agentSession = { harness: "claude-code" as const, sessionId: randomUUID(), cwd: "/work/app" };
+    const own = t.services.links.add(task.id, { agentSession }, "claude");
+    t.services.links.setSnapshot(own.id, { status: "busy", inApp: false });
+    t.setUpOnFresh();
+    // The one after it goes, so the pass has been at both.
+    await t.goesThere(other.id);
+    expect(t.detail(task.id).hold).toBeNull();
+    t.services.links.setSnapshot(own.id, { status: "idle", inApp: false });
+    await t.goesThere(task.id);
   });
 });

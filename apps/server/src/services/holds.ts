@@ -586,6 +586,9 @@ export function createHoldsService(
           if (started) {
             deps.endMachineRuns?.(machineId, `${machine.name} was replaced by a new install`, taskId);
             holds.setReplaced({ taskId, machineId, replacedAt, branch, handOver: true });
+          } else if (branch) {
+            // Put back or finished after work on it was pushed: it stays here, but the old install may push there still.
+            holds.setReplaced({ taskId, machineId, replacedAt, branch, handOver: false });
           }
           endHold(taskId, machine, true);
           if (!task) continue;

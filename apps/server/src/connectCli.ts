@@ -27,14 +27,14 @@ import { looksLikeJoinCode } from "./services/oneTimeCode.ts";
 export const CONNECT_USAGE = `Usage:
   ${SERVER_LAUNCHER_NAME} connect <url> [code]   connect this machine to the board at that address, with the code its
                                       Add machine window shows. Asks for the code when it is left out. A
-                                      credential made there by hand works too, from standard input only
+                                      credential made there by hand works too, piped in only
   ${SERVER_LAUNCHER_NAME} connect status         the board this machine connects to, and whether it is connected
   ${SERVER_LAUNCHER_NAME} connect stop           stop connecting to it and forget the credential`;
 
 export interface ConnectDeps {
   config: Config;
-  /** The code, asked for at a terminal, or whatever standard input holds: a code or a credential. */
-  readSecret: () => Promise<string>;
+  /** The code, asked for at a terminal (`shown`: it stays on the screen), or whatever standard input holds. */
+  readSecret: () => Promise<{ secret: string; shown: boolean }>;
   out: (line: string) => void;
   /** How long to wait for the running runner to connect. */
   waitMs?: number;
@@ -121,7 +121,14 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
   const file = createConnectionFile(config.homeDir);
   // Before asking for anything: an address it won't be sent to shouldn't cost the user a code.
   await safeOrigins(url);
-  const secret = given ?? (await readSecret()).trim();
+  const read = given === undefined ? await readSecret() : null;
+  const secret = given ?? read?.secret.trim();
+  if (read?.shown && secret?.includes(".")) {
+    throw new ConnectError(
+      "That is a credential, not a code, and it stays on this screen. Revoke it on the board, and use a code from its " +
+        "Add machine window. A script gives a credential from standard input.",
+    );
+  }
   if (!secret) {
     throw new ConnectError(
       `No code given. Make one on the board under Add machine, then run \`${SERVER_LAUNCHER_NAME} connect ${url} <code>\`.`,
@@ -227,15 +234,15 @@ export async function runConnectCommand(args: string[], deps: ConnectDeps = defa
 }
 
 /** Asks for the code at a terminal; from a pipe, reads all of it. */
-async function askForCode(): Promise<string> {
+async function askForCode(): Promise<{ secret: string; shown: boolean }> {
   if (!process.stdin.isTTY) {
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-    return Buffer.concat(chunks).toString("utf8");
+    return { secret: Buffer.concat(chunks).toString("utf8"), shown: false };
   }
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    return await prompt.question("The code the board shows under Add machine: ");
+    return { secret: await prompt.question("The code the board shows under Add machine: "), shown: true };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ABORT_ERR")
       throw new ConnectError("Cancelled. Nothing was changed.");

@@ -639,8 +639,11 @@ revoked, and its runs end as the board last knew them. Asked twice, the second d
 | Done | They keep saying they ran there |
 
 **Started tasks wait** for their project to be set up on the new install. `replaced_holds` keeps which, and
-`fleetSync.handOverReplaced` looks at it each time the machine is reached, so a restart loses nothing. No agent starts by
-itself.
+`fleetSync.handOverReplaced` looks at it each time the machine is reached, so a restart loses nothing. One in the trash, or
+with an agent at work on it on the board's own computer, waits until that changes. No agent starts by itself.
+
+**One that was pushed and then put back or finished** stays on the board, but is kept in `replaced_holds` too: the old
+install may still push to its branch, so whoever is handed it next starts from a fork.
 
 **What can't carry over** was only on the old disk: each project's folder, the agents' logins, T3 Code and work that was
 never pushed.
