@@ -83,6 +83,7 @@ import { cn } from "~/lib/utils";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
 import { useDeleteCustomAutomation, useExportCustomAutomation } from "~/state/customAutomations";
+import { useReadOnly } from "~/state/connection";
 import { useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
 import { useSetSailScope } from "~/state/mutations";
@@ -476,6 +477,7 @@ function AutomationDetail({
 }) {
   const { automation, entry, reach, custom, lastRun, previewRuns, onConfig } = item;
   const board = useBoardMode(item);
+  const readOnly = useReadOnly();
   const navigate = useNavigate();
   // A field drawn in another's row (`inRowOf`), or set in the Where it runs table, gets no row of its own.
   const { essential, advanced } = splitFieldsByTier(automation.fields.filter((f) => !f.inRowOf && !f.inWhereTable));
@@ -600,16 +602,14 @@ function AutomationDetail({
                 <>
                   <span className="font-medium text-foreground">Off for the board.</span> {onInProjectsText(reach)},{" "}
                   {reach.projects.length === 1 ? "which sets its own" : "which set their own"}.{" "}
-                  <EditingControls>
-                    <button
-                      type="button"
-                      className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
-                      disabled={pending || !board.ready}
-                      onClick={board.offEverywhere}
-                    >
-                      Turn off everywhere
-                    </button>
-                  </EditingControls>
+                  <button
+                    type="button"
+                    className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
+                    disabled={pending || !board.ready || readOnly}
+                    onClick={board.offEverywhere}
+                  >
+                    Turn off everywhere
+                  </button>
                 </>
               ) : (
                 modeDescription(boardSwitchValue(entry.mode) as "off" | "preview" | "on", automation, checkScript)
