@@ -2,13 +2,11 @@ import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configWith, type Config } from "../config.ts";
 import type { BoardRecord } from "../db/repos/boards.ts";
+import { boardInBucket } from "../bucketConfig.ts";
+import { BOARD_DB_FILE, BOARDS_FOLDER } from "./onDisk.ts";
 
 // Where each board's files are (ADR 0033): the first board's in the data dir itself, as they were before a server could
 // hold several, and every other board's in a folder of its own.
-
-/** The folder in the data dir with every board but the first. Cortex's image has Litestream watch it. */
-export const BOARDS_FOLDER = "boards";
-export const BOARD_DB_FILE = "data.sqlite";
 
 type Place = Pick<BoardRecord, "id" | "first">;
 
@@ -24,19 +22,9 @@ export function boardConfig(config: Config, board: Place): Config {
     dbPath: join(folder, BOARD_DB_FILE),
     worktreesDir: join(folder, "worktrees"),
     attachmentsDir: join(folder, "attachments"),
-    ...(config.bucket ? { bucket: { ...config.bucket, path: boardBucketPath(config.bucket.path, board) } } : {}),
+    ...(config.bucket ? { bucket: boardInBucket(config.bucket, board, BOARD_DB_FILE) } : {}),
   });
 }
-
-const trimmed = (path: string): string => path.replace(/^\/+|\/+$/g, "");
-
-/** Where in the bucket the server's own database is copied to: beside the first board's, so neither is in the other. */
-export const serverBucketPath = (path: string): string => `${trimmed(path)}-server`;
-/** Where in the bucket every board but the first is, each in a folder named after its id. */
-export const boardsBucketPath = (path: string): string => `${trimmed(path)}-boards`;
-/** Where in the bucket a board's database is copied to. Litestream names it after the file it watches. */
-export const boardBucketPath = (path: string, { id, first }: Place): string =>
-  first ? path : `${boardsBucketPath(path)}/${id}/${BOARD_DB_FILE}`;
 
 /** What the first board has in the data dir. The rest of that folder is the server's and the other boards'. */
 const FIRST_BOARDS_OWN = [

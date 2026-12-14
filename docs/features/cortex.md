@@ -130,7 +130,7 @@ at home the machines are in the Fleet and nobody signs in. Three groups:
 A machine gets its credential by [joining with a code](fleet.md#joining-with-a-code), or by hand from the page for a script.
 
 Devices aren't in the board's own [backup file](backup.md): on a server filled from one, the owner signs in and adds them
-again. The [bucket](#the-image) has the whole database, devices included, so a server restored from it takes the same
+again. The [bucket](#the-image) has the server's list too, devices included, so a server restored from it takes the same
 tokens, those revoked after that copy was made too. The page reminds the owner to look through the list.
 
 #### What only the owner changes
@@ -188,7 +188,7 @@ docker buildx build -f apps/cortex/Dockerfile -t cortex .
 
 The second line runs it the way a host does, with throwaway volumes and an S3 server beside it: starting without a bucket,
 taking over root's volume, copying to the bucket, coming back on an empty volume with a pasted image, going back to an
-earlier time, and backing up over SSH to a git server that stands in for GitHub.
+earlier time, several boards and a bucket from before there were several, and backing up over SSH to a git server that stands in for GitHub.
 `.github/workflows/cortex-image.yml` does both on a PR that touches the image.
 
 The container starts `src/entrypoint.ts`, which
@@ -197,8 +197,8 @@ The container starts `src/entrypoint.ts`, which
    `PORT`, the volume's path and the redirect URL from `RAILWAY_PUBLIC_DOMAIN`. What is set by hand wins, and a blank
    variable counts as unset;
 2. takes over the volume, which hosts mount as root's, and runs as `node` from then on;
-3. with a bucket set, writes Litestream's config outside the volume and asks it for the board if the volume has none. A
-   bucket that can't be read, or half its variables, stops the start;
+3. with a bucket set, writes Litestream's config outside the volume and [brings back](#several-boards) every board the
+   volume hasn't got. A bucket that can't be read, or half its variables, stops the start;
 4. becomes `litestream replicate` with the server as its child, or the server itself without a bucket, after a
    warning. It also warns when nothing is mounted at the data dir.
 
@@ -216,8 +216,30 @@ credential. `litestream <arguments>` as the container's command runs Litestream 
 | `ABOARD_BUCKET_PATH` | The folder in it, `cortex` by default |
 | `ABOARD_BUCKET_PATH_STYLE` | Whether the bucket goes in the path. By default with any endpoint but Railway's |
 
-Litestream copies the database only; the server copies [pasted images](attachments.md#in-a-cloud-servers-bucket) itself, to
-the folder `<ABOARD_BUCKET_PATH>-images`. Both read the variables with `apps/server/src/bucketConfig.ts`.
+Litestream copies the databases only; the server copies [pasted images](attachments.md#in-a-cloud-servers-bucket) itself.
+Both read the variables with `apps/server/src/bucketConfig.ts`, which also says what goes where.
+
+##### Several boards
+
+A server with [several boards](boards.md) has each of them in the bucket, and the list that says which there are:
+
+| In the bucket                                        | What                                                                 |
+| ---------------------------------------------------- | -------------------------------------------------------------------- |
+| `<ABOARD_BUCKET_PATH>-server/`                       | `server.sqlite`: the list of boards, the devices, the server's settings |
+| `<ABOARD_BUCKET_PATH>/`, `<ABOARD_BUCKET_PATH>-images/` | The first board and its images, as before there could be several  |
+| `<ABOARD_BUCKET_PATH>-boards/<id>/data.sqlite/`, `…/images/` | Every other board and its images                              |
+
+- **Copying.** Litestream watches the `boards` folder (`replicateConfig`), so a board made while the server runs is copied
+  without a restart.
+- **Bringing back.** The list comes first, then each board on it, archived ones too (`restoreConfig`, as Litestream only
+  restores what its config names). One whose copy can't be read stops the start, and the log says which. One the bucket has no copy
+  of is a warning, and the Boards page shows that it couldn't be opened. Without a list in the bucket, the bucket is from
+  before this and has one board.
+- **An archived board** changes no more, but images pasted just before may still have to get there. Its database takes no
+  writes, so what was copied is remembered in memory (`imageCopies.remembered`).
+- **A deleted board's** copies go after seven days (`BUCKET_KEEPS_MS`), as far back as the list can be taken
+  (`boards/bucketCopies.ts`). Until then the list from before the deletion
+  [brings it back](../guide/hosting.md#going-back-to-an-earlier-time).
 
 The image has `git` and `ssh` for the [backup to GitHub](#backup-to-a-github-repository), taken from Alpine's packages in a
 build stage of their own. It has no `gh`, so what reads pull requests and issues doesn't work in it.
@@ -279,7 +301,8 @@ cookie secret changes it can't be read: Settings says so and offers a new key.
 
 - **The database in the bucket.** Litestream runs beside the server and has nothing to ask, so `databaseCopy.ts` compares the
   files it leaves: the newest change on the volume with the newest in the bucket, once a minute. A change that isn't there
-  after a minute counts as stuck. Litestream's own error is in the server's log.
+  after a minute counts as stuck. Litestream's own error is in the server's log. The list of boards is checked the same way,
+  and every board shows its trouble.
 - **The images in the bucket:** how many are copied, waiting, or without a file on the server, and the last error.
 - **GitHub:** the last run, the last good one and the last error, from `GET /api/backup/status`. They are held in memory, so a
   restart forgets them until the next run.
@@ -675,7 +698,9 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/http/publicGuard.ts` | The guard, `ownerOnly`, `asInternal` |
 | `apps/server/src/http/caller.ts` | `deviceOf`: whose credential a request came with |
 | `apps/server/src/http/routes/fleetConnect.ts` | Where a machine connects |
-| `apps/server/src/bucketConfig.ts` | The bucket's variables, for the image and the server |
+| `apps/server/src/bucketConfig.ts` | The bucket's variables and its folders, for the image and the server |
+| `apps/server/src/boards/onDisk.ts` | Where a server's databases are, for the image and the server |
+| `apps/server/src/boards/bucketCopies.ts` | How far the list's copy is, and deleting the copies of deleted boards |
 | `apps/server/src/integrations/bucket/` | The S3 client, the images' copies and how far the database's is |
 | `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts` | The backup's keys, its git, and setting it up |
 | `apps/server/src/services/secrets.ts` | The encrypted store |

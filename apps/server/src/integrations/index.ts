@@ -173,7 +173,17 @@ export interface IntegrationDeps {
   /** Late-bound: services are created after integrations (they read t3Status). */
   services: () => Services;
   /** The board's view of the server it shares with others; none for a runner, or a test of one board. */
-  server?: Pick<BoardScope, "boardId" | "priceList" | "name" | "boards" | "defaultMachineName" | "otherBackupRemote">;
+  server?: Pick<
+    BoardScope,
+    | "boardId"
+    | "priceList"
+    | "name"
+    | "boards"
+    | "defaultMachineName"
+    | "otherBackupRemote"
+    | "readOnly"
+    | "listCopyProblem"
+  >;
 }
 
 /** Test seams: replace process spawning and network access. */
@@ -415,6 +425,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.runGit ? { projectGit: overrides.runGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  /** Archiving or restoring a board makes all of this anew. */
+  const isArchived = () => (deps.server?.readOnly() ?? null) !== null;
   const bucketConfig = isCortex ? deps.config.bucket : null;
   const bucket = bucketConfig
     ? createBucketIntegration({
@@ -422,6 +434,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         store: createBucketStore(bucketConfig, overrides.bucketFetch ? { fetch: overrides.bucketFetch } : {}),
         services: deps.services,
         dbPath: deps.config.dbPath,
+        readOnly: isArchived(),
+        listProblem: () => deps.server?.listCopyProblem() ?? null,
         ...(overrides.log ? { log: overrides.log } : {}),
         ...(overrides.now ? { now: overrides.now } : {}),
       })
@@ -1083,11 +1097,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     start() {
       if (!deps.config.pollers || started) return;
       started = true;
+      bucket?.start();
+      // Its images may still be on their way to or from the bucket. It does nothing else by itself.
+      if (isArchived()) return;
       loopMonitor.start();
       hosts.start();
       poller.start();
       backup.start();
-      bucket?.start();
       sail.start();
       modelPrices.start();
       // What these read and tidy is on the user's computer: T3 Code, sessions, worktrees, transcripts.

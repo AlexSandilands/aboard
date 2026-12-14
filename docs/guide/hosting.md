@@ -286,7 +286,7 @@ Tasks that were on the server before it had approvals count as approved.
 ## Backups
 
 There are two, and you can have both. A **bucket** has the whole server, to within seconds, and an empty server starts again
-from it. A **GitHub repository** has the board as files with a history, every hour, to bring back one task or all of them.
+from it. A **GitHub repository** has a board as files with a history, every hour, to bring back one task or all of them.
 **Settings → Board → Data** shows how both are doing, and warns when you have neither.
 
 ### The bucket
@@ -300,12 +300,12 @@ in the image, and the images pasted into tasks beside it. Railway's template doe
 | `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | A key that may read, write and delete in it |
 | `ABOARD_BUCKET_ENDPOINT` | The storage's address, such as `https://<account>.r2.cloudflarestorage.com`. Leave it out on AWS |
 | `ABOARD_BUCKET_REGION` | Its region, where it has one |
-| `ABOARD_BUCKET_PATH` | The folder in the bucket: `cortex` unless set. Images go in one beside it, `cortex-images` |
+| `ABOARD_BUCKET_PATH` | The folder in the bucket: `cortex` unless set. The images, the other boards and their list go in folders beside it, such as `cortex-images` |
 | `ABOARD_BUCKET_PATH_STYLE` | `true` or `false`: whether the bucket's name goes in the address's path. Set it only if the storage's own guide says so |
 
 With none set the server runs without a bucket and says so in its log each time it starts.
 
-The bucket holds the whole board, the credentials of your devices (as hashes) included, so keep it private. Your variables
+The bucket holds every board, the credentials of your devices (as hashes) included, so keep it private. Your variables
 aren't in it: keep the cookie secret somewhere safe too.
 
 ### Backing up to GitHub
@@ -324,14 +324,15 @@ backup, so add them again on a new server.
 
 ### Bringing the board back
 
-Start the server with the same variables and an **empty volume**. It finds no board there, takes the one from the bucket
-and goes on copying to it. Pasted images follow in
+Start the server with the same variables and an **empty volume**. It finds no board there, takes all of them from the bucket
+and goes on copying to it. Archived boards come back archived. Pasted images follow in
 the background.
 
 You can move to another machine like this too. Stop the old server first, since two that write to one folder of a bucket
 spoil the backup.
 
-If the bucket can't be read, the server doesn't start. It would otherwise begin an empty board in its place.
+If the bucket can't be read, or the copy of one board in it, the server doesn't start, and its log says which board it is.
+It would otherwise begin an empty board in its place.
 
 **From GitHub, without a bucket:**
 
@@ -355,11 +356,19 @@ docker compose up -d
 
 The board it replaces stays on the volume as `replaced.sqlite`. Delete it once you are sure.
 
+That is the first board. Every other has a folder of its own, which **Settings → Boards** shows: put it in place of `/data` in
+both commands, as in `-o /data/boards/k3f9x2ab/earlier.sqlite /data/boards/k3f9x2ab/data.sqlite` and
+`cd /data/boards/k3f9x2ab`.
+
+**A board you deleted** can be brought back the same way for seven days. Use `server.sqlite` in place of `data.sqlite`
+everywhere in both commands, with a time before you deleted it. That file is the list of boards, so the server then takes the missing one from
+the bucket as it starts.
+
 On Railway, go back to a day instead: pick a backup in the service's **Backups** tab, click **Restore**, then **Deploy** the
 change. There are only backups to pick from if the **Daily** schedule was on.
 
-Either way, the devices are those of that time too: one you revoked since then is let in again. Look through
-the list under **Settings → Integrations → Devices** and revoke it once more.
+With a backup on Railway, or an earlier `server.sqlite`, the devices are those of that time too: one you revoked since then is
+let in again. Look through the list under **Settings → Integrations → Devices** and revoke it once more.
 
 ## Upgrading
 

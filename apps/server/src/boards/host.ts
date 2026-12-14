@@ -15,7 +15,6 @@ import type { Config } from "../config.ts";
 import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord } from "../db/repos/boards.ts";
-import { SERVER_DB_FILE } from "../db/serverDatabase.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { HostedRunner } from "../hostedRunner.ts";
 import { machinesOf } from "../http/routes/devices.ts";
@@ -27,10 +26,12 @@ import { withLogPrefix } from "../logging.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
 import { createFailureLimit } from "../services/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
+import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
 import { boardConfig, boardFolder, removeBoardFiles } from "./folders.ts";
 import { createMirror, takeIn } from "./mirror.ts";
-import { startWork } from "./runtime.ts";
+import { startArchived, startWork } from "./runtime.ts";
+import { SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
 import { followZone } from "./zone.ts";
@@ -135,6 +136,17 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     log,
   );
   store.onWrite(() => mirror.changed());
+  const copies =
+    config.role === "cortex" && config.bucket && !inMemory
+      ? createBucketCopies({
+          bucket: config.bucket,
+          homeDir: config.homeDir,
+          boards: store.boards,
+          log,
+          ...(overrides?.bucketFetch ? { fetch: overrides.bucketFetch } : {}),
+          ...(overrides?.now ? { now: overrides.now } : {}),
+        })
+      : null;
 
   const defaultId = (): string => {
     const all = records();
@@ -189,6 +201,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         ? `The board "${record.name}" is archived, so nothing on it can be changed. The user can restore it in Settings, under Boards.`
         : null;
     },
+    listCopyProblem: () => copies?.problem() ?? null,
     zoneSet(zone, moved) {
       for (const { record, ctx } of running()) {
         try {
@@ -262,9 +275,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   };
   const start = (runtime: Runtime): void => {
     const record = store.boards.get(runtime.id);
-    if (!started || !runtime.ctx || runtime.stop || !record || record.archivedAt !== null) return;
+    if (!started || !runtime.ctx || runtime.stop || !record) return;
     const { ctx } = runtime;
-    const begin = () => startWork(ctx, { pollers: config.pollers });
+    const work = record.archivedAt === null ? startWork : startArchived;
+    const begin = () => work(ctx, { pollers: config.pollers });
     // Its lines say which board they are about, once there is another.
     runtime.stop = record.first ? begin() : withLogPrefix(`[${record.name}]`, begin);
   };
@@ -518,8 +532,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     start() {
       started = true;
       for (const runtime of runtimes.values()) start(runtime);
+      if (config.pollers) copies?.start();
     },
     close() {
+      copies?.stop();
       mirror.flush();
       for (const close of closing) close();
       for (const runtime of runtimes.values()) shut(runtime);

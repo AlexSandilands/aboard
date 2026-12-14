@@ -1,8 +1,23 @@
+import { join } from "node:path";
 import { SIGN_IN_CALLBACK_PATH, brandEnv } from "@repo/contracts";
-import type { BucketConfig } from "@repo/server/bucket";
+import {
+  boardInBucket,
+  boardsBucketPath,
+  BUCKET_KEEPS_MS,
+  serverBucketPath,
+  type BucketConfig,
+} from "@repo/server/bucket";
+import {
+  BOARD_DB_FILE,
+  boardDatabase,
+  BOARDS_FOLDER,
+  boardsOnDisk,
+  SERVER_DB_FILE,
+  type BoardPlace,
+} from "@repo/server/on-disk";
 
-// What the image makes of the environment its host gives it (docs/features/cortex.md#the-image). Pure, so it can be
-// tested without a container; entrypoint.ts acts on it.
+// What the image makes of the environment its host gives it (docs/features/cortex.md#the-image). Apart from
+// entrypoint.ts, which acts on it, so it can be tested without a container.
 
 export type Env = Record<string, string | undefined>;
 
@@ -32,33 +47,73 @@ export function serverEnv(env: Env): Env {
   return { ...env, ...Object.fromEntries(set) };
 }
 
-/** Litestream's config for copying `dbPath` to `bucket`. */
-export function litestreamConfig(bucket: BucketConfig, dbPath: string): string {
+/** A database, or a folder of them that Litestream watches, and the folder in the bucket it is copied to. */
+interface Entry {
+  at: { path: string } | { dir: string; pattern: string; recursive: boolean; watch: boolean };
+  to: string;
+}
+
+function litestreamConfig(bucket: BucketConfig, entries: readonly Entry[]): string {
   const config = {
-    dbs: [
-      {
-        path: dbPath,
-        replica: {
-          type: "s3",
-          bucket: bucket.name,
-          path: bucket.path,
-          endpoint: bucket.endpoint ?? undefined,
-          region: bucket.region ?? undefined,
-          "access-key-id": bucket.accessKeyId,
-          "secret-access-key": bucket.secretAccessKey,
-          // Most stores need it, and it does no harm in the rest. Litestream only does it for the ones it knows.
-          "sign-payload": true,
-          "force-path-style": bucket.pathStyle,
-          // As Litestream does for Tigris under its own address.
-          ...(bucket.railway ? { "require-content-md5": false } : {}),
-        },
+    dbs: entries.map(({ at, to }) => ({
+      ...at,
+      replica: {
+        type: "s3",
+        bucket: bucket.name,
+        path: to,
+        endpoint: bucket.endpoint ?? undefined,
+        region: bucket.region ?? undefined,
+        "access-key-id": bucket.accessKeyId,
+        "secret-access-key": bucket.secretAccessKey,
+        // Most stores need it, and it does no harm in the rest. Litestream only does it for the ones it knows.
+        "sign-payload": true,
+        "force-path-style": bucket.pathStyle,
+        // As Litestream does for Tigris under its own address.
+        ...(bucket.railway ? { "require-content-md5": false } : {}),
       },
-    ],
-    // How far back a restore can go. Deleted images are kept in the bucket as long (DELETED_IMAGE_MS in
-    // apps/server/src/services/imageCopies.ts).
-    snapshot: { interval: "24h", retention: "168h" },
+    })),
+    // How far back a restore can go.
+    snapshot: { interval: "24h", retention: `${BUCKET_KEEPS_MS / 3_600_000}h` },
   };
   // JSON is YAML, whose strings may also spell a character by its code. Litestream expands `$NAME` in the file before it
   // reads it as YAML, so a $ in a key has to hide from that.
   return JSON.stringify(config, null, 2).replaceAll("$", "\\x24");
 }
+
+const listEntry = (bucket: BucketConfig, dataDir: string): Entry => ({
+  at: { path: join(dataDir, SERVER_DB_FILE) },
+  to: serverBucketPath(bucket),
+});
+const FIRST: BoardPlace = { id: "", first: true };
+const boardEntry = (bucket: BucketConfig, dataDir: string, board: BoardPlace): Entry => ({
+  at: { path: boardDatabase(dataDir, board) },
+  to: boardInBucket(bucket, board, BOARD_DB_FILE).path,
+});
+
+/**
+ * Litestream's config for copying every database in `dataDir` to the bucket. It watches the boards' folder, so a board
+ * made while the server runs is copied too, to the place `restoreConfig` looks for it in.
+ */
+export function replicateConfig(bucket: BucketConfig, dataDir: string): string {
+  const watched = { dir: join(dataDir, BOARDS_FOLDER), pattern: BOARD_DB_FILE, recursive: true, watch: true };
+  return litestreamConfig(bucket, [
+    listEntry(bucket, dataDir),
+    boardEntry(bucket, dataDir, FIRST),
+    { at: watched, to: boardsBucketPath(bucket) },
+  ]);
+}
+
+/** The config for bringing databases back, which Litestream only does for those it is told of by name. */
+export function restoreConfig(bucket: BucketConfig, dataDir: string, boards: readonly BoardPlace[]): string {
+  return litestreamConfig(bucket, [
+    listEntry(bucket, dataDir),
+    ...boards.map((board) => boardEntry(bucket, dataDir, board)),
+  ]);
+}
+
+/**
+ * The boards to look for in the bucket: those the server's list has, archived ones too. Without a list it is a server
+ * from before there was one, or a new one, and has the first board at most.
+ */
+export const boardsToRestore = (dataDir: string): Array<BoardPlace & { name: string | null }> =>
+  boardsOnDisk(dataDir) ?? [{ ...FIRST, name: null }];

@@ -38,3 +38,9 @@ export function startWork(ctx: AppContext & { db: Db }, { pollers }: { pollers: 
     clearInterval(trashTimer);
   };
 }
+
+/** What is left of that for an archived board: its images still go to the bucket, or come back from it. */
+export function startArchived({ integrations }: AppContext, { pollers }: { pollers: boolean }): () => void {
+  if (pollers) integrations.start();
+  return () => integrations.stop();
+}

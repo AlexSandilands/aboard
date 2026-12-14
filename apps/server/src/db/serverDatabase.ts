@@ -6,8 +6,6 @@ import { configure, transaction, type Db } from "./database.ts";
 // and the few settings that describe the process or this computer. Its schema is numbered by itself, apart from the
 // boards'.
 
-export const SERVER_DB_FILE = "server.sqlite";
-
 /** In order; an index past the end is a newer version's. Never edit one that shipped: add another. */
 const MIGRATIONS: readonly string[] = [
   `

@@ -16,6 +16,9 @@ the server's. With one board nothing shows that there could be more, apart from 
 | `<data dir>/data.sqlite`, and beside it | The first board: the one the server had before it could hold several               |
 | `<data dir>/boards/<id>/`            | Every other board, with the same files                                                |
 
+Each board is [backed up to GitHub](backup.md#several-boards) and to a cloud server's [bucket](cortex.md#several-boards)
+by itself.
+
 `server.sqlite` has migrations of its own, numbered by `PRAGMA user_version` (`db/serverDatabase.ts`). A newer version's
 file stops the start, and so does a list that can't be read: starting without it would lose boards.
 
@@ -30,10 +33,11 @@ The first board's database keeps a copy of the devices and the server's settings
 read-only, and the agents at work for the other boards. A runner, and a test of one board, have no `ctx.server`.
 
 - **Archived**: opened with `PRAGMA query_only`, its services refuse every write, its timers aren't started and its routes
-  refuse anything but a read. Pages can still read it.
+  refuse anything but a read. Pages can still read it. On Cortex only its images go on to the bucket (`startArchived`).
 - **Failed**: its address answers why it couldn't be opened, and still lists the boards (`createClosedApp`). **Try again**
   opens it again. The server doesn't start when no board can be opened.
 - **Deleted**: its folder goes at once, or at the next start if a file is in use. Its machines' credentials are revoked.
+  Its copies in a cloud server's [bucket](cortex.md#several-boards) go after seven days.
 
 `boards.changed` is published on every board when the list changes.
 

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./bucket": "./src/bucketConfig.ts",
+    "./on-disk": "./src/boards/onDisk.ts",
     "./run": "./src/run.ts"
   },
   "scripts": {

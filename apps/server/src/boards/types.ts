@@ -62,6 +62,8 @@ export interface BoardScope extends ServerData {
   /** Where the other boards here are backed up to, for one that has no backup yet. */
   otherBackupRemote: () => string | null;
   readOnly: () => string | null;
+  /** Why the latest changes to the list of boards aren't in a cloud server's bucket. */
+  listCopyProblem: () => string | null;
   zoneSet: (zone: string, moved: boolean) => void;
   agentsElsewhere: () => number;
   wrongCodes: FailureLimit;
