@@ -19,13 +19,13 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   `logbook_entries` row for each `fx.log`, and `BoardEvent`s published after COMMIT. Mark what changed with
   `fx.task` / `fx.project` / `fx.detail` so open browsers update.
 - Services throw `AppError` codes from `errors.ts` (`NOT_FOUND`, `VALIDATION`, `CONFLICT`,
-  `PLAN_REQUIRED`, `NEEDS_RUNNER`, `INTERNAL`). Routes and tools map them; don't build error responses by hand.
+  `PLAN_REQUIRED`, `NEEDS_RUNNER`, `NEEDS_APPROVAL`, `INTERNAL`). Routes and tools map them; don't build error responses by hand.
 - Schema changes are new numbered files in `db/migrations/`. Never edit a shipped migration.
 - The server binds `127.0.0.1` unless the user opts in to `private`. Keep the Host/Origin guard in `http/guard.ts` intact
   ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)). A cloud server has a guard of its own instead,
   `http/publicGuard.ts`, where every path needs a credential unless its list names it
   ([ADR 0026](../../docs/decisions/0026-cortex-sign-in-and-devices.md)). Who is asking is `deviceOf(c)`; what only the
-  owner may do goes behind `ownerOnly`; and a connection that outlives its request asks `services.devices.active`
+  owner may do goes behind `ownerOnly`, or in `OWNERS_WRITES` when it decides what a task is started with; and a connection that outlives its request asks `services.devices.active`
   again before it sends.
 - A board answers other computers one path, `GET /fleet/connect`, where a machine opens its connection with a `runner`
   device's credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)). The board's calls go back
@@ -42,6 +42,11 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   `project.workspaceRoot` is null. Code that uses the user's computer answers `needsRunner(…)` there: a new method of
   `Integrations` says where it stands in `CLOUD_STANDS` (`integrations/cortex.ts`), a new way to start a process is
   refused in `withoutComputer`, and a service or route that does it otherwise refuses by itself.
+- On a cloud board nothing starts on a task its owner hasn't approved
+  ([Approval](../../docs/features/cortex.md#approval)). A new way to start an agent on a task calls
+  `services.approvals.start` first; one of Sail's checks
+  `isUnapproved(task)` (not `needsApproval`, which is what to show and follows the status). Code that changes tasks for somebody other
+  than the request it runs in says who with `asRequester`.
 - A task a connected machine holds is changed on that machine. Change tasks only through the service methods (they
   are wrapped in `services/heldEdits.ts`, which queues the edit for the machine); a new method that changes a task
   needs a route there, or its change is overwritten by the machine's next log entry. Print a task's number with

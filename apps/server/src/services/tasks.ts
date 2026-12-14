@@ -32,6 +32,7 @@ import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
+import type { ApprovalsService } from "./approvals.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { ImportsModule } from "./imports.ts";
 import type { LabelsModule } from "./labels.ts";
@@ -177,6 +178,7 @@ export function createTasksService(
     imports: () => ImportsModule;
     templates: TemplatesService;
     relations: () => RelationsModule;
+    approvals: () => Pick<ApprovalsService, "forNew">;
     attachments: AttachmentsService;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
     usage?: Pick<UsageService, "taskUsage">;
@@ -618,6 +620,7 @@ export function createTasksService(
           runOn: null,
           ranOn: null,
           workingBranch: null,
+          ...deps.approvals().forNew({ imports: input.sourceUrl ?? null, cameFrom: input.cameFrom }),
         };
         repos.tasks.insert(task);
         fx.log(task.id, actor, "created", {

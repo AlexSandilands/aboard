@@ -6,6 +6,7 @@ import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
 import type { HeldFreshness } from "../integrations/fleet/freshness.ts";
 import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
+import { asRequester } from "../services/requester.ts";
 import type { Services } from "../services/types.ts";
 import { agentHold } from "./limits.ts";
 import type { Placement } from "./placement.ts";
@@ -176,7 +177,8 @@ export function createSailEngine(deps: {
         self(() => s.sail.update(run.id, patch));
       };
       // The action's synchronous part counts as the engine's own write; changes it makes after an await don't.
-      const result = await self(() =>
+      const requester = { kind: "automation" as const, id: automation.key, name: automation.title };
+      const perform = () =>
         automation.act(candidate, {
           services: s,
           runner: { start: (request) => runner.start(request, update) },
@@ -189,8 +191,8 @@ export function createSailEngine(deps: {
           actor: SAIL_ACTOR,
           update,
           ...(standby ? { standby } : {}),
-        }),
-      );
+        });
+      const result = await self(() => asRequester(requester, perform));
       const finished = self(() => s.sail.finish(run.id, result));
       logEnded(s, finished, startedAt);
       ended(finished);

@@ -2,6 +2,7 @@ import { BOARD_REVIEWER, type ModelChoice, type T3ThreadSnapshot } from "@repo/c
 import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
+import { underGate } from "../test/signIn.ts";
 import type { HeadlessJob, HeadlessReview } from "./headlessReview.ts";
 import { AGENT_REVIEW_GRACE_MS, createReviewFallbacks, REVIEW_GRACE_MS } from "./reviewFallbacks.ts";
 
@@ -101,6 +102,19 @@ describe("review fallbacks", () => {
     expect(jobs).toEqual([]);
     expect(round()).toMatchObject({ status: "failed", error: "The task became a manual task" });
     expect(s.tasks.summary(task.id).attention).toEqual([]);
+  });
+
+  it("keeps a round waiting while its task isn't approved: no nudge, no board review", async () => {
+    const { h, s, task, fallbacks, advance, round, sent, jobs } = setup({ headless: true });
+    underGate(h);
+    s.tasks.move(task.id, { status: "review" }, "user");
+    advance(PAST_AGENT_GRACE);
+    await fallbacks.tick();
+    expect([sent, jobs, round()?.status]).toEqual([[], [], "pending"]);
+    underGate(h, false);
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect(jobs).toHaveLength(1);
   });
 
   it("nudges the T3 thread at once when the user moved the card, then reviews headless if it stays quiet", async () => {

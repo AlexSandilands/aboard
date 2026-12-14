@@ -10,6 +10,7 @@ import {
   type MachineSailAck,
 } from "@repo/contracts";
 import { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import { GATED_STATE } from "../db/repos/index.ts";
 import type { Core } from "./core.ts";
 import { swapId } from "./workingCopies.ts";
 
@@ -155,6 +156,7 @@ export function createRunnerSailService(
       }
 
       repos.workingCopies.setState(STATE_KEY, JSON.stringify(config));
+      repos.workingCopies.setState(GATED_STATE, config.approvals ? "1" : "0");
       fx.sail();
     });
     return config.projects.filter((p) => !projectFor(p.id));

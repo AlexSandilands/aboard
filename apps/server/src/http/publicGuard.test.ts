@@ -160,6 +160,48 @@ describe("a cloud server's guard", () => {
     expect(await status("/fleet/status")).toBe(404);
   });
 
+  it("leaves what a start is made of to the owner's browser", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const open = new Set<string>();
+    const tasks = /^\/api\/(?:tasks|phases|steps|links|recurring|notifications|labels|demo)\//;
+    for (const { method, path } of h.app.routes) {
+      if (["ALL", "GET"].includes(method) || path.includes("*") || !path.startsWith("/api/") || tasks.test(path)) {
+        continue;
+      }
+      const res = await h.request(path.replace(/:\w+(\{[^}]*\})?/g, "x"), { method, json: {} });
+      if (res.status !== 403) open.add(`${method} ${path}`);
+    }
+    // A route added later shows up here: is it something a start is made of?
+    expect([...open].toSorted()).toEqual([
+      "POST /api/attachments",
+      "POST /api/backup/check-remote",
+      "POST /api/backup/github-repo",
+      "POST /api/backup/import-tasks",
+      "POST /api/backup/restore-task",
+      "POST /api/backup/restore-tasks",
+      "POST /api/backup/run",
+      "POST /api/integrations/t3/connect",
+      "POST /api/integrations/t3/import",
+      "POST /api/integrations/t3/import-projects",
+      "POST /api/integrations/t3/test",
+      "POST /api/model-prices/refresh",
+      "POST /api/projects",
+      "POST /api/projects/:id/recurring",
+      "POST /api/providers/antigravity/t3-links/repair",
+      "POST /api/tasks",
+    ]);
+
+    // The stored prompt of a hand-off the owner starts with one click, and Sail's own switch.
+    const handoff = { json: { customHandoffs: [] }, method: "PATCH" };
+    expect((await h.request("/api/settings", handoff)).status).toBe(403);
+    expect((await h.request("/api/settings")).status).toBe(200);
+    const on = { method: "PUT", json: { mode: "on" } };
+    expect((await h.request("/api/sail/board/start_planned", on)).status).toBe(403);
+    const browser = await signInBrowser(h);
+    expect((await browser.request("/api/settings", handoff)).status).toBe(200);
+    expect((await browser.request("/api/sail/board/start_planned", on)).status).toBe(200);
+  });
+
   it("lets the server call itself for a machine that holds tasks", async () => {
     const h = createTestHarness({ role: "cortex" });
     const call = createMachineToolCaller(h.app, h);

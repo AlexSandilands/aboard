@@ -1,5 +1,6 @@
 import {
   agentAtWorkOn,
+  isUnapproved,
   SAIL_ACTIVE_STATUSES,
   SAIL_ACTOR,
   SAIL_TASK_SESSIONS,
@@ -50,6 +51,7 @@ export function sessionRefusal(
     return `${ref} is in ${task.status === "done" ? "Done" : "Backlog"}: sessions start only on tasks In Progress or in Review`;
   }
   if (task.blocked) return `${ref} is blocked by unfinished tasks`;
+  if (isUnapproved(task)) return `${ref} needs approval, which only the user gives`;
   if (!project.workspaceRoot && !project.t3ProjectId) {
     return `${project.title} has neither a folder nor a T3 project for a session to work in`;
   }

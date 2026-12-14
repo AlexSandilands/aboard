@@ -28,7 +28,7 @@ import {
 } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useBoard } from "~/state/queries";
+import { useBoard, useInCloud } from "~/state/queries";
 import { useDialogs, usePalette } from "~/state/ui";
 import { useSavedViews } from "~/state/views";
 import { activeView, canAddView } from "~/components/views/views.logic";
@@ -66,6 +66,7 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
   const filtered = activeFilterCount(filters) > 0;
   const scopedProjectIds = useMemo(() => scopedProjects.map((p) => p.id), [scopedProjects]);
   const newGeneralTask = useNewGeneralTask();
+  const inCloud = useInCloud();
   // With the task panel closed this header reaches the window's right edge and the native controls.
   const atRightEdge = useSelectedTaskId() === null;
 
@@ -83,12 +84,15 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
         Board
       </h1>
       {/* One snapshot for the filter chips, which move with the board's left edge as the sidebar slides. */}
-      <div data-vt-left className="flex min-w-0 items-center gap-2">
+      <div data-vt-left className="flex min-w-0 items-center gap-2 max-sm:overflow-hidden">
         <FiltersActive />
-        <ActiveEpicFilter />
-        <ActiveLabelFilters selected={selectedLabels} onChange={(labels) => void setLabelFilter(labels)} />
+        {/* No room for these on a phone: the pill counts them, and the menu lists them. */}
+        <div className="contents max-sm:hidden">
+          <ActiveEpicFilter />
+          <ActiveLabelFilters selected={selectedLabels} onChange={(labels) => void setLabelFilter(labels)} />
+        </div>
       </div>
-      <div data-vt-move className="ms-auto flex items-center gap-1.5">
+      <div data-vt-move className="ms-auto flex items-center gap-1.5 max-sm:gap-0.5">
         <EditingControls>
           <Tooltip>
             <TooltipTrigger
@@ -140,6 +144,15 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
               >
                 Needs attention only
               </MenuCheckboxItem>
+              {/* Only a board in the cloud has the gate. A view saved there can still turn it on here, so it shows then. */}
+              {inCloud || filters.approval ? (
+                <MenuCheckboxItem
+                  checked={filters.approval}
+                  onCheckedChange={(approval) => void setFilters({ approval })}
+                >
+                  Needs approval
+                </MenuCheckboxItem>
+              ) : null}
               <MenuCheckboxItem checked={filters.hasPr} onCheckedChange={(hasPr) => void setFilters({ hasPr })}>
                 Has PR
               </MenuCheckboxItem>
@@ -174,9 +187,9 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
         </Menu>
         <Button variant="outline" size="xs" onClick={() => usePalette.getState().openPalette()}>
           <SearchIcon />
-          <span className="text-muted-foreground">Search</span>
+          <span className="text-muted-foreground max-sm:sr-only">Search</span>
           {paletteShortcut ? (
-            <KbdGroup>
+            <KbdGroup className="max-sm:hidden">
               <Kbd>{paletteShortcut}</Kbd>
             </KbdGroup>
           ) : null}
@@ -346,7 +359,7 @@ function FiltersActive() {
   return (
     <span
       role="status"
-      className="inline-flex h-6 max-w-64 min-w-0 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/8 ps-1.5 pe-0.5 text-xs text-foreground/80"
+      className="inline-flex h-6 max-w-64 min-w-0 shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/8 ps-1.5 pe-0.5 text-xs text-foreground/80 max-sm:shrink"
     >
       {view ? (
         <BookmarkIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
@@ -354,7 +367,15 @@ function FiltersActive() {
         <ListFilterIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
       )}
       <span className="min-w-0 truncate">
-        {view ? view.name : `${count} ${count === 1 ? "filter" : "filters"} active`}
+        {view ? (
+          view.name
+        ) : (
+          <>
+            {count}
+            {/* A phone's header has room for the number only. */}
+            <span className="max-sm:sr-only"> {count === 1 ? "filter" : "filters"} active</span>
+          </>
+        )}
       </span>
       <Button variant="ghost-muted" size="icon-micro" aria-label="Reset filters" onClick={() => void reset()}>
         <XIcon />

@@ -26,6 +26,7 @@ import {
   prFixedReply,
   prFixSessionMarker,
   prQuestionReply,
+  isUnapproved,
   notStartedSummary,
   prAutomationsApply,
   prProblems,
@@ -992,7 +993,8 @@ export const fixPrs = defineAutomation({
         // An integration epic's own PR into the default branch is fixed too, for conflicts only: the epic stays open
         // (Done included, once its tasks are) until the user merges it.
         const epicBranch = task.kind === "epic" ? task.integrationBranch : null;
-        if (task.archivedAt !== null || task.manual) return [];
+        // An agent that writes code on an unapproved task would be a start of it (services/approvals.ts).
+        if (task.archivedAt !== null || task.manual || isUnapproved(task)) return [];
         // A task's own PRs wait for the task to start: one linked from Backlog or Planned isn't anyone's work yet.
         if (task.kind === "epic" ? !epicBranch : !prAutomationsApply(task.status)) return [];
         const links = task.links.flatMap((link) => {
@@ -1270,6 +1272,9 @@ export const fixPrs = defineAutomation({
     // Moved back to Backlog or Planned since the pass chose it.
     if (task.kind !== "epic" && !prAutomationsApply(task.status)) {
       return { status: "skipped", release: true, summary: notStartedSummary(task.number, task.status) };
+    }
+    if (isUnapproved(task)) {
+      return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: it needs approval` };
     }
     const { state, headOid } = link.snapshot;
     if (state === "merged" || state === "closed") {

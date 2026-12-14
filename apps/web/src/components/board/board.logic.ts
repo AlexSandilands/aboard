@@ -234,7 +234,7 @@ export function buildLanes(
     filters.inProgressOnly === true ||
     epicFilter !== null ||
     (filters.taskFilters !== undefined && hasTaskOwnFilters(filters.taskFilters));
-  // The filters that look at a card itself: In progress, and status, tier, Sail flag, blocked and priority.
+  // The filters that look at a card itself: In progress, and status, tier, Sail flag, approval, blocked and priority.
   const passesTaskFilters = (task: TaskSummary) =>
     (!filters.inProgressOnly || task.status === "in_progress") &&
     (!filters.taskFilters || matchesTaskOwnFilters(task, filters.taskFilters));

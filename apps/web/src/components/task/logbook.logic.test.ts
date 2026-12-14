@@ -58,6 +58,13 @@ describe("describeEvent", () => {
     expect(line({ tier: null, reason: null })).toMatchObject({ text: "cleared the suggested model", quote: null });
   });
 
+  it("describes the approval gate", () => {
+    const text = (type: string, payload?: Record<string, unknown>) => describeEvent(event(type, payload), ctx).text;
+    expect(text("approved", { how: "start" })).toBe("approved this by starting it");
+    expect(text("approved", { how: "spoken" })).toBe("approved this with your spoken yes");
+    expect(text("approval_cancelled")).toBe("changed this, so approve it again");
+  });
+
   it("describes the local review loop", () => {
     const text = (type: string, payload: Record<string, unknown>) => describeEvent(event(type, payload), ctx);
     expect(text("review_opened", { round: 1, trigger: "move" }).text).toBe("opened review round 1 (moved to Review)");

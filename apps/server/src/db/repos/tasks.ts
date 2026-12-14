@@ -1,5 +1,8 @@
+import { z } from "zod";
 import {
   MovedTo,
+  TaskApproval,
+  TaskOrigin,
   TaskPrReviewers,
   WorkingBranch,
   overrideValue,
@@ -87,7 +90,30 @@ export interface TaskRecord {
   ranOn: RanOnRecord | null;
   /** The branch its work goes on since it was reassigned to another machine; null for one that never was. */
   workingBranch: WorkingBranch | null;
+  /** Which credential made it; null on a board at home, and for a task from before origins were recorded. */
+  origin: TaskOrigin | null;
+  /**
+   * The owner's yes that it may be started; null for none. Written with `setApproval` only. A board at home reads it
+   * nowhere, though its tasks from before the gate have the migration's mark.
+   */
+  approval: StoredApproval | null;
 }
+
+/** An approval with what was approved, to tell a later change from it (services/approvals.ts). */
+export const StoredApproval = TaskApproval.extend({
+  /** The fingerprint of the approved text; null when it isn't known yet, for a task from before the gate. */
+  content: z.string().nullable(),
+  /** The project and machine it was approved for; null as for `content`, and on a machine, which decides neither. */
+  place: z.string().nullable(),
+  /** The task changed after it started, so what it says now isn't what was approved. */
+  drifted: z.boolean().default(false),
+  /**
+   * An agent started on what was approved, on a machine: what the task came to say after that is the work's own. False
+   * again once the task is back in Backlog or Planned.
+   */
+  begun: z.boolean().default(false),
+});
+export type StoredApproval = z.infer<typeof StoredApproval>;
 
 /** A machine a task ran on. `machineId` is null once the machine is unknown here (a restore on another board). */
 export interface RanOnRecord {
@@ -140,6 +166,8 @@ interface TaskRow {
   ran_on_machine_name: string | null;
   ran_on_machine_prefix: string | null;
   working_branch_json: string | null;
+  origin_json: string | null;
+  approval_json: string | null;
 }
 
 /** A stored reviewers override, or null when it is none of the shapes (a hand-edited database). */
@@ -193,6 +221,9 @@ const toRecord = (r: TaskRow): TaskRecord => ({
       ? { machineId: r.ran_on_machine_id, name: r.ran_on_machine_name, prefix: r.ran_on_machine_prefix ?? "" }
       : null,
   workingBranch: WorkingBranch.safeParse(parseJson(r.working_branch_json)).data ?? null,
+  origin: TaskOrigin.safeParse(parseJson(r.origin_json)).data ?? null,
+  // One that can't be read is none: the task waits for the owner rather than start on it.
+  approval: StoredApproval.safeParse(parseJson(r.approval_json)).data ?? null,
 });
 
 const toRow = (t: TaskRecord): TaskRow => ({
@@ -239,6 +270,8 @@ const toRow = (t: TaskRecord): TaskRow => ({
   ran_on_machine_name: t.ranOn?.name ?? null,
   ran_on_machine_prefix: t.ranOn?.prefix ?? null,
   working_branch_json: t.workingBranch ? JSON.stringify(t.workingBranch) : null,
+  origin_json: t.origin ? JSON.stringify(t.origin) : null,
+  approval_json: t.approval ? JSON.stringify(t.approval) : null,
 });
 
 export interface TaskFilter {
@@ -411,8 +444,24 @@ export function createTasksRepo(sql: Sql) {
     insert(t: TaskRecord): void {
       sql.insert("tasks", { ...toRow(t) });
     },
+    /** Everything but the origin, which never changes, and the approval, which only `setApproval` writes. */
     update(t: TaskRecord): void {
-      sql.update("tasks", { ...toRow(t) });
+      const { origin_json: _origin, approval_json: _approval, ...row } = toRow(t);
+      sql.update("tasks", row);
+    },
+    setApproval(id: string, approval: StoredApproval | null): void {
+      sql.run("UPDATE tasks SET approval_json = ? WHERE id = ?", approval ? JSON.stringify(approval) : null, id);
+    },
+    clearApprovals(): void {
+      sql.run("UPDATE tasks SET approval_json = NULL");
+    },
+    /** Tasks approved without a record of what was approved, the trash included (services/approvals.ts' `seal`). */
+    unsealed(): TaskRecord[] {
+      return sql
+        .all<TaskRow>(
+          "SELECT * FROM tasks WHERE approval_json IS NOT NULL AND json_extract(approval_json, '$.content') IS NULL",
+        )
+        .map(toRecord);
     },
     /** Hard delete; events, plan and links cascade, and tasks closed against it lose the pointer (SET NULL). */
     delete(id: string): void {

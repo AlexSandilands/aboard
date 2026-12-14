@@ -71,10 +71,11 @@ stop() {
   [ "$code" = 0 ] || fail "it stopped with $code"
 }
 
-# sql <statement>: runs it on the board's database, as the server's user
+# sql <statement>: runs it on the board's database, as the server's user. Litestream locks the database for a moment
+# as it copies, so this waits for that as long as the server does (busy_timeout in apps/server/src/db/database.ts).
 sql() {
   docker exec -u node "$server" node -e '
-    const db = new (require("node:sqlite").DatabaseSync)("/data/data.sqlite");
+    const db = new (require("node:sqlite").DatabaseSync)("/data/data.sqlite", { timeout: 5000 });
     console.log(JSON.stringify(db.prepare(process.argv[1]).all()));' "$1"
 }
 
