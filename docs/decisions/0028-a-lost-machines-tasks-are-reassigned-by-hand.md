@@ -25,7 +25,8 @@ The outline was decided on #347, with the same rules for a board at home and a c
   the task is refused and written in the Logbook, with the text it wrote there. Nothing is merged in and nothing is
   thrown away.
 - **Each machine writes only to a branch of its own.** The new machine makes a fresh branch on origin at what was last
-  pushed, and the pull request goes on from that one. The old branch is kept as a record.
+  pushed, and the pull request goes on from that one. The old branch is kept as a record. The same goes for a task taken
+  back without its machine and handed to another while the first hasn't let go.
 - **The old machine, once it hears, stops the agent and pushes what it had left** to the branch that work was on. Nobody
   force-pushes: work that can't be pushed plainly stays on the machine, and the Logbook says where.
 - **A machine that answers goes through the same steps first**, before the task leaves it, so the new one starts from
@@ -35,6 +36,8 @@ The outline was decided on #347, with the same rules for a board at home and a c
 
 - Two agents may work on one task for a while, but never on one branch, so neither can lose the other's commits. What
   the old one did after the fork has to be picked up from its branch by hand.
+- A task taken back without its machine and worked on on the board's own computer stays on its branch, as the user may
+  only want to close it. The machine may still push there until it hears; neither forces, so the second push is refused.
 - A task passed on leaves a branch, and often an open pull request, behind each time. The user closes them.
 - The user's word is needed even when a machine is plainly gone. An automation that reassigns would have to be a
   decision of its own.

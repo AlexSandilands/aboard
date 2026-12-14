@@ -136,7 +136,7 @@ export function createRunnerRelease(deps: {
     copies.setLeaving(taskId, true);
     const stopped = await deps.stopper.stop(taskId, `${label} is on another machine now`);
     const root = s.projects.get(task.projectId).workspaceRoot;
-    const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [] };
+    const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [], branches: [] };
     if (!root) return nothing;
     // Read again: the stop may have linked or ended something.
     const now = s.tasks.summary(taskId);
@@ -185,7 +185,12 @@ export function createRunnerRelease(deps: {
       const known = copies.gaveUp(taskId);
       if (known) return known;
       const going = givingUp.get(taskId);
-      if (going) return going;
+      if (going && copies.leaving(taskId)) return going;
+      if (going) {
+        // The board kept the task here while that one went on: what started since has to be stopped too.
+        await going.catch(() => {});
+        return this.giveUp(taskId);
+      }
       const next = giveUpNow(taskId)
         .then((report) => {
           // Kept after all, or released, while it went on.

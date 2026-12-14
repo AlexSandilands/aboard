@@ -194,8 +194,14 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   let started = false;
   /** Tasks being handed over: the machine has them before the board has recorded it. */
   const handing = new Set<string>();
-  /** Tasks on their way to a machine: it may log them before the board has the hold, so its log waits (`round`). */
-  const arriving = new Map<string, { machineId: string; settled: Promise<void> }>();
+  /**
+   * Tasks on their way to a machine, each with the end of its hand-over. What any machine logs of one waits for it
+   * (`round`): the new one may log it before the board has the hold, and what one that is losing it still says would
+   * change the task under the hand-over.
+   */
+  const arriving = new Map<string, Promise<void>>();
+  /** Tasks whose machine is being told that it keeps them after all. */
+  const keeping = new Map<string, Promise<void>>();
   /** One sender per machine, so edits arrive in the order they were made. */
   const sending = new Map<string, Promise<void>>();
   const loops = new Set<string>();
@@ -345,13 +351,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     deps.sail?.observe(machineId, changes.sail);
     // The next round sends the settings again if the machine has lost them.
     deps.work?.observeSettings(machineId, changes.settingsRevision);
-    // Entries of a task the machine took just now would be skipped as not its own, for good, without the hold.
-    for (const { taskId } of changes.entries) {
-      const on = taskId ? arriving.get(taskId) : undefined;
-      if (on?.machineId === machineId) await on.settled;
-    }
     const madeThere = changes.entries.some((entry) => entry.kind === "created");
-    const result = services().holds.apply(machineId, changes, madeThere ? await projectsByRemote() : undefined);
+    const byRemote = madeThere ? await projectsByRemote() : undefined;
+    // Last before they are applied, and looked at again after each wait: another may have started meanwhile.
+    const onItsWay = () => changes.entries.map(({ taskId }) => arriving.get(taskId)).find(Boolean);
+    for (let on = onItsWay(); on; on = onItsWay()) await on;
+    const result = services().holds.apply(machineId, changes, byRemote);
     // Said once per entry: the loop comes back to it until the board can read it.
     if (result.error && unreadable.get(machineId) !== result.appliedLogId) {
       unreadable.set(machineId, result.appliedLogId);
@@ -366,6 +371,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       // log is read on meanwhile; any other copy it just drops.
       if (services().holds.lost(taskId, machineId)) void giveUp(machineId, taskId);
       else await deps.fleet.request(machineId, fleetTaskPath(taskId), { method: "DELETE" }).catch(() => {});
+    }
+    // Told to give one up for a reassign that didn't come about, and never told it keeps it: nothing would start there.
+    for (const taskId of changes.leaving ?? []) {
+      if (!handing.has(taskId) && services().holds.get(taskId)?.machineId === machineId) await keep(machineId, taskId);
     }
     for (const request of changes.requests) {
       await answer(machineId, request).catch((error: unknown) => {
@@ -408,6 +417,21 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     return next;
   }
 
+  /** Tells a machine that a task it was to give up stays with it. One that can't be told is with a next read of its log. */
+  function keep(machineId: string, taskId: string): Promise<void> {
+    const next = (async () => {
+      try {
+        await deps.fleet.request(machineId, fleetTaskGiveUpPath(taskId), { method: "DELETE" });
+      } catch {
+        // Not reached: its log still names the task as leaving.
+      } finally {
+        keeping.delete(taskId);
+      }
+    })();
+    keeping.set(taskId, next);
+    return next;
+  }
+
   /** Reads a machine's log until nothing is left to read of it. */
   async function catchUp(machineId: string): Promise<void> {
     let result = await pump(machineId);
@@ -429,9 +453,21 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     return deps.fleet.can(machineId, capability);
   };
 
-  /** What the new machine starts from: the branches the work may be on, and the pull requests that come from them. */
-  function forkOf(task: TaskSummary, from: string, seenOn: string | null): HandoverFork {
-    const open = task.links.flatMap((link) =>
+  /**
+   * What the new machine starts from: the branches the work may be on, and the open pull requests that come from them.
+   * `report` is what the old machine said as it let go, when it could be asked.
+   */
+  async function forkOf(task: TaskSummary, from: string, report: GaveUp | null = null): Promise<HandoverFork> {
+    const repository = await repositoryOf(services().projects.get(task.projectId), deps.runGit);
+    // A pull request in another repository has its branch there: there is nothing of it to fork.
+    const links = task.links.filter(
+      (link) =>
+        link.kind !== "pr" ||
+        !link.ref ||
+        !repository ||
+        `${link.ref.host}/${link.ref.repo}`.toLowerCase() === repository.remote.toLowerCase(),
+    );
+    const pullRequests = links.flatMap((link) =>
       link.kind === "pr" &&
       link.snapshot?.headRef &&
       !link.snapshot.isCrossRepository &&
@@ -439,18 +475,53 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         ? [{ linkId: link.id, url: link.url, branch: link.snapshot.headRef }]
         : [],
     );
-    const named = linkBranches(task.links, { exclude: [task.integrationBranch], working: task.workingBranch })
+    const heads = pullRequests.map((pr) => pr.branch);
+    const pushed = report?.pushed.map((p) => p.branch) ?? [];
+    const { holds } = services();
+    const worked = [
+      ...(report?.branches ?? []),
+      holds.get(task.id)?.branch,
+      ...holds.unforked(task.id).map((lost) => lost.branch),
+    ].filter((name): name is string => !!name);
+    const named = linkBranches(links, { exclude: [task.integrationBranch], working: task.workingBranch })
       .filter((b) => !b.inactive)
       .map((b) => b.name);
     const retired = new Set(task.workingBranch?.retired ?? []);
-    const branches = [...open.map((pr) => pr.branch), seenOn, task.workingBranch?.name, ...named].filter(
-      (name): name is string => !!name && !retired.has(name) && name !== task.integrationBranch,
+    const branches = [
+      // Where its last work went, a pull request's first; then what was worked on, the same way.
+      ...pushed.filter((name) => heads.includes(name)),
+      ...pushed,
+      ...worked.filter((name) => heads.includes(name)),
+      ...heads,
+      ...worked,
+      task.workingBranch?.name,
+      ...named,
+    ].filter((name): name is string => !!name && !retired.has(name) && name !== task.integrationBranch);
+    return { from, branches: [...new Set(branches)], pullRequests };
+  }
+
+  /** Refuses a machine that can't start from a fork: it would go on on the branch another may still push to. */
+  async function assertTakesForks(machine: { id: string; name: string }): Promise<void> {
+    const can = await canNow(machine.id, "reassign");
+    if (can) return;
+    throw new AppError(
+      "CONFLICT",
+      can === null
+        ? `${machine.name} hasn't answered yet; try again once it's connected`
+        : `${machine.name} runs a version that can't take over another machine's task; update it first`,
     );
-    return {
-      from,
-      branches: [...new Set(branches)],
-      pullRequests: open.map(({ linkId, url }) => ({ linkId, url })),
-    };
+  }
+
+  /**
+   * The fork for a task the board holds that a machine lost and hasn't given up yet (it was taken back without it): that
+   * one may still push to the branch. Null when none is left once those that can be asked have let go.
+   */
+  async function forkFromLost(task: TaskSummary, machine: { id: string; name: string }): Promise<HandoverFork | null> {
+    for (const { machineId } of services().holds.unforked(task.id)) await settleLoss(task.id, machineId);
+    const [latest] = services().holds.unforked(task.id);
+    if (!latest) return null;
+    await assertTakesForks(machine);
+    return forkOf(services().tasks.summary(task.id), services().fleet.get(latest.machineId).name);
   }
 
   /** What follows a hand-over and must not undo it: the task's images, and a word on work the machine can't see. */
@@ -601,6 +672,29 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     }
   }
 
+  /**
+   * Refuses a runner from before ADR 0019, which would clone the project by itself, into a folder the user never chose.
+   * A board's own runner still does, and says so by updating with its app.
+   */
+  async function assertChoosesFolders(
+    machine: { id: string; name: string },
+    projectTitle: string,
+    remote: string | null,
+  ): Promise<void> {
+    if (!remote) return;
+    // Not heard from since the board started (Sail starting a task right after a restart): asked now, not guessed.
+    const checkouts = await canNow(machine.id, "checkouts");
+    if (checkouts === null) {
+      throw new AppError("CONFLICT", `${machine.name} hasn't answered yet; try again once it's connected`);
+    }
+    if (!checkouts && !deps.fleet.updatesWithApp(machine.id)) {
+      throw new AppError(
+        "CONFLICT",
+        `${machine.name} runs a version that clones projects by itself; update it first, then choose ${projectTitle}'s folder there`,
+      );
+    }
+  }
+
   async function handOverNow(
     task: TaskSummary,
     machineId: string,
@@ -613,33 +707,23 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const project = services().projects.get(task.projectId);
     const machine = services().fleet.get(machineId);
     await settleLoss(taskId, machineId);
-    const request = services().holds.prepare(taskId, machineId, await repositoryOf(project, deps.runGit), {
-      ...(opts.forRun ? { forRun: opts.forRun } : {}),
-      ...(takeOver ? { from: takeOver.machineId, fork: takeOver.fork } : {}),
-    });
-    // A runner from before ADR 0019 would clone the project by itself, into a folder the user never chose. A board's
-    // own runner still does, and says so by updating with its app.
-    // Not heard from since the board started (Sail starting a task right after a restart): asked now, not guessed.
-    if (request.project.remote && deps.fleet.can(machineId, "checkouts") === null) {
-      await deps.fleet.refresh(machineId);
-    }
-    const checkouts = deps.fleet.can(machineId, "checkouts");
-    if (request.project.remote && checkouts === null) {
-      throw new AppError("CONFLICT", `${machine.name} hasn't answered yet; try again once it's connected`);
-    }
-    if (request.project.remote && checkouts === false && !deps.fleet.updatesWithApp(machineId)) {
-      throw new AppError(
-        "CONFLICT",
-        `${machine.name} runs a version that clones projects by itself; update it first, then choose ${project.title}'s folder there`,
-      );
-    }
+    const fork = takeOver?.fork ?? (await forkFromLost(task, machine));
+    const repository = await repositoryOf(project, deps.runGit);
+    const from = takeOver ? { from: takeOver.machineId } : {};
     let settled!: () => void;
-    arriving.set(taskId, { machineId, settled: new Promise((resolve) => (settled = resolve)) });
+    // From before the task is read, so what is sent is what the board still has when the machine has answered.
+    arriving.set(taskId, new Promise((resolve) => (settled = resolve)));
     const arrived = () => {
       arriving.delete(taskId);
       settled();
     };
     try {
+      const request = services().holds.prepare(taskId, machineId, repository, {
+        ...(opts.forRun ? { forRun: opts.forRun } : {}),
+        ...from,
+        ...(fork ? { fork } : {}),
+      });
+      await assertChoosesFolders(machine, project.title, request.project.remote);
       await deps.work?.syncSettings(machineId);
       // Its Sail runs the task by the board's switches from the moment it has it.
       await deps.sail?.sync(machineId).catch(() => {});
@@ -649,14 +733,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       if (!res.ok) throw new AppError("CONFLICT", await refusal(res, machine.name));
       try {
         const { head } = LogPosition.parse(await res.json());
-        const detail = services().holds.confirm(
-          taskId,
-          machineId,
-          request.state,
-          head,
-          actor,
-          takeOver ? { from: takeOver.machineId } : {},
-        );
+        const detail = services().holds.confirm(taskId, machineId, request.state, head, actor, {
+          ...from,
+          forked: fork !== null,
+        });
         arrived();
         logInfo(
           log,
@@ -669,7 +749,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           log.warn(`[fleet] after handing ${taskLabel(task)} over: ${messageOf(error)}`);
         }
         await afterHandOver(taskId, machine.id, machine.name);
-        return detail;
+        if (!fork) return detail;
+        // The branch it made is in its log: whoever starts a session there now is given it.
+        await catchUp(machineId).catch(() => {});
+        return services().tasks.detail(taskId);
       } catch (error) {
         // The machine has a copy the board won't follow: it gives it up again.
         await deps.fleet.request(machineId, fleetTaskPath(taskId), { method: "DELETE" }).catch(() => {});
@@ -905,31 +988,22 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     try {
       // Everything that would refuse the new machine, before the old one is made to stop.
       if (!connectedTo(to.id)) throw new AppError("CONFLICT", `${to.name} isn't connected`);
-      const can = await canNow(to.id, "reassign");
-      if (!can) {
-        throw new AppError(
-          "CONFLICT",
-          can === null
-            ? `${to.name} hasn't answered yet; try again once it's connected`
-            : `${to.name} runs a version that can't take over another machine's task; update it first`,
-        );
-      }
+      await assertTakesForks(to);
       await settleLoss(taskId, to.id);
       services().holds.prepare(taskId, to.id, null, { from: from.id });
       const asked = connectedTo(from.id) && (await canNow(from.id, "reassign")) === true;
-      if (asked) await stopForReassign(task, from);
+      await keeping.get(taskId);
+      const report = asked ? await stopForReassign(task, from) : null;
       try {
         const current = services().tasks.summary(taskId);
-        const fork = forkOf(current, from.name, services().holds.get(taskId)?.branch ?? null);
+        const fork = await forkOf(current, from.name, report);
         const detail = await handOverNow(current, to.id, actor, {}, { machineId: from.id, fork });
         logInfo(log, "fleet", `reassigned ${label} from ${from.name} to ${to.name}`);
         // Told now when it is there; else with the next read of its log.
         void giveUp(from.id, taskId);
         return detail;
       } catch (error) {
-        if (asked && services().holds.get(taskId)?.machineId === from.id) {
-          await deps.fleet.request(from.id, fleetTaskGiveUpPath(taskId), { method: "DELETE" }).catch(() => {});
-        }
+        if (asked && services().holds.get(taskId)?.machineId === from.id) await keep(from.id, taskId);
         throw error;
       }
     } finally {
@@ -937,19 +1011,21 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     }
   }
 
-  /** Has a machine that answers stop and push before the task leaves it, and takes in its last changes. */
-  async function stopForReassign(task: TaskSummary, from: { id: string; name: string }): Promise<void> {
+  /** Has a machine that answers stop and push before the task leaves it, and takes in its last changes. Null for none. */
+  async function stopForReassign(task: TaskSummary, from: { id: string; name: string }): Promise<GaveUp | null> {
     try {
       await sendInOrder(from.id);
       const res = await deps.fleet.request(from.id, fleetTaskGiveUpPath(task.id), json({}), {
         timeoutMs: GIVE_UP_TIMEOUT_MS,
       });
       if (!res.ok && res.status !== 404) throw new Error(await refusal(res, from.name));
+      const report = res.ok ? GaveUp.parse(await res.json()) : null;
       await catchUp(from.id);
+      return report;
     } catch (error) {
       // It went away in the middle: the task leaves it as it would a machine that was away all along.
-      if (!connectedTo(from.id)) return;
-      await deps.fleet.request(from.id, fleetTaskGiveUpPath(task.id), { method: "DELETE" }).catch(() => {});
+      if (!connectedTo(from.id)) return null;
+      await keep(from.id, task.id);
       throw new AppError("CONFLICT", `${from.name} couldn't let go of ${taskLabel(task)}: ${messageOf(error)}`);
     }
   }

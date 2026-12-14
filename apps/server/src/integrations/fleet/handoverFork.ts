@@ -23,7 +23,8 @@ export const branchSlug = (name: string): string =>
     .slice(0, 40) || "machine";
 
 /**
- * Forks the first of `branches` that origin has, as it is there now. With none on origin the working branch has no
+ * Forks the first of `branches` that origin has, as it is there now. The others are retired with it, but for `kept`: a
+ * further pull request's, which is the task's still. With none on origin the working branch has no
  * name: the next agent makes one from the task's usual base. Throws CONFLICT when origin can't be asked or refuses the
  * new branch, so the task stays where it is.
  */
@@ -34,6 +35,7 @@ export async function forkBranch(input: {
   branches: readonly string[];
   /** The default branch: a base, not the task's work. */
   never: readonly string[];
+  kept?: readonly string[];
   machineName: string;
 }): Promise<WorkingBranch> {
   const { runGit, root, machineName } = input;
@@ -49,7 +51,8 @@ export async function forkBranch(input: {
     throw new AppError("CONFLICT", `${machineName} couldn't ${what}: ${why || "git failed"}`);
   };
   const branches = [...new Set(input.branches)].filter((name) => name && !input.never.includes(name));
-  const none: WorkingBranch = { name: null, from: null, base: null, retired: branches };
+  const retired = branches.filter((name) => !input.kept?.includes(name));
+  const none: WorkingBranch = { name: null, from: null, base: null, retired };
   if (branches.length === 0) return none;
 
   const onOrigin = new Map(
@@ -69,7 +72,7 @@ export async function forkBranch(input: {
     if (local?.code === 0) continue;
     // Plain: should someone make the branch in between, origin refuses rather than move theirs.
     await git(`push the new branch ${name}`, ["push", "--no-verify", "origin", `${base}:refs/heads/${name}`]);
-    return { name, from, base, retired: branches };
+    return { name, from, base, retired: branches.filter((b) => b === from || retired.includes(b)) };
   }
   throw new AppError("CONFLICT", `${machineName} found no free name for a new branch from ${from}`);
 }
@@ -81,8 +84,8 @@ export interface TakeOver {
   /** The branch to go on on, made on origin; null for a hand-over that isn't from another machine. */
   branch(request: HandOverRequest, root: string | null, machineName: string): Promise<WorkingBranch | null>;
   /**
-   * Once the task is held here: records the branch, and opens a pull request from it in the place of each the task had
-   * open from the old one. Never throws: a pull request that couldn't be opened is noted for the next agent to open.
+   * Once the task is held here: records the branch, and opens a pull request from it in the place of the one the task had
+   * open from the old one, once the board has the task here too. Never throws: a pull request that couldn't be opened is noted for the next agent to open.
    */
   taken(request: HandOverRequest, branch: WorkingBranch): Promise<void>;
 }
@@ -97,11 +100,12 @@ export function createTakeOver(deps: {
   return {
     async branch({ fork }, root, machineName) {
       if (!fork) return null;
-      if (!root) return { name: null, from: null, base: null, retired: fork.branches };
+      const kept = fork.pullRequests.map((pr) => pr.branch);
+      if (!root) return { name: null, from: null, base: null, retired: fork.branches.filter((b) => !kept.includes(b)) };
       const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
       // The board leaves an epic's integration branch out itself.
       const never = defaultBranch ? [defaultBranch] : [];
-      const made = await forkBranch({ runGit: deps.runGit, root, branches: fork.branches, never, machineName });
+      const made = await forkBranch({ runGit: deps.runGit, root, branches: fork.branches, never, kept, machineName });
       logInfo(
         log,
         "fleet",
@@ -115,15 +119,19 @@ export function createTakeOver(deps: {
     async taken({ identity, fork }, branch) {
       if (!fork) return;
       const s = deps.services();
+      let logged: number;
       try {
-        s.workingCopies.forked(identity.id, branch, fork);
+        logged = s.workingCopies.forked(identity.id, branch, fork);
       } catch (error) {
         log.warn(`[fleet] couldn't record the branch ${branch.name ?? "(none)"}: ${messageOf(error)}`);
         return;
       }
-      if (!branch.name) return;
+      const replaced = fork.pullRequests.filter((pr) => pr.branch === branch.from);
+      if (!branch.name || replaced.length === 0) return;
+      // A hand-over the board calls off has the copy given up before its log is read on: no pull request is left over.
+      await s.workingCopies.read(logged);
       const held = () => s.workingCopies.role(identity.id) === "held";
-      for (const { url } of fork.pullRequests) {
+      for (const { url } of replaced) {
         // Taken back meanwhile: whoever has the task now sees to its pull request.
         if (!held()) return;
         try {

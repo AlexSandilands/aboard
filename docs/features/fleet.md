@@ -985,9 +985,9 @@ since, 200 entries at a time. The loop runs for every connected machine whether 
   [written in the Logbook](#late-updates). For any other task the board doesn't have that machine holding it is skipped,
   and so is an entry from before the hold began (`task_holds.after_log_id`, the log's head when the machine took the task),
   which a task taken back by force and handed to the same machine again would otherwise bring back.
-- A machine may log a task before the board has recorded the hold, as the read of its log is open all along. Entries
-  of a task on its way to that machine wait until the hand-over has ended either way (`arriving` in `sync.ts`), or
-  they would be skipped for good.
+- Entries of a task that is being handed over wait until that has ended either way (`arriving` in `sync.ts`), whichever
+  machine logged them. The new machine may log the task before the board has recorded the hold, and its entry would be
+  skipped for good; what one that is losing it still says would change the task under the hand-over, which then fails.
 - Once the board has read the whole log, and only then, a task the runner lists as held that the board didn't hand
   it is one to drop, and the runner is told to (one it lost, to [give it up](#the-old-machine-gives-up)). Before that the task may be one made on the machine whose `created`
   entry is still to come.
@@ -1371,18 +1371,26 @@ Run on menu) and a confirmation. Only the user does it: no tool and no automatio
   unheld. The old machine's loss is noted in the same write (`lost_holds`), its runs for the task end on the board, and the Logbook gets
   `reassigned`. The task runs on the new machine from then on (`run_on`).
 - **When the new machine can't take it**, the task stays where it was, and an old one that had stopped is told it keeps
-  the task (`DELETE …/give-up`).
+  the task (`DELETE …/give-up`). If that doesn't reach it, or the board went down in between, its log still names the
+  task among those `leaving`, and the board tells it with that read: until then nothing would start on the task there.
 - **Sail's flag isn't touched.** After a disconnect it is off, so the user turns it on, or starts a session, for the
   work to go on.
 
 ### Handover branches
 
-Two machines never write to one branch. The hand-over of a reassign carries a `fork` (`HandoverFork`): the branches the
+Two machines don't work on one branch. The hand-over of a reassign carries a `fork` (`HandoverFork`): the branches the
 work may be on, likeliest first, and the task's open pull requests.
 
-- **Which branch.** Open pull requests' heads, then the branch the task was last seen on at the old machine, then what
-  else its links name. The board asks a connected machine every 3 minutes which branch each unfinished task is on
-  (`readBranches`, `task_holds.branch`), since an away one can't be asked. The default branch and an epic's integration branch are bases and are never forked or pushed to.
+- **Also after a take-back by force.** A task [taken back](#taking-a-task-back) without its machine and then handed to
+  another is forked the same way, as long as the lost machine hasn't given it up (`forkFromLost`, `lost_holds.forked`):
+  it may still push. One that can be reached gives it up first, and then there is nothing to fork for. The board itself
+  makes no fork when the user goes on with such a task on the board's own computer: they share the branch, and whichever pushes second is
+  refused by origin, never forced.
+- **Which branch.** The one an old machine that answers pushed to as it let go (`GaveUp.branches`); then, for one that is
+  away, the one its work was last seen on; a pull request's head before others, and last what else the task's links name.
+  The board asks a connected machine every 3 minutes which branch each unfinished task is on (`readBranches`,
+  `task_holds.branch`), since an away one can't be asked. The default branch and an epic's integration branch are bases
+  and are never forked or pushed to.
 - **The fork** (`integrations/fleet/handoverFork.ts`). The new machine takes the first of them that origin has, as it is
   there now, and pushes a new branch at that commit: `<old branch>-<machine>`, with a number when that is taken. The push
   is a plain one. If origin can't be read or refuses it, the hand-over fails and the task stays.
@@ -1391,10 +1399,13 @@ work may be on, likeliest first, and the task's open pull requests.
   branches it replaces (`retired`). It travels in the task's state. Agents read it as `Branch:` in `get_task` and in the
   hand-off prompt, with the old ones they must not push to, and the hand-off dialogs
   [offer it first](agent-handoff.md#the-tasks-branches) and leave the old ones out.
-- **The pull request follows.** For each open one from the old branch the new machine opens one from the new branch, with the
+- **The pull request follows.** For the open one from the old branch the new machine opens one from the new branch, with the
   same base, title, text and draft state (`GitHost.continuePr`), and links it in the old one's place. The old one stays
   open on the host and is named in the Logbook, but isn't the task's any more, so nothing merges or fixes it. One
-  that can't be opened is a note for the next agent. It happens after the task is taken, so a slow host holds nothing up.
+  that can't be opened is a note for the next agent. It happens once the board has read that the branch was made, so a
+  slow host holds nothing up and a hand-over that was called off leaves no pull request.
+- **Any other pull request of the task** stays linked with its branch as it is: one from another branch (a stacked one),
+  or in another repository. Only one branch is forked.
 - **The old branch stays as it is**, a record only its own machine adds to. The Logbook has `branch_forked`.
 
 ### The old machine gives up
@@ -1407,10 +1418,11 @@ there. Asked twice it answers the same (`GaveUp`, by its id), so a lost answer c
    [stopped](#stopping-a-running-task).
 2. **What wasn't pushed is** (`integrations/fleet/leftovers.ts`): in each worktree made for the task, uncommitted work is
    committed as `wip: what <machine> had left`, and commits origin doesn't have go to the branch they were on. Past the
-   project's hooks, which check finished work. Never by force, and never to the default or an integration branch.
+   project's hooks, which check finished work. Never by force, and never to the default or an integration branch. A
+   branch started from another task's tracks that one; its work goes to its own name.
 3. **What can't be pushed stays on the machine**, and is named with its folder and why: the branch on origin has
    other commits, a merge was half done, a worktree is on no branch, origin refuses. New files that look like a secret
-   (`.env`, a key) or are over 5 MiB are never committed. A worktree somebody made by hand, and the project's own
+   (`.env`, a key) or are over 5 MiB are never committed, also when the agent had staged them. A worktree somebody made by hand, and the project's own
    checkout, are the user's: work there is named, never committed.
 
 The board writes the report down as `machine_gave_up`: what was stopped, what couldn't be, each branch with the commits
@@ -1419,9 +1431,10 @@ pushed, and what was kept. With nothing to say, it writes nothing.
 ### Late updates
 
 Until it has given a task up, a machine may go on logging changes to it, and it may have hours of them from while it was away.
-None are applied. `lost_holds` has the task as the board knew it when the machine lost it, and each late entry is compared
-with that, then with the one before it (`services/lateUpdates.ts`). The differences go in the Logbook as
-`late_update_refused`: steps marked, and in full the notes, descriptions and handover it wrote. `get_task` shows them
+None are applied. `lost_holds` has the task as the machine last had it, without edits made on the board that never
+reached it (`task_holds.base_json`), and each late entry is compared with that, then with the one before it
+(`services/lateUpdates.ts`). The differences go in the Logbook as
+`late_update_refused`: steps marked, and in full the notes, descriptions, review findings and handover it wrote. `get_task` shows them
 uncut to the next agent, as it is the only place they are. Usage still counts, and the machine's Sail runs are kept, without their flag. The row
 goes with the machine's `released` entry, or once the machine no longer lists the task.
 

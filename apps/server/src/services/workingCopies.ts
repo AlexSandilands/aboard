@@ -103,9 +103,12 @@ export interface WorkingCopiesService {
   setGaveUp(taskId: string, report: GaveUp): void;
   /**
    * Records the branch made for a task taken over from another machine, and lets go of the pull requests that came
-   * from the old one (`unlinked`, with their addresses in the Logbook): nothing here goes on on them.
+   * from the one it was forked from (their addresses are in the Logbook): nothing here goes on on them. Returns the log
+   * entry that says so, for `read`.
    */
-  forked(taskId: string, branch: WorkingBranch, fork: HandoverFork): void;
+  forked(taskId: string, branch: WorkingBranch, fork: HandoverFork): number;
+  /** Resolves once the board has applied the log up to an entry. Forgotten when this server stops. */
+  read(entryId: number): Promise<void>;
   /**
    * What the board hasn't applied: the entries after `after`. `epoch` is the log the board's position belongs to;
    * when it isn't this runner's (its database was replaced), the answer starts from the beginning. Entries the board
@@ -170,6 +173,8 @@ export function createWorkingCopiesService(
 ): WorkingCopiesService {
   const { repos } = core;
   const copies = repos.workingCopies;
+  /** Who waits for the board to have applied the log that far. */
+  const readers: Array<{ entryId: number; resolve: () => void }> = [];
   const listeners: Array<() => void> = [];
   /** Tasks whose next write logs an entry even when nothing changed: the answer to an edit. */
   const forced = new Set<string>();
@@ -638,7 +643,11 @@ export function createWorkingCopiesService(
         const dropped = branch.name
           ? repos.links
               .forTasks([taskId])
-              .filter((row) => row.kind === "pr" && fork.pullRequests.some((pr) => pr.linkId === row.id))
+              .filter(
+                (row) =>
+                  row.kind === "pr" &&
+                  fork.pullRequests.some((pr) => pr.linkId === row.id && pr.branch === branch.from),
+              )
           : [];
         for (const row of dropped) repos.links.delete(row.id);
         fx.log(taskId, BOARD_ACTOR, "branch_forked", {
@@ -650,7 +659,13 @@ export function createWorkingCopiesService(
         });
         fx.task(taskId);
       });
+      return copies.head();
     },
+
+    read: (entryId) =>
+      new Promise((resolve) => {
+        readers.push({ entryId, resolve });
+      }),
 
     settingsRevision: () => repos.workingCopies.state(SETTINGS_REVISION_KEY),
     setSettingsRevision(revision) {
@@ -661,11 +676,17 @@ export function createWorkingCopiesService(
       const own = epoch();
       const from = boardEpoch === own ? after : 0;
       if (from > 0) core.write(() => copies.dropThrough(from));
+      const held = copies.heldIds();
+      for (const reader of readers.splice(0)) {
+        if (reader.entryId <= from) reader.resolve();
+        else readers.push(reader);
+      }
       return {
         epoch: own,
         head: copies.head(),
         entries: copies.entriesAfter(from, ENTRIES_PER_READ),
-        held: copies.heldIds(),
+        held,
+        leaving: held.filter((id) => copies.state(leavingKey(id)) !== null),
       };
     },
 

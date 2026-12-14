@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { GaveUp } from "@repo/contracts";
-import { pushToOf, tipInMerged } from "../../sail/worktrees.ts";
+import { canonicalPath, pushToOf, tipInMerged } from "../../sail/worktrees.ts";
 import type { RunGit } from "../backup.ts";
 import { messageOf } from "../util.ts";
 
@@ -31,14 +31,29 @@ export const looksSecret = (path: string): boolean => {
   return !EXAMPLE_FILE.test(name) && SECRET_FILES.some((pattern) => pattern.test(name));
 };
 
-export type Leftovers = Pick<GaveUp, "pushed" | "kept">;
+export type Leftovers = Pick<GaveUp, "pushed" | "kept" | "branches">;
+
+/** Whether a new file is left out of the commit: it may hold a secret, or is too large, or can't be read. */
+const mustStay = (worktree: string, file: string): boolean => {
+  if (looksSecret(file)) return true;
+  try {
+    return statSync(join(worktree, file)).size > MAX_NEW_FILE_BYTES;
+  } catch {
+    return true;
+  }
+};
+
+/** Files a few hundred at a time, for a command line. */
+const batches = (files: readonly string[]): string[][] =>
+  Array.from({ length: Math.ceil(files.length / 200) }, (_, i) => files.slice(i * 200, (i + 1) * 200));
 
 export async function pushLeftovers(input: {
   runGit: RunGit;
   /** The task's worktrees on this machine: what is uncommitted there is committed. */
   worktrees: readonly string[];
-  /** The project's checkout, and the task's branches in it that no worktree has: their commits are pushed. */
-  root: string | null;
+  /** The project's checkout. Only its own worktrees are touched. */
+  root: string;
+  /** The task's branches: those no worktree has are pushed from the checkout, and only these may be pushed to by tracking. */
   branches: readonly string[];
   /** Branches nothing is pushed to: the default branch, an epic's integration branch. */
   never: readonly string[];
@@ -48,8 +63,9 @@ export async function pushLeftovers(input: {
   sleep?: (ms: number) => Promise<void>;
 }): Promise<Leftovers> {
   const { runGit } = input;
-  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => void setTimeout(resolve, ms).unref()));
-  const out: Leftovers = { pushed: [], kept: [] };
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((done) => void setTimeout(done, ms).unref()));
+  const out: Leftovers = { pushed: [], kept: [], branches: [] };
+  const known = new Set(input.branches);
   const git = (args: string[], cwd: string) =>
     runGit(args, cwd).catch((error: unknown) => ({ code: 1, stdout: "", stderr: messageOf(error) }));
   const said = (result: { stdout: string; stderr: string }): string =>
@@ -68,21 +84,19 @@ export async function pushLeftovers(input: {
     if (conflicted.stdout.trim() || merging.code === 0) return void keep("it was in the middle of a merge");
     const listed = await git(["ls-files", "--others", "--exclude-standard", "-z"], path);
     const fresh = listed.stdout.split("\0").filter(Boolean);
-    const stays = fresh.filter((file) => {
-      if (looksSecret(file)) return true;
-      try {
-        return statSync(join(path, file)).size > MAX_NEW_FILE_BYTES;
-      } catch {
-        return true;
-      }
-    });
+    const stays = fresh.filter((file) => mustStay(path, file));
     const take = fresh.filter((file) => !stays.includes(file));
     const before = await git(["write-tree"], path);
-    const added = [await git(["add", "--update"], path)];
-    for (let at = 0; at < take.length; at += 200) {
-      added.push(await git(["--literal-pathspecs", "add", "--", ...take.slice(at, at + 200)], path));
+    const ran = [await git(["add", "--update"], path)];
+    for (const files of batches(take)) ran.push(await git(["--literal-pathspecs", "add", "--", ...files], path));
+    // The same for new files the agent had staged itself when it was stopped.
+    const staged = await git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z"], path);
+    const unwanted = staged.stdout.split("\0").filter((file) => file && mustStay(path, file));
+    for (const files of batches(unwanted)) {
+      ran.push(await git(["--literal-pathspecs", "reset", "--quiet", "--", ...files], path));
     }
-    const failed = added.find((result) => result.code !== 0);
+    stays.push(...unwanted);
+    const failed = [staged, ...ran].find((result) => result.code !== 0);
     const nothing = !failed && (await git(["diff", "--cached", "--quiet"], path)).code === 0;
     // Past the project's hooks: they check finished work, and nobody is there to fix what they refuse.
     const made =
@@ -109,12 +123,13 @@ export async function pushLeftovers(input: {
     const tip = await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
     if (tip.code !== 0) return;
     const sha = tip.stdout.trim();
+    if (await tipInMerged(runGit, cwd, sha, input.mergedHeads)) return;
+    // A branch that tracks a base (an epic's, another task's) was started from it: its work goes to its own name.
+    const meant = await pushToOf(runGit, cwd, branch, known);
+    const target = input.never.includes(meant) ? branch : meant;
+    if (!input.never.includes(target)) out.branches.push(target);
     const own = await git(["rev-list", "--count", sha, "--not", "--remotes=origin"], cwd);
     if (own.code === 0 && own.stdout.trim() === "0") return;
-    if (await tipInMerged(runGit, cwd, sha, input.mergedHeads)) return;
-    // A branch that tracks a base (an epic's) was started from it: its work goes to its own name.
-    const meant = await pushToOf(runGit, cwd, branch);
-    const target = input.never.includes(meant) ? branch : meant;
     if (input.never.includes(target)) {
       return void keep("failed", `its commits are for ${target}, which nothing is pushed to by itself`);
     }
@@ -156,10 +171,32 @@ export async function pushLeftovers(input: {
     }
   };
 
-  for (const path of input.worktrees) {
-    if (!existsSync(path)) continue;
-    const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], path);
+  /** The repository a folder is in, by its git folder, which a checkout shares with its worktrees. */
+  const repositoryAt = async (cwd: string): Promise<string | null> => {
+    const common = await git(["rev-parse", "--git-common-dir"], cwd);
+    return common.code === 0 ? canonicalPath(resolve(cwd, common.stdout.trim())) : null;
+  };
+  const project = await repositoryAt(input.root);
+  const seen = new Set<string>();
+
+  for (const given of input.worktrees) {
+    if (!existsSync(given)) continue;
+    // A session may have been started in a folder of its worktree; the work is all of it.
+    const top = await git(["rev-parse", "--show-toplevel"], given);
     // Not a worktree git can read: there is nothing of it to tell.
+    if (top.code !== 0) continue;
+    const real = canonicalPath(top.stdout.trim());
+    const path = real === canonicalPath(given) ? given : resolve(top.stdout.trim());
+    if (seen.has(real)) continue;
+    seen.add(real);
+    // Another repository, or the checkout itself, is the user's.
+    if (real === canonicalPath(input.root) || (await repositoryAt(path)) !== project) {
+      const dirty = (await git(["status", "--porcelain"], path)).stdout.trim() !== "";
+      if (dirty)
+        out.kept.push({ path, branch: null, why: "uncommitted", detail: "it isn't a worktree of the project" });
+      continue;
+    }
+    const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], path);
     if (head.code !== 0) continue;
     const branch = head.stdout.trim();
     if (branch === "HEAD") {
@@ -179,9 +216,12 @@ export async function pushLeftovers(input: {
     await commit(path, branch);
     await push(path, "HEAD", branch);
   }
-  for (const branch of input.root ? input.branches : []) {
+  for (const branch of input.branches) {
     if (done.has(branch) || branch.startsWith("-")) continue;
-    await push(input.root!, `refs/heads/${branch}`, branch);
+    await push(input.root, `refs/heads/${branch}`, branch);
   }
+  // What just got work first: that is where it goes on.
+  const pushed = out.pushed.map((p) => p.branch);
+  out.branches = [...new Set([...pushed, ...out.branches])];
   return out;
 }

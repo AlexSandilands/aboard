@@ -60,6 +60,19 @@ describe("forking a fresh branch", () => {
     });
   });
 
+  it("retires the branches it goes on from, but not a further pull request's", async () => {
+    const t = setup();
+    const made = await forkBranch({
+      runGit: defaultRunGit,
+      root: t.repo.checkout,
+      branches: ["feature", "gone", "other-pr"],
+      never: ["main"],
+      kept: ["feature", "other-pr"],
+      machineName: "laptop",
+    });
+    expect(made).toMatchObject({ from: "feature", retired: ["feature", "gone"] });
+  });
+
   it("has no name to give when nothing was pushed, or only the default branch is left", async () => {
     const t = setup();
     expect(await fork(t.repo.checkout, ["gone"])).toEqual({ name: null, from: null, base: null, retired: ["gone"] });
@@ -114,6 +127,63 @@ describe("pushing leftover work", () => {
     expect(t.origin()).toEqual({ ...before, task: tip });
   });
 
+  it("pushes work started from another task's branch to its own name, and a pull request's to the pull request's", async () => {
+    const t = setup();
+    const before = t.origin();
+    const path = t.worktree("stacked", "origin/feature");
+    const tip = t.commit(path, "stacked.txt");
+    expect((await push(t, [path], { branches: ["stacked"] })).pushed).toMatchObject([{ branch: "stacked" }]);
+    expect(t.origin()).toEqual({ ...before, stacked: tip });
+
+    const fix = t.worktree("fix", "origin/feature");
+    const fixed = t.commit(fix, "fix.txt");
+    const out = await push(t, [fix], { branches: ["fix", "feature"] });
+    expect(out).toMatchObject({ pushed: [{ branch: "feature" }], branches: ["feature"] });
+    expect(t.origin().feature).toBe(fixed);
+  });
+
+  it("never commits a new file that may hold a secret, staged or not", async () => {
+    const t = setup();
+    const path = t.worktree("task", "main");
+    writeFileSync(join(path, "work.txt"), "work\n");
+    writeFileSync(join(path, ".env"), "TOKEN=1\n");
+    git(path, "add", "-A");
+    writeFileSync(join(path, "server.pem"), "key\n");
+    git(path, "add", "--intent-to-add", "server.pem");
+    const out = await push(t, [path]);
+    expect(git(path, "show", "--name-only", "--format=", "HEAD")).toBe("work.txt");
+    expect(git(t.repo.origin, "ls-tree", "-r", "--name-only", "task")).not.toMatch(/\.env|server\.pem/);
+    expect(out.kept).toMatchObject([{ path, why: "uncommitted", detail: expect.stringMatching(/\.env.*server\.pem/) }]);
+    expect(git(path, "status", "--porcelain").split("\n")).toEqual(["?? .env", "?? server.pem"]);
+  });
+
+  it("takes the whole worktree of a session that ran in a folder of it, once", async () => {
+    const t = setup();
+    const path = t.worktree("task", "main");
+    for (const dir of ["web", "api"]) {
+      mkdirSync(join(path, dir));
+      writeFileSync(join(path, dir, "new.ts"), "x\n");
+    }
+    const out = await push(t, [join(path, "web"), path]);
+    expect(out).toMatchObject({ pushed: [{ branch: "task", count: 1 }], kept: [] });
+    expect(git(path, "show", "--name-only", "--format=", "HEAD").split("\n")).toEqual(["api/new.ts", "web/new.ts"]);
+  });
+
+  it("leaves the checkout and other repositories alone, and says what is uncommitted there", async () => {
+    const t = setup();
+    const before = t.origin();
+    writeFileSync(join(t.repo.checkout, "mine.txt"), "mine\n");
+    const other = setup();
+    writeFileSync(join(other.repo.checkout, "theirs.txt"), "theirs\n");
+    const out = await push(t, [t.repo.checkout, other.repo.checkout]);
+    expect(out).toMatchObject({
+      pushed: [],
+      kept: [{ path: t.repo.checkout }, { path: other.repo.checkout, detail: "it isn't a worktree of the project" }],
+    });
+    expect(t.origin()).toEqual(before);
+    expect(git(other.repo.checkout, "status", "--porcelain")).toBe("?? theirs.txt");
+  });
+
   it("leaves a merge it was in the middle of, and says where", async () => {
     const t = setup();
     const path = t.worktree("clash", "main");
@@ -134,7 +204,11 @@ describe("pushing leftover work", () => {
     const shaB = t.commit(b, "b.txt");
     for (const path of [a, b]) git(t.repo.checkout, "worktree", "remove", path);
     const out = await push(t, [], { branches: ["a", "b", "gone"], mergedHeads: [shaB] });
-    expect(out).toEqual({ pushed: [{ branch: "a", count: 1, commits: [{ sha: shaA, subject: "a.txt" }] }], kept: [] });
+    expect(out).toEqual({
+      pushed: [{ branch: "a", count: 1, commits: [{ sha: shaA, subject: "a.txt" }] }],
+      kept: [],
+      branches: ["a"],
+    });
   });
 
   it("gives up on an origin that keeps refusing, with the work still there", async () => {
@@ -153,6 +227,7 @@ describe("pushing leftover work", () => {
     expect(out).toEqual({
       pushed: [],
       kept: [{ path, branch: "feature", why: "failed", detail: "remote: protected branch" }],
+      branches: ["feature"],
     });
     expect(git(path, "log", "-1", "--format=%s")).toBe("wip: leftovers");
   });

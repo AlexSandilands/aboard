@@ -22,9 +22,49 @@ const state = (
     reviews: over.reviews ?? [],
   }) as unknown as TaskState;
 
+const finding = (id: string, over: object = {}) => ({
+  id,
+  title: `Finding ${id}`,
+  severity: "major",
+  status: "open",
+  file: null,
+  line: null,
+  body: null,
+  suggestion: null,
+  resolutionNote: null,
+  ...over,
+});
+
 describe("what a machine still says of a task it lost", () => {
   it("is nothing when only the Sail flag moved", () => {
     expect(lateChanges(state(), state({ task: { sail: false, updatedAt: "later" } }))).toEqual([]);
+  });
+
+  it("keeps a review's findings in full, and what came of the ones the board knew", () => {
+    const round = (findings: object[]) => [{ id: "r", round: 1, status: "submitted", summary: "S", findings }];
+    const before = state({ reviews: round([finding("a"), finding("b")]) });
+    const after = state({
+      reviews: round([
+        finding("a", { status: "fixed", resolutionNote: "Locked it" }),
+        finding("b"),
+        finding("c", { file: "src/a.ts", line: 12, body: "Two at once.\n\nBoth write.", suggestion: "Lock" }),
+      ]),
+    });
+    expect(lateChanges(before, after)).toEqual([
+      {
+        what: "review round 1 is submitted",
+        text: [
+          "- Finding a (major, fixed)",
+          "  Resolution: Locked it",
+          "- Finding c (major, open, src/a.ts:12)",
+          "  Two at once.",
+          "",
+          "  Both write.",
+          "  Suggestion: Lock",
+        ].join("\n"),
+      },
+    ]);
+    expect(lateChanges(after, after)).toEqual([]);
   });
 
   it("keeps every text in full, and only what was added to a note", () => {
@@ -44,7 +84,7 @@ describe("what a machine still says of a task it lost", () => {
           round: 1,
           status: "changes_requested",
           summary: "Two things",
-          findings: [{ title: "Bug", status: "open" }],
+          findings: [finding("f", { title: "Bug" })],
         },
       ],
     });
@@ -58,7 +98,7 @@ describe("what a machine still says of a task it lost", () => {
       { what: 'removed step 1.2 "Step b"' },
       { what: "linked https://x/pull/1", text: "https://x/pull/1" },
       { what: "labelled it server" },
-      { what: "review round 1 is changes requested", text: "Two things\n- Bug (open)" },
+      { what: "review round 1 is changes requested", text: "Two things\n- Bug (major, open)" },
       { what: "wrote a note", text: "Handing over" },
     ]);
   });

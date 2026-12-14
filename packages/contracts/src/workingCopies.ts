@@ -413,8 +413,11 @@ export const HandoverFork = z.object({
   from: z.string(),
   /** The branches its work may be on, likeliest first: the first one `origin` has is forked. */
   branches: z.array(z.string()),
-  /** The task's open pull requests from those branches, whose place a new one from the fresh branch takes. */
-  pullRequests: z.array(z.object({ linkId: z.string(), url: z.string() })),
+  /**
+   * The task's open pull requests from branches of this repository. The one from the branch that is forked has its place
+   * taken by a new one from the fresh branch; any other stays as it is, its branch too.
+   */
+  pullRequests: z.array(z.object({ linkId: z.string(), url: z.string(), branch: z.string() })),
 });
 export type HandoverFork = z.infer<typeof HandoverFork>;
 
@@ -475,6 +478,8 @@ export const GaveUp = StoppedWork.extend({
       count: z.number().int().positive(),
     }),
   ),
+  /** The branches its work there goes to, pushed or not, the ones just pushed first. */
+  branches: z.array(z.string()),
   /** Work that stays on the machine, with where and why. */
   kept: z.array(
     z.object({
@@ -556,6 +561,11 @@ export const ChangesResponse = z.object({
   /** Ids of every task the runner holds now. */
   held: z.array(z.string()),
   /**
+   * Those of them it was told to give up (fleet.md#the-old-machine-gives-up), on which it starts nothing: the board says
+   * so when one stays after all. Absent from a runner from before a task could be reassigned.
+   */
+  leaving: z.array(z.string()).optional(),
+  /**
    * The board's Sail as the runner has it: the revision it last took (null when it never got one) and whether
    * it is paused. Absent from a runner from before Sail ran on machines.
    */
@@ -628,7 +638,7 @@ export type HandOverInput = z.infer<typeof HandOverInput>;
 
 /** `DELETE /api/tasks/:id/hold`. */
 export const ReleaseInput = z.object({
-  /** Take the task back without the machine: what it changed and the board hasn't seen is lost. */
+  /** Take the task back without the machine: what it changed and the board hasn't seen goes in the Logbook later. */
   force: z.boolean().optional(),
 });
 export type ReleaseInput = z.infer<typeof ReleaseInput>;

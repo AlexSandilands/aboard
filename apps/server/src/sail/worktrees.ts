@@ -171,9 +171,15 @@ const pushToKey = (branch: string): string => `branch.${branch}.agentpushto`;
 
 /**
  * The branch on origin the work on a local branch goes to: the one its worktree was made for (a pull request's), the
- * one it tracks, else its own name. A branch that tracks the default branch was started from it, not made for it.
+ * one it tracks, else its own name. A branch that tracks the default branch was started from it, not made for it. So may
+ * one that tracks another task's branch have been: a tracked one counts only when it is among `known`.
  */
-export async function pushToOf(runGit: RunGit, cwd: string, branch: string): Promise<string> {
+export async function pushToOf(
+  runGit: RunGit,
+  cwd: string,
+  branch: string,
+  known: ReadonlySet<string>,
+): Promise<string> {
   const recorded = await runGit(["config", "--get", pushToKey(branch)], cwd);
   if (recorded.code === 0 && recorded.stdout.trim()) return recorded.stdout.trim();
   if (await refExists(runGit, cwd, `refs/remotes/origin/${branch}`)) return branch;
@@ -181,6 +187,7 @@ export async function pushToOf(runGit: RunGit, cwd: string, branch: string): Pro
   const merge = await runGit(["config", "--get", `branch.${branch}.merge`], cwd);
   const tracked = merge.stdout.trim().replace(/^refs\/heads\//, "");
   if (remote.stdout.trim() !== "origin" || merge.code !== 0 || !tracked) return branch;
+  if (!known.has(tracked)) return branch;
   return tracked === (await defaultBranchOf(runGit, cwd)) ? branch : tracked;
 }
 

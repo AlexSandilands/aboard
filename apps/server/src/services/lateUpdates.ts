@@ -1,4 +1,4 @@
-import type { CopiedEvent, TaskState } from "@repo/contracts";
+import type { CopiedEvent, CopiedFinding, TaskState } from "@repo/contracts";
 
 // What a machine still says of a task it lost (docs/features/fleet.md#late-updates): none of it is applied, and what it
 // did is written out in the task's Logbook, in full, so nothing of it is gone.
@@ -15,6 +15,19 @@ const addedText = (before: string | null | undefined, after: string): string =>
 
 const change = (what: string, text?: string | null): LateChange => (text ? { what, text } : { what });
 
+/** A finding as an item of a list: all of one that is new, what came of one the board knew. Nothing when unchanged. */
+function findingText(old: CopiedFinding | undefined, finding: CopiedFinding): string[] {
+  const resolved = finding.resolutionNote === old?.resolutionNote ? null : finding.resolutionNote;
+  if (old?.status === finding.status && !resolved) return [];
+  const at = finding.file ? `, ${finding.file}${finding.line === null ? "" : `:${finding.line}`}` : "";
+  const parts = [
+    ...(old ? [] : [finding.body, finding.suggestion && `Suggestion: ${finding.suggestion}`]),
+    resolved && `Resolution: ${resolved}`,
+  ].filter((part): part is string => !!part);
+  const head = `- ${finding.title} (${finding.severity}, ${finding.status.replaceAll("_", " ")}${at})`;
+  return [[head, ...parts.map((part) => part.replace(/^(?=.)/gm, "  "))].join("\n")];
+}
+
 /**
  * What changed on the task there between two of its states, with the notes logged meanwhile. Fields that say nothing of
  * the work are left out: the Sail flag, which the board turned off itself, and timestamps.
@@ -23,6 +36,9 @@ export function lateChanges(before: TaskState, after: TaskState, events: readonl
   const out: LateChange[] = [];
   const [a, b] = [before.task, after.task];
   if (a.status !== b.status) out.push(change(`moved it from ${a.status} to ${b.status}`));
+  if (b.resolution && a.resolution !== b.resolution) {
+    out.push(change(`closed it as ${b.resolution.replaceAll("_", " ")}`));
+  }
   if (a.title !== b.title) out.push(change("renamed it", b.title));
   if (a.description !== b.description) out.push(change("changed the description", b.description));
   if (a.planContext !== b.planContext) out.push(change("changed the plan's context", b.planContext));
@@ -62,12 +78,15 @@ export function lateChanges(before: TaskState, after: TaskState, events: readonl
   const rounds = new Map((before.reviews ?? []).map((round) => [round.id, round]));
   for (const round of after.reviews ?? []) {
     const old = rounds.get(round.id);
-    if (old?.status === round.status && old.findings.length === round.findings.length) continue;
-    const findings = round.findings.map((finding) => `- ${finding.title} (${finding.status})`);
+    const known = new Map(old?.findings.map((finding) => [finding.id, finding]));
+    const findings = round.findings.flatMap((finding) => findingText(known.get(finding.id), finding));
+    const summary = round.summary === old?.summary ? null : round.summary;
+    const error = round.error === old?.error ? null : round.error;
+    if (old?.status === round.status && !summary && !error && findings.length === 0) continue;
     out.push(
       change(
         `review round ${round.round} is ${round.status.replaceAll("_", " ")}`,
-        [round.summary, ...findings].filter(Boolean).join("\n"),
+        [summary, error, ...findings].filter(Boolean).join("\n"),
       ),
     );
   }

@@ -108,13 +108,18 @@ export interface HoldsService {
     sent: TaskState,
     head: number,
     actor: string,
-    opts?: { from?: string },
+    opts?: { from?: string; forked?: boolean },
   ): TaskDetail;
   /**
    * Takes a task back without its machine. What the machine changed and the board hasn't applied isn't: it is written in
    * the Logbook once the machine is heard from (`lost`).
    */
   forceRelease(taskId: string, actor: string): void;
+  /**
+   * The machines that lost the task and may still push to the branch it is on, the latest first: until it goes on on a
+   * fresh one, or they have given it up.
+   */
+  unforked(taskId: string): LostHoldRecord[];
   /** The machine's loss of the task, until it has given its copy up; null when it didn't lose it. */
   lost(taskId: string, machineId: string): LostHoldRecord | null;
   /** Writes down what the machine did when it was told it lost the task. Once per report; nothing to say, nothing written. */
@@ -251,8 +256,10 @@ export function createHoldsService(
       taskId: task.id,
       machineId: machine.id,
       lostAt: core.now().toISOString(),
-      state: readTaskState(repos, task),
+      state: holds.base(task.id) ?? readTaskState(repos, task),
       reportId: null,
+      branch: holds.get(task.id)?.branch ?? null,
+      forked: false,
     });
     deps.endMachineRuns?.(machine.id, why, task.id);
   };
@@ -293,6 +300,7 @@ export function createHoldsService(
     // The lane is the board's: a task that changed column goes to the end of its new one.
     const base = statusChanged ? { ...task, position: positionAmong(lane, {}) } : task;
     const saved = writeTaskState(repos, base, payload.state, { actor: machine.name });
+    holds.setBase(task.id, null);
     for (const edit of holds.editsForTask(task.id)) {
       if (edit.settledHead !== null && edit.settledHead <= entryId) finishEdit(edit);
     }
@@ -487,6 +495,7 @@ export function createHoldsService(
           loseHold(task, from, `${taskLabel(task)} was reassigned from ${from.name} to ${machine.name}`);
           endHold(taskId, from, true);
         }
+        if (opts.forked) holds.setForked(taskId);
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString(), afterLogId: head });
         // Kept once the task is back, so the card still says where it ran. A task that was reassigned also runs there
         // from now on, whatever was chosen before.
@@ -509,6 +518,7 @@ export function createHoldsService(
     },
 
     lost: (taskId, machineId) => holds.lost(taskId, machineId),
+    unforked: (taskId) => holds.unforked(taskId),
 
     gaveUp(taskId, machineId, report) {
       core.write((fx) => {

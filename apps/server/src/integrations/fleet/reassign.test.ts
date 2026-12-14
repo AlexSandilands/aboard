@@ -256,6 +256,119 @@ describe("reassigning a task", () => {
     expect(typed(t.onBoard().events, "machine_gave_up")).toMatchObject([{ pushed: [{ commits: [{ sha: last }] }] }]);
   });
 
+  it("goes on from a branch the old machine pushes only as it lets go", async () => {
+    const t = await setup();
+    // Never pushed, and never seen by the board: the usual state in the middle of the work.
+    git(t.repo.origin, "update-ref", "-d", `refs/heads/${t.worktree.branch}`);
+    git(t.engineRepo, "fetch", "--quiet", "--prune", "origin");
+    t.board.db.prepare("UPDATE task_holds SET branch = NULL").run();
+    const last = t.commit("two.txt", "last work");
+    const detail = await t.reassign();
+    expect(detail.workingBranch).toEqual({
+      name: `${t.worktree.branch}-laptop`,
+      from: t.worktree.branch,
+      base: last,
+      retired: [t.worktree.branch],
+    });
+  });
+
+  it("isn't undone by what the old machine logs while the new one takes it", async () => {
+    const t = await setup();
+    const session = t.engine.services.tasks.detail(t.task.id).links.find((l) => l.kind === "agent_session")!;
+    const reading: Promise<unknown>[] = [];
+    t.laptop.net.answering = async (path) => {
+      if (path !== FLEET_TASKS_PATH || reading.length > 0) return;
+      // The session's end is read there some seconds after it was stopped.
+      t.engine.services.links.setSnapshot(session.id, { status: "not_running" } as never);
+      t.engine.services.tasks.addNote(t.task.id, "One last word", "claude");
+      reading.push(t.sync());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+    const detail = await t.reassign();
+    await Promise.all(reading);
+    expect(detail.hold?.machineName).toBe("laptop");
+    expect(typed(t.onBoard().events, "late_update_refused")).toEqual([
+      { machine: "engine", changes: [{ what: "wrote a note", text: "One last word" }] },
+    ]);
+  });
+
+  it("lets work go on on the old machine after a reassign that failed, also when it couldn't be told", async () => {
+    const t = await setup();
+    t.laptop.net.answering = async (path) => {
+      if (path !== FLEET_TASKS_PATH) return;
+      t.laptop.net.up = false;
+      await t.link(false);
+      throw new Error("gone");
+    };
+    await expect(t.reassign()).rejects.toThrow(/./);
+    expect(t.onBoard().hold?.machineName).toBe("engine");
+    expect(t.engine.services.workingCopies.leaving(t.task.id)).toBe(true);
+    await t.link(true);
+    await t.sync();
+    expect(t.engine.services.workingCopies.leaving(t.task.id)).toBe(false);
+
+    // What is done there since is pushed by the next one: the first report doesn't stand in for it.
+    const since = t.commit("later.txt", "since then");
+    t.laptop.net.answering = null;
+    t.laptop.net.up = true;
+    await t.board.integrations.fleet.check(t.laptop.machine.id);
+    expect((await t.reassign()).workingBranch?.base).toBe(since);
+  });
+
+  it("stops again what started between being told to keep a task and to give it up after all", async () => {
+    const t = await setup();
+    const { release } = t.engine.integrations.runnerHost;
+    const first = release.giveUp(t.task.id);
+    release.keep(t.task.id);
+    const second = release.giveUp(t.task.id);
+    expect((await second).id).not.toBe((await first).id);
+    expect(t.engine.services.workingCopies.leaving(t.task.id)).toBe(true);
+    // Asked again, with nothing in between, it answers the same.
+    expect((await release.giveUp(t.task.id)).id).toBe((await second).id);
+  });
+
+  it("makes a fork too when the task was taken back without its machine and then handed over", async () => {
+    const t = await setup();
+    await t.link(false);
+    await t.board.integrations.fleetSync.pullBack(t.task.id, { force: true }, "user");
+    expect(t.onBoard().workingBranch).toBeNull();
+    await t.board.integrations.fleetSync.handOver(t.task.id, t.laptop.machine.id, "user");
+    expect(t.onBoard().workingBranch).toMatchObject({ name: `${t.worktree.branch}-laptop`, from: t.worktree.branch });
+
+    // Only once: the task is on its own branch now, whenever the lost machine returns.
+    await t.board.integrations.fleetSync.release(t.task.id, {}, "user");
+    await t.board.integrations.fleetSync.handOver(t.task.id, t.laptop.machine.id, "user");
+    expect(t.onBoard().workingBranch?.name).toBe(`${t.worktree.branch}-laptop`);
+  });
+
+  it("goes on on the same branch once the machine it was taken back from has let go", async () => {
+    const t = await setup();
+    await t.link(false);
+    await t.board.integrations.fleetSync.pullBack(t.task.id, { force: true }, "user");
+    await t.link(true);
+    const before = t.originBranches();
+    await t.board.integrations.fleetSync.handOver(t.task.id, t.laptop.machine.id, "user");
+    expect(t.engine.services.workingCopies.role(t.task.id)).not.toBe("held");
+    expect(t.onBoard().workingBranch).toBeNull();
+    expect(t.originBranches()).toEqual(before);
+  });
+
+  it("doesn't say the user's own edits were the old machine's", async () => {
+    const t = await setup();
+    await t.link(false);
+    const [first, second] = t.onBoard().phases[0]!.steps;
+    t.board.services.tasks.update(t.task.id, { title: "Renamed here" }, "user");
+    t.board.services.plans.updateStep(first!.id, { status: "done" }, "user");
+    t.engine.services.plans.updateStep(second!.id, { status: "done" }, "claude");
+    await t.reassign();
+    await t.link(true);
+    await t.engineLetsGo();
+    expect(
+      typed(t.onBoard().events, "late_update_refused").flatMap((p) => (p as { changes: unknown[] }).changes),
+    ).toEqual([{ what: 'marked step 1.2 "Test it" done' }]);
+    expect(t.onBoard().title).toBe("Renamed here");
+  });
+
   it("leaves the task where it was when the new machine can't take it", async () => {
     const t = await setup();
     // Origin refuses the new branch.
@@ -300,16 +413,16 @@ describe("reassigning a task", () => {
 
   describe("with a pull request open from the old branch", () => {
     const OLD = "https://github.com/acme/app/pull/7";
-    const openPr = (t: Awaited<ReturnType<typeof setup>>) => {
-      t.board.services.links.add(t.task.id, { value: OLD }, "user");
-      const link = t.onBoard().links.find((l) => l.kind === "pr")!;
+    const openPr = (t: Awaited<ReturnType<typeof setup>>, url = OLD, headRef = t.worktree.branch) => {
+      t.board.services.links.add(t.task.id, { value: url }, "user");
+      const link = t.onBoard().links.find((l) => l.url === url)!;
       t.board.services.links.setSnapshot(link.id, {
         state: "open",
         title: "Ship it",
         checks: "passing",
         reviewDecision: null,
         mergeable: "mergeable",
-        headRef: t.worktree.branch,
+        headRef,
         updatedAt: null,
       } as never);
     };
@@ -345,6 +458,42 @@ describe("reassigning a task", () => {
       ]);
       expect(gh.prs.get("acme/app#7")!.state).toBe("OPEN");
       expect(typed(t.onBoard().events, "branch_forked")).toMatchObject([{ pullRequests: [OLD] }]);
+    });
+
+    it("leaves the task's other pull requests as they are", async () => {
+      const t = await setup();
+      openPr(t);
+      const others = ["https://github.com/acme/app/pull/8", "https://github.com/acme/other/pull/9"];
+      openPr(t, others[0], "feature");
+      openPr(t, others[1], "elsewhere");
+      await t.link(false);
+      await t.reassign();
+      await vi.waitFor(async () => {
+        await t.readLaptop();
+        expect(typed(t.onBoard().events, "note")).toHaveLength(1);
+      });
+      expect(prLinks(t).toSorted()).toEqual(others);
+      expect(t.onBoard().workingBranch).toMatchObject({ from: t.worktree.branch, retired: [t.worktree.branch] });
+    });
+
+    it("opens none for a hand-over the board called off", async () => {
+      const t = await setup();
+      openPr(t);
+      await t.link(false);
+      // The user changes the task in the seconds the new machine takes it.
+      t.laptop.net.answering = async (path) => {
+        if (path !== FLEET_TASKS_PATH) return;
+        t.board.services.tasks.update(t.task.id, { title: "Changed" }, "user");
+        // Long enough for one to be opened too early.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      };
+      const notes = vi.spyOn(t.laptop.app.services.tasks, "addNote");
+      await expect(t.reassign()).rejects.toThrow("changed while it was being handed over");
+      await t.readLaptop();
+      await t.readLaptop();
+      expect(t.laptop.app.services.workingCopies.role(t.task.id)).not.toBe("held");
+      expect(notes).not.toHaveBeenCalled();
+      expect(prLinks(t)).toEqual([OLD]);
     });
 
     it("leaves a note for the next agent when none can be opened", async () => {
