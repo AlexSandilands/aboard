@@ -14,9 +14,17 @@ import type { AppContext } from "../app.ts";
 import type { CallTool } from "../integrations/fleet/sync.ts";
 import { routeMcpCall } from "../http/hostedForward.ts";
 import { asInternal } from "../http/publicGuard.ts";
-import { HOSTED_RUNNER_INSTRUCTIONS, RUNNER_INSTRUCTIONS, RUNNER_READ_TOOLS, guardRunnerTools } from "./runnerTools.ts";
+import { machineRequester } from "../services/holds.ts";
+import {
+  HOSTED_RUNNER_INSTRUCTIONS,
+  RUNNER_INSTRUCTIONS,
+  RUNNER_READ_TOOLS,
+  SENT_TASK_TOOLS,
+  guardRunnerTools,
+  refuseSentTaskCall,
+} from "./runnerTools.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
-import type { ToolContext } from "./shared.ts";
+import { toolReply, type ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
 import { registerReadTools } from "./tools/read.ts";
 import { registerTaskTools } from "./tools/tasks.ts";
@@ -26,6 +34,7 @@ import { registerLinkTools } from "./tools/links.ts";
 import { registerMergeTools } from "./tools/merge.ts";
 import { registerReviewTools } from "./tools/reviews.ts";
 import { registerApprovalTools } from "./tools/approvals.ts";
+import { registerAutomationTools } from "./tools/automations.ts";
 import { registerThreadTools } from "./tools/threads.ts";
 import { registerSocialTools } from "./tools/social.ts";
 import { registerSuggestionTools } from "./tools/suggestions.ts";
@@ -123,6 +132,7 @@ export function registerBoardTools(server: McpServer, tc: ToolContext): void {
   registerThreadTools(server, tc);
   registerSailTools(server, tc);
   registerApprovalTools(server, tc);
+  registerAutomationTools(server, tc);
   // Only while the user has it on, so it costs nothing otherwise and nothing else points agents to it.
   if (tc.services.settings.get().socialNetwork) registerSocialTools(server, tc);
   registerSuggestionTools(server, tc);
@@ -145,8 +155,13 @@ const methodNotAllowed = () =>
  * one an agent here would get. Anything but a read is refused: a machine changes only what it holds.
  */
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
-  return async ({ name, arguments: args, actor }) => {
-    if (!RUNNER_READ_TOOLS.has(name)) return { text: `CONFLICT: ${name} can't be run for a machine`, isError: true };
+  return async ({ name, arguments: args, actor }, machineId) => {
+    const changes = SENT_TASK_TOOLS.has(name);
+    if (changes) {
+      const refused = refuseSentTaskCall(ctx.services, args, machineId);
+      if (refused) return { text: refused, isError: true };
+    } else if (!RUNNER_READ_TOOLS.has(name))
+      return { text: `CONFLICT: ${name} can't be run for a machine`, isError: true };
     const request = new Request(`http://127.0.0.1:${ctx.config.port}/mcp`, {
       method: "POST",
       headers: {
@@ -158,15 +173,10 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
-    const res = await app.request(asInternal(request));
-    const body = (await res.json().catch(() => null)) as {
-      result?: { content?: Array<{ type: string; text?: string }>; isError?: boolean };
-      error?: { message?: string };
-    } | null;
-    if (!body?.result)
-      return { text: `INTERNAL: ${body?.error?.message ?? `the board answered ${res.status}`}`, isError: true };
-    const text = (body.result.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
-    return { text, isError: body.result.isError === true };
+    const res = await app.request(
+      asInternal(request, changes ? machineRequester(ctx.services.fleet.get(machineId)) : null),
+    );
+    return toolReply(res);
   };
 }
 

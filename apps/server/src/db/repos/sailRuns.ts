@@ -50,6 +50,8 @@ interface RunRow {
   machine_id: string | null;
   machine_name: string | null;
   checkout_path: string | null;
+  sent_to_id: string | null;
+  sent_to_name: string | null;
 }
 
 const toRun = (r: RunRow): SailRun => ({
@@ -80,6 +82,7 @@ const toRun = (r: RunRow): SailRun => ({
   updatedAt: r.updated_at,
   machine: r.machine_id ? { id: r.machine_id, name: r.machine_name ?? "" } : null,
   checkoutPath: r.checkout_path,
+  sentTo: r.sent_to_id ? { id: r.sent_to_id, name: r.sent_to_name ?? "" } : null,
 });
 
 const toRow = (r: SailRun) => ({
@@ -111,6 +114,8 @@ const toRow = (r: SailRun) => ({
   machine_id: r.machine?.id ?? null,
   machine_name: r.machine?.name ?? null,
   checkout_path: r.checkoutPath ?? null,
+  sent_to_id: r.sentTo?.id ?? null,
+  sent_to_name: r.sentTo?.name ?? null,
 });
 
 /** What a hand delete weighs about a run before it goes (see the service's `deleteRuns`). */
@@ -498,7 +503,7 @@ export function createSailRunsRepo(sql: Sql) {
         .all<RunRow>(
           // A run replayed from a machine has its worktree there: that machine cleans it up.
           `SELECT * FROM sail_runs WHERE runner = 'headless' AND worktree_path IS NOT NULL
-           AND finished_at IS NOT NULL AND machine_id IS NULL ORDER BY finished_at, id`,
+           AND finished_at IS NOT NULL AND machine_id IS NULL AND sent_to_id IS NULL ORDER BY finished_at, id`,
         )
         .map(toRun);
     },
@@ -518,7 +523,7 @@ export function createSailRunsRepo(sql: Sql) {
      * Real runs of these automations that started at or after `since`, leaving out the ones that start no agent: Fix
      * PRs give-ups, thread resolving and no-action records, failed check scripts and Start planned's hand-overs to a
      * machine, retried or not. Only the runs made where
-     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it.
+     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it or sent to it.
      */
     startedSince(automations: readonly string[], since: string, machineId: string | null = null): number {
       // A retried run's key is `retried:<id>:<key>`, and an id has no colon.
@@ -531,7 +536,8 @@ export function createSailRunsRepo(sql: Sql) {
       ].flatMap((prefix) => [`${prefix}%`, `${RETRIED_PREFIX}%:${prefix}%`]);
       return (
         sql.get<{ n: number }>(
-          `SELECT COUNT(*) AS n FROM sail_runs WHERE dry_run = 0 AND started_at >= ? AND machine_id IS ?
+          `SELECT COUNT(*) AS n FROM sail_runs WHERE dry_run = 0 AND started_at >= ?
+           AND COALESCE(machine_id, sent_to_id) IS ?
            AND automation IN (SELECT value FROM json_each(?))
            ${noAgent.map(() => "AND dedupe_key NOT LIKE ?").join(" ")}`,
           since,
@@ -543,12 +549,12 @@ export function createSailRunsRepo(sql: Sql) {
     },
     /**
      * What real runs created at or after `since` cost, in USD. Like `startedSince`, only the runs made where
-     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it.
+     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it or sent to it.
      */
     spendSince(since: string, machineId: string | null = null): number {
       return (
         sql.get<{ total: number | null }>(
-          "SELECT SUM(cost_usd) AS total FROM sail_runs WHERE dry_run = 0 AND created_at >= ? AND machine_id IS ?",
+          "SELECT SUM(cost_usd) AS total FROM sail_runs WHERE dry_run = 0 AND created_at >= ? AND COALESCE(machine_id, sent_to_id) IS ?",
           since,
           machineId,
         )?.total ?? 0

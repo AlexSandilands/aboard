@@ -1,9 +1,11 @@
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
+  CHOOSE_A_MACHINE,
   SAIL_RECURRING,
   automationTitleOf,
   customAutomationId,
+  customAutomationKey,
   effectiveVariables,
   epicArmKey,
   type MachineCapability,
@@ -11,11 +13,12 @@ import {
   type NotifyInput,
   type ServerRole,
   type T3IntegrationStatus,
+  type WorkWait,
 } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
 import { createRunnerSailService } from "./runnerSail.ts";
 import type { Db } from "../db/database.ts";
-import { needsRunner } from "../errors.ts";
+import { AppError, needsRunner } from "../errors.ts";
 import { createRepos } from "../db/repos/index.ts";
 import { AUTOMATIONS } from "../sail/automations/index.ts";
 import { createCheckRuns, customAutomation } from "../sail/custom.ts";
@@ -35,11 +38,13 @@ import { createSecretsService } from "./secrets.ts";
 import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
 import { createCore } from "./core.ts";
+import { isOwner } from "./requester.ts";
 import { routeHeldEdits } from "./heldEdits.ts";
 import { createHeldIntentsService } from "./heldIntents.ts";
 import { createHoldsService } from "./holds.ts";
 import { createWorkingCopiesService } from "./workingCopies.ts";
 import { createCustomAutomationsService } from "./customAutomations.ts";
+import { createAutomationRequestsService } from "./automationRequests.ts";
 import { createDigestsService } from "./digests.ts";
 import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
@@ -47,6 +52,7 @@ import { createLinksService, type LinksModule } from "./links.ts";
 import { createDevicesService } from "./devices.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
+import { createWorkPlacesService } from "./workPlaces.ts";
 import { createFleetService } from "./fleet.ts";
 import { createReplacementsService } from "./replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
@@ -56,6 +62,7 @@ import { createRelations, type RelationsModule } from "./relations.ts";
 import { createRecurringService } from "./recurring.ts";
 import { createRepoPrReviewsService } from "./repoPrReviews.ts";
 import { createTaskSessionsService } from "./taskSessions.ts";
+import { taskRunsOn } from "./runOn.ts";
 import { createReviewsService } from "./reviews.ts";
 import { createSettingsService } from "./settings.ts";
 import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
@@ -85,6 +92,10 @@ export interface ServiceDeps {
   heldWork?: {
     shell(request: ShellRequest): Promise<ShellResult> | null;
     script(request: ScriptRequest): Promise<ScriptResult> | null;
+    /** The machine's folder for a project, as it last said; null without one. */
+    folder(machineId: string, projectId: string): string | null;
+    /** Why the machine can't do work without a task in the project now; null when it can. */
+    wait(machineId: string, projectId: string, needsAgent: boolean): WorkWait | null;
   };
   /** Runs custom automations' shell commands; tests swap in a fake. */
   runShell?: RunShell;
@@ -252,8 +263,31 @@ export function createServices(deps: ServiceDeps): Services {
   // One cache for the server's life: custom automations read each project's repository URL on every pass.
   const repoUrl = createRepoUrls(deps.runGit ?? defaultRunGit);
   const boardVariables = () => settings.get().automationVariables;
+  const workPlaces = createWorkPlacesService(core);
+  const placed = (automation: string, projectId: string) => {
+    const { machineId, machineName } = workPlaces.placeOf(automation, projectId);
+    return { id: machineId, name: machineName };
+  };
+  /** A cloud server tests a script on the machine the automation would run it on, and for the signed-in owner only. */
+  const testOn = (input: { projectId: string; taskId: string | null; automationId: string | null }) => {
+    if (!isOwner()) throw new AppError("NEEDS_APPROVAL", "Only the user tests a script, signed in on the board");
+    const { projectId } = input;
+    const forTask = input.taskId ? workPlaces.machineForTask(input.taskId) : null;
+    const key = input.automationId ? customAutomationKey(input.automationId) : "";
+    const { id: machineId, name } = forTask ?? placed(key, projectId);
+    if (!machineId) {
+      const { title, repository } = projects.get(projectId);
+      if (repository === null)
+        throw new AppError("CONFLICT", `${title} has no repository, so no machine can run the test`);
+      throw new AppError("CONFLICT", `${CHOOSE_A_MACHINE} for ${title} first: the test runs there`);
+    }
+    const wait = deps.heldWork?.wait(machineId, projectId, false);
+    if (wait) throw new AppError("CONFLICT", `The test can't run now: ${wait.detail}`);
+    return { machineId, machineName: name!, projectId, folder: deps.heldWork?.folder(machineId, projectId) ?? null };
+  };
   const customAutomations = createCustomAutomationsService(core, {
-    runScript: runScriptFile,
+    runScript: inCloud ? taskScript : runScriptFile,
+    ...(inCloud ? { testOn } : {}),
     taskSummary: (id) => tasks.service.summary(id),
     repoUrl,
     boardVariables,
@@ -265,11 +299,16 @@ export function createServices(deps: ServiceDeps): Services {
   // Read on every call, so a custom automation's edit applies from the next pass.
   const catalogue = () => [
     ...builtIn,
-    ...customAutomations
-      .list()
-      .map((c) =>
-        customAutomation(c, { runShell: taskShell, runScript: taskScript, checkRuns, repoUrl, boardVariables }),
-      ),
+    ...customAutomations.list().map((c) =>
+      customAutomation(c, {
+        runShell: taskShell,
+        runScript: taskScript,
+        checkRuns,
+        repoUrl,
+        boardVariables,
+        folderOn: (machineId, projectId) => deps.heldWork?.folder(machineId, projectId) ?? null,
+      }),
+    ),
   ];
   // In the cloud, one that no machine would run either says so rather than standing switched on and doing nothing.
   const automations = inCloud
@@ -304,6 +343,32 @@ export function createServices(deps: ServiceDeps): Services {
   const devices = createDevicesService(core);
   const fleet = createFleetService(core);
   const joinCodes = createJoinCodesService(core, { devices, fleet });
+  const sail = createSailService(core, {
+    automations,
+    agents: !inCloud,
+    notifications,
+    workPlaces,
+    services: () => all!,
+    // Recurring rules keep their own schedule, and custom automations only act on what happens from now: switching
+    // one on, or lifting Pause Sail, doesn't catch up.
+    onEnabled: (automation, projectIds) => {
+      if (automation === SAIL_RECURRING) recurring.restart(projectIds);
+      const customId = customAutomationId(automation);
+      if (customId) customAutomations.rearm(customId, projectIds);
+    },
+    onEpicOwnSetting: (automation, epicIds) => {
+      const customId = customAutomationId(automation);
+      if (customId) customAutomations.inheritEpicArming(customId, epicIds);
+    },
+    onEpicEnabled: (automation, epicIds) => {
+      const customId = customAutomationId(automation);
+      if (customId) customAutomations.rearm(customId, epicIds.map(epicArmKey));
+    },
+    plannedTasks: (projectIds) =>
+      projectIds.flatMap((projectId) => tasks.service.summaries({ projectId, status: "planned" })),
+    // A runner's own runs go to its board through the log; its board counts failures and pauses.
+    ...(role === "runner" ? { runWritten: (run) => workingCopies.logRun(run), autoPause: false } : {}),
+  });
   all = {
     projects,
     tasks: tasks.service,
@@ -330,6 +395,7 @@ export function createServices(deps: ServiceDeps): Services {
     fleetAuth: createFleetAuthService(core),
     devices,
     fleet,
+    workPlaces,
     joinCodes,
     holds: createHoldsService(core, {
       projects,
@@ -337,6 +403,7 @@ export function createServices(deps: ServiceDeps): Services {
       detail: (id) => tasks.service.detail(id),
       keepUsage: (machineId, taskId, rows) => usage.keepFromMachine(machineId, taskId, rows),
       keepRun: (run, machine) => all!.sail.keepFromMachine(run, machine),
+      keepRepoPr: (reviewed, machineId) => all!.repoPrReviews.keepFromMachine(reviewed, machineId),
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
       endMachineRuns: (machineId, error, taskId) => void all!.sail.endMachineRuns(machineId, error, taskId),
@@ -354,11 +421,18 @@ export function createServices(deps: ServiceDeps): Services {
     heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,
     runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),
-    repoPrReviews: createRepoPrReviewsService(core, { notifications }),
+    repoPrReviews: createRepoPrReviewsService(core, {
+      notifications,
+      attention,
+      tasks: () => all!.tasks,
+      ...(role === "runner" ? { report: (reviewed) => workingCopies.logRepoPr(reviewed) } : {}),
+    }),
     taskSessions: createTaskSessionsService(core, {
       tasks: () => all!.tasks,
       projects,
       runsForTask: (taskId) => all!.sail.runsForTask(taskId, 20),
+      self: () => all!.taskSessions,
+      ...(inCloud ? { machineOf: (taskId: string) => taskRunsOn(all!, taskId).machineId } : {}),
       // As boardPlacement: a machine whose answer is unknown counts as running Sail itself.
       holder: (taskId) => {
         const hold = all!.holds.get(taskId);
@@ -368,33 +442,16 @@ export function createServices(deps: ServiceDeps): Services {
       },
       ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
     }),
-    sail: createSailService(core, {
-      automations,
-      agents: !inCloud,
-      notifications,
-      services: () => all!,
-      // Recurring rules keep their own schedule, and custom automations only act on what happens from now: switching
-      // one on, or lifting Pause Sail, doesn't catch up.
-      onEnabled: (automation, projectIds) => {
-        if (automation === SAIL_RECURRING) recurring.restart(projectIds);
-        const customId = customAutomationId(automation);
-        if (customId) customAutomations.rearm(customId, projectIds);
-      },
-      onEpicOwnSetting: (automation, epicIds) => {
-        const customId = customAutomationId(automation);
-        if (customId) customAutomations.inheritEpicArming(customId, epicIds);
-      },
-      onEpicEnabled: (automation, epicIds) => {
-        const customId = customAutomationId(automation);
-        if (customId) customAutomations.rearm(customId, epicIds.map(epicArmKey));
-      },
-      plannedTasks: (projectIds) =>
-        projectIds.flatMap((projectId) => tasks.service.summaries({ projectId, status: "planned" })),
-      // A runner's own runs go to its board through the log; its board counts failures and pauses.
-      ...(role === "runner" ? { runWritten: (run) => workingCopies.logRun(run), autoPause: false } : {}),
-    }),
+    sail,
     recurring,
     customAutomations,
+    automationRequests: createAutomationRequestsService(core, {
+      inCloud,
+      customAutomations,
+      sail,
+      settings,
+      notifications,
+    }),
     suggestions: createSuggestionsService(core, {
       settings,
       projects,

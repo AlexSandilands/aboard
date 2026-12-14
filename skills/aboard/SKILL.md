@@ -17,7 +17,7 @@ path out never defaults to it, and work in a repo belongs in the repo's project.
 
 A board can also run in the cloud; its server instructions say so when you connect. It can't see your folders, so
 pass `repository` (the output of `git remote get-url origin`) wherever this says `workspacePath`. What needs the
-user's computer (threads, session transcripts, local review rounds, custom automations, `update_step`'s `images`) answers `NEEDS_RUNNER`
+user's computer (threads, session transcripts, local review rounds, `update_step`'s `images`) answers `NEEDS_RUNNER`
 there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 
 In the cloud nothing starts on a task until the user has approved it. A task they create on the board is approved; any
@@ -158,6 +158,13 @@ that isn't applied to the task; the Logbook has it, so read it and pick up what 
    A refused draft lists every problem with where it is; fix them all and call again. Before you write one, use the
    `aboard-automations` skill if it is installed: it covers the triggers, actions, variables, inputs, tool slots and script
    contract, and how to test a script and hand the draft over.
+
+   On a board in the cloud there is no draft and no import page. `draft_automation` saves a new one switched **off**, and a change
+   beside the one it replaces, and neither runs until the user says yes on its page or to their connector. Pass
+   `projects`, and the tools and inputs they named, as there is nowhere to fill them in later. It runs on one of their
+   machines. `get_automation` reads one. Only the connector has `approve_automation`: it says in plain words what the automation
+   does, when, where, and that it runs a command or script on their machine if it does, and calls the tool, with the version
+   `get_automation` gave, only once the user has said yes to that automation.
 
 5. **Keep steps current.** `update_step` to `in_progress` when you start a step and `done` as soon as
    it's finished: one call per step, the moment it changes, never saved up for the end of a phase. The

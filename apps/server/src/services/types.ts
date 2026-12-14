@@ -59,6 +59,7 @@ import type { ImageCopiesService } from "./imageCopies.ts";
 import type { SecretsService } from "./secrets.ts";
 import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
+import type { AutomationRequestsService } from "./automationRequests.ts";
 import type { RecurringService } from "./recurring.ts";
 import type { LogbookService } from "./logbook.ts";
 import type { DigestsService } from "./digests.ts";
@@ -68,6 +69,7 @@ import type { AttentionService } from "./attention.ts";
 import type { DevicesService } from "./devices.ts";
 import type { JoinCodesService } from "./joinCodes.ts";
 import type { FleetAuthService } from "./fleetAuth.ts";
+import type { WorkPlacesService } from "./workPlaces.ts";
 import type { FleetService } from "./fleet.ts";
 import type { HoldsService } from "./holds.ts";
 import type { DisconnectsService } from "./disconnects.ts";
@@ -108,6 +110,7 @@ export interface Services {
   sail: SailService;
   recurring: RecurringService;
   customAutomations: CustomAutomationsService;
+  automationRequests: AutomationRequestsService;
   digests: DigestsService;
   logbook: LogbookService;
   stats: StatsService;
@@ -126,6 +129,7 @@ export interface Services {
   joinCodes: JoinCodesService;
   /** The machines this board is connected to, as stored. */
   fleet: FleetService;
+  workPlaces: WorkPlacesService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
   /** What follows when a machine isn't heard from any more, and when it is again. */

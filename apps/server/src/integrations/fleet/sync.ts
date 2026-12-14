@@ -1,3 +1,4 @@
+import type { RunCaller } from "../../mcp/sentRunTools.ts";
 import {
   SAIL_ACTIVE_STATUSES,
   RUN_HERE,
@@ -89,7 +90,7 @@ const STOP_TIMEOUT_MS = 60_000;
 const GIVE_UP_TIMEOUT_MS = 5 * 60_000;
 
 /** Runs one of this board's MCP tools for a machine that asked (a task it doesn't hold). */
-export type CallTool = (params: CallToolParams) => Promise<CallToolReply>;
+export type CallTool = (params: CallToolParams, machineId: string) => Promise<CallToolReply>;
 
 export interface FleetSyncDeps {
   services: () => Services;
@@ -101,6 +102,8 @@ export interface FleetSyncDeps {
     sync(machineId: string): Promise<void>;
     /** What the machine says it has of the board's Sail, read with its log. */
     observe(machineId: string, held: ChangesResponse["sail"]): void;
+    /** The same, once its log has been applied to its end. */
+    settled?(machineId: string, held: ChangesResponse["sail"]): void;
   };
   bus: EventBus;
   runGit: RunGit;
@@ -190,6 +193,8 @@ export interface FleetSync {
   flush(machineId: string): void;
   /** How a machine's tool calls are run; set once the app that serves them exists. */
   setToolCaller(call: CallTool): void;
+  /** How what a run sent to a machine asks is answered, on a cloud server; set as `setToolCaller`. */
+  setRunCaller(call: RunCaller): void;
   start(): void;
   stop(): void;
 }
@@ -199,6 +204,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   const now = deps.now ?? (() => new Date());
   const services = () => deps.services();
   let callTool: CallTool | null = null;
+  let callRun: RunCaller | null = null;
   let started = false;
   /** Tasks being handed over: the machine has them before the board has recorded it. */
   const handing = new Set<string>();
@@ -298,7 +304,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         reply = { id: request.id, ok: true, result: { number: services().holds.allocateNumber() } };
       } else if (request.method === "callTool") {
         if (!callTool) throw new Error("This board can't run tools for a machine yet");
-        reply = { id: request.id, ok: true, result: await callTool(CallToolParams.parse(request.params)) };
+        reply = { id: request.id, ok: true, result: await callTool(CallToolParams.parse(request.params), machineId) };
+      } else if (callRun && (request.method === "callRunTool" || request.method === "findRunPr")) {
+        reply = { id: request.id, ok: true, result: await callRun(request.method, request.params, machineId) };
       } else {
         // A newer runner asking for something this board doesn't know: it falls back as if the board were away.
         reply = { id: request.id, ok: false, error: `This board doesn't know "${request.method}"` };
@@ -383,6 +391,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       log.warn(`[fleet] ${services().fleet.get(machineId).name}'s log: ${result.error}`);
     }
     if (!result.error) unreadable.delete(machineId);
+    if (!result.error && !result.more) deps.sail?.settled?.(machineId, changes.sail);
     // Images the machine attached to what changed: copied back beside the read, which doesn't wait for them.
     void deps.work?.fetchImages(machineId, [...new Set(changes.entries.map((entry) => entry.taskId))]);
     for (const taskId of result.stray) {
@@ -397,9 +406,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       if (!handing.has(taskId) && services().holds.get(taskId)?.machineId === machineId) await keep(machineId, taskId);
     }
     for (const request of changes.requests) {
-      await answer(machineId, request).catch((error: unknown) => {
+      const answered = answer(machineId, request).catch((error: unknown) => {
         log.warn(`[fleet] couldn't answer a machine's request: ${messageOf(error)}`);
       });
+      // A run's tool may ask the machine something itself (a message to a thread there), which can take a while: the
+      // log is read on meanwhile.
+      if (request.method !== "callRunTool") await answered;
     }
     return result;
   }
@@ -1229,6 +1241,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
     setToolCaller(call) {
       callTool = call;
+    },
+
+    setRunCaller(call) {
+      callRun = call;
     },
 
     start() {

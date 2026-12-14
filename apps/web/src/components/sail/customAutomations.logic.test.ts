@@ -419,12 +419,13 @@ describe("a test run's request", () => {
   };
 
   it("carries an action's script and the task it is given", () => {
-    expect(testScriptRequest(form, "action", "p", "t1")).toEqual({
+    expect(testScriptRequest(form, "action", "p", "t1", "a1")).toEqual({
       ok: true,
       input: {
         projectId: "p",
         role: "action",
         taskId: "t1",
+        automationId: "a1",
         name: "Triage",
         inputs: { depth: "3" },
         prompt: "",

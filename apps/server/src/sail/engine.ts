@@ -8,7 +8,7 @@ import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
 import { asRequester } from "../services/requester.ts";
 import type { Services } from "../services/types.ts";
-import { agentHold } from "./limits.ts";
+import { agentHold, machineAgentHold } from "./limits.ts";
 import type { Placement } from "./placement.ts";
 import { sendReminders } from "./reminders.ts";
 import {
@@ -290,6 +290,7 @@ export function createSailEngine(deps: {
     const withEpicLive = s.sail.projectsWithEpicOn(automation, true);
     const projects = s.projects
       .list()
+      .filter((project) => deps.placement?.looksAt?.(automation, project.id) ?? true)
       .map((project) => ({ project, resolved: s.sail.resolve(automation, project.id) }))
       .flatMap(({ project, resolved }) =>
         (resolved.enabled || withEpicOn.has(project.id)) &&
@@ -334,6 +335,9 @@ export function createSailEngine(deps: {
       wake: schedule,
       gitHosts,
       repoOf: deps.repoOf ?? (() => Promise.resolve(null)),
+      ...(deps.placement?.reviewsOthersIn
+        ? { reviewsOthersIn: (projectId: string) => deps.placement!.reviewsOthersIn!(projectId) }
+        : {}),
       ...(standby ? { standby } : {}),
       ...(deps.placement?.handsOver ? { handsOver: (taskId: string) => deps.placement!.handsOver!(taskId) } : {}),
       ...(deps.placement?.handsOverByRoom ? { handsOverByRoom: true } : {}),
@@ -394,9 +398,13 @@ export function createSailEngine(deps: {
       // Its host's API limit ran out: unrecorded, so the first pass after the reset starts it.
       if (candidate.gitHost && held.has(candidate.gitHost.toLowerCase())) continue;
       // Held candidates aren't recorded: a later pass picks them up once there is room.
-      if (automation.needsAgent && !candidate.startsNoAgent && agentHold(s, engine, at)) continue;
+      // Sent to a machine, it is that machine's: its limits and its clock hold it.
+      const sentTo = deps.placement?.sendsTo?.(candidate, automation) ?? null;
+      if (automation.needsAgent && !candidate.startsNoAgent) {
+        if (sentTo ? machineAgentHold(s, sentTo.id, at) : agentHold(s, engine, at)) continue;
+      }
       if (automation.background && !automation.needsAgent && background >= SAIL_BACKGROUND_MAX) continue;
-      const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false }));
+      const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo }));
       if (!run) continue;
       const done = launch(automation, run, candidate, config, standby);
       // Quick board changes run one after another; agent runs and slow actions (shell commands, digests) go on in

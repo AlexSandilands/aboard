@@ -51,3 +51,103 @@ export function sameTimeZone(a: string, b: string): boolean {
 /** `POST /api/settings/time-zone`: sets the zone only while there is none. */
 export const FillTimeZoneInput = z.object({ timeZone: TimeZone });
 export type FillTimeZoneInput = z.infer<typeof FillTimeZoneInput>;
+
+const DAY_MS = 24 * 60 * 60_000;
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** What a zone's clock shows at an instant, as the milliseconds UTC's would show it at. */
+function shownAt(zone: string, at: number): number {
+  let formatter = formatters.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    });
+    formatters.set(zone, formatter);
+  }
+  const parts = new Map(formatter.formatToParts(at).map((part) => [part.type, Number(part.value)]));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.get(type)!;
+  const seconds = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
+  return seconds + (((at % 1000) + 1000) % 1000);
+}
+
+/** The instant a zone's clock shows `shown` at (as `shownAt`); in the hour a clock skips, the one just after it. */
+function instantOf(zone: string, shown: number): number {
+  const offset = (at: number) => shownAt(zone, at) - at;
+  const guess = shown - offset(shown);
+  return shown - offset(guess);
+}
+
+/**
+ * A machine's clock at an instant, in a `Date` whose local getters read as that clock does. For code that asks a `Date`
+ * for its hours or its day; it isn't an instant, so `fromClockIn` turns what is worked out from it back into one.
+ */
+export function clockIn(zone: string, at: Date): Date {
+  const shown = new Date(shownAt(zone, at.getTime()));
+  return new Date(
+    shown.getUTCFullYear(),
+    shown.getUTCMonth(),
+    shown.getUTCDate(),
+    shown.getUTCHours(),
+    shown.getUTCMinutes(),
+    shown.getUTCSeconds(),
+    shown.getUTCMilliseconds(),
+  );
+}
+
+/** The instant at which the zone's clock shows what `clock`'s local getters read. */
+export const fromClockIn = (zone: string, clock: Date): Date =>
+  new Date(
+    instantOf(
+      zone,
+      Date.UTC(
+        clock.getFullYear(),
+        clock.getMonth(),
+        clock.getDate(),
+        clock.getHours(),
+        clock.getMinutes(),
+        clock.getSeconds(),
+        clock.getMilliseconds(),
+      ),
+    ),
+  );
+
+/** Minutes since midnight on the zone's clock. */
+export const minuteOfDayIn = (zone: string, at: Date): number =>
+  Math.floor((((shownAt(zone, at.getTime()) % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
+
+/** The instant the zone's day at `at` began. */
+export const startOfDayIn = (zone: string, at: Date): Date => {
+  const shown = shownAt(zone, at.getTime());
+  return new Date(instantOf(zone, Math.floor(shown / DAY_MS) * DAY_MS));
+};
+
+/**
+ * The slots of an every-N-minutes schedule around `at`, counted from midnight on the zone's clock: the latest one at or
+ * before it, and the first one after it. As instants, so the hour a clock repeats has its slots twice, and the one it
+ * skips has none.
+ */
+export function minutesSlotsIn(zone: string, everyMinutes: number, at: Date): { latest: Date; next: Date } {
+  const step = everyMinutes * 60_000;
+  const slotOf = (shown: number): { start: number; end: number } => {
+    const midnight = Math.floor(shown / DAY_MS) * DAY_MS;
+    const start = midnight + Math.floor((shown - midnight) / step) * step;
+    return { start, end: Math.min(start + step, midnight + DAY_MS) };
+  };
+  const now = at.getTime();
+  const shown = shownAt(zone, now);
+  const { start, end } = slotOf(shown);
+  // Counted from now, which is right unless the clock changed in between: then the slot is found by what it shows.
+  const before = now - (shown - start);
+  const latest = shownAt(zone, before) === start ? before : instantOf(zone, start);
+  const after = now + (end - shown);
+  const shownAfter = shownAt(zone, after);
+  const next = slotOf(shownAfter).start === shownAfter ? after : instantOf(zone, end);
+  return { latest: new Date(latest), next: new Date(next) };
+}

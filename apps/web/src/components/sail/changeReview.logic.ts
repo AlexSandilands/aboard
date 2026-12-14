@@ -97,11 +97,28 @@ function fieldsOf(def: CustomDefinition, profiles: readonly Pick<ModelProfile, "
     field(
       "Required tools",
       agent
-        ? agent.slots.map((s) => `${s.label} (${s.name})${s.description ? `: ${s.description}` : ""}`).join("\n")
+        ? agent.slots
+            .map(
+              (s) =>
+                `${s.label} (${s.name})${s.description ? `: ${s.description}` : ""}` +
+                (s.tools.length > 0 ? `\n  ${s.tools.join("\n  ")}` : ""),
+            )
+            .join("\n")
         : "",
     ),
   ];
 }
+
+const AS_WRITTEN = new Set(["Prompt", "Command", "Script", "Check script", "Allowed tools", "Required tools"]);
+
+/** Every field a definition has, for reading one whole. `code`: shown as it is written. */
+export const definitionFields = (
+  def: CustomDefinition,
+  profiles: readonly Pick<ModelProfile, "id" | "name">[] = [],
+): Array<{ title: string; text: string; code: boolean }> =>
+  fieldsOf(def, profiles).flatMap(({ title, after }) =>
+    after === "" ? [] : [{ title, text: after, code: AS_WRITTEN.has(title) }],
+  );
 
 /** The fields that differ between the automation and what the draft would make it, in the review's order. */
 export function automationChanges(

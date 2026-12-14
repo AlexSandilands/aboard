@@ -1141,6 +1141,7 @@ export function ReviewStep({
           <Block>
             <ScriptTest
               kind={checking ? "check" : "action"}
+              automationId={customId}
               form={form}
               projects={projects}
               sample={checking ? null : formSampleTask(form, tasks)}

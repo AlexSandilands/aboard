@@ -1,4 +1,4 @@
-import { SAIL_START_PLANNED, HANDOVER_KEY_PREFIX, type MachineWait } from "@repo/contracts";
+import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, HANDOVER_KEY_PREFIX, type MachineWait } from "@repo/contracts";
 import { HandedOverError, MachineWaitError, type Runner, type RunnerRequest } from "../../sail/types.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
@@ -7,7 +7,8 @@ import type { FleetSync } from "./sync.ts";
 
 // A task set to run on a connected machine goes there when it starts (docs/features/fleet.md#choosing-the-machine).
 // Starting is Sail's Start planned run: until threads and sessions can start on a machine, that is the one way
-// work begins somewhere else. Every later run for the task follows the hold.
+// work begins somewhere else. Every later run for the task follows the hold. A cloud server, which starts no agent, hands
+// over a task Orchestrate asked for a session on in the same way, when no machine holds it.
 
 /** Who hands the task over, in its Logbook. */
 export const START_ACTOR = "sail";
@@ -42,7 +43,9 @@ export async function handOverAtStart(
   runsSail: (machineId: string) => boolean | null = () => null,
 ): Promise<HandedOver | null> {
   const { run } = request;
-  if (run.automation !== SAIL_START_PLANNED || !run.taskId || run.dryRun) return null;
+  const begins =
+    run.automation === SAIL_START_PLANNED || (run.automation === SAIL_TASK_SESSIONS && !services.sail.runsAgents());
+  if (!begins || !run.taskId || run.dryRun) return null;
   if (services.holds.get(run.taskId)) return null;
   const where = taskRunsOn(services, run.taskId);
   if (!where.machineId) return null;

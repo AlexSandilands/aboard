@@ -3,6 +3,8 @@ import {
   DismissHintInput,
   ResumeAutoPauseInput,
   ListSailRunsQuery,
+  SAIL_ORCHESTRATE,
+  SetOrchestrateMachineInput,
   UpdateSailEngineInput,
   UpdateSailLimitsInput,
   UpdateSailSettingInput,
@@ -23,7 +25,7 @@ const epicParam = (c: Context): string => c.req.param("epicId") ?? "";
  * Retrying a run is the exception (retry_sail_run): it lifts no limit, since the engine still decides.
  * Dismissing a run's flag is REST only: it is the user's call that they have dealt with it.
  */
-export function registerSailRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerSailRoutes(app: Hono, { services, integrations, config }: AppContext): void {
   const sail = services.sail;
 
   app.get(
@@ -78,18 +80,43 @@ export function registerSailRoutes(app: Hono, { services, integrations }: AppCon
     ),
   );
 
+  /** Why the machine Orchestrate runs on from a cloud server can't take it now. */
+  const waitOf = (projectId: string) =>
+    integrations.sailPlace({ automation: SAIL_ORCHESTRATE, projectId })?.wait ?? null;
+
   // Orchestrate in one project, and Run now. The request publishes sail.changed, which starts a pass a second
   // later; the pass started here doesn't wait for that.
   app.get(
     "/api/sail/orchestrate/:id",
-    handle((c) => c.json(orchestrateState(services, idParam(c), new Date()))),
+    handle((c) => c.json(orchestrateState(services, idParam(c), new Date(), waitOf(idParam(c))))),
   );
   app.post(
     "/api/sail/orchestrate/:id/run",
     handle((c) => {
-      const state = requestOrchestrateRun(services, idParam(c), new Date());
+      const state = requestOrchestrateRun(services, idParam(c), new Date(), waitOf(idParam(c)));
       integrations.sailPass();
       return c.json(state, 202);
+    }),
+  );
+
+  // Where work without a task runs on a cloud server, and Orchestrate's own machine there (docs/features/cortex.md#work-without-a-task).
+  app.get(
+    "/api/sail/places",
+    handle((c) => c.json(integrations.sailPlaces())),
+  );
+  app.put(
+    "/api/sail/orchestrate/:id/machine",
+    handle(async (c) => {
+      if (config.role !== "cortex") {
+        throw new AppError(
+          "VALIDATION",
+          "This board runs Orchestrate itself: only a board in the cloud has a machine do it",
+        );
+      }
+      const { machineId } = await parseBody(c, SetOrchestrateMachineInput);
+      services.workPlaces.setOrchestrateMachine(idParam(c), machineId);
+      integrations.sailPass();
+      return c.body(null, 204);
     }),
   );
 

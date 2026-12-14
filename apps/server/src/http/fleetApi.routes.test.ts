@@ -61,6 +61,7 @@ describe("machine descriptor", () => {
         "t3Runs",
         "attachmentsBack",
         "reassign",
+        "projectWork",
         "checkouts",
         "t3Projects",
       ],

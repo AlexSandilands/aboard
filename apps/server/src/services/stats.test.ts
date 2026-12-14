@@ -1331,6 +1331,8 @@ describe("machines", () => {
     lastSeenAt: null,
     disconnectedAt: null,
     note: null,
+    timeZone: null,
+    replacedAt: null,
     createdAt: at(1).toISOString(),
   });
 

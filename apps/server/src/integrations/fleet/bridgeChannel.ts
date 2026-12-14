@@ -8,6 +8,12 @@ import type { BridgeReply, BridgeRequest, BridgeRequestMethod } from "@repo/cont
 /** The board polls every few seconds while connected; one that hasn't for this long counts as away. */
 const REACHABLE_WITHIN_MS = 20_000;
 const ANSWER_WITHIN_MS = 15_000;
+/**
+ * What a run the board sent here asks: only the board can answer it, so it waits out a short break in the connection,
+ * and a tool may take a while itself (a message to a thread in a machine's T3 Code).
+ */
+const RUN_METHODS: ReadonlySet<BridgeRequestMethod> = new Set(["callRunTool", "findRunPr"]);
+const RUN_ANSWER_WITHIN_MS = 60_000;
 
 export class BridgeUnreachableError extends Error {
   constructor() {
@@ -41,7 +47,10 @@ export interface BridgeChannel {
    * stops then. A fresh signal after each poll.
    */
   untilBoardPolls(): AbortSignal;
-  /** Asks the board. Rejects with `BridgeUnreachableError` when it is away or doesn't answer in time. */
+  /**
+   * Asks the board. Rejects with `BridgeUnreachableError` when it is away or doesn't answer in time; what a run asks
+   * waits for a board that is away.
+   */
   request(method: BridgeRequestMethod, params: unknown): Promise<unknown>;
   /** The questions not yet handed to the board, which are handed over by this call. */
   take(): BridgeRequest[];
@@ -82,15 +91,19 @@ export function createBridgeChannel(deps: { now?: () => Date } = {}): BridgeChan
     },
 
     request(method, params) {
-      if (!channel.reachable()) return Promise.reject(new BridgeUnreachableError());
+      const forRun = RUN_METHODS.has(method);
+      if (!forRun && !channel.reachable()) return Promise.reject(new BridgeUnreachableError());
       const id = randomUUID();
       const answer = new Promise<unknown>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          waiting.delete(id);
-          const at = outgoing.findIndex((r) => r.id === id);
-          if (at >= 0) outgoing.splice(at, 1);
-          reject(new BridgeUnreachableError());
-        }, ANSWER_WITHIN_MS);
+        const timer = setTimeout(
+          () => {
+            waiting.delete(id);
+            const at = outgoing.findIndex((r) => r.id === id);
+            if (at >= 0) outgoing.splice(at, 1);
+            reject(new BridgeUnreachableError());
+          },
+          forRun ? RUN_ANSWER_WITHIN_MS : ANSWER_WITHIN_MS,
+        );
         timer.unref();
         waiting.set(id, { resolve, reject, timer });
       });

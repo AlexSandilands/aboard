@@ -339,7 +339,7 @@ describe("Sail REST routes", () => {
     // A row left from before the flag was set.
     h.db
       .prepare(
-        "INSERT INTO sail_settings VALUES ('epic', ?, 'project_wide', 'on', '{}', '2026-01-01T00:00:00.000Z', 'on')",
+        "INSERT INTO sail_settings VALUES ('epic', ?, 'project_wide', 'on', '{}', '2026-01-01T00:00:00.000Z', 'on', NULL)",
       )
       .run(epic.id);
     const automation = h.services.sail.automations().find((a) => a.key === "project_wide")!;

@@ -36,6 +36,7 @@ answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cor
 | `tools/threads.ts` | `start_task_thread`, `message_task_thread`: T3 Code threads for a task, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
 | `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)); `draft_automation`: keeps a custom automation, or with `replaces` a new version of one, as a draft for the user to import or apply (see [sail.md](sail.md#drafts)) |
 | `tools/approvals.ts` | `approve_task`: records the user's spoken yes on a cloud board's task, offered to the connector only (see [Approval](#approval)) |
+| `tools/automations.ts` | On a cloud board: its `draft_automation`, `get_automation`, and `approve_automation` for the connector only (see [Automations on a cloud board](#automations-on-a-cloud-board)) |
 | `tools/suggestions.ts` | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`: proposed changes to prompts and skills, for the user to accept (see [suggestions.md](suggestions.md)) |
 
 A task is named by `"#42"`, `"42"` or its uuid, and one a connected machine numbered by `"#E7"` or `"E7"`
@@ -157,6 +158,20 @@ On a cloud board nothing starts on a task until the user has approved it
   origin and only ever asks for care: such a task needs approval whoever creates it.
 - A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts send the user to the hand-off menu, never
   to "Start": that button in the panel only marks a plan step.
+
+### Automations on a cloud board
+
+On a cloud board `draft_automation` saves the automation itself, switched off, or keeps a change beside the one it replaces
+([cortex.md](cortex.md#automations-agents-write)). It takes the same definition as at home, and also `projects`, `machine`, `inputs` and
+`slots`, since there is no import page to fill those in on. Its result says what waits for the user, where it would run
+and what stops a yes, and never that it is set up.
+
+- `get_automation(automation)` shows one, with all of its command, script or prompt and where it runs. For the connector it has the
+  `version` a yes needs.
+- `approve_automation(automation, version)` records the user's spoken yes. It is registered like `approve_task`, only for a
+  `connector` device, and the service refuses everyone else. Its description has the connector say in plain words what it does,
+  when and where, and that it runs a command or script on the user's machine if it does.
+- A board at home registers neither, and its `draft_automation` is as before.
 
 ### Projects
 

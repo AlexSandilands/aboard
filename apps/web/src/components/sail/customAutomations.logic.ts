@@ -399,6 +399,7 @@ export function testScriptRequest(
   role: ScriptRole,
   projectId: string,
   taskId: string | null = null,
+  automationId: string | null = null,
 ): { ok: true; input: TestInput } | { ok: false; error: string } {
   const check = role === "check";
   const timeout = wholeNumber(check ? form.checkTimeoutSeconds : form.timeoutSeconds);
@@ -407,6 +408,7 @@ export function testScriptRequest(
     projectId,
     role,
     taskId: check ? null : taskId,
+    automationId,
     name: form.name,
     // Every kind of action declares inputs now, and a script action is saved with the form's, so both roles read them.
     inputs: Object.fromEntries(form.inputs.filter((i) => i.name).map((i) => [i.name, i.value])),

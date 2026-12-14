@@ -3,6 +3,7 @@ import { DEFAULT_RUNNER_PORT } from "./desktop.ts";
 import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
 import { ServerRole } from "./schemas.ts";
+import { TimeZone } from "./timeZone.ts";
 
 // The machine API: what a board (bridge) and a runner on another machine say to each other
 // (docs/features/fleet.md, ADR 0015). Everything is under `/fleet/`, except the three requests two versions that can't
@@ -90,6 +91,12 @@ export const MachineCapability = z.enum([
    * the board copies back (docs/features/fleet.md#images).
    */
   "attachmentsBack",
+  /**
+   * Runs a cloud server's work without a task (docs/features/cortex.md#work-without-a-task): it goes by the `work` its
+   * board gives it in `PUT /fleet/sail`, and `POST /fleet/jobs` takes an agent, a command or a script in a project with
+   * no held task (`MachineProjectJobRequest`).
+   */
+  "projectWork",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -378,6 +385,11 @@ export const MachineStatus = z.object({
     .transform((value) =>
       Array.isArray(value) ? value.flatMap((p) => MachineCheckout.safeParse(p).data ?? []) : null,
     ),
+  /** The zone its clock goes by; null from a runner without `projectWork`, or one this board doesn't know. */
+  timeZone: z
+    .unknown()
+    .optional()
+    .transform((value) => TimeZone.safeParse(value).data ?? null),
 });
 export type MachineStatus = z.infer<typeof MachineStatus>;
 /** What a runner sends, before the board's tolerant parse. */
@@ -607,6 +619,8 @@ export const Machine = z.object({
   runsSail: z.boolean().nullable(),
   /** The board's projects it has a folder for (ADR 0019), as it last said; null when it hasn't said, or needs none. */
   projectsSetUp: z.array(z.string()).nullable(),
+  /** The zone its clock goes by, as it last said: its schedules and quiet hours are in it. Null when it hasn't said. */
+  timeZone: z.string().nullable(),
   lastSeenAt: z.string().nullable(),
   createdAt: z.string(),
   /**

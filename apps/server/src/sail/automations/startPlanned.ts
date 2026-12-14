@@ -240,14 +240,19 @@ const WHEN_THERE: Record<AgentHold, string> = {
 };
 
 /** The summary of a start that handed its task to a machine whose own Sail starts it. */
-export function handedOverSummary(services: Services, task: TaskSummary, handed: HandedOverError): string {
+export function handedOverSummary(
+  services: Services,
+  task: TaskSummary,
+  handed: HandedOverError,
+  does = "starts it there",
+): string {
   let hold: AgentHold | null = null;
   try {
     hold = machineAgentHold(services, handed.machineId, new Date());
   } catch {
     // The machine was removed meanwhile: there is nothing to say about when.
   }
-  return `Handed ${taskLabel(task)} to ${handed.machineName}; its Sail starts it there${hold ? ` ${WHEN_THERE[hold]}` : ""}`;
+  return `Handed ${taskLabel(task)} to ${handed.machineName}; its Sail ${does}${hold ? ` ${WHEN_THERE[hold]}` : ""}`;
 }
 
 const failed = (reason: string, patch: Partial<ActionResult> = {}): ActionResult => ({

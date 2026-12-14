@@ -64,6 +64,10 @@ export type ApplyAutomationDraftInput = z.input<typeof ApplyAutomationDraftInput
 export const automationDraftPath = (id: string): string =>
   `/settings/sail/custom/import?draft=${encodeURIComponent(id)}`;
 
+/** The page where the owner of a cloud board reads what an agent asks for on an automation, and says yes to it. */
+export const automationRequestPath = (automationId: string): string =>
+  `/settings/sail/custom/${encodeURIComponent(automationId)}/review`;
+
 /**
  * The draft as a file the import page takes, or every problem with it, each with where it is, so an agent can fix them
  * all and send it again. Runs the checks an import runs on the definition, with the inputs at their defaults and the

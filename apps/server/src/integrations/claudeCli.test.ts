@@ -12,6 +12,7 @@ import {
   readClaudeResult,
   resolveExecutable,
   runClaude,
+  runCli,
 } from "./claudeCli.ts";
 
 const alive = (pid: number) => {
@@ -129,6 +130,12 @@ describe("claude CLI", () => {
     }
   });
 
+  it("goes by the exit code of a CLI that ends without reading its prompt", async () => {
+    // More than a pipe holds, so the write is still waiting when the CLI ends.
+    const input = "x".repeat(4 * 1024 * 1024);
+    const result = await runCli(process.execPath, ["-e", "process.exit(3)"], { input, timeoutMs: 30_000 });
+    expect(result.code).toBe(3);
+  });
   it("names the CLI it ran in a timeout or failure, Claude Code unless told otherwise", async () => {
     const hang = ["-e", "setTimeout(() => {}, 20000)"];
     await expect(claudeOutput(process.execPath, hang, { timeoutMs: 200, label: "Copilot CLI" })).rejects.toThrow(

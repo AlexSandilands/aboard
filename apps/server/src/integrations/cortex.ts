@@ -87,7 +87,7 @@ export const CLOUD_STANDS = {
   startT3ProjectThread: { rejects: THREAD },
   startT3PlanningThread: { rejects: THREAD },
   launchT3TaskThread: { rejects: THREAD },
-  messageT3Thread: { rejects: "Messaging a T3 Code thread" },
+  messageT3Thread: PARTLY,
   testT3: { rejects: T3 },
   connectT3: { rejects: T3 },
   resumeCommand: PARTLY,
@@ -108,6 +108,9 @@ export const CLOUD_STANDS = {
   sessionTranscript: { rejects: "Reading a session's transcript" },
   askSettings: { rejects: "Asking about settings" },
   sailPass: HERE,
+  sailSettled: HERE,
+  sailPlaces: HERE,
+  sailPlace: HERE,
   generateDigest: HERE,
   digestsIdle: HERE,
   bringImage: HERE,
@@ -222,6 +225,11 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       assertThreadOnMachine(taskId);
       look.approveStart(taskId, approving);
       return all.startCustomHandoff(taskId, handoffId, input, actor);
+    },
+    // In a machine's T3 Code. An agent asks for it only in a run of Sail's: `/mcp` refuses the tool (cortexTools.ts).
+    async messageT3Thread(link, text) {
+      if (!link.ref.machine) throw needsRunner("Messaging a T3 Code thread that is on no connected machine");
+      return all.messageT3Thread(link, text);
     },
     // Only a thread can move a task to another machine: a session opens in a terminal, which the server hasn't got.
     async moveCheck(taskId, to, kind) {

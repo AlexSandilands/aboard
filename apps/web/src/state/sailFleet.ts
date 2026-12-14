@@ -1,4 +1,4 @@
-import type { SailLimits, SailMachine, CustomAutomation, UpdateSailLimitsInput } from "@repo/contracts";
+import type { SailLimits, SailMachine, SailPlace, CustomAutomation, UpdateSailLimitsInput } from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
@@ -49,7 +49,30 @@ export function useUpdateMachineLimits(machineId: string) {
   });
 }
 
-/** Pins a scheduled custom automation to a machine (null: the board). */
+/**
+ * Where a cloud board's automations run in each project, and why they don't now. Under the machines' key, so a machine
+ * connecting or dropping refetches it as well; the next runs move with the clock.
+ */
+export function useSailPlaces(enabled = true) {
+  return useQuery({
+    queryKey: [...sailMachinesKey, "places"],
+    queryFn: ({ signal }) => api<SailPlace[]>("/api/sail/places", { signal }),
+    enabled,
+    staleTime: 0,
+    refetchInterval: 60_000,
+  });
+}
+
+/** Picks the machine Orchestrate runs on in a project of a cloud board; null follows the project's Runs on. */
+export function useSetOrchestrateMachine() {
+  return useMutation({
+    mutationFn: ({ projectId, machineId }: { projectId: string; machineId: string | null }) =>
+      api<void>(`/api/sail/orchestrate/${enc(projectId)}/machine`, { method: "PUT", body: { machineId } }),
+    onError: errorToast("Couldn't change where it runs"),
+  });
+}
+
+/** Pins a scheduled custom automation to a machine (null: the board, or each project's machine on a cloud board). */
 export function useSetAutomationMachine(automationId: string) {
   return useMutation({
     mutationFn: (machineId: string | null) =>
