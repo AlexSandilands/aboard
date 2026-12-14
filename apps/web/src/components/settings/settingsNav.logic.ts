@@ -377,6 +377,8 @@ const NOT_IN_CLOUD: ReadonlyArray<string> = [
   "project.overrides.review-skill",
   "project.overrides.reviewer",
   "project.checks",
+  "tasks.new-tasks.import-enabled",
+  "tasks.new-tasks.import-budget",
   "agents.providers",
   "tasks.review",
   "integrations.terminal",

@@ -38,6 +38,7 @@ import { PlanStepDragPreview } from "./PlanStepRow";
 import { PlanSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
 import type { PlanActions } from "./usePlanActions";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 
 const modifiers = [restrictToVerticalAxis];
 
@@ -62,21 +63,23 @@ export function PlanTimeline({
             <span className="text-2xs tabular-nums text-muted-foreground">
               {task.progress.done}/{task.progress.total}
             </span>
-            <Menu>
-              <MenuTrigger render={<Button variant="ghost-muted" size="icon-xs" aria-label="Plan actions" />}>
-                <EllipsisIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={() => onOpenEditor("outline")}>
-                  <ListTreeIcon />
-                  Edit as outline
-                </MenuItem>
-                <MenuItem onClick={() => onOpenEditor("paste")}>
-                  <ClipboardPasteIcon />
-                  Replace with pasted markdown
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+            <EditingControls>
+              <Menu>
+                <MenuTrigger render={<Button variant="ghost-muted" size="icon-xs" aria-label="Plan actions" />}>
+                  <EllipsisIcon />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem onClick={() => onOpenEditor("outline")}>
+                    <ListTreeIcon />
+                    Edit as outline
+                  </MenuItem>
+                  <MenuItem onClick={() => onOpenEditor("paste")}>
+                    <ClipboardPasteIcon />
+                    Replace with pasted markdown
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            </EditingControls>
           </>
         ) : null
       }
@@ -95,15 +98,17 @@ export function PlanTimeline({
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => onOpenEditor("outline")}>
-                Write plan
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => onOpenEditor("paste")}>
-                <ClipboardPasteIcon />
-                Paste plan
-              </Button>
-            </div>
+            <EditingControls>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => onOpenEditor("outline")}>
+                  Write plan
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => onOpenEditor("paste")}>
+                  <ClipboardPasteIcon />
+                  Paste plan
+                </Button>
+              </div>
+            </EditingControls>
           </EmptyContent>
         </Empty>
       )}
@@ -190,7 +195,9 @@ function PlanPhases({ task, actions }: { task: TaskDetail; actions: PlanActions 
             />
           );
         })}
-        <AddPhaseRow onAdd={(title) => actions.addPhase(title)} />
+        <EditingControls>
+          <AddPhaseRow onAdd={(title) => actions.addPhase(title)} />
+        </EditingControls>
       </div>
       {/* Portaled so the scroll area's fade mask doesn't clip the dragged row. */}
       {createPortal(

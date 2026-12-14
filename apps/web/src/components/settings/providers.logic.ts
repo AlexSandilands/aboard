@@ -225,11 +225,15 @@ export function withT3Status(
   };
 }
 
+const NO_CLIS: AgentCliStatus[] = [];
+
 /**
  * Each harness's CLI check, for the menus and the session rows. Whether the CLI is found doesn't depend on the
  * provider being added: a linked session still reopens. What the menus offer is filtered by handoffClis.
  */
-export function agentClisOf(status: ProvidersStatus | undefined): AgentCliStatus[] | undefined {
+export function agentClisOf(status: ProvidersStatus | undefined, inCloud = false): AgentCliStatus[] | undefined {
+  // None, rather than not looked up yet, which the session menus read as available.
+  if (inCloud) return NO_CLIS;
   if (!status) return undefined;
   return AgentHarness.options.map((harness) => {
     const cli = status.providers.find((p) => p.id === harness)?.cli;

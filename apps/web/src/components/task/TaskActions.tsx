@@ -10,7 +10,7 @@ import { canStartT3Thread, showHandoffActions } from "~/components/handoff/hando
 import { HandoffMenu } from "~/components/handoff/HandoffActions";
 import { useBoard, useSettings } from "~/state/queries";
 import { useTaskPanelPrefs } from "~/state/ui";
-import { normalizePins, pinnedButtons } from "./taskActions.logic";
+import { normalizePins, pinnedButtons, type PinnableAction } from "./taskActions.logic";
 import { TaskMenuItems, useTaskMenuActions, type ActionDef } from "./TaskMenuItems";
 
 /** Hand-off buttons, pinned actions and the More menu, shown beside the task title. */
@@ -38,10 +38,16 @@ export function TaskActions({
 
   return (
     <div className="flex shrink-0 items-center gap-0.5">
-      <EditingControls>
-        {pinnedButtons(pins, task).map((id) => (
+      {pinnedButtons(pins, task).map((id) =>
+        ONLY_READS.has(id) ? (
           <PinnedButton key={id} action={actions[id]} />
-        ))}
+        ) : (
+          <EditingControls key={id}>
+            <PinnedButton action={actions[id]} />
+          </EditingControls>
+        ),
+      )}
+      <EditingControls>
         {handoff ? <HandoffMenu task={task} variant="panel" canStartT3={startT3} /> : null}
         <Menu>
           <Tooltip>
@@ -67,6 +73,9 @@ export function TaskActions({
     </div>
   );
 }
+
+/** These stay on while a cloud board is offline. */
+const ONLY_READS: ReadonlySet<PinnableAction> = new Set<PinnableAction>(["jump", "copy-link"]);
 
 function PinnedButton({ action }: { action: ActionDef }) {
   const Icon = action.icon;

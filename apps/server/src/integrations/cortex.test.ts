@@ -87,6 +87,28 @@ describe("a cloud server's integrations", () => {
     );
   });
 
+  it("says of a custom hand-off what it needs: a thread instead of a session, then a machine", async () => {
+    const { integrations, services } = cloud();
+    const handoff = { name: "Shape it", prompt: "{{task}}", skipDialog: true, model: "inherit" as const };
+    services.settings.update({
+      customHandoffs: [
+        { ...handoff, id: "cli", target: "claude-code", workspace: "current", projectIds: null },
+        { ...handoff, id: "thread", target: "t3-code", workspace: "current", projectIds: null },
+      ],
+    });
+    const { id } = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = services.tasks.create({ title: "Task", projectId: id });
+    const start = (target: string) => integrations.startCustomHandoff(task.id, target, {}, "user");
+    await expect(start("cli")).rejects.toMatchObject({
+      code: "NEEDS_RUNNER",
+      message: expect.stringContaining("start a T3 Code thread on a connected machine instead"),
+    });
+    await expect(start("thread")).rejects.toMatchObject({
+      code: "NEEDS_RUNNER",
+      message: expect.stringContaining("Choose a connected machine under Run on first"),
+    });
+  });
+
   it("can start no process, even by a way its table misses", async () => {
     const ran = vi.fn<() => Promise<never>>(() => Promise.reject(new Error("ran")));
     const given = {

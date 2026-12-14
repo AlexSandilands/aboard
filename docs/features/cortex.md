@@ -221,10 +221,15 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 
 | Where | What it refuses |
 | ----- | --------------- |
-| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, T3 Code, terminals, transcripts, plan limits, agent apps and their models, an epic's integration branch, proposing a checklist |
+| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, terminals, transcripts, plan limits, agent apps and their models, an epic's integration branch, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
 | Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, automations that start an agent, a command or a script |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, testing a script, the local review prompt, running Orchestrate |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript`, `start_review` and `draft_automation`, before their own checks, which would blame T3 Code or the task, or promise a Preview that never runs |
+
+Some of it is allowed in part (`PARTLY`). A task's T3 Code thread, also by a custom hand-off, starts on the connected machine
+that holds the task or that it is set to run on, and is refused when there is none. A session's resume command is given to
+paste on the computer it ran on, though the session can't be opened from here. A link's state is refreshed for a pull
+request or an issue, not for a session or a thread.
 
 `CLOUD_STANDS` lists every method of `Integrations`, so a new one doesn't compile until it says whether it works in the
 cloud. Below it, `withoutComputer` replaces everything that starts a process for a project (agents, shells, scripts,
@@ -257,8 +262,11 @@ on a computer nothing below applies. On a cloud server:
   project's repository, or a choice under **Run on** (`cloudRunner.logic.ts`).
 - **A CLI session** can't be opened or resumed, with a machine connected or without: it opens in a terminal on the
   server's computer, which nobody sits at. Its entry says so, and **Copy prompt** and **Copy resume command** stay.
+- **Local review** shows only the rounds a task already has, with no way to start another.
+- **An epic's delivery** can't be switched to an integration branch, **Plan limits** is left out of Stats, a Sail run's
+  session has no **Open session**, and a suggested change to a skill can be rejected but not accepted.
 - **Run on** has **No machine** where a board has This machine.
-- **Settings** replaces what sets up the user's computer (providers, local review, the terminal) with a note, shows a
+- **Settings** replaces what sets up the user's computer (providers, issue import's agent, local review, the terminal) with a note, shows a
   project's repository in place of its folder, and gives the command a machine connects with in place of **Add machine**.
   The settings search leaves the same rows out (`rowIsShown`).
 - **Add project** takes a repository address or a name.

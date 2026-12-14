@@ -83,11 +83,12 @@ export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "works
   const machines = useFleet().data?.machines ?? NO_MACHINES;
   const boardProject = useBoard().data?.projects.find((p) => p.id === task.projectId);
   const project = projectOverride ?? boardProject;
+  const inCloud = useInCloud();
   return {
     machines,
     project,
     placement: placementOf(task, project, machines),
-    choosable: canChooseRunOn(task, project, machines),
+    choosable: canChooseRunOn(task, project, machines, inCloud),
   };
 }
 
@@ -486,8 +487,9 @@ function PullBackAction({
 export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
   const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
+  const inCloud = useInCloud();
   if (!task) return false;
-  return stripShowsMachine(placementOf(task, project, machines), canChooseRunOn(task, project, machines));
+  return stripShowsMachine(placementOf(task, project, machines), canChooseRunOn(task, project, machines, inCloud));
 }
 
 /**
@@ -663,7 +665,8 @@ export function useMovePick(task: RunOnTask | undefined, writesCode: boolean) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
   const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
   const [picked, setPicked] = useState<string | null>(null);
-  const offered = !!task && canMoveForSession(task, project, machines, writesCode);
+  const inCloud = useInCloud();
+  const offered = !!task && canMoveForSession(task, project, machines, writesCode, inCloud);
   const code = task ? codeValueOf(task) : RUN_HERE;
   const pick = offered ? (picked ?? code) : null;
   const moveTo = pick && pick !== code ? pick : null;

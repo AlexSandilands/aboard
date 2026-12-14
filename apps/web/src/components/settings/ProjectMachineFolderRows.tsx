@@ -8,6 +8,7 @@ import { CheckoutT3Line } from "~/components/settings/fleet/CheckoutT3Line";
 import { SetUpCheckoutDialog } from "~/components/settings/fleet/SetUpCheckoutDialog";
 import { machineUsable, runsOnMachines } from "~/components/task/runOn.logic";
 import { useMachineProjects, useFleet } from "~/state/fleet";
+import { useInCloud } from "~/state/queries";
 
 const NO_MACHINES: Machine[] = [];
 
@@ -58,11 +59,12 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
 
 /**
  * Project settings: the project's folder on each connected machine (docs/features/fleet.md#projects-on-a-machine),
- * with the same Set up as the machine's card. Only for a project with a folder here, which is one a machine can run.
+ * with the same Set up as the machine's card. Only for a project a machine can run (runsOnMachines).
  */
 export function ProjectMachineFolderRows({ project }: { project: Project }) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
-  if (!runsOnMachines(project)) return null;
+  const inCloud = useInCloud();
+  if (!runsOnMachines(project, inCloud)) return null;
   return (
     <>
       {machines.filter(machineUsable).map((machine) => (

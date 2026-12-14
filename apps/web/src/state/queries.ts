@@ -453,6 +453,7 @@ export function useProviders(enabled = true) {
  * the user didn't add (handoffClis). Shared by every card.
  */
 export function useAgentClis(): { data: AgentCliStatus[] | undefined } {
+  const inCloud = useInCloud();
   const onComputer = useOnComputer();
   const clis = useQuery({
     queryKey: queryKeys.providerClis,
@@ -461,7 +462,7 @@ export function useAgentClis(): { data: AgentCliStatus[] | undefined } {
     staleTime: 60_000,
     enabled: onComputer,
   });
-  return { data: agentClisOf(clis.data) };
+  return { data: agentClisOf(clis.data, inCloud) };
 }
 
 /**
@@ -478,7 +479,8 @@ const agentModelsQuery = {
 };
 
 export function useAgentModels(enabled: boolean) {
-  return useQuery({ ...agentModelsQuery, enabled });
+  const onComputer = useOnComputer();
+  return useQuery({ ...agentModelsQuery, enabled: onComputer && enabled });
 }
 
 /**
@@ -486,10 +488,11 @@ export function useAgentModels(enabled: boolean) {
  * warnings that a server a ticket system or automation names isn't there. Off with no provider.
  */
 export function useUserMcpServers(provider: AgentHarness | null) {
+  const onComputer = useOnComputer();
   return useQuery({
     queryKey: queryKeys.userMcpServers(provider ?? ""),
     queryFn: ({ signal }) => api<{ servers: string[] | null }>(`/api/providers/${provider}/mcp-servers`, { signal }),
-    enabled: provider !== null,
+    enabled: onComputer && provider !== null,
     staleTime: 60_000,
   });
 }
@@ -898,7 +901,9 @@ export function useBoardEvents() {
     const connect = async () => {
       // Known before the first event, which is what starts the watch on a cloud board's connection. A server that
       // doesn't answer is asked again by the next try.
-      await loadServerRole().catch(() => null);
+      const role = await loadServerRole().catch(() => null);
+      // The first question may have failed while the page loaded; what reads the role must learn this answer too.
+      if (role) queryClient.setQueryData(serverRoleQuery.queryKey, role);
       if (closed) return;
       source?.close();
       source = new EventSource(eventsUrl());

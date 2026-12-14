@@ -155,7 +155,7 @@ export function createServices(deps: ServiceDeps): Services {
     checkout: (machineId, project) => {
       const state = deps.machineCheckout?.(machineId, project.id) ?? "unknown";
       if (state === "ready" || state === "unknown") return state;
-      const has = project.workspaceRoot ? repositoryAt(project.workspaceRoot) : project.repository !== null;
+      const has = project.workspaceRoot ? repositoryAt(project.workspaceRoot) : inCloud && project.repository !== null;
       return has ? state : "unknown";
     },
     byRepository: inCloud,

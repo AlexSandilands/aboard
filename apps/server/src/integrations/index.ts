@@ -760,6 +760,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         sync: () => fleetSync,
         remote: () => remoteWork,
         runGit: overrides.sailGit ?? defaultRunGit,
+        inCloud: isCortex,
         ...(overrides.log ? { log: overrides.log } : {}),
       });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.

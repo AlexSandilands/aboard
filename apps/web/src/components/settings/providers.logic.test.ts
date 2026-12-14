@@ -1,3 +1,4 @@
+import { harnessAvailable } from "~/components/sessions/sessions.logic";
 import {
   EMPTY_MODEL_TIERS,
   type ProviderSetting,
@@ -203,6 +204,10 @@ describe("agentClisOf", () => {
       { harness: "antigravity", available: false, path: null },
     ]);
     expect(agentClisOf(undefined)).toBeUndefined();
+  });
+
+  it("has none on a cloud board, so no session link offers to open a terminal", () => {
+    expect(harnessAvailable(agentClisOf(undefined, true), "claude-code")).toBe(false);
   });
 });
 

@@ -29,10 +29,14 @@ export type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "st
   Partial<Pick<TaskSummary, "ranOn">>;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository">>;
 
-/** Whether a machine can have the project: it has a folder here, or the address of the repository to clone there. */
+/**
+ * Whether a machine can have the project: it has a folder here or, on a cloud board, where no project has one, the
+ * address of the repository to clone there.
+ */
 export const runsOnMachines = (
   project: (Pick<Project, "workspaceRoot"> & Partial<Pick<Project, "repository">>) | undefined,
-): boolean => !!(project?.workspaceRoot || project?.repository);
+  inCloud: boolean,
+): boolean => !!(project?.workspaceRoot || (inCloud && project?.repository));
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
   Partial<Pick<Machine, "ssh" | "readiness" | "t3">>;
 
@@ -109,8 +113,9 @@ export function canChooseRunOn(
   task: RunOnTask,
   project: RunOnProject | undefined,
   machines: ReadonlyArray<Pick<Machine, "connection">>,
+  inCloud = false,
 ): boolean {
-  if (!machines.some(machineUsable) || !runsOnMachines(project)) return false;
+  if (!machines.some(machineUsable) || !runsOnMachines(project, inCloud)) return false;
   if (task.kind === "epic" || task.manual || task.archivedAt) return false;
   return !runOnLocked(task);
 }
@@ -599,8 +604,9 @@ export function canMoveForSession(
   project: RunOnProject | undefined,
   machines: ReadonlyArray<Pick<Machine, "connection">>,
   writesCode: boolean,
+  inCloud = false,
 ): boolean {
-  return writesCode && movesForCode(task) && runsOnMachines(project) && machines.some(machineUsable);
+  return writesCode && movesForCode(task) && runsOnMachines(project, inCloud) && machines.some(machineUsable);
 }
 
 /** The strip's value for where the task's code is now: the machine that holds it, or `here`. */

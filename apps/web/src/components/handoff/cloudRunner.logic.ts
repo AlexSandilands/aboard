@@ -16,7 +16,7 @@ export function cloudThreadHint(
   if (!machines.some((m) => machineUsable(m))) return "Needs a runner: connect a machine to this board first";
   if (task.kind === "epic")
     return "Needs a runner, and an epic has none: copy its prompt, or start its tasks one by one";
-  if (!runsOnMachines(project))
+  if (!runsOnMachines(project, true))
     return "Needs a runner: give the project its repository first, so a machine can have it";
   if (placement.state === "will") {
     return `Needs a runner: pick ${placement.machine.name} under Run on to hand the task over now`;

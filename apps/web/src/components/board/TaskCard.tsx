@@ -284,7 +284,7 @@ function PriorityButton({ task }: { task: TaskSummary }) {
               "-my-1 size-6 shrink-0",
               task.priority
                 ? "text-warning"
-                : "text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100",
+                : "text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 disabled:opacity-0",
             )}
             aria-label={label}
             aria-pressed={task.priority}

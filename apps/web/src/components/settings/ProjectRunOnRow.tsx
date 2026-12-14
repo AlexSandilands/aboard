@@ -21,6 +21,7 @@ const NO_MACHINES: Machine[] = [];
 export function ProjectRunOnRow({ project }: { project: Project }) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
   const updateProject = useUpdateProject();
+  const inCloud = useInCloud();
   const { checkoutOf, loading } = useProjectCheckouts(
     project.id,
     machines.filter(machineUsable).map((m) => m.id),
@@ -28,7 +29,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
   const known = machines.some((m) => m.id === project.runOn);
   const value = known && project.runOn ? project.runOn : HERE;
   // The project default is the project's own choice, so it isn't one of them here.
-  const options = runOnOptions(project, machines, checkoutOf, loading, useInCloud()).filter((o) => o.value !== null);
+  const options = runOnOptions(project, machines, checkoutOf, loading, inCloud).filter((o) => o.value !== null);
   const choose = (next: string) => updateProject.mutate({ id: project.id, runOn: next === HERE ? null : next });
   const setUp = useRunOnSetUp({
     projectId: project.id,
@@ -37,7 +38,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     apply: choose,
   });
   // As the task's own picker: only once a machine could take the project's tasks (canChooseRunOn).
-  if (!machines.some(machineUsable) || !runsOnMachines(project)) return null;
+  if (!machines.some(machineUsable) || !runsOnMachines(project, inCloud)) return null;
   const onPick = (option: RunOnOption) => {
     const next = option.value ?? HERE;
     // Picked again, the current machine still cancels a choice waiting for a clone here.

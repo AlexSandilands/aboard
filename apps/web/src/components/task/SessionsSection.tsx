@@ -54,6 +54,7 @@ import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, PanelSplitSeparator } 
 import { PanelLabel } from "./PanelLabel";
 import { SessionsSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
+import { useReadOnly } from "~/state/connection";
 
 /** The task's T3 threads and agent sessions, in a section of their own so Links stays PRs, issues, tickets and URLs. */
 export function SessionsSection({ task }: { task: TaskDetail }) {
@@ -305,6 +306,7 @@ function SessionRow({
   const harness = AGENT_HARNESSES[link.ref.harness].label;
   const name = sessionName(link);
   const inCloud = useInCloud();
+  const readOnly = useReadOnly();
   const available = useHarnessAvailable(link.ref.harness) && !movedFrom;
   return (
     <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
@@ -319,7 +321,7 @@ function SessionRow({
                 ? `Open in a terminal: ${harness} session ${link.ref.sessionId} in ${link.ref.cwd}`
                 : `The ${harness} CLI isn't available here: set it up in Settings → Integrations, or copy the resume command`
         }
-        disabled={pending || !available}
+        disabled={pending || !available || readOnly}
         onClick={() => open(link)}
       >
         <HarnessIcon harness={link.ref.harness} className="size-4" />

@@ -61,10 +61,12 @@ its first `ready` shows its ordinary errors instead: there is no last board to k
 While offline:
 
 - `OfflineBanner` shows above the board and the settings.
-- The board is read-only. `EditingControls`, a disabled fieldset, switches off what changes something; dragging, the card
-  menu and the shortcuts ask `useReadOnly`. `api()` refuses every request that isn't a GET, which catches whatever they
+- The board is read-only. `EditingControls`, a disabled fieldset, goes around the controls that change something, not
+  around a whole section, since nothing inside can undo it; dragging, the menus' items and the shortcuts ask
+  `useReadOnly`. `api()` refuses every request that isn't a GET, which catches whatever they
   miss. A text being written stays open with what was typed.
-- What only reads goes on working: tasks already loaded, filters, the search. Nothing is stored, so a reload needs the
+- What only reads goes on working: tasks already loaded, the plan's phases and notes, links and what
+  copies them, filters, the search. Nothing is stored, so a reload needs the
   server.
 
 The hook keeps trying, at once when the browser says it is online again. The next `ready` lifts the banner and

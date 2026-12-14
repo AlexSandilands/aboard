@@ -94,7 +94,14 @@ function TasksContent() {
     <>
       <SettingsSubsection id="tasks.new-tasks">
         <TemplatesSection />
-        <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
+        {inCloud ? (
+          <NeedsRunnerSection id="tasks.new-tasks.issue-import" title="Issue import">
+            Paste a GitHub issue or milestone URL as a new task&apos;s title and it is imported as it is written, with
+            no agent. A ticket needs a runner: an agent reads it through your own MCP server.
+          </NeedsRunnerSection>
+        ) : (
+          <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
+        )}
       </SettingsSubsection>
       <SettingsSubsection id="tasks.planning">
         <WithSettings>{(settings) => <PlanSkillSection settings={settings} />}</WithSettings>

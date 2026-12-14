@@ -27,9 +27,10 @@ export function OfflineBanner() {
 }
 
 /**
- * Switches off every control inside while a cloud board is offline, and keeps what was typed in them. Links still open
- * and text can still be selected. A disabled fieldset does it, so a control added later is covered too; the API client
- * refuses whatever is left outside one.
+ * Switches off every control inside while a cloud board is offline, and keeps what was typed in them. A disabled
+ * fieldset does it, which nothing inside can undo: wrap the controls that edit, not a whole section, so what only reads
+ * (a disclosure, a row that opens a task, Copy URL) still works. A menu's items are outside it, in a portal, and take
+ * `useReadOnly` themselves. The API client refuses whatever is missed.
  */
 export function EditingControls({ children }: { children: ReactNode }) {
   return (

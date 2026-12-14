@@ -708,8 +708,14 @@ describe("on a board in the cloud", () => {
   const cloudProject = { workspaceRoot: null, repository: "github.com/acme/app", runOn: null };
 
   it("offers the machines for a project known by its repository alone", () => {
-    expect(canChooseRunOn(task(), cloudProject, machines)).toBe(true);
-    expect(canChooseRunOn(task(), { ...cloudProject, repository: null }, machines)).toBe(false);
+    expect(canChooseRunOn(task(), cloudProject, machines, true)).toBe(true);
+    expect(canChooseRunOn(task(), { ...cloudProject, repository: null }, machines, true)).toBe(false);
+    expect(canMoveForSession(task({ status: "in_progress" }), cloudProject, machines, true, true)).toBe(true);
+  });
+
+  it("leaves a board on a computer as it was: there, a project without a folder has no machine", () => {
+    expect(canChooseRunOn(task(), cloudProject, machines)).toBe(false);
+    expect(canMoveForSession(task({ status: "in_progress" }), cloudProject, machines, true)).toBe(false);
   });
 
   it("never says a task runs where the board is", () => {

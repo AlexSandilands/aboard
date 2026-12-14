@@ -11,7 +11,6 @@ import {
   type RefObject,
 } from "react";
 
-import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { ScrollArea } from "~/components/ui/scroll-area";
@@ -408,18 +407,16 @@ function TaskPanelBody({
         <TaskTitle task={task} project={projects.find((p) => p.id === task.projectId)} actions={titleActions} />
       </div>
       <div className={cn("flex flex-col gap-2 px-3 pb-3", inWindow && "sm:px-5")}>
-        <EditingControls>
-          <AttentionRequestCallout task={task} />
-          <ImportCallout task={task} />
-          <AttentionFlags task={task} />
-          <ResolutionCallout task={task} />
-          {task.kind === "epic" ? (
-            <EpicChildren task={task} boardFilter={boardEpicFilter} onFilter={(epicId) => void setEpicFilter(epicId)} />
-          ) : // A task closed without a plan has nothing to be up to.
-          task.resolution && task.progress.total === 0 ? null : (
-            <WhereItsUpTo task={task} actions={actions} onWritePlan={() => onOpenEditor("outline")} />
-          )}
-        </EditingControls>
+        <AttentionRequestCallout task={task} />
+        <ImportCallout task={task} />
+        <AttentionFlags task={task} />
+        <ResolutionCallout task={task} />
+        {task.kind === "epic" ? (
+          <EpicChildren task={task} boardFilter={boardEpicFilter} onFilter={(epicId) => void setEpicFilter(epicId)} />
+        ) : // A task closed without a plan has nothing to be up to.
+        task.resolution && task.progress.total === 0 ? null : (
+          <WhereItsUpTo task={task} actions={actions} onWritePlan={() => onOpenEditor("outline")} />
+        )}
       </div>
     </>
   );

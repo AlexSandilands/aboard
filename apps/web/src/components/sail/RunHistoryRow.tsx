@@ -13,6 +13,7 @@ import { useBoard } from "~/state/queries";
 import { formatCost, runStatusLabel, runStatusVariant, scheduledAnswerOf } from "./sail.logic";
 import { runSessionLink, shortSessionId, threadLinkLabel } from "./runHistory.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
+import { useInCloud } from "~/state/queries";
 
 /** Where a run a connected machine's Sail made ran, beside its automation. */
 export function RunMachineBadge({ name, folder }: { name: string; folder?: string | null | undefined }) {
@@ -226,12 +227,14 @@ export function DetailLink({ href, external, label }: { href: string; external: 
  */
 export function SessionValue({ run, sessionId }: { run: SailRun; sessionId: string }) {
   const link = runSessionLink(useBoard().data?.tasks, run);
+  const inCloud = useInCloud();
   const short = (
     <span className="font-mono text-muted-foreground" title={`Session ${sessionId}`}>
       {shortSessionId(sessionId)}
     </span>
   );
-  return link && run.taskId ? (
+  // A cloud board has no terminal to open it in.
+  return link && run.taskId && !inCloud ? (
     <span className="inline-flex flex-wrap items-center gap-x-2">
       <OpenSessionLink taskId={run.taskId} link={link} />
       {short}
