@@ -42,6 +42,7 @@ export function createTestScript(deps: {
    */
   machineFor?: (input: { projectId: string; taskId: string | null; automationId: string | null }) => SentWork & {
     folder: string | null;
+    machineName: string;
   };
 }): (input: TestScriptInput) => Promise<TestScriptResult> {
   let running = false;
@@ -86,6 +87,7 @@ export function createTestScript(deps: {
       stderr: "",
       truncated: false,
       items: null,
+      ...(sentTo ? { machine: sentTo.machineName } : {}),
       ...patch,
     });
     try {

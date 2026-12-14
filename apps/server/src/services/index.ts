@@ -263,20 +263,24 @@ export function createServices(deps: ServiceDeps): Services {
   const repoUrl = createRepoUrls(deps.runGit ?? defaultRunGit);
   const boardVariables = () => settings.get().automationVariables;
   const workPlaces = createWorkPlacesService(core);
+  const placed = (automation: string, projectId: string) => {
+    const { machineId, machineName } = workPlaces.placeOf(automation, projectId);
+    return { id: machineId, name: machineName };
+  };
   /** A cloud server tests a script on the machine the automation would run it on, and for the signed-in owner only. */
   const testOn = (input: { projectId: string; taskId: string | null; automationId: string | null }) => {
     if (!isOwner()) throw new AppError("NEEDS_APPROVAL", "Only the user tests a script, signed in on the board");
     const { projectId } = input;
     const forTask = input.taskId ? workPlaces.machineForTask(input.taskId) : null;
     const key = input.automationId ? customAutomationKey(input.automationId) : "";
-    const machineId = forTask?.id ?? workPlaces.placeOf(key, projectId).machineId;
+    const { id: machineId, name } = forTask ?? placed(key, projectId);
     if (!machineId) {
       const { title } = projects.get(projectId);
       throw new AppError("CONFLICT", `${CHOOSE_A_MACHINE} for ${title} first: the test runs there`);
     }
     const wait = deps.heldWork?.wait(machineId, projectId, false);
     if (wait) throw new AppError("CONFLICT", `The test can't run now: ${wait.detail}`);
-    return { machineId, projectId, folder: deps.heldWork?.folder(machineId, projectId) ?? null };
+    return { machineId, machineName: name!, projectId, folder: deps.heldWork?.folder(machineId, projectId) ?? null };
   };
   const customAutomations = createCustomAutomationsService(core, {
     runScript: inCloud ? taskScript : runScriptFile,

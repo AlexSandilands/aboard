@@ -62,6 +62,8 @@ export type WorkWait = z.infer<typeof WorkWait>;
 
 /** Where one automation's work runs in one project, and why it doesn't now (`GET /api/sail/places`). */
 export const SailPlace = SailWork.extend({
+  /** Whether the automation is on there (in Preview too, or only in one of its epics). */
+  on: z.boolean(),
   machineId: z.string().nullable(),
   machineName: z.string().nullable(),
   source: z.enum(["automation", "project"]).nullable(),

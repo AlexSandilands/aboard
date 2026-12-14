@@ -59,10 +59,16 @@ export function sailPlace(
     return machineWorkWait(services, fleet, machineId, projectId, needsAgent);
   })();
   const timeZone = machineId ? services.fleet.get(machineId).timeZone : null;
-  const on = entry !== undefined && services.sail.resolve(entry, projectId).enabled;
+  const resolved = entry ? services.sail.resolve(entry, projectId) : null;
+  const on =
+    entry !== undefined &&
+    ((resolved?.enabled ?? false) || services.sail.projectsWithEpicOn(entry).has(projectId)) &&
+    // Review PRs' work without a task is other people's pull requests.
+    (automation !== SAIL_REVIEW_PRS || resolved?.config?.otherPrs === true);
   return {
     automation,
     projectId,
+    on,
     machineId,
     machineName,
     source,

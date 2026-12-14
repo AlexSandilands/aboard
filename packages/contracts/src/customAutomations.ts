@@ -651,6 +651,8 @@ export interface TestScriptResult {
    * `problem` says why the output isn't a list of items.
    */
   items: { items: CheckItem[]; dropped: number; prompt: string | null } | { problem: string } | null;
+  /** The machine it ran on; absent on a server that runs its own. */
+  machine?: string;
 }
 
 export const prLinksOf = (task: Pick<TaskSummary, "links">): PrLink[] =>

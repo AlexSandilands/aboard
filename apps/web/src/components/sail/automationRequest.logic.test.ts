@@ -1,0 +1,70 @@
+import type { AutomationRequest, CustomDefinition } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { approvalLine, requestPlaces } from "./automationRequest.logic";
+
+const definition = (trigger: CustomDefinition["trigger"]): CustomDefinition => ({
+  name: "Tidy",
+  trigger,
+  filters: { labels: [], epicTasks: true },
+  action: { kind: "shell", command: "tidy", timeoutSeconds: 60, inputs: [] },
+});
+const nightly = definition({ kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } });
+const request = (over: Partial<AutomationRequest> = {}): AutomationRequest => ({
+  automationId: "a",
+  kind: "switch_on",
+  version: "v",
+  current: nightly,
+  next: nightly,
+  everywhere: false,
+  projects: [{ id: "p", title: "Alpha", machineId: "m", machineName: "engine" }],
+  live: false,
+  refusal: null,
+  skips: [],
+  note: "",
+  by: null,
+  at: null,
+  ...over,
+});
+
+describe("requestPlaces", () => {
+  it("lists the projects with their machines", () => {
+    expect(requestPlaces(request())).toEqual({
+      heading: "In one project:",
+      rows: [{ id: "p", title: "Alpha", machine: "engine" }],
+      note: null,
+    });
+  });
+
+  it("says what waits for a machine, what is skipped, and that a task's own machine wins", () => {
+    const places = requestPlaces(
+      request({
+        everywhere: true,
+        next: definition({ kind: "blocker_finished" }),
+        projects: [{ id: "p", title: "Alpha", machineId: null, machineName: null }],
+        skips: ["Beta"],
+      }),
+    );
+    expect(places.heading).toBe("In every project, ones you add later too:");
+    expect(places.note).toBe(
+      "A task that is set to a machine has it run there instead. Without a machine it waits until you choose one. " +
+        "Skips Beta, for want of a variable's value.",
+    );
+  });
+
+  it("says a change to one that is off leaves it off", () => {
+    expect(requestPlaces(request({ kind: "change", projects: [] }))).toMatchObject({
+      heading: "It is off, and stays off.",
+      note: null,
+    });
+  });
+});
+
+describe("approvalLine", () => {
+  it("says how the yes was given", () => {
+    const by = { kind: "connector", id: "c", name: "Claude" } as const;
+    expect(approvalLine({ how: "spoken", by, at: "", change: false })).toBe(
+      "Switched on after your spoken yes, through Claude",
+    );
+    expect(approvalLine({ how: "page", by, at: "", change: true })).toBe("Last change applied by you, on this page");
+  });
+});

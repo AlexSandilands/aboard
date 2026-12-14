@@ -1,0 +1,63 @@
+import { SAIL_FIX_PRS, SAIL_ORCHESTRATE, type SailPlace } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { placeLine, placesInfo, placesOf } from "./places.logic";
+
+const place = (over: Partial<SailPlace> = {}): SailPlace => ({
+  automation: SAIL_ORCHESTRATE,
+  projectId: "p",
+  on: true,
+  machineId: "m",
+  machineName: "engine",
+  source: "project",
+  picked: null,
+  wait: null,
+  timeZone: "Asia/Tokyo",
+  nextAt: null,
+  ...over,
+});
+
+describe("placeLine", () => {
+  it("names the machine, and whose choice it is", () => {
+    expect(placeLine(place())).toEqual({ tone: "info", text: "engine, the project's machine." });
+    expect(placeLine(place({ source: "automation", picked: "m" })).text).toBe("engine.");
+  });
+
+  it("asks for a machine where there is none", () => {
+    expect(
+      placeLine(
+        place({ machineId: null, machineName: null, wait: { reason: "no-machine", detail: "Choose a machine" } }),
+      ),
+    ).toEqual({ tone: "warning", text: "Choose a machine: nothing runs until you do." });
+  });
+
+  it("says what it waits for", () => {
+    expect(placeLine(place({ wait: { reason: "offline", detail: "engine is offline" } }))).toEqual({
+      tone: "warning",
+      text: "Waiting for engine: engine is offline.",
+    });
+    expect(
+      placeLine(place({ wait: { reason: "letting-go", detail: "Waiting for laptop to let go of it" } })).text,
+    ).toBe("Waiting for laptop to let go of it.");
+  });
+
+  it("gives the next run in the machine's time, naming its zone when the browser is in another", () => {
+    const next = place({ nextAt: "2026-06-14T23:00:00.000Z" });
+    expect(placeLine(next, "Europe/London").text).toMatch(/Next run Monday.* 08:00 \(Asia\/Tokyo\)\.$/);
+    expect(placeLine(next, "Asia/Tokyo").text).toMatch(/Next run Monday.* 08:00\.$/);
+  });
+});
+
+describe("placesOf", () => {
+  it("lists the projects it is on in, in the order given", () => {
+    const places = [place(), place({ projectId: "q" }), place({ projectId: "off", on: false })];
+    const projects = ["q", "off", "p"].map((id) => ({ id, title: id }));
+    expect(placesOf(places, SAIL_ORCHESTRATE, projects).map((p) => p.title)).toEqual(["q", "p"]);
+  });
+});
+
+describe("placesInfo", () => {
+  it("has nothing to say of work that always has a task", () => {
+    expect(placesInfo(SAIL_FIX_PRS, undefined)).toBeNull();
+    expect(placesInfo(SAIL_ORCHESTRATE, undefined)).toContain("unless you pick another");
+  });
+});
