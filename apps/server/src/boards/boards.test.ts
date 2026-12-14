@@ -1,6 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOARDS_PATH, type AppSettings, type BoardList, type BoardSnapshot, type TaskDetail } from "@repo/contracts";
+import {
+  BOARDS_PATH,
+  type AppSettings,
+  type BoardList,
+  type BoardSnapshot,
+  type NotificationList,
+  type TaskDetail,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import { openServerDatabase } from "../db/serverDatabase.ts";
@@ -108,7 +115,20 @@ describe("the boards of a server", TIMEOUT, () => {
     expect((await s.request(`/api/attachments/${image.id}`)).status).toBe(404);
     expect(existsSync(join(personal.folder, "attachments", theirs.id))).toBe(true);
 
-    await expect.poll(() => there.events.some((e) => e.type === "task.upserted")).toBe(true);
+    const personalServices = s.host.readable().find((b) => b.id === personal.id)!.ctx.services;
+    personalServices.notifications.notify({
+      kind: "agent_request",
+      dedupeKey: "k",
+      title: "Look at Home",
+      body: "",
+      taskId: theirs.id,
+    });
+    const inbox = async (base: string) => (await s.json<NotificationList>(`${base}/api/notifications`)).items;
+    expect((await inbox(at)).map((n) => n.title)).toEqual(["Look at Home"]);
+    expect(await inbox("")).toEqual([]);
+
+    await expect.poll(() => there.events.some((e) => e.type === "notification.created")).toBe(true);
+    expect(here.events.some((e) => e.type === "notification.created")).toBe(false);
     const titles = (events: Array<{ type: string }>) =>
       events.flatMap((e) =>
         e.type === "task.upserted" ? [(e as unknown as { task: { title: string } }).task.title] : [],
