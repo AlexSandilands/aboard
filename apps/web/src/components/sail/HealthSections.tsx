@@ -4,6 +4,7 @@ import { type SailAutoPause, type SailHint } from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertTriangleIcon, InfoIcon, PauseCircleIcon, XCircleIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { DetailSection } from "~/components/settings/agents/SplitCard";
 import { SettingsNote, SettingsRow } from "~/components/settings/settingsLayout";
 import { Badge } from "~/components/ui/badge";
@@ -173,12 +174,14 @@ export function HintNotice({ hint, target }: { hint: SailHint; target?: HintTarg
       {HINT_ICONS[hint.tone]}
       <span className="min-w-0 flex-1 basis-48 text-foreground">{hint.text}</span>
       <span className="flex shrink-0 items-center gap-1">
-        <Button size="xs" variant="outline" disabled={pending} onClick={() => void apply(hint, target)}>
-          {hint.action.label}
-        </Button>
-        <Button size="xs" variant="ghost-muted" disabled={dismiss.isPending} onClick={() => dismiss.mutate(hint.id)}>
-          Dismiss
-        </Button>
+        <EditingControls>
+          <Button size="xs" variant="outline" disabled={pending} onClick={() => void apply(hint, target)}>
+            {hint.action.label}
+          </Button>
+          <Button size="xs" variant="ghost-muted" disabled={dismiss.isPending} onClick={() => dismiss.mutate(hint.id)}>
+            Dismiss
+          </Button>
+        </EditingControls>
       </span>
     </div>
   );
@@ -198,14 +201,16 @@ export function PausedRows({ pauses }: { pauses: readonly SailAutoPause[] }) {
       }
       description={`${pause.reason} · ${formatRelativeTimeLabel(pause.pausedAt)}`}
       control={
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={resume.isPending}
-          onClick={() => resume.mutate({ automation: pause.automation, projectId: pause.projectId })}
-        >
-          Resume
-        </Button>
+        <EditingControls>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={resume.isPending}
+            onClick={() => resume.mutate({ automation: pause.automation, projectId: pause.projectId })}
+          >
+            Resume
+          </Button>
+        </EditingControls>
       }
     />
   ));

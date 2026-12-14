@@ -1,4 +1,8 @@
 import { attachmentUrl, storageKey, type ApiErrorBody, type ApiErrorCode, type TaskAttachment } from "@repo/contracts";
+import { OFFLINE_MESSAGE } from "~/state/connection.logic";
+import { isReadOnly } from "~/state/connection";
+import { loadServerRole } from "./serverRole";
+import { needsSignIn, signInUrl } from "./signIn.logic";
 
 export class ApiError extends Error {
   constructor(
@@ -50,8 +54,21 @@ export function iconCandidateSrc(projectId: string, path: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/icon-candidates/file?${query}`;
 }
 
+/** Refuses an edit while a cloud board is offline, rather than leave it to a request that can't arrive. */
+function assertOnline(): void {
+  if (isReadOnly()) throw new ApiError("CONFLICT", OFFLINE_MESSAGE, 0);
+}
+
+/** Takes the browser to a cloud server's sign-in when its session is over. The request still fails as it would. */
+async function signInIfNeeded(status: number): Promise<void> {
+  if (status !== 401) return;
+  const role = await loadServerRole().catch(() => "board");
+  if (needsSignIn(status, role)) window.location.assign(signInUrl(window.location));
+}
+
 /** Uploads an image (the body is the file itself). `taskId` is null in the new-task box, whose task isn't created yet. */
 export async function uploadAttachment(file: Blob, filename: string, taskId: string | null): Promise<TaskAttachment> {
+  assertOnline();
   const token = authToken();
   const query = new URLSearchParams({ filename, ...(taskId ? { taskId } : {}) });
   const res = await fetch(`/api/attachments?${query}`, {
@@ -61,6 +78,7 @@ export async function uploadAttachment(file: Blob, filename: string, taskId: str
   });
   const json = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
+    await signInIfNeeded(res.status);
     const err = (json as ApiErrorBody | null)?.error;
     throw new ApiError(
       err?.code ?? "INTERNAL",
@@ -77,12 +95,14 @@ export async function api<T>(
   path: string,
   init?: { method?: string; body?: unknown; signal?: AbortSignal },
 ): Promise<T> {
+  const method = init?.method ?? (init?.body === undefined ? "GET" : "POST");
+  if (method !== "GET") assertOnline();
   const token = authToken();
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetch(path, {
-    method: init?.method ?? (init?.body === undefined ? "GET" : "POST"),
+    method,
     headers,
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
     signal: init?.signal,
@@ -90,6 +110,7 @@ export async function api<T>(
   if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
+    await signInIfNeeded(res.status);
     const err = (json as ApiErrorBody | null)?.error;
     throw new ApiError(
       err?.code ?? "INTERNAL",

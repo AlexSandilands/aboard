@@ -12,6 +12,7 @@ import {
   importSourceLabel,
   isMilestoneImport,
 } from "./import.logic";
+import { useReadOnly } from "~/state/connection";
 
 /**
  * Shows a task's import while it runs, and why it failed with a Retry; for an imported epic, how far its tasks'
@@ -20,6 +21,7 @@ import {
 export function ImportCallout({ task }: { task: TaskDetail }) {
   const { mutate: retry, isPending } = useRetryImport();
   const { mutate: dismiss, isPending: dismissing } = useDismissAttention();
+  const readOnly = useReadOnly();
   // Present while the failure still flags the task; gone once dismissed, when the callout stays as plain information.
   const flag = task.attention.find((a) => a.kind === "import_failed");
   const pending = importPendingLabel(task);
@@ -39,7 +41,7 @@ export function ImportCallout({ task }: { task: TaskDetail }) {
             <span className="text-muted-foreground [overflow-wrap:anywhere]">{failure.reason}</span>
             <span className="text-xs text-muted-foreground/80">The task is usable as it is.</span>
           </div>
-          <Button size="xs" variant="outline" disabled={isPending} onClick={() => retry(task.id)}>
+          <Button size="xs" variant="outline" disabled={isPending || readOnly} onClick={() => retry(task.id)}>
             {isPending ? <Spinner /> : <RefreshCwIcon />}
             Retry
           </Button>
@@ -47,7 +49,7 @@ export function ImportCallout({ task }: { task: TaskDetail }) {
             <Button
               size="xs"
               variant="ghost"
-              disabled={dismissing}
+              disabled={dismissing || readOnly}
               title="Stop flagging this task for the failed import"
               onClick={() => dismiss({ taskId: task.id, key: flag.key })}
             >
@@ -71,7 +73,7 @@ export function ImportCallout({ task }: { task: TaskDetail }) {
             size="xs"
             variant="ghost"
             title="Start the import again if it seems stuck"
-            disabled={isPending}
+            disabled={isPending || readOnly}
             onClick={() => retry(task.id)}
           >
             Retry

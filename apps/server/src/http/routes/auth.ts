@@ -1,6 +1,14 @@
-import { BRAND, SIGN_IN_CALLBACK_PATH, SIGN_IN_PATH, SIGN_OUT_PATH, type Device } from "@repo/contracts";
+import {
+  BRAND,
+  SIGN_IN_CALLBACK_PATH,
+  SIGN_IN_PAGE_PATH,
+  SIGN_IN_PATH,
+  SIGN_OUT_PATH,
+  type Device,
+} from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import type { AppContext } from "../../app.ts";
 import { STAND_IN_PATH, standInCode, type StandInAccount } from "../../integrations/signIn/standIn.ts";
 import type { SignInProvider } from "../../integrations/signIn/types.ts";
@@ -42,7 +50,7 @@ export function safeReturnTo(returnTo: string | undefined, origin: string): stri
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-// `connect-src` is for the owner at the browser's console, the one place to add a device from without a web app. The
+// `connect-src` is for the owner at the browser's console, where a device can be added without a web app. The
 // pages run no script of their own.
 const PAGE_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -91,6 +99,23 @@ export function registerAuthRoutes(
     const device = token ? devices.verify(token) : null;
     return device?.kind === "browser" ? device : null;
   };
+
+  app.get(SIGN_IN_PAGE_PATH, async (c) => {
+    const returnTo = safeReturnTo(c.req.query("returnTo"), origin());
+    // Back here after signing in, in this tab or another: there is nothing left to ask.
+    if (await browserOf(c)) {
+      c.header("cache-control", "no-store");
+      return c.redirect(`${origin()}${returnTo}`);
+    }
+    const query = returnTo === "/" ? "" : `?${new URLSearchParams({ returnTo }).toString()}`;
+    return page(
+      c,
+      200,
+      `Sign in to ${BRAND.name}`,
+      "This board is private. Sign in as its owner to open it.",
+      `<a class="button primary" href="${escapeHtml(`${SIGN_IN_PATH}${query}`)}">Sign in</a>`,
+    );
+  });
 
   app.get(SIGN_IN_PATH, async (c) => {
     const state = random();
@@ -189,14 +214,14 @@ export function registerAuthRoutes(
     });
   }
 
-  // Until the server has a web app to show there.
-  if (!config.webDist) {
+  // A checkout whose web app isn't built has none to show there.
+  if (!config.webDist || !existsSync(config.webDist)) {
     app.get("/", (c) =>
       page(
         c,
         200,
         "Signed in",
-        "This server has no web app yet. Agents and apps reach the board with a credential of their own.",
+        "This server's web app isn't built. Agents and apps reach the board with a credential of their own.",
         `<form method="post" action="${SIGN_OUT_PATH}"><button>Sign out</button></form>`,
       ),
     );

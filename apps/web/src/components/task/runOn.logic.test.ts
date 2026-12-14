@@ -703,3 +703,33 @@ describe("moving a started task for a session that writes code (#234)", () => {
     ]);
   });
 });
+
+describe("on a board in the cloud", () => {
+  const cloudProject = { workspaceRoot: null, repository: "github.com/acme/app", runOn: null };
+
+  it("offers the machines for a project known by its repository alone", () => {
+    expect(canChooseRunOn(task(), cloudProject, machines, true)).toBe(true);
+    expect(canChooseRunOn(task(), { ...cloudProject, repository: null }, machines, true)).toBe(false);
+    expect(canMoveForSession(task({ status: "in_progress" }), cloudProject, machines, true, true)).toBe(true);
+  });
+
+  it("leaves a board on a computer as it was: there, a project without a folder has no machine", () => {
+    expect(canChooseRunOn(task(), cloudProject, machines)).toBe(false);
+    expect(canMoveForSession(task({ status: "in_progress" }), cloudProject, machines, true)).toBe(false);
+  });
+
+  it("never says a task runs where the board is", () => {
+    const options = runOnOptions(cloudProject, machines, undefined, undefined, true);
+    expect(options.map((o) => `${o.label} ${o.detail}`).join()).not.toContain("his machine");
+    expect(options.map((o) => o.label)).toContain("No machine");
+    expect(runOnChipText({ state: "here" }, null, true).full).toBe("Choose a machine");
+  });
+
+  it("moves a session between machines only", () => {
+    const held = { hold: hold(0) };
+    const values = (inCloud: boolean) =>
+      moveOptions(held, "#4", cloudProject, machines, undefined, undefined, inCloud).map((o) => o.value);
+    expect(values(false)).toEqual(["here", "engine", "studio"]);
+    expect(values(true)).toEqual(["engine", "studio"]);
+  });
+});

@@ -8,6 +8,7 @@ import { useFleet } from "~/state/fleet";
 import { useAgentClis, useSettings } from "~/state/queries";
 import { harnessAvailable, type SessionLink } from "./sessions.logic";
 import { copyResumeCommand } from "./useSessionActions";
+import { useReadOnly } from "~/state/connection";
 
 /** Each harness's mark. A Record, so a new harness fails typecheck until it has its own rather than another's. */
 const HARNESS_MARKS: Record<AgentHarness, typeof ClaudeAI> = {
@@ -76,21 +77,22 @@ export function SessionMenuItems({
   includeOpen?: boolean;
 }) {
   const available = useHarnessAvailable(link.ref.harness);
+  const readOnly = useReadOnly();
   return (
     <>
       {includeOpen && available ? (
-        <MenuItem onClick={() => onOpen("resume")}>
+        <MenuItem disabled={readOnly} onClick={() => onOpen("resume")}>
           <SquareTerminalIcon />
           Open in terminal
         </MenuItem>
       ) : null}
       {available && canFork(link.ref.harness) ? (
-        <MenuItem onClick={() => onOpen("fork")}>
+        <MenuItem disabled={readOnly} onClick={() => onOpen("fork")}>
           <GitForkIcon />
           Fork in terminal
         </MenuItem>
       ) : null}
-      <MenuItem onClick={() => void copyResumeCommand(link.id)}>
+      <MenuItem disabled={readOnly} onClick={() => void copyResumeCommand(link.id)}>
         <CopyIcon />
         Copy resume command
       </MenuItem>

@@ -1,4 +1,11 @@
-import { ACTOR_HEADER, DEVICES_PATH, SESSION_PATH, SIGN_IN_PATH, type BoardEvent } from "@repo/contracts";
+import {
+  ACTOR_HEADER,
+  DEVICES_PATH,
+  SESSION_PATH,
+  SIGN_IN_PAGE_PATH,
+  SIGN_IN_PATH,
+  type BoardEvent,
+} from "@repo/contracts";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.ts";
@@ -60,6 +67,7 @@ describe("a cloud server's guard", () => {
     }
     expect([...open].toSorted()).toEqual([
       "GET /api/health",
+      "GET /auth",
       "GET /auth/callback",
       "GET /auth/sign-in",
       "GET /auth/signed-out",
@@ -83,7 +91,7 @@ describe("a cloud server's guard", () => {
     const headers = { host: "127.0.0.1:4317", accept: "text/html,*/*" };
     const res = await h.app.request("/?task=42", { headers });
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
+    expect(res.headers.get("location")).toBe(`${SIGN_IN_PAGE_PATH}?returnTo=%2F%3Ftask%3D42`);
     // A program gets a status it can act on, whatever it accepts.
     const api = await h.app.request("/api/board", { headers });
     expect(api.status).toBe(401);
@@ -197,7 +205,7 @@ describe("a cloud server behind Railway's proxy", () => {
   ])("refuses a request with %s", async (_, headers) => {
     const { ask } = railway();
     expect((await ask("/api/board", headers)).status).toBe(403);
-    expect((await ask(SIGN_IN_PATH, { ...headers, authorization: undefined })).status).toBe(403);
+    expect((await ask(SIGN_IN_PAGE_PATH, { ...headers, authorization: undefined })).status).toBe(403);
   });
 
   it("refuses a peer that isn't on the host's own network, whatever its headers say", async () => {
@@ -325,7 +333,7 @@ describe("every other server", () => {
       const h = createTestHarness({ role });
       expect((await h.request("/api/board")).status).toBe(200);
       expect((await h.request("/api/board", { headers: { host: "board.example.com" } })).status).toBe(403);
-      for (const path of [SIGN_IN_PATH, SESSION_PATH]) {
+      for (const path of [SIGN_IN_PAGE_PATH, SESSION_PATH]) {
         expect([`${role} ${path}`, (await h.request(path)).status]).toEqual([`${role} ${path}`, 404]);
       }
       // A board's are for the machines that connect to it (ADR 0027), and behind the same guard.

@@ -1,15 +1,15 @@
 # Cortex
 
-Board tasks: #339, #341, #343, #346 (epic #357).
+Board tasks: #339, #341, #342, #343, #346 (epic #357).
 
 Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
-folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same REST, SSE and
-MCP. Why it is a role and not a second server is in [ADR 0025](../decisions/0025-cortex-cloud-server.md), with the
+folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same web board,
+REST, SSE and MCP. Why it is a role and not a second server is in [ADR 0025](../decisions/0025-cortex-cloud-server.md), with the
 whole design.
 
 The role, its sign-in and its [image](#the-image) are built, so it can be hosted at a public address: how is in the
-[hosting guide](../guide/hosting.md). It serves no web app yet. The
-user's machines [connect to it](#machines) and can hold its tasks, but it doesn't start agents on them yet.
+[hosting guide](../guide/hosting.md). The user's machines [connect to it](#machines) and can hold its tasks.
+[Sail](#sail) doesn't start agents on them yet; a T3 Code thread is [started by hand](#in-the-web-app).
 
 ## How it works
 
@@ -17,21 +17,23 @@ user's machines [connect to it](#machines) and can hold its tasks, but it doesn'
 
 `apps/cortex` calls `runServer` (`apps/server/src/run.ts`) with `brandEnv("ROLE")=cortex`; the server started any other
 way with that variable behaves the same. `config.ts` gives the role its own defaults: port 4319, data dir
-`~/.<id>-cortex`, no web app. It refuses `brandEnv("BIND")=private`,
+`~/.<id>-cortex`. It serves the built web app as a board does. It refuses `brandEnv("BIND")=private`,
 and doesn't start without [sign-in](#setting-up-sign-in). The folders where other roles look for the user's
 skills, sessions and T3 Code (`cloudHomes`) point inside the data dir at one that is never made, so that whatever is
 on the host isn't taken for the user's.
 
-`pnpm sandbox --cortex` runs one beside the sandbox's board, with a throwaway data dir, a free port and a stand-in for
-the sign-in service.
+`pnpm sandbox --cortex` runs one beside the sandbox's board, with a throwaway data dir, a free port, a fresh build of the
+web app and a stand-in for the sign-in service. The guard answers one address, so Vite can't stand in front of it:
+after a change to the web app, start the sandbox again.
 
 ### Sign-in and devices
 
 A Cortex has one owner. They sign in with WorkOS AuthKit, on its own page: a passkey, or a code by email when the
 passkey is gone. Why it is built this way is in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md).
 
-1. Opening any page sends a browser that isn't signed in to `/auth/sign-in`, which goes on to WorkOS with a fresh state
-   and a PKCE challenge, kept for ten minutes in a signed cookie.
+1. Opening any page sends a browser that isn't signed in to `/auth`, the sign-in screen. The server writes it itself, as
+   everything of the web app needs a session. Its button goes to `/auth/sign-in`, and from there to WorkOS with a fresh
+   state and a PKCE challenge, kept for ten minutes in a signed cookie.
 2. WorkOS sends it back to `/auth/callback`. The state has to be the one this browser set out with, the code is traded
    for the account, and its address has to be verified and the owner's.
 3. The browser becomes a device and gets its credential in a cookie: HttpOnly, Secure, SameSite=Lax and `__Host-`, so no
@@ -86,7 +88,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 `/api/devices` is for a signed-in browser only. A program's credential gets a 403, Claude's connector's included, and no
 MCP tool reaches it: an agent could otherwise be talked into adding a device by something it read.
 
-There is no page for devices yet. Until the web app has one, add an agent from the browser's console on the signed-in
+There is no page for devices yet. Until there is, add an agent from the browser's console on the signed-in
 page:
 
 ```js
@@ -147,7 +149,7 @@ deployment answers 403 to everything.
 ### The image
 
 `apps/cortex/Dockerfile` makes the image that [a release](releases.md#the-cloud-servers-image) publishes: Node on Alpine,
-the server as one bundled file with its migrations, and [Litestream](https://litestream.io). It is built from the repo root:
+the server as one bundled file with its migrations, the built web app in `web/` beside it, and [Litestream](https://litestream.io). It is built from the repo root:
 
 ```sh
 docker buildx build -f apps/cortex/Dockerfile -t cortex .
@@ -219,10 +221,15 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 
 | Where | What it refuses |
 | ----- | --------------- |
-| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, T3 Code, terminals, transcripts, plan limits, agent apps and their models, an epic's integration branch, proposing a checklist |
+| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, terminals, transcripts, plan limits, agent apps and their models, an epic's integration branch, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
 | Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, automations that start an agent, a command or a script |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, testing a script, the local review prompt, running Orchestrate |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript`, `start_review` and `draft_automation`, before their own checks, which would blame T3 Code or the task, or promise a Preview that never runs |
+
+Some of it is allowed in part (`PARTLY`). A task's T3 Code thread, also by a custom hand-off, starts on the connected machine
+that holds the task or that it is set to run on, and is refused when there is none. A session's resume command is given to
+paste on the computer it ran on, though the session can't be opened from here. A link's state is refreshed for a pull
+request or an issue, not for a session or a thread.
 
 `CLOUD_STANDS` lists every method of `Integrations`, so a new one doesn't compile until it says whether it works in the
 cloud. Below it, `withoutComputer` replaces everything that starts a process for a project (agents, shells, scripts,
@@ -241,6 +248,35 @@ The review and planning skills aren't offered for [suggested changes](suggestion
 a skill file. The prompts of custom automations are, as they are stored on the board.
 
 `get_task` lists a task's images by URL (`/api/attachments/<id>`) rather than by a path the agent can't open.
+
+### In the web app
+
+The page asks `/api/health` for the server's role (`lib/serverRole.ts`), which can't change while it is open. On a board
+on a computer nothing below applies. On a cloud server:
+
+- **Signed out:** a 401 sends the page to the sign-in screen, which brings it back to where it was
+  (`lib/signIn.logic.ts`). The live updates of a revoked browser end at the server's next message, and the page then asks
+  `/api/session` why. **Sign out** is at the foot of the sidebar.
+- **A T3 Code thread** starts on the machine that holds the task, as it does [on a board](agent-handoff.md), or on the one
+  a Backlog task is set to run on. With neither, the hand-off menu's entry is off and says what is missing: a machine, the
+  project's repository, or a choice under **Run on** (`cloudRunner.logic.ts`).
+- **Custom hand-offs** that start a T3 Code thread are offered on a task whose machine can start one, with the dialog or
+  without. Their settings show with no provider added, offer T3 Code as the only target, and leave the model out, since
+  there are no Models to pick from. One saved for a CLI says why the menus leave it out.
+- **A CLI session** can't be opened or resumed, with a machine connected or without: it opens in a terminal on the
+  server's computer, which nobody sits at. Its entry says so, and **Copy prompt** and **Copy resume command** stay.
+- **Local review** shows only the rounds a task already has, with no way to start another.
+- **An epic's delivery** can't be switched to an integration branch, **Plan limits** is left out of Stats, a Sail run's
+  session has no **Open session**, and a suggested change to a skill can be rejected but not accepted.
+- **Run on** has **No machine** where a board has This machine.
+- **Settings** replaces what sets up the user's computer (providers, issue import's agent, local review, the terminal) with a note, shows a
+  project's repository in place of its folder, and gives the command a machine connects with in place of **Add machine**.
+  The settings search leaves the same rows out (`rowIsShown`).
+- **Add project** takes a repository address or a name.
+- **Offline:** an open board that loses the server stays on screen, read-only, until it is back
+  ([live sync](live-sync.md#offline)).
+
+Some warnings that only show for a task moving between machines still say "this machine" for the server.
 
 ### Sail
 
@@ -289,10 +325,14 @@ project folder that has none, when the board starts and when a project is added,
 address that is there. Moving a project to another folder clears the address, unless the same change gives one, so that it is
 read again. A folder with no usable `origin` is asked once per start. With the pollers off nothing is read.
 
-The web app doesn't show the address yet.
+In Cortex the web app shows it in the project's settings, where it can be changed.
 
 ## Decisions
 
+- **The server writes the sign-in screen, not the web app.** The guard then has no list of files a stranger may load,
+  and the screen works when the web app doesn't.
+- **What can't work says why, and stays where it was.** A missing menu entry reads as a bug to someone who knows the
+  board from their computer. Only settings with nothing to act on are gone.
 - **`NEEDS_RUNNER` is a 409, not a 501.** A proxy or browser may cache a 501, and what is refused today works once a
   runner can do it.
 - **A shared repository is never guessed at.** On a board with two folders of one repository, picking the first would
@@ -322,6 +362,9 @@ The web app doesn't show the address yet.
 | File | What it does |
 | ---- | ------------ |
 | `apps/cortex/src/main.ts` | Starts the server in the role |
+| `apps/web/src/lib/serverRole.ts`, `lib/signIn.logic.ts` | The role as the page knows it, and going to sign in |
+| `apps/web/src/components/handoff/cloudRunner.logic.ts` | What the menus say is missing |
+| `apps/web/src/components/settings/settingsNav.logic.ts` | `rowIsShown`: the settings a cloud server has |
 | `apps/cortex/Dockerfile`, `scripts/bundle.ts` | The image and what is bundled into it |
 | `apps/cortex/src/entrypoint.ts`, `hosting.ts` | What the image runs, and what it makes of the host's environment |
 | `.railway/railway.ts` | The project on Railway |

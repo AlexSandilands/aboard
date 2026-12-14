@@ -7,6 +7,7 @@ import { useSetTaskStatus } from "~/components/task/useSetTaskStatus";
 import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { MenuItem, MenuItemLabel, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from "~/components/ui/menu";
 import { useArchivedTasks, useBoard } from "~/state/queries";
+import { useReadOnly } from "~/state/connection";
 import { useBoardPick } from "~/state/ui";
 import { AutomationMenuItems } from "./AutomationMenuItems";
 import { useBoardContext } from "./BoardContext";
@@ -21,7 +22,7 @@ import { isBulkMenu, pickedTasks } from "./bulkMenu.logic";
  */
 export function CardContextMenu({ task, children }: { task: TaskSummary; children: ReactNode }) {
   return (
-    <ContextMenu>
+    <ContextMenu disabled={useReadOnly()}>
       <ContextMenuTrigger render={<div className="contents" />}>{children}</ContextMenuTrigger>
       <ContextMenuPopup>
         <CardMenuItems task={task} />

@@ -14,6 +14,7 @@ import { useBoard } from "~/state/queries";
 import { PanelControl } from "./PanelControl";
 import { RelationsSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 
 const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.label])) as Record<
   TaskSummary["status"],
@@ -87,7 +88,9 @@ function RelationGroup({
         <h4 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
           {title} <span className="tabular-nums text-muted-foreground/70">{relations.length}</span>
         </h4>
-        <AddRelationPopover task={task} side={side} onAdd={onAdd} />
+        <EditingControls>
+          <AddRelationPopover task={task} side={side} onAdd={onAdd} />
+        </EditingControls>
       </div>
       {relations.length === 0 ? (
         <p className="px-1.5 pb-1 text-xs text-muted-foreground">{emptyText}</p>
@@ -125,15 +128,17 @@ function RelationRow({
           {relation.archived ? " · archived" : ""}
         </span>
       </button>
-      <Button
-        variant="ghost-muted"
-        size="icon-xs"
-        className="shrink-0 opacity-0 group-hover/relation:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        aria-label={`Remove ${taskLabel(relation)} ${relation.title}`}
-        onClick={() => onRemove(relation.id)}
-      >
-        <XIcon />
-      </Button>
+      <EditingControls>
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          className="shrink-0 opacity-0 disabled:opacity-0 group-hover/relation:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          aria-label={`Remove ${taskLabel(relation)} ${relation.title}`}
+          onClick={() => onRemove(relation.id)}
+        >
+          <XIcon />
+        </Button>
+      </EditingControls>
     </li>
   );
 }

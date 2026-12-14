@@ -36,7 +36,7 @@ export interface Config {
   dbPath: string;
   /** Optional bearer token required on /api and /mcp when set. */
   token: string | null;
-  /** Directory of the built web app to serve, if present. Only a board has one. */
+  /** Directory of the built web app to serve, if present. A runner has none. */
   webDist: string | null;
   /** Home of the T3 Code install to integrate with (`~/.t3`). */
   t3Home: string;
@@ -150,7 +150,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     homeDir,
     dbPath: join(homeDir, "data.sqlite"),
     token: env[brandEnv("TOKEN")] || null,
-    webDist: role === "board" ? (env[brandEnv("WEB_DIST")] ?? builtWeb()) : null,
+    webDist: role !== "runner" ? (env[brandEnv("WEB_DIST")] ?? builtWeb()) : null,
     pollers: env[brandEnv("POLLERS")] !== "0",
     demo: env[brandEnv("DEMO")] === "1",
     ...local,

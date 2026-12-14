@@ -26,6 +26,7 @@ import { Button } from "~/components/ui/button";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
+import { useReadOnly } from "~/state/connection";
 import { usePalette } from "~/state/ui";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
@@ -142,6 +143,7 @@ const SortableProjectRow = memo(function SortableProjectRow({
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } = useSortable({
     id: project.id,
+    disabled: useReadOnly(),
   });
   const openSettingsPage = useOpenSettings();
   const openSettings = () => openSettingsPage("project", { project: project.id });
@@ -159,6 +161,8 @@ const SortableProjectRow = memo(function SortableProjectRow({
     >
       <SidebarMenuButton
         {...attributes}
+        // Only its dragging is off while the board is read-only: a click still shows the project.
+        aria-disabled={undefined}
         {...listeners}
         onClick={() => onSelect(project.id)}
         onContextMenu={(event) => {

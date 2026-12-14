@@ -24,6 +24,7 @@ import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
+import { useInCloud } from "~/state/queries";
 import {
   useCheckMachine,
   useCheckMachineReadiness,
@@ -582,6 +583,7 @@ function InstallRow({ install, onRetry }: { install: MachineInstall; onRetry: ()
 }
 
 function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number; onAdd: (target?: string) => void }) {
+  const inCloud = useInCloud();
   // What the user opened or closed; a machine they haven't touched opens by itself when it needs something.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   // A machine the user was sent to opens, whatever they did with it before.
@@ -595,12 +597,19 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
           <ServerIcon className="size-5 text-muted-foreground" aria-hidden />
           <p className="text-sm font-semibold">No machines yet</p>
           <p className="max-w-md text-xs text-muted-foreground">
-            Add a server or a second computer to run tasks on. The task stays on this board; its agents run there, and
-            keep going when this machine is off.
+            {inCloud
+              ? "A machine connects to a board in the cloud by itself. Run this on the computer your agents work on, and give it the credential of a device of the kind runner:"
+              : "Add a server or a second computer to run tasks on. The task stays on this board; its agents run there, and keep going when this machine is off."}
           </p>
-          <Button size="sm" className="mt-1" onClick={() => onAdd()}>
-            <PlusIcon /> Add machine
-          </Button>
+          {inCloud ? (
+            <code className="rounded-md bg-muted/60 px-2 py-1 font-mono text-xs break-all select-all">
+              {SERVER_LAUNCHER_NAME} connect {window.location.origin}
+            </code>
+          ) : (
+            <Button size="sm" className="mt-1" onClick={() => onAdd()}>
+              <PlusIcon /> Add machine
+            </Button>
+          )}
         </div>
       </SettingsGroup>
     );
@@ -635,6 +644,7 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
  * routes and name; a machine that needs something opens by itself.
  */
 export function FleetSection() {
+  const inCloud = useInCloud();
   const machines = useFleet();
   // `null`: closed. A string prefills the SSH destination, for trying a failed install again.
   const [adding, setAdding] = useState<string | null>(null);
@@ -645,7 +655,7 @@ export function FleetSection() {
       <SettingsSectionHeader
         title="Fleet"
         headerAction={
-          data && !empty ? (
+          data && !empty && !inCloud ? (
             <Button size="xs" variant="outline" onClick={() => setAdding("")}>
               <PlusIcon /> Add machine
             </Button>

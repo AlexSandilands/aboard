@@ -14,6 +14,9 @@ on:
       - apps/server/src/db/**
       - apps/server/src/run.ts
       - apps/server/src/signInConfig.ts
+      - apps/web/index.html
+      - apps/web/package.json
+      - apps/web/vite.config.ts
       - packages/contracts/package.json
       - packages/contracts/src/brand.ts
       - package.json

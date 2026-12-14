@@ -19,11 +19,13 @@ import { isEditorPath } from "~/components/settings/settingsNav.logic";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { AppSidebar } from "~/components/sidebar/AppSidebar";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail, useSidebar } from "~/components/ui/sidebar";
+import { isReadOnly } from "~/state/connection";
 import { queryKeys, useBoardEvents } from "~/state/queries";
 import { anyDialogOpen, type DeletableTask, useDialogs, usePalette } from "~/state/ui";
 import { closeTaskWindow, dockTaskWindow } from "~/components/task/taskWindowExit";
 import { closeAppWindow } from "./AppRouteModal";
 import { isAppModalPath } from "./appModal.logic";
+import { OfflineBanner } from "./OfflineBanner";
 import { IS_MAC, isEditableTarget, isInsidePopup, isRecordingShortcut } from "./keyboard";
 import { resolveCommand, runsImmediately } from "./keyboard.logic";
 import { PendingRunOn } from "~/components/task/RunOnSetUp";
@@ -73,8 +75,9 @@ export function AppShell({
         <AppSidebar />
         <SidebarRail />
       </Sidebar>
-      <SidebarInset className="min-h-0 flex-row overflow-hidden" inert={background}>
-        {children}
+      <SidebarInset className="min-h-0 overflow-hidden" inert={background}>
+        <OfflineBanner />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-row">{children}</div>
       </SidebarInset>
       <GlobalKeybindings onBack={onBack} newTaskProjectId={newTaskProjectId ?? undefined} />
       <CommandPalette />
@@ -149,6 +152,7 @@ function GlobalKeybindings({
         if (!palette.open) palette.openPalette();
         return;
       case "idea.new":
+        if (isReadOnly()) return;
         palette.openPalette({ kind: "new-task", projectId: newTaskProjectId });
         return;
       case "settings.open":
@@ -183,6 +187,7 @@ function GlobalKeybindings({
         else void setExpanded(true);
         return;
       case "task.delete": {
+        if (isReadOnly()) return;
         const cardId = focusedCardId(target);
         const task = deletable(cardId ?? selectedTaskId ?? "");
         if (!task) return;

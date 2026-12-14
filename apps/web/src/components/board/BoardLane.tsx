@@ -5,6 +5,7 @@ import { canStartProjectT3Thread } from "~/components/handoff/handoff.logic";
 import { SailPill } from "~/components/sail/SailPill";
 import { PlanTasksMenu, SuggestEpicsMenu } from "~/components/handoff/HandoffActions";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -92,39 +93,41 @@ export const BoardLane = memo(function BoardLane({
             </span>
           ))}
         </span>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-label={`Add task to ${project.title}`}
-                onClick={() => usePalette.getState().openPalette({ kind: "new-task", projectId: project.id })}
-              />
-            }
-          >
-            <PlusIcon />
-          </TooltipTrigger>
-          <TooltipPopup>Add task</TooltipPopup>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-label={`Add epic to ${project.title}`}
-                onClick={() => usePalette.getState().openPalette({ kind: "new-epic", projectId: project.id })}
-              />
-            }
-          >
-            <GroupIcon />
-          </TooltipTrigger>
-          <TooltipPopup>Add epic</TooltipPopup>
-        </Tooltip>
-        <SuggestEpicsMenu project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
-        <PlanTasksMenu project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
-        <SailPill project={project} />
+        <EditingControls>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={`Add task to ${project.title}`}
+                  onClick={() => usePalette.getState().openPalette({ kind: "new-task", projectId: project.id })}
+                />
+              }
+            >
+              <PlusIcon />
+            </TooltipTrigger>
+            <TooltipPopup>Add task</TooltipPopup>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={`Add epic to ${project.title}`}
+                  onClick={() => usePalette.getState().openPalette({ kind: "new-epic", projectId: project.id })}
+                />
+              }
+            >
+              <GroupIcon />
+            </TooltipTrigger>
+            <TooltipPopup>Add epic</TooltipPopup>
+          </Tooltip>
+          <SuggestEpicsMenu project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
+          <PlanTasksMenu project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
+          <SailPill project={project} />
+        </EditingControls>
       </header>
       {collapsed ? null : (
         <div className={cn(BOARD_GRID_CLASS_NAME, "mt-1")}>

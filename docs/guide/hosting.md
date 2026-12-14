@@ -4,9 +4,9 @@ A board normally runs on your computer, and is gone while that computer is off. 
 server you host: on [Railway](#railway), or on [any machine with Docker](#any-machine-with-docker), such as a mini PC at
 home. It is optional, and one person's: only you can sign in.
 
-It is new, and does less than the board on your computer. Agents can write tasks and plans to it from anywhere over MCP,
-and your machines can [connect to it](#connecting-a-machine), but it has no web page yet, it doesn't start agents, and it doesn't read the state of GitHub pull
-requests. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
+It is new, and does less than the board on your computer. You open it in any browser, agents can write tasks and plans to
+it from anywhere over MCP, and your machines can [connect to it](#connecting-a-machine) and run T3 Code threads for it.
+Sail doesn't start agents from it yet, and it doesn't read the state of GitHub pull requests. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
 
 The image is `ghcr.io/alexsandilands/aboard-cortex`, for x86 and ARM. Every release of the app has one with its version
 (`:1.4.2`), and `:latest` is the newest. A release candidate has only its own version (`:1.5.0-rc.1`), so you never get one
@@ -161,6 +161,17 @@ location / {
 
 A request with the wrong headers gets a 403, and `docker compose logs cortex` says which header it was.
 
+## Using the board
+
+Open the address and sign in. It is the board you know, with a few differences:
+
+- Agents run on your machines, never on the server. [Connect one](#connecting-a-machine), give the project its repository
+  under **Settings → Projects**, and choose the machine under **Run on** in the task. A T3 Code thread then starts there.
+  Until that is done, the hand-off menu says what is missing.
+- Claude Code and other terminal sessions can't be opened from it. Copy the prompt and paste it where you work.
+- When the connection drops, the board stays on screen and can be read but not changed. It reconnects by itself.
+- **Sign out** is at the bottom of the sidebar.
+
 ## Connecting an agent
 
 Each agent or app gets a token of its own, which you can take back.
@@ -172,8 +183,7 @@ claude mcp add --transport http aboard https://<address>/mcp --header "Authoriza
 
 ## Connecting a machine
 
-A computer of yours can connect to the server and hold tasks for it. The server never has to reach your computer. It
-doesn't start agents there yet.
+A computer of yours can connect to the server and hold tasks for it. The server never has to reach your computer.
 
 1. Open the server's address and sign in. In the browser's console on that page, run:
 

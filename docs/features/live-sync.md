@@ -45,7 +45,38 @@ the task and how many edits made on the board are waiting for it; a change in th
 - **Reconnect:** EventSource retries by itself; if it gives up, the hook reconnects with backoff (500 ms
   doubling to 5 s). On a `ready` after a reconnect it invalidates the board, archived tasks and every
   task query. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
+- **Offline:** see [below](#offline).
 - **Token:** EventSource can't send headers, so `eventsUrl()` adds `?token=` when one is set.
+
+### Offline
+
+Only a board [in the cloud](cortex.md#in-the-web-app) goes offline. One on the user's computer is down when its server is,
+and shows what it always did.
+
+`state/connection.logic.ts` has the phases: `opening` until the first `ready`, `live`, `dropped` when the stream breaks, and
+`offline` once that has lasted 4 seconds, so a restart or a short gap shows nothing. A stream with no message for 60
+seconds counts as broken (the server pings every 25), and so does the browser's `offline` event. A page that never got
+its first `ready` shows its ordinary errors instead: there is no last board to keep.
+
+While offline:
+
+- `OfflineBanner` shows above the board and the settings.
+- The board is read-only. `EditingControls`, a disabled fieldset, goes around the controls that change something, not
+  around a whole section, since nothing inside can undo it; dragging, the menus' items and the shortcuts ask
+  `useReadOnly`. `api()` refuses every request that isn't a GET, which catches whatever they
+  miss. A text being written stays open with what was typed.
+- In Settings the header, with Close and the way back, and the list stay on. A page that is one form (Tasks, a project's
+  sections, an editor) is switched off whole; Sail's automations and runs are mostly for reading, so there only the
+  controls that change something are.
+- A task that wasn't opened before says so instead of loading. The browser may not even ask for it: without a network
+  TanStack Query holds a query back.
+- What only reads goes on working: tasks already loaded, the plan's phases and notes, links and what
+  copies them, filters, the search. Nothing is stored, so a reload needs the
+  server.
+
+The hook keeps trying, at once when the browser says it is online again. The next `ready` lifts the banner and
+invalidates every query. Edits aren't queued: mutations use `networkMode: "always"`, since TanStack Query would
+otherwise hold one back and send it later, over what others changed meanwhile.
 
 ### Mutations
 
@@ -102,6 +133,8 @@ filters live in the URL (`?labels=`, `?project=`). See [board-layout.md](board-l
 | `apps/server/src/sse.ts`                 | `GET /events`                                                   |
 | `packages/contracts/src/schemas.ts`      | `BoardEvent`, `TaskSummary`                                     |
 | `apps/web/src/state/queries.ts`          | Queries and `useBoardEvents`                                    |
+| `apps/web/src/state/connection.logic.ts`, `connection.ts` | The connection's phases (tested), `useReadOnly`                 |
+| `apps/web/src/components/layout/OfflineBanner.tsx` | The banner and `EditingControls`                      |
 | `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, optimistic moves and rollback (tested)       |
 | `apps/web/src/state/mutations.ts`        | Mutations, `useMoveTask`, `useSetLabelColor`                    |
 | `apps/web/src/state/settingsWrites.ts`   | Optimistic, ordered settings writes (tested)                    |

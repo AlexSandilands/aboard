@@ -1,4 +1,4 @@
-import { SESSION_PATH, SIGN_IN_CALLBACK_PATH, SIGN_IN_PATH, SIGN_OUT_PATH } from "@repo/contracts";
+import { SESSION_PATH, SIGN_IN_CALLBACK_PATH, SIGN_IN_PAGE_PATH, SIGN_IN_PATH, SIGN_OUT_PATH } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Config } from "../config.ts";
 import { scrub } from "../logging.ts";
@@ -14,7 +14,14 @@ import { readForwarding } from "./proxy.ts";
 export const SIGNED_OUT_PATH = "/auth/signed-out";
 
 /** The only paths answered without a credential, beside `/api/health`. Whole paths, so nothing is open by its prefix. */
-const OPEN_PATHS = new Set([SIGN_IN_PATH, SIGN_IN_CALLBACK_PATH, SIGN_OUT_PATH, SIGNED_OUT_PATH, STAND_IN_PATH]);
+const OPEN_PATHS = new Set([
+  SIGN_IN_PAGE_PATH,
+  SIGN_IN_PATH,
+  SIGN_IN_CALLBACK_PATH,
+  SIGN_OUT_PATH,
+  SIGNED_OUT_PATH,
+  STAND_IN_PATH,
+]);
 
 /** Paths a program calls, which get a 401 to act on. Anything else a browser opens is a page: it goes to sign in. */
 const isProgramPath = (path: string) => /^\/(?:api|mcp|events|fleet|machine|auth)(?:\/|$)/.test(path);
@@ -128,7 +135,7 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
     if (!accepted) {
       if (method === "GET" && !isProgramPath(path) && c.req.header("accept")?.includes("text/html")) {
         const { search } = new URL(c.req.url);
-        return c.redirect(`${SIGN_IN_PATH}?${new URLSearchParams({ returnTo: path + search }).toString()}`);
+        return c.redirect(`${SIGN_IN_PAGE_PATH}?${new URLSearchParams({ returnTo: path + search }).toString()}`);
       }
       c.header("www-authenticate", "Bearer");
       return unauthorized(c);

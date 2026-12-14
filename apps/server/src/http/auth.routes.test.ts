@@ -1,4 +1,11 @@
-import { DEVICES_PATH, SESSION_PATH, SIGN_IN_PATH, SIGN_OUT_PATH, type DeviceList } from "@repo/contracts";
+import {
+  DEVICES_PATH,
+  SESSION_PATH,
+  SIGN_IN_PAGE_PATH,
+  SIGN_IN_PATH,
+  SIGN_OUT_PATH,
+  type DeviceList,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
@@ -35,6 +42,24 @@ describe("signing in to a cloud server", () => {
     const session = await (await browser.request(SESSION_PATH)).json();
     expect(session).toMatchObject({ owner: true, device: { kind: "browser", name: "Firefox on Linux" } });
     expect((await browser.request("/api/board")).status).toBe(200);
+  });
+
+  it("asks on a page of its own first, which keeps the way back and is skipped once signed in", async () => {
+    const h = cloud();
+    const page = `${SIGN_IN_PAGE_PATH}?returnTo=${encodeURIComponent("/?task=42")}`;
+    const asked = await testBrowser(h).request(page);
+    expect(asked.status).toBe(200);
+    expect(await asked.text()).toContain(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
+    // Nothing about the board is told to someone who isn't signed in, nor where else a link would send them.
+    const elsewhere = await testBrowser(h).request(`${SIGN_IN_PAGE_PATH}?returnTo=https://evil.example/`);
+    expect(await elsewhere.text()).not.toContain("evil.example");
+
+    const browser = await signInBrowser(h);
+    const again = await browser.request(page);
+    expect(again.status).toBe(302);
+    expect(new URL(again.headers.get("location")!, "http://127.0.0.1:4317").href).toBe(
+      "http://127.0.0.1:4317/?task=42",
+    );
   });
 
   it("lets nobody else in, and not the owner's address until it is verified", async () => {

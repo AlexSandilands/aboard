@@ -1,0 +1,31 @@
+import { SIGN_OUT_PATH } from "@repo/contracts";
+import { LogOutIcon } from "lucide-react";
+import { SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useReadOnly } from "~/state/connection";
+import { useInCloud } from "~/state/queries";
+
+/**
+ * Signs this browser out of a cloud board; nothing on a board of this computer's own. A form rather than a request, as
+ * the server answers with a page that says so.
+ */
+export function SignOutItem() {
+  const offline = useReadOnly();
+  if (!useInCloud()) return null;
+  return (
+    <SidebarMenuItem className="ms-auto shrink-0">
+      <form method="post" action={SIGN_OUT_PATH}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <SidebarMenuButton type="submit" aria-label="Sign out" size="icon" disabled={offline}>
+                <LogOutIcon />
+              </SidebarMenuButton>
+            }
+          />
+          <TooltipPopup side="top">Sign out</TooltipPopup>
+        </Tooltip>
+      </form>
+    </SidebarMenuItem>
+  );
+}

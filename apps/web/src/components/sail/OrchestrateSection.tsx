@@ -10,6 +10,7 @@ import { lastRunText, orchestrateLine } from "./orchestrate.logic";
 import { RunHistoryLink } from "./RunHistoryLink";
 import { ScopeCard } from "./ScopeRow";
 import { WhereRow } from "./WhereRow";
+import { useInCloud } from "~/state/queries";
 
 /**
  * Orchestrate's card at the top of a project's Sail popover: its row, then one line with the next check (or why
@@ -29,6 +30,7 @@ export function OrchestrateSection({
   const state = useOrchestrateState(projectId);
   const run = useRunOrchestrateNow(projectId);
   const now = useNow(1_000);
+  const inCloud = useInCloud();
   const line = state.data ? orchestrateLine(state.data, overview.data?.engine, now) : null;
   const going = line?.kind === "running" || line?.kind === "requested" || run.isPending;
   return (
@@ -59,7 +61,7 @@ export function OrchestrateSection({
           <span className="flex-1" />
         )}
         <RunHistoryLink automation={automation.key} project={projectId} fromSettings={false} label="History" />
-        {state.data?.enabled ? (
+        {state.data?.enabled && !inCloud ? (
           <Button
             size="compact"
             variant="outline"

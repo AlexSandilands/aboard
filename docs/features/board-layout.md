@@ -290,7 +290,7 @@ names appear to their left.
 
 - **What it lists.** `navEntries` in `sections.logic.ts`: **Top**, then the shown sections in the saved order; in the
   window's two columns, the main column's, a line, then the side column's. Hidden sections are left out, and so are the
-  ones this task has no use for (`sectionApplies`: an epic's Plan, Local review on a closed task that was never
+  ones this task has no use for (`sectionApplies`: an epic's Plan, Local review on a closed task or a cloud board when it was never
   reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
   (`sectionIsEmpty`) is dimmed.
 - **Opening.** CSS only: `:hover` (after 150 ms, so passing over it does nothing) or `:focus-visible` inside it. Not any
@@ -700,7 +700,7 @@ Board has one section that only exists in the desktop app: **Desktop app** (`boa
 results, in a browser (`DESKTOP_ONLY_SECTIONS`). How updates work: [desktop](desktop.md#updates) and
 [Insiders](desktop.md#insiders).
 
-Models, Custom hand-offs and Operations show only once a provider is added.
+Models, Custom hand-offs and Operations show only once a provider is added (a board in the cloud always has Custom hand-offs).
 
 `sail` is three tabs, each a sidebar section with a path of its own: **Automations** (`sail.automations`,
 `/settings/sail`: a status strip, Needs you, and every automation on the same split card, `?automation=`

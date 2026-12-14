@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { AttachmentThumbs } from "~/components/attachments/AttachmentThumbs";
 import { MarkdownInput, useMarkdownInput } from "~/components/editor/MarkdownInput";
+import { isReadOnly } from "~/state/connection";
 
 const SAVE_HINT =
   typeof navigator !== "undefined" && /mac/i.test(navigator.platform)
@@ -41,7 +42,8 @@ export function MarkdownEditor({
     setDraft(next);
   }, []);
   const save = useCallback(() => {
-    if (settled.current) return;
+    // Offline it can't be saved: the box stays open with what was typed.
+    if (settled.current || isReadOnly()) return;
     settled.current = true;
     const next = draftRef.current.trim();
     onSave(next.length > 0 ? next : null);

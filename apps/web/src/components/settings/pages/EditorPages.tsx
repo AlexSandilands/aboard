@@ -1,6 +1,7 @@
 import { AUTOMATION_EXAMPLES, AUTOMATION_RECIPES } from "@repo/contracts";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { CustomAutomationEditorForm } from "~/components/sail/CustomAutomationEditorForm";
 import { CustomAutomationImportForm } from "~/components/sail/CustomAutomationImportForm";
 import { SailTabPage } from "~/components/sail/SailPage";
@@ -63,13 +64,15 @@ export function TemplateEditorPage() {
   return (
     <EditorShell group="tasks" label={isNew ? "New template" : `Template: ${template?.name ?? "…"}`}>
       {isNew || template ? (
-        <TemplateEditorForm
-          key={templateId}
-          templateId={template?.id ?? null}
-          initial={template ? formFromTemplate(template) : emptyForm()}
-          onCancel={back}
-          onDone={back}
-        />
+        <EditingControls className="space-y-8">
+          <TemplateEditorForm
+            key={templateId}
+            templateId={template?.id ?? null}
+            initial={template ? formFromTemplate(template) : emptyForm()}
+            onCancel={back}
+            onDone={back}
+          />
+        </EditingControls>
       ) : templates.data || templates.error ? (
         <EditorMessage back={{ to: "tasks.new-tasks", label: "Back to templates" }}>
           {templates.error ? templates.error.message : "This template no longer exists."}
@@ -92,13 +95,15 @@ export function CustomAutomationEditorPage() {
   return (
     <EditorShell group="sail" label={isNew ? "New automation" : `Automation: ${custom?.name ?? "…"}`}>
       {isNew || custom ? (
-        <CustomAutomationEditorForm
-          key={customId}
-          customId={custom?.id ?? null}
-          initial={custom ? formFromCustom(custom) : emptyCustomForm()}
-          onCancel={back}
-          onDone={back}
-        />
+        <EditingControls className="space-y-8">
+          <CustomAutomationEditorForm
+            key={customId}
+            customId={custom?.id ?? null}
+            initial={custom ? formFromCustom(custom) : emptyCustomForm()}
+            onCancel={back}
+            onDone={back}
+          />
+        </EditingControls>
       ) : customs.data || customs.error ? (
         <EditorMessage back={{ to: "sail.automations", label: "Back to automations" }}>
           {customs.error ? customs.error.message : "This automation no longer exists."}
@@ -157,22 +162,24 @@ export function CustomAutomationImportPage() {
       group="sail"
       label={draftId ? "Review a draft" : recipe ? `Recipe: ${recipe.title}` : "Import automation"}
     >
-      <CustomAutomationImportForm
-        examples={AUTOMATION_EXAMPLES}
-        initial={recipe?.bundle}
-        draftId={draftId}
-        onCancel={() => leaveEditor("sail")}
-        // Straight to the new automation: it comes in off, with its tools still to check.
-        onDone={(customId) =>
-          void navigate({
-            to: "/settings/sail/custom/$customId",
-            params: { customId },
-            search: {},
-            replace: true,
-            state: FROM_SETTINGS_LIST,
-          })
-        }
-      />
+      <EditingControls className="space-y-8">
+        <CustomAutomationImportForm
+          examples={AUTOMATION_EXAMPLES}
+          initial={recipe?.bundle}
+          draftId={draftId}
+          onCancel={() => leaveEditor("sail")}
+          // Straight to the new automation: it comes in off, with its tools still to check.
+          onDone={(customId) =>
+            void navigate({
+              to: "/settings/sail/custom/$customId",
+              params: { customId },
+              search: {},
+              replace: true,
+              state: FROM_SETTINGS_LIST,
+            })
+          }
+        />
+      </EditingControls>
     </EditorShell>
   );
 }
@@ -210,13 +217,15 @@ function RuleEditor({ projectId, ruleId }: { projectId: string; ruleId: string }
   return (
     <EditorShell group="sail" label={isNew ? "New recurring task" : `Recurring task: ${rule?.name ?? "…"}`}>
       {isNew || rule ? (
-        <RuleEditorForm
-          projectId={projectId}
-          ruleId={rule?.id ?? null}
-          initial={rule ? formFromRule(rule) : emptyRuleForm()}
-          onCancel={back}
-          onDone={back}
-        />
+        <EditingControls className="space-y-8">
+          <RuleEditorForm
+            projectId={projectId}
+            ruleId={rule?.id ?? null}
+            initial={rule ? formFromRule(rule) : emptyRuleForm()}
+            onCancel={back}
+            onDone={back}
+          />
+        </EditingControls>
       ) : rules.data || rules.error ? (
         <EditorMessage back={{ to: RECURRING_LIST, label: "Back to recurring tasks" }}>
           {rules.error ? rules.error.message : "This rule no longer exists."}
