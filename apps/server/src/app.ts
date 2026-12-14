@@ -17,6 +17,7 @@ import { registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
 import type { SignInProvider } from "./integrations/signIn/types.ts";
 import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
+import { registerFleetJoinRoutes } from "./http/routes/fleetJoin.ts";
 import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
 import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
 import type { HostedRunner } from "./hostedRunner.ts";
@@ -75,6 +76,7 @@ export function createApp(ctx: AppContext): Hono {
   if (ctx.config.role !== "runner") {
     registerDeviceRoutes(app, ctx);
     registerFleetConnectRoute(app, ctx);
+    registerFleetJoinRoutes(app, ctx);
   }
   // A stream outlives the check at its start, so it asks again before it sends.
   registerSse(app, ctx.bus, (c) => {

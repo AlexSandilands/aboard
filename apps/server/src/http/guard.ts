@@ -1,4 +1,10 @@
-import { FLEET_CONNECT_PATH, FLEET_DESCRIPTOR_PATH, FLEET_PAIR_PATH, type Device } from "@repo/contracts";
+import {
+  FLEET_CONNECT_PATH,
+  FLEET_DESCRIPTOR_PATH,
+  FLEET_JOIN_PATH,
+  FLEET_PAIR_PATH,
+  type Device,
+} from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import { isIP } from "node:net";
 import type { Config } from "../config.ts";
@@ -95,8 +101,8 @@ const bearerOf = (c: Context): string | null => /^Bearer (.+)$/.exec(c.req.heade
  * everything but the descriptor and the pairing exchange needs a paired board's token, loopback included: an SSH
  * tunnel arrives from loopback too. A machine token is good for nothing else.
  *
- * A board has one path for other computers, where a machine connects to it (ADR 0027): it needs the machine's credential,
- * from loopback too, and never answers a browser.
+ * A board has two paths for other computers, and neither answers a browser: where a machine connects to it (ADR 0027),
+ * which needs the machine's credential, from loopback too, and where a machine swaps a join code for one (ADR 0031).
  */
 export function guard({ config, verifyFleetToken, verifyDevice }: GuardOptions): MiddlewareHandler {
   return async (c, next) => {
@@ -128,11 +134,18 @@ export function guard({ config, verifyFleetToken, verifyDevice }: GuardOptions):
       return next();
     }
 
+    if (config.role !== "runner" && path === FLEET_JOIN_PATH) {
+      // The code is what gets in, and the route checks it. It limits wrong ones by the address they come from.
+      if (origin !== undefined) return forbidden(c, "Forbidden origin");
+      setCaller(c, { device: null, address: peer });
+      return next();
+    }
+
     // Bound to loopback, the kernel only delivers local peers. Bound wider, a peer we can't see is not let in.
     const local = peer === null ? (config.bind ?? "loopback") === "loopback" : addressKind(peer) === "loopback";
     if (!local) return forbidden(c, "Forbidden peer");
     // A proxy on this machine (for https) makes every one of its clients a loopback peer, whatever the server listens on.
-    // Only the machine API, or on a board the path machines connect at, is for them, so a request it forwarded to
+    // Only the machine API, or on a board the paths machines join and connect at, is for them, so a request it forwarded to
     // anything else is refused, as its sender would have been.
     if (PROXY_HEADERS.some((name) => c.req.header(name) !== undefined)) return forbidden(c, "Forbidden peer");
     if (host && !LOCAL_HOSTS.has(hostname(host))) return forbidden(c, "Forbidden host");

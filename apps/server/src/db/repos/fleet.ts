@@ -40,6 +40,20 @@ interface MachineRow {
   created_at: string;
 }
 
+/** Where a machine's id is kept for as long as what it is kept on. Its holds and edits aren't: a machine without any. */
+const NAMES_A_MACHINE = [
+  ["projects", "run_on"],
+  ["tasks", "run_on"],
+  ["tasks", "ran_on_machine_id"],
+  ["sail_custom", "machine_id"],
+  ["sail_runs", "machine_id"],
+  ["sail_runs", "unreachable_machine_id"],
+  ["session_usage", "machine_id"],
+  ["task_session_requests", "passed_to"],
+  ["lost_holds", "machine_id"],
+  ["replaced_holds", "machine_id"],
+] as const;
+
 const Routes = z.array(MachineRoute);
 const Logins = z.array(MachineLogin);
 
@@ -109,6 +123,17 @@ export function createFleetRepo(sql: Sql) {
         limits === null ? null : JSON.stringify(limits),
         id,
       );
+    },
+    /**
+     * Gives everything that names the machine `from` to `to`, whose own place in a log goes: `from` is what `to` is from
+     * now on. `from` itself is left for the caller to delete.
+     */
+    give(from: string, to: string): void {
+      for (const [table, column] of NAMES_A_MACHINE) {
+        sql.run(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, to, from);
+      }
+      sql.run("DELETE FROM fleet_sync WHERE machine_id = ?", to);
+      sql.run("UPDATE fleet_sync SET machine_id = ? WHERE machine_id = ?", to, from);
     },
     /** How many rows went. */
     delete(id: string): number {

@@ -43,36 +43,53 @@ Use this for a machine this computer can't SSH to but can reach over [Tailscale]
 Use this when the board can't reach the machine: the board is [in the cloud](hosting.md), or the machine is a laptop that
 comes and goes. The machine opens the connection, and opens it again by itself after a restart or a lost network.
 
-1. Make the machine a credential on the board. There is no page for it yet. On a board on your computer, run this there:
+1. Click **Add machine**. On a board on your own computer, choose **The machine connects**.
+2. On the machine, run the first command it shows, which installs the runner. Skip it if the runner is there already. You
+   don't need the pairing code it prints.
+3. On the machine, run the second command, which has your code in it:
 
    ```sh
-   curl -X POST http://127.0.0.1:4317/api/devices -H 'content-type: application/json' \
-     -d '{"kind":"runner","name":"Laptop"}'
+   aboard-server connect https://<the board's address> K7P4-9QXM
    ```
 
-   For a board in the cloud, do it [from the browser](hosting.md#connecting-a-machine). The answer has an `id` and a
-   `token`, which is shown only once.
-2. On the machine, install the runner. You don't need the pairing code it prints:
+The window then says which machine has joined. Not the one you meant? Click **Remove** there.
 
-   ```sh
-   curl -fsSL https://github.com/AlexSandilands/aboard/releases/latest/download/install-runner.sh | sh
-   ```
-3. On the machine, run this and paste the token when it asks:
+- The code works once, for ten minutes. **New code** gives you another, which cancels the last. Closing the window cancels
+  it too.
+- To type it yourself, leave the code out: the command asks for it.
+- `aboard-server connect status` says how the connection is, and `aboard-server connect stop` ends it. To cut a machine off
+  from the board's side, remove it from the Fleet.
 
-   ```sh
-   aboard-server connect https://<the board's address>
-   ```
+**A machine that joins again**, with the runner still installed, keeps its name, its prefix and its tasks.
 
-The machine then shows up in the board's Fleet. `aboard-server connect status` says how the connection is, and
-`aboard-server connect stop` ends it.
+### When the board is on your own computer
 
-A board on your own computer listens only there, so machines elsewhere can't connect until you start it with
-`ABOARD_BIND=private`. Other computers can then connect as machines and do nothing else: the page and the API stay
-closed to them. The address is `http://<its Tailscale name or address>:4317`, or an `https` address you put in front of
-it. Plain `http` is refused on an ordinary home network, since the credential would travel in the open.
+It listens only there, so machines elsewhere can't connect until you change that. The window says so, and never changes
+it for you. There are two ways:
 
-To cut a machine off, remove it from the Fleet, or revoke its credential with
-`curl -X DELETE http://127.0.0.1:4317/api/devices/<id>`.
+- **Over Tailscale:** start the board with `ABOARD_BIND=private`, or `ABOARD_BOARD_BIND=private` if the
+  [background service](#a-board-on-a-machine-without-the-app) runs it. Other computers can then connect as machines and do
+  nothing else: the page and the API stay closed to them.
+- **Over https:** put a proxy in front of the board that forwards only `/fleet/connect` and `/fleet/join`, and enter its
+  address in the window.
+
+Plain `http` is refused on an ordinary home network, since the machine's credential would travel in the open.
+
+### A machine you wiped or reinstalled
+
+The board sees a new machine and calls it "engine 2", beside the old "engine". To give it the old one's place, click
+**Replace the old engine** in the window, or later on the machine's row. You can do so once the board has heard nothing from
+the old one for five minutes.
+
+| | |
+| --- | --- |
+| It gets | The name, prefix, note and settings, and the tasks |
+| Tasks nobody had started | Come back to the board, set to run there, with Sail off |
+| Tasks that were started | Go on there from what was last pushed, on a new branch, once their project is set up. Sail is off and each is flagged for you. Work that was never pushed is lost |
+| You set up again | Each project's folder, the agents' logins and T3 Code |
+
+Replace a machine only when its old install is gone. If it is another computer that happens to have the same name, keep
+both.
 
 ## What a machine's row shows
 

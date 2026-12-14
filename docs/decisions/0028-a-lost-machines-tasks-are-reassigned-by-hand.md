@@ -1,6 +1,6 @@
 # 0028 A lost machine's tasks wait for the user, and go on elsewhere on a branch of their own
 
-Status: Accepted
+Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for a machine that is replaced by a new install
 
 Builds on [0016](0016-held-tasks-single-writer.md) and [0027](0027-runners-connect-outward.md), which left open when a
 machine counts as disconnected. Amends 0016: what a machine logs for a task it no longer holds was skipped; it is now

@@ -466,6 +466,11 @@ export function eventText(event: LogbookEntry): string {
       what = `${machine} ${p.stays ? "made way for a reassign that failed, and keeps the task" : "let go of the task"}: ${did.join("; ")}`;
       break;
     }
+    case "machine_replaced":
+      what = p.started
+        ? `${str("machine") ?? "its machine"} was replaced by a new install: what it hadn't pushed is gone, and the task goes on from ${str("branch") ?? "what was last pushed"}`
+        : `${str("machine") ?? "its machine"} was replaced by a new install, which the task is set to run on`;
+      break;
     case "branch_forked":
       what = str("branch")
         ? `work goes on on ${str("branch")}, forked from ${str("from") ?? "?"} at ${(str("base") ?? "").slice(0, 7)}`

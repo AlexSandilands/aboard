@@ -46,6 +46,8 @@ export interface FleetService {
   seen(id: string): void;
   /** Fixes the prefix for good: a task now carries it. */
   fixPrefix(id: string): MachineRecord;
+  /** `name`, or with a number after it when a machine has it: "engine 2". */
+  freeName(name: string): string;
   /** A prefix no machine has, from `name`. */
   suggestPrefix(name: string): string;
 }
@@ -171,6 +173,14 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
         repo.update(next);
         return next;
       });
+    },
+
+    freeName(name) {
+      const taken = new Set(repo.all().map((m) => m.name.toLowerCase()));
+      let free = name;
+      // Short enough with its number to be a credential's name too.
+      for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${name.slice(0, 80 - ` ${n}`.length)} ${n}`;
+      return free;
     },
 
     suggestPrefix: (name) => suggestMachinePrefix(name, prefixes()),
