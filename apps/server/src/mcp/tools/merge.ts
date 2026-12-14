@@ -16,8 +16,9 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
         "said so). The board refuses, with the reason, unless the task is in Review and its PR is open, targets the " +
         "default branch, has no local review still going or blocking/major findings open, no Sail review or fix " +
         "running and none of Sail's review points left to fix, no changes requested, checks passing, and merges " +
-        "cleanly. A refusal is not an error to work around: fix what it names, wait, or leave the merge to the user. " +
-        "Never merge with gh or git instead. You choose which task's PR to merge and when: merge one at a time and let " +
+        "cleanly. With no checks reported, that counts as passing 10 minutes after the push, or about 1 minute in a " +
+        "repository with no CI: the refusal and get_task's PR line say when. A refusal is not an error to work " +
+        "around: fix what it names, wait, or leave the merge to the user. Never merge with gh or git instead. You choose which task's PR to merge and when: merge one at a time and let " +
         "the others catch up, so they don't conflict. Where the user has switched on Sail's Merge ready PRs with " +
         "Into main, Sail merges flagged tasks by itself once this same check passes, so you needn't call it. " +
         "method defaults to one the repository allows.",

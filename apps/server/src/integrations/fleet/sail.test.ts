@@ -636,6 +636,24 @@ describe("A held task of an epic with an integration branch", () => {
     );
   });
 
+  it("brings back when the machine first saw the PR's head, so a wait for checks isn't cut short", async () => {
+    const { board, runner, machine, first, makeEpic, openPr, sync } = await withHosts();
+    makeEpic();
+    await board.integrations.fleetSync.handOver(first.id, machine.id, "user");
+    openPr();
+    const seen = "2026-12-14T10:00:00.000Z";
+    const prOf = (server: typeof board) => {
+      const link = server.services.tasks.summary(first.id).links.find((l) => l.kind === "pr")!;
+      return link.kind === "pr" ? link : null;
+    };
+    runner.services.links.setSnapshot(prOf(runner)!.id, snapshot({ checks: "none", headSeenAt: seen }));
+    await sync();
+    expect(prOf(board)?.snapshot?.headSeenAt).toBe(seen);
+    // And the board's own next read of the same head keeps it.
+    board.services.links.setSnapshot(prOf(board)!.id, snapshot({ checks: "none" }));
+    expect(prOf(board)?.snapshot?.headSeenAt).toBe(seen);
+  });
+
   it("is merged there when the epic was made, and got its branch, after the hand-over", async () => {
     const { board, runner, machine, first, did, makeEpic, openPr, runnerPass, sync } = await withHosts();
     await board.integrations.fleetSync.handOver(first.id, machine.id, "user");

@@ -20,6 +20,8 @@ import {
   type AgentHarness,
   attachmentIdsIn,
   TASK_STATUSES,
+  checksWaitText,
+  shownChecksWait,
   sailRunEventText,
   awaitingBranchMerge,
   describeEpicRollup,
@@ -160,12 +162,14 @@ function answeredText(snapshot: PrSnapshot): string {
 
 /**
  * One link, for agents. `ticketSystems` names a ticket's system ("<System> KEY"); without them it shows its id.
- * `trustedBots` (Fix PRs' list, parsed) counts those review bots as having repository access.
+ * `trustedBots` (Fix PRs' list, parsed) counts those review bots as having repository access. `checksWait` is when a
+ * PR without checks starts counting as passing (`shownChecksWait`), while that is still to come.
  */
 export function linkText(
   link: TaskLink,
   ticketSystems: readonly TicketSystem[] = [],
   trustedBots: readonly string[] = [],
+  checksWait: number | null = null,
 ): string {
   const label = link.label ? ` "${link.label}"` : "";
   switch (link.kind) {
@@ -173,7 +177,7 @@ export function linkText(
       const name = link.ref ? `${link.ref.repo}#${link.ref.number}` : "PR";
       const s = link.snapshot;
       const state = s
-        ? ` (${s.state}, checks ${s.checks}${optionalChecksText(s.optionalChecks)}${s.reviewDecision ? `, ${s.reviewDecision.replace("_", " ")}` : ""}${
+        ? ` (${s.state}, ${checksWait === null ? `checks ${s.checks}` : checksWaitText(checksWait).toLowerCase()}${optionalChecksText(s.optionalChecks)}${s.reviewDecision ? `, ${s.reviewDecision.replace("_", " ")}` : ""}${
             s.mergeable === "conflicting" ? ", conflicts" : ""
           }${s.mergeState === "blocked" || s.mergeState === "behind" ? `, merge ${s.mergeState}` : ""}${
             s.state === "open" || s.state === "draft" ? `${unansweredText(s, trustedBots)}${answeredText(s)}` : ""
@@ -1108,7 +1112,10 @@ export function renderTaskDetail(
 
   if (task.links.length) {
     lines.push("", "Links:");
-    for (const link of task.links) lines.push(`- ${linkText(link, opts.ticketSystems, opts.trustedBots)}`);
+    for (const link of task.links) {
+      const wait = link.kind === "pr" ? shownChecksWait(task, link, Date.now()) : null;
+      lines.push(`- ${linkText(link, opts.ticketSystems, opts.trustedBots, wait)}`);
+    }
   }
   const reminder = opts.selfLink && !task.manual && task.status !== "done" && !task.archivedAt ? opts.selfLink : null;
   const missing = missingLinkHints(

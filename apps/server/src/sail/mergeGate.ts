@@ -2,6 +2,8 @@ import {
   SAIL_ACTIVE_STATUSES,
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
+  checksWait,
+  clockTime,
   reviewsTaskPrs,
   reviewIsInProgress,
   type SailRun,
@@ -18,12 +20,6 @@ import { reviewerAtHeadLabel, taskPrReviewsAtHead } from "./prReviewers.ts";
 // merge_task_pr's into the default branch (mcp/tools/merge.ts).
 
 export type PrLink = Extract<TaskLink, { kind: "pr" }> & { ref: PrRef };
-
-/**
- * How long a head must have gone without any check reporting before "no checks" counts as green. GitHub reports none
- * for the first moments after a push, before the workflows register.
- */
-export const NO_CHECKS_WAIT_MS = 10 * 60_000;
 
 export const isPrLink = (link: TaskLink): link is PrLink => link.kind === "pr" && link.ref !== null;
 
@@ -65,9 +61,12 @@ export function awaitsApproval(link: PrLink, runs: readonly SailRun[], automatio
   );
 }
 
-/** When the board first saw the PR at its current head: the head's move, else the link's creation. */
+/**
+ * When the board first saw the PR at its current head, as the snapshot has it; for one stored before it did, the
+ * head's recorded move, else the link's creation.
+ */
 export const headSeenSince = (link: PrLink, changes: PrChanges | undefined): number =>
-  Date.parse(changes?.newHead ?? link.createdAt);
+  Date.parse(link.snapshot?.headSeenAt ?? changes?.newHead ?? link.createdAt);
 
 /**
  * Review PRs reviews the task's PR, in Preview too: a merge then waits for its review. In Preview (or under Preview
@@ -87,8 +86,8 @@ const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
  * - its local review loop is over: no round pending, running or stalled, no blocking or major finding open;
  * - Review PRs, when it is on for the task, reviewed this head and found nothing at or above the fix threshold;
  * - no review or fix of the task's PRs is running, and no reviewer requested changes on GitHub;
- * - its checks pass, or none has reported for NO_CHECKS_WAIT_MS since the head was first seen (GitHub reports none
- *   for a moment after a push), and GitHub says it merges cleanly. With required checks, `checks` is their verdict
+ * - its checks pass, or none has reported for long enough since the head was first seen (GitHub reports none for a
+ *   moment after a push): 10 minutes, or 1 in a repository known to have no CI (`checksWait`), and GitHub says it merges cleanly. With required checks, `checks` is their verdict
  *   alone (an optional check that is still running or failing is in `optionalChecks` and doesn't hold a merge back,
  *   as in GitHub's merge box); with none required, every check counts. GitHub's own `mergeState` backs that up: blocked
  *   (a required check not reported yet, say) holds the merge back unless it is only a required review.
@@ -145,8 +144,12 @@ export function notMergeable(
   }
   if (snapshot.reviewDecision === "changes_requested") return `a reviewer requested changes on PR #${link.ref.number}`;
   if (snapshot.checks !== "passing" && snapshot.checks !== "none") return `its checks are ${snapshot.checks}`;
-  if (snapshot.checks === "none" && !(timing.now - timing.headSince >= NO_CHECKS_WAIT_MS)) {
-    return `no checks have reported on PR #${link.ref.number} yet`;
+  const until = checksWait(link, timing.now, timing.headSince);
+  if (until !== null) {
+    const none = `no checks have reported on PR #${link.ref.number} yet`;
+    return until > timing.now
+      ? `${none}; if none do, that counts as passing at ${clockTime(new Date(until).toISOString())}`
+      : `${none}; if its next read finds none, that counts as passing`;
   }
   // A required check that hasn't reported yet isn't in the rollup, so `checks` can read passing while GitHub's merge box
   // is blocked. A required review is the other usual cause and is the reviewer's to give, not a check, so it's left to
