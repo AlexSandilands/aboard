@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   BRAND,
   DEFAULT_CORTEX_PORT,
@@ -24,8 +25,8 @@ export interface Config {
   port: number;
   /**
    * Where the server listens. `loopback`: 127.0.0.1 only. `private`: every interface, serving only peers on this
-   * machine, a LAN or the tailnet, so a board elsewhere can reach a runner's machine API; a runner's option only
-   * (ADR 0015). `public`: every interface, behind a host's proxy; a cloud server's option only (ADR 0026).
+   * machine, a LAN or the tailnet. It lets a board elsewhere reach a runner's machine API (ADR 0015), and machines
+   * elsewhere connect to a board, which shows them nothing else (ADR 0027). `public`: every interface, behind a host's proxy; a cloud server's option only (ADR 0026).
    */
   bind: ServerBind;
   /** The Vite dev server's port. It proxies browser requests with its own Origin, which the guard allows. */
@@ -73,6 +74,8 @@ export interface Config {
    * updates with the app, never at a board's request, and won't pair with the board hosting it.
    */
   hostedBy?: string | null;
+  /** A board's: the data dir of this machine's own runner. While one runs there, the board doesn't host another. */
+  otherRunnerHome?: string;
   /** A cloud server's, which doesn't start without it: who may sign in, and through what (ADR 0026). */
   signIn?: SignInConfig;
   /** A cloud server's: the proxy whose headers it believes; none unless set. */
@@ -102,6 +105,12 @@ export function defaultHomeDir(role: ServerRole, home = homedir()): string {
   return join(home, role === "board" ? `.${BRAND.id}` : `.${BRAND.id}-${role}`);
 }
 
+/** The built web app: beside the server in its release (scripts/tarball.ts), else the repo's. */
+function builtWeb(): string {
+  const [release, repo] = ["./web/", "../../web/dist/"].map((path) => fileURLToPath(new URL(path, import.meta.url)));
+  return existsSync(release!) ? release! : repo!;
+}
+
 const DEFAULT_PORTS: Record<ServerRole, number> = {
   board: DEFAULT_SERVER_PORT,
   runner: DEFAULT_RUNNER_PORT,
@@ -122,9 +131,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   if (bindEnv !== "loopback" && bindEnv !== "private" && bindEnv !== "public") {
     throw new Error(`${brandEnv("BIND")} must be loopback, private or public, not "${bindEnv}"`);
   }
-  // A board has no machine API and no auth of its own, so nothing of it may be reachable from another machine.
-  if (bindEnv === "private" && role !== "runner") {
-    throw new Error(`${brandEnv("BIND")}=private is for a runner (--runner); a ${role} can't listen that way`);
+  if (bindEnv === "private" && role === "cortex") {
+    throw new Error(`${brandEnv("BIND")}=private is for a board or a runner; a cloud server listens with public`);
   }
   if (bindEnv === "public" && role !== "cortex") {
     throw new Error(`${brandEnv("BIND")}=public is for a cloud server; a ${role} has no sign-in to put before it`);
@@ -142,11 +150,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     homeDir,
     dbPath: join(homeDir, "data.sqlite"),
     token: env[brandEnv("TOKEN")] || null,
-    webDist:
-      role === "board"
-        ? (env[brandEnv("WEB_DIST")] ??
-          new URL("../../web/dist/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"))
-        : null,
+    webDist: role === "board" ? (env[brandEnv("WEB_DIST")] ?? builtWeb()) : null,
     pollers: env[brandEnv("POLLERS")] !== "0",
     demo: env[brandEnv("DEMO")] === "1",
     ...local,
@@ -155,7 +159,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     modelPricesPath: join(homeDir, "model-prices.json"),
     releaseUrl: env[brandEnv("RELEASE_URL")] || null,
     ...cloud,
-    ...(role === "board" ? { hostedRunnerPort: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT) } : {}),
+    ...(role === "board"
+      ? {
+          hostedRunnerPort: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT),
+          otherRunnerHome: env[brandEnv("RUNNER_HOME")] || defaultHomeDir("runner"),
+        }
+      : {}),
   };
 }
 
@@ -215,6 +224,26 @@ function cloudHomes(homeDir: string): LocalHomes {
       antigravityAppDir: join(userHome, ".gemini", "antigravity"),
       codexHome: harnessHomes.codex,
     },
+  };
+}
+
+/**
+ * The configs of the two servers of a machine's background service (service/supervisor.ts). The runner's are the ones it
+ * has on its own, so an install from before the service held both carries on. The board's have names of their own, and
+ * its folder is made only once it is switched on.
+ */
+export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): { runner: Config; server: () => Config } {
+  const { [brandEnv("ROLE")]: _role, ...shared } = env;
+  const named = (name: string) => env[brandEnv(`BOARD_${name}`)];
+  return {
+    runner: loadConfig(shared, ["--runner"]),
+    server: () =>
+      loadConfig({
+        ...shared,
+        [brandEnv("HOME")]: named("HOME"),
+        [brandEnv("PORT")]: named("PORT"),
+        [brandEnv("BIND")]: named("BIND"),
+      }),
   };
 }
 

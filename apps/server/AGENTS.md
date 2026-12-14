@@ -21,13 +21,16 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
 - Services throw `AppError` codes from `errors.ts` (`NOT_FOUND`, `VALIDATION`, `CONFLICT`,
   `PLAN_REQUIRED`, `NEEDS_RUNNER`, `INTERNAL`). Routes and tools map them; don't build error responses by hand.
 - Schema changes are new numbered files in `db/migrations/`. Never edit a shipped migration.
-- The server binds `127.0.0.1` only. Keep the Host/Origin guard in `http/guard.ts` intact
+- The server binds `127.0.0.1` unless the user opts in to `private`. Keep the Host/Origin guard in `http/guard.ts` intact
   ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)). A cloud server has a guard of its own instead,
   `http/publicGuard.ts`, where every path needs a credential unless its list names it
   ([ADR 0026](../../docs/decisions/0026-cortex-sign-in-and-devices.md)). Who is asking is `deviceOf(c)`; what only the
   owner may do goes behind `ownerOnly`; and a connection that outlives its request asks `services.devices.active`
   again before it sends.
-- The one exception on a board or a runner is a runner's machine API, `/fleet/*`, which a board on another machine calls with a paired
+- A board answers other computers one path, `GET /fleet/connect`, where a machine opens its connection with a `runner`
+  device's credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)). The board's calls go back
+  through it into the runner's own app, so a new Fleet call needs nothing for it. Never let the machine ask over it.
+- The other exception is a runner's machine API, `/fleet/*`, which a board on another machine calls with a paired
   token ([ADR 0015](../../docs/decisions/0015-machine-api-auth.md)). Its descriptor, pairing and update routes stay
   under `/machine/*`, so two versions can still tell each other to update
   ([ADR 0024](../../docs/decisions/0024-sail-fleet-logbook.md)). Register its routes in `http/routes/fleetApi.ts`

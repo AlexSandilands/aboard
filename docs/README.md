@@ -119,6 +119,7 @@ files under each app.
 - [0024 Autopilot is Sail, Machines is Fleet, and the activity log is the Logbook](decisions/0024-sail-fleet-logbook.md)
 - [0025 A cloud server is a role of the same server, and what needs a computer waits for a runner](decisions/0025-cortex-cloud-server.md)
 - [0026 A cloud server has one owner, who signs in with WorkOS, and a credential of its own for each device](decisions/0026-cortex-sign-in-and-devices.md)
+- [0027 A runner opens the connection to its board, and one service per machine holds it](decisions/0027-runners-connect-outward.md)
 
 ### Reference
 

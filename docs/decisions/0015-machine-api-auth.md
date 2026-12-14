@@ -1,6 +1,7 @@
 # 0015 A runner's machine API takes paired tokens, and may listen beyond loopback
 
-Status: Accepted, amended by [0017](0017-board-hosts-a-runner.md) for a board that hosts a runner
+Status: Accepted, amended by [0017](0017-board-hosts-a-runner.md) for a board that hosts a runner. Its rule that only the board
+calls is superseded by [0027](0027-runners-connect-outward.md): a runner may open the connection itself
 
 Amends [0003](0003-localhost-guard.md), which stays the rule for everything else.
 

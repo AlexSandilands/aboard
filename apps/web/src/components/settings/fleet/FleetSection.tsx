@@ -270,7 +270,15 @@ function RoutesPart({ machine, asOf }: { machine: Machine; asOf: number }) {
               <span className="w-4 shrink-0 text-end text-xs text-muted-foreground tabular-nums">{i + 1}</span>
               <div className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="min-w-0 font-mono text-xs break-all">{label}</span>
+                  <span
+                    className={
+                      r.kind === "socket"
+                        ? "min-w-0 text-xs first-letter:uppercase"
+                        : "min-w-0 font-mono text-xs break-all"
+                    }
+                  >
+                    {label}
+                  </span>
                   {state?.status === "active" ? <ToneBadge tone="success">In use</ToneBadge> : null}
                   {state?.status === "standby" ? <Badge variant="outline">Standby</Badge> : null}
                   {state?.status === "connecting" ? <ToneBadge tone="info">Trying</ToneBadge> : null}
@@ -301,15 +309,17 @@ function RoutesPart({ machine, asOf }: { machine: Machine; asOf: number }) {
                 >
                   <ArrowDownIcon />
                 </Button>
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={`Remove ${label}`}
-                  disabled={machine.routes.length === 1 || save.isPending}
-                  onClick={() => setRoutes(machine.routes.filter((_, at) => at !== i))}
-                >
-                  <XIcon />
-                </Button>
+                {r.kind === "socket" ? null : (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={`Remove ${label}`}
+                    disabled={machine.routes.length === 1 || save.isPending}
+                    onClick={() => setRoutes(machine.routes.filter((_, at) => at !== i))}
+                  >
+                    <XIcon />
+                  </Button>
+                )}
               </div>
             </li>
           );

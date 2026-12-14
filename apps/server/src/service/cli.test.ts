@@ -1,7 +1,7 @@
-import { BRAND, brandEnv } from "@repo/contracts";
+import { BRAND, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { runServiceCommand, type ServiceDeps } from "./cli.ts";
-import { LAUNCHD_LABEL, SYSTEMD_UNIT, launchdPlist, systemdUnit } from "./definitions.ts";
+import { LAUNCHD_LABEL, launchdPlist, systemdUnit } from "./definitions.ts";
 
 const LAUNCHER = `/opt/runner/current/bin/${BRAND.id}-server`;
 
@@ -15,8 +15,9 @@ function fakeDeps(
   const files = new Map<string, string>();
   const commands: string[] = [];
   const lines: string[] = [];
-  // The runner answers once the service has been started.
+  // The runner answers once the service has been started, the local server once it is switched on there.
   let started = false;
+  let switches = ServiceSwitches.parse({});
   const deps: ServiceDeps = {
     platform: "linux",
     env: { PATH: "/usr/bin:/home/u/.local/bin", [brandEnv("PORT")]: "4400", [brandEnv("TOKEN")]: "secret" },
@@ -38,6 +39,9 @@ function fakeDeps(
     exists: (path) => files.has(path),
     readFile: (path) => files.get(path) ?? null,
     runnerUrl: async () => (started ? "http://127.0.0.1:4400" : null),
+    serverUrl: async () => (switches.server ? "http://127.0.0.1:4300" : null),
+    switches: () => switches,
+    setSwitches: (next) => (switches = next),
     sleep: async () => {},
     out: (line) => lines.push(line),
     ...rest,
@@ -49,7 +53,7 @@ const unitPath = `/home/u/.config/systemd/user/${SYSTEMD_UNIT}`;
 
 describe("service definitions", () => {
   const spec = {
-    command: ['/opt/my "runner"/bin/x', "--runner"],
+    command: ['/opt/my "runner"/bin/x', "--service"],
     environment: { PATH: "/usr/bin:/a%b" },
     logFile: "/home/u/logs/runner.log",
   };
@@ -57,7 +61,7 @@ describe("service definitions", () => {
   it("writes a systemd user unit with quoted words and escaped specifiers", () => {
     const unit = systemdUnit(spec, "/home/u/.config");
     expect(unit.path).toBe(unitPath);
-    expect(unit.contents).toContain(`ExecStart="/opt/my \\"runner\\"/bin/x" "--runner"`);
+    expect(unit.contents).toContain(`ExecStart="/opt/my \\"runner\\"/bin/x" "--service"`);
     // systemd expands $ in ExecStart, not in Environment.
     const dollar = systemdUnit({ ...spec, command: ["/opt/$HOME/x"], environment: { A: "$b" } }, "/c");
     expect(dollar.contents).toContain(`ExecStart="/opt/$$HOME/x"`);
@@ -67,7 +71,7 @@ describe("service definitions", () => {
   });
 
   it("writes a launchd agent with escaped strings", () => {
-    const plist = launchdPlist({ ...spec, command: ["/opt/a&b/x", "--runner"] }, "/Users/u");
+    const plist = launchdPlist({ ...spec, command: ["/opt/a&b/x", "--service"] }, "/Users/u");
     expect(plist.path).toBe(`/Users/u/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`);
     expect(plist.contents).toContain("<string>/opt/a&amp;b/x</string>");
     expect(plist.contents).toContain("<key>RunAtLoad</key>");
@@ -80,7 +84,7 @@ describe("service install", () => {
     const { deps, files, commands, lines } = fakeDeps({ answers: { "loginctl show-user": { stdout: "no\n" } } });
     expect(await runServiceCommand(["install"], deps)).toBe(0);
     const unit = files.get(unitPath) ?? "";
-    expect(unit).toContain(`ExecStart="${LAUNCHER}" "--runner"`);
+    expect(unit).toContain(`ExecStart="${LAUNCHER}" "--service"`);
     expect(unit).toContain(`Environment="PATH=/usr/bin:/home/u/.local/bin"`);
     expect(unit).toContain(`Environment="${brandEnv("PORT")}=4400"`);
     // A token is never written into the unit.
@@ -178,7 +182,7 @@ describe("service install", () => {
     expect(await runServiceCommand(["install", "--dry-run"], deps)).toBe(0);
     expect(files.size).toBe(0);
     expect(commands).toEqual([]);
-    expect(lines.join("\n")).toContain(`ExecStart="${LAUNCHER}" "--runner"`);
+    expect(lines.join("\n")).toContain(`ExecStart="${LAUNCHER}" "--service"`);
   });
 
   it("bootstraps a launchd agent on macOS", async () => {
@@ -248,7 +252,8 @@ describe("service uninstall and status", () => {
       `Service: ${unitPath}`,
       "systemd: active, enabled",
       "Linger: on",
-      "Runner: answering at http://127.0.0.1:4400",
+      "Runner: switched on, answering at http://127.0.0.1:4400",
+      "Local server: switched off, not answering",
     ]);
   });
 
@@ -256,5 +261,62 @@ describe("service uninstall and status", () => {
     expect(await runServiceCommand([], fakeDeps().deps)).toBe(2);
     expect(await runServiceCommand(["restart"], fakeDeps().deps)).toBe(2);
     expect(await runServiceCommand(["status", "--dry-run"], fakeDeps().deps)).toBe(2);
+    expect(await runServiceCommand(["server"], fakeDeps().deps)).toBe(2);
+    expect(await runServiceCommand(["server", "on", "--now"], fakeDeps().deps)).toBe(2);
+    expect(await runServiceCommand(["server", "on", "--dry-run"], fakeDeps().deps)).toBe(2);
+  });
+});
+
+describe("switching the parts of the service", () => {
+  const running = { "systemctl --user is-active": { stdout: "active\n" } };
+
+  it("switches the local server on and off in the running service", async () => {
+    const { deps, files, commands, lines } = fakeDeps({ answers: running });
+    files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
+    expect(await runServiceCommand(["server", "on"], deps)).toBe(0);
+    expect(deps.switches()).toEqual({ runner: true, server: true, now: [] });
+    expect(lines.at(-1)).toBe("The local server is running at http://127.0.0.1:4300.");
+    expect(await runServiceCommand(["server", "off", "--now"], deps)).toBe(0);
+    expect(deps.switches()).toEqual({ runner: true, server: false, now: ["server"] });
+    // Each part's is its own.
+    await runServiceCommand(["runner", "off", "--now"], deps);
+    expect(deps.switches()).toEqual({ runner: false, server: false, now: ["server", "runner"] });
+    await runServiceCommand(["server", "on"], deps);
+    expect(deps.switches()).toEqual({ runner: false, server: true, now: ["runner"] });
+    // It follows the file: the service is never restarted, which would end the other part's runs.
+    expect(commands.filter((command) => !command.includes("is-active"))).toEqual([]);
+  });
+
+  it("says that one switched off waits for its runs, and how not to", async () => {
+    const { deps, files, lines } = fakeDeps({ answers: running, runnerUrl: async () => "http://127.0.0.1:4400" });
+    files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => (now += 5000);
+    try {
+      expect(await runServiceCommand(["runner", "off"], deps)).toBe(0);
+    } finally {
+      Date.now = realNow;
+    }
+    expect(lines.at(-1)).toContain("service runner off --now");
+  });
+
+  it("keeps the choice for a service that isn't there yet, and says when the installed one is too old for it", async () => {
+    const none = fakeDeps();
+    expect(await runServiceCommand(["server", "on"], none.deps)).toBe(0);
+    expect(none.deps.switches().server).toBe(true);
+    expect(none.lines.at(-1)).toContain("service install");
+
+    const old = fakeDeps({ answers: running });
+    old.files.set(unitPath, `ExecStart="${LAUNCHER}" "--runner"`);
+    expect(await runServiceCommand(["server", "on"], old.deps)).toBe(1);
+    expect(old.lines.at(-1)).toContain("Install it again");
+  });
+
+  it("doesn't take the app's own local server for the service's", async () => {
+    const { deps, files, lines } = fakeDeps({ answers: running, serverUrl: async () => "http://127.0.0.1:4317" });
+    files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
+    expect(await runServiceCommand(["server", "on"], deps)).toBe(0);
+    expect(lines.at(-1)).toContain("Another local server is running at http://127.0.0.1:4317");
   });
 });

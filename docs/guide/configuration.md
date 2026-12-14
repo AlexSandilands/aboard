@@ -10,7 +10,9 @@ desktop app share it, so it's one board however you open it.
 ## Network and ports
 
 The server only listens on `127.0.0.1`, port 4317. Set `ABOARD_PORT` to move it. All environment
-variables use the `ABOARD_` prefix. A [runner](fleet.md) on another machine listens on port 4318 by default:
+variables use the `ABOARD_` prefix. With `ABOARD_BIND=private` it also listens on your network and tailnet, only for
+[machines that connect to it](fleet.md#a-machine-that-connects-by-itself): the board's page and API still open on this
+computer alone. A [runner](fleet.md) on another machine listens on port 4318 by default:
 [which address agents use](connect-agents.md#on-a-machine-that-runs-tasks-for-your-board).
 
 Once a day the board downloads [LiteLLM](https://github.com/BerriAI/litellm)'s model price list from GitHub, to

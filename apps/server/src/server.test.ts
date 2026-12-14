@@ -5,9 +5,9 @@ import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Config } from "./config.ts";
 import { startServer } from "./server.ts";
-import { harnessHomesFrom } from "./services/skillSync.ts";
 import { runningServerUrl } from "./serverFile.ts";
 import { withoutProcesses } from "./test/harness.ts";
+import { serverConfig } from "./test/serverConfig.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -15,34 +15,9 @@ afterEach(() => {
 });
 
 function testConfig(overrides: Partial<Config> = {}): Config {
-  const homeDir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-`));
-  dirs.push(homeDir);
-  return {
-    role: "board",
-    port: 0,
-    webPort: 5317,
-    host: "127.0.0.1",
-    bind: "loopback",
-    homeDir,
-    dbPath: join(homeDir, "data.sqlite"),
-    token: null,
-    webDist: null,
-    t3Home: "/nonexistent",
-    pollers: false,
-    userHome: "/nonexistent",
-    harnessHomes: harnessHomesFrom({}, "/nonexistent"),
-    sessionDirs: {
-      claudeDir: "/nonexistent/.claude",
-      copilotDir: "/nonexistent/.copilot",
-      antigravityDir: "/nonexistent/.gemini/antigravity-cli",
-      antigravityAppDir: "/nonexistent/.gemini/antigravity",
-      codexHome: "/nonexistent/.codex",
-    },
-    worktreesDir: join(homeDir, "worktrees"),
-    attachmentsDir: join(homeDir, "attachments"),
-    modelPricesPath: join(homeDir, "model-prices.json"),
-    ...overrides,
-  };
+  const config = serverConfig(overrides);
+  dirs.push(config.homeDir);
+  return config;
 }
 
 // Each test boots real servers (DB + migrations), which can exceed vitest's 5s default on the Windows CI runner.

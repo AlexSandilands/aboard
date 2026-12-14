@@ -1,18 +1,19 @@
 import type { DirectMachineRoute, MachineRoute, SshMachineRoute } from "@repo/contracts";
+import type { MachineConnections } from "./connections.ts";
 import { freeLoopbackPort, loopbackPortOpen, spawnSsh, sshArgs, sshFailure, type SpawnSsh } from "./ssh.ts";
 
 // Opening one route to a machine (docs/features/fleet.md#routes): an SSH tunnel to the runner's loopback
-// port, or its own address. Which route is used, and when to try another, is link.ts.
+// port, its own address, or the connection it opened to this board. Which route is used, and when to try another, is link.ts.
 
 /** An open route: the URL the runner answers at through it. */
 export interface RouteHandle {
   url: string;
   close(): void;
   /**
-   * Resolves when the route ended by itself (the tunnel's ssh exited), with why when it is known. Never, for a route
-   * with nothing to end.
+   * Resolves when the route ended by itself (the tunnel's ssh exited), with why, in a sentence. Never, for a route with
+   * nothing to end.
    */
-  ended: Promise<string | void>;
+  ended: Promise<string>;
 }
 
 export type OpenRoute = (route: MachineRoute) => Promise<RouteHandle>;
@@ -56,7 +57,7 @@ async function openSshTunnel(route: SshMachineRoute, deps: TunnelDeps): Promise<
   const ssh: { exited: { code: number | null; error?: string } | null } = { exited: null };
   const ended = (async () => {
     ssh.exited = await child.exit;
-    return `${sshFailure(route.target, stderr, ssh.exited.error)} (exit code ${ssh.exited.code ?? "none"})`;
+    return `The tunnel closed: ${sshFailure(route.target, stderr, ssh.exited.error)} (exit code ${ssh.exited.code ?? "none"})`;
   })();
 
   const deadline = Date.now() + TUNNEL_READY_TIMEOUT_MS;
@@ -75,9 +76,23 @@ async function openSshTunnel(route: SshMachineRoute, deps: TunnelDeps): Promise<
 const openDirect = (route: DirectMachineRoute): RouteHandle => ({
   url: route.url,
   close: () => {},
-  ended: new Promise<void>(() => {}),
+  ended: new Promise<string>(() => {}),
 });
 
-export function createRouteOpener(deps: TunnelDeps = {}): OpenRoute {
-  return (route) => (route.kind === "ssh" ? openSshTunnel(route, deps) : Promise.resolve(openDirect(route)));
+export function createRouteOpener(
+  deps: TunnelDeps = {},
+  connections: Pick<MachineConnections, "open"> | null = null,
+): OpenRoute {
+  // Async, so that a connection that isn't there rejects like any other route that can't be opened.
+  return async (route) => {
+    switch (route.kind) {
+      case "ssh":
+        return openSshTunnel(route, deps);
+      case "direct":
+        return openDirect(route);
+      case "socket":
+        if (!connections) throw new Error("This board takes no connections from machines");
+        return connections.open(route.deviceId);
+    }
+  };
 }

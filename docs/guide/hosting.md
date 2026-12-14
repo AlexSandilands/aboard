@@ -5,7 +5,7 @@ server you host: on [Railway](#railway), or on [any machine with Docker](#any-ma
 home. It is optional, and one person's: only you can sign in.
 
 It is new, and does less than the board on your computer. Agents can write tasks and plans to it from anywhere over MCP,
-but it has no web page to look at them yet, it doesn't start agents, and it doesn't read the state of GitHub pull
+and your machines can [connect to it](#connecting-a-machine), but it has no web page yet, it doesn't start agents, and it doesn't read the state of GitHub pull
 requests. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
 
 The image is `ghcr.io/alexsandilands/aboard-cortex`, for x86 and ARM. Every release of the app has one with its version
@@ -169,6 +169,27 @@ Each agent or app gets a token of its own, which you can take back.
 ```sh
 claude mcp add --transport http aboard https://<address>/mcp --header "Authorization: Bearer <token>"
 ```
+
+## Connecting a machine
+
+A computer of yours can connect to the server and hold tasks for it. The server never has to reach your computer. It
+doesn't start agents there yet.
+
+1. Open the server's address and sign in. In the browser's console on that page, run:
+
+   ```js
+   await (
+     await fetch("/api/devices", {
+       method: "POST",
+       headers: { "content-type": "application/json" },
+       body: JSON.stringify({ kind: "runner", name: "Laptop" }),
+     })
+   ).json();
+   ```
+
+   The answer has the machine's `token`, which is shown only once.
+2. On the machine, [with the runner installed](fleet.md#a-machine-that-connects-by-itself), run
+   `aboard-server connect https://<address>` and paste the token when it asks.
 
 ## Backups
 

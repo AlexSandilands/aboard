@@ -151,7 +151,7 @@ export function createMachineLink(deps: LinkDeps): MachineLink {
   async function watch(handle: RouteHandle): Promise<void> {
     const why = await handle.ended;
     if (active?.handle !== handle || closed) return;
-    drop(why ? `The tunnel closed: ${why}` : "The tunnel closed");
+    drop(why);
     emit();
     void run(false);
   }

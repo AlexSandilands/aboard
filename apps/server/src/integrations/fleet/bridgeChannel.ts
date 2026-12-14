@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { BridgeReply, BridgeRequest, BridgeRequestMethod } from "@repo/contracts";
 
-// A runner's way to ask its board something (docs/features/fleet.md#asking-the-board). A runner never
-// dials out: the board may be behind a NAT or reach it only through an SSH tunnel. So a question waits here until
-// the board's next poll of the change log carries it back, and the answer arrives as a request of the board's own.
+// A runner's way to ask its board something (docs/features/fleet.md#asking-the-board). It never
+// calls the board: most know no address of it, and over a connection the runner opened only the board asks. So a question
+// waits here until the board's next poll of the change log carries it back, and the answer arrives as a request of the board's own.
 
 /** The board polls every few seconds while connected; one that hasn't for this long counts as away. */
 const REACHABLE_WITHIN_MS = 20_000;

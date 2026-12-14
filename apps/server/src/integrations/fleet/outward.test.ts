@@ -1,0 +1,646 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { createServer, type RequestListener, type Server } from "node:http";
+import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  BRAND,
+  CONNECTION_PATH,
+  DEVICES_PATH,
+  FLEET_CONNECT_PATH,
+  FLEET_DESCRIPTOR_PATH,
+  FLEET_PAIR_PATH,
+  FLEET_SESSION_PATH,
+  FLEET_STATUS_PATH,
+  FleetConnectInfo,
+  MACHINE_PROTOCOL_VERSION,
+  MachineFrame,
+  type AddDeviceResult,
+  type BoardFrame,
+  type Machine,
+  type OutwardStatus,
+} from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { WebSocket, WebSocketServer } from "ws";
+import type { Config } from "../../config.ts";
+import { runConnectCommand } from "../../connectCli.ts";
+import { startServer, type RunningServer } from "../../server.ts";
+import { STAND_IN_OWNER } from "../../signInConfig.ts";
+import { git } from "../../test/gitRepo.ts";
+import { withoutProcesses } from "../../test/harness.ts";
+import { serverConfig } from "../../test/serverConfig.ts";
+import type { IntegrationOverrides } from "../index.ts";
+import { createConnectionFile } from "./connectionFile.ts";
+import { bytesOf, decodeFrame, encodeFrame, keepAlive } from "./socket.ts";
+
+// Real servers on real sockets: a machine that connects to its board by itself (ADR 0027).
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
+});
+
+const quiet = { warn: () => {}, info: () => {} };
+
+async function start(config: Partial<Config>, overrides: IntegrationOverrides = {}): Promise<RunningServer> {
+  const full = serverConfig(config);
+  const server = await startServer(
+    full,
+    withoutProcesses({
+      log: quiet,
+      runnerHost: { outward: { fileCheckMs: 50, retryDelay: (failures) => (failures > 100 ? 60_000 : 100) } },
+      ...overrides,
+    }),
+  );
+  cleanups.push(async () => {
+    await server.close();
+    if (!config.homeDir) rmSync(full.homeDir, { recursive: true, force: true });
+  });
+  return server;
+}
+
+/** A credential for a machine, made as the user makes one on a board at home. */
+async function credential(board: RunningServer, name = "engine"): Promise<AddDeviceResult> {
+  const res = await fetch(`${board.url}${DEVICES_PATH}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "runner", name }),
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()) as AddDeviceResult;
+}
+
+/** What `connect` leaves for the runner to find. */
+const connectTo = (runner: RunningServer, board: RunningServer, token: string, url = board.url) =>
+  createConnectionFile(homeOf(runner)).write({
+    url,
+    token,
+    board: { instanceId: board.ctx.instanceId, name: "board" },
+  });
+
+const homeOf = (server: RunningServer) => (server.ctx.config as Config).homeDir;
+const statusOf = async (runner: RunningServer) =>
+  (await (await fetch(`${runner.url}${CONNECTION_PATH}`)).json()) as OutwardStatus;
+const machinesOf = (board: RunningServer): Machine[] => board.ctx.integrations.fleet.list().machines;
+const connected = (board: RunningServer) =>
+  vi.waitFor(
+    () => {
+      const [machine] = machinesOf(board);
+      expect(machine?.connection).toBe("connected");
+      return machine!;
+    },
+    { timeout: 10_000, interval: 25 },
+  );
+const until = (check: () => void | Promise<void>) => vi.waitFor(check, { timeout: 10_000, interval: 25 });
+
+describe("a machine that connects by itself", { timeout: 30_000 }, () => {
+  it("joins the board with its credential, and the board's calls reach it over that connection", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const { token, device } = await credential(board);
+    connectTo(runner, board, token);
+
+    const machine = await connected(board);
+    expect(machine).toMatchObject({
+      name: "engine",
+      instanceId: runner.ctx.instanceId,
+      routes: [{ kind: "socket", deviceId: device.id }],
+      activeRoute: 0,
+    });
+    // Known from the first status, which the board reads once it is connected.
+    await until(() => expect(machinesOf(board)[0]?.platform).toEqual(expect.any(String)));
+    const status = await statusOf(runner);
+    expect(status).toMatchObject({ state: "connected", credential: device.id, error: null });
+    expect(status.board?.instanceId).toBe(board.ctx.instanceId);
+    expect(JSON.stringify(status)).not.toContain(token);
+
+    // A call with a body and a path that takes a query, through the machine's own routes.
+    const { fleet } = board.ctx.integrations;
+    const session = await fleet.request(machine.id, FLEET_SESSION_PATH);
+    expect(await session.json()).toMatchObject({ board: { instanceId: board.ctx.instanceId } });
+    const refused = await fleet.request(machine.id, "/fleet/tasks", { method: "POST", body: "{}" });
+    expect(refused.status).toBe(400);
+  });
+
+  it("serves the machine API over the connection and nothing else of the runner", async () => {
+    const runner = await start({ role: "runner" });
+    const board = await fakeBoard();
+    createConnectionFile(homeOf(runner)).write({ url: board.url, token: "id.secret", board: board.identity });
+    const machine = await board.connection();
+    expect(machine.authorization).toBe("Bearer id.secret");
+
+    // Before the board has said who it is, it may ask who this is and nothing more.
+    expect((await machine.ask(FLEET_DESCRIPTOR_PATH)).status).toBe(200);
+    expect((await machine.ask(FLEET_STATUS_PATH)).status).toBe(404);
+    expect((await statusOf(runner)).state).toBe("connecting");
+
+    machine.send({ type: "welcome", board: board.identity, protocolVersion: MACHINE_PROTOCOL_VERSION });
+    expect((await machine.ask(FLEET_STATUS_PATH)).status).toBe(200);
+    expect((await statusOf(runner)).state).toBe("connected");
+    for (const path of ["/api/settings", "/fleet/../api/settings", "/mcp", "/api/health", "//elsewhere/fleet/status"]) {
+      expect({ path, status: (await machine.ask(path)).status }).toEqual({ path, status: 404 });
+    }
+    expect((await machine.ask(FLEET_PAIR_PATH, "POST")).status).toBe(404);
+  });
+
+  it("connects again by itself after the board was away, and the board uses it at once", async () => {
+    const config = serverConfig();
+    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    const first = await startServer(config, withoutProcesses({ log: quiet }));
+    const runner = await start({ role: "runner" });
+    connectTo(runner, first, (await credential(first)).token);
+    const { id } = await connected(first);
+
+    await first.close();
+    await until(async () => expect((await statusOf(runner)).state).not.toBe("connected"));
+
+    const second = await start({ homeDir: config.homeDir, dbPath: config.dbPath, port: first.port });
+    expect((await connected(second)).id).toBe(id);
+    expect((await statusOf(runner)).state).toBe("connected");
+  });
+
+  it("connects again by itself when the network drops the connection", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const line = await tcpLine(board.port);
+    connectTo(runner, board, (await credential(board)).token, line.url);
+    const { id } = await connected(board);
+
+    line.cut();
+    await until(async () => expect((await statusOf(runner)).state).not.toBe("connected"));
+    await until(() => expect(machinesOf(board)[0]?.connection).not.toBe("connected"));
+    expect((await connected(board)).id).toBe(id);
+    expect((await statusOf(runner)).state).toBe("connected");
+  });
+
+  it("is handed a task over it, works on it there and gives it back, and hears of no other task", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const line = await tcpLine(board.port);
+    connectTo(runner, board, (await credential(board)).token, line.url);
+    const machine = await connected(board);
+    const { fleetSync } = board.ctx.integrations;
+    const { tasks } = board.ctx.services;
+    const { projects } = board.ctx.services;
+    const project = projects.create({ title: "Errands" });
+    const projectId = project.id;
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const assigned = tasks.create({ projectId, title: "For engine", plan });
+    const other = tasks.create({ projectId, title: "Nobody's business", plan });
+
+    await fleetSync.handOver(assigned.id, machine.id, "user");
+    tasks.addNote(other.id, "still the board's", "user");
+    const there = runner.ctx.services;
+    expect(there.tasks.summary(assigned.id).title).toBe("For engine");
+
+    // What the machine does while the connection is down arrives once it is back, as over any other route.
+    line.cut();
+    there.tasks.move(assigned.id, { status: "in_progress" }, "claude");
+    await until(() => expect(tasks.summary(assigned.id).status).toBe("in_progress"));
+
+    const everything = await (await fetch(`${runner.url}/api/board`)).text();
+    expect(everything).toContain("For engine");
+    expect(everything).not.toContain("Nobody's business");
+    expect(() => there.tasks.summary(other.id)).toThrow(/not found/i);
+
+    await fleetSync.release(assigned.id, {}, "user");
+    expect(tasks.detail(assigned.id).hold).toBeNull();
+    expect(() => there.tasks.summary(assigned.id)).toThrow(/not found/i);
+  });
+
+  it("closes the connection when the credential is revoked, and doesn't let the machine back in", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const { token, device } = await credential(board);
+    connectTo(runner, board, token);
+    const machine = await connected(board);
+
+    await fetch(`${board.url}${DEVICES_PATH}/${device.id}`, { method: "DELETE" });
+    await until(async () => expect((await statusOf(runner)).error).toContain("revoked"));
+    await board.ctx.integrations.fleet.check(machine.id);
+    expect(machinesOf(board)[0]?.connection).toBe("unreachable");
+    expect(machinesOf(board)[0]?.error).toContain("Its credential was revoked. Make a new one");
+
+    // A new credential for the same machine takes the place of the revoked one: the machine stays itself.
+    const next = await credential(board);
+    connectTo(runner, board, next.token);
+    const again = await connected(board);
+    expect(again.id).toBe(machine.id);
+    expect(again.routes).toEqual([{ kind: "socket", deviceId: next.device.id }]);
+  });
+
+  it("gives a credential to the first machine that uses it only", async () => {
+    const board = await start({});
+    const engine = await start({ role: "runner" });
+    const { token } = await credential(board);
+    connectTo(engine, board, token);
+    const machine = await connected(board);
+
+    const other = await start({ role: "runner" });
+    connectTo(other, board, token);
+    await until(async () => expect((await statusOf(other)).error).toContain("This credential is engine's"));
+    expect(machinesOf(board)).toHaveLength(1);
+    expect(machinesOf(board)[0]).toMatchObject({ id: machine.id, connection: "connected" });
+  });
+
+  it("doesn't take over a machine the board reaches by itself", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const { code } = runner.ctx.services.fleetAuth.createPairingCode();
+    await board.ctx.integrations.fleet.connect({ via: "code", url: runner.url, code });
+    connectTo(runner, board, (await credential(board)).token);
+    await until(async () => expect((await statusOf(runner)).error).toContain("already reaches this machine"));
+    expect(machinesOf(board)[0]?.routes.map((r) => r.kind)).toEqual(["direct"]);
+  });
+
+  it("works for one board: a machine paired with another doesn't connect, and a connected one doesn't pair", async () => {
+    const [board, other] = [await start({}), await start({})];
+    const paired = await start({ role: "runner" });
+    await other.ctx.integrations.fleet.connect({
+      via: "code",
+      url: paired.url,
+      code: paired.ctx.services.fleetAuth.createPairingCode().code,
+    });
+    connectTo(paired, board, (await credential(board)).token);
+    await until(async () => expect((await statusOf(paired)).error).toContain("paired with another board"));
+    expect(machinesOf(board)).toHaveLength(0);
+
+    const runner = await start({ role: "runner" });
+    connectTo(runner, board, (await credential(board, "laptop")).token);
+    await connected(board);
+    const { code } = runner.ctx.services.fleetAuth.createPairingCode();
+    await expect(other.ctx.integrations.fleet.connect({ via: "code", url: runner.url, code })).rejects.toThrow(
+      "connects to another board",
+    );
+  });
+
+  it("stops connecting when the board removes the machine, whose credential is then worth nothing", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const { token, device } = await credential(board);
+    connectTo(runner, board, token);
+    const machine = await connected(board);
+
+    await board.ctx.integrations.fleet.remove(machine.id);
+    expect(machinesOf(board)).toHaveLength(0);
+    expect(board.ctx.services.devices.active(device.id)).toBe(false);
+    await until(async () => expect(await statusOf(runner)).toMatchObject({ state: "off", url: null }));
+    expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
+  });
+
+  it("keeps the connection among the routes while its credential stands, and takes none from the user", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    connectTo(runner, board, (await credential(board)).token);
+    const { id, routes } = await connected(board);
+    const { fleet } = board.ctx.integrations;
+    const direct = { kind: "direct" as const, url: "https://engine.example" };
+    expect(() => fleet.update(id, { routes: [direct] })).toThrow("connects by itself");
+    expect(() => fleet.update(id, { routes: [...routes, { kind: "socket", deviceId: "made-up" }] })).toThrow(
+      "by connecting",
+    );
+    expect(fleet.update(id, { routes: [direct, ...routes] }).routes).toEqual([direct, ...routes]);
+  });
+
+  it("is used over its connection, whatever route the user puts above it", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const { token, device } = await credential(board);
+    connectTo(runner, board, token);
+    const { id, routes } = await connected(board);
+    const { fleet } = board.ctx.integrations;
+    // The runner answers there, but the board has no pairing with it to use.
+    const direct = { kind: "direct" as const, url: runner.url };
+    fleet.update(id, { routes: [direct, ...routes] });
+    const machine = await fleet.check(id);
+    expect(machine).toMatchObject({ connection: "connected", activeRoute: 1, error: null });
+    expect(machine.routeStates[0]).toMatchObject({ status: "failed", error: expect.stringContaining("by itself") });
+    expect((await fleet.request(id, FLEET_SESSION_PATH)).status).toBe(200);
+
+    // With the credential gone, pairing is what is left, and that route is the one to do it over.
+    board.ctx.services.devices.revoke(device.id);
+    fleet.credentialRevoked(device.id);
+    expect(await fleet.check(id)).toMatchObject({ connection: "unpaired", activeRoute: 0 });
+  });
+
+  it("is told when the board removes it, with another route above its connection", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    connectTo(runner, board, (await credential(board)).token);
+    const { id, routes } = await connected(board);
+    const { fleet } = board.ctx.integrations;
+    fleet.update(id, { routes: [{ kind: "direct", url: runner.url }, ...routes] });
+    await fleet.check(id);
+    await fleet.remove(id);
+    await until(async () => expect(await statusOf(runner)).toMatchObject({ state: "off", url: null }));
+  });
+
+  // Windows has no mode bits: the file is as private as the user's profile folder.
+  it.skipIf(process.platform === "win32")("keeps the credential in a file only the user can read", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    connectTo(runner, board, (await credential(board)).token);
+    expect(statSync(join(homeOf(runner), "connection.json")).mode & 0o777).toBe(0o600);
+    await connected(board);
+    const settings = await fetch(`${runner.url}/api/settings`);
+    expect(await settings.text()).not.toContain("connection");
+  });
+});
+
+describe("the connect command", { timeout: 30_000 }, () => {
+  const command = async (runner: RunningServer, args: string[], token = "") => {
+    const lines: string[] = [];
+    const config = { ...(runner.ctx.config as Config) };
+    const code = await runConnectCommand(args, {
+      config,
+      readCredential: () => Promise.resolve(`${token}\n`),
+      out: (line) => lines.push(line),
+    });
+    expect(lines.join("\n")).not.toContain(token || "nothing was given");
+    return { code, text: lines.join("\n") };
+  };
+
+  it("checks the credential with the board, has the runner connect, and can end it", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const { token, device } = await credential(board);
+    expect(await command(runner, ["status"])).toMatchObject({ code: 1, text: expect.stringContaining("no board") });
+
+    const done = await command(runner, [`${board.url}/some/page`], token);
+    expect(done).toMatchObject({ code: 0, text: expect.stringContaining("Connected.") });
+    await connected(board);
+    expect(await command(runner, ["status"])).toMatchObject({ code: 0, text: expect.stringContaining(board.url) });
+
+    expect((await command(runner, ["stop"])).code).toBe(0);
+    await until(async () => expect((await statusOf(runner)).state).toBe("off"));
+    // The machine's user ended it; the credential is still the board's to revoke.
+    expect(board.ctx.services.devices.active(device.id)).toBe(true);
+  });
+
+  it("keeps nothing when the board turns the credential down or the address isn't safe", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const wrong = await command(runner, [board.url], "wrong.credential");
+    expect(wrong).toMatchObject({ code: 1, text: expect.stringContaining("doesn't accept that credential") });
+    const lan = await command(runner, ["http://192.168.1.20:4317"], "some.credential");
+    expect(lan).toMatchObject({ code: 1, text: expect.stringContaining("could be read on the way") });
+    expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
+  });
+
+  it("keeps a machine to one board", async () => {
+    const [board, other] = [await start({}), await start({})];
+    const runner = await start({ role: "runner" });
+    await command(runner, [board.url], (await credential(board)).token);
+    const second = await command(runner, [other.url], (await credential(other)).token);
+    expect(second).toMatchObject({ code: 1, text: expect.stringContaining("already works for another board") });
+    expect((await statusOf(runner)).url).toBe(board.url);
+  });
+});
+
+describe("a connection nobody answers on", { timeout: 30_000 }, () => {
+  it("is ended by the pings, which a machine that slept leaves unanswered", async () => {
+    const sockets = new WebSocketServer({ noServer: true, autoPong: false });
+    const url = await listening(undefined, (server) =>
+      server.on("upgrade", (request, socket, head) => sockets.handleUpgrade(request, socket, head, () => {})),
+    );
+    const ws = new WebSocket(url.replace(/^http/, "ws"));
+    cleanups.push(() => ws.terminate());
+    const asked = vi.fn<() => void>();
+    keepAlive(ws, 40, asked);
+    await new Promise((resolve) => ws.once("close", resolve));
+    expect(asked).toHaveBeenCalled();
+  });
+
+  it("outlives a message that takes longer to arrive than the pings wait", async () => {
+    const message = Buffer.alloc(64 * 1024, 1);
+    const sockets = new WebSocketServer({ noServer: true });
+    const url = await listening(undefined, (server) =>
+      server.on("upgrade", (request, socket, head) =>
+        sockets.handleUpgrade(request, socket, head, (accepted) => accepted.send(message)),
+      ),
+    );
+    // A slow line: what the board sends comes through in pieces, in order, over ten ping intervals.
+    const line = createTcpServer((near) => {
+      const far = connect(Number(new URL(url).port), "127.0.0.1");
+      let held = Buffer.alloc(0);
+      far.on("data", (chunk: Buffer) => (held = Buffer.concat([held, chunk])));
+      const drip = setInterval(() => {
+        near.write(held.subarray(0, 1024));
+        held = held.subarray(1024);
+      }, 10);
+      near.pipe(far);
+      for (const end of [near, far]) {
+        end.on("error", () => {});
+        end.on("close", () => {
+          clearInterval(drip);
+          near.destroy();
+          far.destroy();
+        });
+      }
+    });
+    await new Promise<void>((resolve) => void line.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => void line.close());
+    const ws = new WebSocket(`ws://127.0.0.1:${(line.address() as AddressInfo).port}`);
+    cleanups.push(() => ws.terminate());
+    const asked = vi.fn<() => void>();
+    keepAlive(ws, 60, asked);
+    const got = await new Promise<number>((resolve, reject) => {
+      ws.once("message", (data) => resolve(bytesOf(data).length));
+      ws.once("close", () => reject(new Error("closed before the message was in")));
+    });
+    expect(got).toBe(message.length);
+    expect(asked.mock.calls.length).toBeGreaterThan(3);
+  });
+});
+
+describe("the path machines connect at", { timeout: 30_000 }, () => {
+  it("says whose board it is to a machine's credential, and nothing to anyone else", async () => {
+    const board = await start({});
+    const { token, device } = await credential(board);
+    const url = `${board.url}${FLEET_CONNECT_PATH}`;
+    const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+    expect(FleetConnectInfo.parse(await res.json())).toMatchObject({
+      id: BRAND.id,
+      board: { instanceId: board.ctx.instanceId },
+      device: { id: device.id, name: "engine" },
+    });
+    expect((await fetch(url)).status).toBe(401);
+    expect((await fetch(url, { headers: { authorization: "Bearer nobody.knows" } })).status).toBe(401);
+    expect((await fetch(`${url}?token=${token}`)).status).toBe(401);
+    // A browser is never a machine, whatever it was given.
+    const page = await fetch(url, { headers: { authorization: `Bearer ${token}`, origin: board.url } });
+    expect(page.status).toBe(403);
+  });
+
+  it("refuses an upgrade without a credential, and one for any other path", async () => {
+    const board = await start({});
+    const { token } = await credential(board);
+    expect(await upgradeStatus(`${board.url}${FLEET_CONNECT_PATH}`)).toBe(401);
+    expect(await upgradeStatus(`${board.url}/api/board`, token)).not.toBe(101);
+  });
+
+  it("hands out credentials for machines only", async () => {
+    const board = await start({});
+    const res = await fetch(`${board.url}${DEVICES_PATH}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "client", name: "agent" }),
+    });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
+  const startCortex = () =>
+    start({
+      role: "cortex",
+      signIn: {
+        provider: { kind: "stand-in" },
+        ownerEmail: STAND_IN_OWNER,
+        redirectUrl: null,
+        cookieSecret: "a cookie secret that only tests use",
+      },
+    });
+
+  it("connects with a credential the owner made, and only a machine's", async () => {
+    const cortex = await startCortex();
+    const runner = await start({ role: "runner" });
+    const { devices } = cortex.ctx.services;
+    const client = devices.add({ kind: "client", name: "agent" });
+    expect(await upgradeStatus(`${cortex.url}${FLEET_CONNECT_PATH}`, client.token)).toBe(403);
+
+    connectTo(runner, cortex, devices.add({ kind: "runner", name: "engine" }).token);
+    const machine = await connected(cortex);
+    expect(machine.name).toBe("engine");
+    await expect(
+      cortex.ctx.integrations.fleet.connect({ via: "code", url: runner.url, code: "ABCD-EFGH-JKMN" }),
+    ).rejects.toThrow("they connect to it");
+  });
+
+  it("works on a project the board knows by its repository's address alone, in the machine's own clone", async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-machine-")));
+    cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, "app");
+    mkdirSync(folder);
+    git(folder, "init", "--quiet");
+    git(folder, "remote", "add", "origin", "git@github.com:Acme/App.git");
+
+    const cortex = await startCortex();
+    const runner = await start({ role: "runner", userHome: home });
+    connectTo(runner, cortex, cortex.ctx.services.devices.add({ kind: "runner", name: "engine" }).token);
+    const machine = await connected(cortex);
+    const { projects, tasks } = cortex.ctx.services;
+    const { fleetSync, machineProjects } = cortex.ctx.integrations;
+    const project = projects.create({ title: "App", repository: "github.com/acme/app" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = tasks.create({ projectId: project.id, title: "For engine", plan });
+
+    await until(() => expect(machineProjects.state(machine.id, project.id)).not.toBe("unknown"));
+    await expect(fleetSync.handOver(task.id, machine.id, "user")).rejects.toThrow(/folder/);
+    await machineProjects.set(machine.id, project.id, folder);
+    await fleetSync.handOver(task.id, machine.id, "user");
+    const there = runner.ctx.services;
+    expect(there.projects.get(there.tasks.summary(task.id).projectId).workspaceRoot).toBe(folder);
+  });
+});
+
+describe("an address to connect to", { timeout: 30_000 }, () => {
+  it("gets the credential over plain http on this machine and the tailnet only", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    connectTo(runner, board, (await credential(board)).token, "http://192.168.1.20:4317");
+    await until(async () => expect((await statusOf(runner)).error).toContain("could be read on the way"));
+  });
+
+  it("is never followed elsewhere by a redirect", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const seen: string[] = [];
+    const elsewhere = await listening((req, res) => {
+      seen.push(req.headers.authorization ?? "");
+      res.end();
+    });
+    const redirecting = await listening((_req, res) => {
+      res.writeHead(302, { location: `${elsewhere}${FLEET_CONNECT_PATH}` }).end();
+    });
+    connectTo(runner, board, (await credential(board)).token, redirecting);
+    await until(async () => expect((await statusOf(runner)).error).toContain("answered 302"));
+    expect(seen).toEqual([]);
+  });
+});
+
+/** The status an upgrade is answered with: 101 when it became a connection. */
+function upgradeStatus(url: string, token?: string): Promise<number> {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(
+      url.replace(/^http/, "ws"),
+      token ? { headers: { authorization: `Bearer ${token}` } } : {},
+    );
+    ws.on("open", () => (ws.terminate(), resolve(101)));
+    ws.on("unexpected-response", (request, response) => (request.destroy(), resolve(response.statusCode ?? 0)));
+    ws.on("error", () => {});
+  });
+}
+
+async function listening(handler?: RequestListener, prepare?: (server: Server) => void): Promise<string> {
+  const server = createServer(handler);
+  prepare?.(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => (server.close(() => resolve()), server.closeAllConnections())));
+  const address = server.address();
+  return `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+}
+
+/** A network between the machine and the board, which can drop what goes over it. */
+async function tcpLine(port: number) {
+  const open = new Set<Socket>();
+  const server = createTcpServer((from) => {
+    const to = connect(port, "127.0.0.1");
+    for (const socket of [from, to]) {
+      open.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => (open.delete(socket), from.destroy(), to.destroy()));
+    }
+    from.pipe(to).pipe(from);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const cut = () => open.forEach((socket) => socket.destroy());
+  cleanups.push(() => (cut(), server.close(), undefined));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, cut };
+}
+
+/** A board's end of the connection, for what a real one never sends. */
+async function fakeBoard() {
+  const sockets = new WebSocketServer({ noServer: true });
+  const url = await listening(undefined, (server) =>
+    server.on("upgrade", (request, socket, head) =>
+      sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit("connection", ws, request)),
+    ),
+  );
+  cleanups.push(() => sockets.clients.forEach((ws) => ws.terminate()));
+  return {
+    url,
+    identity: { instanceId: randomUUID(), name: "fake" },
+    connection: async () => {
+      const [ws, authorization] = await new Promise<[WebSocket, string | undefined]>((resolve) =>
+        sockets.once("connection", (socket, request) => resolve([socket, request.headers.authorization])),
+      );
+      let id = 0;
+      const send = (frame: BoardFrame) => ws.send(encodeFrame(frame));
+      return {
+        authorization,
+        send,
+        ask: (path: string, method: "GET" | "POST" = "GET") =>
+          new Promise<MachineFrame>((resolve) => {
+            const mine = ++id;
+            ws.on("message", (data) => {
+              const head = decodeFrame(MachineFrame, bytesOf(data))?.head;
+              if (head?.id === mine) resolve(head);
+            });
+            send({ type: "request", id: mine, method, path, headers: {} });
+          }),
+      };
+    },
+  };
+}

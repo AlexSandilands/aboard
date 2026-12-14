@@ -70,12 +70,11 @@ describe("loadConfig", () => {
     expect(() => loadConfig(env({ [brandEnv("ROLE")]: "engine" }))).toThrow(/board, runner, cortex/);
   });
 
-  it("listens on this machine only, unless a runner is told to listen for a board elsewhere", () => {
+  it("listens on this machine only, unless told to listen on the user's network", () => {
     expect(loadConfig(env()).bind).toBe("loopback");
     expect(loadConfig(env(), ["--runner"]).bind).toBe("loopback");
     expect(loadConfig(env({ [brandEnv("BIND")]: "private" }), ["--runner"]).bind).toBe("private");
-    // A board has no auth to put in front of the network.
-    expect(() => loadConfig(env({ [brandEnv("BIND")]: "private" }))).toThrow(/runner/);
+    expect(loadConfig(env({ [brandEnv("BIND")]: "private" })).bind).toBe("private");
     expect(() => loadConfig(env({ [brandEnv("BIND")]: "0.0.0.0" }), ["--runner"])).toThrow(
       /loopback, private or public/,
     );
@@ -138,7 +137,7 @@ describe("a cloud server's sign-in", () => {
     expect(() => cortex({ PROXY: "nginx" })).toThrow(/must be railway, caddy, tailscale/);
     for (const proxy of ["caddy", "tailscale"])
       expect(cortex({ BIND: "public", PROXY: proxy })).toMatchObject({ proxy });
-    expect(() => cortex({ BIND: "private" })).toThrow(/runner/);
+    expect(() => cortex({ BIND: "private" })).toThrow(/cloud server/);
     expect(() => cortex({ SIGN_IN: "stand-in", BIND: "public", PROXY: "railway" })).toThrow(/lets anyone in/);
     expect(() => cortex({ SIGN_IN: "stand-in", PROXY: "railway" })).toThrow(/lets anyone in/);
     for (const args of [[], ["--runner"]]) {

@@ -1,6 +1,6 @@
 # 0017 A board may host a runner in its own process, with a store of its own
 
-Status: Accepted
+Status: Accepted, amended by [0027](0027-runners-connect-outward.md) for a machine that runs the background service
 
 Amends [0015](0015-machine-api-auth.md), which stays the rule for every runner and for a board on its own.
 

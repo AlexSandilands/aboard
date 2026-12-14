@@ -284,9 +284,6 @@ describe("the guard on a runner", () => {
       expect((await h.request("/fleet/session", { headers: forwarded })).status).toBe(401);
       expect((await h.request("/fleet/session", { headers: { ...forwarded, ...bearer(token) } })).status).toBe(200);
     }
-    // A board is not behind this rule: ADR 0003 stands for it as it was.
-    const board = createTestHarness();
-    expect((await board.request("/api/health", { headers: { "x-forwarded-for": "203.0.113.9" } })).status).toBe(200);
   });
 
   it("listening beyond loopback, refuses local-only routes when it can't see that the peer is local", async () => {
