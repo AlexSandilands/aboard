@@ -144,8 +144,8 @@ const machinesConnect = () =>
   Promise.reject(
     new AppError(
       "CONFLICT",
-      "A board in the cloud can't reach your machines, so they connect to it: add a device of the kind runner for the " +
-        `machine, then run \`${SERVER_LAUNCHER_NAME} connect <this board's address>\` there with its credential.`,
+      "A board in the cloud can't reach your machines, so they connect to it: make a code under Add machine, then run " +
+        `\`${SERVER_LAUNCHER_NAME} connect <this board's address> <code>\` on the machine.`,
     ),
   );
 

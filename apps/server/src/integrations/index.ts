@@ -24,6 +24,7 @@ import {
   type TaskLink,
   remoteRepo,
 } from "@repo/contracts";
+import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
 import { ensureEpicBranch } from "../sail/epicBranch.ts";
 import { createDigestGenerator } from "../sail/digest.ts";
@@ -138,7 +139,7 @@ export interface IntegrationDeps {
     | "port"
     | "webPort"
   > &
-    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn" | "bucket">> & {
+    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn" | "bind" | "bucket">> & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
       fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
@@ -769,9 +770,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // Not with pollers off (tests, the sandbox), unless a test asks for it; the card and menus still check on demand.
     backgroundSshChecks: deps.config.pollers || overrides.fleet?.backgroundSshChecks === true,
     releaseUrl: deps.config.releaseUrl ?? null,
+    joinAddress: () => joinAddressOf(deps.config),
     // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs
     // ended.
-    onConnected: (machineId) => void reattacher.correct(machineId),
+    onConnected: (machineId) => {
+      void reattacher.correct(machineId);
+      void fleetSync.handOverReplaced(machineId);
+    },
     onHeard: (machineId) => contact.heard(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });

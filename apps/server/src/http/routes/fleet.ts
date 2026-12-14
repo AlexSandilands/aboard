@@ -16,6 +16,7 @@ import {
   type HostedRunnerPairingCode,
   type HostedRunnerStatus,
   RepairMachineInput,
+  ReplaceMachineInput,
   RequestMachineUpdateInput,
   UpdateMachineInput,
   type ConnectMachineResult,
@@ -169,6 +170,14 @@ export function registerFleetRoutes(app: Hono, { integrations, hostedRunner }: A
     handle(async (c) => {
       const { value } = await parseBody(c, ConnectMachineT3Input);
       return c.json((await fleet.connectT3(idParam(c), value)) satisfies ConnectMachineT3Response);
+    }),
+  );
+  // Another install takes this machine's place. The owner's, as every change to the Fleet is.
+  app.post(
+    "/api/fleet/:id/replace",
+    handle(async (c) => {
+      const { machineId, instanceId } = await parseBody(c, ReplaceMachineInput);
+      return c.json(fleet.replace(idParam(c), { id: machineId, instanceId }, "user"));
     }),
   );
   app.post(

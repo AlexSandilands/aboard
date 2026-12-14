@@ -737,6 +737,22 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ],
   ),
   draft(
+    "integrations.fleet.add",
+    "Add machine",
+    "Connect a server or a second computer to this board: over SSH, with a pairing code, or with a code the machine joins with by itself.",
+    [
+      "join",
+      "join code",
+      "connect a machine",
+      "new machine",
+      "laptop",
+      "credential",
+      "wiped",
+      "reinstalled",
+      "replace",
+    ],
+  ),
+  draft(
     "integrations.fleet.runner",
     "Let other machines run tasks here",
     "Another board pairs with this machine and runs its tasks here, beside this board's own. Its tasks never appear on this board.",

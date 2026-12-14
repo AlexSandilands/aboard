@@ -18,7 +18,7 @@ export function AttentionRequestCallout({ task }: { task: TaskDetail }) {
       <AttentionIcon severity="warning" className="mt-0.5 size-4" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="font-semibold text-foreground/90">
-          {request.actor} asked you to look at this
+          {request.actor === "board" ? "The board" : request.actor} asked you to look at this
           <span className="ml-1.5 text-xs font-normal text-muted-foreground">
             {formatRelativeTimeLabel(request.requestedAt)}
           </span>

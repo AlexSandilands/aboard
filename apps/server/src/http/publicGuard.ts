@@ -1,4 +1,11 @@
-import { SESSION_PATH, SIGN_IN_CALLBACK_PATH, SIGN_IN_PAGE_PATH, SIGN_IN_PATH, SIGN_OUT_PATH } from "@repo/contracts";
+import {
+  FLEET_JOIN_PATH,
+  SESSION_PATH,
+  SIGN_IN_CALLBACK_PATH,
+  SIGN_IN_PAGE_PATH,
+  SIGN_IN_PATH,
+  SIGN_OUT_PATH,
+} from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Config } from "../config.ts";
 import { scrub } from "../logging.ts";
@@ -21,6 +28,8 @@ const OPEN_PATHS = new Set([
   SIGN_OUT_PATH,
   SIGNED_OUT_PATH,
   STAND_IN_PATH,
+  // A machine swaps its join code for a credential there (ADR 0031). The route refuses a browser.
+  FLEET_JOIN_PATH,
 ]);
 
 /** Paths a program calls, which get a 401 to act on. Anything else a browser opens is a page: it goes to sign in. */

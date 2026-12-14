@@ -1,6 +1,6 @@
 # 0027 A runner opens the connection to its board, and one service per machine holds it
 
-Status: Accepted
+Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for joining with a short code and replacing a machine
 
 Supersedes the rule that a runner never calls the board: "the board calls the runner" in
 [0015](0015-machine-api-auth.md), kept as an open point by

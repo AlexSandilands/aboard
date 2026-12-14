@@ -3,6 +3,8 @@ import type { Sql } from "./sql.ts";
 
 export interface DeviceRecord extends Device {
   secretHash: string;
+  /** The install a machine's credential was made for; null for one that takes the first machine that connects. */
+  instanceId: string | null;
 }
 
 interface DeviceRow {
@@ -13,6 +15,7 @@ interface DeviceRow {
   created_at: string;
   last_used_at: string | null;
   expires_at: string | null;
+  instance_id: string | null;
 }
 
 const recordOf = (r: DeviceRow): DeviceRecord => ({
@@ -23,6 +26,7 @@ const recordOf = (r: DeviceRow): DeviceRecord => ({
   createdAt: r.created_at,
   lastUsedAt: r.last_used_at,
   expiresAt: r.expires_at,
+  instanceId: r.instance_id,
 });
 
 /** Typed access to the credentials a cloud server issued, stored hashed. */
@@ -44,6 +48,7 @@ export function createDevicesRepo(sql: Sql) {
         created_at: d.createdAt,
         last_used_at: d.lastUsedAt,
         expires_at: d.expiresAt,
+        instance_id: d.instanceId,
       });
     },
     rename(id: string, name: string): void {

@@ -1,4 +1,3 @@
-import { networkInterfaces } from "node:os";
 import { isAbsolute } from "node:path";
 import {
   SERVER_LAUNCHER_NAME,
@@ -12,7 +11,7 @@ import type { AppContext } from "./app.ts";
 import { canonicalPath, isInside } from "./sail/worktrees.ts";
 import { hostedRunnerConfig, hostedRunnerHome, type Config } from "./config.ts";
 import { AppError } from "./errors.ts";
-import { addressKind } from "./http/addresses.ts";
+import { tailnetAddress } from "./http/addresses.ts";
 import { messageOf } from "./integrations/util.ts";
 import { withLogPrefix } from "./logging.ts";
 import { mainCheckoutOf } from "./services/projects.ts";
@@ -94,16 +93,6 @@ export interface HostedRunner {
   /** Whether the runner runs now, so the board can tell its agents. */
   running(): boolean;
   close(): Promise<void>;
-}
-
-/** The machine's address on the tailnet, if it has one. */
-function tailnetAddress(): string | null {
-  for (const list of Object.values(networkInterfaces())) {
-    for (const entry of list ?? []) {
-      if (entry.family === "IPv4" && !entry.internal && addressKind(entry.address) === "tailnet") return entry.address;
-    }
-  }
-  return null;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FLEET_JOIN_PATH } from "./fleetJoin.ts";
 import { FLEET_DESCRIPTOR_PATH, FLEET_UPDATE_PATH, PairedBoard } from "./fleet.ts";
 
 // The connection a machine opens to its board (docs/features/fleet.md#a-machine-that-connects-by-itself, ADR 0027): one
@@ -73,7 +74,7 @@ export type MachineFrame = z.infer<typeof MachineFrame>;
  * that has no credential yet, and nothing of the runner's own API. `pathname` as a URL parser gives it, without `..`.
  */
 export const servedOverConnection = (pathname: string): boolean =>
-  (pathname.startsWith("/fleet/") && pathname !== FLEET_CONNECT_PATH) ||
+  (pathname.startsWith("/fleet/") && pathname !== FLEET_CONNECT_PATH && pathname !== FLEET_JOIN_PATH) ||
   pathname === FLEET_DESCRIPTOR_PATH ||
   pathname === FLEET_UPDATE_PATH;
 

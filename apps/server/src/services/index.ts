@@ -45,8 +45,10 @@ import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
 import { createDevicesService } from "./devices.ts";
+import { createJoinCodesService } from "./joinCodes.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
 import { createFleetService } from "./fleet.ts";
+import { createReplacementsService } from "./replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
 import { createPlans, type PlansModule } from "./plans.ts";
 import { createProjectsService } from "./projects.ts";
@@ -299,6 +301,9 @@ export function createServices(deps: ServiceDeps): Services {
   projects.update = rearmingVariables(updateProject, (_id, input) => input.variables !== undefined);
   settings.update = rearmingVariables(updateSettings, (input) => input.automationVariables !== undefined);
 
+  const devices = createDevicesService(core);
+  const fleet = createFleetService(core);
+  const joinCodes = createJoinCodesService(core, { devices, fleet });
   all = {
     projects,
     tasks: tasks.service,
@@ -323,8 +328,9 @@ export function createServices(deps: ServiceDeps): Services {
     social: createSocialService(core, { resolveTask: (ref) => tasks.service.resolveId(ref) }),
     attention,
     fleetAuth: createFleetAuthService(core),
-    devices: createDevicesService(core),
-    fleet: createFleetService(core),
+    devices,
+    fleet,
+    joinCodes,
     holds: createHoldsService(core, {
       projects,
       approvals,
@@ -339,6 +345,12 @@ export function createServices(deps: ServiceDeps): Services {
     }),
     approvals,
     disconnects: createDisconnectsService(core, { tasks: () => all!.tasks }),
+    replacements: createReplacementsService(core, {
+      devices,
+      joinCodes,
+      holds: () => all!.holds,
+      sail: () => all!.sail,
+    }),
     heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,
     runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),

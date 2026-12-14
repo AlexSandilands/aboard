@@ -544,7 +544,8 @@ export function createRemoteWork(deps: {
     const configuredProviders = deps.providersInUse?.() ?? providersInUse(services());
     // With the version the machine was last seen on: one that was updated since (or reinstalled) is sent them again,
     // whatever it was sent before.
-    const text = `${services().fleet.get(machineId).version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}`;
+    const { version, instanceId } = services().fleet.get(machineId);
+    const text = `${instanceId}\n${version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
     if (sentSettings.get(machineId) === text && !lost) return;
