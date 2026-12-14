@@ -828,6 +828,10 @@ describe("the machine a cloud board's task needs", () => {
       group: "offline",
     });
     expect(option("engine")).not.toHaveProperty("note");
+    const signedOut = () => ({ reason: "signed-out" as const, detail: "No agent is signed in on bridge" });
+    const options = runOnOptions(cloudProject, [bridge], undefined, undefined, true, signedOut);
+    expect(options.find((o) => o.value === "bridge")).toMatchObject({ group: "waiting", disabled: false });
+    expect(runOnGroups(options).map((g) => g.label)).toEqual([null, "Can't start tasks now"]);
     expect(option("engine", false)).toMatchObject({ detail: "Can't be reached", disabled: true });
     expect(canChooseRunOn(task(), cloudProject, [away], true)).toBe(true);
     // A move takes the machine now, so there it must be reachable.

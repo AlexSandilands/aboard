@@ -6,8 +6,9 @@ import type { ProviderId } from "./providers.ts";
 // run on a machine runs there and nowhere else, so Sail, the board and the MCP tools all ask this one question before a
 // start. How busy the machine is isn't asked: it starts the task itself, once it has room.
 
-/** `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent. */
-export type MachineWaitReason = "offline" | "update" | "not-set-up" | "signed-out";
+/** `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent.
+ * `no-provider`: the board uses none, so no machine can start anything. */
+export type MachineWaitReason = "offline" | "update" | "not-set-up" | "signed-out" | "no-provider";
 
 export interface MachineWait {
   reason: MachineWaitReason;
@@ -50,6 +51,10 @@ export function machineWait(
   // A project with no repository has nothing to check out, so it needs no folder.
   if (project?.repository && machine.projectsSetUp && !machine.projectsSetUp.includes(project.id)) {
     return { reason: "not-set-up", detail: `${project.title} isn't set up on ${name}` };
+  }
+  // Every run would fail on it: the machine goes by the board's providers, not by what is installed there.
+  if (providersInUse?.length === 0) {
+    return { reason: "no-provider", detail: "No provider is switched on in Settings → Agents" };
   }
   const headless = machineReadiness(machine, providersInUse).groups.find((g) => g.id === "headless");
   if (headless?.state === "unavailable") {

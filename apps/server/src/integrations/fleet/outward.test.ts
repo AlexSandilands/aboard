@@ -17,6 +17,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   MachineFrame,
   SAIL_START_PLANNED,
+  resolveOperationModel,
   type AddDeviceResult,
   type BoardFrame,
   type Machine,
@@ -714,6 +715,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
       "bridge",
       "engine",
     ]);
+    services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 2 });
     const onBridge = planned("For bridge", machines.bridge!.id);
     const onEngine = planned("For engine", machines.engine!.id);
     integrations.sailPass();
@@ -790,6 +792,59 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await expect(integrations.t3LaunchOptions(id)).rejects.toMatchObject({ code: "NEEDS_RUNNER" });
     await integrations.chooseRunOn(id, machines.engine!.id, "user");
     await expect(integrations.t3LaunchOptions(id)).rejects.toThrow("T3 Code isn't running on engine");
+  });
+
+  it("starts nothing until a provider is switched on, which the machine then works by", async () => {
+    const { services, integrations, machines, planned, passes, holder, project } = await cloudWith(
+      ["engine", "tower"],
+      [],
+      ["tower"],
+    );
+    services.settings.update({ providers: [] });
+    const id = planned("On a fresh board", machines.engine!.id);
+    await passes();
+    expect([holder(id), services.sail.runsForTask(id, 10)]).toEqual([null, []]);
+    expect(integrations.fleet.waitFor(machines.engine!.id, project)).toMatchObject({ reason: "no-provider" });
+
+    services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+    expect(integrations.fleet.waitFor(machines.tower!.id, project)).toMatchObject({ reason: "signed-out" });
+    await until(() => expect(holder(id)).toBe("engine"));
+    const there = machines.engine!.runner.ctx.services;
+    expect(resolveOperationModel("taskRun", { task: there.tasks.summary(id) }, there.settings.get())).toMatchObject({
+      ok: true,
+      provider: "claude-code",
+    });
+  });
+
+  it("gives a machine only as many tasks as it has room for, and keeps the rest free to change", async () => {
+    const { services, integrations, machines, planned, passes, holder } = await cloudWith(["bridge", "engine"]);
+    services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 2 });
+    const ids = ["One", "Two", "Three", "Four"].map((title) => planned(title, machines.engine!.id));
+    const held = () => ids.filter((id) => holder(id) === "engine");
+    await until(() => expect(held()).toEqual(ids.slice(0, 2)));
+    await passes();
+    expect(held()).toEqual(ids.slice(0, 2));
+    expect(services.sail.runsForTask(ids[2]!, 10)).toEqual([]);
+
+    // One that waits is still the board's to send elsewhere.
+    await integrations.chooseRunOn(ids[2]!, machines.bridge!.id, "user");
+    await until(() => expect(holder(ids[2]!)).toBe("bridge"));
+    expect(holder(ids[3]!)).toBeNull();
+    // More room, and the next one goes.
+    services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 3 });
+    await until(() => expect(holder(ids[3]!)).toBe("engine"));
+  });
+
+  it("frees a machine's room when a task it was handed won't start there", async () => {
+    const { services, machines, planned, passes, holder } = await cloudWith(["engine"]);
+    services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 1 });
+    const first = planned("First", machines.engine!.id);
+    await until(() => expect(holder(first)).toBe("engine"));
+    const second = planned("Second", machines.engine!.id);
+    await passes();
+    expect(holder(second)).toBeNull();
+    services.tasks.update(first, { sail: false }, "user");
+    await until(() => expect(holder(second)).toBe("engine"));
   });
 
   it("follows the limit the board keeps for each machine", async () => {

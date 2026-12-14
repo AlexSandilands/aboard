@@ -1221,15 +1221,22 @@ its project's. No machine owns a task there. The pick only says where it will ru
 ### Waiting for a machine
 
 `machineWait` in contracts says why a machine can't take a task of a project now, from what it last reported: it is
-offline (or no longer accepts the board), it needs an update first, the project isn't set up there, or no agent the
-board uses is signed in on it. Null means it is ready. Free slots are not part of it: the machine starts its tasks as it
-has room. One function answers Sail, the MCP tools (`fleet.waitFor`) and the web app, so they never disagree.
+offline (or no longer accepts the board), it needs an update first, the project isn't set up there, the board has no
+provider switched on, or no agent the board uses is signed in on it. Null means it is ready. Free slots are not part of it: a task
+that only waits for room is an ordinary Planned one (below). One function answers Sail, the MCP tools (`fleet.waitFor`) and the web app, so they never disagree.
 
 On a cloud board a task in Planned whose machine can't take it says "Waiting for <machine>" with the reason, on the chip, on
 the card and to agents. Start planned checks before it hands over (`canTakeNow` in `startOn.ts`) and leaves the task
 alone, with no failed run. A machine that goes away during the hand-over ends the run skipped, with its key released
 (`MachineWaitError`), so Sail starts the task once the machine is back. A local board keeps its rule: the run fails
 with the reason, for the user to retry.
+
+**Only as many as it has room for.** On a cloud board Start planned hands a machine no more flagged tasks than it can start
+(`handsOverByRoom`, `machineRoom` in `startPlanned.ts`): its limit, less its runs and agents at work, the tasks it was
+handed and hasn't started, and those on their way. The rest stay on the board, where they can be edited and set to another
+machine, and go as room frees. Quiet hours and the daily caps aren't counted, since the machine goes by its own clock; in
+them it holds at most that many unstarted tasks. A local board hands over every flagged task at once, since it may be off
+when the machine has room.
 
 ### A machine's note and its limit
 

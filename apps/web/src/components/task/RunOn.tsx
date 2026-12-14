@@ -158,7 +158,11 @@ export function RunOnItems({
                       aria-hidden
                       className={cn(
                         "size-1.5 rounded-full",
-                        option.disabled || option.group === "offline" ? "bg-muted-foreground/50" : "bg-success",
+                        option.disabled || option.group === "offline"
+                          ? "bg-muted-foreground/50"
+                          : option.group === "waiting"
+                            ? "bg-warning"
+                            : "bg-success",
                       )}
                     />
                   ) : null}
@@ -167,7 +171,10 @@ export function RunOnItems({
                   className={cn(
                     "text-xs break-all",
                     option.needsSetUp ? "text-warning-foreground" : "text-muted-foreground",
-                    option.state?.state === "ready" && option.state.folder && "font-mono text-[11px]",
+                    option.group === "ready" &&
+                      option.state?.state === "ready" &&
+                      option.state.folder &&
+                      "font-mono text-[11px]",
                   )}
                 >
                   {option.detail}

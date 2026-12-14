@@ -89,6 +89,8 @@ export interface CheckContext<C> {
    * start runs no agent here. Unset on a runner.
    */
   handsOver?: (taskId: string) => boolean;
+  /** Whether a machine is handed only as many tasks as it has room to start (Placement.handsOverByRoom). */
+  handsOverByRoom?: boolean;
   /**
    * Whether this server acts on the task's candidates (Placement.owns): false for a task a machine that runs Sail
    * holds. The engine drops the others anyway; a check that shares out room leaves them out first.

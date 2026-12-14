@@ -27,7 +27,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useRescanAgentModels, useUpdateSettings } from "~/state/mutations";
-import { useAgentModels, useT3ModelCatalog } from "~/state/queries";
+import { useAgentModels, useInCloud, useT3ModelCatalog } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
 import { BlurInput } from "../BlurInput";
 import {
@@ -120,6 +120,7 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
   const anyCli = shown.some((p) => p !== "t3");
   const scanned = useAgentModels(anyCli);
   const rescan = useRescanAgentModels();
+  const inCloud = useInCloud();
   const profiles = settings.modelProfiles;
 
   // The item the user picked; a reload keeps the one in the URL hash, and a link to a tier or custom model (search,
@@ -153,7 +154,8 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
         <SettingsSectionHeader
           title="Models"
           headerAction={
-            anyCli ? (
+            // The CLIs are on the machines, so a board in the cloud offers the models it knows.
+            anyCli && !inCloud ? (
               <Button
                 size="xs"
                 variant="ghost-muted"

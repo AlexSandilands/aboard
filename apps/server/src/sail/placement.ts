@@ -45,6 +45,11 @@ export interface Placement {
    * starts it (fleet.md#handing-over-at-start). Such a start runs no agent here. A board's only.
    */
   handsOver?(taskId: string): boolean;
+  /**
+   * Hand a machine only as many tasks as it has room to start, so the rest can still be changed on the board and set to
+   * another machine. A cloud server's: a board at home may be off when the machine has room, so it hands over all.
+   */
+  handsOverByRoom?: boolean;
 }
 
 /** Orchestrate's shortest interval: the board is away for the standby no sooner than this many of them. */
@@ -124,6 +129,7 @@ export function boardPlacement(
 export function cloudPlacement(onBoard: Placement, canTake: (taskId: string) => boolean): Placement {
   return {
     ...onBoard,
+    handsOverByRoom: true,
     runsHere: (automation) => runsWithoutComputer(automation) || automation.key === SAIL_START_PLANNED,
     owns: (candidate, automation) =>
       onBoard.owns(candidate, automation) &&

@@ -21,11 +21,13 @@ machine has nowhere to run by default.
   no fallback, and waiting isn't a failed run.
 - **Nothing picks a machine for the user.** A task with neither a machine nor a project default stays in Planned and
   asks for one. An agent passes on a machine the user named, and otherwise asks.
-- **Ready means online, project set up and an agent signed in.** Free slots don't count: the machine starts its tasks as
-  it has room, up to a limit the board keeps for each machine.
+- **Ready means online, project set up and an agent signed in.** Free slots don't count. A
+  machine is handed only as many tasks as it has room to start, by a limit the board keeps for each; the rest stay on
+  the board and can still change.
 
 ## Consequences
 
+- A task handed over just before the machine's quiet hours or daily cap waits there, and needs a reassign to change.
 - An offline machine can be chosen. The task starts when it is back.
 - A task can wait a long time for one machine while another is idle. The user changes the machine.
 - Choosing by load or by what a machine is good at would need a decision of its own. A machine's note is for people and

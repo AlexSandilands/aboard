@@ -178,7 +178,7 @@ export function canChooseRunOn(
 }
 
 /** Which part of the menu a machine sits in (docs/features/fleet.md#choosing-the-machine). */
-export type RunOnGroup = "ready" | "set-up" | "offline";
+export type RunOnGroup = "ready" | "set-up" | "waiting" | "offline";
 
 export interface RunOnOption {
   /** What `PUT run-on` takes: null follows the project, `here`, or a machine's id. */
@@ -291,7 +291,9 @@ export function runOnOptions(
             ? "offline"
             : state.state === "not-set-up"
               ? "set-up"
-              : "ready",
+              : wait
+                ? "waiting"
+                : "ready",
         needsSetUp: state.state === "not-set-up",
       };
     }),
@@ -305,23 +307,25 @@ const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
   update: "Needs an update",
   "not-set-up": "Not set up",
   "signed-out": "No agent signed in",
+  "no-provider": "No provider switched on",
 };
 
 const GROUP_LABELS: Record<RunOnGroup, string> = {
   ready: "Ready",
   "set-up": "Needs setting up",
+  waiting: "Can't start tasks now",
   offline: "Can't be reached",
 };
 
 /**
- * The menu in its parts: the project default and this machine first, then machines under Ready, Needs setting up and
- * Can't be reached, each in the board's order. Empty parts are left out.
+ * The menu in its parts: the project default and this machine first, then machines under Ready, Needs setting up, Can't
+ * start tasks now and Can't be reached, each in the board's order. Empty parts are left out.
  */
 export function runOnGroups(options: readonly RunOnOption[]): Array<{ label: string | null; options: RunOnOption[] }> {
   const groups: Array<{ label: string | null; options: RunOnOption[] }> = [
     { label: null, options: options.filter((o) => !o.group) },
   ];
-  for (const group of ["ready", "set-up", "offline"] as const) {
+  for (const group of ["ready", "set-up", "waiting", "offline"] as const) {
     const inGroup = options.filter((o) => o.group === group);
     if (inGroup.length > 0) groups.push({ label: GROUP_LABELS[group], options: inGroup });
   }

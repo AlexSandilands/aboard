@@ -274,7 +274,10 @@ on a computer nothing below applies. On a cloud server:
 - **Run on** has **No machine** where a board has This machine. A task with no machine says **Choose a machine**, one whose
   machine can't take it now **Waiting for <machine>**. The picker offers machines that are offline too, and shows each
   one's note and how many tasks it runs at once ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
-- **Settings** replaces what sets up the user's computer (providers, issue import's agent, local review, the terminal) with a note, shows a
+- **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
+  board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
+  no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
+- **Settings** replaces what sets up the user's computer (issue import's agent, local review, the terminal) with a note, shows a
   project's repository in place of its folder, and gives the command a machine connects with in place of **Add machine**.
   The settings search leaves the same rows out (`rowIsShown`).
 - **Add project** takes a repository address or a name.

@@ -35,6 +35,11 @@ describe("why a machine can't take a task now", () => {
     expect(reasonOf(out)).toBe("signed-out");
   });
 
+  it("is the board itself when it has no provider on, unless it didn't say which it uses", () => {
+    expect(machineWait(engine, app, [])).toMatchObject({ reason: "no-provider" });
+    expect(machineWait(engine, app, undefined)).toBeNull();
+  });
+
   it("stops nothing on what the machine hasn't said, or a project that needs no folder", () => {
     expect(reasonOf({ projectsSetUp: null, logins: null, runsSail: null })).toBeNull();
     expect(reasonOf({ projectsSetUp: [] }, { id: "general", title: "General", repository: null })).toBeNull();
