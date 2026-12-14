@@ -440,6 +440,11 @@ export const RUN_REQUEST_TTL_MS = 60 * 60_000;
 
 /** How many of a pinned automation's runs per project go to its machine as history. */
 const PINNED_HISTORY = 200;
+/**
+ * How far back a machine that takes over other people's PRs is told what was done on them. An older review is read back
+ * from its marker on the git host.
+ */
+const REPO_PR_HISTORY_DAYS = 30;
 /** How long a retry of a machine's task-less run keeps being sent to it, for a machine that is away a while. */
 const RETRY_SYNC_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -1122,6 +1127,18 @@ export function createSailService(
       variables: variablesFor((projectId) => projects.has(projectId)),
       approvals: repos.gated(),
       ...(projectWork ? { work } : {}),
+      otherPrs: work
+        .filter((w) => w.automation === SAIL_REVIEW_PRS)
+        .map(({ projectId }) => ({
+          projectId,
+          linked: repos.links.openTaskPrs(projectId),
+          reviews: repos.repoPrReviews.toldElsewhere(
+            projectId,
+            machineId,
+            replacedAt,
+            new Date(core.now().getTime() - REPO_PR_HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+          ),
+        })),
       pinnedProjects: [...new Set(work.map((w) => w.projectId))],
       // What was done of its work elsewhere, or by the install it replaced, so it isn't done again.
       history: work.flatMap(({ automation, projectId }) =>
@@ -1695,6 +1712,8 @@ export function createSailService(
         autoPaused: repos.sailAutoPauses.paused().map((p) => ({ automation: p.automation, projectId: p.projectId })),
         variables: variablesFor(() => true),
         approvals: repos.gated(),
+        // A board on a computer reviews other people's PRs itself.
+        otherPrs: [],
         pinnedProjects,
         // What the pinned automations did here, so the machine doesn't do a slot or a check item again.
         history: pinnedHere.flatMap((key) =>

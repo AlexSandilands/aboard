@@ -281,7 +281,7 @@ describe("Orchestrate from a cloud server", () => {
     expect(looks()).toHaveLength(1);
     await link(false);
     const wait = board.integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE)!.wait;
-    expect(() => requestOrchestrateRun(board.services, project.id, new Date(), wait)).toThrow("can't run in App now");
+    expect(() => requestOrchestrateRun(board.services, project.id, new Date(), wait)).toThrow("can't run in App on");
   });
 
   it("starts nothing on a machine whose version can't do it", async () => {

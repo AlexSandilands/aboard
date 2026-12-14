@@ -401,6 +401,7 @@ export function createServices(deps: ServiceDeps): Services {
       detail: (id) => tasks.service.detail(id),
       keepUsage: (machineId, taskId, rows) => usage.keepFromMachine(machineId, taskId, rows),
       keepRun: (run, machine) => all!.sail.keepFromMachine(run, machine),
+      keepRepoPr: (reviewed, machineId) => all!.repoPrReviews.keepFromMachine(reviewed, machineId),
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
       endMachineRuns: (machineId, error, taskId) => void all!.sail.endMachineRuns(machineId, error, taskId),
@@ -418,7 +419,12 @@ export function createServices(deps: ServiceDeps): Services {
     heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,
     runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),
-    repoPrReviews: createRepoPrReviewsService(core, { notifications }),
+    repoPrReviews: createRepoPrReviewsService(core, {
+      notifications,
+      attention,
+      tasks: () => all!.tasks,
+      ...(role === "runner" ? { report: (reviewed) => workingCopies.logRepoPr(reviewed) } : {}),
+    }),
     taskSessions: createTaskSessionsService(core, {
       tasks: () => all!.tasks,
       projects,

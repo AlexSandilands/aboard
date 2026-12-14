@@ -31,3 +31,6 @@ ALTER TABLE fleet ADD COLUMN replaced_at TEXT;
 -- On a cloud server: what waits for the owner's yes (AutomationProposal), and the last yes they gave (AutomationApproval).
 ALTER TABLE sail_custom ADD COLUMN proposal_json TEXT;
 ALTER TABLE sail_custom ADD COLUMN approval_json TEXT;
+
+-- On a cloud server: the machine that last said what it did on another person's PR. NULL where this server did it.
+ALTER TABLE repo_pr_reviews ADD COLUMN machine_id TEXT;

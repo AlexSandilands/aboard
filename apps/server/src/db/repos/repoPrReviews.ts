@@ -1,26 +1,5 @@
-import type { EscalationReason, RepoPrOutcome } from "@repo/contracts";
+import type { EscalationReason, RepoPrOutcome, RepoPrReviewState } from "@repo/contracts";
 import type { Sql } from "./sql.ts";
-
-/** What Sail last did on another person's PR (Review PRs' second source). */
-export interface RepoPrReviewState {
-  host: string;
-  repo: string;
-  number: number;
-  projectId: string;
-  url: string;
-  title: string;
-  author: string | null;
-  headOid: string;
-  round: number;
-  outcome: RepoPrOutcome;
-  reason: EscalationReason | null;
-  reasonDetail: string | null;
-  handoffCommentId: string | null;
-  handoffCommentUrl: string | null;
-  taskId: string | null;
-  readySince: string | null;
-  updatedAt: string;
-}
 
 interface Row {
   host: string;
@@ -40,6 +19,7 @@ interface Row {
   task_id: string | null;
   ready_since: string | null;
   updated_at: string;
+  machine_id: string | null;
 }
 
 const toState = (r: Row): RepoPrReviewState => ({
@@ -86,7 +66,22 @@ export function createRepoPrReviewsRepo(sql: Sql) {
         .all<Row>("SELECT * FROM repo_pr_reviews WHERE ready_since IS NOT NULL ORDER BY ready_since, number")
         .map(toState);
     },
-    upsert(s: RepoPrReviewState): void {
+    /** What is kept of a project's PRs, changed since `since`, that isn't this machine's own word since `own`. */
+    toldElsewhere(projectId: string, machineId: string, own: string, since: string): RepoPrReviewState[] {
+      return sql
+        .all<Row>(
+          `SELECT * FROM repo_pr_reviews
+           WHERE project_id = ? AND updated_at >= ? AND (machine_id IS NOT ? OR updated_at < ?)
+           ORDER BY host, repo, number`,
+          projectId,
+          since,
+          machineId,
+          own,
+        )
+        .map(toState);
+    },
+    /** `machineId`: the machine that says so, on a cloud server. */
+    upsert(s: RepoPrReviewState, machineId: string | null = null): void {
       sql.run("DELETE FROM repo_pr_reviews WHERE host = ? AND repo = ? AND number = ?", s.host, s.repo, s.number);
       sql.insert("repo_pr_reviews", {
         host: s.host,
@@ -106,6 +101,7 @@ export function createRepoPrReviewsRepo(sql: Sql) {
         task_id: s.taskId,
         ready_since: s.readySince,
         updated_at: s.updatedAt,
+        machine_id: machineId,
       });
     },
     /** Lifts a PR off Needs you; true when it was on it. */

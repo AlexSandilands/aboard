@@ -24,8 +24,8 @@ import type { Automation, Candidate, Standby } from "./types.ts";
 /**
  * The built-in automations a runner runs over the tasks it holds: the ones that carry a task from Planned to merged,
  * and Task sessions for the sessions the board's Orchestrate asked for on them (passed on as held edits). The rest are
- * about the board (its lanes, digests, recurring tasks, other people's PRs, Orchestrate's look over a project) and
- * stay there.
+ * about the board (its lanes, digests, recurring tasks, Orchestrate's look over a project) and stay there. So do other
+ * people's PRs on a board at home; a cloud server gives each project's to its machine (`reviewsOthersIn`).
  */
 export const RUNNER_AUTOMATIONS: ReadonlySet<string> = new Set([
   SAIL_START_PLANNED,
@@ -44,6 +44,8 @@ export interface Placement {
    * `owns` is only asked of what a check found. Everywhere when unset.
    */
   looksAt?(automation: Automation, projectId: string): boolean;
+  /** Whether other people's PRs in the project, which belong to no task, are this server's to review. True when unset. */
+  reviewsOthersIn?(projectId: string): boolean;
   /**
    * In the cloud: the machine this run is sent to, for work no machine holds a task for (ADR 0032). Settled when the run
    * is recorded, so a change of machine meanwhile never has it run twice. Null runs where everything else does.
@@ -242,6 +244,8 @@ export function runnerPlacement(
       const custom = customOf(services(), automation.key);
       return custom?.trigger.kind !== "schedule" || ownsWork(automation, custom, projectId);
     },
+    // A board on a computer reviews them itself; a cloud server gives each project's to one machine.
+    reviewsOthersIn: (projectId) => services().runnerSail.ownsWork(SAIL_REVIEW_PRS, projectId) === true,
     owns(candidate, automation) {
       const s = services();
       if (candidate.taskId) {

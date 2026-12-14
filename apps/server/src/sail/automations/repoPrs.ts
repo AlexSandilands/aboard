@@ -4,7 +4,6 @@ import {
   taskLabel,
   REVIEW_POLL_FAILED_KEY_PREFIX,
   SAIL_REVIEW_PRS,
-  SAIL_ACTOR,
   BRAND,
   BUILTIN_REVIEW_SKILL_BODY,
   DEFAULT_SENSITIVE_PATHS,
@@ -25,14 +24,13 @@ import {
   type RepoPrMode,
   type RepoPrOutcome,
   type RepoPrReviewRunOutput,
-  type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
 import { StaleReviewError, isTransientHostError, rateLimitOf, type RepoPr } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
-import { readyNoticeKey, type RepoPrReviewState } from "../../services/repoPrReviews.ts";
+import { readyNoticeKey } from "../../services/repoPrReviews.ts";
 import type { Services } from "../../services/types.ts";
 import {
   WorktreeHeadError,
@@ -227,6 +225,10 @@ export async function otherPrsPolled(): Promise<void> {
 /** Numbers of the repository's PRs a task works on: those are the task source's (and Fix PRs'). */
 function taskPrNumbers(services: Services, projectId: string, host: string, repo: string): Set<number> {
   const numbers = new Set<number>();
+  // On a machine, the PRs of tasks it doesn't hold, as its board last said.
+  for (const pr of services.runnerSail.linkedPrs(projectId)) {
+    if (pr.host === host && pr.repo === repo) numbers.add(pr.number);
+  }
   for (const task of services.tasks.summaries({ projectId })) {
     // A manual task is the user's own (an escalation's included): its PR stays Sail's to look at.
     if (task.manual || task.archivedAt !== null) continue;
@@ -286,7 +288,7 @@ async function pollProject(
         if (gate.length > 0 || !settings.approve) {
           const why = gate.length > 0 ? gate.join("; ") : APPROVE_OFF;
           if (why !== state.reasonDetail) {
-            services.repoPrReviews.record({ ...state, reasonDetail: why, updatedAt: new Date().toISOString() });
+            services.repoPrReviews.rewait(state, why);
           }
           continue;
         }
@@ -368,6 +370,7 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
   for (const { project, config } of ctx.projects) {
     // A project with no folder has no repository to read (General): that is its nature, not a failed read.
     if (config.otherPrs !== true || !project.workspaceRoot) continue;
+    if (ctx.reviewsOthersIn?.(project.id) === false) continue;
     const settings = otherPrsSettings(config);
     if (settings.authors.size === 0) continue;
     const fingerprint = JSON.stringify({ ...settings, authors: [...settings.authors].sort() });
@@ -694,87 +697,6 @@ export function settleDecision(
   return { outcome: "approved", reason: null, why: "", checklist: [] };
 }
 
-// ── Board writes ─────────────────────────────────────────────────────────
-
-const isOpenTask = (t: TaskSummary) => t.archivedAt === null && t.status !== "done";
-
-/** The open manual task for the PR: the one remembered, else one linking it, else one titled after it. */
-function findTask(services: Services, item: RepoPrData, state: RepoPrReviewState | null): TaskSummary | null {
-  if (state?.taskId) {
-    try {
-      const task = services.tasks.summary(state.taskId);
-      if (isOpenTask(task)) return task;
-    } catch {
-      // Deleted since.
-    }
-  }
-  const tasks = services.tasks.summaries({ projectId: item.projectId }).filter(isOpenTask);
-  return (
-    tasks.find((t) =>
-      t.links.some(
-        (l) =>
-          l.kind === "pr" &&
-          ((l.ref &&
-            l.ref.host === item.host &&
-            l.ref.repo.toLowerCase() === item.repo &&
-            l.ref.number === item.number) ||
-            l.url === item.url),
-      ),
-    ) ??
-    tasks.find((t) => t.title.startsWith(`Review PR #${item.number}:`)) ??
-    null
-  );
-}
-
-/** Closes the PR's hand-off task: Sail approved it after all, or the user resumed it. */
-function closeTask(services: Services, item: RepoPrData, state: RepoPrReviewState | null, note: string): string | null {
-  const task = findTask(services, item, state);
-  if (!task) return null;
-  services.tasks.addNote(task.id, note, SAIL_ACTOR);
-  if (task.attentionRequest) services.attention.clear(task.id, SAIL_ACTOR);
-  services.tasks.move(task.id, { status: "done" }, SAIL_ACTOR);
-  services.repoPrReviews.clearTask(item.host, item.repo, item.number);
-  return task.id;
-}
-
-/** Finds or makes the manual task for a real escalation; asks for attention only when it is new or the reason changed. */
-function escalateTask(
-  services: Services,
-  item: RepoPrData,
-  state: RepoPrReviewState | null,
-  input: { reason: EscalationReason; why: string; checklist: readonly string[]; summary: string; commentUrl: string },
-): string {
-  const text = [
-    `**Why:** ${ESCALATION_REASON_TEXT[input.reason]}: ${input.why}`,
-    "",
-    `**What it does:** ${input.summary.trim()}`,
-    "",
-    "**To look at:**",
-    ...(input.checklist.length > 0 ? input.checklist.map((c) => `- [ ] ${c}`) : ["- [ ] The PR as a whole"]),
-    "",
-    `[Sail's comment](${input.commentUrl}) · [the PR](${item.url}). Reply on the PR with \`/sail resume\` to hand it back to Sail, or \`/sail stop\` to keep it off this PR.`,
-  ].join("\n");
-  const existing = findTask(services, item, state);
-  if (existing) {
-    services.tasks.addNote(existing.id, `Sail handed PR #${item.number} over again.\n\n${text}`, SAIL_ACTOR);
-    if (state?.reason !== input.reason) {
-      services.attention.request(existing.id, `PR #${item.number}: ${input.why}`, SAIL_ACTOR);
-    }
-    return existing.id;
-  }
-  const created = services.tasks.create({
-    projectId: item.projectId,
-    title: `Review PR #${item.number}: ${item.title}`.slice(0, 200),
-    description: text,
-    manual: true,
-    labels: ["review"],
-    links: [{ value: item.url }],
-    actor: SAIL_ACTOR,
-  });
-  services.attention.request(created.id, `PR #${item.number}: ${input.why}`, SAIL_ACTOR);
-  return created.id;
-}
-
 // ── The action ───────────────────────────────────────────────────────────
 
 /** Resolves Sail's own threads the review says are fixed or whose dispute it accepted; replies where it says why. */
@@ -969,48 +891,37 @@ export async function actRepoPr(
 
   const resolvedThreads = await settleThreads(gitHosts, item, verdict);
   const at = new Date().toISOString();
-  let taskId: string | null = state?.taskId ?? null;
-  if (settled.outcome === "approved") {
-    closeTask(
-      services,
-      item,
-      state,
-      `Sail approved PR #${item.number} at \`${shortSha(item.headOid)}\`: ${verdict.summary.trim()}`,
-    );
-    taskId = null;
-  } else if (item.plan.resumed) {
-    closeTask(services, item, state, `You resumed Sail on PR #${item.number}; it is reviewing it again.`);
-    taskId = null;
-  }
-  if (settled.outcome === "escalated") {
-    taskId = escalateTask(services, item, state, {
-      reason: settled.reason!,
-      why: settled.why,
-      checklist: settled.checklist,
-      summary: verdict.summary,
-      commentUrl: url,
-    });
-  }
   const readySince =
     settled.outcome === "ready" ? (state?.readySince && state.headOid === item.headOid ? state.readySince : at) : null;
-  services.repoPrReviews.record({
-    host: item.host,
-    repo: item.repo,
-    number: item.number,
-    projectId: item.projectId,
-    url: item.url,
-    title: item.title,
-    author: item.author,
-    headOid: item.headOid,
-    round: counted ? round : item.plan.roundsUsed,
-    outcome: settled.outcome,
-    reason: settled.reason,
-    reasonDetail: settled.reason ? settled.why : null,
-    handoffCommentId: handoffComment?.nodeId ?? state?.handoffCommentId ?? null,
-    handoffCommentUrl: handoffComment?.url ?? state?.handoffCommentUrl ?? null,
-    taskId,
-    readySince,
-    updatedAt: at,
+  const { taskId } = services.repoPrReviews.reviewed({
+    closes:
+      settled.outcome === "approved"
+        ? `Sail approved PR #${item.number} at \`${shortSha(item.headOid)}\`: ${verdict.summary.trim()}`
+        : item.plan.resumed
+          ? `You resumed Sail on PR #${item.number}; it is reviewing it again.`
+          : null,
+    handoff:
+      settled.outcome === "escalated"
+        ? { why: settled.why, checklist: settled.checklist, summary: verdict.summary, commentUrl: url }
+        : null,
+    state: {
+      host: item.host,
+      repo: item.repo,
+      number: item.number,
+      projectId: item.projectId,
+      url: item.url,
+      title: item.title,
+      author: item.author,
+      headOid: item.headOid,
+      round: counted ? round : item.plan.roundsUsed,
+      outcome: settled.outcome,
+      reason: settled.reason,
+      reasonDetail: settled.reason ? settled.why : null,
+      handoffCommentId: handoffComment?.nodeId ?? state?.handoffCommentId ?? null,
+      handoffCommentUrl: handoffComment?.url ?? state?.handoffCommentUrl ?? null,
+      readySince,
+      updatedAt: at,
+    },
   });
   if (settled.outcome !== "ready") services.repoPrReviews.clearReady(item.host, item.repo, item.number);
   else {

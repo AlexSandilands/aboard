@@ -49,7 +49,7 @@ import { createBackupSetup } from "./backupSetup.ts";
 import { createBackupKeys, createCloudBackup, type CloudBackup } from "./cloudBackup.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
-import { createGitHosts, gitHostActions, gitHostIssues } from "./gitHosts.ts";
+import { createGitHosts, gitHostActions, gitHostIssues, type GitHostActions } from "./gitHosts.ts";
 import { createGithubHost } from "./githubHost.ts";
 import { createRepoUrls } from "./gitRemote.ts";
 import { createRepositoryAddresses } from "./repositoryAddresses.ts";
@@ -195,6 +195,8 @@ export interface IntegrationOverrides {
   gitHost?: RunHost;
   /** Carries out Sail's agent actions; replaces the T3 and headless runners entirely. */
   sailRunner?: Runner;
+  /** What Sail's automations read and post instead of the git hosts. */
+  sailGitHosts?: GitHostActions;
   /** Git for Sail's worktrees (the runner and their cleanup). */
   sailGit?: RunGit;
   /** Runs one headless Sail agent (`claude -p`) to the end. */
@@ -702,16 +704,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bus: deps.bus,
     runner,
     runGit: gateFetches(overrides.sailGit ?? defaultRunGit, repoGate),
-    gitHosts: gitHostActions(hosts, merges, {
-      mergeAutoMergeTask: (taskId, input, actor) =>
-        mergeTaskPr({ services: deps.services(), merges, hosts }, taskId, input, actor),
-      rereadPr: async (link) => {
-        if (link.kind === "pr" && link.ref) await poller.reread({ ...link, ref: link.ref }, { quiet: true });
-      },
-    }),
-    // Other people's PRs are the board's to review: a runner reads no repository of its own for them.
+    gitHosts:
+      overrides.sailGitHosts ??
+      gitHostActions(hosts, merges, {
+        mergeAutoMergeTask: (taskId, input, actor) =>
+          mergeTaskPr({ services: deps.services(), merges, hosts }, taskId, input, actor),
+        rereadPr: async (link) => {
+          if (link.kind === "pr" && link.ref) await poller.reread({ ...link, ref: link.ref }, { quiet: true });
+        },
+      }),
     repoOf: async (project) => {
-      if (isRunner) return null;
       const url = await repoUrls(project.workspaceRoot);
       return url ? remoteRepo(url) : null;
     },

@@ -169,6 +169,65 @@ export const RepoPrReviewRunOutput = z.object({
 });
 export type RepoPrReviewRunOutput = z.infer<typeof RepoPrReviewRunOutput>;
 
+// ── What is kept of each PR ──────────────────────────────────────────────
+
+/** What Sail last did on another person's PR, which the server that reviews it keeps (and a cloud server, from it). */
+export const RepoPrReviewState = z.object({
+  host: z.string(),
+  repo: z.string(),
+  number: z.number().int(),
+  projectId: z.string(),
+  url: z.string(),
+  title: z.string(),
+  author: z.string().nullable(),
+  headOid: z.string(),
+  round: z.number().int(),
+  outcome: RepoPrOutcome,
+  /** The hand-off's reason and its one line, for `escalated` and `ready`. */
+  reason: EscalationReason.nullable(),
+  reasonDetail: z.string().nullable(),
+  handoffCommentId: z.string().nullable(),
+  handoffCommentUrl: z.string().nullable(),
+  /** The manual task of a hand-off: the board's own, so null on a machine. */
+  taskId: z.string().nullable(),
+  /** Set while it waits for the user's approval. */
+  readySince: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type RepoPrReviewState = z.infer<typeof RepoPrReviewState>;
+
+/** A hand-off only the user can settle, as its manual task says it. */
+export const RepoPrHandoff = z.object({
+  why: z.string(),
+  checklist: z.array(z.string()),
+  summary: z.string(),
+  commentUrl: z.string(),
+});
+export type RepoPrHandoff = z.infer<typeof RepoPrHandoff>;
+
+/**
+ * What a review did, for the board to keep: the PR's state, and what becomes of its manual task. From a machine it
+ * travels in the change log, with the board's id for the project (docs/features/cortex.md#other-peoples-pull-requests).
+ */
+export const RepoPrReviewed = z.object({
+  state: RepoPrReviewState.omit({ taskId: true }),
+  /** Closes the manual task of an earlier hand-off, with this note: Sail approved the PR after all, or was resumed. */
+  closes: z.string().nullable(),
+  /** Makes the manual task, or adds to the one there is. */
+  handoff: RepoPrHandoff.nullable(),
+});
+export type RepoPrReviewed = z.infer<typeof RepoPrReviewed>;
+
+/** What a cloud server tells the machine that reviews other people's PRs in one of its projects. */
+export const MachineRepoPrs = z.object({
+  projectId: z.string(),
+  /** The open PRs the board's tasks work on, which aren't reviewed as other people's. */
+  linked: z.array(z.object({ host: z.string(), repo: z.string(), number: z.number().int() })),
+  /** What another machine last did on PRs there, so this one goes on from it. */
+  reviews: z.array(RepoPrReviewState),
+});
+export type MachineRepoPrs = z.infer<typeof MachineRepoPrs>;
+
 // ── Settings ─────────────────────────────────────────────────────────────
 
 /** The sensitive paths a new board starts with: CI and tooling, code owners and lockfiles. */

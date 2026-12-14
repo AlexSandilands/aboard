@@ -84,6 +84,8 @@ export interface CheckContext<C> {
   gitHosts?: GitHostActions;
   /** The repository a project's folder pushes to (its `origin`), or null when it has none the board can read. */
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
+  /** Whether other people's PRs in the project are this server's to review (Placement.reviewsOthersIn). */
+  reviewsOthersIn?: (projectId: string) => boolean;
   /** Set on a runner whose board is away, for the automation that stands in for it there (Placement.standby). */
   standby?: Standby;
   /**

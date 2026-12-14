@@ -190,6 +190,9 @@ export function createSailEngine(deps: {
           run: started,
           actor: SAIL_ACTOR,
           update,
+          ...(deps.placement?.reviewsOthersIn
+            ? { reviewsOthersIn: (projectId: string) => deps.placement!.reviewsOthersIn!(projectId) }
+            : {}),
           ...(standby ? { standby } : {}),
         });
       const result = await self(() => asRequester(requester, perform));

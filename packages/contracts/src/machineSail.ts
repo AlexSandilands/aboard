@@ -3,6 +3,7 @@ import { SailEngineSettings, SailRun, SailSetting } from "./sail.ts";
 import { AutomationVariables } from "./automationVariables.ts";
 import { MachineConnection } from "./fleet.ts";
 import { CopiedProject } from "./workingCopies.ts";
+import { MachineRepoPrs } from "./repoPrReview.ts";
 import { SailWork } from "./workPlace.ts";
 
 // Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): a runner runs the same
@@ -97,6 +98,8 @@ export const MachineSailConfig = z.object({
    * board on a computer, whose machines go by that.
    */
   work: z.array(SailWork).optional(),
+  /** For each project in `work` whose other people's PRs the machine reviews, what only the board knows of them. */
+  otherPrs: z.array(MachineRepoPrs).default([]),
   /** The board has the approval gate (approvals.ts): the machine starts no task the owner hasn't approved. */
   approvals: z.boolean().default(false),
 });

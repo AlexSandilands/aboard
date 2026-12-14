@@ -16,6 +16,7 @@ import {
   type HandoverFork,
   type AgentSessionSnapshot,
   type T3ThreadSnapshot,
+  type RepoPrReviewed,
   type SailRun,
   type CopiedUsage,
   type HandOverRequest,
@@ -199,6 +200,8 @@ export function createHoldsService(
     keepUsage: (machineId: string, taskId: string, rows: readonly CopiedUsage[]) => void;
     /** Keeps a run the machine's own Sail made, inside the write that applies its entry. */
     keepRun?: (run: SailRun, machine: RunMachine) => void;
+    /** Keeps what the machine's Sail did on another person's PR, inside the write that applies its entry. */
+    keepRepoPr?: (reviewed: RepoPrReviewed, machineId: string) => void;
     /** Raises a notification the machine raised, by this board's switches. */
     notify?: (input: NotifyInput) => void;
     /** Marks read what the machine marked read. */
@@ -428,6 +431,7 @@ export function createHoldsService(
       // The flag would ask for something about a task that is elsewhere now.
       return deps.keepRun?.(lost ? { ...run, needsAttention: false } : run, { id: machine.id, name: machine.name });
     }
+    if (entry.kind === "repo_pr") return deps.keepRepoPr?.(entry.payload, machine.id);
     if (entry.kind === "notice") {
       if (lost) return;
       const { payload } = entry;

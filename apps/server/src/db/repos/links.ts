@@ -117,6 +117,19 @@ export function createLinksRepo(sql: Sql) {
         kind,
       );
     },
+    /** The PRs the project's tasks work on that may still be open. A manual task's is the user's to look at, not its work. */
+    openTaskPrs(projectId: string): Array<{ host: string; repo: string; number: number }> {
+      return sql.all<{ host: string; repo: string; number: number }>(
+        `SELECT DISTINCT json_extract(l.ref_json, '$.host') AS host, lower(json_extract(l.ref_json, '$.repo')) AS repo,
+                json_extract(l.ref_json, '$.number') AS number
+         FROM task_links l JOIN tasks t ON t.id = l.task_id
+         WHERE t.project_id = ? AND t.manual = 0 AND t.archived_at IS NULL AND t.deleted_at IS NULL
+           AND l.kind = 'pr' AND l.ref_json IS NOT NULL
+           AND COALESCE(json_extract(l.snapshot_json, '$.state'), 'open') NOT IN ('merged', 'closed')
+         ORDER BY host, repo, number`,
+        projectId,
+      );
+    },
     /** Every thread link to one T3 thread (a bulk planning session links it from each of its tasks), oldest first. */
     byThread(environmentId: string, threadId: string): LinkRow[] {
       return sql.all<LinkRow>(

@@ -4,6 +4,7 @@ import {
   isRetried,
   MachineSailConfig,
   RETRIED_PREFIX,
+  type MachineRepoPrs,
   type SailRun,
   type SailSetting,
   type CopiedProject,
@@ -38,6 +39,8 @@ export interface RunnerSailService {
    * cloud server gave it (ADR 0032). Null for a board on a computer, which gives none: pins decide there.
    */
   ownsWork(automation: string, projectId: string): boolean | null;
+  /** The PRs the board's tasks work on in one of this runner's projects, those of tasks held elsewhere included. */
+  linkedPrs(projectId: string): MachineRepoPrs["linked"];
   /** The revision last taken; null when the board never sent one. */
   revision(): string | null;
 }
@@ -172,6 +175,18 @@ export function createRunnerSailService(
         if (!run.machine) deps.logRun?.(retired);
       }
 
+      // What another machine last did on other people's PRs here: this one goes on from it, unless it knows later.
+      for (const { projectId: boardId, reviews } of config.otherPrs) {
+        const projectId = projectFor(boardId);
+        if (!projectId) continue;
+        for (const state of reviews) {
+          const own = repos.repoPrReviews.get(state.host, state.repo, state.number);
+          if (!own || own.updatedAt < state.updatedAt) {
+            repos.repoPrReviews.upsert({ ...state, projectId, taskId: null });
+          }
+        }
+      }
+
       repos.workingCopies.setState(STATE_KEY, JSON.stringify(config));
       repos.workingCopies.setState(GATED_STATE, config.approvals ? "1" : "0");
       fx.sail();
@@ -203,6 +218,7 @@ export function createRunnerSailService(
       if (given === undefined) given = workOf(stored());
       return given ? given.has(`${automation}\n${projectId}`) : null;
     },
+    linkedPrs: (projectId) => stored()?.otherPrs.find((prs) => projectFor(prs.projectId) === projectId)?.linked ?? [],
     revision: () => stored()?.revision ?? null,
   };
 }

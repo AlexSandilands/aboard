@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ApprovingVersion } from "./approvals.ts";
 import { AgentHarness } from "./agentSessions.ts";
 import { renamedChangeLogPayload } from "./legacyNames.ts";
+import { RepoPrReviewed } from "./repoPrReview.ts";
 import { SailRun } from "./sail.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { TaskPrReviewers } from "./prReview.ts";
@@ -240,7 +241,7 @@ export const CopiedProject = z.object({
 });
 export type CopiedProject = z.infer<typeof CopiedProject>;
 
-export const ChangeLogKind = z.enum(["state", "created", "released", "run", "notice"]);
+export const ChangeLogKind = z.enum(["state", "created", "released", "run", "notice", "repo_pr"]);
 export type ChangeLogKind = z.infer<typeof ChangeLogKind>;
 
 const StatePayload = z.object({
@@ -347,6 +348,11 @@ export const ChangeLogEntry = z.discriminatedUnion("kind", [
     ...entryBase(),
     payload: NoticePayload,
   }),
+  /**
+   * What the machine's Sail did on another person's PR, or how one's wait for the user ended. `taskId` is "". Added
+   * without raising the format: only a machine a cloud server gave such work to writes one, and that server reads it.
+   */
+  z.object({ kind: z.literal("repo_pr"), ...entryBase(), payload: RepoPrReviewed }),
 ]);
 export type ChangeLogEntry = z.infer<typeof ChangeLogEntry>;
 
