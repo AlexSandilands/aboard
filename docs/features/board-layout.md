@@ -595,6 +595,10 @@ while the menu is open. The close-as and delete dialogs are app-level (`TaskMenu
 set apart, on every task; the bulk menu ends with **Delete N tasks…** ([task-lifecycle](task-lifecycle.md#deleting)). A right-click starts no drag
 (dnd-kit's `PointerSensor` takes the primary button only), opens no panel and leaves the pick alone.
 
+**Copy link** (both menus, and its button when pinned in the panel) copies `<board>/?task=378` (`taskShortUrl`): the task by
+its [number](task-lifecycle.md#numbering) and nothing else. The project scope, the filters and `expanded` stay out,
+since the link names a task, not a view of the board, and they made it hundreds of characters long.
+
 With two or more cards picked (Ctrl/⌘-click, any task card; see [agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)),
 right-clicking a **picked** card opens the bulk menu, headed "N tasks"; right-clicking an unpicked card opens its own.
 Each item applies to the picked cards it fits (`bulkMenu.logic.ts`) and is left out when it fits none, so a mixed pick

@@ -12,6 +12,7 @@ import {
   taskBoardUrl,
   taskHandoffPrompt,
   taskReferenceLine,
+  taskShortUrl,
 } from "./handoff.ts";
 import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./modelTiers.ts";
 
@@ -461,5 +462,20 @@ describe("isFollowUpThread (#234)", () => {
     expect(isFollowUpThread("in_progress", true)).toBe(false);
     expect(isFollowUpThread("review", false)).toBe(false);
     expect(isFollowUpThread("review", undefined)).toBe(false);
+  });
+});
+
+describe("taskShortUrl", () => {
+  it("names the task by its number", () => {
+    expect(taskShortUrl("http://127.0.0.1:4317", { number: 378 })).toBe("http://127.0.0.1:4317/?task=378");
+    expect(taskShortUrl("http://127.0.0.1:4317/", { number: 378, numberPrefix: "" })).toBe(
+      "http://127.0.0.1:4317/?task=378",
+    );
+  });
+
+  it("keeps a machine's prefix", () => {
+    expect(taskShortUrl("http://127.0.0.1:4317", { number: 7, numberPrefix: "E" })).toBe(
+      "http://127.0.0.1:4317/?task=E7",
+    );
   });
 });
