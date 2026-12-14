@@ -27,8 +27,9 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   ([ADR 0026](../../docs/decisions/0026-cortex-sign-in-and-devices.md)). Who is asking is `deviceOf(c)`; what only the
   owner may do goes behind `ownerOnly`, or in `OWNERS_WRITES` when it decides what a task is started with; and a connection that outlives its request asks `services.devices.active`
   again before it sends.
-- A board answers other computers one path, `GET /fleet/connect`, where a machine opens its connection with a `runner`
-  device's credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)). The board's calls go back
+- A board answers other computers two paths: `GET /fleet/connect`, where a machine opens its connection with a `runner`
+  device's credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)), and `/fleet/join`, where it swaps a
+  short code for one ([ADR 0031](../../docs/decisions/0031-a-machine-joins-with-a-short-code.md)). The board's calls go back
   through it into the runner's own app, so a new Fleet call needs nothing for it. Never let the machine ask over it.
 - The other exception is a runner's machine API, `/fleet/*`, which a board on another machine calls with a paired
   token ([ADR 0015](../../docs/decisions/0015-machine-api-auth.md)). Its descriptor, pairing and update routes stay

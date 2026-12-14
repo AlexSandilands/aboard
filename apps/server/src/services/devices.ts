@@ -11,13 +11,20 @@ import { TOUCH_INTERVAL_MS, newCredential, recordFor } from "./credentials.ts";
 export const BROWSER_SESSION_MS = 90 * 24 * 60 * 60 * 1000;
 
 export interface DevicesService {
-  /** Issues a credential. `token` is returned this once. A browser's expires; the others last until revoked. */
-  add(input: { kind: DeviceKind; name: string }): { device: Device; token: string };
+  /**
+   * Issues a credential. `token` is returned this once. A browser's expires; the others last until revoked. With an
+   * `instanceId`, only that install can connect with it (ADR 0031).
+   */
+  add(input: { kind: DeviceKind; name: string; instanceId?: string }): { device: Device; token: string };
   /** The device a credential belongs to, or null for one that is malformed, unknown, expired or revoked. */
   verify(token: string): Device | null;
   /** Whether a device let in earlier still is: what a long-lived connection asks before it sends more. */
   active(id: string): boolean;
   list(): Device[];
+  /** The install a machine's credential was made for; null for one made by hand. */
+  madeFor(id: string): string | null;
+  /** The credentials made for that install, oldest first. */
+  ofInstance(instanceId: string): Device[];
   rename(id: string, name: string): Device;
   /** Its credential stops working at once. Throws NOT_FOUND for an id there is none of. */
   revoke(id: string): void;
@@ -39,7 +46,7 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
     record !== null && (record.expiresAt === null || record.expiresAt > core.now().toISOString());
 
   return {
-    add({ kind, name }) {
+    add({ kind, name, instanceId }) {
       const now = core.now();
       const { id, token, secretHash } = newCredential();
       const record: DeviceRecord = {
@@ -50,6 +57,7 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
         createdAt: now.toISOString(),
         lastUsedAt: null,
         expiresAt: kind === "browser" ? new Date(now.getTime() + BROWSER_SESSION_MS).toISOString() : null,
+        instanceId: instanceId ?? null,
       };
       core.write(() => {
         repo.deleteExpired(now.toISOString());
@@ -71,6 +79,12 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
 
     active: (id) => current(repo.get(id)),
     list: () => repo.list().filter(current).map(deviceOf),
+    madeFor: (id) => repo.get(id)?.instanceId ?? null,
+    ofInstance: (instanceId) =>
+      repo
+        .list()
+        .filter((d) => d.instanceId === instanceId && current(d))
+        .map(deviceOf),
 
     rename(id, name) {
       const record = repo.get(id);

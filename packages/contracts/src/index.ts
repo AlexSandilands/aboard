@@ -75,6 +75,7 @@ export * from "./devices.ts";
 export * from "./approvals.ts";
 export * from "./fleet.ts";
 export * from "./fleetConnection.ts";
+export * from "./fleetJoin.ts";
 export * from "./machineReadiness.ts";
 export * from "./machineWait.ts";
 export * from "./machineService.ts";

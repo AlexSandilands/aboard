@@ -1,6 +1,6 @@
 # 0026 A cloud server has one owner, who signs in with WorkOS, and a credential of its own for each device
 
-Status: Accepted
+Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for the path a machine joins at
 
 Builds what [0025](0025-cortex-cloud-server.md) decided about people and credentials (#341). Amends
 [0003](0003-localhost-guard.md) for the cortex role only; a board and a runner keep it, and

@@ -1,9 +1,9 @@
-import { randomInt } from "node:crypto";
 import type { PairMachineInput, PairedBoard } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
 import { TOUCH_INTERVAL_MS, newCredential, recordFor, sha256 } from "./credentials.ts";
 import { createFailureLimit } from "./failureLimit.ts";
+import { formatCode, newCode, normalizeCode } from "./oneTimeCode.ts";
 
 // A runner's side of pairing (docs/features/fleet.md#pairing, ADR 0015): one-time codes made on the
 // runner itself, exchanged once for a token the board keeps. Only hashes are stored.
@@ -11,18 +11,8 @@ import { createFailureLimit } from "./failureLimit.ts";
 /** How long a pairing code works. Long enough to type it into the board, short enough that a leaked one is stale. */
 export const PAIRING_CODE_TTL_MS = 10 * 60 * 1000;
 
-// No 0/O or 1/I/L, so a code read aloud or retyped can't be got wrong. 12 of 31 symbols is 59 bits.
-const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+/** 59 bits. */
 const CODE_LENGTH = 12;
-
-/** A code as typed: any case, with or without the dashes. */
-const normalizeCode = (code: string): string => code.toUpperCase().replace(/[^0-9A-Z]/g, "");
-
-function newCode(): string {
-  let code = "";
-  for (let i = 0; i < CODE_LENGTH; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
-  return code;
-}
 
 /** A board paired with this runner, as `pair list` shows it. Never carries the token. */
 export interface MachinePairing {
@@ -76,13 +66,13 @@ export function createFleetAuthService(core: Pick<Core, "repos" | "now" | "write
   return {
     createPairingCode() {
       const now = core.now();
-      const code = newCode();
+      const code = newCode(CODE_LENGTH);
       const expiresAt = new Date(now.getTime() + PAIRING_CODE_TTL_MS).toISOString();
       core.write(() => {
         repo.deleteCodes();
         repo.addCode(sha256(code), now.toISOString(), expiresAt);
       });
-      return { code: code.replace(/(.{4})(?=.)/g, "$1-"), expiresAt };
+      return { code: formatCode(code), expiresAt };
     },
 
     pair({ code, board }, peer) {

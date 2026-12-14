@@ -19,10 +19,11 @@ import {
 import { Input } from "~/components/ui/input";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useConnectMachine } from "~/state/fleet";
+import type { JoinCode } from "~/state/joinCodes";
 import { CommandSnippet } from "../settingsLayout";
 import { directRouteFrom, nameFromTarget } from "./fleet.logic";
-
-type Via = ConnectMachineInput["via"];
+import { JoinMachinePart } from "./JoinMachinePart";
+import { addMachineWays, canJoinAt, type AddMachineWay } from "./joinMachine.logic";
 
 /** A labelled field with an optional line under it. */
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => React.ReactNode }) {
@@ -38,22 +39,40 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+const WAY_LABELS: Record<AddMachineWay, string> = {
+  ssh: "Over SSH",
+  code: "With a pairing code",
+  machine: "The machine connects",
+};
+
+const DESCRIPTIONS: Record<AddMachineWay, string> = {
+  ssh: "The board logs in over SSH, installs the runner as a background service, and pairs with it. Nothing is done by hand on the machine. It needs key login, with no password prompt.",
+  code: "For a machine this one can't SSH to, but can reach over Tailscale.",
+  machine:
+    "For a machine this board can't reach, like a laptop that moves around. It opens the connection itself, and again after a restart or a lost network.",
+};
+
 /**
- * Add a machine: over SSH, where the board installs the runner and pairs with it, or with the pairing code of a
- * runner installed by hand (docs/features/fleet.md#connecting-a-machine). `target` prefills the SSH
- * destination, for trying a failed install again.
+ * Add a machine: over SSH, where the board installs the runner and pairs with it, with the pairing code of a
+ * runner installed by hand (docs/features/fleet.md#connecting-a-machine), or with a code the machine joins with, the one
+ * way on a board in the cloud. `target` prefills the SSH destination, for trying a failed install again. `join` comes
+ * from the caller, which makes the code as it opens the window there.
  */
 export function AddMachineDialog({
   data,
+  inCloud,
+  join,
   target: initialTarget = "",
   onClose,
 }: {
   data: FleetResponse;
+  inCloud: boolean;
+  join: JoinCode;
   target?: string;
   onClose: () => void;
 }) {
   const connect = useConnectMachine();
-  const [via, setVia] = useState<Via>("ssh");
+  const [via, setVia] = useState<AddMachineWay>(addMachineWays(inCloud)[0] ?? "machine");
   const [target, setTarget] = useState(initialTarget);
   const [port, setPort] = useState("");
   const [tailscale, setTailscale] = useState(false);
@@ -74,8 +93,16 @@ export function AddMachineDialog({
   const ready =
     via === "ssh" ? target.trim() !== "" && portOk && data.releaseAvailable : route !== null && code.trim() !== "";
 
+  const choose = (next: AddMachineWay) => {
+    setVia(next);
+    // Where the board answers, the code is there at once. Otherwise there is something to set up first.
+    if (next === "machine" && !join.code && !join.making && canJoinAt(data.joinAddress.url, data.joinAddress)) {
+      join.make();
+    }
+  };
+
   const submit = () => {
-    if (!ready || connect.isPending) return;
+    if (via === "machine" || !ready || connect.isPending) return;
     const identity = {
       ...(name.trim() ? { name: name.trim() } : {}),
       ...(prefix.trim() ? { prefix: prefix.trim() } : {}),
@@ -122,24 +149,33 @@ export function AddMachineDialog({
         <DialogHeader>
           <DialogTitle>Add a machine</DialogTitle>
           <DialogDescription>
-            {via === "ssh"
-              ? "The board logs in over SSH, installs the runner as a background service, and pairs with it. Nothing is done by hand on the machine. It needs key login, with no password prompt."
-              : "For a machine this one can't SSH to, but can reach over Tailscale."}
+            {inCloud
+              ? "Run two commands on the computer your agents work on. It connects to this board by itself, and again after a restart or a lost network."
+              : DESCRIPTIONS[via]}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">
-          <ToggleGroup
-            aria-label="How to connect"
-            value={[via]}
-            onValueChange={(next) => {
-              if (next[0] === "ssh" || next[0] === "code") setVia(next[0]);
-            }}
-          >
-            <Toggle value="ssh">Over SSH</Toggle>
-            <Toggle value="code">With a pairing code</Toggle>
-          </ToggleGroup>
+          {inCloud ? null : (
+            <ToggleGroup
+              aria-label="How to connect"
+              className="max-w-full flex-wrap"
+              value={[via]}
+              onValueChange={(next) => {
+                const way = addMachineWays(inCloud).find((w) => w === next[0]);
+                if (way) choose(way);
+              }}
+            >
+              {addMachineWays(inCloud).map((way) => (
+                <Toggle key={way} value={way}>
+                  {WAY_LABELS[way]}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          )}
 
-          {via === "ssh" ? (
+          {via === "machine" ? (
+            <JoinMachinePart data={data} inCloud={inCloud} join={join} onClose={onClose} />
+          ) : via === "ssh" ? (
             <>
               {data.releaseAvailable ? null : (
                 <p className="rounded-lg bg-warning/8 px-3 py-2 text-xs text-warning-foreground dark:bg-warning/16">
@@ -242,9 +278,9 @@ export function AddMachineDialog({
             </ol>
           )}
 
-          {identity}
+          {via === "machine" ? null : identity}
 
-          {connect.error ? (
+          {via !== "machine" && connect.error ? (
             <p
               role="alert"
               className="rounded-lg bg-destructive/8 px-3 py-2 text-xs text-destructive-foreground dark:bg-destructive/16"
@@ -255,11 +291,13 @@ export function AddMachineDialog({
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {via === "machine" && join.status?.state === "joined" ? "Close" : "Cancel"}
           </Button>
-          <Button disabled={!ready || connect.isPending} onClick={submit}>
-            {via === "ssh" ? "Install and connect" : connect.isPending ? "Connecting…" : "Connect"}
-          </Button>
+          {via === "machine" ? null : (
+            <Button disabled={!ready || connect.isPending} onClick={submit}>
+              {via === "ssh" ? "Install and connect" : connect.isPending ? "Connecting…" : "Connect"}
+            </Button>
+          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

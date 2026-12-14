@@ -9,12 +9,13 @@ export interface Caller {
   address: string | null;
 }
 
-const callers = new WeakMap<Request, Caller>();
+/** By context, not by request: a body limit puts another request in its place (hono/body-limit). */
+const callers = new WeakMap<Context, Caller>();
 
-export const setCaller = (c: Context, caller: Caller): void => void callers.set(c.req.raw, caller);
+export const setCaller = (c: Context, caller: Caller): void => void callers.set(c, caller);
 
 /** The device whose credential the guard accepted for this request; null for one that needed none. */
-export const deviceOf = (c: Context): Device | null => callers.get(c.req.raw)?.device ?? null;
+export const deviceOf = (c: Context): Device | null => callers.get(c)?.device ?? null;
 
 /** Where the request came from, through the proxy; null where that can't be told. */
-export const clientAddressOf = (c: Context): string | null => callers.get(c.req.raw)?.address ?? null;
+export const clientAddressOf = (c: Context): string | null => callers.get(c)?.address ?? null;

@@ -53,6 +53,17 @@ export function approveDefaultMachine(repos: Repos, projectId: string, before: s
 }
 
 /**
+ * The owner put the install of the machine `gone` in another's place, inside the write that did: tasks approved for it
+ * are approved for that one. `gone` is nobody's id any more, so each is where its place now says.
+ */
+export function approveMachineReplaced(repos: Repos, gone: string): void {
+  for (const task of repos.tasks.list({ includeArchived: true })) {
+    if (task.approval?.place !== placeText(task.projectId, gone)) continue;
+    repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
+  }
+}
+
+/**
  * Whether the owner's yes covers nothing a start would use: there is none, or the task was moved out of Planned and
  * rewritten with no agent ever started on what was approved. Having been on a machine doesn't count: it can wait there.
  */

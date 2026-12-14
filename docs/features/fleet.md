@@ -440,9 +440,11 @@ server publishes on every change to a machine, its link or an install, so nothin
 - **Routes** are reordered with arrows, removed, and added as an address; every change saves the whole list
   (`PATCH`), which restarts the machine's link. A failed route shows its reason and when it is tried next, counted
   from when the list was read.
-- **Add machine** is a dialog with two tabs, one per way in. Over SSH closes as soon as the install has started,
+- **Add machine** is a dialog with a tab per way in: over SSH, with a pairing code, and
+  [with a code the machine joins with](#joining-with-a-code), the only one on a cloud server. Over SSH closes as soon as the install has started,
   and the install carries on as a row; a failed one has Try again, which reopens the dialog with the destination
   filled in, and Dismiss. On a board with no release to install, the SSH tab says so and its button is off.
+- **A machine that may be a new install** of one the board has lost offers to [replace it](#replacing-a-machine).
 - **Remove** asks in place, and says the runner stays installed and how to remove it.
 
 The server's sentences are shown as they are (`error`, a login's `detail`, an install's `error`), so what the
@@ -492,31 +494,16 @@ machine can open the connection itself ([ADR 0027](../decisions/0027-runners-con
 [cloud server](cortex.md) or to a board on the user's network, and the board sends its calls back through it. Nothing
 above the route changes: held tasks, jobs, Sail and updates work as over any other.
 
-**Joining.** It takes two steps:
+**Joining** takes [a code from the board](#joining-with-a-code). The credential the machine gets for it is an ordinary
+[device](cortex.md#devices) of the kind `runner`.
 
-1. Make the machine a credential on the board: a [device](cortex.md#devices) of the kind `runner`. There is no page for
-   it yet, only REST. On a board, from that computer:
-
-   ```sh
-   curl -X POST http://127.0.0.1:4317/api/devices -H 'content-type: application/json' \
-     -d '{"kind":"runner","name":"Laptop"}'
-   ```
-
-   On a cloud server the signed-in owner makes the same request. `token` in the answer is shown once.
-2. On the machine, with the runner installed:
-
-   ```text
-   $ <id>-server connect https://board.example.com
-   The machine's credential, as the board showed it:
-   This machine connects to desk from now on, as Laptop.
-   Connected.
-   ```
-
-`connect` (`connectCli.ts`) asks for the credential without showing it, or reads it from standard input, never from an
-argument. It asks the board who it is, refuses when the machine already works for another, and writes
+`connect` (`connectCli.ts`) asks the board who it is, refuses when the machine already works for another, and writes
 `connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only. The
 runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
+
+**A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`) and pipe its `token` into
+`connect <address>`. It is refused as an argument, which every user of the computer can read.
 
 **Addresses** follow the board's client ([above](#the-boards-client)): https to anywhere, plain http only to loopback or
 the tailnet. A board at a LAN address therefore needs https in front of it.
@@ -548,9 +535,10 @@ session's transcript and a pasted image, stay far below it.
   it stops is the same as for the other routes ([disconnected machines](#disconnected-machines)).
 - **A credential belongs to the first machine that uses it** (`admit` and `joined` in `integrations/fleet/index.ts`).
   Refused: another machine with it; a machine the board knows only over SSH or an address, until it is removed there; a
-  machine whose earlier credential still works. Revoked, it can be replaced by a new one, and the machine stays the same
-  one with its tasks.
-- **A new machine** is named after its credential and gets a suggested prefix.
+  machine whose earlier credential still works, unless the new one came from a code. Revoked, it can be replaced by a new
+  one, and the machine stays the same one with its tasks.
+- **A new machine** is named after its credential, or after its host when it joined with a code, and gets a suggested
+  prefix.
 - **Only its tasks.** The board sends a machine what is handed to it, over the same calls as before, and a connection can
   ask for nothing.
 
@@ -568,12 +556,97 @@ only its own connection has none.
 
 A board listens on `127.0.0.1`, so a machine elsewhere can't connect to it. `brandEnv("BIND")=private` lets one, off by
 default, for `<id>-server` and for the service's local server (as `brandEnv("BOARD_BIND")`). It listens on every
-interface as [a runner does](#listening-beyond-loopback), and answers another computer `GET /fleet/connect` and nothing
-else: no page, `/api`, `/mcp` or `/events`, decided by the socket's address and not by a header.
+interface as [a runner does](#listening-beyond-loopback), and answers another computer `GET /fleet/connect` and
+`/fleet/join` and nothing else: no page, `/api`, `/mcp` or `/events`, decided by the socket's address and not by a header.
 
 A reverse proxy for https on the board's computer needs no `BIND`, since it reaches the board over loopback. Have it
-forward `/fleet/connect` **only**: the guard refuses anything else that carries a forwarding header, however the board
+forward `/fleet/connect` and `/fleet/join` **only**: the guard refuses anything else that carries a forwarding header, however the board
 listens, but a proxy that adds none is not caught.
+
+The Add machine window says which of the two is missing, and changes neither (`joinAddress` in `GET /api/fleet`: the
+board's tailnet address or a cloud server's public one, and whether it listens there).
+
+### Joining with a code
+
+The user clicks **Add machine** on the board, gets a code, and runs one command with it on the machine
+([ADR 0031](../decisions/0031-a-machine-joins-with-a-short-code.md)):
+
+```text
+$ <id>-server connect https://board.example.com K7P4-9QXM
+This machine connects to desk from now on, as engine.
+Connected.
+```
+
+Left out, the code is asked for, or read from standard input. Case and the dash don't matter.
+
+```text
+ board                                            machine
+ POST /api/fleet/join-codes  → code
+                              GET  /fleet/join  ◄─── which board is this
+                              POST /fleet/join  ◄─── {code, machine: {instanceId, name}}
+ a `runner` device for that install ──────────────►  connection.json
+                              GET  /fleet/connect ◄─ from here on as any machine
+ joined: the install's older credentials are revoked
+```
+
+- **The code** (`services/joinCodes.ts`) has eight characters, works once and for ten minutes. Only its hash is kept, in
+  memory: a restart cancels it, and so does making another. Every code that doesn't work gets the same answer, and ten
+  wrong ones in a minute from one address get none.
+- **Who makes one**: the signed-in owner on a cloud server, this computer on a board. No tool does.
+
+| Route | What |
+| ----- | ---- |
+| `POST /api/fleet/join-codes` | A new code. The only answer that has it |
+| `GET /api/fleet/join-codes/:id` | `waiting`, `taken` (swapped, not connected yet), `joined`, `expired` or `cancelled`, and which machine |
+| `DELETE /api/fleet/join-codes/:id` | Cancels one nobody has used |
+| `GET /fleet/join` | Open to anyone: the product, the instance id and the protocol version |
+| `POST /fleet/join` | Open to anyone with a code, but never to a browser: an `Origin` is refused |
+
+**A machine is its install**: the instance id in its data dir, not its name.
+
+| What joins | What happens |
+| ---------- | ------------ |
+| An install the board knows | It gets its place back, with its name, prefix and tasks. Its old credential works until the new one has connected |
+| Another install, with a name the board has | A machine of its own, "engine 2", which may [replace the old one](#replacing-a-machine) |
+| A machine the board reaches over SSH or an address | Refused, until it is removed there. The code stays good |
+
+**The window** (`JoinMachinePart.tsx`) makes the code as it opens, or as the way is chosen, and asks after it every 2
+seconds (`state/joinCodes.ts`). Closing it cancels a code nobody used. On a cloud server it is the only way offered; at
+home the third, and there it makes no code while the board can't be reached at the address.
+
+`joinBoard` (`integrations/fleet/join.ts`) is the machine's side without the command, for code to call.
+
+### Replacing a machine
+
+A wiped or reinstalled machine is a stranger to the board: it joins as "engine 2", beside an "engine" that never comes
+back. `POST /api/fleet/:id/replace {machineId, instanceId}` puts it in the old one's place (`services/replacements.ts`).
+The window offers it once the machine has joined, and the machine's card later on. Only the user does it: the name is a
+hint, as two computers can share one, so the confirmation asks whether the old install is gone.
+
+**Refused**, with what to do, while the old machine isn't [disconnected](#disconnected-machines), for one the board
+reaches over SSH or an address, and while the new one holds tasks or has a run going. `replaces.refusal` on the new machine
+in `GET /api/fleet` has the reason.
+
+**The old record stays** and takes over the new install's id and connection, in one write. So everything that names it
+stands: name, prefix, note, limits, the projects and tasks set to run there, approvals. The old install's credentials are
+revoked, and its runs end as the board last knew them. Asked twice, the second does nothing.
+
+| The old machine's tasks | What happens |
+| ----------------------- | ------------ |
+| Set to run there, not held | Nothing changes |
+| Held, not started | Back on the board, set to run there, with Sail off, also when it was turned on again after contact was lost |
+| Started | Back on the board, set to run there, with Sail off and an attention request that says unpushed work is gone. They are handed over as a [handover branch](#handover-branches) from what was last pushed |
+| Done | They keep saying they ran there |
+
+**Started tasks wait** for their project to be set up on the new install. `replaced_holds` keeps which, and
+`fleetSync.handOverReplaced` looks at it each time the machine is reached, so a restart loses nothing. One in the trash, or
+with an agent at work on it on the board's own computer, waits until that changes. No agent starts by itself.
+
+**One that was pushed and then put back or finished** stays on the board, but is kept in `replaced_holds` too: the old
+install may still push to its branch, so whoever is handed it next starts from a fork.
+
+**What can't carry over** was only on the old disk: each project's folder, the agents' logins, T3 Code and work that was
+never pushed.
 
 ### Status and logins
 
@@ -2417,9 +2490,9 @@ otherwise off in a sandbox, and the seed gives the board a project whose reposit
 of, with an agent automation and a script automation to switch on. For an agent without a real one, set a stand-in
 script as the provider's CLI path in the runner's settings (`PATCH <runner.url>/api/settings`). The `SANDBOX_READY` line carries
 `runner: {url, port, home}`, and `pnpm sandbox stop` stops it with the rest
-([sandbox skill](../../.claude/skills/sandbox/SKILL.md)). To have it connect by itself instead, make a credential on the
-board (`POST <board>/api/devices {"kind":"runner","name":"…"}`) and, from `apps/server`, pipe its `token` into
-`<ID>_HOME=<runner.home>/data node --import tsx src/main.ts connect http://127.0.0.1:<serverPort>`. To pair with it, make a code on its data dir from
+([sandbox skill](../../.claude/skills/sandbox/SKILL.md)). To have it connect by itself instead, make a code
+(`POST <board>/api/fleet/join-codes`, or **Add machine** on the sandbox's Cortex) and, from `apps/server`, run
+`<ID>_HOME=<runner.home>/data node --import tsx src/main.ts connect http://127.0.0.1:<serverPort> <code>`. To pair with it, make a code on its data dir from
 `apps/server`: `<ID>_HOME=<runner.home>/data node --import tsx src/main.ts pair --json`, then
 `POST /api/fleet {"via": "code", "url": "<runner.url>", "code": "<code>"}` on the board. The sandbox's board also
 gets a free `brandEnv("RUNNER_PORT")` (`hostedRunnerPort` in its ready line), so turning on **Let other machines run

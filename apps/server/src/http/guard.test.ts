@@ -1,9 +1,9 @@
-import { DEVICES_PATH, FLEET_CONNECT_PATH, SESSION_PATH } from "@repo/contracts";
+import { DEVICES_PATH, FLEET_CONNECT_PATH, FLEET_JOIN_PATH, SESSION_PATH } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 
-// A board the user opened to their own network (ADR 0027): other computers get the path machines connect at, and nothing
-// else. The rest of the localhost guard is tested in routes.test.ts, and a runner's in fleetApi.routes.test.ts.
+// A board the user opened to their own network (ADR 0027): other computers get the path machines connect at and the one they
+// join at (fleetJoin.test.ts), and nothing else. The rest of the localhost guard is tested in routes.test.ts, and a runner's in fleetApi.routes.test.ts.
 
 const LAN = "192.168.1.30";
 const TAILNET = "100.101.102.103";
@@ -21,7 +21,7 @@ function boardOnTheNetwork(token?: string) {
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 describe("a board that listens on the user's network", () => {
-  it("refuses every route but the one machines connect at to another computer, whatever it sends", async () => {
+  it("refuses every route but the two machines join and connect at to another computer, whatever it sends", async () => {
     const { h, from } = boardOnTheNetwork("the board's token");
     const { token } = h.services.devices.add({ kind: "runner", name: "engine" });
     const routes = new Set(h.app.routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`));
@@ -29,7 +29,7 @@ describe("a board that listens on the user's network", () => {
     for (const route of routes) {
       const [method = "GET", pattern = "/"] = route.split(" ");
       const path = pattern.replace(/:\w+(\{[^}]*\})?/g, "1").replaceAll("*", "x");
-      if (path === FLEET_CONNECT_PATH) continue;
+      if (path === FLEET_CONNECT_PATH || path === FLEET_JOIN_PATH) continue;
       for (const credential of [token, "the board's token"]) {
         const res = await from(LAN, path, { method, headers: bearer(credential) });
         expect([route, res.status]).toEqual([route, 403]);
