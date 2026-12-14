@@ -114,6 +114,17 @@ describe("providers in the list", () => {
     expect(visibleSections(board, undefined, true).map((s) => s.id)).toContain("board.desktop");
   });
 
+  it("shows the board's Time zone only in the cloud, in the nav and the palette", () => {
+    const ids = (inCloud: boolean) =>
+      visibleSections(settingsGroup("board"), undefined, false, inCloud).map((s) => s.id);
+    expect(ids(true)).toContain("board.time-zone");
+    expect(ids(false)).not.toContain("board.time-zone");
+    const entries = (inCloud: boolean) => settingsPaletteEntries(inCloud).map((e) => e.target);
+    expect(entries(true)).toContain("board.time-zone");
+    expect(entries(false)).not.toContain("board.time-zone");
+    expect([true, false].map((inCloud) => rowIsShown("board.time-zone.zone", inCloud))).toEqual([true, false]);
+  });
+
   it("leaves a project's checks out in the cloud, where it has no folder to check", () => {
     const ids = (inCloud: boolean) =>
       visibleSections(settingsGroup("project"), undefined, false, inCloud).map((s) => s.id);

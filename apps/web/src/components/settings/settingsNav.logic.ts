@@ -42,6 +42,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
     sections: [
       section("board.appearance", "Appearance", ["theme", "dark", "light", "banner", "contrast", "font"]),
       section("board.notifications", "Notifications", ["pop-ups", "alerts", "quiet hours"]),
+      section("board.time-zone", "Time zone", ["timezone", "clock", "utc", "local time", "schedule", "travel"]),
       section("board.desktop", "Desktop app", [
         "updates",
         "update",
@@ -367,9 +368,13 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 
-/** Rows a board in the cloud shows in place of those that set up the user's computer. */
+/** Sections only a board in the cloud has: one on a computer goes by that computer's clock. */
+const CLOUD_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.time-zone"]);
+
+/** Rows only a board in the cloud has, some in place of those that set up the user's computer. */
 const CLOUD_ONLY_ROWS: ReadonlySet<string> = new Set([
   "project.general.repository",
+  "board.time-zone.zone",
   "board.data.backup-none",
   "board.data.backup-bucket",
   "board.data.backup-github",
@@ -401,7 +406,7 @@ const SECTIONS_NOT_IN_CLOUD: ReadonlySet<string> = new Set(["project.checks"]);
 
 /** Whether the page has the row, here or on a board in the cloud, so that search only finds what is there. */
 export function rowIsShown(id: string, inCloud: boolean): boolean {
-  if (!inCloud) return !CLOUD_ONLY_ROWS.has(id);
+  if (!inCloud) return !CLOUD_ONLY_ROWS.has(id) && !CLOUD_ONLY_SECTIONS.has(id);
   // The sections themselves have a place in the list (two dots make a row).
   if (id.split(".").length < 3) return !SECTIONS_NOT_IN_CLOUD.has(id);
   return !NOT_IN_CLOUD.some((gone) => id === gone || id.startsWith(`${gone}.`) || id.startsWith(`${gone}-`));
@@ -410,8 +415,8 @@ export function rowIsShown(id: string, inCloud: boolean): boolean {
 /**
  * The sub-sections the list shows for a group: on Agents only Providers until the user adds one, since Models and
  * Operations have nothing to set without one (a board in the cloud has Custom hand-offs too, which start on its
- * machines); Board's Desktop app only in the desktop shell; and
- * none that a board in the cloud leaves out.
+ * machines); Board's Desktop app only in the desktop shell and its Time zone only in the cloud; and none that a board
+ * in the cloud leaves out.
  */
 export function visibleSections(
   group: SettingsGroupDef,
@@ -421,8 +426,11 @@ export function visibleSections(
 ): ReadonlyArray<SettingsSectionDef> {
   if (inCloud && group.sections.some((s) => SECTIONS_NOT_IN_CLOUD.has(s.id)))
     return group.sections.filter((s) => !SECTIONS_NOT_IN_CLOUD.has(s.id));
-  if (group.id === "board")
-    return desktop ? group.sections : group.sections.filter((s) => !DESKTOP_ONLY_SECTIONS.has(s.id));
+  if (group.id === "board") {
+    const hidden = (s: SettingsSectionDef) =>
+      (!desktop && DESKTOP_ONLY_SECTIONS.has(s.id)) || (!inCloud && CLOUD_ONLY_SECTIONS.has(s.id));
+    return group.sections.some(hidden) ? group.sections.filter((s) => !hidden(s)) : group.sections;
+  }
   if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;
   return group.sections.filter(
     (entry) => entry.id === "agents.providers" || (inCloud && entry.id === "agents.handoffs"),
@@ -479,7 +487,7 @@ export interface SettingsPaletteEntry {
 }
 
 /** "Settings: <group>" and "Settings: <section>" for the command palette. */
-export function settingsPaletteEntries(): SettingsPaletteEntry[] {
+export function settingsPaletteEntries(inCloud = false): SettingsPaletteEntry[] {
   return SETTINGS_GROUPS.flatMap((group) => [
     {
       target: group.id,
@@ -489,7 +497,7 @@ export function settingsPaletteEntries(): SettingsPaletteEntry[] {
     },
     // A section named like its group (Sail's own) is the top of the group's page: the group entry covers it.
     ...group.sections
-      .filter((entry) => entry.label !== group.label)
+      .filter((entry) => entry.label !== group.label && rowIsShown(entry.id, inCloud))
       .map((entry) => ({
         target: entry.id,
         title: `Settings: ${entry.label}`,

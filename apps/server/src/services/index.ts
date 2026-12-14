@@ -136,7 +136,9 @@ export function createServices(deps: ServiceDeps): Services {
   const core = createCore({ ...deps, repos: createRepos(deps.db, { inCloud }) });
   const attachments = createAttachmentsService(core, deps.attachmentsDir, { agentPaths: !inCloud });
   const builtIn = deps.automations ?? AUTOMATIONS;
-  const settings = createSettingsService(core);
+  // Recurring rules are built after the projects they belong to, and go on from now when the clock changes zone.
+  let recurringClockMoved: (() => void) | null = null;
+  const settings = createSettingsService(core, { inCloud, clockMoved: () => recurringClockMoved?.() });
   // A runner passes what it raises and resolves to its board; bound once the working copies, which log it, exist.
   let raised: ((input: NotifyInput) => void) | null = null;
   let resolved: ((match: ResolveMatch, changed: number) => void) | null = null;
@@ -144,7 +146,7 @@ export function createServices(deps: ServiceDeps): Services {
     raised: (input) => raised?.(input),
     resolved: (match, changed) => resolved?.(match, changed),
   });
-  // Recurring rules are built after the projects they belong to; an unarchived project starts them from now.
+  // Built later too; an unarchived project starts them from now.
   let restartRecurring: ((projectIds: readonly string[]) => void) | null = null;
   const readRemote = deps.readRemote ?? (() => null);
   // Whether a folder has a repository, read with git at most once a minute per folder: the Run on check asks inside a
@@ -237,6 +239,7 @@ export function createServices(deps: ServiceDeps): Services {
 
   const recurring = createRecurringService(core, { projects, templates, tasks: tasks.service });
   restartRecurring = (ids) => recurring.restart(ids);
+  recurringClockMoved = () => recurring.clockMoved();
   const runShell = deps.runShell ?? runShellCommand;
   const runScriptFile = deps.runScript ?? runScript;
   // A custom automation's command or script for a task a machine holds runs on that machine.

@@ -18,7 +18,8 @@ opening or leaving the page carries the board's project scope both ways.
 The response (`StatsResponse` in `packages/contracts/src/stats.ts`) holds:
 
 - `buckets`: the calendar weeks of the period, oldest first, each `{ start, end }` as instants. A week starts
-  on **Monday at 00:00 in the server's local time**; the last bucket is the current week, so it is partial.
+  on **Monday at 00:00 in the server's local time** (a cloud board's [time zone](cortex.md#time-zone), in which the
+  client also names the days); the last bucket is the current week, so it is partial.
 - `bucket`: what a bucket spans, `"week"` or `"day"` (when `weeks` is 1). The rest of this doc says "week" for
   either; the client words labels from this field.
 - `series`: a **map by name** to `{ unit, values, total, previousTotal }`. `values` has one entry per bucket.

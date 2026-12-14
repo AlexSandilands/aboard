@@ -30,6 +30,7 @@ import { TemplatesSection } from "../TemplatesSection";
 import { ModelPricesSection } from "../ModelPricesSection";
 import { TerminalSection } from "../TerminalSection";
 import { TicketSystemsSection } from "../TicketSystemsSection";
+import { TimeZoneSection } from "../TimeZoneSection";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
 
 /** Route component for `/settings/$group`: the group's sections in one scrolling page. */
@@ -70,6 +71,7 @@ function BoardBackupSection() {
 }
 
 function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail"> }) {
+  const inCloud = useInCloud();
   switch (group) {
     case "board":
       return (
@@ -80,6 +82,11 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "
           <SettingsSubsection id="board.notifications">
             <WithSettings>{(settings) => <NotificationsSection settings={settings} />}</WithSettings>
           </SettingsSubsection>
+          {inCloud ? (
+            <SettingsSubsection id="board.time-zone">
+              <WithSettings>{(settings) => <TimeZoneSection settings={settings} />}</WithSettings>
+            </SettingsSubsection>
+          ) : null}
           {desktopBridge() ? (
             <SettingsSubsection id="board.desktop">
               <DesktopAppSection />

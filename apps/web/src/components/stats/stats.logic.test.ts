@@ -215,6 +215,14 @@ describe("day buckets", () => {
     expect(bucketTitle(monday, 3, 12, "week")).toBe("Week of Oct 12");
   });
 
+  it("names a bucket by the day it starts on in the board's zone", () => {
+    // Midnight in Tokyo, the afternoon before in London and the morning before in New York.
+    const tokyo = { start: "2026-10-11T15:00:00.000Z", end: "2026-10-12T15:00:00.000Z" };
+    expect(bucketLabel(tokyo, "day", "Asia/Tokyo")).toBe("Mon 12");
+    expect(bucketLabel(tokyo, "day", "America/New_York")).toBe("Sun 11");
+    expect(bucketTitle(tokyo, 0, 7, "week", "Asia/Tokyo")).toBe("Week of Oct 12");
+  });
+
   it("labels every day of a 7-day chart when asked to", () => {
     expect(axisLabelIndices(7, 7)).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });

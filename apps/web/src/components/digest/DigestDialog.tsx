@@ -17,6 +17,7 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
+import { useBoardClock } from "~/state/queries";
 import { useDigests, useDigestWriting, useGenerateDigest, useMarkDigestRead } from "~/state/digests";
 import { useDialogs } from "~/state/ui";
 import {
@@ -42,6 +43,7 @@ export function DigestDialog() {
 
 function DigestContent({ onClose }: { onClose: () => void }) {
   const digests = useDigests();
+  const clock = useBoardClock();
   const writing = useDigestWriting();
   const generate = useGenerateDigest();
   const { mutate: markRead } = useMarkDigestRead();
@@ -69,7 +71,7 @@ function DigestContent({ onClose }: { onClose: () => void }) {
     <>
       <DialogHeader>
         <DialogTitle>Digest of what changed</DialogTitle>
-        <DialogDescription>{shown ? formatDigestPeriod(shown) : "What changed on the board."}</DialogDescription>
+        <DialogDescription>{shown ? formatDigestPeriod(shown, clock) : "What changed on the board."}</DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-3">
         {writing ? (
@@ -123,7 +125,7 @@ function DigestContent({ onClose }: { onClose: () => void }) {
               <ChevronLeftIcon />
             </Button>
             <Select
-              items={items.map((d) => ({ value: d.id, label: digestOptionLabel(d) }))}
+              items={items.map((d) => ({ value: d.id, label: digestOptionLabel(d, clock) }))}
               value={shown.id}
               onValueChange={(id) => id && select(id)}
             >
@@ -133,7 +135,7 @@ function DigestContent({ onClose }: { onClose: () => void }) {
               <SelectPopup>
                 {items.map((d) => (
                   <SelectItem key={d.id} value={d.id}>
-                    {digestOptionLabel(d)}
+                    {digestOptionLabel(d, clock)}
                   </SelectItem>
                 ))}
               </SelectPopup>

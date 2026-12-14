@@ -2,6 +2,7 @@ import {
   INHERIT,
   parseModelChoice,
   ReviewSkillRef,
+  SAIL_DIGEST,
   type SailConfig,
   type SailAutomation,
   type SailField,
@@ -24,7 +25,8 @@ import {
   UnitInput,
 } from "~/components/settings/settingsLayout";
 import { useSetSailScope } from "~/state/mutations";
-import { useSailOverview, useSailScope, useSettings, useSkills } from "~/state/queries";
+import { clockPhrase, type BoardClock } from "~/lib/boardClock.logic";
+import { useBoardClock, useSailOverview, useSailScope, useSettings, useSkills } from "~/state/queries";
 import { toastManager } from "~/components/ui/toast";
 import { entryFor, fieldText, isClockTime, parseNumberField, stepNumberField, withConfigValue } from "./sail.logic";
 import { fieldValueText } from "./automationList.logic";
@@ -65,6 +67,10 @@ export function useBoardAutomations() {
   }));
   return { message: null, items, pending: set.isPending, rejected };
 }
+
+/** A field's help. The digest is made by the board itself, so its time says which clock that is. */
+const helpOf = (automation: SailAutomation, field: SailField, clock: BoardClock): string | undefined =>
+  automation.key === SAIL_DIGEST && field.kind === "time" ? `${field.help} In ${clockPhrase(clock)}.` : field.help;
 
 /**
  * One config field of an automation as a settings row: its label and help on the left, its control at the right edge
@@ -109,6 +115,7 @@ export function AutomationField({
   /** Shown under the row, e.g. an example. */
   children?: ReactNode;
 }) {
+  const clock = useBoardClock();
   const overridden = field.key in entry.config;
   const value = field.key in entry.effectiveConfig ? entry.effectiveConfig[field.key] : automation.defaults[field.key];
   const isDefault = (next: unknown) =>
@@ -187,7 +194,7 @@ export function AutomationField({
   return (
     <SettingsRow
       title={field.label}
-      description={description ?? field.help}
+      description={description ?? helpOf(automation, field, clock)}
       info={info ?? field.info}
       status={status}
       className={className}

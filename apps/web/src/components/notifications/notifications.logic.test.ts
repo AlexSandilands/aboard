@@ -1,5 +1,6 @@
 import type { InboxNotification, NotificationList } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { clockOf } from "~/lib/boardClock.logic";
 import {
   deliveryTarget,
   describeQuietHours,
@@ -122,5 +123,14 @@ describe("describeQuietHours", () => {
   it("says so when there is no window", () => {
     expect(describeQuietHours({ enabled: false, start: "22:00", end: "07:00" })).toContain("off");
     expect(describeQuietHours({ enabled: true, start: "08:00", end: "08:00" })).toContain("off");
+  });
+
+  it("says whose clock the window is on, for a board with a time zone of its own", () => {
+    const quiet = { enabled: true, start: "22:00", end: "07:00" };
+    expect(describeQuietHours(quiet)).toBe("Quiet hours are 22:00 to 07:00 (set in Sail's settings).");
+    expect(describeQuietHours(quiet, clockOf("Europe/London", "Asia/Tokyo"))).toContain("07:00 in Europe/London (");
+    expect(describeQuietHours(quiet, clockOf("Europe/London", "Europe/London"))).toContain(
+      "07:00 in this board's time zone (",
+    );
   });
 });

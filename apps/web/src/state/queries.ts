@@ -43,7 +43,7 @@ import {
   type ProvidersStatus,
 } from "@repo/contracts";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { taskActiveRun, taskActiveRuns } from "~/components/sail/sail.logic";
 import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
 import { followupEpicBranch } from "~/components/handoff/handoff.logic";
@@ -52,6 +52,7 @@ import { withCreated } from "~/components/notifications/notifications.logic";
 import { agentClisOf, withT3Status } from "~/components/settings/providers.logic";
 import { overridingProjects, type ProjectOverrideField } from "~/components/settings/settingsScope.logic";
 import { ApiError, api, eventsUrl } from "~/lib/api";
+import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { loadServerRole, servedFromCloud } from "~/lib/serverRole";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
@@ -412,6 +413,14 @@ export function useOperationSettings(op: OperationId | null): OperationSettings 
     [op],
   );
   return useSettingsSelect(select);
+}
+
+const selectTimeZone = (settings: AppSettings) => settings.timeZone;
+
+/** The clock the board's schedules go by, and whether its zone has to be named (docs/features/cortex.md#time-zone). */
+export function useBoardClock(): BoardClock {
+  const zone = useSettingsSelect(selectTimeZone);
+  return useMemo(() => clockOf(zone), [zone]);
 }
 
 /** The attention inbox, newest first, with the unread count. Kept live by useBoardEvents. */
@@ -811,6 +820,9 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
         void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
         void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
+        // A cloud board's time zone may have changed, and with it every time shown.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+        void queryClient.invalidateQueries({ queryKey: ["stats"] });
       }
       connectedOnce = true;
     };
@@ -900,6 +912,14 @@ export function useBoardEvents() {
         // What a machine is ready for goes by the providers in use.
         void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
       }
+      // Set elsewhere, or filled in by another browser: every time on screen shows in the new zone, and the days and
+      // weeks in Stats start at another hour.
+      if (event.type === "time_zone.changed") {
+        queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
+          settings ? withPendingSettingsWrites(queryClient, { ...settings, timeZone: event.timeZone }) : settings,
+        );
+        void queryClient.invalidateQueries({ queryKey: ["stats"] });
+      }
       // Restored from a backup: every cached task, setting and list may be another board's now.
       if (event.type === "board.reset") void queryClient.invalidateQueries();
     };
@@ -968,8 +988,8 @@ export function useSocialFeed() {
 }
 
 /**
- * Weekly stats for the stats page. No event covers them, so they are read when the page opens, when the period or
- * projects change (a new key) and when the window regains focus, instead of being pushed.
+ * Weekly stats for the stats page. Only a new time zone is pushed to them, so they are read when the page opens, when
+ * the period or projects change (a new key) and when the window regains focus.
  */
 export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
   return useQuery({

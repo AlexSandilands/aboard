@@ -173,6 +173,16 @@ Open the address and sign in. It is the board you know, with a few differences:
 - When the connection drops, the board stays on screen and can be read but not changed. It reconnects by itself.
 - **Sign out** is at the bottom of the sidebar.
 
+### Its time zone
+
+The first time you open the board, it takes your browser's time zone and says so once. Digests, recurring tasks, muted
+pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Board → Time zone**.
+
+- It stays the same when you travel. Times then show with the zone's name, such as "Mondays at 09:00 (Europe/London)",
+  and the setting offers the zone your browser is in, with **Use it**.
+- After a change, schedules carry on from that moment: nothing runs twice, and a time the clock jumped over is skipped.
+- Agents on your machines go by each machine's own clock, their quiet hours included.
+
 ## Connecting an agent
 
 Each agent or app gets a token of its own, which you can take back.

@@ -63,7 +63,7 @@ export function loadBucket(env: Record<string, string | undefined>): BucketConfi
     const missing = (["bucket", "accessKeyId", "secretAccessKey"] as const).filter((key) => !value(key));
     throw new Error(
       `The backup bucket needs ${missing.map((key) => brandEnv(KEYS[key])).join(", ")} too. ` +
-        `Unset every ${brandEnv(KEYS.bucket)} variable to run without backups`,
+        `Unset every ${brandEnv(KEYS.bucket)} variable to run without a bucket`,
     );
   }
   const pathStyle = value("pathStyle");

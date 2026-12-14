@@ -173,7 +173,7 @@ once and queued for the machine ([Fleet](features/fleet.md#held-tasks)). Both go
 
 `BoardEvent` (`packages/contracts/src/schemas.ts`) is `project.upserted`, `project.deleted`,
 `task.upserted` (a full `TaskSummary`), `task.deleted`, `task.detail_changed`, `integrations.changed`,
-`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed` and `providers.changed`. Every `task.upserted` comes with a `task.detail_changed`.
+`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `providers.changed` and `time_zone.changed`. Every `task.upserted` comes with a `task.detail_changed`.
 
 ## Data model
 

@@ -14,6 +14,9 @@ describe("automationSentence", () => {
     expect(say("digest", { mode: "summarised", time: "08:30", weekdaysOnly: true })).toBe(
       "Every weekday at 08:30, write an agent's summary of what changed on the board.",
     );
+    expect(automationSentence({ key: "digest", description: "" }, {}, { zone: "Europe/London" })).toMatch(
+      /^Every day at 09:00 \(Europe\/London\), write/,
+    );
     expect(say("orchestrate", { everyMinutes: 15 })).toContain("Every 15 minutes");
     expect(say("orchestrate", { everyMinutes: 15 })).toContain("lists what's ready to merge");
     expect(say("orchestrate", { everyMinutes: 15 })).not.toContain("merges");

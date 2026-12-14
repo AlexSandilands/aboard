@@ -12,6 +12,7 @@ import { createIntegrations, type IntegrationOverrides } from "./integrations/in
 import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
 import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
 import { createServices } from "./services/index.ts";
+import { applyTimeZone, storedTimeZone } from "./services/timeZone.ts";
 import type { Services } from "./services/types.ts";
 import type { AppContext } from "./app.ts";
 
@@ -70,6 +71,11 @@ export function createContext(
 ): AppContext & { db: Db } {
   const overrides = config.role === "cortex" ? withoutComputer(given) : given;
   const db = openDatabase(config.dbPath);
+  // Before anything reads the local time of a date.
+  if (config.role === "cortex") {
+    const zone = storedTimeZone(createRepos(db));
+    if (zone) applyTimeZone(zone);
+  }
   // Next to the database unless set; an in-memory one (tests) has no folder, so a temp one stands in.
   const attachmentsDir =
     config.attachmentsDir ??
