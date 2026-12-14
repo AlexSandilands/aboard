@@ -2,14 +2,21 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, CLOUD_BACKUPS_PATH, type BackupStatus, type CloudBackups, type DeployKey } from "@repo/contracts";
+import {
+  deployKeyFailure,
+  BRAND,
+  CLOUD_BACKUPS_PATH,
+  type BackupStatus,
+  type CloudBackups,
+  type DeployKey,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { testEnv } from "../test/gitEnv.ts";
 import { createTestHarness, TEST_SIGN_IN } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { isPublic, keyFailure } from "./cloudBackup.ts";
+import { isPublic } from "./cloudBackup.ts";
 
 const dirs: string[] = [];
 const tempDir = () => {
@@ -285,7 +292,7 @@ describe("what GitHub says", () => {
     ["ERROR: Repository not found.", "not_found"],
     ["ssh: Could not resolve hostname github.com: Name does not resolve", "error"],
     ["Host key verification failed.", "error"],
-  ])("%s", (message, status) => expect(keyFailure(message)).toBe(status));
+  ])("%s", (message, status) => expect(deployKeyFailure(message)).toBe(status));
 
   it("about a repository nobody signed in to", async () => {
     const answers = (status: number) => (() => Promise.resolve(new Response("", { status }))) as typeof fetch;

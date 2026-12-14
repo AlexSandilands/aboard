@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BRAND,
+  deployKeyFailure,
   githubRepositoryOf,
   type BackupStatus,
   type CloudBackups,
@@ -51,14 +52,6 @@ const nameOf = ({ owner, repo }: GitHubRepository) => `${owner}/${repo}`;
 const urlOf = (repository: string) => `https://github.com/${repository}`;
 const keysUrlOf = (repository: string) => `${urlOf(repository)}/settings/keys`;
 const remoteOf = (repository: string) => `git@github.com:${repository}.git`;
-
-/** Sorts what GitHub says to a key that can't push into what the dialog tells the owner to do. */
-export function keyFailure(message: string): Exclude<DeployKeyCheck["status"], "ready"> {
-  if (/marked as read.only/i.test(message)) return "read_only";
-  if (/repository not found/i.test(message)) return "not_found";
-  if (/permission denied \(publickey/i.test(message)) return "key_missing";
-  return "error";
-}
 
 /** The keys a cloud server's backup signs in with, and its git, which uses the one in use. */
 export function createBackupKeys(deps: { services: () => Services; runGit: RunGit; ssh?: string }) {
@@ -178,7 +171,7 @@ export function createCloudBackup(deps: {
       askPublic(repository),
     ]);
     const failed = (message: string): DeployKeyCheck => ({
-      status: keyFailure(message),
+      status: deployKeyFailure(message),
       message,
       content: null,
       machines: [],

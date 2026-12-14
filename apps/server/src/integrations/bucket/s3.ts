@@ -145,7 +145,7 @@ export function createBucketStore(
     const xml = await res.text().catch(() => "");
     const code = textOf(xml, "Code");
     const said = [code, textOf(xml, "Message")].filter(Boolean).join(": ");
-    throw new BucketError(res.status, code, `The bucket ${bucket.name} answered ${res.status}${said && ` ${said}`}`);
+    throw new BucketError(res.status, code, `The bucket "${bucket.name}" answered ${res.status}${said && ` ${said}`}`);
   };
 
   return {

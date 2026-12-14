@@ -15,6 +15,8 @@ import {
   type SailStatus,
   type OrchestrateState,
   type BackupStatus,
+  CLOUD_BACKUPS_PATH,
+  type CloudBackups,
   type BoardEvent,
   type BoardSnapshot,
   type FsBrowseResult,
@@ -66,6 +68,7 @@ export const queryKeys = {
   integrations: ["integrations"] as const,
   backupStatus: ["backupStatus"] as const,
   backupSetupInfo: ["backupSetupInfo"] as const,
+  cloudBackups: ["cloudBackups"] as const,
   skillSync: ["skillSync"] as const,
   notifications: ["notifications"] as const,
   socialFeed: ["socialFeed"] as const,
@@ -548,6 +551,15 @@ export function useBackupStatus() {
     queryKey: queryKeys.backupStatus,
     queryFn: ({ signal }) => api<BackupStatus>("/api/backup/status", { signal }),
     refetchInterval: (query) => (query.state.data?.running ? 1000 : 15_000),
+  });
+}
+
+/** How a cloud server's bucket and GitHub backup are doing. Polled while shown. */
+export function useCloudBackups() {
+  return useQuery({
+    queryKey: queryKeys.cloudBackups,
+    queryFn: ({ signal }) => api<CloudBackups>(CLOUD_BACKUPS_PATH, { signal }),
+    refetchInterval: 15_000,
   });
 }
 

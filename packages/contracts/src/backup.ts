@@ -272,6 +272,14 @@ export const DeployKeyCheck = z.object({
 });
 export type DeployKeyCheck = z.infer<typeof DeployKeyCheck>;
 
+/** Sorts what GitHub says to a key that can't push into what its owner has to do. */
+export function deployKeyFailure(message: string): Exclude<DeployKeyCheck["status"], "ready"> {
+  if (/marked as read.only/i.test(message)) return "read_only";
+  if (/repository not found/i.test(message)) return "not_found";
+  if (/permission denied \(publickey/i.test(message)) return "key_missing";
+  return "error";
+}
+
 /** `POST /api/backup/cloud/connect`: backs up to the checked repository from now on, starting with one backup. */
 export const ConnectCloudBackupInput = z.object({ machineName: MachineName });
 export type ConnectCloudBackupInput = z.infer<typeof ConnectCloudBackupInput>;

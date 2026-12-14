@@ -71,7 +71,7 @@ describe("the bucket client", () => {
     const fake = createFakeBucket();
     const store = createBucketStore(TEST_BUCKET, { fetch: fake.fetch });
     fake.state.refuse = "SignatureDoesNotMatch";
-    await expect(store.list("")).rejects.toThrow("The bucket boards answered 403 SignatureDoesNotMatch: No entry");
+    await expect(store.list("")).rejects.toThrow('The bucket "boards" answered 403 SignatureDoesNotMatch: No entry');
     fake.state.refuse = null;
     fake.state.down = true;
     await expect(store.get("a")).rejects.toThrow("The bucket boards can't be reached: connect ECONNREFUSED");

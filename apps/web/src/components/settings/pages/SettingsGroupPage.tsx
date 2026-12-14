@@ -13,6 +13,7 @@ import { AppearanceSection } from "../AppearanceSection";
 import { ArchivedProjectsSection } from "../ArchivedProjectsSection";
 import { RecentlyDeletedSection } from "../RecentlyDeletedSection";
 import { BackupSection } from "../BackupSection";
+import { CloudBackupSection } from "../CloudBackupSection";
 import { GitHostsSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
@@ -59,6 +60,15 @@ function GroupPage({ group }: { group: SettingsGroupId }) {
   );
 }
 
+function BoardBackupSection() {
+  const inCloud = useInCloud();
+  return (
+    <WithSettings>
+      {(settings) => (inCloud ? <CloudBackupSection settings={settings} /> : <BackupSection settings={settings} />)}
+    </WithSettings>
+  );
+}
+
 function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail"> }) {
   switch (group) {
     case "board":
@@ -76,7 +86,7 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "
             </SettingsSubsection>
           ) : null}
           <SettingsSubsection id="board.data">
-            <WithSettings>{(settings) => <BackupSection settings={settings} />}</WithSettings>
+            <BoardBackupSection />
             <ArchivedProjectsSection />
             <WithSettings>{(settings) => <RecentlyDeletedSection settings={settings} />}</WithSettings>
           </SettingsSubsection>
