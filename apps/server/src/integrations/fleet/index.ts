@@ -646,6 +646,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   }
 
   function joined(device: ConnectingDevice, descriptor: MachineDescriptor): void {
+    // Before anything else here, all of which takes a credential that has run out for one that isn't there.
+    deps.services().devices.keep(device.id);
     const machine = place(device, descriptor);
     deps.services().joinCodes.joined(device.id, machine);
   }

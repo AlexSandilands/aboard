@@ -15,6 +15,14 @@ export const SIGN_OUT_PATH = "/auth/sign-out";
 export const SESSION_PATH = "/api/session";
 /** The owner's devices. Only a signed-in browser may use it. */
 export const DEVICES_PATH = "/api/devices";
+/** POST: signs out every browser but the one that asks. Agents and machines keep their credentials. */
+export const SIGN_OUT_OTHERS_PATH = `${DEVICES_PATH}/sign-out-others`;
+
+/**
+ * What an agent app calls a cloud board's MCP server when the board gives it the command: not the name the board on this
+ * computer goes by there, as an app can have both.
+ */
+export const CLOUD_MCP_NAME = "cortex";
 
 /**
  * - `browser`: a browser the owner signed in with. The only kind that may manage devices.
@@ -34,14 +42,35 @@ export const Device = z.object({
   createdAt: z.string(),
   /** Null until it is first used; then written at most once a minute. */
   lastUsedAt: z.string().nullable(),
-  /** When a browser has to sign in again; null for a credential that lasts until it is revoked. */
+  /**
+   * When a browser has to sign in again. For the others, when a new credential nobody has used yet stops working; null
+   * once it has been used, after which it lasts until it is revoked.
+   */
   expiresAt: z.string().nullable(),
 });
 export type Device = z.infer<typeof Device>;
 
+/** The machine in the Fleet that joined with a `runner` credential. */
+export const DeviceMachine = z.object({
+  id: z.string(),
+  name: z.string(),
+  online: z.boolean(),
+  /** When it was last heard from. The credential's own `lastUsedAt` is only when it last connected. */
+  lastSeenAt: z.string().nullable(),
+});
+export type DeviceMachine = z.infer<typeof DeviceMachine>;
+
+/** `machine` is null for the other kinds, and while no machine has joined with it. */
+export const ListedDevice = Device.extend({ machine: DeviceMachine.nullable() });
+export type ListedDevice = z.infer<typeof ListedDevice>;
+
 /** `GET /api/devices`. `current` is the browser that asked; null on a board at home, where nobody signs in. */
-export const DeviceList = z.object({ devices: z.array(Device), current: z.string().nullable() });
+export const DeviceList = z.object({ devices: z.array(ListedDevice), current: z.string().nullable() });
 export type DeviceList = z.infer<typeof DeviceList>;
+
+/** `POST /api/devices/sign-out-others`: how many browsers were signed out. The one that asked stays in. */
+export const SignOutOthersResult = z.object({ signedOut: z.number().int() });
+export type SignOutOthersResult = z.infer<typeof SignOutOthersResult>;
 
 /** `POST /api/devices`. A browser gets its credential by signing in, never here. */
 export const AddDeviceInput = z.object({ kind: DeviceKind.exclude(["browser"]), name: DeviceName });

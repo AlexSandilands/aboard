@@ -81,39 +81,57 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | Route | What it does |
 | ----- | ------------ |
 | `GET /api/session` | Whose credential this is, and whether it is the owner's browser. Any kind may ask |
-| `GET /api/devices` | The devices, and which is this browser |
+| `GET /api/devices` | The devices, each machine's place in the Fleet, and which is this browser |
 | `POST /api/devices` `{kind, name}` | Adds a `client`, a `connector` or a `runner`. The answer is the only place its token is ever shown |
 | `PATCH /api/devices/:id` `{name}` | Renames it |
 | `DELETE /api/devices/:id` | Revokes it: its next request gets a 401, its live updates end before anything more is sent, and a machine's connection is dropped |
+| `POST /api/devices/sign-out-others` | Revokes every `browser` but the one asking |
 
 `/api/devices` is for a signed-in browser only. A program's credential gets a 403, Claude's connector's included, and no
 MCP tool reaches it: an agent could otherwise be talked into adding a device by something it read.
 
-There is no page for devices yet. Until there is, add an agent from the browser's console on the signed-in
-page:
+**An unused credential ends after 10 minutes** (`UNUSED_CREDENTIAL_MS` in `services/devices.ts`), so one that was copied
+somewhere and forgotten opens nothing. Until then `expires_at` is set; `keep` clears it, and from then on the credential
+lasts until it is revoked. A browser's 90 days are separate and stay.
 
-```js
-await (
-  await fetch("/api/devices", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ kind: "client", name: "Laptop" }),
-  })
-).json();
-```
+- A `client` or a `connector` has used it at the first request that isn't refused. One that gets a 403 doesn't count, whether the guard
+  refuses it (a write that is the owner's) or the route does (`/api/devices`, or `connect` given an agent's credential).
+- A `runner` has used it once the machine has joined (`joined` in `integrations/fleet/index.ts`), not when the credential was
+  checked: the board may still refuse the machine after that. A connection that opens in time but hasn't joined when the time is up is refused.
+- Credentials from before the limit have no `expires_at` and keep working, used or not.
+- The same holds on a board at home, whose only devices are machines.
 
-and give the agent its `token`:
+##### The Devices page
 
-```sh
-claude mcp add --transport http aboard https://<railway address>/mcp --header "Authorization: Bearer <token>"
-```
+**Settings → Integrations → Devices**, right below Fleet and only in the cloud (`CLOUD_ONLY_SECTIONS` in `settingsNav.logic.ts`):
+at home the machines are in the Fleet and nobody signs in. Three groups:
 
-A machine gets its credential by [joining with a code](fleet.md#joining-with-a-code). One for a script is made the same
-way as above, with `kind: "runner"`.
+| Group | Kinds | A row says | It can be |
+| ----- | ----- | ---------- | --------- |
+| Browsers and apps | `browser` | Last used, signed in until; **This browser** | Renamed, revoked |
+| Agents | `client`, `connector` | Last used, added; **Not used yet** with the time left | Renamed, revoked |
+| Machines | `runner` | The Fleet's name, online or not, last contact; **Not joined yet** under the credential's own name | Opened in the Fleet, revoked |
+
+- **A machine's row goes by the Fleet** (`machine` in `GET /api/devices`), never by `lastUsedAt`, which is only when it last
+  connected. Renaming, replacing and removing it stay on its Fleet card.
+- **Revoking asks first** and says what it does. For this browser it is the sidebar's sign-out. A machine's agents carry on, and it and
+  its tasks stay in the Fleet.
+- **Sign out all other browsers** leaves agents and machines alone.
+- **Add → Agent** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
+  `packages/contracts/src/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
+  the first use, and offers a new one when the time is up. **Add → Machine** is the Fleet's [code window](fleet.md#joining-with-a-code), with a link to make a
+  credential by hand for a script.
+- **The credential is in that window's state and nowhere else**: `makeCredential` (`state/devices.ts`) goes round TanStack Query's
+  mutations, which keep what they returned.
+- **No event announces a device**, so the list is read when the page opens, after each change, when the Fleet changes, and every 3 seconds while a
+  credential waits for its first use. One that was revoked elsewhere just leaves the list.
+- It doesn't add a `connector` (#348), but lists and revokes one.
+
+A machine gets its credential by [joining with a code](fleet.md#joining-with-a-code), or by hand from the page for a script.
 
 Devices aren't in the board's own [backup file](backup.md): on a server filled from one, the owner signs in and adds them
 again. The [bucket](#the-image) has the whole database, devices included, so a server restored from it takes the same
-tokens, those revoked after that copy was made too.
+tokens, those revoked after that copy was made too. The page reminds the owner to look through the list.
 
 #### What only the owner changes
 
@@ -429,7 +447,8 @@ dump says came from an email still says so. A task with rows that belong to anot
 was approved (`gate.logic.ts`). The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
 attention flag. Agents are told in `get_task` and the lists ([MCP](mcp.md#approval)).
 
-The connector itself is #348. Until then a `connector` device is made like [any other](#devices).
+The connector itself is #348. Until then a `connector` device is made with `POST /api/devices` from the signed-in browser's console, and
+has the same [10 minutes](#devices) to be used.
 
 ### Sail
 
@@ -574,6 +593,7 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/http/proxy.ts` | Which forwarding headers are believed |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts` | Signing in and out, its pages and the two cookies |
 | `apps/server/src/http/routes/devices.ts` | `/api/session` and `/api/devices` |
+| `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts` | The Devices page (what it says is `devices.logic.ts`, tested) |
 | `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS and the stand-in |
 | `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts` | Time zone names, and switching the process to one |
 | `apps/web/src/lib/boardClock.logic.ts` | Which zone times show in, and when it is named |

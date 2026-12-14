@@ -10,14 +10,22 @@ import { TOUCH_INTERVAL_MS, newCredential, recordFor } from "./credentials.ts";
 /** How long a browser stays signed in. Fixed from the sign-in, so a stolen cookie stops working too. */
 export const BROWSER_SESSION_MS = 90 * 24 * 60 * 60 * 1000;
 
+/** How long a new credential of an agent or a machine waits for its first use, as a join code does. */
+export const UNUSED_CREDENTIAL_MS = 10 * 60 * 1000;
+
 export interface DevicesService {
   /**
-   * Issues a credential. `token` is returned this once. A browser's expires; the others last until revoked. With an
-   * `instanceId`, only that install can connect with it (ADR 0031).
+   * Issues a credential. `token` is returned this once. A browser's expires; the others do too until `keep` says they
+   * are in use. With an `instanceId`, only that install can connect with it (ADR 0031).
    */
   add(input: { kind: DeviceKind; name: string; instanceId?: string }): { device: Device; token: string };
   /** The device a credential belongs to, or null for one that is malformed, unknown, expired or revoked. */
   verify(token: string): Device | null;
+  /**
+   * The credential of an agent or a machine is in use: it lasts until it is revoked from now on. Not `verify`'s to say,
+   * as a machine can still be refused after its credential was checked. Nothing happens for a browser's.
+   */
+  keep(id: string): void;
   /** Whether a device let in earlier still is: what a long-lived connection asks before it sends more. */
   active(id: string): boolean;
   list(): Device[];
@@ -28,6 +36,8 @@ export interface DevicesService {
   rename(id: string, name: string): Device;
   /** Its credential stops working at once. Throws NOT_FOUND for an id there is none of. */
   revoke(id: string): void;
+  /** Revokes every browser's credential but that of `keeping`. Returns the ids that went. */
+  signOutOthers(keeping: string): string[];
 }
 
 /** Field by field, so a column added later isn't sent to the browser by itself. */
@@ -56,7 +66,9 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
         secretHash,
         createdAt: now.toISOString(),
         lastUsedAt: null,
-        expiresAt: kind === "browser" ? new Date(now.getTime() + BROWSER_SESSION_MS).toISOString() : null,
+        expiresAt: new Date(
+          now.getTime() + (kind === "browser" ? BROWSER_SESSION_MS : UNUSED_CREDENTIAL_MS),
+        ).toISOString(),
         instanceId: instanceId ?? null,
       };
       core.write(() => {
@@ -77,6 +89,12 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
       return deviceOf(record);
     },
 
+    keep(id) {
+      const record = repo.get(id);
+      if (!record || record.kind === "browser" || record.expiresAt === null) return;
+      core.write(() => repo.clearExpiry(id));
+    },
+
     active: (id) => current(repo.get(id)),
     list: () => repo.list().filter(current).map(deviceOf),
     madeFor: (id) => repo.get(id)?.instanceId ?? null,
@@ -95,6 +113,14 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
 
     revoke(id) {
       if (core.write(() => repo.delete(id)) === 0) throw notFound("Device", id);
+    },
+
+    signOutOthers(keeping) {
+      const others = repo.list().filter((d) => d.kind === "browser" && d.id !== keeping);
+      core.write(() => {
+        for (const { id } of others) repo.delete(id);
+      });
+      return others.filter(current).map((d) => d.id);
     },
   };
 }

@@ -57,6 +57,9 @@ export function createDevicesRepo(sql: Sql) {
     touch(id: string, at: string): void {
       sql.run("UPDATE devices SET last_used_at = ? WHERE id = ?", at, id);
     },
+    clearExpiry(id: string): void {
+      sql.run("UPDATE devices SET expires_at = NULL WHERE id = ?", id);
+    },
     /** How many rows went. */
     delete(id: string): number {
       return Number(sql.run("DELETE FROM devices WHERE id = ?", id).changes);
