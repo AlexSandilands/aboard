@@ -12,7 +12,8 @@ import { RuleEditorForm } from "~/components/recurring/RuleEditorForm";
 import { TemplateEditorForm } from "~/components/templates/TemplateEditorForm";
 import { emptyForm, formFromTemplate } from "~/components/templates/templates.logic";
 import { useCustomAutomations } from "~/state/customAutomations";
-import { useBoard, useTemplates } from "~/state/queries";
+import { boardToday } from "~/lib/boardClock.logic";
+import { useBoard, useBoardClock, useTemplates } from "~/state/queries";
 import { useRecurringRules } from "~/state/recurring";
 import { EditorPage } from "../EditorFrame";
 import { SettingsLink } from "../settingsLayout";
@@ -210,6 +211,7 @@ export function RuleEditorPage() {
 
 function RuleEditor({ projectId, ruleId }: { projectId: string; ruleId: string }) {
   const rules = useRecurringRules(projectId);
+  const clock = useBoardClock();
   const leaveEditor = useLeaveEditor();
   const back = () => leaveEditor("project");
   const isNew = ruleId === NEW;
@@ -221,7 +223,7 @@ function RuleEditor({ projectId, ruleId }: { projectId: string; ruleId: string }
           <RuleEditorForm
             projectId={projectId}
             ruleId={rule?.id ?? null}
-            initial={rule ? formFromRule(rule) : emptyRuleForm()}
+            initial={rule ? formFromRule(rule, boardToday(clock)) : emptyRuleForm(boardToday(clock))}
             onCancel={back}
             onDone={back}
           />

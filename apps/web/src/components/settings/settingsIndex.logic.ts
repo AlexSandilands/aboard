@@ -211,6 +211,13 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "No pop-up while quiet hours are on; they still land in the inbox.",
     ["silence", "do not disturb", "night"],
   ),
+  // Board › Time zone (only in the cloud)
+  draft(
+    "board.time-zone.zone",
+    "This board's time zone",
+    "The clock for digests, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats. Agents on a machine go by that machine's clock.",
+    ["timezone", "time zone", "clock", "utc", "gmt", "local time", "schedule", "hour", "travel", "summer time"],
+  ),
   // Board › Desktop app (only in the desktop shell)
   draft(
     "board.desktop.version",
@@ -447,7 +454,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "sail.limits.daily-run-cap",
     "Daily run cap",
-    "The most agent runs to start per day (local time). Leave empty for no cap.",
+    "The most agent runs to start per day (local time where they run). Leave empty for no cap.",
     ["limit", "per day", "maximum", "runs"],
   ),
   draft(
@@ -459,7 +466,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "sail.limits.quiet-hours",
     "Quiet hours",
-    "No agent runs start in this window (local time, and it may cross midnight). Automations that only change the board still run.",
+    "No agent runs start in this window (local time where they run, and it may cross midnight). Automations that only change the board still run.",
     ["night", "schedule", "time window", "sleep", "off hours"],
   ),
   draft(

@@ -673,7 +673,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             },
           },
           // Sub-sections only once the user types, so the list without a query stays short.
-          ...settingsPaletteEntries()
+          ...settingsPaletteEntries(inCloud)
             .filter((entry) => entry.isGroup || query.trim())
             .map((entry): PaletteItem => ({
               value: `settings:${entry.target}`,

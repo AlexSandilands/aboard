@@ -27,6 +27,7 @@ to its TanStack Query cache.
 | `notification.created` | the notification, `unread`, `popup` | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md)) |
 | `notifications.changed` | `unread`                    | Invalidates the inbox query                         |
 | `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans. Also sent when a check run behind a cached answer finds something new ([agent sessions](agent-sessions.md#providers-and-detection)) |
+| `time_zone.changed`    | a cloud board's time zone     | Patches the settings query's `timeZone`, which every time shown goes by, and refetches Stats. Sent before the `sail.changed` of the same write ([Cortex](cortex.md#time-zone)) |
 | `fleet.changed`     | nothing                     | Invalidates Settings' machines query ([Fleet](fleet.md#the-fleet-page)) |
 | `board.reset`          | nothing                     | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring-from-settings)) |
 
@@ -43,7 +44,7 @@ the task and how many edits made on the board are waiting for it; a change in th
 - `useBoardEvents` (`apps/web/src/state/queries.ts`), mounted once in `AppLayout`, opens the
   `EventSource` and applies events with `applyBoardEvent` (`state/boardReducer.ts`).
 - **Reconnect:** EventSource retries by itself; if it gives up, the hook reconnects with backoff (500 ms
-  doubling to 5 s). On a `ready` after a reconnect it invalidates the board, archived tasks and every
+  doubling to 5 s). On a `ready` after a reconnect it invalidates the board, the settings, Stats, archived tasks and every
   task query. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
 - **Offline:** see [below](#offline).
 - **Token:** EventSource can't send headers, so `eventsUrl()` adds `?token=` when one is set.
@@ -98,7 +99,7 @@ Edits the user should see at once are applied to the cache before the request:
   on top of it; `settingsWriteOptions` in `state/settingsWrites.ts`) patches the settings query in `onMutate`
   with `applySettingsPatch`, which mirrors the server's merges (`operationModels` with null removing one,
   `handoffMenus`, `modelTiers`, `notifications`). The writes share one mutation `scope`, so they reach the server
-  in order, and anything that puts a server copy in the cache (a write's reply, a refetch, `providers.changed`)
+  in order, and anything that puts a server copy in the cache (a write's reply, a refetch, `providers.changed`, `time_zone.changed`)
   goes through `withPendingSettingsWrites`, which re-applies the writes still in flight, so an earlier reply
   can't flash a later edit back. A failed write refetches the settings, which drops it and keeps the rest, and
   shows a toast.

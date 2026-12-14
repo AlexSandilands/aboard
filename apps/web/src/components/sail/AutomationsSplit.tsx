@@ -84,7 +84,7 @@ import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
 import { useDeleteCustomAutomation, useExportCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
-import { useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
 import { useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
@@ -477,6 +477,7 @@ function AutomationDetail({
 }) {
   const { automation, entry, reach, custom, lastRun, previewRuns, onConfig } = item;
   const board = useBoardMode(item);
+  const clock = useBoardClock();
   const readOnly = useReadOnly();
   const navigate = useNavigate();
   // A field drawn in another's row (`inRowOf`), or set in the Where it runs table, gets no row of its own.
@@ -548,7 +549,7 @@ function AutomationDetail({
             <AskToChange
               automation={automation}
               custom={custom}
-              sentence={automationSentence(automation, entry.effectiveConfig, { custom })}
+              sentence={automationSentence(automation, entry.effectiveConfig, { custom, zone: clock.named })}
             />
             {custom ? <CustomActions custom={custom} /> : null}
           </>
@@ -580,7 +581,7 @@ function AutomationDetail({
       <DetailSection title="What it does">
         <div className="flex flex-col gap-3 px-3 py-3 @min-[32rem]/split:flex-row @min-[32rem]/split:items-start sm:px-4">
           <p className="min-w-0 flex-1 text-sm leading-relaxed text-foreground">
-            {automationSentence(automation, entry.effectiveConfig, { custom })}
+            {automationSentence(automation, entry.effectiveConfig, { custom, zone: clock.named })}
           </p>
           {/* While it's on, This week links to its runs. */}
           {off ? (

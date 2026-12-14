@@ -12,7 +12,8 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useSailOverview, useBoard, useTemplates } from "~/state/queries";
+import { boardToday, withZone } from "~/lib/boardClock.logic";
+import { useSailOverview, useBoard, useBoardClock, useTemplates } from "~/state/queries";
 import {
   useAddSuggestedRule,
   useDeleteRecurringRule,
@@ -66,6 +67,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
       state: FROM_SETTINGS_LIST,
     });
   const rules = useRecurringRules(project.id);
+  const clock = useBoardClock();
   const templates = useTemplates();
   const paused = useBoard().data?.sail.paused ?? false;
   const dryRun = useSailOverview().data?.engine.dryRun ?? false;
@@ -115,9 +117,9 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
                 </span>
               }
               description={[
-                describeSchedule(rule.schedule),
+                withZone(describeSchedule(rule.schedule), clock),
                 templateName(rule),
-                rule.enabled ? `Next: ${nextDueLabel(rule, running)}` : null,
+                rule.enabled ? `Next: ${nextDueLabel(rule, running, undefined, clock.timeZone)}` : null,
                 last ? `Last: ${last}` : null,
                 rule.flagSail ? "Flagged for Sail" : null,
               ]
@@ -206,6 +208,7 @@ export function RecurringRulesByProject() {
 
 /** Example rules the project doesn't have yet, each added with a template of its own. */
 function RuleExamples({ project }: { project: Project }) {
+  const clock = useBoardClock();
   const addSuggested = useAddSuggestedRule(project.id);
   const rules = useRecurringRules(project.id);
   const suggestions = remainingSuggestions(rules.data ?? []);
@@ -216,7 +219,7 @@ function RuleExamples({ project }: { project: Project }) {
         <SettingsRow
           key={suggestion.id}
           title={suggestion.name}
-          description={`${suggestion.summary}.`}
+          description={`${withZone(suggestion.summary, clock)}.`}
           control={
             <Button
               size="xs"
@@ -226,7 +229,7 @@ function RuleExamples({ project }: { project: Project }) {
                 addSuggested.mutate({
                   name: suggestion.name,
                   template: suggestion.template,
-                  schedule: anchorSchedule(suggestion.schedule),
+                  schedule: anchorSchedule(suggestion.schedule, boardToday(clock)),
                 })
               }
             >

@@ -64,11 +64,13 @@ function customSentence(custom: CustomDefinition): string {
 /**
  * What an automation does, given its effective config (defaults and every scope's keys). A custom automation is described from its trigger and action; anything unknown falls back to
  * its description.
+ * `zone` is the board's, for a reader in another one: it is named behind the digest's time, which the board itself keeps.
+ * What runs on a machine goes by that machine's clock.
  */
 export function automationSentence(
   automation: { key: string; description: string },
   config: SailConfig,
-  options: { custom?: CustomDefinition | null } = {},
+  options: { custom?: CustomDefinition | null; zone?: string | null } = {},
 ): string {
   if (options.custom) return customSentence(options.custom);
   switch (automation.key) {
@@ -110,7 +112,7 @@ export function automationSentence(
     case SAIL_DIGEST: {
       const days = config.weekdaysOnly === true ? "Every weekday" : "Every day";
       const what = config.mode === "summarised" ? "an agent's summary" : "a plain list";
-      return `${days} at ${str(config, "time", "09:00")}, write ${what} of what changed on the board.`;
+      return `${days} at ${str(config, "time", "09:00")}${options.zone ? ` (${options.zone})` : ""}, write ${what} of what changed on the board.`;
     }
     default:
       return automation.description;

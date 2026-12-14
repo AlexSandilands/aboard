@@ -6,6 +6,7 @@ import {
   type NotificationGroup,
   type NotificationList,
 } from "@repo/contracts";
+import { BROWSER_CLOCK, clockPhrase, type BoardClock } from "~/lib/boardClock.logic";
 
 /** The inbox keeps this many in the cache, the same as the server's default page. */
 const INBOX_LIMIT = 100;
@@ -95,9 +96,12 @@ export function isDeliveringTab(state: TabState, me: string, holdsLock: boolean)
   return state.current === me || (state.current === null && holdsLock);
 }
 
-/** The window the mute setting follows, in words; Sail's settings own it. */
-export function describeQuietHours(quiet: { enabled: boolean; start: string; end: string }): string {
+/** The window the mute setting follows, in words; Sail's settings own it. Pop-ups go by the board's clock. */
+export function describeQuietHours(
+  quiet: { enabled: boolean; start: string; end: string },
+  clock: BoardClock = BROWSER_CLOCK,
+): string {
   if (!quiet.enabled || quiet.start === quiet.end)
     return "Quiet hours are off in Sail's settings, so nothing is muted yet.";
-  return `Quiet hours are ${quiet.start} to ${quiet.end} (set in Sail's settings).`;
+  return `Quiet hours are ${quiet.start} to ${quiet.end}${clock.timeZone ? ` in ${clockPhrase(clock)}` : ""} (set in Sail's settings).`;
 }
