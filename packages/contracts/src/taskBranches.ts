@@ -30,12 +30,31 @@ export type TaskBranch = z.infer<typeof TaskBranch>;
 const prStateLabel = { open: "open", draft: "draft", merged: "merged", closed: "closed" } as const;
 
 /**
+ * The branch a task taken over from another machine goes on on; null once its pull request has merged and none is open
+ * from it: what is left then starts on a new branch, as any task's work does.
+ */
+export function activeWorkingBranch(task: {
+  links?: readonly TaskLink[] | undefined;
+  workingBranch?: WorkingBranch | null | undefined;
+}): string | null {
+  const name = task.workingBranch?.name;
+  if (!name) return null;
+  const states = (task.links ?? []).flatMap((link) =>
+    link.kind === "pr" && link.snapshot?.headRef === name && !link.snapshot.isCrossRepository
+      ? [link.snapshot.state]
+      : [],
+  );
+  return states.includes("merged") && !states.some((s) => s === "open" || s === "draft") ? null : name;
+}
+
+/**
  * The task's branches from its links, ordered for the picker: branches of open PRs first, then other active ones,
  * newest link first, then those whose PRs merged or closed. A branch found several ways is listed once with each
  * source. Archived threads are skipped, and so are `exclude`d branches (the default branch and the epic's integration
  * branch, which are bases rather than the task's own work). `worktreePath` is left null for the caller to fill in.
  *
- * A task that was reassigned to another machine goes on on its `working` branch, which leads the list; the branches it
+ * A task that was reassigned to another machine goes on on its `working` branch, which leads the list until its pull
+ * request has merged; the branches it
  * was on before are a record nothing writes to again, so they aren't offered at all.
  */
 export function linkBranches(
@@ -54,12 +73,10 @@ export function linkBranches(
   type Found = { name: string; source: TaskBranchSource; open: boolean; at: string };
   const found: Found[] = [];
   if (working?.name) {
-    const source: TaskBranchSource = { kind: "handover", label: `Forked from ${working.from}`, inactive: false };
-    // Ahead of any link, also another open pull request's, until its own is merged.
-    const merged = links.some(
-      (l) => l.kind === "pr" && l.snapshot?.state === "merged" && l.snapshot.headRef === working.name,
-    );
-    found.push({ name: working.name, source, open: true, at: merged ? "" : "9999" });
+    const open = activeWorkingBranch({ links, workingBranch: working }) !== null;
+    const source: TaskBranchSource = { kind: "handover", label: `Forked from ${working.from}`, inactive: !open };
+    // Newer than any link, so ahead of another open pull request's too.
+    found.push({ name: working.name, source, open, at: open ? "9999" : "" });
   }
   for (const link of links) {
     if (link.kind === "pr") {

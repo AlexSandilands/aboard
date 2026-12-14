@@ -26,6 +26,17 @@ const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }, { title
 const typed = (events: readonly LogbookEntry[], type: string) =>
   events.filter((e) => e.type === type).map((e) => e.payload);
 
+const openSnapshot = (headRef: string, state = "open") =>
+  ({
+    state,
+    title: "Ship it",
+    checks: "passing",
+    reviewDecision: null,
+    mergeable: "mergeable",
+    headRef,
+    updatedAt: null,
+  }) as never;
+
 async function setup(laptopOverrides: IntegrationOverrides = {}) {
   const repo = createGitFixture();
   stops.push(() => repo.cleanup());
@@ -53,6 +64,7 @@ async function setup(laptopOverrides: IntegrationOverrides = {}) {
   stops.push(pair.stop);
   const { board, runner: engine, machine, sync, link } = pair;
   const laptop = await pair.addRunner("laptop", {
+    worktreesDir: join(repo.root, "laptop-worktrees"),
     integrations: { sailGit: recording, log: { warn: () => {} }, ...laptopOverrides },
   });
   const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
@@ -325,19 +337,71 @@ describe("reassigning a task", () => {
       const url = "https://github.com/acme/app/pull/7";
       t.engine.services.links.add(t.task.id, { value: url }, "claude");
       const link = t.engine.services.tasks.detail(t.task.id).links.find((l) => l.url === url)!;
-      t.engine.services.links.setSnapshot(link.id, {
-        state: "open",
-        title: "Ship it",
-        checks: "passing",
-        reviewDecision: null,
-        mergeable: "mergeable",
-        headRef: t.worktree.branch,
-        updatedAt: null,
-      } as never);
+      t.engine.services.links.setSnapshot(link.id, openSnapshot(t.worktree.branch));
       await t.sync();
       expect((await t.reassign()).workingBranch?.from).toBe(t.worktree.branch);
       expect(typed(t.onBoard().events, "branch_forked")).toMatchObject([{ pullRequests: [url] }]);
     });
+  });
+
+  describe("with a session the board started from the task's branch", () => {
+    /** As the hand-off dialog does: its worktree is on a branch of its own, with one commit nobody pushed. */
+    const startSession = async (t: Awaited<ReturnType<typeof setup>>, app: typeof t.engine, branch: string) => {
+      const { cwd } = await app.integrations.runnerHost.interactive.session({
+        taskId: t.task.id,
+        harness: "claude-code",
+        sessionId: randomUUID(),
+        label: "Implement",
+        actor: "user",
+        workspace: { mode: "new_worktree", baseRef: `origin/${branch}` },
+      });
+      writeFileSync(join(cwd, "session.txt"), "session\n");
+      git(cwd, "add", "session.txt");
+      git(cwd, "commit", "--quiet", "-m", "not pushed yet");
+      return git(cwd, "rev-parse", "HEAD");
+    };
+
+    it("has its last commits in the new branch, when it went on from an open pull request's", async () => {
+      const t = await setup();
+      const url = "https://github.com/acme/app/pull/7";
+      t.engine.services.links.add(t.task.id, { value: url }, "claude");
+      const link = t.engine.services.tasks.detail(t.task.id).links.find((l) => l.url === url)!;
+      t.engine.services.links.setSnapshot(link.id, openSnapshot(t.worktree.branch));
+      const last = await startSession(t, t.engine, t.worktree.branch);
+      await t.sync();
+      expect((await t.reassign()).workingBranch).toMatchObject({ from: t.worktree.branch, base: last });
+      expect(typed(t.onBoard().events, "branch_forked")).toMatchObject([{ pullRequests: [url] }]);
+    });
+
+    it("has them when the task is reassigned a second time", async () => {
+      const t = await setup();
+      await t.reassign();
+      await t.engineLetsGo();
+      const fresh = t.onBoard().workingBranch!.name!;
+      const last = await startSession(t, t.laptop.app, fresh);
+      await t.readLaptop();
+      const detail = await t.board.integrations.fleetSync.reassign(t.task.id, t.machine.id, "user");
+      expect(detail.workingBranch).toMatchObject({ from: fresh, base: last });
+    });
+  });
+
+  it("goes on from the follow-up's branch once the fresh one's pull request has merged", async () => {
+    const t = await setup();
+    await t.reassign();
+    await t.engineLetsGo();
+    const fresh = t.onBoard().workingBranch!.name!;
+    const { links, tasks } = t.laptop.app.services;
+    const url = "https://github.com/acme/app/pull/8";
+    links.add(t.task.id, { value: url }, "claude");
+    const merged = tasks.detail(t.task.id).links.find((l) => l.url === url)!;
+    links.setSnapshot(merged.id, openSnapshot(fresh, "merged"));
+    links.add(t.task.id, { t3Thread: { environmentId: "env-1", threadId: "next" } }, "user");
+    const thread = tasks.detail(t.task.id).links.find((l) => l.kind === "t3_thread")!;
+    links.setSnapshot(thread.id, { branch: "follow-up", archived: false, status: "idle" } as never);
+    git(t.repo.origin, "branch", "follow-up", "main");
+    await t.readLaptop();
+    const detail = await t.board.integrations.fleetSync.reassign(t.task.id, t.machine.id, "user");
+    expect(detail.workingBranch?.from).toBe("follow-up");
   });
 
   it("isn't undone by what the old machine logs while the new one takes it", async () => {
@@ -532,15 +596,7 @@ describe("reassigning a task", () => {
     const openPr = (t: Awaited<ReturnType<typeof setup>>, url = OLD, headRef = t.worktree.branch) => {
       t.board.services.links.add(t.task.id, { value: url }, "user");
       const link = t.onBoard().links.find((l) => l.url === url)!;
-      t.board.services.links.setSnapshot(link.id, {
-        state: "open",
-        title: "Ship it",
-        checks: "passing",
-        reviewDecision: null,
-        mergeable: "mergeable",
-        headRef,
-        updatedAt: null,
-      } as never);
+      t.board.services.links.setSnapshot(link.id, openSnapshot(headRef));
     };
     const prLinks = (t: Awaited<ReturnType<typeof setup>>) =>
       t.onBoard().links.flatMap((l) => (l.kind === "pr" ? [l.url] : []));

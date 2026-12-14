@@ -12,7 +12,9 @@ import {
   taskBoardUrl,
   taskHandoffPrompt,
   taskReferenceLine,
+  workingBranchLine,
 } from "./handoff.ts";
+import type { TaskLink } from "./schemas.ts";
 import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./modelTiers.ts";
 
 const task = { id: "abc-123", number: 9, title: "Hand tasks to agents" };
@@ -47,6 +49,11 @@ describe("taskHandoffPrompt", () => {
     expect(forked).toContain("start from `origin/feat-laptop`");
     expect(forked).toContain("Never push to `feat`: it is kept as a record.");
     expect(at({ name: null, from: null, base: null, retired: [] })).toContain("start a new branch for it.");
+    const merged = { kind: "pr", snapshot: { state: "merged", headRef: "feat-laptop" } } as unknown as TaskLink;
+    const workingBranch = { name: "feat-laptop", from: "feat", base: "abcdef1234567", retired: ["feat"] };
+    const over = workingBranchLine({ links: [merged], workingBranch });
+    expect(over).toContain("`feat-laptop` has merged: start a new branch for what is left.");
+    expect(over).toContain("Never push to `feat`");
   });
 
   it("asks a planning session to collaborate and not implement", () => {

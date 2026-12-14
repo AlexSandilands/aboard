@@ -1338,7 +1338,7 @@ every 8 seconds), a check of its link. It looks every 15 seconds.
 - **What follows** (`services/disconnects.ts`, one write): `fleet.disconnected_at` is set, and each unfinished task the
   machine holds gets a `machine_disconnected` attention reason ("devbox is disconnected", dismissed for as long as that
   disconnect lasts), Sail turned off (an ordinary [edit](#edits-from-the-board), which waits for the machine) and a
-  `machine_disconnected` Logbook entry. The panel's callout adds that Sail is off and what the user can do.
+  `machine_disconnected` Logbook entry. The panel's callout adds what the user can do, and that Sail is off while it is.
 - **The task stays the machine's.** Nothing starts on it elsewhere, and nothing takes it over. The user waits,
   [reassigns it](#reassigning-a-task) or [takes it back](#taking-a-task-back).
 - **When it is heard from again** the flags go and `machine_reconnected` is logged. The log's replay catches up as after
@@ -1397,12 +1397,16 @@ work may be on, likeliest first, and the task's open pull requests.
   and are never forked or pushed to.
 - **The fork** (`integrations/fleet/handoverFork.ts`). The new machine takes the first of them that origin has, as it is
   there now, and pushes a new branch at that commit: `<old branch>-<machine>`, with a number when that is taken. The push
-  is a plain one. If origin can't be read or refuses it, the hand-over fails and the task stays.
+  is a plain one. If origin can't be read or refuses it, the hand-over fails and the task stays. When another of the
+  branches goes on from that one, the fork is made at the furthest: a session works on a branch of its own, and what it
+  hadn't pushed to the task's branch goes to that one as its machine lets go. Another pull request's branch doesn't
+  count.
 - **Nothing pushed yet.** There is nothing to fork: the next agent starts a new branch from the task's usual base.
 - **The working branch** is on the task (`working_branch_json`, `WorkingBranch`): its name, where it was made from and the
   branches it replaces (`retired`). It travels in the task's state. Agents read it as `Branch:` in `get_task` and in the
   hand-off prompt, with the old ones they must not push to, and the hand-off dialogs
-  [offer it first](agent-handoff.md#the-tasks-branches) and leave the old ones out.
+  [offer it first](agent-handoff.md#the-tasks-branches) and leave the old ones out. Once its pull request has merged, with
+  none open from it, it is over (`activeWorkingBranch`): what is left of the task starts on a new branch, as any task's.
 - **The pull request follows.** For the open one from the old branch the new machine opens one from the new branch, with the
   same base, title, text and draft state (`GitHost.continuePr`), and links it in the old one's place. The old one stays
   open on the host and is named in the Logbook, but isn't the task's any more, so nothing merges or fixes it. One

@@ -625,7 +625,7 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
 }
 
 /** In the task panel while the machine holding the task can't be reached: what that means, and Try now. */
-export function MachineOfflineCallout({ placement }: { placement: Placement }) {
+export function MachineOfflineCallout({ placement, sail }: { placement: Placement; sail: boolean }) {
   const check = useCheckMachine();
   if (placement.state !== "held" || !placement.offline || !placement.machine) return null;
   const { machineName, machine } = placement;
@@ -640,7 +640,7 @@ export function MachineOfflineCallout({ placement }: { placement: Placement }) {
         </span>{" "}
         Its agent carries on there. What you change here is shown now and lands on {machineName} when it&apos;s back.
         {placement.disconnected
-          ? " Sail is off for this task until you turn it on again. To go on without waiting, reassign it or take it back from the chip above."
+          ? `${sail ? "" : " Sail is off for this task."} To go on without waiting, reassign it or take it back from the chip above.`
           : null}
       </p>
       <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>

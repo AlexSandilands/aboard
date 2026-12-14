@@ -3,6 +3,7 @@ import {
   SAIL_ORCHESTRATE,
   SAIL_TASK_SESSIONS,
   BRAND,
+  activeWorkingBranch,
   ranWhere,
   taskHandoffPrompt,
   taskLabel,
@@ -57,7 +58,8 @@ export function sessionWorkspace(
 ): Pick<RunnerRequest, "workspace" | "expectHead"> {
   const pr = sessionPr(task);
   if (pr) return { workspace: { branch: pr.branch }, expectHead: pr.head };
-  if (task.workingBranch?.name) return { workspace: { branch: task.workingBranch.name } };
+  const working = activeWorkingBranch(task);
+  if (working) return { workspace: { branch: working } };
   return task.integrationBranch ? { workspace: { prBase: task.integrationBranch } } : {};
 }
 
@@ -65,10 +67,11 @@ export function sessionWorkspace(
 export function taskSessionPrompt(input: { task: TaskSummary; boardUrl: string; note: string }): string {
   const { task } = input;
   const pr = sessionPr(task);
+  const working = activeWorkingBranch(task);
   const where = pr
     ? `Your work goes on the task's open pull request (${pr.link.url}): your worktree starts from its branch \`${pr.branch}\`, and the workspace note below says how to push to it. Don't open another pull request.`
-    : task.workingBranch?.name
-      ? `Your work goes on the task's branch \`${task.workingBranch.name}\`, which your worktree starts from; the workspace note below says how to push to it.`
+    : working
+      ? `Your work goes on the task's branch \`${working}\`, which your worktree starts from; the workspace note below says how to push to it.`
       : "Work from earlier sessions may only be on their own branches or worktrees, which you can't see: read the task's notes, steps and Logbook (get_task) first, and pick up from what they say is done.";
   return [
     taskHandoffPrompt({ task, boardUrl: input.boardUrl, mode: "work", linkedThread: true }),

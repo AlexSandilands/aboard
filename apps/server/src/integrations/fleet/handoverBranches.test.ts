@@ -73,6 +73,31 @@ describe("forking a fresh branch", () => {
     expect(made).toMatchObject({ from: "feature", retired: ["feature", "gone"] });
   });
 
+  it("starts from the furthest branch that goes on from it, but not another pull request's or one beside it", async () => {
+    const t = setup();
+    const start = (name: string, from: string) => {
+      const path = t.worktree(name, from);
+      const tip = t.commit(path, `${name}.txt`);
+      git(path, "push", "--quiet", "origin", `${name}:${name}`);
+      return tip;
+    };
+    const session = start("session", "origin/feature");
+    const later = start("later", "origin/session");
+    start("beside", "main");
+    start("stacked-pr", "origin/later");
+    const made = await forkBranch({
+      runGit: defaultRunGit,
+      root: t.repo.checkout,
+      branches: ["feature", "session", "later", "beside", "stacked-pr"],
+      never: ["main"],
+      kept: ["feature", "stacked-pr"],
+      machineName: "laptop",
+    });
+    expect(later).not.toBe(session);
+    expect(made).toMatchObject({ name: "feature-laptop", from: "feature", base: later });
+    expect(t.origin()["feature-laptop"]).toBe(later);
+  });
+
   it("has no name to give when nothing was pushed, or only the default branch is left", async () => {
     const t = setup();
     expect(await fork(t.repo.checkout, ["gone"])).toEqual({ name: null, from: null, base: null, retired: ["gone"] });

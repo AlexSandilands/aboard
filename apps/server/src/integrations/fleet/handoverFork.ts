@@ -25,7 +25,8 @@ export const branchSlug = (name: string): string =>
 /**
  * Forks the first of `branches` that origin has, as it is there now. The others are retired with it, but for `kept`: a
  * further pull request's, which is the task's still. With none on origin the working branch has no
- * name: the next agent makes one from the task's usual base. Throws CONFLICT when origin can't be asked or refuses the
+ * name: the next agent makes one from the task's usual base. The fork is made at the furthest of the branches that goes
+ * on from that one: a session works on a branch of its own, so its last commits may only be there. Throws CONFLICT when origin can't be asked or refuses the
  * new branch, so the task stays where it is.
  */
 export async function forkBranch(input: {
@@ -63,8 +64,15 @@ export async function forkBranch(input: {
   );
   const from = branches.find((name) => onOrigin.has(name));
   if (!from) return none;
-  const base = onOrigin.get(from)!;
-  await git(`fetch ${from}`, ["fetch", "--quiet", "origin", `+refs/heads/${from}:refs/remotes/origin/${from}`]);
+  let base = onOrigin.get(from)!;
+  const further = branches.filter((name) => name !== from && onOrigin.has(name) && !input.kept?.includes(name));
+  const refs = [from, ...further].map((name) => `+refs/heads/${name}:refs/remotes/origin/${name}`);
+  await git(`fetch ${from}`, ["fetch", "--quiet", "origin", ...refs]);
+  for (const name of further) {
+    const tip = onOrigin.get(name)!;
+    const ahead = await runGit(["merge-base", "--is-ancestor", base, tip], root).catch(() => null);
+    if (ahead?.code === 0) base = tip;
+  }
   for (let n = 1; n <= MAX_NAMES; n++) {
     const name = `${from}-${branchSlug(machineName)}${n === 1 ? "" : `-${n}`}`;
     if (onOrigin.has(name)) continue;

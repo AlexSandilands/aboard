@@ -11,6 +11,7 @@ import {
   sessionLinkLine,
   t3ThreadLinkLine,
 } from "./selfLink.ts";
+import { activeWorkingBranch } from "./taskBranches.ts";
 
 /**
  * "work" picks the task up; "plan" asks the agent to shape the plan with the user first; "orchestrate" (epics
@@ -219,7 +220,7 @@ export function integrationBranchLine(task: HandoffPromptInput["task"]): string 
  * For a task that was reassigned from one machine to another: the branch its work goes on now, and the ones it must
  * leave alone (fleet.md#handover-branches). Null for every other task.
  */
-export function workingBranchLine(task: Pick<HandoffPromptInput["task"], "workingBranch">): string | null {
+export function workingBranchLine(task: Pick<HandoffPromptInput["task"], "workingBranch" | "links">): string | null {
   const working = task.workingBranch;
   if (!working) return null;
   const old = working.retired.map((branch) => `\`${branch}\``).join(", ");
@@ -228,6 +229,9 @@ export function workingBranchLine(task: Pick<HandoffPromptInput["task"], "workin
     : "";
   if (!working.name) {
     return `This task came from another machine, which had pushed nothing to carry on from: start a new branch for it.${record}`;
+  }
+  if (!activeWorkingBranch(task)) {
+    return `This task came from another machine, and the pull request from its branch \`${working.name}\` has merged: start a new branch for what is left.${record}`;
   }
   return (
     `This task came from another machine. Its work goes on on \`${working.name}\`, a fresh branch made from ` +

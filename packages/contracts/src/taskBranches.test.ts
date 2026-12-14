@@ -62,7 +62,14 @@ describe("linkBranches", () => {
     const other = pr(8, "other", "open", "2030-01-01T00:00:00.000Z");
     expect(names([other], { working })).toEqual(["old-laptop", "other"]);
     const merged = pr(7, "old-laptop", "merged", "2029-01-01T00:00:00.000Z");
-    expect(names([other, merged], { working })).toEqual(["other", "old-laptop"]);
+    const later = thread("later", "follow-up", "2031-01-01T00:00:00.000Z");
+    expect(linkBranches([merged, later], { working })).toMatchObject([
+      { name: "follow-up", inactive: false },
+      { name: "old-laptop", inactive: true },
+    ]);
+    // One opened from it again: it is the task's branch as before.
+    const again = pr(9, "old-laptop", "open", "2032-01-01T00:00:00.000Z");
+    expect(names([merged, again, other], { working })[0]).toBe("old-laptop");
   });
 
   it("puts open PRs first, then other active branches newest first, then merged or closed ones", () => {
