@@ -97,7 +97,7 @@ export function deleteText({ taskCount }: Pick<ListedBoard, "taskCount">, bucket
   const backups = bucket
     ? "The bucket keeps its copy for seven more days, and a GitHub backup stays where it is."
     : "A backup you made of it stays where it is.";
-  return `This deletes ${tasks} for good, with the history, images and settings, and disconnects its machines. ${backups}`;
+  return `This deletes ${tasks} for good, with the history, images, settings and the worktrees in its folder, and disconnects its machines. ${backups}`;
 }
 
 /** Why a name can't be used, as it is typed; null when it can, or is still empty. */

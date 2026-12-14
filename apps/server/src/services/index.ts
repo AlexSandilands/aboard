@@ -367,7 +367,11 @@ export function createServices(deps: ServiceDeps): Services {
 
   const devices = createDevicesService(core, { boardId: shared?.boardId ?? null });
   const fleet = createFleetService(core);
-  const joinCodes = createJoinCodesService(core, { devices, fleet });
+  const joinCodes = createJoinCodesService(core, {
+    devices,
+    fleet,
+    ...(shared ? { wrongCodes: shared.wrongCodes } : {}),
+  });
   const sail = createSailService(core, {
     automations,
     agents: !inCloud,

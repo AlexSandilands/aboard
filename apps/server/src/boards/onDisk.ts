@@ -22,16 +22,19 @@ export const boardDatabase = (dataDir: string, { id, first }: BoardPlace): strin
   first ? join(dataDir, BOARD_DB_FILE) : join(dataDir, BOARDS_FOLDER, id, BOARD_DB_FILE);
 
 /** The boards a server's database lists, archived ones included, or null when there is no such file. */
-export function boardsOnDisk(dataDir: string): Array<BoardPlace & { name: string }> | null {
+export function boardsOnDisk(dataDir: string): Array<BoardPlace & { name: string; archived: boolean }> | null {
   const path = join(dataDir, SERVER_DB_FILE);
   if (!existsSync(path)) return null;
   const db = new DatabaseSync(path);
   try {
-    const rows = db.prepare("SELECT id, name, is_first FROM boards ORDER BY is_first DESC, created_at, rowid").all();
-    return (rows as Array<{ id: string; name: string; is_first: number }>).map((row) => ({
+    const rows = db
+      .prepare("SELECT id, name, is_first, archived_at FROM boards ORDER BY is_first DESC, created_at, rowid")
+      .all();
+    return (rows as Array<{ id: string; name: string; is_first: number; archived_at: string | null }>).map((row) => ({
       id: row.id,
       name: row.name,
       first: row.is_first === 1,
+      archived: row.archived_at !== null,
     }));
   } finally {
     db.close();

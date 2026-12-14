@@ -2,11 +2,14 @@ import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   boardBasePath,
   boardMachineName,
+  linkedAgents,
   machineNameFrom,
   nextBoardColor,
+  taskLabel,
   typedBoardName,
   type ListedBoard,
 } from "@repo/contracts";
@@ -14,16 +17,18 @@ import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
 import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
-import type { BoardRecord } from "../db/repos/boards.ts";
+import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { HostedRunner } from "../hostedRunner.ts";
 import { machinesOf } from "../http/routes/devices.ts";
 import { CLOUD_MACHINE_NAME } from "../integrations/cloudBackup.ts";
+import { defaultRunGit } from "../integrations/backup.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { newPriceList } from "../integrations/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
+import { uncommittedWork } from "../sail/worktrees.ts";
 import { createFailureLimit } from "../services/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
@@ -31,7 +36,7 @@ import { copySettings } from "./copySettings.ts";
 import { boardConfig, boardFolder, removeBoardFiles } from "./folders.ts";
 import { createMirror, takeIn } from "./mirror.ts";
 import { startArchived, startWork } from "./runtime.ts";
-import { SERVER_DB_FILE } from "./onDisk.ts";
+import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
 import { followZone } from "./zone.ts";
@@ -131,7 +136,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     store,
     () => {
       const first = inMemory ? null : firstRecord();
-      return first ? { id: first.id, dbPath: config.dbPath } : null;
+      // Opening a database makes one: a board whose file is missing has to stay without, and say so.
+      return first && existsSync(config.dbPath) ? { id: first.id, dbPath: config.dbPath } : null;
     },
     log,
   );
@@ -448,12 +454,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           throw new AppError("CONFLICT", `"${record.name}" is the only board that runs: make or restore another first`);
         }
         const ctx = runtimes.get(id)?.ctx;
-        const agents = ctx ? activeWork(ctx) : 0;
-        if (agents > 0) {
+        const work = ctx ? activeWork(ctx) : null;
+        if (work) {
+          const on = work.tasks.length > 0 ? ` (${work.tasks.join(", ")})` : "";
           throw new AppError(
             "CONFLICT",
-            `${agents} agent${agents === 1 ? " is" : "s are"} at work for "${record.name}". Wait for ` +
-              `${agents === 1 ? "it" : "them"} to finish, or stop ${agents === 1 ? "it" : "them"} first.`,
+            `Agents are at work for "${record.name}"${on}. Wait for them to finish, or stop them first.`,
           );
         }
         store.write(() => store.boards.setArchived(id, new Date().toISOString()));
@@ -480,7 +486,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       }),
 
     delete: (id, typed) =>
-      inTurn(() => {
+      inTurn(async () => {
         const record = recordOf(id);
         if (record.archivedAt === null && runtimes.get(id)?.ctx) {
           throw new AppError("CONFLICT", `"${record.name}" is running. Archive it first.`);
@@ -498,6 +504,16 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         if (!typedBoardName(typed, record.name)) {
           throw new AppError("VALIDATION", `That isn't the board's name. Type "${record.name}" to delete it.`);
         }
+        // Sessions in them outlive an archived board, so what they left is only known by looking.
+        const { worktreesDir } = boardConfig(config, record);
+        const unsaved = inMemory ? [] : await uncommittedWork(overrides?.runGit ?? defaultRunGit, worktreesDir);
+        if (unsaved.length > 0) {
+          throw new AppError(
+            "CONFLICT",
+            `Deleting "${record.name}" removes its worktrees, and ${unsaved.length === 1 ? "one has" : `${unsaved.length} have`} ` +
+              `changes that aren't committed, or can't be read: ${unsaved.join(", ")}. Commit the changes or remove the folder first.`,
+          );
+        }
         shut(runtimes.get(id));
         runtimes.delete(id);
         for (const close of closing) close();
@@ -507,8 +523,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           // Its machines have nothing to connect to any more.
           store.devices.deleteOfBoard(id);
         });
-        if (removeBoardFiles(config, record)) store.boards.filesGone(id);
-        else log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
+        const left = removeBoardFiles(config, record);
+        store.boards.setFilesLeft(id, left);
+        if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
         logInfo(log, "boards", `deleted ${record.name}`);
         changed();
       }),
@@ -553,16 +570,32 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   return host;
 
   function prepare(): void {
+    /** Whether the data dir still has the deleted first board's database, which nothing may take for a board again. */
+    let deletedStays = false;
     for (const gone of store.boards.deleted()) {
-      if (!gone.filesGone && removeBoardFiles(config, gone)) store.boards.filesGone(gone.id);
+      if (gone.filesLeft?.length === 0) continue;
+      const whose = gone.first ? databaseInDataDir(gone) : "none";
+      if (whose === "another") {
+        // The files beside it are that board's too by now.
+        store.boards.setFilesLeft(gone.id, []);
+        continue;
+      }
+      if (whose === "unknown") {
+        log.warn(`[boards] ${config.dbPath} can't be read, so it stays, though its board may be one that was deleted`);
+        deletedStays = true;
+        continue;
+      }
+      const left = removeBoardFiles(config, gone, gone.filesLeft ?? undefined);
+      store.boards.setFilesLeft(gone.id, left);
+      if (gone.first && left.includes(BOARD_DB_FILE)) deletedStays = true;
     }
     // A database in the data dir that no board on the list has: the one board of a version before this, or one such a
     // version made after the first board was deleted here.
     let first = firstRecord();
-    if (!first && (records().length === 0 || (!inMemory && existsSync(config.dbPath)))) {
+    if (!first && (records().length === 0 || (!inMemory && !deletedStays && existsSync(config.dbPath)))) {
       first = adopt();
     }
-    if (first && !inMemory) {
+    if (first && !inMemory && existsSync(config.dbPath)) {
       try {
         takeIn(store, { id: first.id, dbPath: config.dbPath });
       } catch (error) {
@@ -579,6 +612,22 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       throw runtimes.get(failed.id)?.cause ?? new Error("No board could be opened");
     }
     mirror.changed();
+  }
+
+  /** Whose database the data dir has, after its board was deleted: an older version makes a new one once it is gone. */
+  function databaseInDataDir({ filesLeft, deletedAt }: DeletedBoard): "none" | "deleted" | "another" | "unknown" {
+    if (inMemory || !existsSync(config.dbPath)) return "none";
+    if (filesLeft && !filesLeft.includes(BOARD_DB_FILE)) return "another";
+    try {
+      const db = new DatabaseSync(config.dbPath, { readOnly: true });
+      try {
+        return madeAt(db) > deletedAt ? "another" : "deleted";
+      } finally {
+        db.close();
+      }
+    } catch {
+      return "unknown";
+    }
   }
 
   /** Puts the board in the data dir itself on the list. */
@@ -605,8 +654,17 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   }
 }
 
-/** What archiving a board would cut short: agents at work here, and runs of its machines. */
-function activeWork(ctx: BoardContext): number {
-  const onMachines = ctx.services.sail.status().active.filter((run) => run.machine).length;
-  return agentsAtWork(ctx.services, new Date()) + onMachines;
+/**
+ * What archiving a board would cut short, or null: Sail's runs and their agents, here and on its machines, and the
+ * sessions and threads of its tasks that are at work, whoever started them. With the tasks, as far as they are known.
+ */
+function activeWork({ services }: BoardContext): { tasks: string[] } | null {
+  const now = new Date();
+  const runs = services.sail.status().active;
+  const ofRuns = new Set(runs.map((run) => run.taskId));
+  const atWork = services.tasks
+    .summaries({ includeArchived: true })
+    .filter((task) => ofRuns.has(task.id) || linkedAgents(task, now.getTime()).length > 0);
+  if (atWork.length === 0 && !runs.some((run) => run.machine) && agentsAtWork(services, now) === 0) return null;
+  return { tasks: atWork.map(taskLabel) };
 }

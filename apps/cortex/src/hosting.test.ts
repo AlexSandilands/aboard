@@ -114,8 +114,8 @@ describe("boardsToRestore", () => {
     list(`INSERT INTO boards VALUES
       ('bbbbbbbb', 'Old work', '2026-01-02', '2026-03-01', 0), ('aaaaaaaa', 'Main', '2026-01-03', NULL, 1)`);
     expect(boardsToRestore(dataDir)).toEqual([
-      { id: "aaaaaaaa", first: true, name: "Main" },
-      { id: "bbbbbbbb", first: false, name: "Old work" },
+      { id: "aaaaaaaa", first: true, name: "Main", archived: false },
+      { id: "bbbbbbbb", first: false, name: "Old work", archived: true },
     ]);
   });
 

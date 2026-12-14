@@ -62,7 +62,7 @@ setting, timer and event would need the first, and one that forgot it would show
 - **An archived board is read-only and runs nothing.** Its database refuses writes, its timers are stopped, and it can
   still be opened and read.
 - **Deleting needs its name typed, and only an archived board can be deleted.** A board with agents at work can't be
-  archived. Its folder goes at once, its copies in a bucket after seven days.
+  archived, and one whose worktrees have uncommitted changes can't be deleted. Its folder goes at once, its copies in a bucket after seven days.
 - **The last active board can't be archived.**
 - **Making, changing and deleting boards is the owner's**, as devices are (0026): the signed-in owner on a cloud server, a
   browser on this computer otherwise. No tool does it.

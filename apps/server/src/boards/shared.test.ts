@@ -156,6 +156,25 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     expect(await read<BoardList>(browser.request(BOARDS_PATH))).toMatchObject({ canManage: true });
   });
 
+  it("counts wrong join codes for every board together", async () => {
+    const s = await boardsServer(CLOUD);
+    const browser = await signIn(s);
+    const { id } = await addBoard(browser, "Personal");
+    const { code } = await read<{ code: string }>(
+      browser.request(`/b/${id}/api/fleet/join-codes`, { method: "POST", json: {} }),
+    );
+    const tryCode = async (board: string, tried: string) => {
+      const res = await fetch(`${s.server.url}/b/${board}/fleet/join`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: tried, machine: { instanceId: crypto.randomUUID(), name: "desk" } }),
+      });
+      return res.text();
+    };
+    for (let i = 0; i < 10; i++) expect(await tryCode(s.host.defaultId(), "WRNG-WRNG")).not.toContain("Too many");
+    expect(await tryCode(id, code)).toContain("Too many wrong codes");
+  });
+
   it("takes a machine's connection on the board it joined, whatever address it was told", async () => {
     const s = await boardsServer(CLOUD);
     const browser = await signIn(s);

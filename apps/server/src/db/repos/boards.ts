@@ -17,7 +17,8 @@ export interface DeletedBoard {
   id: string;
   first: boolean;
   deletedAt: string;
-  filesGone: boolean;
+  /** What of its files couldn't be removed, by name in its folder: none once all are gone, null until that was tried. */
+  filesLeft: string[] | null;
   copiesGone: boolean;
 }
 
@@ -35,7 +36,7 @@ interface DeletedRow {
   id: string;
   was_first: number;
   deleted_at: string;
-  files_gone: number;
+  files_left: string | null;
   copies_gone: number;
 }
 
@@ -94,12 +95,12 @@ export function createBoardsRepo(sql: Sql) {
         id: r.id,
         first: r.was_first === 1,
         deletedAt: r.deleted_at,
-        filesGone: r.files_gone === 1,
+        filesLeft: r.files_left === null ? null : (JSON.parse(r.files_left) as string[]),
         copiesGone: r.copies_gone === 1,
       }));
     },
-    filesGone(id: string): void {
-      sql.run("UPDATE deleted_boards SET files_gone = 1 WHERE id = ?", id);
+    setFilesLeft(id: string, names: readonly string[]): void {
+      sql.run("UPDATE deleted_boards SET files_left = ? WHERE id = ?", JSON.stringify(names), id);
     },
     copiesGone(id: string): void {
       sql.run("UPDATE deleted_boards SET copies_gone = 1 WHERE id = ?", id);

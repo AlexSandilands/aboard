@@ -48,8 +48,9 @@ is stored in. Click a board's dot to change its colour, or the pencil to rename 
 but nothing runs on it and nothing can be changed. Its machines disconnect. **Restore** brings it back as it was. You
 can't archive your last board, or one that agents are at work for.
 
-**Delete…** is for an archived board, or one that can't be opened. It removes the tasks, history, images and settings for
-good, so it asks you to type the board's name. A backup on GitHub stays where it is, and the bucket of a server you host
+**Delete…** is for an archived board, or one that can't be opened. It removes the tasks, history, images, settings and the
+worktrees in the board's folder for good, so it asks you to type the board's name. While a worktree has changes that
+aren't committed, it says which and deletes nothing. A backup on GitHub stays where it is, and the bucket of a server you host
 keeps its copy for seven more days.
 
 ### A board that can't be opened
@@ -61,7 +62,8 @@ back, such as from a backup, and click **Try again**.
 
 Each board is [backed up to GitHub](configuration.md#backup-and-restore) by itself, so set it up on each one. They can
 share a repository: a new board offers the one you use already, and gets its own folder in it. The
-[bucket](hosting.md#the-bucket) of a server you host has every board.
+[bucket](hosting.md#the-bucket) of a server you host has every board. The `pnpm backup` commands are about your first board
+unless you add `--board Personal`.
 
 With a shared repository you can also move tasks from one board to another: on the board they should go to, open
 **Settings → Board → Data → [Move tasks…](configuration.md#working-across-machines)** and pick the other board's folder.

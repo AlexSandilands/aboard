@@ -304,6 +304,8 @@ Boards can share one repo, and the setup offers a new board the one another boar
   each stages and commits everything. A take-over's note in `.git` says which board it is for.
 - **An archived board** isn't backed up again until it is restored. Its folder in the repo stays as it was, and so does
   a deleted board's: only the user deletes that.
+- **The CLI** is about the first board, whether or not the server runs, unless `--board <name or id>` names another
+  (`targetOf` in `backupCli.ts`). Importing to an archived board or restoring a task there is refused; exporting isn't.
 - **Move tasks…** lists the other boards' folders among the machines, so tasks can go from one board to another through
   a repo they share.
 

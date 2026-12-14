@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import type { Boards, BoardSummary, ReadableBoard } from "../boards/types.ts";
 import { routeMcpCall, toolCallOf, type ToolCall } from "../http/hostedForward.ts";
+import { AppError } from "../errors.ts";
 import type { ProjectRef } from "../services/types.ts";
 import { run, textResult } from "./shared.ts";
 
@@ -307,6 +308,22 @@ export async function routeCall(ctx: AppContext, request: Request, env: unknown)
 }
 
 export const LIST_BOARDS = "list_boards";
+
+/**
+ * Refuses every tool registered on `server` after this call that may change something, while the board is archived. Before
+ * the tool starts: some act on GitHub or T3 Code first, and the database would refuse only what they write after.
+ */
+export function guardArchivedBoard(server: McpServer, ctx: AppContext): void {
+  const refused = ctx.server?.readOnly() ?? null;
+  if (refused === null) return;
+  const answerRefused = (): Promise<CallToolResult> =>
+    run(() => {
+      throw new AppError("CONFLICT", refused);
+    });
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: unknown, handler: unknown) =>
+    register(name, config, READ_TOOLS.has(name) ? handler : answerRefused)) as typeof server.registerTool;
+}
 
 const boardField = z
   .string()

@@ -25,7 +25,8 @@ const MIGRATIONS: readonly string[] = [
     id TEXT PRIMARY KEY,
     was_first INTEGER NOT NULL,
     deleted_at TEXT NOT NULL,
-    files_gone INTEGER NOT NULL DEFAULT 0,
+    -- A JSON list of what was still there after removing its files; null until that was tried, empty once all is gone.
+    files_left TEXT,
     copies_gone INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE TABLE devices (

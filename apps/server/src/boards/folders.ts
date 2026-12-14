@@ -40,16 +40,25 @@ const FIRST_BOARDS_OWN = [
   "instance-id",
 ];
 
-/** Removes a deleted board's files. Returns whether all of them are gone: on Windows one still open stays. */
-export function removeBoardFiles(config: Pick<Config, "homeDir" | "dbPath">, board: Place): boolean {
+/** The name in `filesLeft` of a board's whole folder. */
+const WHOLE_FOLDER = ".";
+
+/**
+ * Removes a deleted board's files, or only those of `names`, and returns the names of what is still there: on Windows a
+ * file still open stays. Never ask again for a name that was gone: in the data dir it can be another board's by then.
+ */
+export function removeBoardFiles(
+  config: Pick<Config, "homeDir" | "dbPath">,
+  board: Place,
+  names: readonly string[] = board.first ? FIRST_BOARDS_OWN : [WHOLE_FOLDER],
+): string[] {
   const folder = boardFolder(config, board);
-  const paths = board.first ? FIRST_BOARDS_OWN.map((name) => join(folder, name)) : [folder];
-  for (const path of paths) {
+  for (const name of names) {
     try {
-      rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+      rmSync(join(folder, name), { recursive: true, force: true, maxRetries: 3 });
     } catch {
       // Tried again at the next start.
     }
   }
-  return paths.every((path) => !existsSync(path));
+  return names.filter((name) => existsSync(join(folder, name)));
 }

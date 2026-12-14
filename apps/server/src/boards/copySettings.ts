@@ -1,3 +1,4 @@
+import type { CustomHandoffs } from "@repo/contracts";
 import { SAIL_ENGINE_KEY } from "../services/sail.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { EXPORTED_SETTINGS } from "../services/settings.ts";
@@ -19,14 +20,21 @@ export const COPIED_SETTINGS: ReadonlySet<string> = new Set(
   [...EXPORTED_SETTINGS, ...THIS_COMPUTERS].filter((key) => !ANOTHER_BOARDS.has(key)),
 );
 
+function forNewBoard(key: string, value: unknown): unknown {
+  // Preview everything is a switch of the other board's Sail, not a limit.
+  if (key === SAIL_ENGINE_KEY) return { ...(value as object), dryRun: false };
+  // One limited to the other board's projects would be offered on none here.
+  if (key === "customHandoffs") return (value as CustomHandoffs).filter((handoff) => handoff.projectIds === null);
+  return value;
+}
+
 export function copySettings(from: Db, to: Db): void {
   const source = createSettingsRepo(createSql(from));
   const target = createSettingsRepo(createSql(to));
   transaction(to, () => {
     for (const [key, value] of source.all()) {
       if (!COPIED_SETTINGS.has(key)) continue;
-      // Preview everything is a switch of the other board's Sail, not a limit.
-      target.set(key, key === SAIL_ENGINE_KEY ? { ...(value as object), dryRun: false } : value);
+      target.set(key, forNewBoard(key, value));
     }
   });
 }

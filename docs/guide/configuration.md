@@ -102,6 +102,7 @@ pnpm backup import <folder|file>         # restore a whole board; stop the serve
 pnpm backup import <folder|file> --force # replace an existing board (the old file is kept beside it)
 pnpm backup restore-task <folder|file> 42   # put task #42 back, with its plan and history
 pnpm backup import <repo> --machine laptop  # a backup repo with several machines: pick one
+pnpm backup export --board Personal      # with several boards: any of these on another board than the first
 ```
 
 A folder can be a backup repo, one machine's folder in it, or an older backup with the board at its root.

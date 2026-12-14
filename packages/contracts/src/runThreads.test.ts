@@ -6,6 +6,7 @@ import {
   PR_SETTLE_MS,
   agentAtWorkOn,
   busyLinks,
+  linkedAgents,
   leftBehind,
   implementingThread,
   prWaitsForAgent,
@@ -20,7 +21,7 @@ const NOW = Date.parse("2026-11-03T12:00:00Z");
 let n = 0;
 function thread(
   id: string,
-  extra: { role?: "followup"; snapshot?: Partial<T3ThreadSnapshot> | null; createdAt?: string } = {},
+  extra: { role?: "followup"; snapshot?: Partial<T3ThreadSnapshot> | null; createdAt?: string; syncedAt?: string } = {},
 ): TaskLink {
   n += 1;
   return {
@@ -29,7 +30,7 @@ function thread(
     kind: "t3_thread",
     url: `t3code://threads/env/${id}`,
     label: null,
-    syncedAt: null,
+    syncedAt: extra.syncedAt ?? null,
     createdAt: extra.createdAt ?? "2026-11-03T08:00:00Z",
     ref: { environmentId: "env", threadId: id },
     snapshot: extra.snapshot === null ? null : { title: id, status: "idle", ...extra.snapshot },
@@ -189,6 +190,21 @@ describe("busyLinks and agentAtWorkOn", () => {
     // agentAtWorkOn still gives the newest of them.
     expect(agentAtWorkOn({ links }, NOW)?.id).toBe("session-a");
     expect(agentAtWorkOn({ links: [session("b", "idle")] }, NOW)).toBeNull();
+  });
+});
+
+describe("linkedAgents", () => {
+  it("counts every agent that isn't done, but no thread here the poll lost sight of", () => {
+    const fresh = new Date(NOW).toISOString();
+    const links = [
+      thread("ask", { role: "followup", snapshot: { status: "working" }, syncedAt: fresh }),
+      thread("lost", { snapshot: { status: "working" }, syncedAt: "2026-11-01T00:00:00Z" }),
+      thread("done", { snapshot: { status: "done" }, syncedAt: fresh }),
+      session("a", "busy"),
+      session("b", "idle"),
+      session("c", "running"),
+    ];
+    expect(linkedAgents({ links }, NOW).map((l) => l.id)).toEqual(["link-ask", "session-a", "session-c"]);
   });
 });
 

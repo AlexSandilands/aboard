@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOARDS_PATH, DEVICES_PATH, type ListedBoard } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Services } from "../services/types.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
@@ -235,6 +235,33 @@ describe("a server with several boards", TIMEOUT, () => {
     // The one board that runs is all a write can mean.
     expect(await tool(s, "add_to_backlog", { title: "Any", general: true })).toContain("Board: Main");
     expect(await tool(s, "list_boards")).toContain("archived, read-only");
+  });
+
+  it("refuses every tool that may change something on an archived board before it starts", async () => {
+    const t = await twoBoards();
+    const { s } = t;
+    const at = `/b/${t.personal.id}/mcp`;
+    await archive(s, t.personal.id);
+    const { integrations } = s.host.readable().find((b) => b.id === t.personal.id)!.ctx;
+    const acted = [
+      vi.spyOn(integrations, "mergeTaskPr"),
+      vi.spyOn(integrations, "launchT3TaskThread"),
+      vi.spyOn(integrations, "messageT3Thread"),
+    ];
+    const calls: Array<[name: string, args: Record<string, unknown>]> = [
+      ["merge_task_pr", { task: "#1" }],
+      ["start_task_thread", { task: "#1" }],
+      ["message_task_thread", { task: "#1", text: "Go on" }],
+      ["start_review", { task: "#1" }],
+      ["add_note", { task: "#1", text: "x" }],
+    ];
+    for (const [name, args] of calls) {
+      const refused = /^! CONFLICT: The board "Personal" is archived, so nothing on it can be changed/;
+      expect(await tool(s, name, args, at)).toMatch(refused);
+      expect(await tool(s, name, { ...args, board: "Personal" })).toMatch(refused);
+    }
+    for (const started of acted) expect(started).not.toHaveBeenCalled();
+    expect(await tool(s, "get_task", { task: "#1" }, at)).toContain("Buy milk");
   });
 
   it("keeps the others within reach when one can't be opened, and guesses nothing about it", async () => {

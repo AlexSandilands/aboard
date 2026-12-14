@@ -23,7 +23,7 @@ import {
   guardRunnerTools,
   refuseSentTaskCall,
 } from "./runnerTools.ts";
-import { boardsInstructions, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
+import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
 import { toolReply, type ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
@@ -112,6 +112,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
     client: () => server.server.getClientVersion()?.name || fallbackActor,
   };
   if (boards) withBoards(server, ctx, request);
+  guardArchivedBoard(server, ctx);
   // Before the tools: on a runner or a cloud server each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
   if (cortex) guardCortexTools(server);

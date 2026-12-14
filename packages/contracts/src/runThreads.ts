@@ -150,6 +150,20 @@ export const busyLinks = (task: Pick<TaskSummary, "links">, now = Date.now()): B
   task.links.filter((l): l is BusyLink => isBusyLink(l, now));
 
 /**
+ * Every link on the task whose agent isn't done, whoever started it and whatever for: what archiving a board would leave
+ * without one. Beside `busyLinks`, follow-ups and sessions that wait on the user or only say they run count. A thread
+ * here that the poll stopped refreshing doesn't: the board can't see it any more. A machine's is its latest word.
+ */
+export const linkedAgents = (task: Pick<TaskSummary, "links">, now = Date.now()): BusyLink[] =>
+  task.links.filter((l): l is BusyLink => {
+    if (l.kind !== "t3_thread" && l.kind !== "agent_session") return false;
+    if (!l.snapshot) return now - Date.parse(l.createdAt) < JUST_STARTED_MS;
+    if (l.kind === "agent_session") return BUSY_SESSION.has(l.snapshot.status);
+    if (l.snapshot.settled || l.snapshot.archived || !BUSY_THREAD.has(l.snapshot.status)) return false;
+    return Boolean(l.ref.machine) || (l.syncedAt !== null && now - Date.parse(l.syncedAt) < UNSEEN_MS);
+  });
+
+/**
  * The links that say the task's agent is about to change its code: a `busyLinks` entry whose T3 thread is `working`
  * (or just linked, unread) on a snapshot the live poll still refreshes. An agent waiting on subagents, a monitor (CI,
  * say) or the user isn't, and may well be waiting on the PR's review itself; a snapshot the poll stopped refreshing

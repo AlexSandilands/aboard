@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   BOARDS_PATH,
@@ -164,6 +165,20 @@ describe("the boards of a server", TIMEOUT, () => {
     const services = () => s.host.contexts().map((ctx) => ctx.services);
     services()[0]!.sail.setScope("board", null, "start_planned", { mode: "on" });
     expect(services()[0]!.sail.modes()).not.toEqual([]);
+    const handoff = {
+      name: "Ask",
+      prompt: "",
+      target: "claude-code",
+      skipDialog: false,
+      model: "inherit",
+      workspace: "current",
+    } as const;
+    services()[0]!.settings.update({
+      customHandoffs: [
+        { ...handoff, id: "everywhere", projectIds: null },
+        { ...handoff, id: "one-project", projectIds: ["of-the-first-board"] },
+      ],
+    });
     const { id } = await s.add("Personal");
 
     const settings = await s.json<AppSettings>(`/b/${id}/api/settings`);
@@ -176,6 +191,7 @@ describe("the boards of a server", TIMEOUT, () => {
       machineNameIsDefault: true,
       backupEnabled: false,
     });
+    expect(settings.customHandoffs.map((h) => h.id)).toEqual(["everywhere"]);
     const sail = services()[1]!.sail;
     expect(sail.engine()).toMatchObject({ maxConcurrent: 4, dryRun: false });
     expect(sail.modes()).toEqual([]);
@@ -210,6 +226,26 @@ describe("the boards of a server", TIMEOUT, () => {
     const s = await boardsServer(first.config, quiet);
     expect((await s.list())[1]).toMatchObject({ state: "failed", error: expect.stringContaining("isn't there") });
     expect(existsSync(personal.folder)).toBe(false);
+  });
+
+  it("doesn't start the first board anew either, and takes its file back", async () => {
+    const first = await boardsServer();
+    await addTask(first, "", "Work");
+    await first.add("Personal");
+    await first.stop();
+    const { dbPath } = first.config;
+    renameSync(dbPath, `${dbPath}.away`);
+    const s = await boardsServer(first.config, quiet);
+    const [main] = await s.list();
+    expect(main).toMatchObject({ name: "Main", state: "failed", error: expect.stringContaining("isn't there") });
+    // What is the server's still changes, and its copy there has nowhere to go.
+    s.host.store.write(() => s.host.store.settings.set("timeZone", "Europe/Oslo"));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(existsSync(dbPath)).toBe(false);
+
+    renameSync(`${dbPath}.away`, dbPath);
+    expect((await s.request(`${BOARDS_PATH}/${main!.id}/restore`, { method: "POST" })).status).toBe(200);
+    expect(await tasksOf(s, "")).toEqual(["#1 Work"]);
   });
 
   it("doesn't start when its only board can't be opened", async () => {
@@ -347,9 +383,44 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     services.sail.start(run.id);
     const refused = await archive(s, id);
     expect(refused.status).toBe(409);
-    expect(await refused.text()).toContain("1 agent is at work");
+    expect(await refused.text()).toContain("(#1)");
     services.sail.finish(run.id, { status: "succeeded", summary: "done" });
+
+    // A session the user started counts as much as Sail's, until it is done.
+    services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: s.config.homeDir } },
+      "user",
+    );
+    const [link] = services.tasks.detail(task.id).links;
+    services.links.setSnapshot(link!.id, { status: "input", inApp: false });
+    expect((await archive(s, id)).status).toBe(409);
+    services.links.setSnapshot(link!.id, { status: "not_running", inApp: false });
     expect((await archive(s, id)).status).toBe(200);
+  });
+
+  it("isn't deleted while a worktree in its folder has changes that aren't committed", async () => {
+    const s = await boardsServer();
+    const { id, folder } = await s.add("Personal");
+    const repo = join(s.config.homeDir, "repo");
+    const worktree = join(folder, "worktrees", "sessions", "repo", "1-abc");
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, stdio: "pipe" });
+    mkdirSync(repo);
+    git(repo, "init", "--quiet");
+    git(repo, "commit", "--quiet", "--allow-empty", "-m", "first");
+    git(repo, "worktree", "add", "--quiet", "-b", "work", worktree);
+    writeFileSync(join(worktree, "draft.txt"), "not committed");
+    await archive(s, id);
+
+    const refused = await remove(s, id, "Personal");
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain(worktree);
+    expect(existsSync(join(worktree, "draft.txt"))).toBe(true);
+    git(worktree, "add", ".");
+    git(worktree, "commit", "--quiet", "-m", "draft");
+    expect((await remove(s, id, "Personal")).status).toBe(204);
+    expect(existsSync(folder)).toBe(false);
   });
 
   it("deletes an archived board for good, once its name is typed", async () => {
@@ -391,5 +462,51 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     openDatabase(s.config.dbPath).close();
     const again = await boardsServer(s.config);
     expect((await again.list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
+  });
+
+  /** A server whose first board was deleted, stopped, as if `left` of its files had been in use then. */
+  async function firstDeleted(left: string[] | null) {
+    const s = await boardsServer();
+    const [main] = await s.list();
+    await s.add("Personal");
+    await archive(s, main!.id);
+    await remove(s, main!.id, "Main");
+    if (left) s.host.store.boards.setFilesLeft(main!.id, left);
+    else s.host.store.db.exec("UPDATE deleted_boards SET files_left = NULL");
+    await s.stop();
+    return s.config;
+  }
+
+  it.each([
+    ["its worktrees were in use", ["worktrees"]],
+    ["its database was in use and is gone since", ["data.sqlite"]],
+    ["the server stopped in the middle", null],
+  ])("keeps a board an older version made after the first was deleted when %s", async (_why, left) => {
+    const config = await firstDeleted(left);
+    openDatabase(config.dbPath).close();
+    mkdirSync(join(config.homeDir, "worktrees"), { recursive: true });
+    const again = await boardsServer(config);
+    expect((await again.list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
+    expect((await (await again.restart()).list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
+  });
+
+  it("removes what was in use when the first board was deleted, and never lists it again", async () => {
+    const config = await firstDeleted(["data.sqlite", "worktrees"]);
+    const db = openDatabase(config.dbPath);
+    db.exec("UPDATE migrations SET applied_at = '2026-01-01T00:00:00.000Z'");
+    db.close();
+    mkdirSync(join(config.homeDir, "worktrees"), { recursive: true });
+    const again = await boardsServer(config);
+    expect((await again.list()).map((b) => b.name)).toEqual(["Personal"]);
+    expect(existsSync(config.dbPath)).toBe(false);
+    expect(existsSync(join(config.homeDir, "worktrees"))).toBe(false);
+  });
+
+  it("neither removes nor lists a database it can't read where a deleted board's was left", async () => {
+    const config = await firstDeleted(["data.sqlite"]);
+    writeFileSync(config.dbPath, "this is no database, whatever it is named");
+    const again = await boardsServer(config, quiet);
+    expect((await again.list()).map((b) => b.name)).toEqual(["Personal"]);
+    expect(existsSync(config.dbPath)).toBe(true);
   });
 });

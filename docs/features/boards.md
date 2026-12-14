@@ -90,12 +90,20 @@ row that asked. A delete is typed, and the question says what goes and which cop
 | `GET /api/boards`                | Every board with its folder, task count, dates and state; `current` is the one asked         |
 | `POST /api/boards`               | Makes one with the settings of the board asked, Sail and the backup off                      |
 | `PATCH /api/boards/:id`          | Name and colour                                                                              |
-| `POST /api/boards/:id/archive`   | Refused for the last active board and while agents are at work for it                        |
+| `POST /api/boards/:id/archive`   | Refused for the last active board and while agents are at work for it, whoever started them  |
 | `POST /api/boards/:id/restore`   | Also tries a board again that couldn't be opened                                             |
-| `DELETE /api/boards/:id`         | With its name typed, and only when it is archived or can't be opened                         |
+| `DELETE /api/boards/:id`         | With its name typed, when it is archived or can't be opened, and no worktree of it has uncommitted changes |
 
 All but the first are the owner's: the signed-in owner on a cloud server, a page of the board's own on a computer. No
 MCP tool does any of it.
+
+### Deleting
+
+The board's whole folder goes, the worktrees its sessions ran in too, so one with changes that aren't committed is
+refused (`uncommittedWork`): a session can go on after its board was archived. Files that are in use stay until the next
+start, which removes only those (`files_left` in `server.sqlite`). The first board's are in the data dir itself, where an
+older version makes a board of its own once the database is gone: that one is kept and taken onto the list, while the
+deleted board's own database never is.
 
 ### What is done once
 
@@ -111,6 +119,9 @@ board that was archived meanwhile catches up when it is restored.
 - A new setting isn't copied to a new board unless `COPIED_SETTINGS` takes it in (`boards/copySettings.ts`).
 - In the web app, use `onBoard` for an address the browser asks, `boardUrl` for one that leaves the page, `pagePath` to read
   the page's own, and `boardStorageKey` for what is remembered about the board rather than the user.
+- An archived board refuses a change before it starts: the routes in `registerBoardRules`, every tool that isn't in
+  `READ_TOOLS` in `guardArchivedBoard`. What writes past them is stopped by the database, after it acted elsewhere.
+- Opening a board's database makes one that isn't there. Look first: a board whose file is missing says so.
 - Only the routes named in `SERVERS_OWN` (`http/routes/boards.ts`) write for the server on an archived board.
 
 ## Tests
