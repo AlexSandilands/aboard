@@ -335,6 +335,16 @@ describe("automations agents write on a cloud board", () => {
     write(whereProject(now(), beta, true));
     write(whereOffEverywhere(now()));
     expect(await places()).toEqual([false, ["Beta"]]);
+
+    // Saving its settings, or an Off put back to inheriting, is no switch-off.
+    vi.setSystemTime(Date.now() + 1000);
+    asOwner(() => h.services.sail.setScope("board", null, key(), { config: {} }));
+    expect(await places()).toEqual([false, ["Beta"]]);
+    for (const mode of ["off", "inherit"] as const) {
+      vi.setSystemTime(Date.now() + 1000);
+      asOwner(() => h.services.sail.setScope("board", null, key(), { mode }));
+      expect(await places()).toEqual([false, ["Beta"]]);
+    }
   });
 
   it("applies a change on the project's machine when the one it was asked for is removed", async () => {

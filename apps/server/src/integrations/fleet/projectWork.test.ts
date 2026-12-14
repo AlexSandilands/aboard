@@ -1,4 +1,10 @@
-import { CustomAction, customAutomationKey, SAIL_REVIEW_PRS, type CustomTrigger } from "@repo/contracts";
+import {
+  CustomAction,
+  customAutomationKey,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
+  type CustomTrigger,
+} from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +31,7 @@ const COPIED = { title: "App", remote: "github.com/acme/app", remoteUrl: "https:
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 const HOURLY: CustomTrigger = { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } };
 const ON_DONE: CustomTrigger = { kind: "status_change", to: "done", from: null };
+const ON_PLANNED: CustomTrigger = { kind: "status_change", to: "planned", from: null };
 const AGENT = CustomAction.parse({ kind: "agent", prompt: "Look around" });
 const SHELL = CustomAction.parse({ kind: "shell", command: "make release" });
 
@@ -299,19 +306,42 @@ describe("a scheduled automation of a cloud server", () => {
     expect(after.commands).toHaveLength(1);
   });
 
-  it("is told only of the projects it has something to do with", async () => {
+  it("is given only its own work, with the switches and variables of every project", async () => {
     const { board, machine, project, runOn, automation } = await setup();
     const other = asOwner(() =>
-      board.services.projects.create({ title: "Secret", repository: "github.com/acme/secret" }),
+      board.services.projects.create({ title: "Other", repository: "github.com/acme/other" }),
     );
-    asOwner(() => board.services.projects.update(other.id, { variables: [{ name: "token", value: "not yours" }] }));
+    const variables = [{ name: "channel", value: "#other" }];
+    asOwner(() => board.services.projects.update(other.id, { variables }));
     asOwner(() => board.services.sail.setScope("project", other.id, SAIL_REVIEW_PRS, { mode: "on" }));
     runOn(machine.id);
     const { key } = automation("Nightly", HOURLY, SHELL);
     const config = board.services.sail.machineConfig(machine.id, { projectWork: true });
     expect(config.work).toEqual([{ automation: key, projectId: project.id }]);
-    expect(JSON.stringify(config)).not.toContain(other.id);
-    expect(JSON.stringify(config)).not.toContain("not yours");
+    expect(config.pinnedProjects).toEqual([project.id]);
+    // A task of the other project may come to it at any moment, and must be run by that project's switches.
+    expect(config.settings).toContainEqual(expect.objectContaining({ scopeId: other.id, automation: SAIL_REVIEW_PRS }));
+    expect(config.variables.projects).toEqual({ [other.id]: variables });
+  });
+
+  it("runs nothing that is off in a project new to it when it is handed a task there", async () => {
+    const { board, runner, machine, did, project, automation, passes, task, runs } = await setup();
+    const { key } = automation("Plan check", ON_PLANNED, SHELL);
+    for (const switched of [key, SAIL_START_PLANNED]) {
+      asOwner(() => board.services.sail.setScope("board", null, switched, { mode: "on" }));
+      asOwner(() => board.services.sail.setScope("project", project.id, switched, { mode: "off" }));
+    }
+    const held = task("Ship it");
+    asOwner(() => board.services.tasks.update(held.id, { sail: "on" } as never, "user"));
+    // Nothing else ties the machine to the project: no Runs on, and no other task held.
+    await asOwner(() => board.integrations.fleetSync.handOver(held.id, machine.id, "user"));
+    // Its Sail looks before the server reads its log again.
+    await passes(runner);
+    expect(did).toEqual(nothing());
+    for (const switched of [key, SAIL_START_PLANNED]) {
+      expect(runner.services.sail.history({ automation: switched, limit: 50 }).runs).toEqual([]);
+    }
+    expect(runs(key)).toEqual([]);
   });
 });
 

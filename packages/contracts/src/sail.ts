@@ -90,6 +90,8 @@ export const SailSetting = z.object({
   config: SailConfig,
   /** The last on-mode this scope was set to, kept through Off; null when it never was on. */
   lastOnMode: SailOnMode.nullable().default(null),
+  /** When this scope last left that mode; null while it is in it, and when it never was on. */
+  lastOnAt: z.string().nullable().default(null),
   updatedAt: z.string(),
 });
 export type SailSetting = z.infer<typeof SailSetting>;

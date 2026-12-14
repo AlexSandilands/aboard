@@ -77,7 +77,7 @@ import { createSailSync } from "./fleet/sailSync.ts";
 import { createRunnerRelease } from "./fleet/runnerRelease.ts";
 import { createStuckStarts } from "./fleet/stuckStarts.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
-import { machineWorkWait, sailPlaces } from "./fleet/workWait.ts";
+import { machineWorkWait, sailPlace, sailPlaces } from "./fleet/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./fleet/jobs.ts";
@@ -1256,6 +1256,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       if (started) void sail.pass();
     },
     sailPlaces: () => (isCortex ? sailPlaces(deps.services(), fleet, overrides.now?.()) : []),
+    sailPlace: (work) => (isCortex ? sailPlace(deps.services(), fleet, work, overrides.now?.()) : null),
     async sailSettled() {
       await sail.pass();
       await sail.idle();

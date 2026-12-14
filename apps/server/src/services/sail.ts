@@ -299,9 +299,8 @@ export interface SailService {
    * custom automations (pins as the machine's instance id), Pause Sail and the auto-pauses; with the projects a
    * scheduled automation pinned to it is on in, which the caller turns into what the machine clones.
    *
-   * In the cloud a machine gets only what it can run: its own list of `work`, which this gives it (workPlaces.give),
-   * the automations that have a part in it or are set off by tasks, and the switches and variables of the projects it
-   * has something to do with.
+   * In the cloud a machine gets only the automations it can run: its own list of `work`, which this gives it
+   * (workPlaces.give), the ones that have a part in it and those set off by tasks.
    */
   machineConfig(
     machineId: string,
@@ -1061,20 +1060,22 @@ export function createSailService(
   };
 
   /** The values custom automations read. Read here, not through the settings service, which reads this one. */
-  const variablesFor = (wanted: (projectId: string) => boolean): MachineSailConfig["variables"] => ({
+  const automationVariables = (): MachineSailConfig["variables"] => ({
     board: AutomationVariables.catch([]).parse(repos.settings.get("automationVariables") ?? []),
     projects: Object.fromEntries(
       repos.projects
         .list()
-        .filter((p) => p.variables.length > 0 && wanted(p.id))
+        .filter((p) => p.variables.length > 0)
         .map((p) => [p.id, p.variables]),
     ),
   });
 
   /**
    * What a cloud server sends a machine (ADR 0032). It is given the work set to run on it that no other machine may
-   * still act on, and nothing about a project it has no part in. A machine from before `work` would run a scheduled
-   * automation wherever it is on, so it is sent none.
+   * still act on. A machine from before `work` would run a scheduled automation wherever it is on, so it is sent none.
+   *
+   * Every project's switches, auto-pauses and variables go, as from a board on a computer: a task of a project new to
+   * the machine can be handed to it or made there at any time, and without them it would run what is off in that project.
    */
   const cloudMachineConfig = (machineId: string, projectWork: boolean): ReturnType<SailService["machineConfig"]> => {
     const { limits } = machineLimitsOf(machineId);
@@ -1087,24 +1088,6 @@ export function createSailService(
           )
         : [];
     const worked = new Set(work.map((w) => w.automation));
-    const held = repos.tasks.getMany(repos.holds.forMachine(machineId).map((hold) => hold.taskId));
-    const projects = new Set([
-      ...work.map((w) => w.projectId),
-      ...held.map((task) => task.projectId),
-      ...repos.projects
-        .list()
-        .filter((p) => p.runOn === machineId)
-        .map((p) => p.id),
-    ]);
-    const inProjects = (setting: Pick<SailSetting, "scopeKind" | "scopeId">): boolean => {
-      if (setting.scopeKind === "board" || !setting.scopeId) return true;
-      const projectId = setting.scopeKind === "epic" ? repos.tasks.get(setting.scopeId)?.projectId : setting.scopeId;
-      return projectId !== undefined && projects.has(projectId);
-    };
-    const armedHere = (key: string): boolean =>
-      key.startsWith("epic:")
-        ? inProjects({ scopeKind: "epic", scopeId: key.slice("epic:".length) })
-        : projects.has(key);
     const custom = repos.sailCustom
       .all()
       .filter((c) => c.trigger.kind !== "schedule" || worked.has(`${CUSTOM_AUTOMATION_PREFIX}${c.id}`))
@@ -1114,17 +1097,13 @@ export function createSailService(
     return {
       paused: loadSailStatus(repos).paused,
       engine: { ...loadSailEngine(repos), ...limits },
-      settings: repos.sailSettings.all().filter(inProjects),
+      settings: repos.sailSettings.all(),
       custom: custom.map(({ proposal: _proposal, approval: _approval, ...c }) => ({
         ...c,
         machineId: null,
-        armedProjects: Object.fromEntries(Object.entries(c.armedProjects).filter(([key]) => armedHere(key))),
       })),
-      autoPaused: repos.sailAutoPauses
-        .paused()
-        .filter((p) => projects.has(p.projectId))
-        .map((p) => ({ automation: p.automation, projectId: p.projectId })),
-      variables: variablesFor((projectId) => projects.has(projectId)),
+      autoPaused: repos.sailAutoPauses.paused().map((p) => ({ automation: p.automation, projectId: p.projectId })),
+      variables: automationVariables(),
       approvals: repos.gated(),
       ...(projectWork ? { work } : {}),
       otherPrs: work
@@ -1258,6 +1237,11 @@ export function createSailService(
       const mode = input.mode ?? own?.mode ?? "inherit";
       // Kept through Off and Inherit, so the switch can bring back the mode it was last on in.
       const lastOnMode = isOnMode(mode) ? mode : (own?.lastOnMode ?? null);
+      const lastOnAt = ((): string | null => {
+        if (isOnMode(mode) || !own?.lastOnMode) return null;
+        // A row from before this was recorded went off by its last edit at the latest.
+        return isOnMode(own.mode) ? nowIso() : (own.lastOnAt ?? own.updatedAt);
+      })();
       const known = new Set(automation.fields.map((f) => f.key));
       const stored = own?.config ?? {};
       // A key the automation has since dropped (Unstick's `nudge`) may still be in the stored row, and the forms send
@@ -1286,6 +1270,7 @@ export function createSailService(
             mode,
             config,
             lastOnMode,
+            lastOnAt,
             updatedAt: nowIso(),
           });
         }
@@ -1717,7 +1702,7 @@ export function createSailService(
           machineId: c.machineId ? (instanceOf.get(c.machineId) ?? null) : null,
         })),
         autoPaused: repos.sailAutoPauses.paused().map((p) => ({ automation: p.automation, projectId: p.projectId })),
-        variables: variablesFor(() => true),
+        variables: automationVariables(),
         approvals: repos.gated(),
         // A board on a computer reviews other people's PRs itself.
         otherPrs: [],

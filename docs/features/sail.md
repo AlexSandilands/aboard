@@ -115,7 +115,9 @@ previews every automation at once.
   Inherit with no config, isn't an epic's own setting (`epicsWithOwnSetting`), so the epic still follows its project. Scope entries
   carry it as `lastOnMode`, with `preview`. The list's switch turns an automation back on in it, or, with none, in
   Preview for one that has never made a real run and On for one that has (`restoreMode`). The lane and epic popovers'
-  switches turn on in it, or On.
+  switches turn on in it, or On. `last_on_at` (migration 078) is when the scope left it, which `updated_at` doesn't say: an
+  edit of its settings moves that too. A cloud board goes by it for
+  [where a yes switches an automation back on](cortex.md#automations-agents-write).
 - **How often it would have run.** `overview.previewRuns` counts each automation's dry runs over the last 7 days
   (`PREVIEW_WINDOW_MS`, `sailRuns.dryRunCountsSince`), for the detail's "Would have run N times this week" notice
   and its **Turn on**.

@@ -82,7 +82,7 @@ export function registerSailRoutes(app: Hono, { services, integrations, config }
 
   /** Why the machine Orchestrate runs on from a cloud server can't take it now. */
   const waitOf = (projectId: string) =>
-    integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE && p.projectId === projectId)?.wait ?? null;
+    integrations.sailPlace({ automation: SAIL_ORCHESTRATE, projectId })?.wait ?? null;
 
   // Orchestrate in one project, and Run now. The request publishes sail.changed, which starts a pass a second
   // later; the pass started here doesn't wait for that.

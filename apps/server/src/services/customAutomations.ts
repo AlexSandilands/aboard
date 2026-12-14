@@ -238,6 +238,7 @@ export function createCustomAutomationsService(
           mode: "preview",
           config: {},
           lastOnMode: "preview",
+          lastOnAt: null,
           updatedAt: now,
         });
       }

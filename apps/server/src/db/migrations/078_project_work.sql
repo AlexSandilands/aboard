@@ -32,5 +32,9 @@ ALTER TABLE fleet ADD COLUMN replaced_at TEXT;
 ALTER TABLE sail_custom ADD COLUMN proposal_json TEXT;
 ALTER TABLE sail_custom ADD COLUMN approval_json TEXT;
 
+-- When a scope last went off or back to inheriting, for where a yes switches an automation back on: updated_at moves with
+-- every edit. NULL while it is on, and on rows from before this.
+ALTER TABLE sail_settings ADD COLUMN last_on_at TEXT;
+
 -- On a cloud server: the machine that last said what it did on another person's PR. NULL where this server did it.
 ALTER TABLE repo_pr_reviews ADD COLUMN machine_id TEXT;

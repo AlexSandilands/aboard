@@ -48,6 +48,7 @@ import type {
   StartSessionResult,
   StartT3ThreadInput,
   SailPlace,
+  SailWork,
   T3IntegrationStatus,
   T3LaunchOptions,
   T3ModelCatalog,
@@ -296,6 +297,8 @@ export interface Integrations {
   sailSettled(): Promise<void>;
   /** Where each automation's work without a task runs, per project; empty but on a cloud server (ADR 0032). */
   sailPlaces(): SailPlace[];
+  /** The same for one of them; null but on a cloud server. */
+  sailPlace(work: SailWork): SailPlace | null;
   /** Makes a digest of what changed now; a summarised one is written in the background (see DigestGenerator). */
   generateDigest(): Promise<DigestStart>;
   /** Resolves when no digest is being written. */

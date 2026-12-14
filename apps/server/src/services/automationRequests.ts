@@ -85,7 +85,9 @@ export function createAutomationRequestsService(
    * before or with the switch above it only says what came earlier: on in one project, then everywhere, then off was
    * last on everywhere. One that went off after the switch above it was on by itself since.
    */
-  const lastOnAt = (rows: readonly SailSetting[]): SailSetting[] => {
+  const lastOnBy = (rows: readonly SailSetting[]): SailSetting[] => {
+    // Not when the row last changed: an edit of its settings leaves the switch as it was.
+    const wentOff = (row: SailSetting): string => row.lastOnAt ?? row.updatedAt;
     const isAbove = (above: SailSetting, row: SailSetting): boolean =>
       above.scopeKind === "board"
         ? row.scopeKind !== "board"
@@ -95,8 +97,8 @@ export function createAutomationRequestsService(
     return rows.filter((row) =>
       rows.every(
         (other) =>
-          !(isAbove(other, row) && other.updatedAt >= row.updatedAt) &&
-          !(isAbove(row, other) && other.updatedAt > row.updatedAt),
+          !(isAbove(other, row) && wentOff(other) >= wentOff(row)) &&
+          !(isAbove(row, other) && wentOff(other) > wentOff(row)),
       ),
     );
   };
@@ -118,8 +120,8 @@ export function createAutomationRequestsService(
     // Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere.
     const were = [
       previewed,
-      lastOnAt(rows.filter((s) => s.lastOnMode === "on")),
-      lastOnAt(rows.filter((s) => s.lastOnMode === "preview")),
+      lastOnBy(rows.filter((s) => s.lastOnMode === "on")),
+      lastOnBy(rows.filter((s) => s.lastOnMode === "preview")),
     ].find((found) => found.length > 0);
     if (!were || were.some((s) => s.scopeKind === "board")) return null;
     const ids = (kind: "project" | "epic") => were.filter((s) => s.scopeKind === kind).map((s) => s.scopeId);
