@@ -60,6 +60,7 @@ import {
   type SailScopeEntry,
   type SailScopeKind,
   type SailSetting,
+  type SailWork,
   type SailStatus,
   type DeleteSailRunsInput,
   type DeleteSailRunsResult,
@@ -78,9 +79,10 @@ import type { Repos } from "../db/repos/index.ts";
 import type { RunDeleteFacts } from "../db/repos/sailRuns.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
-import { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import { ADOPTED_PREFIX, SAIL_ENGINE_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { Services } from "./types.ts";
+import type { WorkPlacesService } from "./workPlaces.ts";
 
 export { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY };
 /** The tuning hints the user dismissed, by id, newest last. Machine state like pause: not in backups. */
@@ -176,6 +178,8 @@ export interface RecordRunInput {
   automation: string;
   candidate: Candidate;
   dryRun: boolean;
+  /** The machine the run is sent to (`placement.sendsTo`). */
+  sentTo?: RunMachine | null;
 }
 
 /** Sail settings, the engine's limits and pause, and the run history (docs/features/sail.md). */
@@ -221,6 +225,8 @@ export interface SailService {
   epicsWithOwnSetting(automation: Pick<Automation, "key" | "epicScope">): ReadonlySet<string>;
   /** Newest first. */
   runsForTask(taskId: string, limit?: number): SailRun[];
+  /** One run. Throws NOT_FOUND. */
+  run(runId: string): SailRun;
   /** Newest first. */
   runsForProject(projectId: string, limit?: number): SailRun[];
   /** One automation's runs in a project, newest first. */
@@ -290,11 +296,26 @@ export interface SailService {
    * What a connected machine runs Sail by: the board's switches, engine settings with the machine's limits,
    * custom automations (pins as the machine's instance id), Pause Sail and the auto-pauses; with the projects a
    * scheduled automation pinned to it is on in, which the caller turns into what the machine clones.
+   *
+   * In the cloud a machine gets only what it can run: its own list of `work`, which this gives it (workPlaces.give),
+   * the automations that have a part in it or are set off by tasks, and the switches and variables of the projects it
+   * has something to do with.
    */
-  machineConfig(machineId: string): Omit<MachineSailConfig, "revision" | "projects" | "history"> & {
+  machineConfig(
+    machineId: string,
+    options?: {
+      /** The machine goes by the list of work it is given (its `projectWork`): only asked of a cloud server. */
+      projectWork?: boolean;
+    },
+  ): Omit<MachineSailConfig, "revision" | "projects" | "history"> & {
     history: SailRun[];
     pinnedProjects: string[];
   };
+  /**
+   * In the cloud: the projects an automation's work without a task is done in by machines, each by the one
+   * `workPlaces.placeOf` names. A schedule's, and Review PRs' over other people's pull requests.
+   */
+  machineWork(): SailWork[];
   /**
    * Records a candidate as a run: queued, or skipped with "Would …" in dry-run. Null when the dedupe key already
    * has one (another pass got there first).
@@ -420,9 +441,6 @@ const PINNED_HISTORY = 200;
 /** How long a retry of a machine's task-less run keeps being sent to it, for a machine that is away a while. */
 const RETRY_SYNC_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** The dedupe key of a run a runner keeps for its board (see `adopt`). */
-const ADOPTED_PREFIX = "machine:";
-
 /** The automations whose run a restart cut short is retried once (see `recover`). */
 const RETRIED_AFTER_RESTART: ReadonlySet<string> = new Set([SAIL_REVIEW_PRS, SAIL_FIX_PRS]);
 
@@ -458,6 +476,8 @@ export function createSailService(
      * replays and sends the pause back with its settings, so there is one place the user resumes it.
      */
     autoPause?: boolean;
+    /** Which machine each automation's work without a task is on: a cloud server's. */
+    workPlaces?: Pick<WorkPlacesService, "placeOf" | "give">;
     /** The board's services, for an automation's `retryRefusal` that reads beyond the runs (Task sessions). */
     services?: () => Services;
   },
@@ -749,8 +769,8 @@ export function createSailService(
       spendUsd: repos.sailRuns.spendSince(since, machineId),
       active: repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter(
         (r) =>
-          // Each machine's limits count its own runs: one replayed from a machine is that machine's.
-          (r.machine?.id ?? null) === machineId &&
+          // Each machine's limits count its own runs: one replayed from a machine, or sent to it, is that machine's.
+          (r.machine?.id ?? r.sentTo?.id ?? null) === machineId &&
           !r.dryRun &&
           agents.has(r.automation) &&
           !r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX) &&
@@ -760,6 +780,16 @@ export function createSailService(
       ).length,
     };
   };
+
+  /** Whose pull requests, beyond the board's own, Review PRs reviews in a project; none while it is off there. */
+  const othersReviewedIn = (projectId: string): string[] => {
+    const reviewPrs = find(SAIL_REVIEW_PRS);
+    if (!reviewPrs) return [];
+    const resolved = resolveSail(chainFor(repos.sailSettings.all(), SAIL_REVIEW_PRS, projectId, null));
+    const config = { ...reviewPrs.defaults, ...resolved.config };
+    return resolved.enabled && config.otherPrs === true ? parseLogins(config.otherAuthors) : [];
+  };
+  const reviewsOthersIn = (projectId: string): boolean => othersReviewedIn(projectId).length > 0;
 
   /**
    * The Needs you list: failed runs whose flag still stands on their task (one per task, the latest), drafts waiting
@@ -803,14 +833,8 @@ export function createSailService(
     );
     // Other people's PRs Review PRs found clean that only the user can approve, while it still reviews them there: a row
     // left from before the source (or the author) was switched off would never be lifted by a poll.
-    const sailSettings = repos.sailSettings.all();
-    const reviewPrs = deps.automations().find((a) => a.key === SAIL_REVIEW_PRS);
-    const stillReviewed = (projectId: string, author: string | null): boolean => {
-      if (!reviewPrs) return false;
-      const resolved = resolveSail(chainFor(sailSettings, SAIL_REVIEW_PRS, projectId, null));
-      const config = { ...reviewPrs.defaults, ...resolved.config };
-      return resolved.enabled && config.otherPrs === true && parseLogins(config.otherAuthors).includes(author ?? "");
-    };
+    const stillReviewed = (projectId: string, author: string | null): boolean =>
+      othersReviewedIn(projectId).includes(author ?? "");
     const approvals = repos.repoPrReviews
       .ready()
       .filter((r) => stillReviewed(r.projectId, r.author))
@@ -989,10 +1013,104 @@ export function createSailService(
     });
   };
 
+  const machineWork = (): SailWork[] => {
+    if (!repos.inCloud) return [];
+    const scheduled = repos.sailCustom
+      .all()
+      .filter((c) => c.trigger.kind === "schedule")
+      .flatMap((c) => enabledProjects(`${CUSTOM_AUTOMATION_PREFIX}${c.id}`).map((projectId) => ({ ...c, projectId })))
+      .map(({ id, projectId }) => ({ automation: `${CUSTOM_AUTOMATION_PREFIX}${id}`, projectId }));
+    const reviewed = enabledProjects(SAIL_REVIEW_PRS)
+      .filter(reviewsOthersIn)
+      .map((projectId) => ({ automation: SAIL_REVIEW_PRS, projectId }));
+    return [...scheduled, ...reviewed];
+  };
+
   const machineLimitsOf = (machineId: string): { limits: SailLimits; own: boolean } => {
     if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
     const own = repos.fleet.sailLimits(machineId);
     return own ? { limits: own, own: true } : { limits: limitsOf(loadSailEngine(repos)), own: false };
+  };
+
+  /** The values custom automations read. Read here, not through the settings service, which reads this one. */
+  const variablesFor = (wanted: (projectId: string) => boolean): MachineSailConfig["variables"] => ({
+    board: AutomationVariables.catch([]).parse(repos.settings.get("automationVariables") ?? []),
+    projects: Object.fromEntries(
+      repos.projects
+        .list()
+        .filter((p) => p.variables.length > 0 && wanted(p.id))
+        .map((p) => [p.id, p.variables]),
+    ),
+  });
+
+  /**
+   * What a cloud server sends a machine (ADR 0032). It is given the work set to run on it that no other machine may
+   * still act on, and nothing about a project it has no part in. A machine from before `work` would run a scheduled
+   * automation wherever it is on, so it is sent none.
+   */
+  const cloudMachineConfig = (machineId: string, projectWork: boolean): ReturnType<SailService["machineConfig"]> => {
+    const { limits } = machineLimitsOf(machineId);
+    const places = deps.workPlaces;
+    const work =
+      projectWork && places
+        ? places.give(
+            machineId,
+            machineWork().filter((w) => places.placeOf(w.automation, w.projectId).machineId === machineId),
+          )
+        : [];
+    const worked = new Set(work.map((w) => w.automation));
+    const held = repos.tasks.getMany(repos.holds.forMachine(machineId).map((hold) => hold.taskId));
+    const projects = new Set([
+      ...work.map((w) => w.projectId),
+      ...held.map((task) => task.projectId),
+      ...repos.projects
+        .list()
+        .filter((p) => p.runOn === machineId)
+        .map((p) => p.id),
+    ]);
+    const inProjects = (setting: Pick<SailSetting, "scopeKind" | "scopeId">): boolean => {
+      if (setting.scopeKind === "board" || !setting.scopeId) return true;
+      const projectId = setting.scopeKind === "epic" ? repos.tasks.get(setting.scopeId)?.projectId : setting.scopeId;
+      return projectId !== undefined && projects.has(projectId);
+    };
+    const armedHere = (key: string): boolean =>
+      key.startsWith("epic:")
+        ? inProjects({ scopeKind: "epic", scopeId: key.slice("epic:".length) })
+        : projects.has(key);
+    const custom = repos.sailCustom
+      .all()
+      .filter((c) => c.trigger.kind !== "schedule" || worked.has(`${CUSTOM_AUTOMATION_PREFIX}${c.id}`));
+    const replacedAt = repos.fleet.get(machineId)?.replacedAt ?? "";
+    return {
+      paused: loadSailStatus(repos).paused,
+      engine: { ...loadSailEngine(repos), ...limits },
+      settings: repos.sailSettings.all().filter(inProjects),
+      custom: custom.map((c) => ({
+        ...c,
+        machineId: null,
+        armedProjects: Object.fromEntries(Object.entries(c.armedProjects).filter(([key]) => armedHere(key))),
+      })),
+      autoPaused: repos.sailAutoPauses
+        .paused()
+        .filter((p) => projects.has(p.projectId))
+        .map((p) => ({ automation: p.automation, projectId: p.projectId })),
+      variables: variablesFor((projectId) => projects.has(projectId)),
+      approvals: repos.gated(),
+      ...(projectWork ? { work } : {}),
+      pinnedProjects: [...new Set(work.map((w) => w.projectId))],
+      // What was done of its work elsewhere, or by the install it replaced, so it isn't done again.
+      history: work.flatMap(({ automation, projectId }) =>
+        repos.sailRuns
+          .forProjectAutomation(projectId, automation, PINNED_HISTORY)
+          .filter((run) => !run.dryRun && run.finishedAt !== null && run.taskId === null)
+          // Its own runs it has: sending them would change the config after every run.
+          .filter((run) => run.machine?.id !== machineId || run.createdAt < replacedAt)
+          .map(({ machine: _machine, sentTo: _sentTo, ...run }) => run),
+      ),
+      retried: repos.sailRuns
+        .retriedTaskless([...worked], new Date(core.now().getTime() - RETRY_SYNC_MS).toISOString())
+        .map((run) => run.id),
+    };
   };
 
   return {
@@ -1167,6 +1285,7 @@ export function createSailService(
       }
       return projects;
     },
+    run: runOf,
     runsForTask: (taskId, limit = RUN_LIMIT) => repos.sailRuns.forTask(taskId, limit),
     runsForProject: (projectId, limit = RUN_LIMIT) => repos.sailRuns.forProject(projectId, limit),
     automationRunsForProject: (automation, projectId, limit = RUN_LIMIT) =>
@@ -1245,7 +1364,7 @@ export function createSailService(
     settingChangedAt,
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
     usage,
-    record({ automation, candidate, dryRun }) {
+    record({ automation, candidate, dryRun, sentTo = null }) {
       const at = nowIso();
       const run: SailRun = {
         id: randomUUID(),
@@ -1269,6 +1388,7 @@ export function createSailService(
         dismissedAt: null,
         output: candidate.output ?? null,
         model: null,
+        sentTo,
         createdAt: at,
         startedAt: null,
         finishedAt: dryRun ? at : null,
@@ -1530,7 +1650,9 @@ export function createSailService(
       });
       return { limits: next.data, own: true };
     },
-    machineConfig(machineId) {
+    machineWork,
+    machineConfig(machineId, { projectWork = false } = {}) {
+      if (repos.inCloud) return cloudMachineConfig(machineId, projectWork);
       const engine = loadSailEngine(repos);
       const { limits } = machineLimitsOf(machineId);
       const instanceOf = new Map(repos.fleet.all().map((m) => [m.id, m.instanceId]));
@@ -1546,16 +1668,7 @@ export function createSailService(
           machineId: c.machineId ? (instanceOf.get(c.machineId) ?? null) : null,
         })),
         autoPaused: repos.sailAutoPauses.paused().map((p) => ({ automation: p.automation, projectId: p.projectId })),
-        variables: {
-          // Read here, not through the settings service, which reads this one.
-          board: AutomationVariables.catch([]).parse(repos.settings.get("automationVariables") ?? []),
-          projects: Object.fromEntries(
-            repos.projects
-              .list()
-              .filter((p) => p.variables.length > 0)
-              .map((p) => [p.id, p.variables]),
-          ),
-        },
+        variables: variablesFor(() => true),
         approvals: repos.gated(),
         pinnedProjects,
         // What the pinned automations did here, so the machine doesn't do a slot or a check item again.
@@ -1617,6 +1730,8 @@ export function createSailService(
       const adopted: SailRun = {
         ...run,
         projectId,
+        // Its own here, as the machine's other runs are.
+        sentTo: null,
         // The board's key is the board's: a run it retries arrives under a new id with the same key.
         dedupeKey: `${ADOPTED_PREFIX}${run.id}`,
         status: "running",
@@ -1670,7 +1785,7 @@ export function createSailService(
             repos.sailRuns.update({ ...run, status: "failed", error, finishedAt: at, updatedAt: at });
             continue;
           }
-          const onMachine = run.taskId ? repos.holds.get(run.taskId) : null;
+          const onMachine = run.sentTo ? { machineId: run.sentTo.id } : run.taskId ? repos.holds.get(run.taskId) : null;
           // Sent to the machine as a job under the run's id, which goes on there: the board reads it again rather than
           // fail it. A queued run was never sent, a T3 one (a nudge) went to this machine's T3 Code, and a command or
           // script goes as a job of its own id, which the machine can't be asked about by the run's.

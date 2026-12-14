@@ -293,6 +293,8 @@ export function createSailRunner(deps: {
       log,
     });
   const probeHooks = deps.probeHooks ?? probeHooksWithGit;
+  /** Tasks of runs sent here that this machine doesn't hold (`unheldTask`): there is no card here to note on. */
+  const unheld = new WeakSet<TaskSummary>();
 
   /**
    * Something in the worktree wrote over the push guard (a hook installer the agent ran writes into the folder guard),
@@ -312,7 +314,7 @@ export function createSailRunner(deps: {
    */
   const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, note: string, detail?: string) => {
     log.warn(`[sail] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
-    if (!task) {
+    if (!task || unheld.has(task)) {
       update({ needsAttention: true, detail: [detail, note].filter(Boolean).join("\n") });
       return;
     }
@@ -858,6 +860,10 @@ export function createSailRunner(deps: {
       { runner: "headless", worktreePath: worktree.path },
       update,
       (harness, id) => {
+        if (request.unheldTask) {
+          request.onSession?.({ harness, sessionId: id, cwd: worktree.path, ...(machine ? { machine } : {}) });
+          return;
+        }
         try {
           // So the card offers "Open in terminal" to resume the session in its worktree.
           s.links.add(
@@ -978,6 +984,11 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
 
   return {
     async start(request, update = () => {}) {
+      if (request.unheldTask) {
+        unheld.add(request.unheldTask);
+        const options = readRunnerOptions(request.options, deps.services().sail.engine().agentDefaults);
+        return startHeadless(request, request.unheldTask, options, update);
+      }
       if (!request.run.taskId) return startDetached(request, update);
       const task = taskOf(request.run.taskId);
       if (request.kind === "nudge") return nudge(request, task, update);

@@ -68,6 +68,7 @@ import type { AttentionService } from "./attention.ts";
 import type { DevicesService } from "./devices.ts";
 import type { JoinCodesService } from "./joinCodes.ts";
 import type { FleetAuthService } from "./fleetAuth.ts";
+import type { WorkPlacesService } from "./workPlaces.ts";
 import type { FleetService } from "./fleet.ts";
 import type { HoldsService } from "./holds.ts";
 import type { DisconnectsService } from "./disconnects.ts";
@@ -126,6 +127,7 @@ export interface Services {
   joinCodes: JoinCodesService;
   /** The machines this board is connected to, as stored. */
   fleet: FleetService;
+  workPlaces: WorkPlacesService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
   /** What follows when a machine isn't heard from any more, and when it is again. */

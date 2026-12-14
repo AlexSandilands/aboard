@@ -3,6 +3,8 @@ import { HandOverRequest, FLEET_TASKS_PATH, type CopiedProject } from "@repo/con
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { GitResult } from "../integrations/backup.ts";
+import { createFleetClient } from "../integrations/fleetClient.ts";
+import { createMemoryFleetSecrets } from "../integrations/fleetSecrets.ts";
 import { createTestHarness } from "./harness.ts";
 
 /** The address the board reaches the runner at: a tailnet one, which plain http may go to. */
@@ -24,6 +26,11 @@ export interface PairOptions {
    * from before then expect. False leaves every project not set up, for tests of that.
    */
   autoSetUp?: boolean;
+  /**
+   * `cortex` makes the board a cloud server. A machine opens the connection to a real one; here it is reached as on a
+   * board at home, which is the same to everything above the connection.
+   */
+  boardRole?: "cortex";
   /** Where the runner makes its worktrees, for tests that check what it removes. */
   runnerWorktreesDir?: string;
 }
@@ -68,6 +75,8 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     integrations: {
       now: () => clock.now,
       readRemote: () => null,
+      ...options.runner,
+      // Merged: a test that sets something else of it still clones nothing for real.
       runnerHost: {
         clone:
           options.clone ??
@@ -75,8 +84,8 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
             cloned.push({ url, dir });
             return Promise.resolve({ code: 0, stdout: "", stderr: "" });
           }),
+        ...options.runner?.runnerHost,
       },
-      ...options.runner,
     },
   });
   runner.services.settings.update({ machineName: "engine" });
@@ -120,7 +129,9 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   }) as typeof fetch;
 
   const remotes = options.remotes ?? {};
+  const secrets = createMemoryFleetSecrets();
   const board = createTestHarness({
+    ...(options.boardRole ? { role: options.boardRole } : {}),
     integrations: {
       now: () => clock.now,
       runGit: (args, cwd) =>
@@ -131,16 +142,28 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
         ),
       log: { warn: () => {} },
       ...options.board,
-      fleet: { ...options.board?.fleet, fetch: fetchFn },
+      fleet: { ...options.board?.fleet, fetch: fetchFn, secrets },
     },
   });
-  const { machine } = await board.integrations.fleet.connect({
-    via: "code",
-    url: RUNNER_URL,
-    code: runner.services.fleetAuth.createPairingCode().code,
+  const client = createFleetClient({
+    secrets,
+    board: () => ({ instanceId: board.instanceId, name: "board" }),
+    fetch: fetchFn,
   });
-  if (!machine) throw new Error("the runner didn't pair");
-  await board.integrations.fleet.check(machine.id);
+  /** Pairs a machine with the board and looks at it once. */
+  const pair = async (app: typeof runner, url: string) => {
+    const descriptor = await client.pair(url, app.services.fleetAuth.createPairingCode().code, app.instanceId);
+    const { id } = board.services.fleet.add({
+      instanceId: descriptor.instanceId,
+      name: descriptor.name,
+      routes: [{ kind: "direct", url }],
+    });
+    // Starts its link.
+    const added = board.integrations.fleet.update(id, {});
+    await board.integrations.fleet.check(id);
+    return added;
+  };
+  const machine = await pair(runner, RUNNER_URL);
 
   /** One round of the board with the runner: edits out, log in, questions answered. */
   const sync = () => board.integrations.fleetSync.pump(machine.id);
@@ -162,14 +185,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     const host = `100.101.102.${110 + others.size}:4318`;
     const reach: OtherLink = { up: true, answering: null };
     others.set(host, { app, net: reach });
-    const added = await board.integrations.fleet.connect({
-      via: "code",
-      url: `http://${host}`,
-      code: app.services.fleetAuth.createPairingCode().code,
-    });
-    if (!added.machine) throw new Error(`${name} didn't pair`);
-    await board.integrations.fleet.check(added.machine.id);
-    return { app, machine: added.machine, net: reach };
+    return { app, machine: await pair(app, `http://${host}`), net: reach };
   };
   const stop = () => {
     for (const { app } of others.values()) app.integrations.runnerHost.bridge.wake();

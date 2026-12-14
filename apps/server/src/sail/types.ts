@@ -1,4 +1,5 @@
 import type {
+  AgentSessionRef,
   AgentHarness,
   SailEngineSettings,
   SailRunDeferral,
@@ -9,6 +10,7 @@ import type {
   OperationId,
   Project,
   RequestShapeId,
+  TaskSummary,
 } from "@repo/contracts";
 import type { z } from "zod";
 import type { RunGit } from "../integrations/backup.ts";
@@ -358,6 +360,13 @@ export interface RunnerRequest {
    * runner's standby Orchestrate passes the one aborted when the board is back.
    */
   signal?: AbortSignal;
+  /**
+   * The run's task, for a run sent to a machine that doesn't hold it (a cloud server's automation set off by a task no
+   * machine has): the machine has no copy to read it from. Headless always.
+   */
+  unheldTask?: TaskSummary;
+  /** With `unheldTask`: told of the agent's session, which its task can't be linked to here. */
+  onSession?: (ref: AgentSessionRef) => void;
 }
 
 /**

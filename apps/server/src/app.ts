@@ -11,7 +11,7 @@ import { registerRunMcp } from "./mcp/runTools.ts";
 import { guard } from "./http/guard.ts";
 import { deviceOf } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
-import { publicGuard } from "./http/publicGuard.ts";
+import { internalRequester, publicGuard } from "./http/publicGuard.ts";
 import { registerAuthRoutes } from "./http/routes/auth.ts";
 import { registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
@@ -49,7 +49,7 @@ export function createApp(ctx: AppContext): Hono {
     if (!signIn) throw new Error("A cloud server needs sign-in");
     app.use("*", publicGuard({ config: ctx.config, signIn, devices: ctx.services.devices }));
     // What a request changes is put down to its credential, whatever name it gives itself (cortex.md#approval).
-    app.use("*", (c, next) => asRequester(requesterOf(deviceOf(c)), next));
+    app.use("*", (c, next) => asRequester(internalRequester(c.req.raw) ?? requesterOf(deviceOf(c)), next));
   } else {
     app.use(
       "*",

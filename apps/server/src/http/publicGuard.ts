@@ -5,6 +5,7 @@ import {
   SIGN_IN_PAGE_PATH,
   SIGN_IN_PATH,
   SIGN_OUT_PATH,
+  type Requester,
 } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Config } from "../config.ts";
@@ -54,13 +55,19 @@ const OWNERS_WRITES = [
 ];
 
 /** Requests this process makes to itself. Nothing that arrives over the network can be one. */
-const internal = new WeakSet<Request>();
+const internal = new WeakMap<Request, Requester | null>();
 
-/** Lets a request the server makes to its own app past the guard: it has no device. Returns it. */
-export function asInternal(request: Request): Request {
-  internal.add(request);
+/**
+ * Lets a request the server makes to its own app past the guard: it has no device. What it changes is put down to
+ * `requester`, the server's own without one. Returns it.
+ */
+export function asInternal(request: Request, requester: Requester | null = null): Request {
+  internal.set(request, requester);
   return request;
 }
+
+/** Who an internal request is made for, when it names somebody. */
+export const internalRequester = (request: Request): Requester | null => internal.get(request) ?? null;
 
 /**
  * Lets only the owner at a signed-in browser through: what manages devices. Every other credential is held by a

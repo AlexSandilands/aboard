@@ -1,5 +1,7 @@
 import {
   SAIL_START_PLANNED,
+  minuteOfDayIn,
+  startOfDayIn,
   SAIL_TASK_SESSIONS,
   inQuietHours,
   t3RunWorking,
@@ -15,12 +17,17 @@ export type AgentHold = "quiet hours" | "concurrency" | "daily run cap" | "daily
 export const startOfDay = (now: Date): string =>
   new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
 
+/** The zone a machine's quiet hours and days go by; null for this server's own, and until the machine has said. */
+const zoneOf = (s: Services, machineId: string | null): string | null =>
+  machineId ? s.fleet.get(machineId).timeZone : null;
+
 const usageAt = (s: Services, at: Date, machineId: string | null = null) => {
   const agents = s.sail
     .automations()
     .filter((a) => a.needsAgent)
     .map((a) => a.key);
-  return s.sail.usage(agents, startOfDay(at), machineId);
+  const zone = zoneOf(s, machineId);
+  return s.sail.usage(agents, zone ? startOfDayIn(zone, at).toISOString() : startOfDay(at), machineId);
 };
 
 type Usage = ReturnType<typeof usageAt>;
@@ -31,8 +38,9 @@ const capHold = (engine: SailLimits, usage: Usage): "daily run cap" | "daily spe
   return null;
 };
 
-const holdOf = (limits: SailLimits, usage: Usage, at: Date): AgentHold | null => {
-  if (inQuietHours(limits.quietHours, at.getHours() * 60 + at.getMinutes())) return "quiet hours";
+const holdOf = (limits: SailLimits, usage: Usage, at: Date, zone: string | null = null): AgentHold | null => {
+  const minute = zone ? minuteOfDayIn(zone, at) : at.getHours() * 60 + at.getMinutes();
+  if (inQuietHours(limits.quietHours, minute)) return "quiet hours";
   if (usage.active >= limits.maxConcurrent) return "concurrency";
   return capHold(limits, usage);
 };
@@ -75,7 +83,8 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
 
 /**
  * On a board: why a connected machine's own Sail can't start an agent at `at`, as far as the board knows (the
- * machine's limits, its runs the board has read and its agents still at work in T3 threads), or null when it can.
+ * machine's limits, its runs the board has read and its agents still at work in T3 threads), or null when it can. Its
+ * quiet hours and its day are by its own clock.
  */
 export function machineAgentHold(s: Services, machineId: string, at: Date): AgentHold | null {
   const usage = usageAt(s, at, machineId);
@@ -83,6 +92,7 @@ export function machineAgentHold(s: Services, machineId: string, at: Date): Agen
     s.sail.machineLimits(machineId).limits,
     { ...usage, active: usage.active + machineWorkingAgents(s, machineId, at) },
     at,
+    zoneOf(s, machineId),
   );
 }
 

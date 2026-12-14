@@ -65,7 +65,7 @@ import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
-import { createFleetSecrets, createMemoryFleetSecrets } from "./fleetSecrets.ts";
+import { createFleetSecrets, createMemoryFleetSecrets, type FleetSecrets } from "./fleetSecrets.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
 import { createMachineContact } from "./fleet/contact.ts";
@@ -77,6 +77,7 @@ import { createSailSync } from "./fleet/sailSync.ts";
 import { createRunnerRelease } from "./fleet/runnerRelease.ts";
 import { createStuckStarts } from "./fleet/stuckStarts.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
+import { machineWorkWait } from "./fleet/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./fleet/jobs.ts";
@@ -214,6 +215,8 @@ export interface IntegrationOverrides {
   fleet?: TunnelDeps & {
     fetch?: typeof fetch;
     resolve?: (hostname: string) => Promise<string[]>;
+    /** The tokens it holds for machines, for a test that pairs one by itself (a cloud server is paired with none). */
+    secrets?: FleetSecrets;
     /** Check each machine's ssh login in the background with pollers off, for a test of that schedule. */
     backgroundSshChecks?: boolean;
     /** How long a machine may be quiet before it counts as disconnected, and how often that is looked at. */
@@ -688,7 +691,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     (taskId) => fleetSync.handingOver(taskId),
   );
   const ownPlacement = isCortex
-    ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId))
+    ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId), {
+        services: deps.services,
+        takesWork: (machineId, projectId, needsAgent) =>
+          machineWorkWait(deps.services(), fleet, machineId, projectId, needsAgent) === null,
+      })
     : onBoard;
   const sail = createSailEngine({
     services: deps.services,
@@ -714,6 +721,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId, bridge) : ownPlacement,
     reminders: !isRunner,
     freshness: heldFreshness,
+    ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const digests = createDigestGenerator({
@@ -733,9 +741,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const fleetSecrets = deps.config.fleetSecretsPath
-    ? createFleetSecrets(deps.config.fleetSecretsPath)
-    : createMemoryFleetSecrets();
+  const fleetSecrets =
+    overrides.fleet?.secrets ??
+    (deps.config.fleetSecretsPath ? createFleetSecrets(deps.config.fleetSecretsPath) : createMemoryFleetSecrets());
   const thisBoard = () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName });
   const connections = createMachineConnections({
     board: thisBoard,
@@ -834,6 +842,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     sail: {
       sync: (machineId) => sailSync.sync(machineId),
       observe: (machineId, held) => sailSync.observe(machineId, held),
+      settled: (machineId, held) => sailSync.settled(machineId, held),
     },
     // Where a task not held yet would run (its own choice, then its project's): dependents set to the same machine
     // go with a flagged task, so the machine can start them while the board is off. A cloud server is never off, and
@@ -1243,6 +1252,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     startPlanningSession: (projectId, input, actor) => sessionLaunch.startPlanning(projectId, input, actor),
     sailPass() {
       if (started) void sail.pass();
+    },
+    async sailSettled() {
+      await sail.pass();
+      await sail.idle();
     },
     generateDigest: () => digests.generate(),
     digestsIdle: () => digests.idle(),

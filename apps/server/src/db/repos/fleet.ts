@@ -20,6 +20,10 @@ export interface MachineRecord {
   disconnectedAt: string | null;
   /** What the user says of it, for whoever picks one; null without. */
   note: string | null;
+  /** The zone its clock goes by, as it last said; null from one that hasn't. */
+  timeZone: string | null;
+  /** When a new install took its place (replacements.ts); null without one. */
+  replacedAt: string | null;
   createdAt: string;
 }
 
@@ -37,6 +41,8 @@ interface MachineRow {
   last_seen_at: string | null;
   disconnected_at: string | null;
   note: string | null;
+  time_zone: string | null;
+  replaced_at: string | null;
   created_at: string;
 }
 
@@ -48,6 +54,9 @@ const NAMES_A_MACHINE = [
   ["sail_custom", "machine_id"],
   ["sail_runs", "machine_id"],
   ["sail_runs", "unreachable_machine_id"],
+  ["sail_runs", "sent_to_id"],
+  ["sail_machines", "machine_id"],
+  ["sail_work", "machine_id"],
   ["session_usage", "machine_id"],
   ["task_session_requests", "passed_to"],
   ["lost_holds", "machine_id"],
@@ -72,6 +81,8 @@ const recordOf = (r: MachineRow): MachineRecord => ({
   lastSeenAt: r.last_seen_at,
   disconnectedAt: r.disconnected_at,
   note: r.note,
+  timeZone: r.time_zone,
+  replacedAt: r.replaced_at,
   createdAt: r.created_at,
 });
 
@@ -89,6 +100,8 @@ const rowOf = (m: MachineRecord): MachineRow => ({
   last_seen_at: m.lastSeenAt,
   disconnected_at: m.disconnectedAt,
   note: m.note,
+  time_zone: m.timeZone,
+  replaced_at: m.replacedAt,
   created_at: m.createdAt,
 });
 

@@ -291,6 +291,8 @@ export interface Integrations {
   askSettings(input: AskSettingsInput): Promise<AskSettingsResult>;
   /** Starts a Sail pass now, when the engine runs (pollers on); for Run now, so it doesn't wait for the tick. */
   sailPass(): void;
+  /** A Sail pass, pollers on or not, until it and what it started are done. Only tests wait for one. */
+  sailSettled(): Promise<void>;
   /** Makes a digest of what changed now; a summarised one is written in the background (see DigestGenerator). */
   generateDigest(): Promise<DigestStart>;
   /** Resolves when no digest is being written. */

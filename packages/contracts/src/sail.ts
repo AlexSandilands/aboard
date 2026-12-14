@@ -513,6 +513,11 @@ export const SailRun = z.object({
   /** The connected machine whose Sail made the run; absent or null for a run made here. */
   machine: RunMachine.nullable().optional(),
   /**
+   * The connected machine this server sent its own run to, for work without a task (workPlace.ts); absent or null for
+   * every other run. A run on a held task is on the task's machine.
+   */
+  sentTo: RunMachine.nullable().optional(),
+  /**
    * The folder the run worked from on the machine it ran on: its project's checkout there when it started. Absent or
    * null for a run with no project folder, and for runs from before it was kept (or from a machine that doesn't).
    */

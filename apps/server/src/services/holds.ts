@@ -59,7 +59,7 @@ const HANDOVER_RUNS = 500;
 const BOARD_ACTOR = "board";
 
 /** What a machine tells the board is its own doing, or an agent's there: never the owner's. */
-const machineRequester = (machine: MachineRecord): Requester => ({
+export const machineRequester = (machine: Pick<MachineRecord, "id" | "name">): Requester => ({
   kind: "runner",
   id: machine.id,
   name: machine.name,
@@ -522,7 +522,7 @@ export function createHoldsService(
         runs: repos.sailRuns
           .forTask(taskId, HANDOVER_RUNS)
           .filter((run) => !run.dryRun && run.finishedAt !== null)
-          .map(({ machine: _machine, ...run }) => run),
+          .map(({ machine: _machine, sentTo: _sentTo, ...run }) => run),
         // This board sets each project's folder on its machines (ADR 0019), and names the machine in what it says.
         checkouts: true,
         machineName: machine.name,

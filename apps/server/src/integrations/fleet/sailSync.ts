@@ -3,6 +3,7 @@ import {
   FLEET_SAIL_PATH,
   MachineSailAck,
   type SailMachine,
+  type SailWork,
   type CopiedProject,
   type MachineSailConfig,
 } from "@repo/contracts";
@@ -29,6 +30,11 @@ export interface SailSync {
    * database was replaced, that is what counts, not what the board last sent.
    */
   observe(machineId: string, held: { revision: string | null; paused: boolean } | undefined): void;
+  /**
+   * The machine's log has been read to its end, in the answer that said which config it has: the work without a task
+   * that config leaves out is free for the machine it runs on now (ADR 0032).
+   */
+  settled(machineId: string, held: { revision: string | null } | undefined): void;
   /** What each connected machine has of the board's Sail, its limits and its runs, for the settings page. */
   machines(): SailMachine[];
   /** Sends every machine what changed, soon; on Sail's own changes. */
@@ -49,6 +55,8 @@ export function createSailSync(deps: {
   const latest = new Map<string, string>();
   /** Per machine, what it last took: the revision, and whether Pause Sail was on in it. */
   const taken = new Map<string, { revision: string; paused: boolean }>();
+  /** Per machine, the work in the config of `latest`. */
+  const given = new Map<string, readonly SailWork[]>();
   /** Machines being sent to now, so a burst of changes sends each once. */
   const sending = new Map<string, Promise<void>>();
   let again = new Set<string>();
@@ -68,7 +76,9 @@ export function createSailSync(deps: {
   };
 
   const configFor = async (machineId: string): Promise<MachineSailConfig> => {
-    const { pinnedProjects, ...rest } = services().sail.machineConfig(machineId);
+    const { pinnedProjects, ...rest } = services().sail.machineConfig(machineId, {
+      projectWork: deps.fleet.can(machineId, "projectWork") === true,
+    });
     const body = { ...rest, projects: await projectsFor(pinnedProjects) };
     // What is sent names itself: the same Sail gives the same revision, so an unchanged one isn't sent again.
     const revision = createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 16);
@@ -80,6 +90,7 @@ export function createSailSync(deps: {
     if (deps.fleet.can(machineId, "sail") === false) return;
     const config = await configFor(machineId);
     latest.set(machineId, config.revision);
+    given.set(machineId, config.work ?? []);
     if (taken.get(machineId)?.revision === config.revision) return;
     const res = await deps.fleet.request(machineId, FLEET_SAIL_PATH, {
       method: "PUT",
@@ -141,6 +152,16 @@ export function createSailSync(deps: {
       } else return;
       // The settings page says whether it arrived.
       services().sail.touch();
+    },
+
+    settled(machineId, held) {
+      const work = given.get(machineId);
+      // Another config than the last one worked out: what it has isn't known, so it may still have any of it.
+      if (!held?.revision || !work || held.revision !== latest.get(machineId)) return;
+      const freed = services().workPlaces.release(machineId, work);
+      if (freed.length === 0) return;
+      const name = services().fleet.get(machineId).name;
+      logInfo(log, "fleet", `${name} let go of ${freed.length} automation${freed.length === 1 ? "" : "s"} in projects`);
     },
 
     machines() {

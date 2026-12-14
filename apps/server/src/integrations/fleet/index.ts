@@ -325,6 +325,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       projectsSetUp: entry?.updatesWithApp
         ? null
         : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
+      timeZone: record.timeZone,
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
       replaces: replacesOf(record),
@@ -441,6 +442,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       protocolVersion: descriptor.protocolVersion,
       platform: status?.platform ?? null,
       logins: status?.logins ?? null,
+      timeZone: status?.timeZone ?? null,
     });
 
     const behind = compareReleaseVersions(descriptor.version, BRAND.version) < 0;

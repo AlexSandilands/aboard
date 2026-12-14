@@ -47,6 +47,7 @@ import { createLinksService, type LinksModule } from "./links.ts";
 import { createDevicesService } from "./devices.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
+import { createWorkPlacesService } from "./workPlaces.ts";
 import { createFleetService } from "./fleet.ts";
 import { createReplacementsService } from "./replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
@@ -85,6 +86,8 @@ export interface ServiceDeps {
   heldWork?: {
     shell(request: ShellRequest): Promise<ShellResult> | null;
     script(request: ScriptRequest): Promise<ScriptResult> | null;
+    /** The machine's folder for a project, as it last said; null without one. */
+    folder(machineId: string, projectId: string): string | null;
   };
   /** Runs custom automations' shell commands; tests swap in a fake. */
   runShell?: RunShell;
@@ -265,11 +268,16 @@ export function createServices(deps: ServiceDeps): Services {
   // Read on every call, so a custom automation's edit applies from the next pass.
   const catalogue = () => [
     ...builtIn,
-    ...customAutomations
-      .list()
-      .map((c) =>
-        customAutomation(c, { runShell: taskShell, runScript: taskScript, checkRuns, repoUrl, boardVariables }),
-      ),
+    ...customAutomations.list().map((c) =>
+      customAutomation(c, {
+        runShell: taskShell,
+        runScript: taskScript,
+        checkRuns,
+        repoUrl,
+        boardVariables,
+        folderOn: (machineId, projectId) => deps.heldWork?.folder(machineId, projectId) ?? null,
+      }),
+    ),
   ];
   // In the cloud, one that no machine would run either says so rather than standing switched on and doing nothing.
   const automations = inCloud
@@ -303,6 +311,7 @@ export function createServices(deps: ServiceDeps): Services {
 
   const devices = createDevicesService(core);
   const fleet = createFleetService(core);
+  const workPlaces = createWorkPlacesService(core);
   const joinCodes = createJoinCodesService(core, { devices, fleet });
   all = {
     projects,
@@ -330,6 +339,7 @@ export function createServices(deps: ServiceDeps): Services {
     fleetAuth: createFleetAuthService(core),
     devices,
     fleet,
+    workPlaces,
     joinCodes,
     holds: createHoldsService(core, {
       projects,
@@ -372,6 +382,7 @@ export function createServices(deps: ServiceDeps): Services {
       automations,
       agents: !inCloud,
       notifications,
+      workPlaces,
       services: () => all!,
       // Recurring rules keep their own schedule, and custom automations only act on what happens from now: switching
       // one on, or lifting Pause Sail, doesn't catch up.

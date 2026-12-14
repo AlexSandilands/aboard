@@ -108,6 +108,7 @@ export const CLOUD_STANDS = {
   sessionTranscript: { rejects: "Reading a session's transcript" },
   askSettings: { rejects: "Asking about settings" },
   sailPass: HERE,
+  sailSettled: HERE,
   generateDigest: HERE,
   digestsIdle: HERE,
   bringImage: HERE,

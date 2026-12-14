@@ -138,6 +138,8 @@ export function createContext(
     heldWork: {
       shell: (request) => integrations.remoteWork.shell(request),
       script: (request) => integrations.remoteWork.script(request),
+      folder: (machineId, projectId) =>
+        integrations.fleet.checkouts(machineId)?.find((c) => c.projectId === projectId)?.path ?? null,
     },
     stoppable: {
       shell: (run) => integrations.runnerHost.stopper.command("command", run),
