@@ -7,8 +7,9 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import { BoardFilterParams } from "@repo/contracts";
+import { BoardFilterParams, type TaskDetail } from "@repo/contracts";
 import { z } from "zod";
+import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
 import {
@@ -18,6 +19,7 @@ import {
   prepareBoardTransition,
   snapshotMotionSupported,
 } from "./lib/boardMotion.ts";
+import { api } from "./lib/api.ts";
 import { panelTransitionType } from "./lib/boardMotion.logic.ts";
 import { SailLimitsPage } from "./components/sail/SailPage.tsx";
 import {
@@ -57,10 +59,20 @@ const rootRoute = createRootRoute({ component: () => <Outlet /> });
 // Settings and Stats windows (see `AppFrame`).
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: "_app", component: AppFrame });
 
+async function redirectToResolved(resolving: Promise<BoardSearch | null>): Promise<void> {
+  const search = await resolving;
+  if (search) throw redirect({ to: "/", search, replace: true });
+}
+
 export const boardRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
   validateSearch: (search) => BoardSearch.parse(search),
+  // A copied link names its task by number (`?task=378`): the address gets the uuid before the board reads it.
+  beforeLoad: ({ search }) => {
+    const resolving = resolveTaskNumber(search, (ref) => api<TaskDetail>(`/api/tasks/${encodeURIComponent(ref)}`));
+    return resolving ? redirectToResolved(resolving) : undefined;
+  },
   // No component: `AppFrame` renders the board, so it isn't remounted when a window opens over it.
   component: () => null,
 });

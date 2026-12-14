@@ -280,7 +280,8 @@ provider added, switched on and shown in the hand-off menus. Epics don't offer t
 Right-click a card or an epic's header (or press the Menu key or Shift+F10 on it) for its menu: **Move to** a column,
 **Turn Sail on**, **Turn auto-merge on** and **Turn auto-review on** (or off, whichever would change something; not
 for epics or manual tasks), and everything in the task panel's **More actions** menu, so you don't have to open the
-panel first.
+panel first. **Copy link** copies a short link to the task, such as `http://127.0.0.1:4317/?task=42`, that you can open in the
+browser or paste to an agent.
 
 To act on several tasks at once, Ctrl-click (⌘-click on a Mac) their cards to pick them, then right-click one of the
 picked cards. The menu is headed "3 tasks" and offers **Move to**, **Mark as priority**, the Sail, auto-merge and auto-review switches, **Close as** (Won't do, or done
