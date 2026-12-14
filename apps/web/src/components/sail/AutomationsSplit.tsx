@@ -11,6 +11,7 @@ import {
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   automationSentence,
+  awaitsFirstYes,
   createAutomationPrompt,
   customAutomationId,
   isOnMode,
@@ -84,7 +85,7 @@ import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
 import { useDeleteCustomAutomation, useExportCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
-import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useBoardClock, useInCloud, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
 import { useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
@@ -129,6 +130,8 @@ import { RecurringRulesByProject } from "~/components/recurring/RecurringSection
 import { RunHistoryLink } from "./RunHistoryLink";
 import { useWhere } from "./useWhere";
 import { ownSettingsLabel } from "./where.logic";
+import { PlacesSection } from "./PlacesSection";
+import { RequestNotice } from "./RequestNotice";
 import { RunsOnSection } from "./RunsOnSection";
 import { WhereItRuns } from "./WhereItRuns";
 
@@ -493,6 +496,9 @@ function AutomationDetail({
   const off = !switchless && isOffEverywhere(reach);
   const mixed = !switchless && switchState(reach) === "mixed";
   const checkScript = hasCheckScript(custom);
+  const inCloud = useInCloud();
+  // Its notice says why it is off.
+  const waiting = custom ? awaitsFirstYes(custom) : false;
   const editCustom = (id: string) =>
     void navigate({ to: "/settings/sail/custom/$customId", params: { customId: id }, state: FROM_SETTINGS_LIST });
   const field = (f: (typeof automation.fields)[number]) => (
@@ -555,9 +561,14 @@ function AutomationDetail({
           </>
         }
       />
-      {automation.blocked || automation.needs ? (
+      {custom?.proposal || custom?.approval ? (
+        <div className="px-3 sm:px-4">
+          <RequestNotice custom={custom} />
+        </div>
+      ) : null}
+      {(automation.blocked && !waiting) || automation.needs ? (
         <div className="space-y-2 px-3 sm:px-4">
-          {automation.blocked ? <BlockedWarning reason={automation.blocked} /> : null}
+          {automation.blocked && !waiting ? <BlockedWarning reason={automation.blocked} /> : null}
           {automation.needs ? (
             <NeedsVariablesWarning needs={automation.needs} custom={customAutomationId(automation.key) !== null} />
           ) : null}
@@ -638,7 +649,11 @@ function AutomationDetail({
         {switchless ? null : (
           <WhereItRuns automation={automation} everywhereMode={restoreMode(entry, lastRun !== undefined)} />
         )}
-        {custom?.trigger.kind === "schedule" ? <RunsOnSection custom={custom} /> : null}
+        {inCloud ? (
+          <PlacesSection automation={automation} custom={custom ?? undefined} />
+        ) : custom?.trigger.kind === "schedule" ? (
+          <RunsOnSection custom={custom} />
+        ) : null}
       </EditingControls>
       {automation.key === SAIL_ORCHESTRATE ? (
         <p className="px-3 text-xs text-muted-foreground sm:px-4">

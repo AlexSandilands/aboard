@@ -49,3 +49,9 @@ the same agent that read it. The actor name an agent gives is free text, so it p
 | An Approve button on the board | One more click before every start, and the start already says yes |
 | Approve a source once, such as one agent | That agent also reads email, web pages and issues, so its tasks are only as safe as what it read |
 | Hold back the tasks themselves until approved | Agents would lose the cheap backlog, and the owner the place to read what is waiting |
+
+## Amendment: automations agents write (#383)
+
+Agents may write a custom automation on a cloud board, which was refused. It is held to the same yes as a task
+([0032](0032-work-without-a-task-runs-on-the-projects-machine.md)): saved off, switched on by the owner or through the
+connector, for the version that was read. An agent automation still acts on no task that isn't approved.

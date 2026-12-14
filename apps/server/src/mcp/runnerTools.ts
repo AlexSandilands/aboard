@@ -1,6 +1,7 @@
-import { CallToolReply, taskLabel } from "@repo/contracts";
+import { BRAND, CallToolReply, taskLabel } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { Services } from "../services/types.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
 // The tools on a runner (docs/features/fleet.md#tools-on-a-machine). Agents there call 127.0.0.1 as on a
@@ -26,6 +27,32 @@ export const RUNNER_READ_TOOLS: ReadonlySet<string> = new Set([
   "get_editable_prompt",
 ]);
 
+/**
+ * What an agent sent here for a task this machine doesn't hold (ADR 0032) may change of that one task, on the board's
+ * own copy. The board checks that such a run is going.
+ */
+export const SENT_TASK_TOOLS: ReadonlySet<string> = new Set(["add_note", "link", "request_attention", "update_step"]);
+
+/** On the board: why a machine can't change the task a call names, or null when a run on it is going there. */
+export function refuseSentTaskCall(
+  services: Pick<Services, "tasks" | "sail">,
+  args: Record<string, unknown>,
+  machineId: string,
+): string | null {
+  const refuse = (label: string) =>
+    `CONFLICT: ${label} isn't held by this machine and no run of ${BRAND.name} Sail is going for it there, so it can't be changed from it.`;
+  if (typeof args.task !== "string") return refuse("That task");
+  try {
+    const task = services.tasks.summary(services.tasks.resolveId(args.task));
+    const going = services.sail
+      .runsForTask(task.id)
+      .some((run) => run.sentTo?.id === machineId && run.status === "running" && !run.dryRun);
+    return going ? null : refuse(taskLabel(task));
+  } catch {
+    return refuse(args.task);
+  }
+}
+
 /** The read tools that list tasks: answered here, they show only what this machine holds, and say so. */
 const TASK_LISTS: ReadonlySet<string> = new Set(["board_overview", "board_logbook", "list_tasks"]);
 
@@ -49,7 +76,8 @@ export const RUNNER_INSTRUCTIONS =
   "those you can change as usual, and every change reaches the board. Other tasks can be read while the board is " +
   "reachable (the read is passed on to it) and can't be changed from here, even one set to run on this machine, " +
   "until the board hands it over: when work starts on it, or when the user picks this machine under Run on in the " +
-  "task's panel. A task you create here belongs to this " +
+  "task's panel. If Sail started you here for one of those, you can still use add_note, link, update_step and " +
+  "request_attention on it while the board is reachable. A task you create here belongs to this " +
   "machine until the board takes it back; made while the board can't be reached, it gets the machine's prefix in " +
   'its number ("#E7"), which it keeps. Epics, Sail, where a task runs, starting or messaging threads and merging are the ' +
   "board's. Link your own session or T3 Code thread with link as usual: the link records that it is on this " +
@@ -69,6 +97,10 @@ export const HOSTED_RUNNER_INSTRUCTIONS =
   "by both boards, the call is refused with both tasks' ids: call again with the id of the one you mean.";
 
 type Args = Record<string, unknown>;
+
+/** Whether an agent is at work here for something this machine holds no task for. */
+const hasSentRun = (services: Pick<Services, "sail">): boolean =>
+  services.sail.status().active.some((run) => run.taskId === null && services.sail.adopted(run.id) !== null);
 
 /** The task references a call names, wherever a tool takes them. */
 export function taskRefs(args: Args): string[] {
@@ -143,6 +175,13 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
     }
 
     const target = typeof args.task === "string" ? known(args.task) : null;
+    if (target && !target.held && SENT_TASK_TOOLS.has(name) && bridge.reachable() && hasSentRun(services)) {
+      try {
+        return await passOn(name, args);
+      } catch {
+        // The board went away between the check and the answer: as below.
+      }
+    }
     if (target && !target.held) {
       return errorResult(
         `CONFLICT: ${target.label} isn't held by ${machine()}, so it can't be changed here; only the tasks handed ` +

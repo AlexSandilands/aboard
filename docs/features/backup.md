@@ -75,6 +75,11 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   it is a task the board holds itself: restoring the whole board from Settings drops every hold and every edit
   waiting for a machine, and a machine that still has one of the tasks is told to drop it. The counters are in the dump, so the highest number each machine's prefix
   reached (`machine_task_number:<prefix>`) survives a restore.
+- **Which machine does a cloud board's work without a task** ([Cortex](cortex.md#work-without-a-task)): the machine
+  picked for Orchestrate in a project (`sail_machines`) and the machine each piece of work is with now (`sail_work`).
+  A machine gets a new id on each server it is connected to, so in a new database a pick would name nothing; restoring
+  onto the same server leaves both as they are. On a server filled from a backup, pick Orchestrate's machines again, as
+  you choose each project's **Runs on** again.
 - **What a cloud server keeps for itself:** its devices, its [secrets](cortex.md#secrets) and the record of images in its
   bucket (`image_copies`). On a server filled from a backup, add the devices and the backup's key again.
 - **Approvals** on a [cloud board](cortex.md#approval) are in the dump, and count only when the owner restores it, signed

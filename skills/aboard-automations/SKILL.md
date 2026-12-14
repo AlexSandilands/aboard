@@ -18,6 +18,18 @@ diff and applies it: the automation changes in place and keeps its id, its switc
 and its run history. Never draft a copy under a new name to change one: that makes a second automation with a history of
 its own. Built-in automations can't be replaced; say which of their settings to change instead.
 
+**On a board in the cloud** (its server instructions say so) there is no draft and no import page. `draft_automation` saves a new
+automation switched **off**, not in Preview, so nothing of it runs, a check script included, until the user says yes on its page or
+to their connector. A change waits beside the automation, which goes on as it was. Three things differ when you write one:
+
+- Pass what the import page would ask for: `projects`, `inputs`, and the tools for each slot in `slots`, all as the user said. It
+  can't be switched on with an empty slot or a variable that has no value.
+- It runs on one of the user's machines, by that machine's clock: the project's, or for a schedule the one named in
+  `machine`. Pass that only when the user names one.
+- It can't bring a skill of its own. Put what the skill says in the prompt.
+
+Read what is there with `get_automation`. To correct one that still waits, call `draft_automation` again with `replaces`.
+
 ## Before you draft
 
 1. **Get the facts only the user has.** What should start it, what should happen, and what should never happen. Ask

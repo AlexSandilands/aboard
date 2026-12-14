@@ -8,6 +8,7 @@ import {
   activeProviderIds,
   AgentHarness,
   type AppSettings,
+  type CallToolReply,
   ExplicitModel,
   INHERIT,
   MAX_PR_REVIEWERS,
@@ -619,4 +620,16 @@ export function epicBranchOf(services: Services, task: TaskSummary): string | nu
   } catch {
     return null;
   }
+}
+
+/** What a tool called through one of this server's MCP endpoints answered, as a machine is sent it. */
+export async function toolReply(res: Response): Promise<CallToolReply> {
+  const body = (await res.json().catch(() => null)) as {
+    result?: { content?: Array<{ type: string; text?: string }>; isError?: boolean };
+    error?: { message?: string };
+  } | null;
+  if (!body?.result)
+    return { text: `INTERNAL: ${body?.error?.message ?? `the board answered ${res.status}`}`, isError: true };
+  const text = (body.result.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
+  return { text, isError: body.result.isError === true };
 }

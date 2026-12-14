@@ -3,6 +3,7 @@ import {
   type ApplyAutomationDraftInput,
   type AutomationBundle,
   type AutomationDraft,
+  type AutomationRequest,
   type CreateCustomAutomationInput,
   type CustomAutomation,
   type ImportAutomationInput,
@@ -93,6 +94,26 @@ export const useApplyAutomationDraft = () =>
 
 export const useDismissAutomationDraft = () =>
   useCustomMutation((id: string) => api<void>(`/api/sail/drafts/${enc(id)}`, { method: "DELETE" }));
+
+/** What waits for the owner's yes on an automation of a cloud board; null when nothing does. */
+export function useAutomationRequest(id: string) {
+  return useQuery({
+    queryKey: [...queryKeys.customAutomations, id, "request"],
+    queryFn: ({ signal }) => api<AutomationRequest | null>(`/api/sail/custom/${enc(id)}/request`, { signal }),
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** The owner's yes to the version they read: the server refuses it when that has changed since. */
+export const useApproveAutomation = () =>
+  useCustomMutation(({ id, version }: { id: string; version: string }) =>
+    api<CustomAutomation>(`/api/sail/custom/${enc(id)}/approve`, { body: { version } }),
+  );
+
+/** Takes a proposed change away, or an automation that never got a yes with it. */
+export const useDismissAutomationRequest = () =>
+  useCustomMutation((id: string) => api<void>(`/api/sail/custom/${enc(id)}/request`, { method: "DELETE" }));
 
 /**
  * Runs a draft script once, for real (it can act): the result is shown where it was asked for, so a failure is

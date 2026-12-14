@@ -16,7 +16,7 @@ import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useTestScript } from "~/state/customAutomations";
 import { useCopy } from "~/hooks/useCopy";
-import { useSettings } from "~/state/queries";
+import { useInCloud, useSettings } from "~/state/queries";
 import { testScriptRequest, withLanguage, type CustomForm } from "./customAutomations.logic";
 import { Choice, Field } from "./FormFields";
 import { ScriptEditor } from "./ScriptEditor";
@@ -185,18 +185,22 @@ export function ScriptField({
 /** Runs the script once for real, against a project the user picks, and shows what came of it. */
 export function ScriptTest({
   kind,
+  automationId = null,
   form,
   projects,
   sample,
 }: {
   kind: ScriptRole;
+  /** The saved automation it is the script of; null for a new one. On a cloud board the test runs on its machine. */
+  automationId?: string | null;
   form: CustomForm;
   projects: readonly Project[];
   sample: TaskSummary | null;
 }) {
   const check = kind === "check";
-  // A project with no folder has nowhere to run.
-  const runnable = projects.filter((p) => p.workspaceRoot);
+  const inCloud = useInCloud();
+  // A project with no folder has nowhere to run. A cloud board has none: the machine has its clone of the repository.
+  const runnable = projects.filter((p) => (inCloud ? p.repository : p.workspaceRoot));
   const [projectId, setProjectId] = useState("");
   const [withTask, setWithTask] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -207,7 +211,9 @@ export function ScriptTest({
 
   // What a run would send now. A result is only shown while it still matches: edit the script, its language, timeout or
   // prompt, or pick another project, and the last run's output no longer describes what is on screen.
-  const request = chosen ? testScriptRequest(form, kind, chosen.id, withTask && sample ? sample.id : null) : null;
+  const request = chosen
+    ? testScriptRequest(form, kind, chosen.id, withTask && sample ? sample.id : null, automationId)
+    : null;
   const requestKey = request?.ok ? JSON.stringify(request.input) : null;
   const [ranKey, setRanKey] = useState<string | null>(null);
   const current = ranKey !== null && ranKey === requestKey;
@@ -237,12 +243,16 @@ export function ScriptTest({
           {check
             ? "Runs the check once, now, and shows the items it prints and the prompt the first one would start."
             : "Runs the script once, now, and shows its exit code and output."}{" "}
-          Nothing is saved or recorded.
+          {inCloud ? "It runs on the machine the automation runs on. " : ""}Nothing is saved or recorded.
         </span>
       </div>
 
       {runnable.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No project has a workspace folder to run it in.</p>
+        <p className="text-xs text-muted-foreground">
+          {inCloud
+            ? "No project has a repository a machine can run it in."
+            : "No project has a workspace folder to run it in."}
+        </p>
       ) : (
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-40 flex-col gap-1.5">
@@ -288,8 +298,8 @@ export function ScriptTest({
           <AlertDescription>
             <p>
               This really runs the {check ? "check" : "script"}, now, in <strong>{chosen.title}</strong>&apos;s folder
-              as you. It is not a dry run: anything it does happens, such as approving or merging a pull request,
-              pushing, or sending a message.
+              {inCloud ? " on its machine," : ""} as you. It is not a dry run: anything it does happens, such as
+              approving or merging a pull request, pushing, or sending a message.
             </p>
             <div className="mt-2 flex gap-2">
               <Button size="sm" variant="warning-outline" onClick={run}>
@@ -314,6 +324,7 @@ export function ScriptTest({
           <Badge variant={headline.tone} size="lg">
             {headline.text}
           </Badge>
+          {result.machine ? <span className="ms-2 text-xs text-muted-foreground">on {result.machine}</span> : null}
           {result.error ? <p className="text-xs text-destructive-foreground">{result.error}</p> : null}
           {result.items ? (
             <div className="space-y-2">

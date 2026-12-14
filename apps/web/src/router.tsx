@@ -24,6 +24,7 @@ import { panelTransitionType } from "./lib/boardMotion.logic.ts";
 import { SailLimitsPage } from "./components/sail/SailPage.tsx";
 import {
   SailRunsPage,
+  AutomationRequestPage,
   CustomAutomationEditorPage,
   CustomAutomationImportPage,
   RuleEditorPage,
@@ -186,6 +187,12 @@ export const customAutomationEditorRoute = createRoute({
   component: CustomAutomationEditorPage,
 });
 
+export const automationRequestRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "sail/custom/$customId/review",
+  component: AutomationRequestPage,
+});
+
 // The Sail page's Runs tab: an automation's run history, or every automation's with `all`; the filters are
 // search params.
 export const sailRunsRoute = createRoute({
@@ -245,6 +252,7 @@ export const router = createRouter({
         templateEditorRoute,
         customAutomationImportRoute,
         customAutomationEditorRoute,
+        automationRequestRoute,
         sailRunsRoute,
         sailLimitsRoute,
         ruleEditorRoute,

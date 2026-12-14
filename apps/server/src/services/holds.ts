@@ -16,6 +16,7 @@ import {
   type HandoverFork,
   type AgentSessionSnapshot,
   type T3ThreadSnapshot,
+  type RepoPrReviewed,
   type SailRun,
   type CopiedUsage,
   type HandOverRequest,
@@ -59,7 +60,7 @@ const HANDOVER_RUNS = 500;
 const BOARD_ACTOR = "board";
 
 /** What a machine tells the board is its own doing, or an agent's there: never the owner's. */
-const machineRequester = (machine: MachineRecord): Requester => ({
+export const machineRequester = (machine: Pick<MachineRecord, "id" | "name">): Requester => ({
   kind: "runner",
   id: machine.id,
   name: machine.name,
@@ -199,6 +200,8 @@ export function createHoldsService(
     keepUsage: (machineId: string, taskId: string, rows: readonly CopiedUsage[]) => void;
     /** Keeps a run the machine's own Sail made, inside the write that applies its entry. */
     keepRun?: (run: SailRun, machine: RunMachine) => void;
+    /** Keeps what the machine's Sail did on another person's PR, inside the write that applies its entry. */
+    keepRepoPr?: (reviewed: RepoPrReviewed, machineId: string) => void;
     /** Raises a notification the machine raised, by this board's switches. */
     notify?: (input: NotifyInput) => void;
     /** Marks read what the machine marked read. */
@@ -428,6 +431,7 @@ export function createHoldsService(
       // The flag would ask for something about a task that is elsewhere now.
       return deps.keepRun?.(lost ? { ...run, needsAttention: false } : run, { id: machine.id, name: machine.name });
     }
+    if (entry.kind === "repo_pr") return deps.keepRepoPr?.(entry.payload, machine.id);
     if (entry.kind === "notice") {
       if (lost) return;
       const { payload } = entry;
@@ -522,7 +526,7 @@ export function createHoldsService(
         runs: repos.sailRuns
           .forTask(taskId, HANDOVER_RUNS)
           .filter((run) => !run.dryRun && run.finishedAt !== null)
-          .map(({ machine: _machine, ...run }) => run),
+          .map(({ machine: _machine, sentTo: _sentTo, ...run }) => run),
         // This board sets each project's folder on its machines (ADR 0019), and names the machine in what it says.
         checkouts: true,
         machineName: machine.name,

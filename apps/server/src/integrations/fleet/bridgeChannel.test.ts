@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { BoardBackError, createBridgeChannel } from "./bridgeChannel.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BoardBackError, BridgeUnreachableError, createBridgeChannel } from "./bridgeChannel.ts";
 
 const MINUTE = 60_000;
 
@@ -32,5 +32,28 @@ describe("the bridge's board-away signal", () => {
     const next = bridge.untilBoardPolls();
     expect(next).not.toBe(signal);
     expect(next.aborted).toBe(false);
+  });
+});
+
+describe("what a run asks its board", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits for a board that is away, and gives up after a minute, while other questions fail at once", async () => {
+    vi.useFakeTimers();
+    const bridge = createBridgeChannel();
+    await expect(bridge.request("callTool", {})).rejects.toBeInstanceOf(BridgeUnreachableError);
+    const asked = bridge.request("callRunTool", { runId: "r" });
+    const [question] = bridge.take();
+    expect(question).toMatchObject({ method: "callRunTool" });
+    bridge.reply({ id: question!.id, ok: true, result: "here" });
+    await expect(asked).resolves.toBe("here");
+
+    const lost = bridge.request("findRunPr", {}).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(await lost).toBeInstanceOf(BridgeUnreachableError);
+    // The board isn't asked what nobody waits for any more.
+    expect(bridge.take()).toEqual([]);
   });
 });

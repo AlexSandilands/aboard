@@ -2,6 +2,7 @@ import { AUTOMATION_EXAMPLES, AUTOMATION_RECIPES } from "@repo/contracts";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
+import { AutomationRequestReview } from "~/components/sail/AutomationRequestReview";
 import { CustomAutomationEditorForm } from "~/components/sail/CustomAutomationEditorForm";
 import { CustomAutomationImportForm } from "~/components/sail/CustomAutomationImportForm";
 import { SailTabPage } from "~/components/sail/SailPage";
@@ -11,7 +12,7 @@ import { emptyRuleForm, formFromRule } from "~/components/recurring/recurring.lo
 import { RuleEditorForm } from "~/components/recurring/RuleEditorForm";
 import { TemplateEditorForm } from "~/components/templates/TemplateEditorForm";
 import { emptyForm, formFromTemplate } from "~/components/templates/templates.logic";
-import { useCustomAutomations } from "~/state/customAutomations";
+import { useAutomationRequest, useCustomAutomations } from "~/state/customAutomations";
 import { boardToday } from "~/lib/boardClock.logic";
 import { useBoard, useBoardClock, useTemplates } from "~/state/queries";
 import { useRecurringRules } from "~/state/recurring";
@@ -108,6 +109,38 @@ export function CustomAutomationEditorPage() {
       ) : customs.data || customs.error ? (
         <EditorMessage back={{ to: "sail.automations", label: "Back to automations" }}>
           {customs.error ? customs.error.message : "This automation no longer exists."}
+        </EditorMessage>
+      ) : (
+        <EditorMessage>Loading automation...</EditorMessage>
+      )}
+    </EditorShell>
+  );
+}
+
+/** Route component for `/settings/sail/custom/$customId/review`: what an agent asks for on a cloud board. */
+export function AutomationRequestPage() {
+  const { customId } = useParams({ from: "/_app/settings/sail/custom/$customId/review" });
+  const custom = useCustomAutomations().data?.find((c) => c.id === customId);
+  const request = useAutomationRequest(customId);
+  const navigate = useNavigate();
+  const leaveEditor = useLeaveEditor();
+  const back = () => leaveEditor("sail");
+  return (
+    <EditorShell group="sail" label={`Automation: ${custom?.name ?? "…"}`}>
+      {custom && request.data ? (
+        <EditingControls className="space-y-8">
+          <AutomationRequestReview
+            custom={custom}
+            request={request.data}
+            onDone={back}
+            onCancel={back}
+            onEdit={() => void navigate({ to: "/settings/sail/custom/$customId", params: { customId }, search: {} })}
+            onRefused={() => void request.refetch()}
+          />
+        </EditingControls>
+      ) : request.error || request.data === null ? (
+        <EditorMessage back={{ to: "sail.automations", label: "Back to automations" }}>
+          {request.error ? request.error.message : "Nothing here waits for you."}
         </EditorMessage>
       ) : (
         <EditorMessage>Loading automation...</EditorMessage>

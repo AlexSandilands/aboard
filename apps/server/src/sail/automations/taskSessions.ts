@@ -22,6 +22,8 @@ import {
 } from "../../services/taskSessions.ts";
 import {
   defineAutomation,
+  HandedOverError,
+  MachineWaitError,
   RunAbandonedError,
   WorktreeHeadError,
   type ActionResult,
@@ -29,7 +31,7 @@ import {
   type RunnerRequest,
 } from "../types.ts";
 import { orchestrateDefaults, orchestrateSchema } from "./orchestrate.ts";
-import { workingAgents } from "./startPlanned.ts";
+import { handedOverSummary, workingAgents } from "./startPlanned.ts";
 
 export { SAIL_TASK_SESSIONS };
 
@@ -167,7 +169,7 @@ export const taskSessions = defineAutomation({
   fields: [],
   defaults: orchestrateDefaults,
   retryRefusal: (run, _runs, services) => retryRefusal(run, services),
-  check: ({ services, projects, engine, now }) => {
+  check: ({ services, projects, engine, now, handsOver }) => {
     const on = new Map(projects.map((scope) => [scope.project.id, scope]));
     const candidates: Array<{ candidate: Candidate; preview: boolean }> = [];
     for (const request of services.taskSessions.open()) {
@@ -205,6 +207,8 @@ export const taskSessions = defineAutomation({
           summary: `start a session on ${taskLabel(task)} "${task.title}"`,
           taskId: task.id,
           data: { requestId: request.id },
+          // A cloud server gives the task to its machine, which starts the session under its own limits.
+          ...(!services.sail.runsAgents() && handsOver?.(task.id) ? { startsNoAgent: true } : {}),
           preview: `Orchestrate's note for the session:\n${request.note}`,
         },
         preview: scope.dryRun,
@@ -212,8 +216,10 @@ export const taskSessions = defineAutomation({
     }
     const previewed = candidates.filter((c) => c.preview).map((c) => c.candidate);
     if (engine.dryRun) return previewed;
-    const fresh = candidates.filter((c) => !c.preview).map((c) => c.candidate);
-    if (fresh.length === 0) return previewed;
+    const actual = candidates.filter((c) => !c.preview).map((c) => c.candidate);
+    const handOvers = actual.filter((c) => c.startsNoAgent);
+    const fresh = actual.filter((c) => !c.startsNoAgent);
+    if (fresh.length === 0) return [...handOvers, ...previewed];
     // As Start planned: the engine's cap counts runs, which for T3 end once the thread starts, so leave room for the
     // threads still working.
     const agents = services.sail
@@ -222,6 +228,7 @@ export const taskSessions = defineAutomation({
       .map((a) => a.key);
     const running = services.sail.usage(agents, new Date(0).toISOString()).active;
     return [
+      ...handOvers,
       ...fresh.slice(0, Math.max(0, engine.maxConcurrent - running - workingAgents(services, now))),
       ...previewed,
     ];
@@ -238,7 +245,7 @@ export const taskSessions = defineAutomation({
       const current = services.tasks.summary(task.id);
       return sessionRefusal(
         current,
-        services.projects.get(current.projectId),
+        services.taskSessions.nowhere(current.id),
         services.sail.runsForTask(current.id, 20).filter((r) => r.id !== run.id),
         Date.now(),
       );
@@ -277,6 +284,19 @@ export const taskSessions = defineAutomation({
       };
     } catch (error) {
       if (error instanceof RunAbandonedError) return { status: "skipped", summary: `Skipped ${ref}: ${error.message}` };
+      if (error instanceof HandedOverError) {
+        try {
+          services.taskSessions.passOn(request.id, run.id);
+        } catch (refused) {
+          services.taskSessions.forget(request.id, messageOf(refused));
+          return { status: "skipped", summary: `Skipped ${ref}: ${messageOf(refused)}` };
+        }
+        return { status: "skipped", summary: handedOverSummary(services, task, error, "starts the session there") };
+      }
+      if (error instanceof MachineWaitError) {
+        services.taskSessions.putBack(request.id);
+        return { status: "skipped", release: true, summary: `${ref} waits: ${error.message}` };
+      }
       if (error instanceof WorktreeHeadError) {
         // Nothing runs this request again (a skipped session isn't retryable), so the next Orchestrate run is told.
         services.tasks.addNote(
