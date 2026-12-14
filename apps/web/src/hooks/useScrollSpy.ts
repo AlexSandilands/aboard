@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { useStableCallback } from "./useStableCallback";
-import { activeSectionId, isScrolledToBottom } from "./scrollSpy.logic";
+import { activeSectionId, isScrolledToBottom, jumpTarget } from "./scrollSpy.logic";
 
 interface ScrollSpyOptions {
   /** The spy attaches to the area once; a new key attaches it again, when `areaRef` moves to another element. */
@@ -95,14 +95,15 @@ export function useScrollSpyJump(
     if (!area) return;
     onActive(id, true);
     jumping.current?.();
-    const end = area.scrollHeight - area.clientHeight;
-    const top = element === "top" ? 0 : Math.max(0, Math.min(jumpTop(area, element), end));
+    const top = element === "top" ? 0 : jumpTop(area, element);
     let timer = 0;
     const land = () => {
       // The spy still has updates queued, from the last scroll event or from content that grew for the jump. They
       // must find the pick held: a section too near the end to reach the top would lose its light to the last one.
       timer = window.setTimeout(() => {
         jumping.current = null;
+        // Scrolled away meanwhile: the spy ignored that, and may get no further event to correct the pick.
+        if (Math.abs(area.scrollTop - top) > 1) area.dispatchEvent(new Event("scroll"));
       }, RELEASE_MS);
       onLanded?.();
     };
@@ -123,9 +124,13 @@ export function useScrollSpyJump(
  * padding. Only the area is scrolled: scrollIntoView would also scroll the window's frame around it.
  */
 function jumpTop(area: HTMLElement, element: HTMLElement): number {
-  const margin = Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
-  const padding = Number.parseFloat(getComputedStyle(area).scrollPaddingTop) || 0;
-  return element.getBoundingClientRect().top - area.getBoundingClientRect().top + area.scrollTop - margin - padding;
+  return jumpTarget({
+    offset: element.getBoundingClientRect().top - area.getBoundingClientRect().top,
+    clearance:
+      (Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0) +
+      (Number.parseFloat(getComputedStyle(area).scrollPaddingTop) || 0),
+    area,
+  });
 }
 
 /** Runs `fn` once a smooth scroll in `area` has come to rest, or after a moment where `scrollend` isn't fired. */
