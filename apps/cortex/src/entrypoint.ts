@@ -86,7 +86,8 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
   }
   if (!bucket) {
     console.warn(
-      `[${BRAND.id}] WARNING: running without backups. If the volume is lost, so is the board. Set ${brandEnv("BUCKET")} ` +
+      `[${BRAND.id}] WARNING: running without a bucket. If the volume is lost, so is the board, unless it is backed up ` +
+        `to GitHub, which Settings can connect. Set ${brandEnv("BUCKET")} ` +
         "and its keys to copy it to an S3 bucket (docs/guide/hosting.md).",
     );
     become(process.execPath, [SERVER], env);

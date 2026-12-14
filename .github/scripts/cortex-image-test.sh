@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the cloud server's image as a host would, with a throwaway volume and an S3 server beside it: what it refuses,
-# a start without backups, a copy in the bucket, the board back on an empty volume with its pasted images, one restored
+# a start without a bucket, a copy in the bucket, the board back on an empty volume with its pasted images, one restored
 # to an earlier time, and a backup pushed over SSH to a git server that stands in for GitHub (the Cortex image workflow). It needs Docker and takes an image already built:
 #
 #   .github/scripts/cortex-image-test.sh <image>
@@ -157,7 +157,7 @@ step "Starts without a bucket, with a warning, and keeps its data on the volume"
 new_volume plain
 start
 healthy
-logged "WARNING: running without backups"
+logged "WARNING: running without a bucket"
 docker exec "$server" test -f /app/web/index.html || fail "it has no web app"
 [ "$(docker exec "$server" sh -c 'stat -c %U /proc/1 /data/data.sqlite | sort -u')" = node ] || fail "it runs as root"
 write kept
