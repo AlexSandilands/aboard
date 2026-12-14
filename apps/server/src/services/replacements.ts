@@ -63,7 +63,7 @@ export function createReplacementsService(
       return `This board reaches ${fresh.name} itself. Only a machine that joined with a code can replace another.`;
     }
     if (!old.disconnectedAt) {
-      return `${old.name} was still in contact in the last few minutes. If its old install is gone, wait until it counts as disconnected.`;
+      return `${old.name} was still in contact in the last few minutes. If its old install is gone, wait until it counts as disconnected, after five minutes of silence.`;
     }
     if (repos.holds.forMachine(fresh.id).length > 0) {
       return `${fresh.name} has tasks of its own: ${named(fresh.id)}. Take them back to the board first.`;

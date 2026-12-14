@@ -178,7 +178,7 @@ export function createOutward(deps: OutwardDeps): Outward {
         failure =
           statusCode === 401
             ? new RefusedError(
-                `The board doesn't accept this machine's credential. Make a new one there and run ${SERVER_LAUNCHER_NAME} connect again.`,
+                `The board doesn't accept this machine's credential any more. Choose Add machine there and run the ${SERVER_LAUNCHER_NAME} connect command it shows.`,
               )
             : new Error(`${origin} answered ${statusCode ?? "nothing"} instead of opening a connection`);
         // Listening for it leaves ending the request to us; `ws` then reports the socket closed.
