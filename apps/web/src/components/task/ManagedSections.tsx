@@ -26,6 +26,7 @@ import { useSettings } from "~/state/queries";
 import { useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
 import {
   collapsedByDefault,
+  NAV_ATTRIBUTE,
   SECTION_TITLES,
   sectionAttention,
   sectionsInColumn,
@@ -66,13 +67,14 @@ export function useSortableSensors() {
 }
 
 /**
- * Saved choice, else the smart default for this task. The default is taken when the section mounts (the
+ * Saved choice, else the smart default for this task, unless a jump from the side nav opened it. The default is taken when the section mounts (the
  * panel remounts per task), so removing the last link doesn't snap Links shut while it's in use.
  */
 function useSectionExpanded(id: SectionId, task: TaskDetail) {
   const [byDefault] = useState(() => collapsedByDefault(id, task));
   const saved = useSectionLayout().collapsed[id];
-  return { expanded: !(saved ?? byDefault), byDefault };
+  const opened = useTaskPanelPrefs((s) => s.openedForVisit.includes(id));
+  return { expanded: opened || !(saved ?? byDefault), byDefault };
 }
 
 /**
@@ -149,7 +151,7 @@ export function ManagedSections({
 
 function ManagedSection({ id, task, children }: { id: SectionId; task: TaskDetail; children: ReactNode }) {
   const { expanded, byDefault } = useSectionExpanded(id, task);
-  const setCollapsed = useTaskPanelPrefs((s) => s.setSectionCollapsed);
+  const toggle = useTaskPanelPrefs((s) => s.toggleSection);
   const { setNodeRef, setActivatorNodeRef, transform, transition, isDragging, attributes, listeners } = useSortable({
     id,
   });
@@ -161,7 +163,7 @@ function ManagedSection({ id, task, children }: { id: SectionId; task: TaskDetai
     () => ({
       id,
       expanded,
-      onToggle: () => setCollapsed(id, expanded, byDefault),
+      onToggle: () => toggle(id, byDefault),
       summary,
       attention,
       dragHandle: (
@@ -178,11 +180,13 @@ function ManagedSection({ id, task, children }: { id: SectionId; task: TaskDetai
       ),
       capped,
     }),
-    [id, expanded, byDefault, summary, attention, capped, setCollapsed, setActivatorNodeRef, attributes, listeners],
+    [id, expanded, byDefault, summary, attention, capped, toggle, setActivatorNodeRef, attributes, listeners],
   );
   return (
     <div
       ref={setNodeRef}
+      // What the side nav's scroll-spy and jumps look for (TaskSectionNav).
+      {...{ [NAV_ATTRIBUTE]: id }}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn("relative", isDragging && "z-10 opacity-40")}
     >

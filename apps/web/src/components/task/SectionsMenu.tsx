@@ -127,6 +127,7 @@ export function SectionsMenu({ layout = "panel" }: { layout?: TaskPanelLayout })
               document.body,
             )}
           </DndContext>
+          <SideNavRow />
           <div className="flex flex-wrap items-center gap-1 border-t border-border/65 pt-2">
             <Button variant="ghost" size="xs" onClick={() => setAllCollapsed(true)}>
               <ChevronsDownUpIcon />
@@ -154,6 +155,21 @@ export function SectionsMenu({ layout = "panel" }: { layout?: TaskPanelLayout })
         </div>
       </PopoverPopup>
     </Popover>
+  );
+}
+
+/** The switch for the strip of section icons beside the details (TaskSectionNav), in the panel and the window alike. */
+function SideNavRow() {
+  const shown = useTaskPanelPrefs((s) => s.showSideNav);
+  const setShown = useTaskPanelPrefs((s) => s.setShowSideNav);
+  const labelId = useId();
+  return (
+    <div className="flex h-8 items-center gap-1.5 border-t border-border/65 ps-1 pe-1 pt-2 text-xs">
+      <span id={labelId} className="min-w-0 flex-1 truncate">
+        Show side nav
+      </span>
+      <Switch size="sm" aria-labelledby={labelId} checked={shown} onCheckedChange={setShown} />
+    </div>
   );
 }
 

@@ -44,6 +44,7 @@ export function AppearanceSection() {
         <PriorityLaneRow />
         <PinnedLaneHeightRow />
         <ScrollToTaskRow />
+        <SideNavRow />
         <SailCountdownRow />
       </SettingsSection>
       <SettingsSection title="Motion">
@@ -325,6 +326,25 @@ function ScrollToTaskRow() {
       title="Scroll to a task when opening it"
       description="Slide the board to the card. Off, only the panel opens."
       control={<Switch checked={scroll} onCheckedChange={setScroll} aria-label="Scroll to a task when opening it" />}
+    />
+  );
+}
+
+function SideNavRow() {
+  const opens = useAppearance((s) => s.sideNavOpensOnHover);
+  const setPrefs = useAppearance((s) => s.setPrefs);
+  return (
+    <SettingsRow
+      id="board.appearance.side-nav"
+      title="Open the task's side nav on hover"
+      description="Point at the section icons beside a task to open them into a named list. Off, each icon has a tooltip."
+      control={
+        <Switch
+          checked={opens}
+          onCheckedChange={(on) => setPrefs({ sideNavOpensOnHover: on })}
+          aria-label="Open the task's side nav on hover"
+        />
+      }
     />
   );
 }

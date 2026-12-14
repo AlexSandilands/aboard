@@ -324,6 +324,16 @@ The window grows out of the side panel when that is open and out of the task's c
 same way. To have it fade in place instead, turn off **Zoom windows from their source** in Settings → Board →
 Appearance.
 
+## Jumping between sections
+
+The strip of icons down the right edge of the task panel and the task window has one for each section, with **Top**
+first. Point at it to open the list with names, then click a section to jump to it. The one you're reading is marked, a dot
+means something there needs a look, and empty sections are dimmed. A collapsed section you jump to opens until you open
+another task; your own collapse choices stay as they were.
+
+To keep the list from opening, turn off **Open the task's side nav on hover** in Settings → Board → Appearance: each
+icon then shows its name in a tooltip. To hide the strip, turn off **Show side nav** in **Customize sections**.
+
 ## Your layout
 
 Collapse a column (Done starts collapsed) or just one project's cell, and collapse, reorder or hide the

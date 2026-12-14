@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeSectionId, isScrolledToBottom } from "./scrollSpy.logic";
+import { activeSectionId, isScrolledToBottom, jumpTarget } from "./scrollSpy.logic";
 
 describe("activeSectionId", () => {
   const sections = [
@@ -37,5 +37,22 @@ describe("isScrolledToBottom", () => {
 
   it("is false for an area that doesn't scroll, so its first section stays the one read", () => {
     expect(isScrolledToBottom({ scrollTop: 0, clientHeight: 400, scrollHeight: 400 })).toBe(false);
+  });
+});
+
+describe("jumpTarget", () => {
+  const area = { scrollTop: 100, clientHeight: 400, scrollHeight: 1000 };
+
+  it("puts the element at the area's top, clear of its margin and the area's padding", () => {
+    expect(jumpTarget({ offset: 250, clearance: 16, area })).toBe(334);
+    expect(jumpTarget({ offset: -50, clearance: 16, area })).toBe(34);
+  });
+
+  it("stops where the area does", () => {
+    expect(jumpTarget({ offset: 800, clearance: 16, area })).toBe(600);
+    expect(jumpTarget({ offset: -100, clearance: 16, area })).toBe(0);
+    expect(jumpTarget({ offset: 50, clearance: 0, area: { scrollTop: 0, clientHeight: 400, scrollHeight: 300 } })).toBe(
+      0,
+    );
   });
 });
