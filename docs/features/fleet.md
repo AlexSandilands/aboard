@@ -634,7 +634,7 @@ revoked, and its runs end as the board last knew them. Asked twice, the second d
 | The old machine's tasks | What happens |
 | ----------------------- | ------------ |
 | Set to run there, not held | Nothing changes |
-| Held, not started | Back on the board, set to run there. Sail is off, as it went off when contact was lost |
+| Held, not started | Back on the board, set to run there, with Sail off, also when it was turned on again after contact was lost |
 | Started | Back on the board, set to run there, with Sail off and an attention request that says unpushed work is gone. They are handed over as a [handover branch](#handover-branches) from what was last pushed |
 | Done | They keep saying they ran there |
 

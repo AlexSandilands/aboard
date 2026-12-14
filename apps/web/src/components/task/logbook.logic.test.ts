@@ -223,7 +223,10 @@ describe("a task a machine holds", () => {
     expect(text("machine_disconnected", { machine: "engine", sailOff: false })).toBe("lost contact with engine");
     expect(text("machine_reconnected", { machine: "engine" })).toBe("reached engine again");
     expect(text("machine_replaced", { machine: "engine", started: false, branch: null, sailOff: false })).toBe(
-      "replaced engine with a new install, where this is set to run",
+      "replaced engine with a new install: this is set to run there",
+    );
+    expect(text("machine_replaced", { machine: "engine", started: false, branch: null, sailOff: true })).toBe(
+      "replaced engine with a new install and turned Sail off for this: this is set to run there",
     );
     expect(text("machine_replaced", { machine: "engine", started: true, branch: "fix/1", sailOff: true })).toBe(
       "replaced engine with a new install and turned Sail off for this: this goes on there from what was last pushed to fix/1",

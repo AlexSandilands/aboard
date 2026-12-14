@@ -236,12 +236,14 @@ describe("replacing a machine", () => {
     const task = t.add("Waiting");
     await t.handOver(task.id);
     await t.wipe();
+    // Losing contact turned it off already; the user may have turned it on again since.
+    t.services.tasks.update(task.id, { sail: true }, "user");
     await t.replace();
     const after = t.detail(task.id);
-    expect(after).toMatchObject({ hold: null, runOn: t.machine.id, status: "planned", attention: [] });
+    expect(after).toMatchObject({ hold: null, runOn: t.machine.id, status: "planned", sail: false, attention: [] });
     expect(after.number).toBe(task.number);
     expect(typed(after.events, "machine_replaced")).toEqual([
-      { machine: "engine", started: false, branch: null, sailOff: false },
+      { machine: "engine", started: false, branch: null, sailOff: true },
     ]);
     // It isn't started work: it goes there when it is started, as any other does.
     t.setUpOnFresh();

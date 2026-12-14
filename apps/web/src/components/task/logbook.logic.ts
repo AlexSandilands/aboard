@@ -397,10 +397,12 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       return line("other", `reached ${str(p.machine) ?? "the machine"} again`);
     case "machine_replaced": {
       const machine = str(p.machine) ?? "its machine";
-      if (p.started !== true) return line("other", `replaced ${machine} with a new install, where this is set to run`);
+      const sail = p.sailOff === true ? " and turned Sail off for this" : "";
+      if (p.started !== true) {
+        return line("other", `replaced ${machine} with a new install${sail}: this is set to run there`);
+      }
       const branch = str(p.branch);
       const from = branch ? `what was last pushed to ${branch}` : "what was last pushed";
-      const sail = p.sailOff === true ? " and turned Sail off for this" : "";
       return line("other", `replaced ${machine} with a new install${sail}: this goes on there from ${from}`);
     }
     case "reassigned":

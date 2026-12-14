@@ -592,7 +592,8 @@ export function createHoldsService(
           }
           endHold(taskId, machine, true);
           if (!task) continue;
-          const sailOff = started && task.sail === true;
+          // Losing contact turned it off; on again since, it would start on an install that has nothing set up yet.
+          const sailOff = task.status !== "done" && task.sail === true;
           const runsOn = task.runOn ?? repos.projects.get(task.projectId)?.runOn;
           repos.tasks.update({
             ...task,
