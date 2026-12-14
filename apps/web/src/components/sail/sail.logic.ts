@@ -39,9 +39,14 @@ export function projectActiveRuns(status: SailStatus | undefined, projectId: str
   return status?.active.filter((run) => run.projectId === projectId) ?? [];
 }
 
-/** A run in flight on the task, for its card badge. */
+/** A run in flight on the task, for the notice on pulling a held task back. */
 export function taskActiveRun(status: SailStatus | undefined, taskId: string): SailActiveRun | undefined {
   return status?.active.find((run) => run.taskId === taskId);
+}
+
+/** Every run in flight on the task, for its card badge. */
+export function taskActiveRuns(status: SailStatus | undefined, taskId: string): SailActiveRun[] {
+  return status?.active.filter((run) => run.taskId === taskId) ?? [];
 }
 
 /** Runs in flight on tasks of an epic. They still count under Pause Sail, as runs already going finish. */
@@ -73,11 +78,11 @@ export function epicPillState(status: SailStatus | undefined, epicId: string, sc
   return scopeState(epicActiveRuns(status, epicId).length, status?.paused, scope);
 }
 
-/** The pill's (or epic button's) tooltip. */
-export function pillTooltip(state: PillState, activeRuns: number, subject: "project" | "epic" = "project"): string {
+/** The pill's (or epic button's) tooltip. `doing` is every activity in words, for the active state. */
+export function pillTooltip(state: PillState, doing: string, subject: "project" | "epic" = "project"): string {
   switch (state) {
     case "active":
-      return activeRuns === 1 ? "Sail is working on 1 run" : `Sail is working on ${activeRuns} runs`;
+      return doing;
     case "idle":
       return `Sail is on for this ${subject}`;
     case "paused":

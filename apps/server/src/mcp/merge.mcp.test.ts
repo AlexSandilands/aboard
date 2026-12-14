@@ -277,6 +277,16 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([]);
   });
 
+  it("says the epic is missing for a PR into an epic's branch on a task outside that epic", async () => {
+    const task = await reviewTask({ autoMerge: true, pr: { baseRefName: "epic/2-checkout" } });
+    const result = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "PR #7 goes into epic/2-checkout, but the task isn't in an epic that delivers through that branch",
+    );
+    expect(merges()).toEqual([]);
+  });
+
   it("refuses a task with no open PR, or more than one", async () => {
     const task = await reviewTask({ autoMerge: true });
     h.services.links.add(task.id, { value: "https://github.com/o/r/pull/8" }, "agent");

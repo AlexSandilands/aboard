@@ -207,7 +207,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   const sending = new Map<string, Promise<void>>();
   const loops = new Set<string>();
   let remotes: { at: number; byRemote: Map<string, string> } | null = null;
-  /** Per machine, the references it was last sent, as text, so they go only when they change. */
+  /**
+   * Per machine, the references and epics it was last sent, as text, so they go only when they change; with the
+   * version it ran, since an older one ignores the epics and needs them again once it is updated.
+   */
   const sentReferences = new Map<string, string>();
   /** Tasks machines are being told they lost, as `machine:task`, each with its answer still to come. */
   const givingUp = new Map<string, Promise<boolean>>();
@@ -301,13 +304,13 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * finished is what lets the machine's Sail start what it blocked, the board away or not afterwards.
    */
   async function syncReferences(machineId: string): Promise<void> {
-    const references = services().holds.referencesFor(machineId);
-    const text = JSON.stringify(references);
+    const body = JSON.stringify(services().holds.referencesFor(machineId));
+    const text = `${services().fleet.get(machineId).version ?? ""}\n${body}`;
     if (sentReferences.get(machineId) === text) return;
     const res = await deps.fleet.request(machineId, FLEET_REFERENCES_PATH, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ references }),
+      body,
     });
     // A machine from before this (a 404) refreshes them only at hand-over and with edits, as it did.
     if (res.ok || res.status === 404) sentReferences.set(machineId, text);

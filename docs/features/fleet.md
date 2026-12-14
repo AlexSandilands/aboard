@@ -290,7 +290,7 @@ a runner with different protocol versions still say to each other, so that the o
 | `POST /fleet/t3/connect` | yes   | The board connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board)) |
 | `POST /fleet/sessions`   | yes   | The folder and link of a CLI session the board opens there over ssh ([below](#terminals-on-the-machine)) |
 | `PUT /fleet/sail`   | yes   | The board's Sail, for the machine's own engine ([below](#sail-on-the-machine)) |
-| `PUT /fleet/references`  | yes   | The tasks held ones point at, as the board has them now                     |
+| `PUT /fleet/references`  | yes   | The tasks held ones point at, as the board has them now, and each held one's epic |
 | `GET /fleet/projects`    | yes   | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine)) |
 | `PUT /fleet/projects/:id` | yes  | Check a folder for a project's checkout there, and record it unless a dry run |
 | `GET /fleet/projects/:id/t3` | yes | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)) |
@@ -912,17 +912,27 @@ archiving and deleting. Archiving a held task (by itself or with its epic), dele
 project wait until the machine gives it back, and are then done ([archiving, deleting and moving a held
 task](#archiving-deleting-and-moving-a-held-task)); Auto-archive skips it, and a finished one comes back by itself
 ([handing a finished task back](#handing-a-finished-task-back)). Its project's archive or delete waits for it too
-([below](#archiving-or-deleting-a-project-with-held-tasks)). It can't be made an epic until it is taken back. Its epic and its place in the lane change on the board without the
-machine hearing of it. Pasted images are sent beside the copy
+([below](#archiving-or-deleting-a-project-with-held-tasks)). It can't be made an epic until it is taken back. Its place in the lane changes on the board without the
+machine hearing of it; its epic does too, and the machine is told (below). Pasted images are sent beside the copy
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
 **Tasks it points at.** A held task's epic, its blockers, the tasks it blocks and the one it was closed against
 come along as **references**: task rows on the runner with the number, title, status and (for an epic) the
 delivery and integration branch, marked `reference` in `working_copies`. They are there so the held task reads
 right (`Delivery: start from epic/…`, `Blocked by #41`), are left out of the runner's lists, and can't be changed
-there. They are as the board had them at hand-over, or at the last edit that named them; an epic's status on a
-runner is the board's word, never derived from the few tasks held there. A reference no held task points at any
+there. They are as the board had them at hand-over, at the last edit that named them, or at the last
+`PUT /fleet/references`, which the board sends at the start of a round when anything in it has changed; an epic's
+status on a runner is the board's word, never derived from the few tasks held there. A reference no held task points at any
 more is dropped.
+
+**Its epic follows the board.** `PUT /fleet/references` also says which epic each held task is in (`epics`, task id to
+epic id or null). The runner takes an epic it hasn't seen as a reference, moves the task into it, or out of one, and
+marks the task changed, so its Sail merges into and starts from the epic's integration branch even when the epic was
+made, or got its branch, after the hand-over. Nothing about it goes in the change log, and the runner still refuses to
+change a task's epic itself. `epics` is optional: without it (an older board) every task stays in the epic it has, and
+an older runner ignores it. What was last sent is kept per machine version, so a runner is told again once it is
+updated. An epic's own Sail switches go with its row when the last held task leaves it, so the runner applies the
+config it was last sent again (`runnerSail.reapply`) whenever a task comes into an epic.
 
 ### The change log
 
@@ -1043,7 +1053,8 @@ card back. One sent twice is applied once (`applied_edits`). A runner gives its 
 read (a newer board's kind of edit), logging the state the same way; an answer that is no verdict at all leaves the
 edit queued when the runner failed (a 5xx) and refuses it otherwise.
 
-What is the board's alone isn't sent: a card's place in its lane, and its epic.
+What is the board's alone isn't sent as an edit: a card's place in its lane, and its epic (which goes with the next
+round's [references](#held-tasks)).
 
 The methods passed on are the ones that change a task, its plan, its links, a request for attention and its review
 rounds (`reviews.openRound`, `submit`, `resolveFinding`): Run review or a finding resolved on the board happens on
@@ -1979,7 +1990,9 @@ machine's included, and the pause goes down with the config; the runner never pa
 alone (`polledElsewhere`): the runner polls them with its own `gh`, and its state carries what it read
 (`readTaskState(…, { prSnapshots: true })`), so the card still shows checks and reviews. Review PRs, Fix PRs and Merge
 ready PRs run on the runner, as do their head-move checks in its clone. Before a run of its own Sail, a task in an
-integration epic gets its branch on origin if it isn't there (`ensureEpicBranch`, with the runner's own login).
+integration epic gets its branch on origin if it isn't there (`ensureEpicBranch`, with the runner's own login). Merge
+ready PRs merges such a task's PR into the epic's branch there; the epic's own PR is the board's to open and describe,
+since only the board has all of the epic's tasks, and it hears of the merge through the log.
 
 **Chains.** Handing over a task whose Sail flag is On also hands over what it blocks, and so on down, when those
 tasks resolve to the same machine ([their machine](#choosing-the-machine), `taskRunsOn`, as `FleetSyncDeps.machineFor`). A task that resolves to the board stays and waits

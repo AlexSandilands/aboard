@@ -285,19 +285,21 @@ export function registerFleetApiRoutes(
         "fleet",
         `holding ${label} of ${request.project.title} (${request.state.task.status}), in ${project.workspaceRoot ?? "no folder"}; log at ${position.head}`,
       );
-      // A project new here gets the board's Sail switches for it now.
-      if (!known) services.runnerSail.reapply();
+      // A project new here gets the board's Sail switches for it now, and so does an epic: its own went with its row
+      // when the last task of it left.
+      if (!known || request.epicId) services.runnerSail.reapply();
       // Logged as what happened here since, so the board gets it with the next read. Not waited for: the board moves
       // the hold once it has this answer, and opening a pull request takes a while.
       if (branch) void integrations.runnerHost.takeOver.taken(request, branch);
       return c.json(position);
     }),
   );
-  // The tasks held ones point at, as the board has them now (a blocker finished there).
+  // The tasks held ones point at, as the board has them now (a blocker finished there), and each held one's epic.
   app.put(
     FLEET_REFERENCES_PATH,
     handle(async (c) => {
-      copies.refreshReferences((await parseBody(c, ReferencesUpdate)).references);
+      // A task is in another epic: that epic's own Sail switches, as at a hand-over.
+      if (copies.refreshReferences(await parseBody(c, ReferencesUpdate))) services.runnerSail.reapply();
       return noContent(c);
     }),
   );

@@ -26,7 +26,9 @@ stays off there. **Apply** switches them on once and remembers nothing: they are
 change any of them as usual.
 
 Each project's lane has a **Sail** pill. It's dim when nothing is on for the project, a calm ring when
-something is on, and animated while a run is going. Click it to see every automation with an on/off switch for the
+something is on, and animated while a run is going. It then says what Sail is doing, such as "Starting #341" or
+"Reviewing 2 PRs", with a small number for anything else going on at the same time. Click it to see each piece of work
+under **Working on now** (click one to open its task), and below that every automation with an on/off switch for the
 project and a line saying where it runs overall ("On everywhere except storefront"). Flipping a switch makes this
 project an exception to the rest, or takes the exception away again when it matches the rest. The cog at the top opens
 **Settings → Sail**, where the same thing is edited for every project at once (see below).
@@ -34,7 +36,8 @@ project an exception to the rest, or takes the exception away again when it matc
 An **epic** has the same switch, in a small round **Sail** button on its band and in its panel's top bar. It
 covers only the tasks in that epic, and its switches follow the project until you set one. So you can
 switch an automation on for one epic in a project that has it off, or off for one epic in a project that has it
-on. The button looks like the pill: dim, a ring, or animated while one of the epic's tasks is being worked on.
+on. The button looks like the pill: dim, a ring, or animated while one of the epic's tasks is being worked on (hover
+over it to see what is going on).
 An epic only lists the automations that work on tasks in an epic (not the Digest, for instance). An archived epic has no button and no say.
 
 Auto-archive Done on an epic works on the epic as a whole: once the epic is finished (every task Done) and has been in

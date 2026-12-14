@@ -297,10 +297,19 @@ export const mergeEpicPrs = defineAutomation({
   },
 });
 
-/** Into epic branches' candidates in one project: task merges, then the epic's PR to open or describe. */
+/**
+ * Into epic branches' candidates in one project: task merges, then the epic's PR to open or describe. A machine holds
+ * tasks whose epic is only a reference to the board's, which no list has: it merges them, and the epic's PR stays with
+ * the board, which has all of the epic's tasks.
+ */
 function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now: Date): Candidate[] {
-  return tasks.flatMap((epic): Candidate[] => {
-    const branch = epic.kind === "epic" ? epic.integrationBranch : null;
+  const listed = tasks.filter((t) => t.kind === "epic");
+  const listedIds = new Set(listed.map((e) => e.id));
+  const elsewhere = new Set(
+    tasks.flatMap((t) => (t.integrationBranch && t.parent && !listedIds.has(t.parent.id) ? [t.parent.id] : [])),
+  );
+  return [...listed, ...[...elsewhere].map((id) => services.tasks.summary(id))].flatMap((epic): Candidate[] => {
+    const branch = epic.integrationBranch;
     if (!branch || epic.archivedAt !== null) return [];
     const children = tasks.filter((t) => t.parent?.id === epic.id);
     const runs = new Map(children.map((c) => [c.id, services.sail.runsForTask(c.id, 200)]));
@@ -333,6 +342,8 @@ function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now
         ];
       }),
     );
+
+    if (!listedIds.has(epic.id)) return merges;
 
     // The epic's PR waits for something to collect: the first task merged into the branch.
     const merged = children.flatMap((c) => prsInto(c, branch).filter((l) => l.snapshot?.state === "merged"));

@@ -259,7 +259,9 @@ leave them out.
   count it against its limits.
 - Every change to a run publishes `sail.changed` with the pause state and the runs in flight; the board
   snapshot carries the same `sail` object, so lanes, epic bands and cards can show what's running. Each run
-  in flight carries its task's `epicId`, read from the task when the status is built (it isn't stored on the run).
+  in flight carries its task's `epicId`, read from the task when the status is built (it isn't stored on the run), and
+  its `summary`, `createdAt`, `startedAt`, `runner` and `checksOnly` (it only looks at a PR, read from its dedupe key),
+  for [what the board says Sail is doing](board-layout.md#what-sail-is-doing).
 - An action that throws fails its run and flags it **needs attention**. The server ends runs a restart left
   `queued` or `running` as failed ("The board restarted while this run was going") at startup, whether or not the
   pollers run (`recover`). A **Review PRs or Fix PRs** run is **retried once**: it is retired like a hand retry (key
@@ -1203,11 +1205,12 @@ Sail explains integration branches and gives each target a sentence, its gate an
   setting counts; checked again in the action). Each goes through
   `autoMergeVerdict` (`integrations/mergeTaskPr.ts`), the rules `merge_task_pr` refuses by: the task's one unfinished
   PR (unpolled ones count), not from a fork, passing `notMergeable` against its own base, an account that can merge,
-  and no required approval still missing. `ready` makes a merge candidate `main:<linkId>:<headOid>` (retries
+  no required approval still missing, and a base that isn't an `epic/` branch. `ready` makes a merge candidate `main:<linkId>:<headOid>` (retries
   `:<n>`, up to `MAIN_MERGE_ATTEMPTS`, 3, as for the epic merges below); `wait` makes nothing, and that includes an
   approval GitHub requires (`reviewDecision` `review_required`): waiting for a review is how a PR normally ends, so it
   raises no flag. The account check comes before the approval one, so a PR that needs both is the user's. `yours`
-  (two open PRs, a fork, an account that can't merge) makes one skipped, flagged notice per PR head
+  (two open PRs, a fork, an account that can't merge, a PR into an `epic/` branch on a task that isn't in an epic
+  delivered through it) makes one skipped, flagged notice per PR head
   and reason (`main-hold:<linkId>:<headOid>:<hash>`), "Ready to merge into main, but Sail won't merge #N by
   itself: …". **One at a time per repository:** at most one merge candidate per `host/repo` per pass, in order (a
   task blocked by another flagged task after it, then by number), none while a run of this automation on a
@@ -1224,7 +1227,9 @@ Sail explains integration branches and gives each target a sentence, its gate an
   minute" or a network error retries; anything else ends "Ready to merge into main: … Merge it yourself." flagged;
   `MergeTargetError` fails the run, flagged.
 
-- **Into epic branches: merging.** A task's PR is merged into its epic's branch when `notMergeable` (`sail/mergeGate.ts`, shared
+- **Into epic branches: merging.** The epics are the listed ones and those a listed task is in: on a connected machine
+  an epic is only a [reference](fleet.md#held-tasks), which no list has, and its tasks are merged all the same. An
+  archived epic is skipped. A task's PR is merged into its epic's branch when `notMergeable` (`sail/mergeGate.ts`, shared
   with [`merge_task_pr`](github-prs.md#merge_task_pr)) finds nothing in the way: the task
   is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
   `baseRefName` in the poll) and a head commit; the local review isn't going (`reviewIsInProgress`) and left no
@@ -1267,7 +1272,7 @@ Sail explains integration branches and gives each target a sentence, its gate an
   try failing, ends it skipped with `needsAttention` and "Ready to merge into the epic branch: … Merge it yourself." as
   the task's attention reason, and the engine notifies. A `MergeTargetError`
   fails the run, flagged.
-- **The epic's PR.** Once a task PR has merged into the branch and the epic has no PR from it, it opens a draft PR
+- **The epic's PR.** The board's only, never a connected machine's, which has just the tasks it holds. Once a task PR has merged into the branch and the epic has no PR from it, it opens a draft PR
   from the branch into the default branch (`ensureEpicPr`: an open one already there is used instead) and links it
   on the epic (`epic-pr:<epicId>:<branch>:<task PRs merged>`, so a failed attempt is tried again after the next
   merge). Its title is set only then, so a rename by hand sticks, and it follows `epicPrTitle`: when any merged task PR
@@ -3432,4 +3437,4 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/web/src/components/sail/SailSettingsSection.tsx` | The Limits & safety tab, and a project's read-only Sail list |
 | `packages/contracts/src/sailSentence.ts` | `automationSentence`, `limitsSummary`, `todaySummary` |
 | `apps/web/src/state/sailRunHistory.ts` | The history's infinite query, the delete preview and the delete |
-| `apps/web/src/components/sail/` | The pill, epic button, their shared popover (`ScopePopover`), badge, panel section and settings (`sail.logic.ts` holds the tested logic) |
+| `apps/web/src/components/sail/` | The pill, epic button, their shared popover (`ScopePopover`), badge, panel section and settings (`sail.logic.ts` holds the tested logic, `activity.logic.ts` the words for what Sail is doing) |

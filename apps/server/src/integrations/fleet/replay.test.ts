@@ -1,4 +1,4 @@
-import { ATTENTION_REQUEST_KEY } from "@repo/contracts";
+import { ATTENTION_REQUEST_KEY, SAIL_MERGE_EPIC_PRS } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 
@@ -372,6 +372,7 @@ describe("an edit made on the board to a held task", () => {
     board.services.tasks.update(task.id, { epicId: epic.id }, "user");
     await settle();
     expect(onBoard().parent?.id).toBe(epic.id);
+    // No edit goes for it: the machine hears of the epic with the next round's references (below).
     expect(onBoard().hold?.waiting).toBe(0);
     expect(onRunner().parent).toBeNull();
 
@@ -388,6 +389,115 @@ describe("an edit made on the board to a held task", () => {
       "delete_project",
     ]);
     expect(onBoard().projectId).toBe(project.id);
+  });
+});
+
+describe("the epic of a held task", () => {
+  const BRANCH = "epic/2-checkout";
+  async function withEpics() {
+    const all = await setup();
+    const { board, runner, project, task, sync } = all;
+    const epicOf = (title: string) => board.services.tasks.createEpic({ projectId: project.id, title }, [], "user");
+    const join = async (epicId: string | null) => {
+      board.services.tasks.update(task.id, { epicId }, "user");
+      await sync();
+    };
+    const role = (id: string) => runner.services.workingCopies.role(id);
+    const logged = () => runner.db.prepare("SELECT COUNT(*) AS n FROM change_log").get();
+    return { ...all, epicOf, join, role, logged };
+  }
+
+  it("follows the board: the task joins one the machine has never seen, changes it and leaves it", async () => {
+    const { board, onRunner, epicOf, join, role, logged, pending, sync, types } = await withEpics();
+    const checkout = epicOf("Checkout");
+    board.services.tasks.setDelivery(checkout.id, "integration", BRANCH, "user");
+    const search = epicOf("Search");
+    await sync();
+    const before = logged();
+
+    await join(checkout.id);
+    expect(onRunner().parent).toMatchObject({ id: checkout.id, title: "Checkout" });
+    expect(onRunner().integrationBranch).toBe(BRANCH);
+    expect(role(checkout.id)).toBe("reference");
+
+    await join(search.id);
+    expect(onRunner().parent?.id).toBe(search.id);
+    expect(onRunner().integrationBranch).toBeNull();
+    // Nothing held is in the first epic any more.
+    expect(role(checkout.id)).toBeNull();
+
+    await join(null);
+    expect(onRunner().parent).toBeNull();
+    expect(role(search.id)).toBeNull();
+
+    // The machine only follows: nothing about it comes back, and it isn't the machine's to write down.
+    expect(logged()).toEqual(before);
+    expect(pending().entries).toEqual([]);
+    expect(types(onRunner().events, "epic_changed")).toEqual([]);
+  });
+
+  it("takes a switch to an integration branch, marking the task changed so Sail looks at it again", async () => {
+    const { board, runner, task, onRunner, epicOf, join, sync } = await withEpics();
+    const epic = epicOf("Checkout");
+    await join(epic.id);
+    expect(onRunner().integrationBranch).toBeNull();
+
+    runner.events.length = 0;
+    board.services.tasks.setDelivery(epic.id, "integration", BRANCH, "user");
+    await sync();
+    expect(onRunner().integrationBranch).toBe(BRANCH);
+    expect(runner.events.filter((e) => e.type === "task.upserted" && e.task.id === task.id)).toHaveLength(1);
+  });
+
+  it("is left alone by an older board's references, which don't name it", async () => {
+    const { board, runner, machine, onRunner, epicOf, join } = await withEpics();
+    const epic = epicOf("Checkout");
+    await join(epic.id);
+    const { references } = board.services.holds.referencesFor(machine.id);
+    runner.services.workingCopies.refreshReferences({ references });
+    runner.services.workingCopies.refreshReferences({ references: [] });
+    expect(onRunner().parent?.id).toBe(epic.id);
+    // Nor by a list that doesn't have the task: it was handed over since.
+    runner.services.workingCopies.refreshReferences({ references: [], epics: {} });
+    expect(onRunner().parent?.id).toBe(epic.id);
+  });
+
+  it("has its own Sail switches there again when a task comes back to it", async () => {
+    const { board, runner, project, task, epicOf, join } = await withEpics();
+    const epic = epicOf("Checkout");
+    board.services.sail.setScope("project", project.id, SAIL_MERGE_EPIC_PRS, { mode: "on" });
+    board.services.sail.setScope("epic", epic.id, SAIL_MERGE_EPIC_PRS, { mode: "off" }, project.id);
+    const onThere = () => {
+      const merge = runner.services.sail.automations().find((a) => a.key === SAIL_MERGE_EPIC_PRS)!;
+      const { projectId, parent } = runner.services.tasks.summary(task.id);
+      return runner.services.sail.resolve(merge, projectId, parent?.id ?? null).enabled;
+    };
+    await join(epic.id);
+    expect(onThere()).toBe(false);
+    await join(null);
+    expect(onThere()).toBe(true);
+    await join(epic.id);
+    expect(onThere()).toBe(false);
+  });
+
+  it("is sent once while nothing changes, and again once the machine runs another version", async () => {
+    const { board, machine, epicOf, join, sync, net, clock } = await withEpics();
+    const sends = () => net.sent.filter((r) => r.path === "/fleet/references").length;
+    await join(epicOf("Checkout").id);
+    const sent = sends();
+    await sync();
+    expect(sends()).toBe(sent);
+
+    // It was updated from a version that ignored the epics.
+    net.rewrite = async (path, res) =>
+      path === "/machine/descriptor"
+        ? Response.json({ ...((await res.json()) as object), version: "99.0.0" }, { status: res.status })
+        : res;
+    clock.now = new Date(clock.now.getTime() + 60_000);
+    await board.integrations.fleet.check(machine.id);
+    expect(board.services.fleet.get(machine.id).version).toBe("99.0.0");
+    await sync();
+    expect(sends()).toBe(sent + 1);
   });
 });
 

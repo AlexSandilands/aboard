@@ -1,14 +1,17 @@
 import { SAIL_ORCHESTRATE, type Project } from "@repo/contracts";
-import { PauseIcon, ZapIcon } from "lucide-react";
+import { PauseIcon } from "lucide-react";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useNow } from "~/hooks/useNow";
 import { useSailOverview, useSailScope, useSailStatus, useProjectHasOrchestrateWork } from "~/state/queries";
 import { useBoardView } from "~/state/ui";
+import { pillActivity, type PillActivity } from "./activity.logic";
 import { pillState, pillTooltip, projectActiveRuns, type PillState } from "./sail.logic";
 import { formatPillCountdown, pillTimerAt } from "./orchestrate.logic";
+import { SailIcon } from "./SailIcon";
 import { ScopePopover } from "./ScopePopover";
+import { useHeldActivity, useSailActivities } from "./useSailActivities";
 
 /** Border, fill and text per state; the epic button wears them too. */
 export const PILL_CLASS_NAME: Record<PillState, string> = {
@@ -18,24 +21,58 @@ export const PILL_CLASS_NAME: Record<PillState, string> = {
   active: "border-transparent bg-primary/10 text-foreground",
 };
 
-/** The pill's classes. Also used by the style gallery to show every state. */
+/**
+ * The pill's classes. Also used by the style gallery to show every state. An active pill shrinks with the lane's
+ * header, down to room for its name and the +N badge.
+ */
 export const pillClassName = (state: PillState) =>
   cn(
-    "sail-pill inline-flex h-5.5 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+    "sail-pill inline-flex h-5.5 cursor-pointer items-center gap-1 rounded-full border px-2 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+    state === "active" ? "max-w-80 min-w-28" : "shrink-0",
     PILL_CLASS_NAME[state],
   );
+
+/** A tall popover that opens beside its button slides up to fit the window instead of running off its bottom. */
+export const SAIL_POPOVER_COLLISIONS = { side: "flip", align: "shift" } as const;
 
 /** The pill's icon, or the epic button's whole content. */
 export function PillIcon({ state }: { state: PillState }) {
   return state === "paused" ? (
     <PauseIcon className="size-3" />
   ) : (
-    <ZapIcon className={cn("sail-pill-icon size-3", state === "active" && "text-primary")} />
+    <SailIcon className={cn("sail-pill-icon size-3 shrink-0", state === "active" && "text-primary")} />
   );
 }
 
-/** The pill's icon and label, with Orchestrate's countdown after it when there is one ("Sail · 12m"). */
-export function PillLabel({ state, timer }: { state: PillState; timer?: string | null }) {
+/**
+ * The pill's icon and label. While Sail works, what it is doing and how many other runs there are ("Sail · Starting
+ * 3 tasks +2"), where only the activity gives way when space is short; otherwise Orchestrate's countdown when there
+ * is one ("Sail · 12m").
+ */
+export function PillLabel({
+  state,
+  timer,
+  activity,
+}: {
+  state: PillState;
+  timer?: string | null;
+  activity?: PillActivity | null;
+}) {
+  if (activity) {
+    return (
+      <>
+        <PillIcon state={state} />
+        <span className="shrink-0 font-semibold">Sail</span>
+        <span className="shrink-0 text-muted-foreground">·</span>
+        <span className="min-w-0 truncate font-normal">{activity.text}</span>
+        {activity.others > 0 ? (
+          <span className="-me-1 shrink-0 rounded-full bg-primary/20 px-1.5 leading-4 tabular-nums">
+            +{activity.others}
+          </span>
+        ) : null}
+      </>
+    );
+  }
   return (
     <>
       <PillIcon state={state} />
@@ -46,8 +83,8 @@ export function PillLabel({ state, timer }: { state: PillState; timer?: string |
 }
 
 /**
- * The lane header's Sail pill: a lively sweep while a run is going in the project, a calm ring when it's on
- * and idle, dim when off. Opens the project's switches. Nothing shows while the catalogue is empty.
+ * The lane header's Sail pill: a lively sweep and what Sail is doing while a run is going in the project, a calm ring
+ * when it's on and idle, dim when off. Opens the project's switches. Nothing shows while the catalogue is empty.
  */
 export function SailPill({ project }: { project: Project }) {
   const overview = useSailOverview();
@@ -58,23 +95,26 @@ export function SailPill({ project }: { project: Project }) {
   const orchestrateOn = showTimer && Boolean(scope.data?.some((e) => e.automation === SAIL_ORCHESTRATE && e.enabled));
   // Minutes are all the pill shows, so a few ticks a minute keep it close enough.
   const now = useNow(15_000, orchestrateOn);
+  const { activities } = useSailActivities(projectActiveRuns(status, project.id));
+  // Not before the catalogue, which names the automations: a first guess at the words would be held on the pill.
+  const activity = useHeldActivity(overview.data ? pillActivity(activities) : null);
   if (!overview.data || overview.data.automations.length === 0) return null;
 
-  const state = pillState(status, project.id, scope.data);
-  const activeRuns = projectActiveRuns(status, project.id);
-  const active = activeRuns.length;
-  const timerAt = orchestrateOn
-    ? pillTimerAt({
-        entries: scope.data,
-        paused: status?.paused,
-        running: activeRuns.some((r) => r.automation === SAIL_ORCHESTRATE),
-        engine: overview.data.engine,
-        hasWork,
-        now,
-      })
-    : null;
+  // A run that is over keeps the pill lit for as long as its activity stays on it.
+  const state = activity ? "active" : pillState(status, project.id, scope.data);
+  const timerAt =
+    orchestrateOn && state !== "active"
+      ? pillTimerAt({
+          entries: scope.data,
+          paused: status?.paused,
+          running: false,
+          engine: overview.data.engine,
+          hasWork,
+          now,
+        })
+      : null;
   const timer = timerAt ? formatPillCountdown(timerAt.getTime() - now.getTime()) : null;
-  const tooltip = pillTooltip(state, active) + (timer ? ` · Orchestrate's next check in ${timer}` : "");
+  const tooltip = pillTooltip(state, activity?.all ?? "") + (timer ? ` · Orchestrate's next check in ${timer}` : "");
   return (
     <Popover>
       <Tooltip>
@@ -87,11 +127,11 @@ export function SailPill({ project }: { project: Project }) {
             />
           }
         >
-          <PillLabel state={state} timer={timer} />
+          <PillLabel state={state} timer={timer} activity={activity} />
         </TooltipTrigger>
         <TooltipPopup>{tooltip}</TooltipPopup>
       </Tooltip>
-      <PopoverPopup align="start" width="lg" padding="compact">
+      <PopoverPopup align="start" width="lg" padding="compact" collisionAvoidance={SAIL_POPOVER_COLLISIONS}>
         <ScopePopover title={project.title} scope={{ kind: "project", id: project.id }} error={scope.error} />
       </PopoverPopup>
     </Popover>

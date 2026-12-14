@@ -83,8 +83,9 @@ export const BoardLane = memo(function BoardLane({
           <ChevronRightIcon className={cn("size-3.5 transition-transform", !collapsed && "rotate-90")} />
         </Button>
         <ProjectFavicon title={project.title} icon={project.icon} className="size-4" />
-        <h2 className="max-w-80 truncate text-sm font-medium text-foreground/90">{project.title}</h2>
-        <span className="ms-1 flex items-center gap-1 text-2xs tabular-nums text-muted-foreground/70">
+        <h2 className="max-w-80 min-w-10 shrink-3 truncate text-sm font-medium text-foreground/90">{project.title}</h2>
+        {/* On a phone the room goes to the name and to what Sail is doing. */}
+        <span className="ms-1 flex items-center gap-1 text-2xs tabular-nums text-muted-foreground/70 max-sm:hidden">
           {STATUS_ORDER.map((status, index) => (
             <span key={status} className="flex items-center gap-1" title={TASK_STATUSES[index]!.label}>
               {index > 0 ? <span aria-hidden>·</span> : null}
