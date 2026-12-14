@@ -1,5 +1,5 @@
 import { useLocation, useSearch } from "@tanstack/react-router";
-import { memo, useEffect, useEffectEvent, useState } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { Board } from "~/components/board/Board";
 import {
   useCloseTask,
@@ -12,7 +12,7 @@ import { TaskWindow } from "~/components/task/TaskWindow";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { taskHomeIsPanel } from "~/lib/windowZoom";
 import { useMarkTaskNotificationsRead } from "~/state/mutations";
-import { useSettingsNav } from "~/state/ui";
+import { useSettingsNav, useTaskPanelPrefs } from "~/state/ui";
 
 /** The app loaded on the board itself, so a panel on its first board mount is restored, not opened. */
 const loadedOnBoard = typeof window !== "undefined" && window.location.pathname === "/";
@@ -67,6 +67,11 @@ export function AppLayout() {
   }
   if (taskId && inWindow !== shownInWindow) setShownInWindow(inWindow);
   const panelId = taskId ?? closingId;
+  // Sections a jump opened are for one visit. Forgotten as a task opens rather than as one closes, which would snap
+  // them shut while the panel slides out; docking and the task window keep the visit.
+  useLayoutEffect(() => {
+    if (taskId) useTaskPanelPrefs.getState().endVisit();
+  }, [taskId]);
   useEffect(() => {
     boardMounted = true;
   }, []);

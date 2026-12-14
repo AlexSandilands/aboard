@@ -261,7 +261,8 @@ URL hash to its id with `replace`, keeping `?project=` and `?weeks=`; ids read `
 about two seconds); a hash that names nothing on the page is ignored, and a card not drawn this time falls back to its
 section. Scroll-spy (the shared `useScrollSpy`, see [board-layout.md](board-layout.md#the-settings-page)) runs over the
 sections and cards (`data-stats-nav`) and lights the one being read: a section while its tiles are in view, then each
-card. A pick is lit at once and the spy waits until the scroll comes to rest. The rail keeps the lit item in view.
+card. A pick is lit at once and the spy waits until the scroll comes to rest (`useScrollSpyJump`, shared with the
+task's [side nav](board-layout.md#the-side-nav)). The rail keeps the lit item in view.
 
 The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Plan limits only when
 a provider is enabled, Runs by automation only when some automation ran, and Fleet only when `machines` has rows (so
@@ -388,7 +389,7 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/components/stats/ModelsTable.tsx`, `models.logic.ts` | The Models section's table, its grouping and metric picker; bands, phase shares and metric formats |
 | `apps/web/src/components/stats/StatsSearch.tsx` | The rail's search box and its results |
 | `apps/web/src/components/stats/statsNav.logic.ts` | `STATS_SECTIONS` (section and card ids, rail labels), `visibleStatsCards`, `statsSectionOf`, `searchStatsNav` (tested) |
-| `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with Settings, `afterScroll` (the logic is tested) |
+| `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with Settings and the task's side nav, the jump (`useScrollSpyJump`), `afterScroll` (the logic is tested) |
 | `apps/web/src/components/stats/{WeeklyBars,TrendLine,KpiTile,chartParts}.tsx` | The SVG charts and what they share |
 | `apps/web/src/components/stats/CostBarCell.tsx` | The cost cell of the stats tables: a bar on a fixed track and the figure in whole dollars |
 | `apps/web/src/components/stats/useChartPrefs.ts` | A card's remembered hidden series and scale, handed to its chart through context |

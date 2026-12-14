@@ -30,9 +30,8 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
   const settings = useSettings().data;
   const { mutate: startReview, isPending: starting } = useStartReview();
   const { mutate: updateTask } = useUpdateTask();
-  // Closed and manual tasks only keep the section when there's a history to show; neither gets a new round.
+  // Closed and manual tasks get no new round, and keep the section only for past ones (`sectionApplies`).
   const noRounds = task.resolution !== null || task.manual;
-  if (noRounds && task.reviews.length === 0) return null;
 
   const latest = task.reviews.at(-1);
   const earlierOpen = task.reviews.slice(0, -1).flatMap((r) => visibleFindings(r, false));

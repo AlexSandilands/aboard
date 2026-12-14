@@ -192,6 +192,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Opening a task from search, a link or a notification slides the board to its card. Off, only the panel opens.",
     ["jump", "find", "locate", "animation", "motion", "position"],
   ),
+  draft(
+    "board.appearance.side-nav",
+    "Open the task's side nav on hover",
+    "Pointing at the strip of section icons beside a task opens it into a named list. Off, each icon has a tooltip. The strip itself is switched off in Customize sections.",
+    ["sections", "jump", "navigation", "icons", "sidebar", "task panel", "tooltip", "menu"],
+  ),
   // Board › Notifications
   draft(
     "board.notifications.popups",

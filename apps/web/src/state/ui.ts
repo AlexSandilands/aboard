@@ -173,6 +173,7 @@ const prefsOf = (s: AppearancePrefs): AppearancePrefs => ({
   panelAnimationMs: s.panelAnimationMs,
   boardMotion: s.boardMotion,
   windowZoom: s.windowZoom,
+  sideNavOpensOnHover: s.sideNavOpensOnHover,
   fontSans: s.fontSans,
   fontMono: s.fontMono,
   fontSize: s.fontSize,
@@ -237,8 +238,19 @@ interface TaskPanelPrefsState {
   togglePinnedAction: (id: PinnableAction) => void;
   /** Section order, hidden sections, collapse choices and window columns. Read through useSectionLayout, which re-validates them. */
   sections: Partial<SectionLayout>;
-  /** Choosing the section's default clears the saved choice, so the smart default applies again. */
-  setSectionCollapsed: (id: SectionId, collapsed: boolean, byDefault: boolean) => void;
+  /**
+   * Collapsed sections the side nav opened by jumping to them, for as long as the task stays open. Not persisted: the
+   * saved collapse choices apply to every task, and a jump isn't one.
+   */
+  openedForVisit: SectionId[];
+  openForVisit: (id: SectionId) => void;
+  endVisit: () => void;
+  /**
+   * The section's header: opens or collapses it. `byDefault` is whether it is collapsed without a saved choice;
+   * choosing that default clears the choice, so the smart default applies again. Collapsing one a jump opened only
+   * takes the jump back.
+   */
+  toggleSection: (id: SectionId, byDefault: boolean) => void;
   setAllSectionsCollapsed: (collapsed: boolean) => void;
   moveSection: (id: SectionId, overId: SectionId) => void;
   /** Puts a section in the task window's other column, at `overId`'s place or after the column's last section. */
@@ -249,6 +261,9 @@ interface TaskPanelPrefsState {
   /** The Sail section's run list folded to the runs that need you, on every task. */
   runsFolded: boolean;
   setRunsFolded: (folded: boolean) => void;
+  /** The strip of section icons on the right edge of the task's details (TaskSectionNav). */
+  showSideNav: boolean;
+  setShowSideNav: (show: boolean) => void;
 }
 
 export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
@@ -263,26 +278,49 @@ export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
         pinnedActions: [...DEFAULT_PINS],
         togglePinnedAction: (id) => set((s) => ({ pinnedActions: togglePin(s.pinnedActions, id) })),
         sections: {},
-        setSectionCollapsed: (id, collapsed, byDefault) =>
-          updateSections((l) => ({ collapsed: withCollapseChoice(l.collapsed, id, collapsed, byDefault) })),
-        setAllSectionsCollapsed: (collapsed) =>
-          updateSections(() => ({ collapsed: Object.fromEntries(SECTION_IDS.map((id) => [id, collapsed])) })),
+        openedForVisit: [],
+        openForVisit: (id) =>
+          set((s) => (s.openedForVisit.includes(id) ? s : { openedForVisit: [...s.openedForVisit, id] })),
+        endVisit: () => set((s) => (s.openedForVisit.length ? { openedForVisit: [] } : s)),
+        toggleSection: (id, byDefault) =>
+          set((s) => {
+            const layout = normalizeSectionLayout(s.sections);
+            const collapsed = layout.collapsed[id] ?? byDefault;
+            const opened = s.openedForVisit.includes(id);
+            const openedForVisit = opened ? s.openedForVisit.filter((o) => o !== id) : s.openedForVisit;
+            if (opened && collapsed) return { openedForVisit };
+            return {
+              openedForVisit,
+              sections: { ...layout, collapsed: withCollapseChoice(layout.collapsed, id, !collapsed, byDefault) },
+            };
+          }),
+        setAllSectionsCollapsed: (collapsed) => {
+          set({ openedForVisit: [] });
+          updateSections(() => ({ collapsed: Object.fromEntries(SECTION_IDS.map((id) => [id, collapsed])) }));
+        },
         moveSection: (id, overId) => updateSections((l) => ({ order: moveSection(l.order, id, overId) })),
         moveSectionToColumn: (id, column, overId) => updateSections((l) => moveSectionToColumn(l, id, column, overId)),
         setSectionHidden: (id, hidden) =>
           updateSections((l) => ({ hidden: hidden ? [...l.hidden, id] : l.hidden.filter((h) => h !== id) })),
         showAllSections: () => updateSections(() => ({ hidden: [] })),
-        resetSections: () => set({ sections: {} }),
+        resetSections: () => set({ sections: {}, openedForVisit: [] }),
         runsFolded: false,
         setRunsFolded: (runsFolded) => set({ runsFolded }),
+        showSideNav: true,
+        setShowSideNav: (showSideNav) => set({ showSideNav }),
       };
     },
     {
       name: storageKey("task-panel"),
       version: 3,
       migrate: migrateTaskPanelPrefs,
-      // A store saved before runsFolded existed merges over the default, so it reads as unfolded.
-      partialize: ({ pinnedActions, sections, runsFolded }) => ({ pinnedActions, sections, runsFolded }),
+      // A store saved before runsFolded or showSideNav existed merges over the defaults: unfolded, and shown.
+      partialize: ({ pinnedActions, sections, runsFolded, showSideNav }) => ({
+        pinnedActions,
+        sections,
+        runsFolded,
+        showSideNav,
+      }),
     },
   ),
 );

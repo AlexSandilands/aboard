@@ -2,7 +2,7 @@ import type { TaskSummary } from "@repo/contracts";
 import { GitMergeIcon, ScanSearchIcon } from "lucide-react";
 import { Fragment } from "react";
 
-import { SpaceshipIcon } from "~/components/sail/SpaceshipIcon";
+import { SailIcon } from "~/components/sail/SailIcon";
 import { MenuItem } from "~/components/ui/menu";
 import { useBoardContext } from "./BoardContext";
 import { useBulkActions } from "./bulkActions";
@@ -20,7 +20,7 @@ export function AutomationMenuItems({ tasks }: { tasks: readonly TaskSummary[] }
   const rows = [
     {
       name: "Sail",
-      icon: <SpaceshipIcon />,
+      icon: <SailIcon />,
       on: bulkSail(tasks, true),
       off: bulkSail(tasks, false),
       set: actions.setSail,

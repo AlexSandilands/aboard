@@ -3,15 +3,20 @@ import { describe, expect, it } from "vitest";
 import type { PlainLink } from "./links.logic";
 import {
   collapsedByDefault,
+  currentNavId,
   firstLine,
   limitItems,
   linkSummaryChips,
+  movePosition,
   moveSection,
   moveSectionToColumn,
+  navEntries,
   normalizeSectionLayout,
   relationChipGroups,
   SECTION_ATTENTION,
   SECTION_IDS,
+  sectionApplies,
+  type SectionId,
   sectionAttention,
   sectionColumn,
   sectionsInColumn,
@@ -257,6 +262,108 @@ describe("withCollapseChoice", () => {
 
   it("clears the choice when it matches the default", () => {
     expect(withCollapseChoice({ links: false, plan: true }, "links", true, true)).toEqual({ plan: true });
+  });
+});
+
+describe("sectionApplies", () => {
+  const applies = (id: SectionId, patch: Partial<SectionTask>, hasSailRuns = false) =>
+    sectionApplies(id, task(patch), { hasSailRuns });
+
+  it("leaves out an epic's plan and review, and its Sail section until Sail has run on it", () => {
+    expect(applies("plan", { kind: "epic" })).toBe(false);
+    expect(applies("review", { kind: "epic" })).toBe(false);
+    expect(applies("sail", { kind: "epic" })).toBe(false);
+    expect(applies("sail", { kind: "epic" }, true)).toBe(true);
+  });
+
+  it("keeps Local review on a closed or manual task only for its past rounds", () => {
+    const reviews = [{ findings: [] } as unknown as TaskReview];
+    expect(applies("review", {})).toBe(true);
+    expect(applies("review", { resolution: "completed" })).toBe(false);
+    expect(applies("review", { resolution: "completed", reviews })).toBe(true);
+    expect(applies("review", { manual: true })).toBe(false);
+    expect(applies("review", { manual: true, reviews })).toBe(true);
+  });
+
+  it("shows a manual task's Sail section only once Sail has run on it", () => {
+    expect(applies("sail", { manual: true })).toBe(false);
+    expect(applies("sail", { manual: true }, true)).toBe(true);
+    expect(applies("sail", {})).toBe(true);
+  });
+});
+
+describe("navEntries", () => {
+  const layout = normalizeSectionLayout({});
+  const one = { exclude: [], twoColumns: false };
+  const ids = (...args: Parameters<typeof navEntries>) => navEntries(...args).map((e) => e.id);
+
+  it("lists Top, then the sections in the saved order", () => {
+    expect(ids(task(), layout, one)).toEqual(["top", ...SECTION_IDS]);
+    const moved = { ...layout, order: moveSection(layout.order, "logbook", "labels") };
+    expect(ids(task(), moved, one).slice(0, 3)).toEqual(["top", "logbook", "labels"]);
+  });
+
+  it("leaves out hidden sections and ones that don't apply to the task", () => {
+    const shown = ids(task(), { ...layout, hidden: ["usage"] }, { ...one, exclude: ["plan", "review"] });
+    expect(shown).not.toContain("usage");
+    expect(shown).not.toContain("plan");
+    expect(shown).not.toContain("review");
+    expect(shown).toContain("links");
+  });
+
+  it("lists the main column before the side column, and says which one each scrolls", () => {
+    const entries = navEntries(task(), { ...layout, columns: { links: "main" } }, { exclude: [], twoColumns: true });
+    expect(entries.map((e) => [e.id, e.column])).toEqual([
+      ["top", "main"],
+      ["links", "main"],
+      ["plan", "main"],
+      ["details", "main"],
+      ["logbook", "main"],
+      ["labels", "rail"],
+      ["sessions", "rail"],
+      ["review", "rail"],
+      ["sail", "rail"],
+      ["usage", "rail"],
+      ["relations", "rail"],
+    ]);
+    expect(new Set(navEntries(task(), layout, one).map((e) => e.column))).toEqual(new Set(["main"]));
+  });
+
+  it("marks what needs a look and what is empty", () => {
+    const failing: AttentionReason = {
+      kind: "pr_checks_failing",
+      severity: "error",
+      message: "Checks failing",
+    } as AttentionReason;
+    const entries = navEntries(task({ labels: ["ui"], attention: [failing] }), layout, one);
+    const entry = (id: string) => entries.find((e) => e.id === id)!;
+    expect(entry("links").attention).toEqual(failing);
+    expect(entry("labels")).toMatchObject({ attention: null, empty: false });
+    expect(entry("plan").empty).toBe(true);
+    expect(entry("relations").empty).toBe(true);
+    expect(entry("sail").empty).toBe(false);
+    expect(entry("top").empty).toBe(false);
+  });
+});
+
+describe("the side nav's marked entry", () => {
+  const start = { main: "top", rail: "labels", column: "main" } as const;
+
+  it("follows the column last scrolled, not one whose content changed size", () => {
+    expect(currentNavId(movePosition(start, "rail", "links", false), true)).toBe("top");
+    const inRail = movePosition(start, "rail", "links", true);
+    expect(currentNavId(inRail, true)).toBe("links");
+    expect(currentNavId(movePosition(inRail, "main", "plan", true), true)).toBe("plan");
+  });
+
+  it("is the main column's when there is only one", () => {
+    const inRail = movePosition(start, "rail", "links", true);
+    expect(currentNavId(inRail, false)).toBe("top");
+    expect(currentNavId(movePosition(inRail, "rail", null, false), true)).toBe("top");
+  });
+
+  it("keeps the same object when nothing moved, so a scroll frame doesn't re-render", () => {
+    expect(movePosition(start, "main", "top", true)).toBe(start);
   });
 });
 
