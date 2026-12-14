@@ -81,7 +81,9 @@ The outline was decided on #383.
 - A machine that is switched off keeps its schedules until it is back or removed, even after another was chosen. The
   page says which machine is waited for.
 - A change of machine takes a moment while both are online. A slot that falls in it runs after it.
-- A schedule moved to a machine in another time zone can skip or delay a slot, and never runs the same one twice.
+- A schedule moved to a machine in another time zone can skip or delay a slot, and never runs the same one twice. Its
+  slots are known by the local time, so one that runs every few minutes or hours and moves west stays quiet until the new
+  clock has passed the last slot the old one ran: up to the hours between the two.
 - Orchestrate needs the server, the machine and the connection between them. When the connection drops its tools fail
   until it is back, and the run ends by its own timeout. The [standby](../features/fleet.md#orchestrate-while-the-board-is-away) looks after
   the tasks the machine holds.

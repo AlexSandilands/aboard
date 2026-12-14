@@ -544,7 +544,8 @@ script really runs in it.
   ([MCP](mcp.md#automations-on-a-cloud-board)), a tool no other credential is offered. It names `version`, a hash of all that was shown: the
   definition with its whole command, script or prompt, its settings, the projects and their machines, and the epics where it is on only in those. If anything changed since, it is a
   `CONFLICT`. Who said yes, how and when is kept in `sail_custom.approval_json` and shown on the automation.
-- **One that was on before** goes back on where it was, epics included. When none of that is left it can't be switched on this way,
+- **One that was on before** goes back on where it was last on, epics included: everywhere, with the projects that were
+  left out still left out, or only where it had been on by itself since. When none of that is left it can't be switched on this way,
   rather than going on everywhere.
 - **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for. One that brings a
   skill isn't saved at all, as a skill is a file on a computer.

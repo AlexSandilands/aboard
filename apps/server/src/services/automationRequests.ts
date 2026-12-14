@@ -11,6 +11,7 @@ import {
   type CustomDefinition,
   type DraftAutomationInput,
   type Project,
+  type SailSetting,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
@@ -80,6 +81,27 @@ export function createAutomationRequestsService(
         });
 
   /**
+   * Of switches that have all been on, the ones it was last on by. A row remembers that for good, so one that went off
+   * before or with the switch above it only says what came earlier: on in one project, then everywhere, then off was
+   * last on everywhere. One that went off after the switch above it was on by itself since.
+   */
+  const lastOnAt = (rows: readonly SailSetting[]): SailSetting[] => {
+    const isAbove = (above: SailSetting, row: SailSetting): boolean =>
+      above.scopeKind === "board"
+        ? row.scopeKind !== "board"
+        : above.scopeKind === "project" &&
+          row.scopeKind === "epic" &&
+          repos.tasks.get(row.scopeId ?? "")?.projectId === above.scopeId;
+    return rows.filter((row) =>
+      rows.every(
+        (other) =>
+          !(isAbove(other, row) && other.updatedAt >= row.updatedAt) &&
+          !(isAbove(row, other) && other.updatedAt > row.updatedAt),
+      ),
+    );
+  };
+
+  /**
    * Where a yes would switch it on: everywhere (null), or in these projects and epics. One that was on before goes back
    * where it was, and none left of either is nowhere, never everywhere instead.
    */
@@ -92,14 +114,14 @@ export function createAutomationRequestsService(
     }
     const rows = repos.sailSettings.all().filter((s) => s.automation === customAutomationKey(custom.id));
     if (rows.some((s) => s.scopeKind === "board" && s.mode === "preview")) return null;
-    const scopes = rows.filter((s) => s.scopeKind !== "board");
+    const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview");
     // Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere.
     const were = [
-      scopes.filter((s) => s.mode === "preview"),
-      scopes.filter((s) => s.lastOnMode === "on"),
-      scopes.filter((s) => s.lastOnMode === "preview"),
+      previewed,
+      lastOnAt(rows.filter((s) => s.lastOnMode === "on")),
+      lastOnAt(rows.filter((s) => s.lastOnMode === "preview")),
     ].find((found) => found.length > 0);
-    if (!were) return null;
+    if (!were || were.some((s) => s.scopeKind === "board")) return null;
     const ids = (kind: "project" | "epic") => were.filter((s) => s.scopeKind === kind).map((s) => s.scopeId);
     return { projectIds: known(ids("project")), epicIds: epicsFor(custom, ids("epic")).map((epic) => epic.id) };
   };
@@ -284,7 +306,9 @@ export function createAutomationRequestsService(
           const pins = request.next.trigger.kind === "schedule";
           if (!pins && custom.machineId) customAutomations.setMachine(id, null);
           customAutomations.update(id, request.next);
-          if (pins && asked !== undefined) customAutomations.setMachine(id, asked);
+          // One removed since it was asked for leaves it to each project's machine, as `machineIn` showed.
+          if (pins && asked !== undefined)
+            customAutomations.setMachine(id, asked && repos.fleet.get(asked) ? asked : null);
         } else {
           const key = customAutomationKey(id);
           const scope = scopeOf(custom);

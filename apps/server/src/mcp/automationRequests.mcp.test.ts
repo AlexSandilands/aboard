@@ -2,8 +2,16 @@ import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { customAutomationKey, type AutomationRequest, type SailOverview } from "@repo/contracts";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  customAutomationKey,
+  whereInput,
+  whereOffEverywhere,
+  whereOnEverywhere,
+  whereProject,
+  type AutomationRequest,
+  type SailOverview,
+} from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
@@ -12,7 +20,10 @@ type Harness = ReturnType<typeof createTestHarness>;
 type Call = (name: string, args?: Record<string, unknown>) => Promise<{ isError: boolean; text: string }>;
 
 const clients: Client[] = [];
-afterEach(() => Promise.all(clients.splice(0).map((client) => client.close())));
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(clients.splice(0).map((client) => client.close()));
+});
 
 async function connect(h: Harness, token: string): Promise<{ client: Client; call: Call }> {
   const client = new Client({ name: "test-agent", version: "1.0.0" });
@@ -279,6 +290,68 @@ describe("automations agents write on a cloud board", () => {
     asOwner(() => h.services.sail.setScope("project", alpha, customAutomationKey(custom().id), { mode: "off" }));
     await connector.call("approve_automation", { automation: nightly.name, version: await version() });
     expect(modes()).toEqual([["project", alpha, "on"]]);
+  });
+
+  it("switches one back on where it was last on, not where it was on before that", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const key = () => customAutomationKey(custom().id);
+    /** The switches as the Sail page writes them, each a moment after the last. */
+    const write = (writes: ReturnType<typeof whereOffEverywhere>) => {
+      for (const { target, mode } of writes) {
+        vi.setSystemTime(Date.now() + 1000);
+        const [id, projectId] =
+          target.kind === "board" ? [null] : target.kind === "epic" ? [target.id, target.projectId] : [target.id];
+        asOwner(() => h.services.sail.setScope(target.kind, id, key(), { mode }, projectId));
+      }
+    };
+    const now = () => whereInput(h.services.sail.modes(), key(), h.services.projects.list(), []);
+    const places = async () => {
+      const { everywhere, projects } = (await request())!;
+      return [everywhere, projects.map((p) => p.title).filter((t) => t === "Alpha" || t === "Beta")];
+    };
+    const yes = async () =>
+      connector.call("approve_automation", { automation: nightly.name, version: await version() });
+
+    await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
+    await yes();
+    expect(modes()).toEqual([["project", alpha, "on"]]);
+
+    write(whereOnEverywhere(now()));
+    write(whereOffEverywhere(now()));
+    expect(await places()).toEqual([true, ["Alpha", "Beta"]]);
+    await yes();
+    expect(modes()).toEqual([["board", null, "on"]]);
+
+    write(whereProject(now(), alpha, false));
+    write(whereOffEverywhere(now()));
+    expect(await places()).toEqual([true, ["Beta"]]);
+    await yes();
+    expect(modes()).toEqual([
+      ["board", null, "on"],
+      ["project", alpha, "off"],
+    ]);
+
+    write(whereOffEverywhere(now()));
+    write(whereProject(now(), beta, true));
+    write(whereOffEverywhere(now()));
+    expect(await places()).toEqual([false, ["Beta"]]);
+  });
+
+  it("applies a change on the project's machine when the one it was asked for is removed", async () => {
+    const forge = addMachine(h, "forge");
+    await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
+    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+    const changed = { ...nightly, action: { ...nightly.action, body: "tidy()" } };
+    await agent.call("draft_automation", { automation: changed, replaces: nightly.name, machine: "forge" });
+    const read = await version();
+    expect((await request())!.projects).toMatchObject([{ machineName: "forge" }]);
+
+    asOwner(() => h.services.fleet.remove(forge));
+    const yes = (v: string) => connector.call("approve_automation", { automation: nightly.name, version: v });
+    expect((await yes(read)).text).toContain("changed since it was read");
+    expect((await request())!.projects).toMatchObject([{ machineName: "engine" }]);
+    expect((await yes(await version())).isError).toBe(false);
+    expect(custom()).toMatchObject({ machineId: null, action: { body: "tidy()" } });
   });
 
   it("keeps a correction in the projects it was asked for, unless it names others", async () => {
