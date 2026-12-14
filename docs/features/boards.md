@@ -46,6 +46,18 @@ a request is the default board's: the first board, or the oldest active one once
 - `/?task=<uuid>` goes to the board that has the task. `/?task=12` goes to the first board, whose links look like that.
 - A machine's `/fleet/connect` goes to the board its credential is for, and `/fleet/join` to the one that gave the code.
 
+### Agents
+
+Agents use one connection, `/mcp`, and each call finds its board from what it names
+([MCP](mcp.md#several-boards)). What a board starts itself stays on it: its runs get `/b/<id>/mcp`, and the prompt of a thread or
+session it starts says which board it is about.
+
+### The web app
+
+The address says which board a page is on, so two tabs can be on two boards (`apps/web/src/lib/boardAddress.ts`). It is
+the router's base path and goes in front of every request (`onBoard`), and what the browser remembers about a board
+has its id in the key (`boardStorageKey`). Going to another board loads the page anew.
+
 ### The list's API
 
 | Route                            |                                                                                              |
@@ -72,6 +84,8 @@ board that was archived meanwhile catches up when it is restored.
 - Module-level state is shared by every board: key it by `Services` or by board.
 - Anything that leaves a board names it once there are several: `boardLabel` in `boards/label.ts`.
 - A new setting isn't copied to a new board unless `COPIED_SETTINGS` takes it in (`boards/copySettings.ts`).
+- In the web app, use `onBoard` for an address the browser asks, `boardUrl` for one that leaves the page, `pagePath` to read
+  the page's own, and `boardStorageKey` for what is remembered about the board rather than the user.
 - Only the routes named in `SERVERS_OWN` (`http/routes/boards.ts`) write for the server on an archived board.
 
 ## Tests
