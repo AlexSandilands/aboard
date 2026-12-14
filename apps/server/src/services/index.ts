@@ -73,7 +73,6 @@ export interface ServiceDeps {
   prHostHoldsTasks?: (host: string) => boolean;
   /** The built-in Sail catalogue; tests swap in their own. Custom automations are added to it. */
   automations?: readonly Automation[];
-  /** Runs custom automations' shell commands; tests swap in a fake. */
   /**
    * Runs a command or a script on the machine that holds its task; null for a task the board holds itself (or a
    * request with no task), which then runs here.
@@ -82,9 +81,12 @@ export interface ServiceDeps {
     shell(request: ShellRequest): Promise<ShellResult> | null;
     script(request: ScriptRequest): Promise<ScriptResult> | null;
   };
+  /** Runs custom automations' shell commands; tests swap in a fake. */
   runShell?: RunShell;
   /** Runs custom automations' scripts; tests swap in a fake. */
   runScript?: RunScript;
+  /** Makes what runs here for a task stoppable (integrations/stopTask.ts); run as they are when unset. */
+  stoppable?: { shell(run: RunShell): RunShell; script(run: RunScript): RunScript };
   /** Reads each project's git history for the stats' commits; tests swap in a fake. */
   runGit?: RunGit;
   /** Where pasted images are stored: `<data dir>/attachments`; tests use a temp folder. */
@@ -227,8 +229,10 @@ export function createServices(deps: ServiceDeps): Services {
   const runShell = deps.runShell ?? runShellCommand;
   const runScriptFile = deps.runScript ?? runScript;
   // A custom automation's command or script for a task a machine holds runs on that machine.
-  const taskShell: RunShell = (request) => deps.heldWork?.shell(request) ?? runShell(request);
-  const taskScript: RunScript = (request) => deps.heldWork?.script(request) ?? runScriptFile(request);
+  const shellHere = deps.stoppable?.shell(runShell) ?? runShell;
+  const scriptHere = deps.stoppable?.script(runScriptFile) ?? runScriptFile;
+  const taskShell: RunShell = (request) => deps.heldWork?.shell(request) ?? shellHere(request);
+  const taskScript: RunScript = (request) => deps.heldWork?.script(request) ?? scriptHere(request);
   // One cache for the server's life: custom automations read each project's repository URL on every pass.
   const repoUrl = createRepoUrls(deps.runGit ?? defaultRunGit);
   const boardVariables = () => settings.get().automationVariables;

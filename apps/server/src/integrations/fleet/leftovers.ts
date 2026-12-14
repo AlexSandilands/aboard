@@ -140,11 +140,11 @@ export async function pushLeftovers(input: {
     }
     for (let attempt = 1; ; attempt++) {
       const there = await git(["ls-remote", "origin", `refs/heads/${target}`], cwd);
-      if (there.code === 0) {
-        const head = there.stdout.trim().split(/\s+/)[0] ?? "";
+      const head = there.code === 0 ? (there.stdout.trim().split(/\s+/)[0] ?? "") : "";
+      // Its commits have to be here to tell whether this one goes on from them.
+      const read = head ? await git(["fetch", "--quiet", "origin", `refs/heads/${target}`], cwd) : there;
+      if (read.code === 0) {
         if (head) {
-          // Its commits have to be here to tell whether this one goes on from them.
-          await git(["fetch", "--quiet", "origin", `refs/heads/${target}`], cwd);
           if ((await git(["merge-base", "--is-ancestor", sha, head], cwd)).code === 0) return;
           if ((await git(["merge-base", "--is-ancestor", head, sha], cwd)).code !== 0) {
             return void keep(
@@ -171,7 +171,7 @@ export async function pushLeftovers(input: {
           return;
         }
         if (attempt >= PUSH_TRIES) return void keep("failed", said(pushed));
-      } else if (attempt >= PUSH_TRIES) return void keep("failed", said(there));
+      } else if (attempt >= PUSH_TRIES) return void keep("failed", said(read));
       await sleep(PUSH_RETRY_MS);
     }
   };

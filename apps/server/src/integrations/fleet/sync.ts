@@ -92,7 +92,7 @@ export type CallTool = (params: CallToolParams) => Promise<CallToolReply>;
 
 export interface FleetSyncDeps {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "list" | "can" | "updatesWithApp" | "refresh">;
+  fleet: Pick<FleetIntegration, "request" | "list" | "can" | "updatesWithApp" | "refresh" | "check">;
   /** What a machine needs before it works on a task: the board's settings, and the task's images. */
   work?: Pick<RemoteWork, "syncSettings" | "observeSettings" | "sendImages" | "fetchImages" | "unpushed">;
   /** Sends a machine the board's Sail when it changed, so it runs the tasks it holds by it. */
@@ -482,14 +482,14 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         : [],
     );
     const { holds } = services();
-    const worked = [
-      ...(report?.branches ?? []),
-      holds.get(task.id)?.branch,
-      ...holds.unforked(task.id).map((lost) => lost.branch),
-    ].filter((name): name is string => !!name);
-    const active = linkBranches(links, { exclude: [task.integrationBranch], working: task.workingBranch }).filter(
-      (b) => !b.inactive,
+    const linked = linkBranches(links, { exclude: [task.integrationBranch], working: task.workingBranch });
+    const active = linked.filter((b) => !b.inactive);
+    const over = new Set(linked.filter((b) => b.inactive).map((b) => b.name));
+    // As the board last saw them, which may be from before their pull request merged.
+    const seen = [holds.get(task.id)?.branch, ...holds.unforked(task.id).map((lost) => lost.branch)].filter(
+      (name): name is string => !!name,
     );
+    const worked = [...(report?.branches ?? []), ...seen.filter((name) => !over.has(name))];
     const named = active.map((b) => b.name);
     // An open pull request's, or the fresh branch of an earlier hand-over: what the task's work is meant to go to.
     const heads = active
@@ -497,10 +497,16 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       .map((b) => b.name);
     const here = since === null ? [] : await branchesHere({ ...task, links: links.filter((l) => l.createdAt > since) });
     const retired = new Set(task.workingBranch?.retired ?? []);
-    const branches = [...here, ...worked.filter((name) => heads.includes(name)), ...heads, ...worked, ...named].filter(
-      (name) => !retired.has(name) && name !== task.integrationBranch,
-    );
-    return { from, branches: [...new Set(branches)], pullRequests };
+    const branches = [
+      ...here,
+      ...worked.filter((name) => heads.includes(name)),
+      ...heads,
+      ...worked,
+      ...named,
+      // Last, not left out: work may have gone on there after the merge.
+      ...seen,
+    ].filter((name) => !retired.has(name) && name !== task.integrationBranch);
+    return { from, branches: [...new Set(branches)], pullRequests, mergedHeads: mergedHeadsOf(links) };
   }
 
   /** The branches the task's links name on this computer, the one to go on from first. */
@@ -1057,7 +1063,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       await catchUp(from.id);
       return report;
     } catch (error) {
-      // It went away in the middle: the task leaves it as it would a machine that was away all along.
+      // It went away in the middle: the task leaves it as it would a machine that was away all along. Asked now, as a
+      // failed request doesn't end the connection and the next check of it may be half a minute off.
+      await deps.fleet.check(from.id).catch(() => {});
       if (!connectedTo(from.id)) return report;
       await keep(from.id, task.id);
       const refused = new AppError(

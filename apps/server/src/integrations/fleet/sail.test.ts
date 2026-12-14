@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { workingAgents } from "../../sail/automations/startPlanned.ts";
 import { createSailEngine } from "../../sail/engine.ts";
 import { boardPlacement, runnerPlacement } from "../../sail/placement.ts";
+import type { ShellRequest } from "../shellCommand.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asRunnerRequest } from "./runnerWork.ts";
@@ -442,6 +443,43 @@ describe("Sail on a machine", () => {
     expect(board.services.sail.runsForTask(first.id).find((r) => r.id === later.id)).toMatchObject({
       dedupeKey: "start:later",
       needsAttention: true,
+    });
+  });
+
+  it("stops a command the machine's own Sail runs for a task it has to give up", async () => {
+    const commands: ShellRequest[] = [];
+    const { board, runner, machine, first, project, runnerPass, sync } = await setup({
+      runner: {
+        runShell: (request) => {
+          commands.push(request);
+          // As a killed process does: it ends with no exit code.
+          return new Promise((resolve) => {
+            request.signal?.addEventListener("abort", () => resolve({ exitCode: null, output: "", timedOut: false }));
+          });
+        },
+      },
+    });
+    board.services.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "off" });
+    const custom = board.services.customAutomations.create({
+      name: "Deploy",
+      trigger: { kind: "status_change", to: "in_progress" },
+      action: { kind: "shell", command: "./deploy.sh" },
+    });
+    const key = `custom:${custom.id}`;
+    board.services.sail.setScope("project", project.id, key, { mode: "on" });
+    await board.integrations.fleetSync.handOver(first.id, machine.id, "user");
+    await sync();
+    runner.services.tasks.move(first.id, { status: "in_progress" }, "claude");
+    const passed = runnerPass();
+    await vi.waitFor(() => expect(commands).toHaveLength(1));
+    expect(commands[0]).toMatchObject({ command: "./deploy.sh", taskId: first.id });
+
+    const report = await runner.integrations.runnerHost.release.giveUp(first.id);
+    expect(report).toMatchObject({ stopped: ["a command"], left: [] });
+    await passed;
+    expect(runner.services.sail.runsForTask(first.id).find((r) => r.automation === key)).toMatchObject({
+      status: "skipped",
+      summary: expect.stringContaining("Stopped: "),
     });
   });
 

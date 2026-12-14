@@ -98,6 +98,24 @@ describe("forking a fresh branch", () => {
     expect(t.origin()["feature-laptop"]).toBe(later);
   });
 
+  it("doesn't go on from a branch that is where a pull request merged, unless one is open from it", async () => {
+    const t = setup();
+    const path = t.worktree("next", "main");
+    t.commit(path, "next.txt");
+    git(path, "push", "--quiet", "origin", "next");
+    const { feature } = t.origin();
+    const input = {
+      runGit: defaultRunGit,
+      root: t.repo.checkout,
+      branches: ["feature", "next"],
+      never: ["main"],
+      mergedHeads: [feature!],
+      machineName: "laptop",
+    };
+    expect(await forkBranch(input)).toMatchObject({ from: "next", retired: ["feature", "next"] });
+    expect(await forkBranch({ ...input, kept: ["feature"] })).toMatchObject({ from: "feature", base: feature });
+  });
+
   it("has no name to give when nothing was pushed, or only the default branch is left", async () => {
     const t = setup();
     expect(await fork(t.repo.checkout, ["gone"])).toEqual({ name: null, from: null, base: null, retired: ["gone"] });
@@ -268,6 +286,33 @@ describe("pushing leftover work", () => {
       branches: ["feature"],
     });
     expect(git(path, "log", "-1", "--format=%s")).toBe("wip: leftovers");
+  });
+
+  it("tries again when the branch can't be fetched, and doesn't take that for one that moved on", async () => {
+    const t = setup();
+    const path = t.worktree("feature");
+    const theirs = t.worktree("theirs", "origin/feature");
+    t.commit(theirs, "theirs.txt");
+    git(theirs, "push", "--quiet", "origin", "theirs:feature");
+    const tip = t.origin().feature!;
+    // The work goes on from what origin has, which this clone has no remote branch for yet.
+    git(path, "merge", "--quiet", "--ff-only", tip);
+    const last = t.commit(path, "mine.txt");
+    let fails = 2;
+    const flaky: RunGit = async (args, cwd) => {
+      if (args[0] !== "fetch" || fails === 0) return defaultRunGit(args, cwd);
+      fails -= 1;
+      return { code: 128, stdout: "", stderr: "connection reset" };
+    };
+    expect((await push(t, [path], { runGit: flaky })).pushed).toMatchObject([{ branch: "feature", count: 1 }]);
+    expect(t.origin().feature).toBe(last);
+
+    t.commit(path, "more.txt");
+    const down: RunGit = async (args, cwd) =>
+      args[0] === "fetch" ? { code: 128, stdout: "", stderr: "connection reset" } : defaultRunGit(args, cwd);
+    expect((await push(t, [path], { runGit: down })).kept).toEqual([
+      { path, branch: "feature", why: "failed", detail: "connection reset" },
+    ]);
   });
 
   it("knows a file that may hold a secret", () => {

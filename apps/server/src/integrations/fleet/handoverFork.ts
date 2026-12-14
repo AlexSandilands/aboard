@@ -37,6 +37,8 @@ export async function forkBranch(input: {
   /** The default branch: a base, not the task's work. */
   never: readonly string[];
   kept?: readonly string[];
+  /** What the task's merged pull requests ended at: a branch at one of them is retired, not gone on from. */
+  mergedHeads?: readonly string[];
   machineName: string;
 }): Promise<WorkingBranch> {
   const { runGit, root, machineName } = input;
@@ -62,7 +64,9 @@ export async function forkBranch(input: {
       return sha && ref?.startsWith("refs/heads/") ? [[ref.slice("refs/heads/".length), sha] as const] : [];
     }),
   );
-  const from = branches.find((name) => onOrigin.has(name));
+  // An open pull request's branch is gone on from all the same: what merged may have gone somewhere else.
+  const mergedAt = (name: string) => !input.kept?.includes(name) && input.mergedHeads?.includes(onOrigin.get(name)!);
+  const from = branches.find((name) => onOrigin.has(name) && !mergedAt(name));
   if (!from) return none;
   let base = onOrigin.get(from)!;
   const further = branches.filter((name) => name !== from && onOrigin.has(name) && !input.kept?.includes(name));
@@ -113,7 +117,15 @@ export function createTakeOver(deps: {
       const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
       // The board leaves an epic's integration branch out itself.
       const never = defaultBranch ? [defaultBranch] : [];
-      const made = await forkBranch({ runGit: deps.runGit, root, branches: fork.branches, never, kept, machineName });
+      const made = await forkBranch({
+        runGit: deps.runGit,
+        root,
+        branches: fork.branches,
+        never,
+        kept,
+        mergedHeads: fork.mergedHeads,
+        machineName,
+      });
       logInfo(
         log,
         "fleet",

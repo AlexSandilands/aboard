@@ -17,6 +17,14 @@ const SETTLE_MS = 15_000;
 export interface TaskStopper {
   /** `inner`, with each task's runs stoppable. Every run on this computer goes through it. */
   runner(inner: Runner): Runner;
+  /**
+   * `inner`, with each task's commands or scripts stoppable: those a custom automation runs on this computer. One a
+   * board asked its machine for is a job there, which is stopped as one.
+   */
+  command<R extends { taskId?: string | null; signal?: AbortSignal }, T>(
+    what: "command" | "script",
+    inner: (request: R) => Promise<T>,
+  ): (request: R) => Promise<T>;
   /** Stops what works on the task here. Never throws: what it couldn't stop is in `left`, as a short phrase each. */
   stop(taskId: string, reason: string): Promise<StoppedWork>;
 }
@@ -88,48 +96,62 @@ export function createTaskStopper(deps: {
     }
   };
 
+  /** Does something for a task so that `stop` can end it, through the signal it is given. */
+  const stoppable = async <T>(taskId: string, name: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    // Being given up to another machine (runnerRelease.ts): nothing new starts on it here.
+    if (deps.services().workingCopies.leaving(taskId)) {
+      throw new RunAbandonedError("the task is on another machine now");
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    let finished!: () => void;
+    const mine: Going = { name, controller, done: new Promise<void>((resolve) => (finished = resolve)) };
+    const all = going.get(taskId) ?? new Set();
+    going.set(taskId, all.add(mine));
+    try {
+      const result = await work(signal);
+      if (signal.aborted) throw signal.reason;
+      return result;
+    } catch (error) {
+      // However it ended, it was stopped.
+      throw signal.aborted ? signal.reason : error;
+    } finally {
+      all.delete(mine);
+      if (all.size === 0) going.delete(taskId);
+      finished();
+    }
+  };
+  const withSignal = (given: AbortSignal | undefined, signal: AbortSignal): AbortSignal =>
+    given ? AbortSignal.any([given, signal]) : signal;
+
   return {
     runner: (inner) => ({
       async start(request, update) {
         const { taskId } = request.run;
         if (!taskId) return inner.start(request, update);
-        // Being given up to another machine (runnerRelease.ts): nothing new starts on it here.
-        if (deps.services().workingCopies.leaving(taskId)) {
-          throw new RunAbandonedError("the task is on another machine now");
-        }
-        const controller = new AbortController();
-        const { signal } = controller;
-        let finished!: () => void;
-        const mine: Going = {
-          name: request.label ?? request.run.automation,
-          controller,
-          done: new Promise<void>((resolve) => (finished = resolve)),
-        };
-        const all = going.get(taskId) ?? new Set();
-        going.set(taskId, all.add(mine));
-        try {
+        return stoppable(taskId, request.label ?? request.run.automation, async (signal) => {
           const result = await inner.start(
             {
               ...request,
-              signal: request.signal ? AbortSignal.any([request.signal, signal]) : signal,
+              signal: withSignal(request.signal, signal),
               stillWanted: () => !signal.aborted && (request.stillWanted?.() ?? true),
             },
             update,
           );
-          if (!signal.aborted) return result;
           // Its thread started while it was being stopped.
-          await stopThreads(taskId, messageOf(signal.reason), { stopped: [], left: [] });
-          throw signal.reason;
-        } catch (error) {
-          // However it ended, it was stopped.
-          throw signal.aborted ? signal.reason : error;
-        } finally {
-          all.delete(mine);
-          if (all.size === 0) going.delete(taskId);
-          finished();
-        }
+          if (signal.aborted) await stopThreads(taskId, messageOf(signal.reason), { stopped: [], left: [] });
+          return result;
+        });
       },
     }),
+
+    command: (what, inner) => async (request) => {
+      const { taskId } = request;
+      if (!taskId) return inner(request);
+      return stoppable(taskId, `a ${what}`, (signal) =>
+        inner({ ...request, signal: withSignal(request.signal, signal) }),
+      );
+    },
 
     async stop(taskId, reason) {
       const out: StoppedWork = { stopped: [], left: [] };

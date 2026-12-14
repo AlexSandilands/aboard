@@ -418,6 +418,8 @@ export const HandoverFork = z.object({
    * taken by a new one from the fresh branch; any other stays as it is, its branch too.
    */
   pullRequests: z.array(z.object({ linkId: z.string(), url: z.string(), branch: z.string() })),
+  /** What the task's merged pull requests ended at: a branch still there has nothing left to go on with. */
+  mergedHeads: z.array(z.string()),
 });
 export type HandoverFork = z.infer<typeof HandoverFork>;
 

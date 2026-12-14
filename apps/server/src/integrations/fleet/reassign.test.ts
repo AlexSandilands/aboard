@@ -26,8 +26,9 @@ const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }, { title
 const typed = (events: readonly LogbookEntry[], type: string) =>
   events.filter((e) => e.type === type).map((e) => e.payload);
 
-const openSnapshot = (headRef: string, state = "open") =>
+const openSnapshot = (headRef: string, state = "open", headOid?: string) =>
   ({
+    ...(headOid ? { headOid } : {}),
     state,
     title: "Ship it",
     checks: "passing",
@@ -62,7 +63,7 @@ async function setup(laptopOverrides: IntegrationOverrides = {}) {
     runner: { sailGit: recording, log: { warn: () => {} } },
   });
   stops.push(pair.stop);
-  const { board, runner: engine, machine, sync, link } = pair;
+  const { board, runner: engine, machine, sync, link, net } = pair;
   const laptop = await pair.addRunner("laptop", {
     worktreesDir: join(repo.root, "laptop-worktrees"),
     integrations: { sailGit: recording, log: { warn: () => {} }, ...laptopOverrides },
@@ -141,7 +142,7 @@ async function setup(laptopOverrides: IntegrationOverrides = {}) {
     ran,
     sync,
     link,
-
+    net,
     onBoard,
     reassign,
     engineLetsGo,
@@ -268,6 +269,26 @@ describe("reassigning a task", () => {
     expect(typed(t.onBoard().events, "machine_gave_up")).toMatchObject([{ pushed: [{ commits: [{ sha: last }] }] }]);
   });
 
+  it("goes on without the old machine when it drops before the board has noticed", async () => {
+    const t = await setup();
+    t.commit("two.txt", "never pushed");
+    // No check of the link in between: the board still has it as connected.
+    t.net.up = false;
+    const detail = await t.reassign();
+    expect(detail.hold?.machineName).toBe("laptop");
+    expect(detail.workingBranch?.base).toBe(t.pushedSha);
+  });
+
+  it("stays with an old machine whose answer was lost but that is still there", async () => {
+    const t = await setup();
+    const last = t.commit("two.txt", "last work");
+    t.net.loseAnswers = 1;
+    await expect(t.reassign()).rejects.toThrow(/engine couldn't let go of/);
+    expect(t.onBoard().hold?.machineName).toBe("engine");
+    expect(t.engine.services.workingCopies.leaving(t.task.id)).toBe(false);
+    expect((await t.reassign()).workingBranch?.base).toBe(last);
+  });
+
   it("goes on from a branch the old machine pushes only as it lets go", async () => {
     const t = await setup();
     // Never pushed, and never seen by the board: the usual state in the middle of the work.
@@ -390,6 +411,9 @@ describe("reassigning a task", () => {
     await t.reassign();
     await t.engineLetsGo();
     const fresh = t.onBoard().workingBranch!.name!;
+    // The board last looked while the fresh branch was still what the work was on.
+    await t.board.integrations.fleetSync.readBranches(t.laptop.machine.id);
+    expect(t.board.services.holds.get(t.task.id)?.branch).toBe(fresh);
     const { links, tasks } = t.laptop.app.services;
     const url = "https://github.com/acme/app/pull/8";
     links.add(t.task.id, { value: url }, "claude");
@@ -402,6 +426,26 @@ describe("reassigning a task", () => {
     await t.readLaptop();
     const detail = await t.board.integrations.fleetSync.reassign(t.task.id, t.machine.id, "user");
     expect(detail.workingBranch?.from).toBe("follow-up");
+  });
+
+  it.each([
+    ["starts from the usual base when all that was pushed has merged", false],
+    ["goes on from a merged pull request's branch that has had work since", true],
+  ])("%s", async (_name, since) => {
+    const t = await setup();
+    const url = "https://github.com/acme/app/pull/7";
+    t.engine.services.links.add(t.task.id, { value: url }, "claude");
+    const link = t.engine.services.tasks.detail(t.task.id).links.find((l) => l.url === url)!;
+    t.engine.services.links.setSnapshot(link.id, openSnapshot(t.worktree.branch, "merged", t.pushedSha));
+    await t.sync();
+    const last = since ? t.commit("two.txt", "after the merge") : null;
+    if (since) git(t.worktree.path, "push", "--quiet", "origin", t.worktree.branch);
+    await t.link(false);
+    expect((await t.reassign()).workingBranch).toMatchObject({
+      from: since ? t.worktree.branch : null,
+      base: last,
+      retired: [t.worktree.branch],
+    });
   });
 
   it("isn't undone by what the old machine logs while the new one takes it", async () => {

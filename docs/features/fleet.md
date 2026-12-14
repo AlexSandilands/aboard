@@ -1365,7 +1365,8 @@ Run on menu) and a confirmation. Only the user does it: no tool and no automatio
   machine that isn't connected, can't take a fork (the `reassign` capability), hasn't the project set up, or
   hasn't given up this same task from an earlier time.
 - **An old machine that answers** finishes first, so the new one starts from all its work. If it can't let go, the
-  reassign is refused and the task stays. One that goes away in the middle is treated as away from the start.
+  reassign is refused and the task stays. One that goes away in the middle is treated as away from the start: when a
+  request to it fails, the board checks the connection before it decides which of the two it is.
 - **An old machine that is away, or too old for the call**, isn't waited for.
 - **The hold moves in the write that confirms the new one** (`holds.confirm` with `from`), so the task is never
   unheld. The old machine's loss is noted in the same write (`lost_holds`), its runs for the task end on the board, and the Logbook gets
@@ -1391,7 +1392,7 @@ work may be on, likeliest first, and the task's open pull requests.
   newer than the loss come first, before the lost machine's and its pull request's, which stays linked.
 - **Which branch.** An open pull request's head, or the fresh branch of an earlier hand-over; then the one the old machine names as it lets go (`GaveUp.branches`, the
   newest session or thread first, whichever just got work), or for one that is away the one its work was last seen on;
-  last what else the task's links name.
+  last what else the task's links name. A branch the board remembers whose pull request has merged or closed since comes after all of these.
   The board asks a connected machine every 3 minutes which branch each unfinished task is on (`readBranches`,
   `task_holds.branch`), since an away one can't be asked. The default branch and an epic's integration branch are bases
   and are never forked or pushed to.
@@ -1400,7 +1401,7 @@ work may be on, likeliest first, and the task's open pull requests.
   is a plain one. If origin can't be read or refuses it, the hand-over fails and the task stays. When another of the
   branches goes on from that one, the fork is made at the furthest: a session works on a branch of its own, and what it
   hadn't pushed to the task's branch goes to that one as its machine lets go. Another pull request's branch doesn't
-  count.
+  count. A branch that is still where its pull request merged (`mergedHeads`) is passed over: its work is in the base.
 - **Nothing pushed yet.** There is nothing to fork: the next agent starts a new branch from the task's usual base.
 - **The working branch** is on the task (`working_branch_json`, `WorkingBranch`): its name, where it was made from and the
   branches it replaces (`retired`). It travels in the task's state. Agents read it as `Branch:` in `get_task` and in the
@@ -1455,7 +1456,7 @@ goes with the machine's `released` entry, or once the machine no longer lists th
 | What | How it is stopped |
 | ---- | ----------------- |
 | A Sail run, the board's or the machine's own | Its process is ended, and the run ends as stopped |
-| A command, script or job | Cancelled, as from the board |
+| A command, script or job, the board's or the machine's own Sail's | Cancelled, as from the board |
 | A T3 Code thread in this machine's T3 Code | Interrupted; the thread and its worktree stay |
 | A CLI session in a worktree made for an agent | Its process is ended ([agent sessions](agent-sessions.md#ending-a-session)) |
 | A session in any other folder, or one an app runs | Left, and named: it may be the user's own |

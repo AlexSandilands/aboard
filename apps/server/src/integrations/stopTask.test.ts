@@ -111,8 +111,12 @@ describe("stopping a running task", () => {
     };
     await expect(stopper.runner(inner).start(request("task"), () => {})).rejects.toThrow(RunAbandonedError);
     expect(started).toBe(false);
+    const command = stopper.command("command", async () => (started = true));
+    await expect(command({ taskId: "task" })).rejects.toThrow(RunAbandonedError);
+    expect(started).toBe(false);
     // A run on no task isn't anyone's to give up.
     expect(await stopper.runner(inner).start(request(null), () => {})).toBe(RESULT);
+    expect(await command({ taskId: null })).toBe(true);
   });
 
   it("stops this computer's threads and the sessions in its worktrees, never one in the user's own checkout", async () => {
