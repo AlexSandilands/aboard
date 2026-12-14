@@ -65,7 +65,7 @@ export const DIGEST_FIELDS: SailField[] = [
     label: "Time",
     kind: "time",
     tier: "essential",
-    help: "When the daily digest is made, in the server's local time.",
+    help: "When the daily digest is made.",
   },
   { key: "weekdaysOnly", label: "Weekdays only", kind: "boolean", tier: "essential" },
   { key: "skill", label: "Digest skill", kind: "skill", builtinLabel: BUILTIN_DIGEST_SKILL_NAME },

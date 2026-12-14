@@ -38,6 +38,8 @@ export interface Effects {
   suggestions(): void;
   /** The added providers changed (publishes providers.changed). */
   providers(): void;
+  /** The board's time zone was set (publishes time_zone.changed). */
+  timeZone(zone: string): void;
   /** Appends a logbook_entries row and marks the task's card changed. */
   log(taskId: string, actor: string, type: string, payload?: Record<string, unknown>): void;
   /**
@@ -84,6 +86,7 @@ interface Pending {
   notificationsChanged: boolean;
   suggestions: boolean;
   providers: boolean;
+  timeZone: string | null;
 }
 
 export interface Core {
@@ -154,6 +157,9 @@ export function createCore(deps: {
     },
     providers: () => {
       p.providers = true;
+    },
+    timeZone: (zone) => {
+      p.timeZone = zone;
     },
     log: (taskId, actor, type, payload) => {
       repos.logbook.append(taskId, nowIso(), actor, type, payload);
@@ -260,6 +266,8 @@ export function createCore(deps: {
       if (!p.tasks.has(taskId) && !p.deletedTasks.has(taskId)) events.push({ type: "task.detail_changed", taskId });
     }
     if (p.labelColors) events.push({ type: "labels.colors_changed", labelColors: repos.labels.colors() });
+    // Before sail.changed, which has windows refetch the schedules they show in it.
+    if (p.timeZone) events.push({ type: "time_zone.changed", timeZone: p.timeZone });
     if (p.sail) events.push({ type: "sail.changed", sail: loadSailStatus(repos) });
     if (p.suggestions) events.push({ type: "suggestions.changed", open: repos.suggestions.openCount() });
     if (p.providers) {
@@ -302,6 +310,7 @@ export function createCore(deps: {
         notificationsChanged: false,
         suggestions: false,
         providers: false,
+        timeZone: null,
       };
       pending = p;
       let result: T;

@@ -60,6 +60,8 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   are its `variables_json` column, which goes with the project) are exported, and so is `generalProjectId` (which project is General), so a
   restore doesn't make a second one; a dump from before General existed gets a new one on the next start;
   its pause (`sailPaused`) isn't, so restoring a backup can't lift Pause Sail.
+  Neither is a cloud board's time zone (`timeZone`): the first browser to open a restored one gives it a new one
+  ([Cortex](cortex.md#time-zone)).
 - **Sail runs** are history, so they stay out; Sail's settings go in ([sail](sail.md)). The same
   goes for deleting them: the run history page deletes runs by hand ([sail](sail.md#run-history)), and a
   backup can't bring them back.

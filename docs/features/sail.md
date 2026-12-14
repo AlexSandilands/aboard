@@ -144,6 +144,10 @@ from a machine. The rest of the engine settings are shared. See
 Quiet hours and the caps only hold back automations with `needsAgent`; board-only actions (archiving a card)
 go ahead.
 
+On a board in the cloud, "local" is the board's [time zone](cortex.md#time-zone) for what the board does itself and for
+muted pop-ups, and each machine's own clock for its agents. So one quiet hours window is read by two clocks, which the
+limits' texts say.
+
 #### Agent defaults
 
 `agentDefaults` (`SailAgentDefaults` in contracts) is the runner, budget, timeout and T3 access every agent
@@ -522,14 +526,15 @@ effectively off, and dropped its settings rows.
 
 - A rule has a name, a template (board-wide or the project's, with a title pattern), a schedule, whether its tasks
   carry the Sail flag (On), and an enabled switch. The schedule is `weekly` (weekdays and a time) or `every`
-  (N days from a start date, at a time), in the server's local time (`nextDue` and `latestDue` in
+  (N days from a start date, at a time), in the server's local time, which on a board in the cloud is its
+  [time zone](cortex.md#time-zone) (`nextDue` and `latestDue` in
   `packages/contracts/src/recurring.ts`). Slots are found by calendar day, so a DST change never shifts them: a
   time the clock skips runs an hour later, a repeated one runs the first time.
 - `check` returns, per enabled rule, the latest slot after the rule's cursor `last_due_at` that is due. Only the
   latest: after downtime of the board there is one catch-up task, not one per missed slot. The dedupe key is
   `recurring:<ruleId>:<slot>`. The cursor and the key hold the slot as a local wall-clock stamp
   (`2026-10-12T09:00:00`, `localStamp`), not an instant, so a machine that moves to another time zone doesn't see a
-  handled slot as new.
+  handled slot as new. Changing a cloud board's time zone sets the cursor to now on the new clock (`clockMoved`).
 - `act` creates the task through `services.tasks.create` with the template: Planned when the template has a plan,
   Backlog otherwise, flagged On when the rule says so, under the actor `sail`, then adds the note "Created by
   Sail from recurring rule <name>". The title and description render `{{date}}` and `{{project}}` as of when the
@@ -1546,10 +1551,10 @@ board-level automation: its switch, time and options are the board's (a project'
 project switched **Off** at its own scope is left out. A project set to On while the board isn't does nothing.
 Needs no agent unless the mode asks for one, and is off until switched on.
 
-- **When.** Daily at `time` (default 09:00, server local time), optionally weekdays only; and on demand (below).
+- **When.** Daily at `time` (default 09:00, server local time, or a cloud board's [time zone](cortex.md#time-zone)), optionally weekdays only; and on demand (below).
   `check` asks `dueDigestSlot` (contracts) for the latest slot at or before now that is after both the newest
   digest (any trigger, so one made by hand counts as that day's) and the last change to the automation's board
-  settings (so switching it on, or moving its time, owes nothing for a slot that passed before). Only the latest
+  settings (so switching it on, or moving its time, owes nothing for a slot that passed before), and after the last change of a cloud board's time zone. Only the latest
   slot: after downtime there is one digest covering all of it. The dedupe key is `digest:<slot as a localStamp>`.
 - **Period.** From where the previous digest ended (`to`) to now; the first digest covers the last 24 hours.
 - **Plain** (`sail/digestBuilder.ts`, pure; the data comes from `digests.collect`), grouped by project, with

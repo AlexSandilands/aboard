@@ -1,5 +1,6 @@
 import type { Digest } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { clockOf } from "~/lib/boardClock.logic";
 import {
   digestButtonText,
   digestFacts,
@@ -34,6 +35,16 @@ describe("formatDigestPeriod", () => {
     expect(formatDigestPeriod({ from: local(10, 17, 9), to: local(10, 18, 17, 30) })).toBe(
       "Sat 17 Oct 09:00 to Sun 18 Oct 17:30",
     );
+  });
+
+  it("goes by the board's clock, named when the browser is in another zone", () => {
+    const period = { from: "2026-10-17T08:00:00.000Z", to: "2026-10-18T08:00:00.000Z" };
+    const london = clockOf("Europe/London", "Asia/Tokyo");
+    expect(formatDigestPeriod(period, london)).toBe("Sat 17 Oct 09:00 to Sun 18 Oct 09:00 (Europe/London)");
+    expect(formatDigestPeriod(period, clockOf("Europe/London", "Europe/London"))).toBe(
+      "Sat 17 Oct 09:00 to Sun 18 Oct 09:00",
+    );
+    expect(digestOptionLabel({ to: period.to, readAt: null }, london)).toBe("Sun 18 Oct 09:00 · unread");
   });
 
   it("writes midnight as 00:00 and shortens September to Sep", () => {

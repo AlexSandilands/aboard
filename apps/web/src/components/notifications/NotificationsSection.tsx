@@ -5,7 +5,7 @@ import { Switch } from "~/components/ui/switch";
 import { SettingsLink, SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useUpdateSettings } from "~/state/mutations";
-import { useSailOverview } from "~/state/queries";
+import { useBoardClock, useSailOverview } from "~/state/queries";
 import { describeQuietHours } from "./notifications.logic";
 
 /** Settings → Notifications: which events are recorded, quiet hours, and the browser's permission. */
@@ -14,6 +14,7 @@ export function NotificationsSection({ settings }: { settings: AppSettings }) {
   const { kinds, muteInQuietHours } = settings.notifications;
   // Sail owns the window; this only reads it to say what the mute switch follows.
   const sail = useSailOverview();
+  const clock = useBoardClock();
   return (
     <SettingsSection id="board.notifications.settings" title="Notifications">
       <SettingsRow
@@ -44,7 +45,7 @@ export function NotificationsSection({ settings }: { settings: AppSettings }) {
         description={
           <>
             No pop-up while quiet hours are on; they still land in the inbox.{" "}
-            {sail.data ? `${describeQuietHours(sail.data.engine.quietHours)} ` : null}
+            {sail.data ? `${describeQuietHours(sail.data.engine.quietHours, clock)} ` : null}
             <SettingsLink to="sail.limits.quiet-hours">Set quiet hours</SettingsLink>
           </>
         }

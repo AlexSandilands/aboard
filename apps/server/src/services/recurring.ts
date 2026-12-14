@@ -1,4 +1,5 @@
 import {
+  SAIL_RECURRING,
   localStamp,
   nextDue,
   type CreateRecurringRuleInput,
@@ -20,6 +21,9 @@ export interface RecurringHandled {
   taskId?: string;
 }
 
+/** The dedupe key of a rule's slot (a `localStamp`): the same time on a clock keeps one key whatever the zone. */
+export const recurringSlotKey = (ruleId: string, dueAt: string): string => `recurring:${ruleId}:${dueAt}`;
+
 /** The rules of the Recurring tasks automation, per project (docs/features/sail.md). Edited by the user only. */
 export interface RecurringService {
   /** A project's rules, oldest first, with when each is next due. */
@@ -37,6 +41,11 @@ export interface RecurringService {
    * Sail paused aren't caught up. Only downtime of the board itself gets a catch-up.
    */
   restart(projectIds: readonly string[]): void;
+  /**
+   * Starts every rule from now on a clock that just went to another zone, forwards or back. A slot that was dealt with
+   * and comes round again on the new clock stays dealt with.
+   */
+  clockMoved(): void;
   /** Records that the automation dealt with a slot (created a task, skipped it or failed), so the next one is after it. */
   handled(id: string, done: RecurringHandled): void;
 }
@@ -169,6 +178,30 @@ export function createRecurringService(
             if (!rule.enabled || rule.lastDueAt >= stamp) continue;
             repos.sailRecurring.update({ ...rule, lastDueAt: stamp, updatedAt: nowIso() });
           }
+        }
+        fx.sail();
+      });
+    },
+
+    clockMoved() {
+      core.write((fx) => {
+        const now = localStamp(new Date());
+        for (const rule of repos.sailRecurring.all()) {
+          const handled = (stamp: string) =>
+            repos.sailRuns.exists(SAIL_RECURRING, recurringSlotKey(rule.id, stamp), false);
+          let lastDueAt = now;
+          // Going west leaves slots ahead that already ran. Their keys would keep them from running twice, but a
+          // marker before them would show the rule as due all the while.
+          if (rule.lastDueAt > now) {
+            if (handled(rule.lastDueAt)) lastDueAt = rule.lastDueAt;
+            let slot = nextDue(rule.schedule, now);
+            while (slot && localStamp(slot) <= rule.lastDueAt) {
+              const stamp = localStamp(slot);
+              if (stamp > lastDueAt && handled(stamp)) lastDueAt = stamp;
+              slot = nextDue(rule.schedule, stamp);
+            }
+          }
+          if (lastDueAt !== rule.lastDueAt) repos.sailRecurring.update({ ...rule, lastDueAt, updatedAt: nowIso() });
         }
         fx.sail();
       });

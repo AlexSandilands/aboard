@@ -9,6 +9,7 @@ import {
   type RecurringSchedule,
   type TaskTemplate,
 } from "@repo/contracts";
+import { zonedFormat } from "~/lib/boardClock.logic";
 
 /** A rule as the editor holds it: numbers and dates as typed. */
 export interface RuleForm {
@@ -112,7 +113,7 @@ export function formToInput(form: RuleForm): RuleFormResult {
 export const usableTemplates = (templates: readonly TaskTemplate[], projectId: string): TaskTemplate[] =>
   templates.filter((t) => (t.projectId === null || t.projectId === projectId) && t.titlePattern.trim() !== "");
 
-const WHEN = new Intl.DateTimeFormat(undefined, {
+const WHEN = zonedFormat(undefined, {
   weekday: "short",
   day: "numeric",
   month: "short",
@@ -123,13 +124,18 @@ const WHEN = new Intl.DateTimeFormat(undefined, {
 /**
  * "Mon, 19 Oct, 09:00", or what is happening when the slot has already come. `running` is whether the rules of the
  * project act at all (the automation on, Sail not paused); without it a slot that came stays "Not running"
- * rather than "Due now".
+ * rather than "Due now". `timeZone` is the board's, when it has one of its own.
  */
-export function nextDueLabel(rule: RecurringRuleView, running: boolean, now: Date = new Date()): string {
+export function nextDueLabel(
+  rule: RecurringRuleView,
+  running: boolean,
+  now: Date = new Date(),
+  timeZone?: string,
+): string {
   if (!rule.enabled) return "Paused";
   if (!rule.nextDueAt) return "No upcoming slot";
   const due = new Date(rule.nextDueAt);
-  if (due.getTime() > now.getTime()) return WHEN.format(due);
+  if (due.getTime() > now.getTime()) return WHEN(timeZone).format(due);
   return running ? "Due now" : "Not running";
 }
 

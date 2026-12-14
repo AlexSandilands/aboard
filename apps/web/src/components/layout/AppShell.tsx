@@ -17,6 +17,7 @@ import { AppDialogs } from "~/components/settings/AppDialogs";
 import { ThemeEditorHost } from "~/components/settings/ThemeEditorHost";
 import { isEditorPath } from "~/components/settings/settingsNav.logic";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useFillTimeZone } from "~/components/settings/useFillTimeZone";
 import { AppSidebar } from "~/components/sidebar/AppSidebar";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail, useSidebar } from "~/components/ui/sidebar";
 import { isReadOnly } from "~/state/connection";
@@ -54,6 +55,7 @@ export function AppShell({
 }) {
   useBoardEvents();
   useNotificationDelivery();
+  useFillTimeZone();
 
   return (
     <SidebarProvider className="h-dvh! min-h-0!">

@@ -583,7 +583,8 @@ automation off. A dot marks unread digests (with screen-reader text "Digest of w
 icon becomes a spinner while a run of the `digest` automation is active; it stays clickable then, so older digests
 can still be read. It opens the panel (`DigestDialog`, opened by `digestOpen` in `useDialogs`):
 
-- The newest digest: its period in local time, a badge for Plain or Summarised, whether it was made on the schedule
+- The newest digest: its period in local time (a cloud board's [time zone](cortex.md#time-zone), named when the browser is in
+  another), a badge for Plain or Summarised, whether it was made on the schedule
   or on request, the cost when there is one, and the `note` (why a summary came out plain) as a muted line. The
   body is Markdown through the app's shared `Markdown` component with `taskLinks`: a `#N` that is a task on the
   board becomes a link that closes the panel and opens the task (`taskRefs.logic.ts`, a remark plugin that skips
