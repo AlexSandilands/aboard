@@ -3,6 +3,7 @@ import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { SailAutomationsTab } from "~/components/sail/SailPage";
 import { DesktopAppSection } from "~/components/desktop/DesktopAppSection";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
@@ -45,13 +46,20 @@ function GroupPage({ group }: { group: SettingsGroupId }) {
     <>
       <SettingsTopBar group={group} />
       <SettingsScroller>
-        <GroupContent group={group} />
+        {group === "sail" ? (
+          // Mostly for reading: its parts switch off their own controls.
+          <SailAutomationsTab />
+        ) : (
+          <EditingControls className="space-y-8">
+            <GroupContent group={group} />
+          </EditingControls>
+        )}
       </SettingsScroller>
     </>
   );
 }
 
-function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> }) {
+function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail"> }) {
   switch (group) {
     case "board":
       return (
@@ -81,8 +89,6 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> })
       return <TasksContent />;
     case "agents":
       return <AgentsContent />;
-    case "sail":
-      return <SailAutomationsTab />;
     case "integrations":
       return <IntegrationsContent />;
   }

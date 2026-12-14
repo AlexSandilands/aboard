@@ -65,6 +65,11 @@ While offline:
   around a whole section, since nothing inside can undo it; dragging, the menus' items and the shortcuts ask
   `useReadOnly`. `api()` refuses every request that isn't a GET, which catches whatever they
   miss. A text being written stays open with what was typed.
+- In Settings the header, with Close and the way back, and the list stay on. A page that is one form (Tasks, a project's
+  sections, an editor) is switched off whole; Sail's automations and runs are mostly for reading, so there only the
+  controls that change something are.
+- A task that wasn't opened before says so instead of loading. The browser may not even ask for it: without a network
+  TanStack Query holds a query back.
 - What only reads goes on working: tasks already loaded, the plan's phases and notes, links and what
   copies them, filters, the search. Nothing is stored, so a reload needs the
   server.

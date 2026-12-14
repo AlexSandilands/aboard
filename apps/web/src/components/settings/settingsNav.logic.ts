@@ -385,23 +385,30 @@ const NOT_IN_CLOUD: ReadonlyArray<string> = [
   "integrations.fleet.runner",
 ];
 
+/** Sections a board in the cloud leaves out whole, with no note in their place. */
+const SECTIONS_NOT_IN_CLOUD: ReadonlySet<string> = new Set(["project.checks"]);
+
 /** Whether the page has the row, here or on a board in the cloud, so that search only finds what is there. */
 export function rowIsShown(id: string, inCloud: boolean): boolean {
   if (!inCloud) return !CLOUD_ONLY_ROWS.has(id);
   // The sections themselves have a place in the list (two dots make a row).
-  if (id.split(".").length < 3) return true;
+  if (id.split(".").length < 3) return !SECTIONS_NOT_IN_CLOUD.has(id);
   return !NOT_IN_CLOUD.some((gone) => id === gone || id.startsWith(`${gone}.`) || id.startsWith(`${gone}-`));
 }
 
 /**
  * The sub-sections the list shows for a group: on Agents only Providers until the user adds one, since Models and
- * Operations have nothing to set without one; Board's Desktop app only in the desktop shell.
+ * Operations have nothing to set without one; Board's Desktop app only in the desktop shell; and
+ * none that a board in the cloud leaves out.
  */
 export function visibleSections(
   group: SettingsGroupDef,
   added: ReadonlyArray<{ id: ProviderId }> | undefined,
   desktop = false,
+  inCloud = false,
 ): ReadonlyArray<SettingsSectionDef> {
+  if (inCloud && group.sections.some((s) => SECTIONS_NOT_IN_CLOUD.has(s.id)))
+    return group.sections.filter((s) => !SECTIONS_NOT_IN_CLOUD.has(s.id));
   if (group.id === "board")
     return desktop ? group.sections : group.sections.filter((s) => !DESKTOP_ONLY_SECTIONS.has(s.id));
   if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;

@@ -1,5 +1,6 @@
 import { canRetryRun, type SailRun } from "@repo/contracts";
 import { ChevronRightIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import type { ReactNode } from "react";
 import { MachineLabel } from "~/components/sessions/MachineLabel";
 import { isWebUrl } from "~/components/task/links.logic";
@@ -269,16 +270,18 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 function RetryButton({ runId }: { runId: string }) {
   const retry = useRetrySailRun();
   return (
-    <Button
-      size="xs"
-      variant="outline"
-      className="shrink-0"
-      disabled={retry.isPending}
-      title="Let Sail try this again on its next pass"
-      onClick={() => retry.mutate(runId)}
-    >
-      <RotateCwIcon />
-      Retry
-    </Button>
+    <EditingControls>
+      <Button
+        size="xs"
+        variant="outline"
+        className="shrink-0"
+        disabled={retry.isPending}
+        title="Let Sail try this again on its next pass"
+        onClick={() => retry.mutate(runId)}
+      >
+        <RotateCwIcon />
+        Retry
+      </Button>
+    </EditingControls>
   );
 }

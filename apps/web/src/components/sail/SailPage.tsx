@@ -20,6 +20,7 @@ import {
   XCircleIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import {
   SettingsGroup,
   SettingsNote,
@@ -107,7 +108,9 @@ export function SailTabPage({ tab, children }: { tab: Exclude<Tab, "automations"
 export function SailLimitsPage() {
   return (
     <SailTabPage tab="limits">
-      <SailLimits />
+      <EditingControls className="space-y-6">
+        <SailLimits />
+      </EditingControls>
     </SailTabPage>
   );
 }
@@ -215,17 +218,19 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
           : "Sail does nothing until you switch an automation on."}
       </span>
       <span className="ms-auto flex items-center gap-1">
-        <Button
-          id="sail.automations.pause-sail"
-          size="xs"
-          variant={paused ? "outline" : "ghost-muted"}
-          className={cn("scroll-mt-4", paused && "border-warning/50 bg-warning/8 text-warning-foreground")}
-          disabled={setPaused.isPending}
-          onClick={() => setPaused.mutate(!paused)}
-        >
-          {paused ? <PlayIcon /> : <PauseIcon />}
-          {paused ? "Resume" : "Pause Sail"}
-        </Button>
+        <EditingControls>
+          <Button
+            id="sail.automations.pause-sail"
+            size="xs"
+            variant={paused ? "outline" : "ghost-muted"}
+            className={cn("scroll-mt-4", paused && "border-warning/50 bg-warning/8 text-warning-foreground")}
+            disabled={setPaused.isPending}
+            onClick={() => setPaused.mutate(!paused)}
+          >
+            {paused ? <PlayIcon /> : <PauseIcon />}
+            {paused ? "Resume" : "Pause Sail"}
+          </Button>
+        </EditingControls>
         <Button size="xs" variant="ghost-muted" onClick={() => openSettings("sail.limits")}>
           Limits
         </Button>
@@ -275,14 +280,16 @@ function NeedsYou({
           description={`${pause.reason} · ${formatRelativeTimeLabel(pause.pausedAt)}`}
           control={
             <>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={resume.isPending}
-                onClick={() => resume.mutate({ automation: pause.automation, projectId: pause.projectId })}
-              >
-                Resume
-              </Button>
+              <EditingControls>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={resume.isPending}
+                  onClick={() => resume.mutate({ automation: pause.automation, projectId: pause.projectId })}
+                >
+                  Resume
+                </Button>
+              </EditingControls>
               <Button size="xs" variant="ghost-muted" onClick={() => onSelect(pause.automation)}>
                 Open
               </Button>
@@ -305,24 +312,28 @@ function NeedsYou({
                 control={
                   <>
                     {canRetryRun(need.run) && !pausedForRun(autoPaused, need.run) ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={retry.isPending}
-                        onClick={() => retry.mutate(need.run.id)}
-                      >
-                        Retry
-                      </Button>
+                      <EditingControls>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={retry.isPending}
+                          onClick={() => retry.mutate(need.run.id)}
+                        >
+                          Retry
+                        </Button>
+                      </EditingControls>
                     ) : null}
                     <AskToFix run={need.run} automationTitle={need.title} task={need.task} />
-                    <Button
-                      size="xs"
-                      variant="ghost-muted"
-                      disabled={dismissRun.isPending}
-                      onClick={() => dismissRun.mutate(need.run.id)}
-                    >
-                      Dismiss
-                    </Button>
+                    <EditingControls>
+                      <Button
+                        size="xs"
+                        variant="ghost-muted"
+                        disabled={dismissRun.isPending}
+                        onClick={() => dismissRun.mutate(need.run.id)}
+                      >
+                        Dismiss
+                      </Button>
+                    </EditingControls>
                   </>
                 }
               />
@@ -356,14 +367,16 @@ function NeedsYou({
                     >
                       Review
                     </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost-muted"
-                      disabled={dismissDraft.isPending}
-                      onClick={() => dismissDraft.mutate(need.draftId)}
-                    >
-                      Dismiss
-                    </Button>
+                    <EditingControls>
+                      <Button
+                        size="xs"
+                        variant="ghost-muted"
+                        disabled={dismissDraft.isPending}
+                        onClick={() => dismissDraft.mutate(need.draftId)}
+                      >
+                        Dismiss
+                      </Button>
+                    </EditingControls>
                   </>
                 }
               />
@@ -421,22 +434,26 @@ function NeedsYou({
           }
           control={
             <>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={hint.pending}
-                onClick={() => void hint.apply(h, h.automation ? targetFor(h.automation) : undefined)}
-              >
-                {h.action.label}
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                disabled={hint.dismiss.isPending}
-                onClick={() => hint.dismiss.mutate(h.id)}
-              >
-                Dismiss
-              </Button>
+              <EditingControls>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={hint.pending}
+                  onClick={() => void hint.apply(h, h.automation ? targetFor(h.automation) : undefined)}
+                >
+                  {h.action.label}
+                </Button>
+              </EditingControls>
+              <EditingControls>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={hint.dismiss.isPending}
+                  onClick={() => hint.dismiss.mutate(h.id)}
+                >
+                  Dismiss
+                </Button>
+              </EditingControls>
             </>
           }
         />

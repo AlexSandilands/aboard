@@ -2,6 +2,7 @@ import type { Project } from "@repo/contracts";
 import { ClockIcon, FolderIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { withTrailingSeparator } from "~/components/command/palette.logic";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import {
@@ -82,7 +83,9 @@ export function ProjectSettingsPage() {
           </SettingsGroup>
         ) : (
           // Keyed so per-project drafts (the name field, the folder browser) start fresh on a switch.
-          <ProjectSections key={project.id} project={project} />
+          <EditingControls key={project.id} className="space-y-8">
+            <ProjectSections project={project} />
+          </EditingControls>
         )}
       </SettingsScroller>
     </>

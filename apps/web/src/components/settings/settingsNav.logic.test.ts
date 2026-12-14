@@ -108,6 +108,13 @@ describe("providers in the list", () => {
     expect(visibleSections(board, undefined).map((s) => s.id)).not.toContain("board.desktop");
     expect(visibleSections(board, undefined, true).map((s) => s.id)).toContain("board.desktop");
   });
+
+  it("leaves a project's checks out in the cloud, where it has no folder to check", () => {
+    const ids = (inCloud: boolean) =>
+      visibleSections(settingsGroup("project"), undefined, false, inCloud).map((s) => s.id);
+    expect(ids(false)).toContain("project.checks");
+    expect(ids(true)).toEqual(ids(false).filter((id) => id !== "project.checks"));
+  });
 });
 
 describe("editorListSection", () => {
@@ -237,5 +244,7 @@ describe("rowIsShown", () => {
     expect(rowIsShown("tasks.new-tasks.import-budget", true)).toBe(false);
     expect(rowIsShown("project.overrides.plan-skill", true)).toBe(true);
     expect(rowIsShown("integrations.fleet.list", true)).toBe(true);
+    expect(rowIsShown("project.checks", true)).toBe(false);
+    expect(rowIsShown("project.checks", false)).toBe(true);
   });
 });

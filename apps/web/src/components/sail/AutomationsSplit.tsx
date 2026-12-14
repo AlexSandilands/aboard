@@ -60,6 +60,7 @@ import {
   SplitListItem,
 } from "~/components/settings/agents/SplitCard";
 import { FROM_SETTINGS_LIST } from "~/components/settings/settingsNavigation";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { AskAgentMenu } from "~/components/handoff/HandoffActions";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -334,11 +335,13 @@ export function AutomationsSplit({
             ))}
             <div className="flex items-center gap-1 pe-2 sm:pe-3">
               <div className="min-w-0 flex-1">
-                <SplitListAction
-                  icon={<PlusIcon className="size-4 shrink-0" />}
-                  label="Add automation"
-                  onClick={() => setAdding(true)}
-                />
+                <EditingControls>
+                  <SplitListAction
+                    icon={<PlusIcon className="size-4 shrink-0" />}
+                    label="Add automation"
+                    onClick={() => setAdding(true)}
+                  />
+                </EditingControls>
               </div>
               <AskAgentMenu
                 label="Ask an agent to write an automation"
@@ -406,26 +409,28 @@ function ListRow({
         // Recurring tasks has no switch: each of its rules has its own, in the detail.
         trailing={
           automation.alwaysOn ? null : (
-            <Switch
-              size="sm"
-              aria-label={
-                state === "mixed"
-                  ? `${automation.title}: off for the board, ${onInProjectsText(reach)}`
-                  : `${automation.title} on for the board`
-              }
-              checked={on}
-              mixed={state === "mixed"}
-              // On somewhere, so the track takes a tint of On rather than the plain Off of a mixed selection.
-              className="data-[mixed]:bg-primary/45"
-              // Either way it waits for the scopes: switching on drops Only in…'s rows, switching off asks about them.
-              disabled={pending || !board.ready || (!on && state !== "mixed" && Boolean(automation.blocked))}
-              title={!on && state !== "mixed" && automation.blocked ? automation.blocked : undefined}
-              // Back on in the mode it was last on in, or Preview for one that has never run. A mixed switch is on
-              // somewhere, so a click switches it off.
-              onCheckedChange={(next) =>
-                next && state !== "mixed" ? board.set(restoreMode(entry, lastRun !== undefined)) : board.switchOff()
-              }
-            />
+            <EditingControls>
+              <Switch
+                size="sm"
+                aria-label={
+                  state === "mixed"
+                    ? `${automation.title}: off for the board, ${onInProjectsText(reach)}`
+                    : `${automation.title} on for the board`
+                }
+                checked={on}
+                mixed={state === "mixed"}
+                // On somewhere, so the track takes a tint of On rather than the plain Off of a mixed selection.
+                className="data-[mixed]:bg-primary/45"
+                // Either way it waits for the scopes: switching on drops Only in…'s rows, switching off asks about them.
+                disabled={pending || !board.ready || (!on && state !== "mixed" && Boolean(automation.blocked))}
+                title={!on && state !== "mixed" && automation.blocked ? automation.blocked : undefined}
+                // Back on in the mode it was last on in, or Preview for one that has never run. A mixed switch is on
+                // somewhere, so a click switches it off.
+                onCheckedChange={(next) =>
+                  next && state !== "mixed" ? board.set(restoreMode(entry, lastRun !== undefined)) : board.switchOff()
+                }
+              />
+            </EditingControls>
           )
         }
       />
@@ -524,15 +529,19 @@ function AutomationDetail({
         actions={
           <>
             {switchless ? null : (
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                disabled={pending || !board.ready || (!on && !mixed && Boolean(automation.blocked))}
-                // A mixed automation runs somewhere, so this switches it off, as its list switch does.
-                onClick={() => (on || mixed ? board.switchOff() : board.set(restoreMode(entry, lastRun !== undefined)))}
-              >
-                {on || mixed ? "Switch off" : "Switch on"}
-              </Button>
+              <EditingControls>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={pending || !board.ready || (!on && !mixed && Boolean(automation.blocked))}
+                  // A mixed automation runs somewhere, so this switches it off, as its list switch does.
+                  onClick={() =>
+                    on || mixed ? board.switchOff() : board.set(restoreMode(entry, lastRun !== undefined))
+                  }
+                >
+                  {on || mixed ? "Switch off" : "Switch on"}
+                </Button>
+              </EditingControls>
             )}
             <AskToChange
               automation={automation}
@@ -591,14 +600,16 @@ function AutomationDetail({
                 <>
                   <span className="font-medium text-foreground">Off for the board.</span> {onInProjectsText(reach)},{" "}
                   {reach.projects.length === 1 ? "which sets its own" : "which set their own"}.{" "}
-                  <button
-                    type="button"
-                    className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
-                    disabled={pending || !board.ready}
-                    onClick={board.offEverywhere}
-                  >
-                    Turn off everywhere
-                  </button>
+                  <EditingControls>
+                    <button
+                      type="button"
+                      className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
+                      disabled={pending || !board.ready}
+                      onClick={board.offEverywhere}
+                    >
+                      Turn off everywhere
+                    </button>
+                  </EditingControls>
                 </>
               ) : (
                 modeDescription(boardSwitchValue(entry.mode) as "off" | "preview" | "on", automation, checkScript)
@@ -607,23 +618,27 @@ function AutomationDetail({
             infoLabel="More about Mode"
             info="The board's own setting: a project or epic that sets its own beats it. Off: nothing runs. Preview: each time it would act, a run marked Preview is recorded instead; no agent starts and nothing on the board or on GitHub changes. A custom automation's check script is the exception: it runs for real. New, imported and drafted automations save in Preview."
             control={
-              <ModeSwitch
-                label={`${automation.title} for the board`}
-                modes={BOARD_MODES}
-                value={boardSwitchValue(entry.mode)}
-                disabled={pending || (!on && !board.ready)}
-                blocked={automation.blocked}
-                onChange={board.set}
-              />
+              <EditingControls>
+                <ModeSwitch
+                  label={`${automation.title} for the board`}
+                  modes={BOARD_MODES}
+                  value={boardSwitchValue(entry.mode)}
+                  disabled={pending || (!on && !board.ready)}
+                  blocked={automation.blocked}
+                  onChange={board.set}
+                />
+              </EditingControls>
             }
           />
         )}
       </DetailSection>
-      {switchless ? <RecurringRulesByProject /> : null}
-      {switchless ? null : (
-        <WhereItRuns automation={automation} everywhereMode={restoreMode(entry, lastRun !== undefined)} />
-      )}
-      {custom?.trigger.kind === "schedule" ? <RunsOnSection custom={custom} /> : null}
+      <EditingControls className="space-y-5">
+        {switchless ? <RecurringRulesByProject /> : null}
+        {switchless ? null : (
+          <WhereItRuns automation={automation} everywhereMode={restoreMode(entry, lastRun !== undefined)} />
+        )}
+        {custom?.trigger.kind === "schedule" ? <RunsOnSection custom={custom} /> : null}
+      </EditingControls>
       {automation.key === SAIL_ORCHESTRATE ? (
         <p className="px-3 text-xs text-muted-foreground sm:px-4">
           Each lane&apos;s pill also shows Orchestrate&apos;s next check and has Run now.
@@ -635,11 +650,13 @@ function AutomationDetail({
         </DetailSection>
       ) : null}
       {off ? null : <WeekSection automation={automation.key} />}
-      {automation.key === SAIL_MERGE_EPIC_PRS ? (
-        <MergeTargets automation={automation} entry={entry} rejected={rejected} onConfig={onConfig} />
-      ) : essential.length > 0 ? (
-        <DetailSection title="Settings">{essential.map(field)}</DetailSection>
-      ) : null}
+      <EditingControls className="space-y-5">
+        {automation.key === SAIL_MERGE_EPIC_PRS ? (
+          <MergeTargets automation={automation} entry={entry} rejected={rejected} onConfig={onConfig} />
+        ) : essential.length > 0 ? (
+          <DetailSection title="Settings">{essential.map(field)}</DetailSection>
+        ) : null}
+      </EditingControls>
       {switchless ? null : <ProjectsOwnSettings automation={automation} />}
       {custom ? (
         <DetailSection title="Trigger and action">
@@ -861,9 +878,11 @@ function PreviewNotice({
         <AlertDescription>
           <p>{previewHint(count)}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <Button size="xs" variant="warning-outline" disabled={disabled} onClick={onTurnOn}>
-              Turn on
-            </Button>
+            <EditingControls>
+              <Button size="xs" variant="warning-outline" disabled={disabled} onClick={onTurnOn}>
+                Turn on
+              </Button>
+            </EditingControls>
             {count > 0 ? <RunHistoryLink automation={automation} label="See them" size="xs" /> : null}
           </div>
         </AlertDescription>
@@ -906,9 +925,11 @@ function AdvancedSection({
             {changed > 0 ? <span className="shrink-0 text-info-foreground">· {changed} changed</span> : null}
           </span>
         </CollapsibleTrigger>
-        <CollapsiblePanel className="border-t border-border/50 [&>div>*+*]:border-t [&>div>*+*]:border-border/50">
-          <div>{children}</div>
-        </CollapsiblePanel>
+        <EditingControls>
+          <CollapsiblePanel className="border-t border-border/50 [&>div>*+*]:border-t [&>div>*+*]:border-border/50">
+            <div>{children}</div>
+          </CollapsiblePanel>
+        </EditingControls>
       </Collapsible>
     </section>
   );
@@ -937,9 +958,11 @@ function CustomActions({ custom }: { custom: CustomAutomation }) {
       <Button size="xs" variant="ghost-muted" disabled={exporting.isPending} onClick={onExport}>
         Export
       </Button>
-      <Button size="xs" variant="ghost-destructive" onClick={() => setDeleting(true)}>
-        Delete
-      </Button>
+      <EditingControls>
+        <Button size="xs" variant="ghost-destructive" onClick={() => setDeleting(true)}>
+          Delete
+        </Button>
+      </EditingControls>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -995,15 +1018,17 @@ function OwnSettingsRow({
       title={project.title}
       description={`Sets its own ${label}, which apply there over the board's.`}
       control={
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={`Clear ${automation.title}'s own settings for ${project.title}`}
-          disabled={reset.isPending}
-          onClick={() => reset.mutate({ automation: automation.key, config: () => ({}) })}
-        >
-          Clear own settings
-        </Button>
+        <EditingControls>
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={`Clear ${automation.title}'s own settings for ${project.title}`}
+            disabled={reset.isPending}
+            onClick={() => reset.mutate({ automation: automation.key, config: () => ({}) })}
+          >
+            Clear own settings
+          </Button>
+        </EditingControls>
       }
     />
   );

@@ -247,8 +247,10 @@ export function TaskPanelContent({
   }, [seenPlanEditorRequest]);
 
   const readOnly = useReadOnly();
-  if (detail.isPending) return <PanelSkeleton layout={layout} onClose={onClose} />;
-  if (detail.isError && !detail.data) {
+  // Offline it may never ask at all: a query waits for the browser's network.
+  const neverOpened = readOnly && !detail.data;
+  if (detail.isPending && !neverOpened) return <PanelSkeleton layout={layout} onClose={onClose} />;
+  if (!detail.data) {
     const notFound = detail.error instanceof ApiError && detail.error.code === "NOT_FOUND";
     return (
       <Empty>
@@ -262,7 +264,7 @@ export function TaskPanelContent({
               ? "It may have been deleted or the link is out of date."
               : readOnly
                 ? "It wasn't opened before the board went offline. It loads once the board has reconnected."
-                : detail.error.message}
+                : detail.error?.message}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

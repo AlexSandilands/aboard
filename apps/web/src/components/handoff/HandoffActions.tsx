@@ -43,6 +43,7 @@ import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
 import { useBoard, useFollowupEpicBranch, useInCloud, useSettings } from "~/state/queries";
+import { useReadOnly } from "~/state/connection";
 import { useBoardPick, useDialogs, type PlanTarget } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
@@ -402,6 +403,7 @@ export function AskAgentMenu({
   caret?: boolean;
   children?: ReactNode;
 }) {
+  const readOnly = useReadOnly();
   const board = useBoard().data;
   const settings = useSettings().data;
   const t3 = board?.integrations.t3;
@@ -429,6 +431,7 @@ export function AskAgentMenu({
         {projects.map((project) => (
           <MenuItem
             key={project.id}
+            disabled={readOnly}
             onClick={() => useDialogs.getState().openPromptT3Launch(project.id, threadLabel, prompt(), writesCode)}
           >
             <T3Icon className="size-4.5 sm:size-4" />

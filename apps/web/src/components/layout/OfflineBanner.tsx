@@ -1,6 +1,7 @@
 import { WifiOffIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Spinner } from "~/components/ui/spinner";
+import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 
 /** Says that a cloud board has lost its server, over the board and in the Settings window. Nothing while it is there. */
@@ -31,10 +32,12 @@ export function OfflineBanner() {
  * fieldset does it, which nothing inside can undo: wrap the controls that edit, not a whole section, so what only reads
  * (a disclosure, a row that opens a task, Copy URL) still works. A menu's items are outside it, in a portal, and take
  * `useReadOnly` themselves. The API client refuses whatever is missed.
+ *
+ * It takes no part in the layout unless given a `className`: around several blocks, that spaces them as their parent does.
  */
-export function EditingControls({ children }: { children: ReactNode }) {
+export function EditingControls({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <fieldset disabled={useReadOnly()} className="contents">
+    <fieldset disabled={useReadOnly()} className={className ? cn("min-w-0 empty:hidden", className) : "contents"}>
       {children}
     </fieldset>
   );
