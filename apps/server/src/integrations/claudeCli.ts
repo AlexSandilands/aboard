@@ -147,6 +147,8 @@ export function runCli(
       if (partial) opts.onStdoutLine?.(partial);
       resolve({ code, stdout, stderr });
     });
+    // A CLI that ends without reading its stdin must not take the server down with EPIPE; its exit code says what happened.
+    child.stdin.on("error", () => {});
     child.stdin.end(opts.input ?? "");
   });
 }
