@@ -1222,7 +1222,8 @@ its project's. No machine owns a task there. The pick only says where it will ru
 
 `machineWait` in contracts says why a machine can't take a task of a project now, from what it last reported: it is
 offline (or no longer accepts the board), it needs an update first, the project isn't set up there, the board has no
-provider switched on, or no agent the board uses is signed in on it. Null means it is ready. Free slots are not part of it: a task
+provider switched on, or every provider the board uses is known not to work on it (`noProviderWorks`: a login out, a
+CLI missing, T3 Code not connected). What the machine hasn't reported stops nothing. Null means it is ready. Free slots are not part of it: a task
 that only waits for room is an ordinary Planned one (below). One function answers Sail, the MCP tools (`fleet.waitFor`) and the web app, so they never disagree.
 
 On a cloud board a task in Planned whose machine can't take it says "Waiting for <machine>" with the reason, on the chip, on

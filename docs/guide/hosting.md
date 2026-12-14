@@ -211,9 +211,9 @@ Every task on the server needs one of your machines. Pick it under **Run on** in
 under **Settings → Projects → General → Runs on**. An agent can set it too, when you tell it which machine.
 
 - **Choose a machine** on a task means it has none and its project has no default. It stays in Planned until you pick one.
-- **Waiting for laptop** means the machine can't take the task now, and the task says why: it is offline, needs an
-  update, doesn't have the project set up or has no agent signed in, or no provider is switched on. The task starts there once that is sorted. It never goes to another
-  machine by itself.
+- **Waiting for laptop** means the machine can't take the task now, and the task says why. It may be offline, need an
+  update, lack the project or have no agent that works there, or no provider may be switched on. The task starts there
+  once that is sorted. It never goes to another machine by itself.
 - You can change the machine as often as you like until the task starts. The task stays on the server until then, so you
   can edit it while the machine is off. After that, [reassign it](fleet.md#reassigning-a-task).
 

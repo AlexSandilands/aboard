@@ -1,14 +1,17 @@
-import type { Machine } from "./fleet.ts";
-import { machineReadiness } from "./machineReadiness.ts";
+import { machineT3Unavailable, type Machine } from "./fleet.ts";
+import { noProviderWorks } from "./machineReadiness.ts";
 import type { ProviderId } from "./providers.ts";
 
 // Why a machine can't take a task now (docs/features/fleet.md#waiting-for-a-machine). On a cloud server a task set to
 // run on a machine runs there and nowhere else, so Sail, the board and the MCP tools all ask this one question before a
 // start. How busy the machine is isn't asked: it starts the task itself, once it has room.
 
-/** `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent.
- * `no-provider`: the board uses none, so no machine can start anything. */
-export type MachineWaitReason = "offline" | "update" | "not-set-up" | "signed-out" | "no-provider";
+/**
+ * `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
+ * there. `t3`: T3 Code, the only provider in use, can't start threads there. `no-provider`: the board uses none, so no
+ * machine can start anything.
+ */
+export type MachineWaitReason = "offline" | "update" | "not-set-up" | "signed-out" | "t3" | "no-provider";
 
 export interface MachineWait {
   reason: MachineWaitReason;
@@ -18,17 +21,7 @@ export interface MachineWait {
 
 export type WaitMachine = Pick<
   Machine,
-  | "name"
-  | "version"
-  | "connection"
-  | "logins"
-  | "pushes"
-  | "t3"
-  | "os"
-  | "readiness"
-  | "ssh"
-  | "runsSail"
-  | "projectsSetUp"
+  "name" | "connection" | "logins" | "t3" | "readiness" | "runsSail" | "projectsSetUp"
 >;
 
 /**
@@ -56,8 +49,10 @@ export function machineWait(
   if (providersInUse?.length === 0) {
     return { reason: "no-provider", detail: "No provider is switched on in Settings → Agents" };
   }
-  const headless = machineReadiness(machine, providersInUse).groups.find((g) => g.id === "headless");
-  if (headless?.state === "unavailable") {
+  if (noProviderWorks(machine, providersInUse)) {
+    // With T3 Code alone in use there is no login to fix: what stops its threads is the reason.
+    const t3 = providersInUse?.every((id) => id === "t3-code") ? machineT3Unavailable(name, machine.t3) : null;
+    if (t3) return { reason: "t3", detail: t3 };
     return { reason: "signed-out", detail: `No agent is signed in on ${name}` };
   }
   return null;

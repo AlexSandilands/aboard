@@ -290,7 +290,7 @@ export const startPlanned = defineAutomation({
       .flatMap(({ project }, projectIndex) =>
         // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in. A cloud
         // server's projects have no folder, only a repository, and start on a machine.
-        !project.workspaceRoot && !project.t3ProjectId && !project.repository
+        !project.workspaceRoot && !project.t3ProjectId && !(handsOverByRoom && project.repository)
           ? []
           : services.tasks
               .summaries({ projectId: project.id, status: "planned" })

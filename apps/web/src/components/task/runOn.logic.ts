@@ -307,6 +307,7 @@ const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
   update: "Needs an update",
   "not-set-up": "Not set up",
   "signed-out": "No agent signed in",
+  t3: "T3 Code can't start threads there",
   "no-provider": "No provider switched on",
 };
 

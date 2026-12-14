@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { machineWait, type WaitMachine } from "./machineWait.ts";
+import type { ProviderId } from "./providers.ts";
 import { needsMachine } from "./runOn.ts";
 
 const engine: WaitMachine = {
   name: "engine",
-  version: "1.2.0",
   connection: "connected",
   logins: [{ name: "claude", state: "ok", detail: null }],
-  pushes: null,
   t3: null,
-  os: null,
   readiness: null,
-  ssh: null,
   runsSail: true,
   projectsSetUp: ["app"],
 };
@@ -33,6 +30,28 @@ describe("why a machine can't take a task now", () => {
     expect(reasonOf({ runsSail: false })).toBe("update");
     expect(reasonOf({ projectsSetUp: [], ...out })).toBe("not-set-up");
     expect(reasonOf(out)).toBe("signed-out");
+  });
+
+  it("holds a task only when no provider in use works there", () => {
+    const out = [{ name: "claude" as const, state: "logged-out" as const, detail: null }];
+    const t3 = (state: NonNullable<WaitMachine["t3"]>["state"]) =>
+      ({ state, detail: null }) as NonNullable<WaitMachine["t3"]>;
+    const agy = (state: "ok" | "missing") =>
+      [{ id: "cli:antigravity", state, detail: null, fix: null }] as WaitMachine["readiness"];
+    const wait = (machine: Partial<WaitMachine>, inUse: ProviderId[]) =>
+      machineWait({ ...engine, logins: out, ...machine }, app, inUse)?.reason ?? null;
+
+    expect(wait({ readiness: agy("ok") }, ["claude-code", "antigravity"])).toBeNull();
+    expect(wait({ readiness: agy("missing") }, ["claude-code", "antigravity"])).toBe("signed-out");
+    expect(wait({ t3: t3("connected") }, ["t3-code", "claude-code"])).toBeNull();
+    expect(wait({ t3: t3("not-running") }, ["t3-code", "claude-code"])).toBe("signed-out");
+
+    expect(wait({ t3: t3("connected") }, ["t3-code"])).toBeNull();
+    expect(wait({ t3: null }, ["t3-code"])).toBeNull();
+    expect(wait({ t3: t3("not-running") }, ["t3-code"])).toBe("t3");
+    expect(machineWait({ ...engine, t3: t3("not-connected") }, app, ["t3-code"])?.detail).toContain(
+      "T3 Code isn't connected",
+    );
   });
 
   it("is the board itself when it has no provider on, unless it didn't say which it uses", () => {

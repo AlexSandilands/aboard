@@ -737,6 +737,34 @@ describe("start planned tasks: skipped when no longer eligible", () => {
     expect(await check(false)).toHaveLength(1);
   });
 
+  it("leaves a project with a repository and no folder alone, but on a cloud server", async () => {
+    const { s, task, turnOn } = setup();
+    task("Flagged");
+    turnOn();
+    const check = (cloud: boolean) =>
+      startPlanned.check({
+        services: s,
+        engine: s.sail.engine(),
+        now: new Date(),
+        projects: s.projects.list().map((project) => ({
+          project: { ...project, workspaceRoot: null, t3ProjectId: null, repository: "github.com/acme/app" },
+          config: startPlanned.defaults,
+          dryRun: false,
+        })),
+        board: null,
+        handsOver: () => true,
+        ...(cloud ? { handsOverByRoom: true } : {}),
+      });
+    expect(await check(false)).toEqual([]);
+    const machine = s.fleet.add({
+      instanceId: "i-1",
+      name: "engine",
+      routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+    });
+    s.projects.update(s.projects.list()[0]!.id, { runOn: machine.id });
+    expect(await check(true)).toHaveLength(1);
+  });
+
   it("skips a task whose flag was switched off between the check and the action", async () => {
     const { s, task, turnOn } = setup();
     const t = task("Flagged");
