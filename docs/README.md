@@ -49,7 +49,7 @@ files under each app.
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
 - [Local review](guide/local-review.md): turning on the review loop
 - [Your Fleet](guide/fleet.md): running tasks on other machines, adding a machine over SSH or by a pairing code, logins, routes, updates
-- [Hosting a board in the cloud](guide/hosting.md): Cortex on Railway or any machine with Docker, sign-in, backups, upgrading
+- [Hosting a board in the cloud](guide/hosting.md): Cortex on Railway or any machine with Docker, sign-in, machines, Sail, backups, upgrading
 - [Sail](guide/sail.md): switching automations on, reviewing PRs, limits, pausing
 - [T3 Code](guide/t3-code.md): thread links, pairing, starting threads
 - [Configuration](guide/configuration.md): data folder, ports, access token, the desktop tray
@@ -78,7 +78,7 @@ files under each app.
 - [Desktop app](features/desktop.md): the Electron shell
 - [Releases](features/releases.md): cutting a release (by hand or with the release skill), the release notes format the desktop app reads, the installers and the pacman repo CI builds for it
 - [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, and held tasks: working copies, the change log, replay and machine-prefixed numbers
-- [Cortex](features/cortex.md): the board as a cloud server: the cortex role, sign-in and devices, its image and Railway setup, what needs a runner there, approving tasks, projects by repository address
+- [Cortex](features/cortex.md): the board as a cloud server: the cortex role, sign-in and devices, its image and Railway setup, what needs a runner there, approving tasks, work without a task, automations agents write, projects by repository address
 - [GitHub setup](features/github-setup.md): the rulesets on `main` and release tags, repo options, Dependabot, applying them
 - [Notifications](features/notifications.md): the attention inbox, OS pop-ups, badges
 - [Rich Markdown editor](features/rich-editor.md): editing descriptions and notes as rich text, stored as exact Markdown
@@ -124,6 +124,7 @@ files under each app.
 - [0029 On a cloud board a chosen machine only says where a task runs, and nobody else may choose it](decisions/0029-a-cloud-boards-pick-only-says-where.md)
 - [0030 On a cloud board nothing starts on a task the owner hasn't approved](decisions/0030-the-owner-approves-what-others-add.md)
 - [0031 A machine joins with a short code, and a new install takes an old machine's place only when the user says so](decisions/0031-a-machine-joins-with-a-short-code.md)
+- [0032 On a cloud board, work without a task runs on the project's machine, and one server acts on each piece of it](decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)
 
 ### Reference
 

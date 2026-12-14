@@ -6,6 +6,7 @@ import {
   taskLabel,
   type HandoverFork,
   type WorkingBranch,
+  type RepoPrReviewed,
   type SailRun,
   type NotifyInput,
   type ChangesResponse,
@@ -28,6 +29,7 @@ import type { WorkingCopyRole } from "../db/repos/workingCopies.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError } from "../errors.ts";
 import { positionAmong, type Core, type Effects, type WriteMarks } from "./core.ts";
+import { ADOPTED_PREFIX } from "./sailKeys.ts";
 import {
   blankTask,
   copiedEvent,
@@ -140,6 +142,8 @@ export interface WorkingCopiesService {
    * id for its project. Nothing on a board.
    */
   logRun(run: SailRun): void;
+  /** Logs what this runner's Sail did on another person's PR, with the board's id for its project. Nothing on a board. */
+  logRepoPr(reviewed: RepoPrReviewed): void;
   /**
    * Brings the tasks held ones point at up to date with the board, those this runner already has as references;
    * one that changed column is marked changed, so the engine looks at what it blocks. Then puts each held task in the
@@ -587,10 +591,24 @@ export function createWorkingCopiesService(
         // What Sail did on the task so far, as history the engine here counts (a head already reviewed, rounds
         // used). Not logged back: the board has them.
         for (const run of request.runs ?? []) {
-          if (repos.sailRuns.get(run.id) || repos.sailRuns.exists(run.automation, run.dedupeKey, run.dryRun)) {
+          const here = repos.sailRuns.get(run.id);
+          // Sent here before the task was held (ADR 0032): kept as this machine's, now by the work it did, so its Sail
+          // doesn't do it again.
+          if (here?.dedupeKey.startsWith(ADOPTED_PREFIX) && here.taskId === null) {
+            if (repos.sailRuns.exists(run.automation, run.dedupeKey, run.dryRun)) continue;
+            repos.sailRuns.update({ ...here, taskId: saved.id, projectId: project.id, dedupeKey: run.dedupeKey });
             continue;
           }
-          repos.sailRuns.insert({ ...run, taskId: saved.id, projectId: project.id, machine: BOARD_HISTORY });
+          if (here || repos.sailRuns.exists(run.automation, run.dedupeKey, run.dryRun)) {
+            continue;
+          }
+          repos.sailRuns.insert({
+            ...run,
+            taskId: saved.id,
+            projectId: project.id,
+            machine: BOARD_HISTORY,
+            sentTo: null,
+          });
         }
         copies.upsert({
           taskId: saved.id,
@@ -779,6 +797,12 @@ export function createWorkingCopiesService(
           },
         }),
       );
+    },
+
+    logRepoPr(reviewed) {
+      const projectId = copies.project(reviewed.state.projectId)?.boardId;
+      if (!deps.logs || !projectId) return;
+      core.write(() => append("repo_pr", "", { ...reviewed, state: { ...reviewed.state, projectId } }));
     },
 
     refreshReferences({ references, epics }) {

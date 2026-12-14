@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { taskLabel, type PrRef, type PrSnapshot } from "@repo/contracts";
+import { RunPr, taskLabel, type PrSnapshot } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AppError } from "../errors.ts";
 import { packPages, pickPage, type HostCheck, type HostCiRun } from "../integrations/gitHost.ts";
 import type { Services } from "../services/types.ts";
 import { run, textResult } from "./shared.ts";
+import type { BridgeChannel } from "../integrations/fleet/bridgeChannel.ts";
 import type { HostSlice, RunGrant } from "./runTokens.ts";
 import { cached, commentsPage, diffPage, filesPage, more, pageField } from "./runRender.ts";
 import type { RunHost } from "./runTools.ts";
@@ -48,14 +49,8 @@ function parsePr(value: string): { host: string | null; repo: string; number: nu
   return short ? { host: null, repo: short[1]!, number: Number(short[2]) } : null;
 }
 
-/** A pull request a task in the project links: the only ones the slice reads. */
-interface LinkedPr {
-  ref: PrRef;
-  url: string;
-  task: string;
-}
-
-function linkedPrs(services: Services, projectId: string): LinkedPr[] {
+/** The pull requests the project's tasks link: the only ones the slice reads. */
+function linkedPrs(services: Services, projectId: string): RunPr[] {
   return services.tasks
     .summaries({ projectId })
     .flatMap((task) =>
@@ -66,7 +61,7 @@ function linkedPrs(services: Services, projectId: string): LinkedPr[] {
 }
 
 /** The linked PR `value` names, or an error saying why it can't be read. */
-function resolvePr(services: Services, projectId: string, value: string): LinkedPr {
+export function resolvePr(services: Services, projectId: string, value: string): RunPr {
   const named = parsePr(value);
   if (!named) {
     throw new AppError("VALIDATION", `${value} isn't a pull request: pass its URL or owner/repo#number`);
@@ -119,7 +114,7 @@ export function ciRerunRefusal(input: {
   return null;
 }
 
-function renderStatus(pr: LinkedPr, s: PrSnapshot): string {
+function renderStatus(pr: RunPr, s: PrSnapshot): string {
   const optional = s.optionalChecks
     ? `; optional checks: ${s.optionalChecks.failing} failing, ${s.optionalChecks.pending} pending`
     : "";
@@ -174,7 +169,7 @@ const runOfPr = (
   // A fork's branch name says nothing: its `main` is the base repository's `main` by name. Only the commit counts.
   (pr.isCrossRepository !== true && ci.headBranch !== null && pr.headRef !== null && ci.headBranch === pr.headRef);
 
-const notThisPr = (runId: number, pr: LinkedPr) =>
+const notThisPr = (runId: number, pr: RunPr) =>
   new AppError(
     "CONFLICT",
     `CI run ${runId} didn't run on PR #${pr.ref.number}'s head commit or branch; its CI tools read only that PR's runs (pr_checks lists them)`,
@@ -187,12 +182,15 @@ export function registerHostSlice(
   slice: HostSlice,
   services: Services,
   hostFor: (host: string) => RunHost | null,
+  bridge: Pick<BridgeChannel, "request">,
 ): void {
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   /** The PR `value` names, and the host that serves it. */
-  const open = (value: string) => {
-    const pr = resolvePr(services, slice.projectId, value);
+  const open = async (value: string) => {
+    const pr = slice.onServer
+      ? RunPr.parse(await bridge.request("findRunPr", { runId: grant.runId, pr: value }))
+      : resolvePr(services, slice.projectId, value);
     const host = hostFor(pr.ref.host);
     if (!host) throw new AppError("VALIDATION", `No git host the board knows serves ${pr.ref.host}`);
     const key = `${pr.ref.host}/${pr.ref.repo}#${pr.ref.number}`.toLowerCase();
@@ -200,7 +198,7 @@ export function registerHostSlice(
   };
 
   /** The host's CI, or an error saying it has none the board can read. */
-  const ciOf = (host: RunHost, pr: LinkedPr) => {
+  const ciOf = (host: RunHost, pr: RunPr) => {
     const { listChecks, getCiRun, getJobLog, rerunFailedJobs } = host;
     if (!host.capabilities?.ci || !listChecks || !getCiRun || !getJobLog || !rerunFailedJobs) {
       throw new AppError(
@@ -212,7 +210,7 @@ export function registerHostSlice(
   };
 
   /** The PR's snapshot now, as the board's poll reads it. Not cached: a status is read to act on. */
-  const snapshotOf = async (host: RunHost, pr: LinkedPr): Promise<PrSnapshot> => {
+  const snapshotOf = async (host: RunHost, pr: RunPr): Promise<PrSnapshot> => {
     if (host.readSnapshot) return host.readSnapshot(pr.ref);
     const read = await host.getPr(pr.ref);
     return {
@@ -242,7 +240,7 @@ export function registerHostSlice(
     },
     ({ pr: value }) =>
       run(async () => {
-        const { pr, host } = open(value);
+        const { pr, host } = await open(value);
         return textResult(renderStatus(pr, await snapshotOf(host, pr)));
       }),
   );
@@ -260,7 +258,7 @@ export function registerHostSlice(
     },
     ({ pr: value }) =>
       run(async () => {
-        const { pr, host } = open(value);
+        const { pr, host } = await open(value);
         const ci = ciOf(host, pr);
         const head = (await snapshotOf(host, pr)).headOid;
         if (!head) return textResult(`PR #${pr.ref.number}'s head commit isn't known yet: try again shortly.`);
@@ -286,7 +284,7 @@ export function registerHostSlice(
     },
     ({ pr: value, page = 1 }) =>
       run(async () => {
-        const { pr, host, key } = open(value);
+        const { pr, host, key } = await open(value);
         const files = await cached(grant, `${key}:files`, () => host.listFiles(pr.ref));
         return textResult(filesPage(files, page, `pr_files(pr: ${JSON.stringify(value)}, page: %)`));
       }),
@@ -309,7 +307,7 @@ export function registerHostSlice(
     },
     ({ pr: value, path, page = 1 }) =>
       run(async () => {
-        const { pr, host, key } = open(value);
+        const { pr, host, key } = await open(value);
         const files = await cached(grant, `${key}:files`, () => host.listFiles(pr.ref));
         const pathArg = path ? `, path: ${JSON.stringify(path)}` : "";
         return textResult(
@@ -331,7 +329,7 @@ export function registerHostSlice(
     },
     ({ pr: value, page = 1 }) =>
       run(async () => {
-        const { pr, host } = open(value);
+        const { pr, host } = await open(value);
         // Not cached: a thread answered since the last look is what Orchestrate is checking for.
         const comments = await host.getComments(pr.ref);
         return textResult(commentsPage(comments, page, `pr_comments(pr: ${JSON.stringify(value)}, page: %)`));
@@ -352,7 +350,7 @@ export function registerHostSlice(
     },
     ({ pr: value, runId }) =>
       run(async () => {
-        const { pr, host } = open(value);
+        const { pr, host } = await open(value);
         const ci = ciOf(host, pr);
         const [read, status] = await Promise.all([ci.getCiRun(pr.ref.host, pr.ref.repo, runId), snapshotOf(host, pr)]);
         if (!runOfPr(read, status)) throw notThisPr(runId, pr);
@@ -380,7 +378,7 @@ export function registerHostSlice(
     },
     ({ pr: value, runId, jobId, page }) =>
       run(async () => {
-        const { pr, host } = open(value);
+        const { pr, host } = await open(value);
         const ci = ciOf(host, pr);
         const [read, status] = await Promise.all([ci.getCiRun(pr.ref.host, pr.ref.repo, runId), snapshotOf(host, pr)]);
         if (!runOfPr(read, status)) throw notThisPr(runId, pr);
@@ -424,7 +422,7 @@ export function registerHostSlice(
     },
     ({ pr: value, runId }) =>
       run(async () => {
-        const { pr, host } = open(value);
+        const { pr, host } = await open(value);
         const ci = ciOf(host, pr);
         // Claimed before the reads, so two calls at once can't both rerun it; released when it isn't rerun after all.
         const key = `${pr.ref.host}/${pr.ref.repo}:rerun:${runId}`.toLowerCase();

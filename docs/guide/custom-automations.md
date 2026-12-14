@@ -322,6 +322,9 @@ hand-offs and `/sail stop` carry over.
 
 ## Asking an agent for one
 
+On a board [in the cloud](hosting.md#automations-an-agent-writes) the agent saves it switched off and you say yes to it there;
+the rest of this section is about a board on your computer.
+
 You can ask an agent connected to the board to write an automation for you: "every weekday at 8, triage the new
 defects in Jira", "when a PR merges, run the release notes script". The agent can't set one up itself. It drafts it,
 and you get a notification and a link to the review page, where the draft opens like a shared file, with a banner

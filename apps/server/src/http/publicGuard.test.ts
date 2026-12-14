@@ -244,7 +244,7 @@ describe("a cloud server's guard", () => {
   it("lets the server call itself for a machine that holds tasks", async () => {
     const h = createTestHarness({ role: "cortex" });
     const call = createMachineToolCaller(h.app, h);
-    const answer = await call({ name: "board_overview", arguments: {}, actor: "engine" });
+    const answer = await call({ name: "board_overview", arguments: {}, actor: "engine" }, "machine");
     expect(answer.isError).toBe(false);
     // Only that very request: one that looks the same from outside is refused.
     const headers = { host: "127.0.0.1:4317", [ACTOR_HEADER]: "engine" };

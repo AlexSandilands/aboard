@@ -84,6 +84,10 @@ export function createTaskSessionRequestsRepo(sql: Sql) {
     reopen(id: string): void {
       sql.run("UPDATE task_session_requests SET passed_to = NULL WHERE id = ?", id);
     },
+    /** A request a run took up waits for a run again. */
+    untake(id: string): void {
+      sql.run("UPDATE task_session_requests SET run_id = NULL WHERE id = ?", id);
+    },
     /** Drops the task's requests still waiting for a run, with the reason; a runner's when the task goes back. */
     dropWaiting(taskId: string, at: string, reason: string): void {
       sql.run(

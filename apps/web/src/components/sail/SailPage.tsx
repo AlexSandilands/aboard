@@ -5,6 +5,7 @@ import {
   SAIL_ALL_RUNS,
   automationTitleOf,
   canRetryRun,
+  customAutomationId,
   limitsSummary,
   todaySummary,
   type SailOverview,
@@ -35,7 +36,11 @@ import { Button } from "~/components/ui/button";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useResumeAutoPause } from "~/state/sailRunHistory";
-import { useCustomAutomations, useDismissAutomationDraft } from "~/state/customAutomations";
+import {
+  useCustomAutomations,
+  useDismissAutomationDraft,
+  useDismissAutomationRequest,
+} from "~/state/customAutomations";
 import { useSailMachines } from "~/state/sailFleet";
 import { useDismissSailRun, useRetrySailRun, useSetSailPaused } from "~/state/mutations";
 import { useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
@@ -256,6 +261,7 @@ function NeedsYou({
   const retry = useRetrySailRun();
   const dismissRun = useDismissSailRun();
   const dismissDraft = useDismissAutomationDraft();
+  const dismissRequest = useDismissAutomationRequest();
   const resume = useResumeAutoPause();
   const hint = useApplyHint();
   const navigate = useNavigate();
@@ -381,6 +387,49 @@ function NeedsYou({
                 }
               />
             );
+          case "automation_request": {
+            const customId = customAutomationId(need.automation) ?? "";
+            return (
+              <SettingsRow
+                key={`request:${need.automation}`}
+                title={
+                  <NeedTitle icon={<FilePenLineIcon className="text-info" />}>
+                    {need.change ? `Change to ${need.name}` : `New automation · ${need.name}`}
+                  </NeedTitle>
+                }
+                description={`From ${need.createdBy} · ${formatRelativeTimeLabel(need.createdAt)}. ${
+                  need.change ? "It goes on as it is until you say yes." : "It is off until you say yes."
+                }`}
+                control={
+                  <>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        void navigate({
+                          to: "/settings/sail/custom/$customId/review",
+                          params: { customId },
+                          state: FROM_SETTINGS_LIST,
+                        })
+                      }
+                    >
+                      Review
+                    </Button>
+                    <EditingControls>
+                      <Button
+                        size="xs"
+                        variant="ghost-muted"
+                        disabled={dismissRequest.isPending}
+                        onClick={() => dismissRequest.mutate(customId)}
+                      >
+                        {need.change ? "Dismiss" : "Delete"}
+                      </Button>
+                    </EditingControls>
+                  </>
+                }
+              />
+            );
+          }
           case "pr_approval":
             return (
               <SettingsRow

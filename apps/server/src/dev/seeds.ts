@@ -1523,24 +1523,27 @@ const sail: Scenario = (s, opts) => {
   if (first) {
     s.sail.setScope("project", first.id, "review_prs", { config: { otherPrs: true, otherAuthors: "mara-k" } });
     const now = new Date().toISOString();
-    s.repoPrReviews.record({
-      host: "github.com",
-      repo: "acme/storefront",
-      number: 418,
-      projectId: first.id,
-      url: "https://github.com/acme/storefront/pull/418",
-      title: "Pin the payment SDK and update the CI matrix",
-      author: "mara-k",
-      headOid: "4f1c2e9a0b7d3c5e8f6a1b2c3d4e5f6a7b8c9d0e",
-      round: 1,
-      outcome: "ready",
-      reason: "gate",
-      reasonDetail: "touches sensitive paths: .github/workflows/ci.yml, pnpm-lock.yaml",
-      handoffCommentId: null,
-      handoffCommentUrl: null,
-      taskId: null,
-      readySince: now,
-      updatedAt: now,
+    s.repoPrReviews.reviewed({
+      closes: null,
+      handoff: null,
+      state: {
+        host: "github.com",
+        repo: "acme/storefront",
+        number: 418,
+        projectId: first.id,
+        url: "https://github.com/acme/storefront/pull/418",
+        title: "Pin the payment SDK and update the CI matrix",
+        author: "mara-k",
+        headOid: "4f1c2e9a0b7d3c5e8f6a1b2c3d4e5f6a7b8c9d0e",
+        round: 1,
+        outcome: "ready",
+        reason: "gate",
+        reasonDetail: "touches sensitive paths: .github/workflows/ci.yml, pnpm-lock.yaml",
+        handoffCommentId: null,
+        handoffCommentUrl: null,
+        readySince: now,
+        updatedAt: now,
+      },
     });
   }
   // Merge ready PRs (Into main off): an epic delivering through a branch of its own, and Review tasks flagged

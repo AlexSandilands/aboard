@@ -1,5 +1,6 @@
 import {
   ApplyAutomationDraftInput,
+  ApproveAutomationInput,
   actionRunsCode,
   automationBundle,
   BUNDLE_SKILL_BODY_MAX,
@@ -132,6 +133,26 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     "/api/sail/drafts/:id",
     handle((c) => {
       custom.dismissDraft(idParam(c));
+      return noContent(c);
+    }),
+  );
+  // What an agent asks for on a cloud board (docs/features/cortex.md#automations-agents-write): null when nothing waits.
+  app.get(
+    "/api/sail/custom/:id/request",
+    handle((c) => c.json(services.automationRequests.get(idParam(c)))),
+  );
+  app.post(
+    "/api/sail/custom/:id/approve",
+    handle(async (c) => {
+      const { version } = await parseBody(c, ApproveAutomationInput);
+      assertShellFromBrowser(c, services.automationRequests.get(idParam(c))?.next.action);
+      return c.json(services.automationRequests.approve(idParam(c), version));
+    }),
+  );
+  app.delete(
+    "/api/sail/custom/:id/request",
+    handle((c) => {
+      services.automationRequests.dismiss(idParam(c));
       return noContent(c);
     }),
   );

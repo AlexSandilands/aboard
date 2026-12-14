@@ -5,12 +5,16 @@ import {
   MAX_OPERATION_TIMEOUT_MS,
   MachineJobRequest,
   MachineOperationRequest,
+  MachineProjectJobKind,
+  MachineProjectJobRequest,
   BOARD_RESTARTED_ERROR,
   UpdateSettingsInput,
   BRAND,
   implementingThread,
   taskLabel,
   type AppSettings,
+  type AgentSessionRef,
+  type Project,
   type MachineJobState,
   type MachineT3Status,
   type ProvidersStatus,
@@ -27,7 +31,9 @@ import type { RunScript, ScriptRequest } from "../scriptRunner.ts";
 import type { T3Integration } from "../t3.ts";
 import type { RunShell, ShellRequest } from "../shellCommand.ts";
 import { redact } from "../claudeTranscript.ts";
+import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
+import type { Checkouts } from "./checkouts.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 
@@ -239,6 +245,19 @@ const ScriptParams = z.object({
   }),
 });
 
+/** The update of a `project-run` job that carries its agent's session, for the server to link on the run's task. */
+export const SESSION_UPDATE = "agentSession";
+
+/**
+ * The tools of a run a cloud server sent, as this machine serves them: what reads or changes the board is asked of the
+ * server, and pull requests are read here, with this machine's own sign-in to the git host.
+ */
+const toolsHere = (tools: RunToolScope, projectId: string): RunToolScope => ({
+  ...tools,
+  ...(tools.board ? { board: { ...tools.board, projectId, onServer: true } } : {}),
+  ...(tools.host ? { host: { projectId, onServer: true } } : {}),
+});
+
 export interface RunnerWork {
   /**
    * Starts a job the board sent: work on a held task, or an operation without one. Throws VALIDATION for one this
@@ -268,6 +287,8 @@ export function createRunnerWork(deps: {
   operations: readonly MachineOperation[];
   /** Where a machine-wide operation runs: the user's home folder. */
   home?: () => string;
+  /** A board's own runner, which clones projects itself; left out where the user chooses each folder (ADR 0019). */
+  clones?: Checkouts;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -347,7 +368,10 @@ export function createRunnerWork(deps: {
 
   /** A job's handler that says when the board's job came and how it ended, by its kind, id and task only. */
   const logged =
-    <R extends MachineJobRequest | MachineOperationRequest>(label: string, handler: JobHandler<R>): JobHandler<R> =>
+    <R extends MachineJobRequest | MachineOperationRequest | MachineProjectJobRequest>(
+      label: string,
+      handler: JobHandler<R>,
+    ): JobHandler<R> =>
     async (job, update, signal) => {
       const startedAt = Date.now();
       logInfo(log, "fleet", `${label}: started for the board`);
@@ -433,6 +457,105 @@ export function createRunnerWork(deps: {
 
   const handlers: Record<string, JobHandler<MachineJobRequest>> = { run, shell, script };
 
+  /**
+   * This machine's project for work a cloud server sent it with no held task (ADR 0032). One with a repository must be
+   * set up here first, or is null where this machine clones it itself; one without gets a project of its own, as a task
+   * of it would.
+   */
+  const sentProject = (copied: MachineProjectJobRequest["project"]): Project | null => {
+    const { workingCopies } = deps.services();
+    const known = workingCopies.projectFor(copied);
+    if (known?.workspaceRoot || (known && copied.remote === null)) return known;
+    if (copied.remote === null) return workingCopies.adoptProject(copied, null);
+    if (deps.clones) return null;
+    throw new AppError(
+      "CONFLICT",
+      `${copied.title} isn't set up on ${machineName()}, so nothing runs for it here: choose its folder under Settings › Fleet`,
+    );
+  };
+
+  /** The project cloned here for the work, as a hand-over of one of its tasks would. */
+  const cloneOf = async (clones: Checkouts, copied: MachineProjectJobRequest["project"]): Promise<Project> => {
+    const startedAt = Date.now();
+    const folder = await clones.ensure(copied);
+    const { workingCopies, projects, runnerSail } = deps.services();
+    // Looked up after the clone: other work that waited for the same one may have made the project.
+    const known = workingCopies.projectFor(copied);
+    if (known?.workspaceRoot) return known;
+    const project = known
+      ? projects.update(known.id, { workspaceRoot: folder })
+      : workingCopies.adoptProject(copied, folder);
+    // New here, so it gets the board's Sail switches for it now.
+    runnerSail.reapply();
+    logInfo(log, "fleet", `${copied.title} is new here, at ${folder} (${elapsed(Date.now() - startedAt)})`);
+    return project;
+  };
+
+  const projectHandlers = (project: Project): Record<MachineProjectJobKind, JobHandler<MachineProjectJobRequest>> => {
+    const folder = (): string => {
+      if (project.workspaceRoot) return project.workspaceRoot;
+      throw new Error(`${project.title} has no repository on this machine to run that in`);
+    };
+    return {
+      "project-run": async (job, update) => {
+        const s = deps.services();
+        const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
+        const task = sent.unheldTask ? { ...sent.unheldTask, projectId: project.id } : null;
+        const checkoutPath = project.workspaceRoot;
+        // The server's run, kept here so this machine counts it, can tell how it ended and cleans up its worktree.
+        const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id);
+        const record = (patch: RunPatch) => {
+          try {
+            s.sail.update(adopted.id, patch);
+          } catch (error) {
+            log.warn(`[fleet] couldn't record run ${adopted.id}: ${messageOf(error)}`);
+          }
+          update(patch);
+        };
+        update({ checkoutPath });
+        try {
+          const request = asRunnerRequest({
+            ...sent,
+            run: adopted,
+            // The folder is this machine's, for a run that is told of one; the server has none.
+            ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
+            ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),
+            ...(task
+              ? { unheldTask: task, onSession: (session: AgentSessionRef) => update({ [SESSION_UPDATE]: session }) }
+              : {}),
+          });
+          const result = await deps.runner.start(request, record);
+          const { result: _text, output: _output, ...patch } = result;
+          s.sail.settle(adopted.id, "succeeded", patch);
+          return result;
+        } catch (error) {
+          s.sail.settle(adopted.id, "failed", { error: messageOf(error) });
+          throw error;
+        }
+      },
+      "project-shell": (job, _update, signal) => {
+        const { request } = ShellParams.parse(job.params);
+        return deps.runShell({ ...request, cwd: folder(), signal });
+      },
+      "project-script": (job, _update, signal) => {
+        const { request } = ScriptParams.parse(job.params);
+        return deps.runScript({ ...request, cwd: folder(), signal } as ScriptRequest);
+      },
+    };
+  };
+
+  const startInProject = (raw: unknown): MachineJobState => {
+    const request = MachineProjectJobRequest.parse(raw);
+    const project = sentProject(request.project);
+    // Cloned inside the job: it can take minutes, and the server waits only seconds for a job to start.
+    const handler: JobHandler<MachineProjectJobRequest> = async (job, update, signal) => {
+      const here = project ?? (await cloneOf(deps.clones!, request.project));
+      return projectHandlers(here)[request.kind](job, update, signal);
+    };
+    const { title } = project ?? request.project;
+    return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${title}`, handler));
+  };
+
   /** A run's job as its record here tells it, for one no longer in memory. */
   const fromRecord = (id: string, after: number): MachineJobState => {
     const s = deps.services();
@@ -475,6 +598,7 @@ export function createRunnerWork(deps: {
     start(raw) {
       // A task-less job has no task to be held: it is checked against the operations instead.
       if ((raw as { kind?: unknown } | null)?.kind === MACHINE_OPERATION_KIND) return startOperation(raw);
+      if (MachineProjectJobKind.safeParse((raw as { kind?: unknown } | null)?.kind).success) return startInProject(raw);
       const request = MachineJobRequest.parse(raw);
       const handler = handlers[request.kind];
       if (!handler) {

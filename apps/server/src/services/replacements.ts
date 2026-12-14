@@ -127,6 +127,8 @@ export function createReplacementsService(
           protocolVersion: fresh.protocolVersion,
           platform: fresh.platform,
           logins: fresh.logins,
+          timeZone: fresh.timeZone,
+          replacedAt: core.now().toISOString(),
           lastSeenAt: fresh.lastSeenAt,
           disconnectedAt: fresh.disconnectedAt,
         };

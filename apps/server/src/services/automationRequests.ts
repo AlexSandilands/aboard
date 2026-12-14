@@ -1,0 +1,337 @@
+import { createHash } from "node:crypto";
+import {
+  awaitsFirstYes,
+  customAutomationKey,
+  customBlockedReason,
+  effectiveVariables,
+  missingVariables,
+  type AutomationApproval,
+  type AutomationRequest,
+  type CustomAutomation,
+  type CustomDefinition,
+  type DraftAutomationInput,
+  type Project,
+  type SailSetting,
+} from "@repo/contracts";
+import { AppError } from "../errors.ts";
+import type { Core } from "./core.ts";
+import type { CustomAutomationsService } from "./customAutomations.ts";
+import type { NotificationsService } from "./notifications.ts";
+import { currentRequester } from "./requester.ts";
+import type { SailService } from "./sail.ts";
+import type { SettingsService } from "./types.ts";
+
+// What agents ask for on a cloud board's custom automations, and the owner's yes to it
+// (docs/features/cortex.md#automations-agents-write). Nothing an agent writes runs, or changes what runs, before that
+// yes, which names the version that was read: the whole definition, where it runs and on which machines.
+
+export interface AutomationRequestsService {
+  /** Saves what an agent asks for: a new automation, off, or a change beside the one it is to. Tells the owner. */
+  propose(
+    input: DraftAutomationInput,
+    filled?: {
+      inputs?: Record<string, string>;
+      slots?: Record<string, string[]>;
+      /** Absent keeps what a correction's automation was asked for; none at all is every project, as for a new one. */
+      projectIds?: string[];
+      /** Absent leaves the automation's own choice. */
+      machineId?: string | null;
+    },
+  ): AutomationRequest;
+  /** What a yes to the automation would do now; null when nothing waits for one: it is on, and nobody asked for a change. */
+  get(id: string): AutomationRequest | null;
+  /**
+   * The owner's yes, signed in or through their connector; anyone else gets NEEDS_APPROVAL. CONFLICT when `version`
+   * isn't what it would do now, VALIDATION while something it needs is missing.
+   */
+  approve(id: string, version: string): CustomAutomation;
+  /** Takes a proposed change away, and an automation nobody said yes to with it. */
+  dismiss(id: string): void;
+}
+
+const notificationKey = (id: string): string => `automation_request:${id}:`;
+
+const definitionOf = ({ name, trigger, filters, action }: CustomDefinition): CustomDefinition => ({
+  name,
+  trigger,
+  filters,
+  action,
+});
+
+export function createAutomationRequestsService(
+  core: Core,
+  deps: {
+    inCloud: boolean;
+    customAutomations: CustomAutomationsService;
+    sail: SailService;
+    settings: SettingsService;
+    notifications: NotificationsService;
+  },
+): AutomationRequestsService {
+  const { repos } = core;
+  const { customAutomations, sail } = deps;
+
+  /** The epics the automation's switches count for, by id: one archived, or any for a schedule, has no say. */
+  const epicsFor = ({ trigger }: Pick<CustomDefinition, "trigger">, ids: readonly (string | null)[]) =>
+    trigger.kind === "schedule"
+      ? []
+      : ids.flatMap((id) => {
+          const epic = id === null ? undefined : repos.tasks.get(id);
+          return epic?.kind === "epic" && epic.archivedAt === null ? [epic] : [];
+        });
+
+  /**
+   * Of switches that have all been on, the ones it was last on by. A row remembers that for good, so one that went off
+   * before or with the switch above it only says what came earlier: on in one project, then everywhere, then off was
+   * last on everywhere. One that went off after the switch above it was on by itself since.
+   */
+  const lastOnBy = (rows: readonly SailSetting[]): SailSetting[] => {
+    // Not when the row last changed: an edit of its settings leaves the switch as it was.
+    const wentOff = (row: SailSetting): string => row.lastOnAt ?? row.updatedAt;
+    const isAbove = (above: SailSetting, row: SailSetting): boolean =>
+      above.scopeKind === "board"
+        ? row.scopeKind !== "board"
+        : above.scopeKind === "project" &&
+          row.scopeKind === "epic" &&
+          repos.tasks.get(row.scopeId ?? "")?.projectId === above.scopeId;
+    return rows.filter((row) =>
+      rows.every(
+        (other) =>
+          !(isAbove(other, row) && wentOff(other) >= wentOff(row)) &&
+          !(isAbove(row, other) && wentOff(other) > wentOff(row)),
+      ),
+    );
+  };
+
+  /**
+   * Where a yes would switch it on: everywhere (null), or in these projects and epics. One that was on before goes back
+   * where it was, and none left of either is nowhere, never everywhere instead.
+   */
+  const scopeOf = (custom: CustomAutomation): { projectIds: string[]; epicIds: string[] } | null => {
+    const known = (ids: readonly (string | null)[]) =>
+      ids.filter((id): id is string => !!id && !!repos.projects.get(id));
+    if (custom.proposal && custom.proposal.definition === null) {
+      const { projectIds } = custom.proposal;
+      return projectIds.length === 0 ? null : { projectIds: known(projectIds), epicIds: [] };
+    }
+    const rows = repos.sailSettings.all().filter((s) => s.automation === customAutomationKey(custom.id));
+    if (rows.some((s) => s.scopeKind === "board" && s.mode === "preview")) return null;
+    const previewed = rows.filter((s) => s.scopeKind !== "board" && s.mode === "preview");
+    // Really on before counts over only previewed before: a new one starts in Preview, so it has been that somewhere.
+    const were = [
+      previewed,
+      lastOnBy(rows.filter((s) => s.lastOnMode === "on")),
+      lastOnBy(rows.filter((s) => s.lastOnMode === "preview")),
+    ].find((found) => found.length > 0);
+    if (!were || were.some((s) => s.scopeKind === "board")) return null;
+    const ids = (kind: "project" | "epic") => were.filter((s) => s.scopeKind === kind).map((s) => s.scopeId);
+    return { projectIds: known(ids("project")), epicIds: epicsFor(custom, ids("epic")).map((epic) => epic.id) };
+  };
+
+  /** The machine its work in the project would run on; with a change, the one that comes with it. */
+  const machineIn = (custom: CustomAutomation, next: CustomDefinition, project: Project) => {
+    const asked = custom.proposal?.machineId;
+    const picked = asked === undefined ? (custom.machineId ?? null) : asked;
+    const names = new Map(repos.fleet.all().map((m) => [m.id, m.name]));
+    if (next.trigger.kind === "schedule" && picked && names.has(picked))
+      return { id: picked, name: names.get(picked)! };
+    // Without a pick it is the project's, which is also where a task with no machine of its own goes.
+    const runOn = project.runOn;
+    return runOn && names.has(runOn) ? { id: runOn, name: names.get(runOn)! } : null;
+  };
+
+  const requestOf = (custom: CustomAutomation): AutomationRequest | null => {
+    const key = customAutomationKey(custom.id);
+    const rows = repos.sailSettings
+      .all()
+      .filter((s) => s.automation === key)
+      .sort((a, b) => `${a.scopeKind}${a.scopeId}`.localeCompare(`${b.scopeKind}${b.scopeId}`));
+    const proposal = custom.proposal ?? null;
+    const change = proposal?.definition ?? null;
+    const on = rows.some((s) => s.mode === "on");
+    if (!change && on) return null;
+    const current = definitionOf(custom);
+    const next = change ? definitionOf(change) : current;
+
+    const all = repos.projects.list();
+    const chosen = change ? null : scopeOf(custom);
+    const lost = chosen !== null && chosen.projectIds.length === 0 && chosen.epicIds.length === 0;
+    const everywhere = change
+      ? rows.some((s) => s.scopeKind === "board" && (s.mode === "on" || s.mode === "preview"))
+      : chosen === null;
+    const off = new Set(rows.filter((s) => s.scopeKind === "project" && s.mode === "off").map((s) => s.scopeId));
+    const enabled = new Set(
+      rows
+        .filter((s) => s.scopeKind === "project" && (change ? s.mode === "on" || s.mode === "preview" : false))
+        .map((s) => s.scopeId),
+    );
+    const whole = new Set(
+      all
+        .filter((p) => chosen?.projectIds.includes(p.id) || enabled.has(p.id) || (everywhere && !off.has(p.id)))
+        .map((p) => p.id),
+    );
+    // On in an epic of a project that is off, it runs on that epic's tasks: a yes is asked for there too.
+    const inEpics = epicsFor(
+      next,
+      change
+        ? rows.filter((s) => s.scopeKind === "epic" && (s.mode === "on" || s.mode === "preview")).map((s) => s.scopeId)
+        : (chosen?.epicIds ?? []),
+    );
+    const epicsOf = (projectId: string) =>
+      whole.has(projectId) ? [] : inEpics.filter((epic) => epic.projectId === projectId).map((epic) => epic.title);
+    const projects = all.filter((p) => whole.has(p.id) || epicsOf(p.id).length > 0);
+
+    const board = deps.settings.get().automationVariables;
+    const lacking = projects.filter((p) => missingVariables(next.action, effectiveVariables(board, p)).length > 0);
+    const live = change !== null && rows.some((s) => s.mode === "on" || s.mode === "preview");
+    const switches = !change || live;
+    const blocked = switches ? customBlockedReason(next.action) : null;
+    const unset = [
+      ...new Set(lacking.flatMap((p) => missingVariables(next.action, effectiveVariables(board, p)))),
+    ].join(", ");
+    const refusal = lost
+      ? proposal
+        ? "The projects it was asked for are gone"
+        : "Where it was on is gone: switch it on where you want it on the Sail page"
+      : blocked
+        ? blocked
+        : switches && lacking.length > 0 && (!everywhere || lacking.length === projects.length)
+          ? `It reads variables with no value (${unset}) in ${lacking.map((p) => p.title).join(", ")}: set them in Settings, Sail first`
+          : null;
+    const where = projects.map((p) => {
+      const machine = machineIn(custom, next, p);
+      const epics = epicsOf(p.id);
+      return {
+        id: p.id,
+        title: p.title,
+        machineId: machine?.id ?? null,
+        machineName: machine?.name ?? null,
+        ...(p.repository === null ? { noRepository: true } : {}),
+        ...(epics.length > 0 ? { epics } : {}),
+      };
+    });
+    const version = createHash("sha256")
+      .update(
+        JSON.stringify([
+          current,
+          next,
+          proposal,
+          custom.machineId ?? null,
+          rows.map((s) => [s.scopeKind, s.scopeId, s.mode, s.config]),
+          everywhere,
+          where.map((p) => [p.id, p.machineId, p.epics ?? null]),
+          lacking.map((p) => p.id),
+        ]),
+      )
+      .digest("base64url");
+    return {
+      automationId: custom.id,
+      kind: change ? "change" : "switch_on",
+      version,
+      current,
+      next,
+      everywhere,
+      projects: where,
+      live,
+      refusal,
+      skips: lacking.map((p) => p.title),
+      note: proposal?.note ?? "",
+      by: proposal?.by ?? null,
+      at: proposal?.at ?? null,
+    };
+  };
+
+  return {
+    propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
+      if (!deps.inCloud) throw new AppError("VALIDATION", "A board on a computer keeps drafts instead");
+      const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
+      return core.write(() => {
+        const custom = customAutomations.propose(
+          input,
+          { inputs, slots },
+          {
+            by,
+            ...(projectIds === undefined ? {} : { projectIds }),
+            ...(machineId === undefined ? {} : { machineId }),
+          },
+        );
+        const proposal = custom.proposal!;
+        // The newest is the one that waits.
+        deps.notifications.resolve({ keyPrefix: notificationKey(custom.id) });
+        const who = by.name ?? "An agent";
+        deps.notifications.notify({
+          kind: "automation_draft",
+          title: proposal.definition ? `Change proposed to ${custom.name}` : `Automation written: ${custom.name}`,
+          body: proposal.definition
+            ? `${who} asks to change it. It goes on as it is until you say yes.`
+            : `${who} wrote it. It is off until you say yes.`,
+          dedupeKey: `${notificationKey(custom.id)}${core.now().getTime()}`,
+        });
+        return requestOf(custom)!;
+      });
+    },
+
+    get: (id) => requestOf(customAutomations.get(id)),
+
+    approve(id, version) {
+      const by = currentRequester();
+      // A board on a computer is only ever its user's. It has such automations after restoring a cloud board's backup.
+      if (deps.inCloud && by?.kind !== "owner" && by?.kind !== "connector") {
+        throw new AppError(
+          "NEEDS_APPROVAL",
+          "Only the user says yes to an automation, signed in on the board or through their connector. Ask them to",
+        );
+      }
+      return core.write(() => {
+        const custom = customAutomations.get(id);
+        const request = requestOf(custom);
+        if (!request) throw new AppError("CONFLICT", `"${custom.name}" is on already, and no change to it is waiting`);
+        if (request.version !== version) {
+          throw new AppError(
+            "CONFLICT",
+            `"${custom.name}" changed since it was read, so nothing was switched on or changed. Read it again` +
+              (by?.kind === "connector" ? ", and ask the user again." : "."),
+          );
+        }
+        if (request.refusal) throw new AppError("VALIDATION", request.refusal);
+        const change = request.kind === "change";
+        const approval: AutomationApproval = {
+          how: by?.kind === "connector" ? "spoken" : "page",
+          by: by ?? { kind: "owner", id: null, name: null },
+          at: core.now().toISOString(),
+          change,
+        };
+        const asked = custom.proposal?.machineId;
+        customAutomations.setProposal(id, { proposal: null, approval });
+        if (change) {
+          // The pin goes first when it goes: an automation set off by tasks has none.
+          const pins = request.next.trigger.kind === "schedule";
+          if (!pins && custom.machineId) customAutomations.setMachine(id, null);
+          customAutomations.update(id, request.next);
+          // One removed since it was asked for leaves it to each project's machine, as `machineIn` showed.
+          if (pins && asked !== undefined)
+            customAutomations.setMachine(id, asked && repos.fleet.get(asked) ? asked : null);
+        } else {
+          const key = customAutomationKey(id);
+          const scope = scopeOf(custom);
+          if (scope === null) sail.setScope("board", null, key, { mode: "on" });
+          for (const projectId of scope?.projectIds ?? []) sail.setScope("project", projectId, key, { mode: "on" });
+          for (const epicId of scope?.epicIds ?? []) {
+            sail.setScope("epic", epicId, key, { mode: "on" }, repos.tasks.get(epicId)!.projectId);
+          }
+        }
+        deps.notifications.resolve({ keyPrefix: notificationKey(id) });
+        return customAutomations.get(id);
+      });
+    },
+
+    dismiss(id) {
+      core.write(() => {
+        const custom = customAutomations.get(id);
+        if (awaitsFirstYes(custom)) customAutomations.delete(id);
+        else if (custom.proposal) customAutomations.setProposal(id, { proposal: null });
+        deps.notifications.resolve({ keyPrefix: notificationKey(id) });
+      });
+    },
+  };
+}

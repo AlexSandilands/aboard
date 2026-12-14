@@ -217,7 +217,7 @@ describe("Orchestrate on a machine while the board is away", () => {
     await sync();
     await boardPass();
     expect(looks(onBoard)).toHaveLength(2);
-    expect(looks(onBoard)[1]!.run.dedupeKey).toMatch(/T14:00:00$/);
+    expect(looks(onBoard)[1]!.run.dedupeKey).toContain(new Date(2026, 0, 5, 14).toISOString());
     const prompt = looks(onBoard)[1]!.prompt;
     expect(prompt).toContain('<machine-handover machine="engine"');
     expect(prompt).toContain("standby: asked for a session on the stalled task");

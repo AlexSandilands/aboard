@@ -30,11 +30,18 @@ export interface BoardSlice {
   tools: readonly string[];
   projectId: string | null;
   actor: string;
+  /**
+   * On a machine, for a run a cloud server sent it with no held task (ADR 0032): the calls go to the server, which
+   * knows the run and decides what it may do. This slice then only says which tools to show.
+   */
+  onServer?: boolean;
 }
 
 /** Pull requests and CI of the project's repositories: reads, and rerunning a failed CI run (ADR 0018). */
 export interface HostSlice {
   projectId: string;
+  /** As BoardSlice's: the server says which pull requests the project's tasks link, and this machine reads them. */
+  onServer?: boolean;
 }
 
 /**

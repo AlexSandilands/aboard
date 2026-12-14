@@ -21,6 +21,7 @@ export interface MachineObservation {
   protocolVersion: number;
   platform?: string | null;
   logins?: MachineLogin[] | null;
+  timeZone?: string | null;
 }
 
 export interface FleetService {
@@ -101,6 +102,8 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
           lastSeenAt: null,
           disconnectedAt: null,
           note: null,
+          timeZone: null,
+          replacedAt: null,
           createdAt: core.now().toISOString(),
         };
         repo.insert(machine);
@@ -151,6 +154,7 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
           // Kept from the last full answer when this one (a descriptor alone) doesn't carry them.
           platform: seen.platform ?? machine.platform,
           logins: seen.logins ?? machine.logins,
+          timeZone: seen.timeZone ?? machine.timeZone,
           lastSeenAt: core.now().toISOString(),
         };
         repo.update(next);

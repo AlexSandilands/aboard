@@ -385,7 +385,7 @@ describe("approving", () => {
     ] as const;
 
   it("is what every start asks for", async () => {
-    const { services, integrations, request, browser, agentMakes, gate, seen, project } = await cloud();
+    const { services, integrations, request, browser, agentMakes, gate, seen } = await cloud();
     const machine = addMachine(services);
     const task = await agentMakes({ sail: true });
     asRequester({ kind: "client", id: "agent", name: "laptop" }, () =>
@@ -395,8 +395,7 @@ describe("approving", () => {
     expect(notStartable(services.tasks.summary(task.id))).toBe("it needs approval");
     // Task sessions.
     const going = { ...services.tasks.summary(task.id), status: "in_progress" as const };
-    const folder = { title: project.title, workspaceRoot: "/app", t3ProjectId: null };
-    expect(sessionRefusal(going, folder, [], Date.now())).toContain("needs approval");
+    expect(sessionRefusal(going, null, [], Date.now())).toContain("needs approval");
     // Handing it over, whoever does it.
     await expect(integrations.fleetSync.handOver(task.id, machine, "sail")).rejects.toMatchObject({
       code: "NEEDS_APPROVAL",

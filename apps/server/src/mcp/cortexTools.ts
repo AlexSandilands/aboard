@@ -21,8 +21,11 @@ export const CORTEX_INSTRUCTIONS =
   'tasks freely, and pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
   "title, description, plan, project or machine by anyone but the user cancels the approval, so don't make one they " +
   "haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +
+  "- Custom automations work differently here than on a board at home: draft_automation saves a new one switched off, with no " +
+  "draft and no import page, and it runs nothing until the user says yes to it on its page or to their connector. A change " +
+  "to one waits beside it in the same way. get_automation reads them. They run on the user's machines.\n" +
   "- What needs the user's computer answers NEEDS_RUNNER: starting or messaging threads, reading session " +
-  "transcripts, local review rounds, custom automations, importing a ticket by its key, an epic's integration branch, and update_step's " +
+  "transcripts, local review rounds, importing a ticket by its key, an epic's integration branch, and update_step's " +
   "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +
   "it; carry on without it. Don't " +
   "link your own session or thread, even where a prompt asks you to. Moving a task to review opens no review round, " +
@@ -34,7 +37,6 @@ const REFUSED_TOOLS: ReadonlyMap<string, string> = new Map([
   ["message_task_thread", "Messaging a T3 Code thread"],
   ["get_session_transcript", "Reading a session's transcript"],
   ["start_review", "Local review"],
-  ["draft_automation", "Running a custom automation"],
 ]);
 
 /**

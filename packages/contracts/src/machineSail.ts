@@ -3,6 +3,8 @@ import { SailEngineSettings, SailRun, SailSetting } from "./sail.ts";
 import { AutomationVariables } from "./automationVariables.ts";
 import { MachineConnection } from "./fleet.ts";
 import { CopiedProject } from "./workingCopies.ts";
+import { MachineRepoPrs } from "./repoPrReview.ts";
+import { SailWork } from "./workPlace.ts";
 
 // Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): a runner runs the same
 // engine over the tasks it holds, by the board's automations and switches, which the board sends it. Its limits are
@@ -90,6 +92,14 @@ export const MachineSailConfig = z.object({
    * retried through its edits instead.
    */
   retried: z.array(z.string()).default([]),
+  /**
+   * The work without a task that is this machine's, by the board's project ids (ADR 0032). Only a cloud server says it,
+   * and then the machine acts on nothing else without a task, whatever an automation's `machineId` says. Absent from a
+   * board on a computer, whose machines go by that.
+   */
+  work: z.array(SailWork).optional(),
+  /** For each project in `work` whose other people's PRs the machine reviews, what only the board knows of them. */
+  otherPrs: z.array(MachineRepoPrs).default([]),
   /** The board has the approval gate (approvals.ts): the machine starts no task the owner hasn't approved. */
   approvals: z.boolean().default(false),
 });

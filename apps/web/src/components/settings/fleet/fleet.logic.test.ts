@@ -58,6 +58,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   projectsSetUp: null,
   lastSeenAt: "2026-11-15T10:00:00.000Z",
   replaces: null,
+  timeZone: null,
   createdAt: "2026-11-14T10:00:00.000Z",
   ...over,
 });

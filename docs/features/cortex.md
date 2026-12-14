@@ -309,14 +309,16 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Where | What it refuses |
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, terminals, transcripts, plan limits, agent apps and their models, an epic's integration branch, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
-| Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, the automations [no machine can run for it](#sail) |
-| A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, testing a script, the local review prompt, running Orchestrate |
-| MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript`, `start_review` and `draft_automation`, before their own checks, which would blame T3 Code or the task, or promise a Preview that never runs |
+| Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, saving a custom automation that brings a skill |
+| A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, the local review prompt |
+| MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript` and `start_review`, before their own checks, which would blame T3 Code or the task |
 
 Some of it is allowed in part (`PARTLY`). A task's T3 Code thread, also by a custom hand-off, starts on the connected machine
 that holds the task or that it is set to run on, and is refused when there is none. A session's resume command is given to
 paste on the computer it ran on, though the session can't be opened from here. A link's state is refreshed for a pull
-request or an issue, not for a session or a thread.
+request or an issue, not for a session or a thread. [Orchestrate](#work-without-a-task) may message a task's thread on the
+machine that holds the task, which no other agent may. A script's **Test** button runs on the machine the automation
+would run on, and there is no test without one.
 
 `CLOUD_STANDS` lists every method of `Integrations`, so a new one doesn't compile until it says whether it works in the
 cloud. Below it, `withoutComputer` replaces everything that starts a process for a project (agents, shells, scripts,
@@ -452,19 +454,107 @@ has the same [10 minutes](#devices) to be used.
 
 ### Sail
 
-The server starts no agent itself. `sail/placement.ts` sorts the automations in three:
+The server starts no agent and runs no command itself. `sail/placement.ts` sorts the automations in three:
 
 - **Run here** (`runsWithoutComputer`): those that only change the board or ask a git host. The digest is one; set to be
   written by an agent, it comes out plain and its note says why.
-- **Run on the machines** (`CLOUD_MACHINE_AUTOMATIONS`): Start planned tasks, Review PRs, Fix PRs and Merge ready PRs.
-  They can be switched on here, and each machine runs them over the tasks it holds
+- **Run on the machines** (`CLOUD_MACHINE_AUTOMATIONS`, and every custom automation). Start planned tasks, Review PRs, Fix
+  PRs, Merge ready PRs and Task sessions work over tasks, and each machine runs them for the tasks it holds
   ([Fleet](fleet.md#sail-on-the-machine)). Start planned here only hands an [approved](#approval) task to the machine it is set to run on, or
-  leaves it waiting ([Fleet](fleet.md#waiting-for-a-machine)). Review PRs doesn't cover other people's pull requests,
-  since no machine holds a task for them.
-- **Blocked**, with the reason on the row, also with a machine connected: Orchestrate, Task sessions and every custom
-  automation. They can't be switched on, and aren't listed under **Needs you**, since nothing the user can set up
-  unblocks them. A custom automation can still be imported over REST and comes in in Preview as on a board, but it
-  records nothing.
+  leaves it waiting ([Fleet](fleet.md#waiting-for-a-machine)). The rest is [work without a task](#work-without-a-task).
+- **Blocked**, with the reason on the row: Improve automations, whose agent isn't sent to a machine. It can't be switched on,
+  and isn't listed under **Needs you**, since nothing the user can set up unblocks it.
+
+### Work without a task
+
+Orchestrate's look over a project, a custom automation on a schedule and the review of other people's pull requests belong to no
+task, so no machine holds them. Each runs on the project's machine
+([ADR 0032](../decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)):
+
+| Work | Decided by | Runs on |
+| ---- | ---------- | ------- |
+| Orchestrate in a project | The server: its slots, its fingerprint, Run now | The machine picked for it there, else the project's **Runs on** |
+| A custom automation on a schedule | The machine's own Sail | The machine picked for the automation, else the project's |
+| A custom automation set off by a task | Whoever has the task: the machine holding it, else the server | The task's machine, else the project's |
+| Other people's pull requests | The machine's own Sail | The project's |
+
+`services/workPlaces.ts` answers where. Nothing picks a machine for the owner: without a choice nothing runs, no run is recorded and
+the Sail page says **Choose a machine**. A project with no repository address, such as General, has none to choose, as no machine
+can clone it.
+
+**One machine at a time.** `sail_work` holds which machine has each automation in each project. A machine's config lists what is
+its (`MachineSailConfig.work`), and its Sail acts on nothing else that has no task (`runnerPlacement`). The switches and
+variables go for every project, not only those it works on: a task of another project can be handed to it or made there at any
+moment, and must find what is off there. After a change of
+machine the old one keeps the row until it has answered with the revision of a config without it and the server has read
+its log to the end (`workPlaces.release`, called by `sailSync.ts`). Only then is the new one sent it, with the history of the runs, so a
+slot never runs twice. Removing a machine frees what it had.
+
+**Waiting.** `integrations/fleet/workWait.ts` says why work doesn't run now: no machine, the old one hasn't let go, or the
+machine is offline, outdated, not set up or signed out. A command or script only needs the machine to be there and set up.
+It is asked before a run is recorded, so waiting fails nothing. A schedule's missed slots become one run when the machine is back, and
+Orchestrate looks once at the newest slot.
+
+**A run sent to a machine** (`integrations/fleet/remoteWork.ts`, for Orchestrate and for a task's event with no holder) is fixed to one
+machine as it is recorded (`sail_runs.sent_to_id`). It goes there as a job the machine builds itself from the run's id
+(`runnerWork.ts`), behind the `projectWork` capability: a runner without it is asked to update. The machine's limits, quiet hours
+and caps apply, by its clock, and both servers find a run that outlived a restart of either.
+
+**Orchestrate's tools** that read or change the board are called back through the runner's bridge
+([Fleet](fleet.md#asking-the-board)). The machine sends the run's id, a tool and its arguments. `mcp/sentRunTools.ts` works out the rest
+from the server's own record: the run has to be Orchestrate's, going, and on the machine asking, and its project is the only one it
+reaches. Its GitHub tools use the machine's `gh` there. What it asks for on a task goes to the machine that holds it.
+
+**A machine standing in** for Orchestrate while the server is away is [the same as at home](fleet.md#orchestrate-while-the-board-is-away).
+
+**On the Sail page**, `PlacesSection.tsx` lists the projects an automation is on in, with the machine, what it waits for and the next run in
+the machine's time (`GET /api/sail/places`). Orchestrate's machine is picked there per project
+(`PUT /api/sail/orchestrate/:id/machine`), a schedule's for the whole automation. The script **Test** button runs on the same machine,
+for the signed-in owner only (`services/testScript.ts`).
+
+Limits:
+
+- A run sent to a machine is always headless, and takes no pasted images along.
+- Its token usage by model stays in the machine's own records. The run on the board has the cost.
+- If the machine restarts after Orchestrate finished but before the server read the result, that look's handover is lost
+  and the run counts as failed.
+- A check script may run on both machines in the slot in which the machine is changed. What it finds is acted on by one.
+
+### Other people's pull requests
+
+With **Other people's PRs** on in Review PRs, the project's machine watches its repository, reviews with its own provider and posts with
+its own GitHub login ([Sail](sail.md#other-peoples-prs)). Its config says which pull requests the board's tasks already work on
+(`otherPrs`), as those are reviewed where the task is, and what another machine last did with the rest. A machine that doesn't have the
+project's Review PRs (`sail_work`) reads none of them, though it is on there, and the server drops what one says of them.
+
+The machine can't reach the owner, so each review that ends is a `repo_pr` entry in its
+[change log](fleet.md#the-change-log). `services/repoPrReviews.ts` keeps it on the server, with the machine, and does what needs the board: the row
+under **Needs you** and its notification for a pull request that is ready for approval, and the manual task for one handed to
+the owner. Both clear when the machine says the pull request was approved, closed or pushed to. Such a run shows in
+the history without a task of its own.
+
+### Automations agents write
+
+At home `draft_automation` writes a draft the user imports, which comes in in Preview. On a cloud board there is no import: it
+saves the automation, switched **off**, and it runs nothing until the owner says yes. Preview isn't enough of a gate, since a check
+script really runs in it.
+
+- **A new one** is in the list, off, and under **Needs you** with who wrote it. Until it gets its first yes an agent may
+  change it in place, and it keeps the projects it was asked for unless the correction names others. At most 20 (`AUTOMATION_DRAFTS_MAX`) wait at a time.
+- **A change to any other** waits beside it, and the automation goes on as it was. Both kinds are in `sail_custom.proposal_json`.
+- **The yes** is given on its review page, signed in, or by the connector's `approve_automation`
+  ([MCP](mcp.md#automations-on-a-cloud-board)), a tool no other credential is offered. It names `version`, a hash of all that was shown: the
+  definition with its whole command, script or prompt, its settings, the projects and their machines, and the epics where it is on only in those. If anything changed since, it is a
+  `CONFLICT`. Who said yes, how and when is kept in `sail_custom.approval_json` and shown on the automation.
+- **One that was on before** goes back on where it was last on, epics included: everywhere, with the projects that were
+  left out still left out, or only where it had been on by itself since (`sail_settings.last_on_at`). When none of that is left it can't be switched on this way,
+  rather than going on everywhere.
+- **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for. One that brings a
+  skill isn't saved at all, as a skill is a file on a computer.
+
+`services/automationRequests.ts` is the whole of it. The rest of `/api/sail` stays the owner's: any other credential gets a 403, and
+no tool switches an automation off. An automation that starts an agent on a task still waits for the
+[task's approval](#approval).
 
 ### Time zone
 
@@ -605,6 +695,13 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/integrations/cortex.ts` | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer` |
 | `apps/server/src/http/cortex.ts` | The routes that refuse by themselves |
 | `apps/server/src/mcp/cortexTools.ts` | `CORTEX_INSTRUCTIONS` and the tools that refuse |
+| `packages/contracts/src/workPlace.ts`, `apps/server/src/services/workPlaces.ts` | Where work without a task runs, and which machine has it |
+| `apps/server/src/integrations/fleet/workWait.ts` | Why it doesn't run now, and `GET /api/sail/places` |
+| `apps/server/src/integrations/fleet/remoteWork.ts`, `runnerWork.ts` | Runs sent to a machine: the server's side and the machine's |
+| `apps/server/src/mcp/sentRunTools.ts` | The board tools of a run on a machine |
+| `apps/server/src/services/automationRequests.ts`, `mcp/tools/automations.ts` | What agents write, and the owner's yes |
+| `apps/server/src/services/repoPrReviews.ts` | Other people's pull requests, reviewed here or by a machine |
+| `apps/web/src/components/sail/PlacesSection.tsx`, `AutomationRequestReview.tsx` | The machines on the Sail page, and the review page of what an agent wrote |
 | `apps/server/src/errors.ts` | `needsRunner` |
 | `apps/server/src/services/projects.ts` | Finding a project by folder or repository |
 | `apps/server/src/services/backup/restore.ts` | `assertCloudDump`: which backups Cortex restores |

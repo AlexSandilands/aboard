@@ -44,6 +44,7 @@ import {
   PairMachineInput,
   UpdateMachineRequest,
   serverPlatformOf,
+  localTimeZone,
   taskLabel,
   type ChangesResponse,
   type CopiedProject,
@@ -98,6 +99,7 @@ const CAPABILITIES: MachineCapability[] = [
   "t3Runs",
   "attachmentsBack",
   "reassign",
+  "projectWork",
 ];
 
 /**
@@ -206,6 +208,7 @@ export function registerFleetApiRoutes(
         os: ready?.os ?? null,
         readiness: ready?.items ?? null,
         sudo: ready?.sudo ?? null,
+        timeZone: localTimeZone(),
         ...(hosted ? {} : { checkouts: checkouts() }),
       } satisfies MachineStatusInput);
     }),
@@ -494,7 +497,8 @@ export function registerFleetApiRoutes(
     try {
       // A normal runner has the project once the user sets it up here; until then its automations wait for that.
       if (!copies.projectFor(project)) {
-        if (!hosted) return;
+        // Nothing to check out: it works in a folder of its own.
+        if (!hosted && project.remote !== null) return;
         const folder = await clones.ensure(project);
         copies.adoptProject(project, folder);
         logInfo(console, "fleet", `${project.title}, pinned to an automation, is at ${folder ?? "no folder"}`);

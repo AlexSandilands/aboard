@@ -49,7 +49,7 @@ import { createBackupSetup } from "./backupSetup.ts";
 import { createBackupKeys, createCloudBackup, type CloudBackup } from "./cloudBackup.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
-import { createGitHosts, gitHostActions, gitHostIssues } from "./gitHosts.ts";
+import { createGitHosts, gitHostActions, gitHostIssues, type GitHostActions } from "./gitHosts.ts";
 import { createGithubHost } from "./githubHost.ts";
 import { createRepoUrls } from "./gitRemote.ts";
 import { createRepositoryAddresses } from "./repositoryAddresses.ts";
@@ -65,7 +65,7 @@ import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
-import { createFleetSecrets, createMemoryFleetSecrets } from "./fleetSecrets.ts";
+import { createFleetSecrets, createMemoryFleetSecrets, type FleetSecrets } from "./fleetSecrets.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
 import { createMachineContact } from "./fleet/contact.ts";
@@ -77,6 +77,7 @@ import { createSailSync } from "./fleet/sailSync.ts";
 import { createRunnerRelease } from "./fleet/runnerRelease.ts";
 import { createStuckStarts } from "./fleet/stuckStarts.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
+import { machineWorkWait, sailPlace, sailPlaces } from "./fleet/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./fleet/jobs.ts";
@@ -194,6 +195,8 @@ export interface IntegrationOverrides {
   gitHost?: RunHost;
   /** Carries out Sail's agent actions; replaces the T3 and headless runners entirely. */
   sailRunner?: Runner;
+  /** What Sail's automations read and post instead of the git hosts. */
+  sailGitHosts?: GitHostActions;
   /** Git for Sail's worktrees (the runner and their cleanup). */
   sailGit?: RunGit;
   /** Runs one headless Sail agent (`claude -p`) to the end. */
@@ -214,6 +217,8 @@ export interface IntegrationOverrides {
   fleet?: TunnelDeps & {
     fetch?: typeof fetch;
     resolve?: (hostname: string) => Promise<string[]>;
+    /** The tokens it holds for machines, for a test that pairs one by itself (a cloud server is paired with none). */
+    secrets?: FleetSecrets;
     /** Check each machine's ssh login in the background with pollers off, for a test of that schedule. */
     backgroundSshChecks?: boolean;
     /** How long a machine may be quiet before it counts as disconnected, and how often that is looked at. */
@@ -688,23 +693,27 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     (taskId) => fleetSync.handingOver(taskId),
   );
   const ownPlacement = isCortex
-    ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId))
+    ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId), {
+        services: deps.services,
+        takesWork: (machineId, projectId, needsAgent) =>
+          machineWorkWait(deps.services(), fleet, machineId, projectId, needsAgent) === null,
+      })
     : onBoard;
   const sail = createSailEngine({
     services: deps.services,
     bus: deps.bus,
     runner,
     runGit: gateFetches(overrides.sailGit ?? defaultRunGit, repoGate),
-    gitHosts: gitHostActions(hosts, merges, {
-      mergeAutoMergeTask: (taskId, input, actor) =>
-        mergeTaskPr({ services: deps.services(), merges, hosts }, taskId, input, actor),
-      rereadPr: async (link) => {
-        if (link.kind === "pr" && link.ref) await poller.reread({ ...link, ref: link.ref }, { quiet: true });
-      },
-    }),
-    // Other people's PRs are the board's to review: a runner reads no repository of its own for them.
+    gitHosts:
+      overrides.sailGitHosts ??
+      gitHostActions(hosts, merges, {
+        mergeAutoMergeTask: (taskId, input, actor) =>
+          mergeTaskPr({ services: deps.services(), merges, hosts }, taskId, input, actor),
+        rereadPr: async (link) => {
+          if (link.kind === "pr" && link.ref) await poller.reread({ ...link, ref: link.ref }, { quiet: true });
+        },
+      }),
     repoOf: async (project) => {
-      if (isRunner) return null;
       const url = await repoUrls(project.workspaceRoot);
       return url ? remoteRepo(url) : null;
     },
@@ -714,6 +723,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId, bridge) : ownPlacement,
     reminders: !isRunner,
     freshness: heldFreshness,
+    ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const digests = createDigestGenerator({
@@ -733,9 +743,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const fleetSecrets = deps.config.fleetSecretsPath
-    ? createFleetSecrets(deps.config.fleetSecretsPath)
-    : createMemoryFleetSecrets();
+  const fleetSecrets =
+    overrides.fleet?.secrets ??
+    (deps.config.fleetSecretsPath ? createFleetSecrets(deps.config.fleetSecretsPath) : createMemoryFleetSecrets());
   const thisBoard = () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName });
   const connections = createMachineConnections({
     board: thisBoard,
@@ -834,6 +844,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     sail: {
       sync: (machineId) => sailSync.sync(machineId),
       observe: (machineId, held) => sailSync.observe(machineId, held),
+      settled: (machineId, held) => sailSync.settled(machineId, held),
     },
     // Where a task not held yet would run (its own choice, then its project's): dependents set to the same machine
     // go with a flagged task, so the machine can start them while the board is off. A cloud server is never off, and
@@ -912,6 +923,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     overrides.runnerHost?.readiness,
   );
+  const checkouts = createCheckouts({
+    dir: deps.config.reposDir,
+    machineName: () => deps.services().settings.get().machineName,
+    ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
+  });
   let localBoard: () => LocalBoard | null = () => null;
   const runnerHost: RunnerHost = {
     localBoard: () => localBoard(),
@@ -958,15 +974,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         }),
         ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
       ],
+      ...(deps.config.hostedBy ? { clones: checkouts } : {}),
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bridge,
-    checkouts: createCheckouts({
-      dir: deps.config.reposDir,
-      machineName: () => deps.services().settings.get().machineName,
-      ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
-    }),
+    checkouts,
     logins: runnerLogins,
     readiness: runnerReadiness,
     updater: createSelfUpdater({
@@ -1243,6 +1256,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     startPlanningSession: (projectId, input, actor) => sessionLaunch.startPlanning(projectId, input, actor),
     sailPass() {
       if (started) void sail.pass();
+    },
+    sailPlaces: () => (isCortex ? sailPlaces(deps.services(), fleet, overrides.now?.()) : []),
+    sailPlace: (work) => (isCortex ? sailPlace(deps.services(), fleet, work, overrides.now?.()) : null),
+    async sailSettled() {
+      await sail.pass();
+      await sail.idle();
     },
     generateDigest: () => digests.generate(),
     digestsIdle: () => digests.idle(),

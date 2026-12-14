@@ -9,9 +9,11 @@ import {
   inQuietHours,
   INHERIT,
   isRetried,
-  latestMinutesSlot,
+  clockIn,
   localStamp,
-  nextMinutesSlot,
+  localTimeZone,
+  minuteOfDayIn,
+  minutesSlotsIn,
   ORCHESTRATE_ACTOR,
   ORCHESTRATE_ESCALATE_BUCKET,
   orchestrateChanged,
@@ -27,19 +29,22 @@ import {
   SCHEDULED_AGENT_OUTPUT_SCHEMA,
   type OrchestrateHold,
   type OrchestrateState,
+  startOfDayIn,
+  type SailLimits,
   type SailRun,
+  type WorkWait,
   type Project,
   ScheduledAgentRunOutput,
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import { agentHold, dailyCapHold } from "../limits.ts";
-import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
+import { agentHold, dailyCapHold, machineAgentHold } from "../limits.ts";
+import { RUN_SERVER_NAME, type RunToolScope } from "../../mcp/runTokens.ts";
 import { START_TASK_SESSION } from "../../mcp/runTools.ts";
 import { RUNNER_DEFAULTS, RUNNER_FIELDS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { BoardBackError } from "../../integrations/fleet/bridgeChannel.ts";
-import { defineAutomation, type ActionResult, type Candidate } from "../types.ts";
+import { defineAutomation, type ActionResult, type Candidate, type RunnerResult } from "../types.ts";
 
 export { SAIL_ORCHESTRATE };
 
@@ -71,15 +76,46 @@ export const orchestrateDefaults: OrchestrateConfig = {
 };
 const defaults = orchestrateDefaults;
 
-/** Run now's dedupe key: its own per request, apart from the slots' `orchestrate:<projectId>:<slot stamp>`. */
+/** Run now's dedupe key: its own per request, apart from the slots' (`slotKey`). */
 const manualKey = (projectId: string, requestedAt: string) => `orchestrate:${projectId}:manual:${requestedAt}`;
+
+/**
+ * A slot's dedupe key, by the instant it begins. Never by what the clock shows: a move to a zone further west shows the
+ * same times again, and every look at them would count as done.
+ */
+const slotKey = (projectId: string, slot: Date) => `orchestrate:${projectId}:${slot.toISOString()}`;
 
 /**
  * A runner's standby slot (docs/features/fleet.md#orchestrate-while-the-board-is-away): its own key, apart from
  * the board's slots. Run keys reach the board in its project ids, so the same key would make the board retire its own
  * run of that slot as one the machine did instead, and run it again.
  */
-const standbyKey = (projectId: string, stamp: string) => `orchestrate:${projectId}:standby:${stamp}`;
+const standbyKey = (projectId: string, slot: Date) => `orchestrate:${projectId}:standby:${slot.toISOString()}`;
+
+/** Whose clock and limits a project's looks go by. */
+interface LookPlace {
+  /** The machine a cloud server sends them to (ADR 0032); null there without one, undefined where they run here. */
+  machineId: string | null | undefined;
+  machineName: string | null;
+  zone: string;
+  limits: SailLimits;
+}
+
+function lookPlace(services: Services, projectId: string): LookPlace {
+  const here = { zone: localTimeZone(), limits: services.sail.engine() };
+  if (services.sail.runsAgents()) return { machineId: undefined, machineName: null, ...here };
+  const { machineId, machineName } = services.workPlaces.placeOf(SAIL_ORCHESTRATE, projectId);
+  if (!machineId) return { machineId: null, machineName: null, ...here };
+  return {
+    machineId,
+    machineName,
+    zone: services.fleet.get(machineId).timeZone ?? here.zone,
+    limits: services.sail.machineLimits(machineId).limits,
+  };
+}
+
+const quietAt = (place: LookPlace, at: Date): boolean =>
+  inQuietHours(place.limits.quietHours, minuteOfDayIn(place.zone, at));
 
 /**
  * A runner stands in for its board's Orchestrate once the board hasn't polled it for this many of the project's
@@ -250,6 +286,12 @@ export const ORCHESTRATE_BOARD_TOOLS = [
   START_TASK_SESSION,
 ] as const;
 
+/** What an Orchestrate run in the project may call: its board tools, and the project's pull requests and their CI. */
+export const orchestrateRunTools = (projectId: string): Pick<RunToolScope, "board" | "host"> => ({
+  board: { tools: ORCHESTRATE_BOARD_TOOLS, projectId, actor: ORCHESTRATE_ACTOR },
+  host: { projectId },
+});
+
 /** A machine standby's handover, for the board's next look. */
 export interface StandbyHandover {
   machineName: string;
@@ -346,7 +388,7 @@ export function orchestratePrompt(input: {
 
 /**
  * Orchestrate (#138): a scheduled agent per project that does what the T3 "babysitter" threads did, now built in.
- * On every `everyMinutes` slot from local midnight, for a project with work to look at, it starts a task-less
+ * On every `everyMinutes` slot from midnight by the clock of where it runs, for a project with work to look at, it starts a task-less
  * headless run served its board tools and its pull request and CI reads (ORCHESTRATE_BOARD_TOOLS and the host slice).
  * It never merges (merge_task_pr isn't served): Merge ready PRs does that. Its handover carries what it is holding or waiting on
  * to the next run.
@@ -423,6 +465,7 @@ export const orchestrate = defineAutomation({
       // that failed SAIL_AUTO_PAUSE_FAILURES times in a row this time away (a login gone, a budget too small)
       // stops until the board is back, instead of failing every slot all night.
       if (standby && standbyFailing(services, project.id, now.getTime() - standby.awayMs)) return [];
+      const place = lookPlace(services, project.id);
       const tasks = fingerprintTasks(services, project.id, now, Boolean(standby));
       const last = lastFingerprint(services, project.id, dryRun);
       // Asking the user changes the board, so not in Preview, and not while Orchestrate would be held here: paused,
@@ -431,7 +474,7 @@ export const orchestrate = defineAutomation({
         dryRun ||
         services.sail.status().paused ||
         services.sail.isAutoPaused(SAIL_ORCHESTRATE, project.id) ||
-        inQuietHours(services.sail.engine().quietHours, now.getHours() * 60 + now.getMinutes());
+        quietAt(place, now);
       const asked = held ? [] : escalateStuck(services, tasks, last, now);
       const fingerprint = orchestrateFingerprint(
         tasks.filter((t) => !asked.includes(t.id)),
@@ -458,17 +501,17 @@ export const orchestrate = defineAutomation({
       }
       // Nothing going on is nothing to orchestrate: no run, no spend.
       if (fingerprint.length === 0) return [];
-      const slot = latestMinutesSlot(config.everyMinutes, now);
+      const slot = minutesSlotsIn(place.zone, config.everyMinutes, now).latest;
       // A Run now since the slot began has looked already; the next slot is the next look.
       if (ranManuallySince(services, project.id, slot, dryRun)) return [];
       // Nothing new since the last look: the user may be away for days, and each look over the same flags costs a run.
       if (!orchestrateChanged(fingerprint, last)) return [];
       // Back from being away: a machine's standby looked lately (or is looking), so the board waits an interval.
       if (!standby && standbyLookedLately(services, project.id, config, now)) return [];
-      const stamp = localStamp(slot);
+      const stamp = localStamp(clockIn(place.zone, slot));
       return [
         {
-          dedupeKey: standby ? standbyKey(project.id, stamp) : `orchestrate:${project.id}:${stamp}`,
+          dedupeKey: (standby ? standbyKey : slotKey)(project.id, slot),
           summary: `look over ${project.title} (${stamp.replace("T", " ").slice(0, 16)})`,
           projectId: project.id,
           preview: preview(),
@@ -499,10 +542,7 @@ export const orchestrate = defineAutomation({
         // through the board's git host, so it holds no gh, no network and no board token. Its notes and requests are
         // recorded as Orchestrate's, so they don't count as a task's activity (orchestrateQuietSince).
         untrustedInput: true,
-        runTools: {
-          board: { tools: ORCHESTRATE_BOARD_TOOLS, projectId: project.id, actor: ORCHESTRATE_ACTOR },
-          host: { projectId: project.id },
-        },
+        runTools: orchestrateRunTools(project.id),
         outputSchema: SCHEDULED_AGENT_OUTPUT_SCHEMA,
         // A standby stops once the board polls again: from then on the board's Orchestrate looks after its tasks.
         ...(standby ? { signal: standby.signal } : {}),
@@ -511,27 +551,34 @@ export const orchestrate = defineAutomation({
       if (standby?.signal.aborted || error instanceof BoardBackError) return stoodDown;
       throw error;
     }
-    const { result: _final, output, ...patch } = result;
-    const answer = ScheduledAgentAnswer.safeParse(output);
-    return {
-      ...patch,
-      summary: `Looked over ${project.title}`,
-      ...(answer.success
-        ? {
-            output: {
-              ...({
-                kind: "scheduled_agent",
-                summary: answer.data.summary.trim(),
-                handover: capHandover(answer.data.handover),
-              } satisfies ScheduledAgentRunOutput),
-              // What this look saw, which the next slot compares with (lastFingerprint).
-              ...(candidate.output?.fingerprint ? { fingerprint: candidate.output.fingerprint } : {}),
-            },
-          }
-        : {}),
-    };
+    return looked(project, result, candidate.output?.fingerprint);
   },
+  // On a machine, where a look outlives a restart of the cloud server: its answer is all there is to act on.
+  afterRestart: (ended, { services, run }) =>
+    looked(services.projects.get(run.projectId!), ended, run.output?.fingerprint),
 });
+
+/** How a look ends: its answer kept for the next one, with what it saw (lastFingerprint). */
+function looked(project: Project, result: RunnerResult, fingerprint: unknown): ActionResult {
+  const { result: _final, output, ...patch } = result;
+  const answer = ScheduledAgentAnswer.safeParse(output);
+  return {
+    ...patch,
+    summary: `Looked over ${project.title}`,
+    ...(answer.success
+      ? {
+          output: {
+            ...({
+              kind: "scheduled_agent",
+              summary: answer.data.summary.trim(),
+              handover: capHandover(answer.data.handover),
+            } satisfies ScheduledAgentRunOutput),
+            ...(fingerprint ? { fingerprint } : {}),
+          },
+        }
+      : {}),
+  };
+}
 
 /**
  * The prompt for a look over the project: its own last handover, and on a board what machines' standbys left since;
@@ -568,13 +615,16 @@ function holdAt(
   dryRun: boolean,
   slot: Date,
   now: Date,
+  place: LookPlace,
+  wait: WorkWait | null,
 ): OrchestrateHold | null {
   if (!enabled) return "off";
   if (services.sail.status().paused) return "paused";
-  const engine = services.sail.engine();
-  if (inQuietHours(engine.quietHours, slot.getHours() * 60 + slot.getMinutes())) return "quiet_hours";
+  if (wait || place.machineId === null) return "machine";
+  if (quietAt(place, slot)) return "quiet_hours";
   // The caps as they stand now; a slot after midnight starts a new day, so they don't hold it.
-  if (slot.getDate() === now.getDate() && dailyCapHold(services, engine, now)) return "daily_cap";
+  const sameDay = startOfDayIn(place.zone, slot).getTime() === startOfDayIn(place.zone, now).getTime();
+  if (sameDay && dailyCapHold(services, place.limits, now, place.machineId)) return "daily_cap";
   // As the check will find it at the slot: a session at work then is activity then.
   const fingerprint = orchestrateFingerprint(fingerprintTasks(services, projectId, slot), slot);
   if (fingerprint.length === 0) return "idle";
@@ -582,13 +632,22 @@ function holdAt(
   return null;
 }
 
-/** Orchestrate in one project: its switch, the next slot and what holds it back, Run now and the latest run. */
-export function orchestrateState(services: Services, projectId: string, now: Date): OrchestrateState {
+/**
+ * Orchestrate in one project: its switch, the next slot and what holds it back, Run now and the latest run. `wait` is
+ * why its machine can't take a look now, on a cloud server.
+ */
+export function orchestrateState(
+  services: Services,
+  projectId: string,
+  now: Date,
+  wait: WorkWait | null = null,
+): OrchestrateState {
   const project = services.projects.get(projectId);
   const resolved = services.sail.resolve(orchestrateIn(services), project.id);
   const config = schema.safeParse(resolved.config);
   const everyMinutes = config.success ? config.data.everyMinutes : defaults.everyMinutes;
-  const next = nextMinutesSlot(everyMinutes, now);
+  const place = lookPlace(services, project.id);
+  const { next } = minutesSlotsIn(place.zone, everyMinutes, now);
   const requested = resolved.enabled ? services.sail.runRequest(SAIL_ORCHESTRATE, project.id) : null;
   const dryRun = services.sail.engine().dryRun || resolved.preview;
   const lastRun = ownRuns(services, project.id).find((r) => !r.dryRun && !isRetried(r.dedupeKey)) ?? null;
@@ -596,7 +655,11 @@ export function orchestrateState(services: Services, projectId: string, now: Dat
     enabled: resolved.enabled,
     everyMinutes,
     nextSlotAt: next.toISOString(),
-    hold: holdAt(services, project.id, resolved.enabled, dryRun, next, now),
+    timeZone: place.zone,
+    machineName: place.machineName,
+    wait,
+    quietUntil: place.limits.quietHours.end,
+    hold: holdAt(services, project.id, resolved.enabled, dryRun, next, now, place, wait),
     running: services.sail
       .status()
       .active.some((r) => r.automation === SAIL_ORCHESTRATE && r.projectId === project.id && !r.machine),
@@ -609,30 +672,45 @@ export function orchestrateState(services: Services, projectId: string, now: Dat
 
 /**
  * Run now: asks the engine for an Orchestrate run in the project at once, whether or not it has anything to look at.
- * Refused with the reason where no run could start: switched off, paused, already going, quiet hours or a daily cap.
- * At the concurrency cap it waits for a free slot like any run.
+ * Refused with the reason where no run could start: switched off, paused, already going, no machine that can take it,
+ * quiet hours or a daily cap. At the concurrency cap it waits for a free slot like any run.
  */
-export function requestOrchestrateRun(services: Services, projectId: string, now: Date): OrchestrateState {
+export function requestOrchestrateRun(
+  services: Services,
+  projectId: string,
+  now: Date,
+  wait: WorkWait | null = null,
+): OrchestrateState {
   const project = services.projects.get(projectId);
-  const state = orchestrateState(services, project.id, now);
+  const state = orchestrateState(services, project.id, now, wait);
+  const place = lookPlace(services, project.id);
   const refusal = ((): string | null => {
     if (!state.enabled) return `Orchestrate is off in ${project.title}`;
     if (services.sail.status().paused) return "Sail is paused: resume it to run Orchestrate";
     if (state.running) return `Orchestrate is already running in ${project.title}`;
-    const engine = services.sail.engine();
+    const { machineId, machineName, limits } = place;
+    if (machineId === null && project.repository === null) {
+      return `${project.title} has no repository, so no machine can run Orchestrate there`;
+    }
+    if (machineId === null) return `${project.title} has no machine for Orchestrate to run on: choose one first`;
+    if (wait) return `Orchestrate can't run in ${project.title} on ${machineName} now: ${wait.detail}`;
+    const hold = machineId
+      ? machineAgentHold(services, machineId, now)
+      : agentHold(services, services.sail.engine(), now);
+    const on = machineName ? ` on ${machineName}` : "";
     // Concurrency only makes the request wait, so the caps are checked on their own.
-    switch (agentHold(services, engine, now) === "quiet hours" ? "quiet hours" : dailyCapHold(services, engine, now)) {
+    switch (hold === "quiet hours" ? hold : dailyCapHold(services, limits, now, machineId)) {
       case "quiet hours":
-        return `It's quiet hours: no agent runs start until ${engine.quietHours.end}`;
+        return `It's quiet hours${on}: no agent runs start until ${limits.quietHours.end}`;
       case "daily run cap":
-        return "Today's Sail run cap is reached";
+        return `Today's Sail run cap${on} is reached`;
       case "daily spend cap":
-        return "Today's Sail spend cap is reached";
+        return `Today's Sail spend cap${on} is reached`;
       default:
         return null;
     }
   })();
   if (refusal) throw new AppError("CONFLICT", refusal);
   services.sail.requestRun(SAIL_ORCHESTRATE, project.id);
-  return orchestrateState(services, project.id, now);
+  return orchestrateState(services, project.id, now, wait);
 }

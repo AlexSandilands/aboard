@@ -19,6 +19,7 @@ import {
   actorField,
   boardUrl,
   epicBranchOf,
+  inCloud,
   run,
   t3LaunchBlocker,
   taskField,
@@ -222,7 +223,9 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx, acto
     (args) =>
       run(async () => {
         const task = services.tasks.summary(services.tasks.resolveId(args.task));
-        const blocker = t3LaunchBlocker(ctx, services.projects.get(task.projectId));
+        // The thread is in a machine's T3 Code there, which answers for itself.
+        services.approvals.assertApproved(task.id);
+        const blocker = inCloud(ctx) ? null : t3LaunchBlocker(ctx, services.projects.get(task.projectId));
         if (blocker) throw new AppError("VALIDATION", `${blocker}. Leave the session an add_note on the task instead.`);
         const thread = implementingThread(task);
         if (!thread) {

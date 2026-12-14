@@ -6,7 +6,8 @@ import { BRAND } from "./brand.ts";
 // The "Ask an agent" hand-offs on Settings → Sail: a prompt to paste into the user's own agent, or to start a
 // T3 Code thread with. There is no chat box: the agent already has the board's MCP tools, so each prompt points it at
 // the skill and the one tool that fits, and holds it to what it can do. An agent can't switch an automation on or
-// change Sail's settings; `draft_automation` only saves a draft the user imports and turns on.
+// change Sail's settings; `draft_automation` only saves what the user then reads and turns on: a draft to import at home,
+// an automation that is off in the cloud.
 
 const SKILL = `${BRAND.id}-automations`;
 const OUTPUT_TAIL_CHARS = 1500;
@@ -15,7 +16,7 @@ const DEFINITION_MAX_CHARS = 6000;
 const boardLine = (boardUrl: string) => `Board: ${boardUrl.replace(/\/+$/, "")}/settings/sail`;
 
 const HANDOVER_LINE =
-  "A draft is not set up: it comes in in Preview, and I have to import it and turn it on. Give me the link to it and say so; never tell me it is active.";
+  "It is not set up by that: I have to read it on the board and turn it on there. Give me the link to it and say so; never tell me it is active.";
 
 const CHANGE_HANDOVER_LINE =
   "With replaces, nothing changes until I apply it from a before/after diff, and it keeps the automation's id, switches and run history. Give me the link to it and say so; never tell me it is changed.";

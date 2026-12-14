@@ -41,3 +41,10 @@ machine has nowhere to run by default.
 | Fall back to another machine that is ready | The user chose that machine for a reason the board doesn't know |
 | Let the agent that writes the task pick one | It doesn't know the machines, and a guess starts work on the wrong computer |
 | Fail the run when the machine is offline, as at home | A sleeping laptop is normal there, and each failure would need a retry by hand |
+
+## Amendment: work without a task (#383)
+
+A project's machine also runs the project's work that belongs to no task, unless an automation or Orchestrate names
+another ([0032](0032-work-without-a-task-runs-on-the-projects-machine.md)). The same rules hold: the pick is the user's,
+the machine is the only one that may run it, and it is waited for. It differs in one thing: such work has no hold, so the
+board keeps count of which machine may be acting on it, and gives it to another only once the first has let go.

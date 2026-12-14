@@ -1,4 +1,5 @@
 import {
+  awaitsFirstYes,
   taskLabel,
   capHandover,
   CHECK_FAILED_KEY_PREFIX,
@@ -185,6 +186,8 @@ export interface CustomAutomationDeps {
   checkRuns: CheckRuns;
   /** Each project folder's repository URL, cached. */
   repoUrl: RepoUrls;
+  /** A connected machine's folder for a project, as it last said: what a run sent to it is told of. */
+  folderOn?: (machineId: string, projectId: string) => string | null;
   /** The board's variables, which a project's own override. */
   boardVariables: () => readonly AutomationVariable[];
 }
@@ -202,7 +205,16 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   const varsOf = (project: Project) => effectiveVariables(deps.boardVariables(), project);
   const lacking = (project: Project): string[] => (named.length > 0 ? missingVariables(action, varsOf(project)) : []);
   const scopeOf = async (project: Project | null): Promise<CustomScope> =>
-    project ? { vars: varsOf(project), repoUrl: await deps.repoUrl(project.workspaceRoot) } : {};
+    project
+      ? {
+          vars: varsOf(project),
+          // In the cloud a project has no folder to read it from, only its address.
+          repoUrl:
+            !project.workspaceRoot && project.repository
+              ? `https://${project.repository}`
+              : await deps.repoUrl(project.workspaceRoot),
+        }
+      : {};
 
   const preview = (values: CustomValues, task: TaskSummary | null, services: Services, handover?: string | null) => {
     if (action.kind === "shell") return describeShellRun(action.command, values);
@@ -223,7 +235,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
     services.sail.lastHandover(customAutomationKey(custom.id), projectId);
 
   // A required tool slot nobody filled: the agent would start without what it needs.
-  const blocked = customBlockedReason(action);
+  const blocked = customBlockedReason(action, awaitsFirstYes(custom));
   const tools = customAllowedTools(action);
   // Its runs' entry in REQUEST_SHAPES, the one its form's provider check reads too (customAgentNeeds).
   const shape = action.kind === "agent" ? customAgentShape(trigger.kind, action) : undefined;
@@ -561,7 +573,11 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       const task = candidate.taskId ? services.tasks.summary(candidate.taskId) : null;
       const projectId = task?.projectId ?? candidate.projectId;
       const project = projectId ? services.projects.get(projectId) : null;
-      const values = customValues(custom, project, task, data, await scopeOf(project));
+      // Sent to a machine for a task none holds: its folder is the machine's, and what runs there says where.
+      const { sentTo } = ctx.run;
+      const there =
+        sentTo && project ? { ...project, workspaceRoot: deps.folderOn?.(sentTo.id, project.id) ?? null } : project;
+      const values = customValues(custom, there, task, data, await scopeOf(project));
 
       if (action.kind === "agent") {
         if (data.checkFailure) {
@@ -666,13 +682,15 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         return { ...patch, summary: `Started an agent on ${taskLabel(task)} for "${custom.name}"` };
       }
 
-      if (!project?.workspaceRoot) {
+      // What runs on a machine runs in the folder that machine has, which it says when it has none.
+      const elsewhere = sentTo ?? task?.hold ?? null;
+      if (!project || (!project.workspaceRoot && !elsewhere)) {
         throw new Error(`${project?.title ?? "The project"} has no workspace folder to run "${custom.name}" in`);
       }
       // A script's interpreter may be missing: that fails the run with a plain message, like a command that fails.
       const noun = action.kind === "script" ? "script" : "command";
       // A task a connected machine holds runs there, as that machine's user: the run says so.
-      const on = task?.hold ? ` on ${task.hold.machineName}` : "";
+      const on = sentTo ? ` on ${sentTo.name}` : task?.hold ? ` on ${task.hold.machineName}` : "";
       const where = task ? ` for ${taskLabel(task)}${on}` : ` in ${project.title}`;
       const failed = (summary: string, error: string, base: { detail: string | null; exitCode: number | null }) => ({
         ...base,
@@ -681,6 +699,11 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         error,
         needsAttention: task !== null,
       });
+      const runsIn = {
+        cwd: project.workspaceRoot ?? "",
+        taskId: task?.id ?? null,
+        ...(sentTo ? { sentTo: { machineId: sentTo.id, projectId: project.id } } : {}),
+      };
       let ran: Pick<ShellResult, "exitCode" | "output" | "timedOut">;
       try {
         ran =
@@ -688,16 +711,14 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             ? await deps.runScript({
                 language: action.language,
                 body: action.body,
-                cwd: project.workspaceRoot,
-                taskId: task?.id ?? null,
+                ...runsIn,
                 env: customShellEnv(values),
                 context: customScriptContext(values),
                 timeoutMs: action.timeoutSeconds * 1000,
               })
             : await deps.runShell({
                 command: action.command,
-                cwd: project.workspaceRoot,
-                taskId: task?.id ?? null,
+                ...runsIn,
                 env: customShellEnv(values),
                 timeoutMs: action.timeoutSeconds * 1000,
               });

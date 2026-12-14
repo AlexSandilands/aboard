@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  AgentSessionRef,
   ApiErrorBody,
   MACHINE_ATTACHMENT_FILENAME_HEADER,
   FLEET_JOBS_PATH,
@@ -15,13 +16,14 @@ import {
   attachmentNamesIn,
   fleetAttachmentPath,
   fleetJobPath,
-  type AgentSessionRef,
   type MachineCapability,
   type MachineJobKind,
   type MachineJobRequest,
   type MachineOperationRequest,
   type MachineOperationSpec,
   type MachineOperationTarget,
+  type MachineProjectJobKind,
+  type MachineProjectJobRequest,
   type MachineSessionRequest,
   type MachineT3Request,
   type ProviderId,
@@ -37,13 +39,14 @@ import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "../scriptRunner.ts";
 import type { TranscriptRead } from "../sessionTranscript.ts";
-import type { ShellRequest, ShellResult } from "../shellCommand.ts";
+import type { SentWork, ShellRequest, ShellResult } from "../shellCommand.ts";
 import { taskBranches } from "../taskBranches.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
 import { providersInUse } from "./providersInUse.ts";
-import { machineSettingsOf } from "./runnerWork.ts";
+import { repositoryOf } from "./repositoryOf.ts";
+import { machineSettingsOf, SESSION_UPDATE } from "./runnerWork.ts";
 import { catchUp, createSilence, type CatchUpDeps } from "./silence.ts";
 
 // A board's side of work on a connected machine (docs/features/fleet.md#work-on-the-machine): a run, a
@@ -62,6 +65,8 @@ const RETRY_MAX_MS = 30_000;
  */
 const RUN_GRACE_MS = 15 * 60_000;
 const COMMAND_GRACE_MS = 5 * 60_000;
+
+type MachineJob = MachineJobRequest | MachineOperationRequest | MachineProjectJobRequest;
 
 /** A machine stayed silent past a job's grace period. */
 class MachineUnreachableError extends Error {}
@@ -90,9 +95,15 @@ export interface RemoteWork {
     taskId: string,
     request: MachineSessionRequest,
   ): Promise<MachineSessionResult & { machine: { id: string; name: string } }> | null;
-  /** `local`, except that agent work on a task a machine holds is done on that machine. */
+  /**
+   * `local`, except that agent work on a task a machine holds is done on that machine, and a run sent to one
+   * (`SailRun.sentTo`) on that one.
+   */
   runner(local: Runner): Runner;
-  /** Runs a custom automation's command on the machine holding its task; null for a task the board holds itself. */
+  /**
+   * Runs a custom automation's command on the machine it names (`sentTo`), or on the one holding its task; null for a
+   * task the board holds itself.
+   */
   shell(request: ShellRequest): Promise<ShellResult> | null;
   script(request: ScriptRequest): Promise<ScriptResult> | null;
   /**
@@ -364,13 +375,33 @@ export function createRemoteWork(deps: {
     }
   };
 
+  /**
+   * Takes the agent's session out of a run's updates and links it on the run's task: a machine that doesn't hold the
+   * task has no copy of it to link it on. A run read again after a restart says it again, which links nothing new.
+   */
+  const linkingSession =
+    (runId: string, onUpdate: (patch: Record<string, unknown>) => void) => (update: Record<string, unknown>) => {
+      const { [SESSION_UPDATE]: said, ...patch } = update;
+      if (Object.keys(patch).length > 0) onUpdate(patch);
+      const session = said === undefined ? null : AgentSessionRef.safeParse(said).data;
+      if (!session) return;
+      const s = services();
+      try {
+        const run = s.sail.run(runId);
+        if (run.taskId) s.links.add(run.taskId, { agentSession: session, label: run.summary }, "sail");
+      } catch (error) {
+        log.warn(`[fleet] couldn't link the session of run ${runId}: ${messageOf(error)}`);
+      }
+    };
+
   const forgetJob: RemoteWork["forgetJob"] = (machineId, jobId) => {
     void deps.fleet.request(machineId, fleetJobPath(jobId), { method: "DELETE" }).catch(() => {});
   };
 
   /** How a job is named in the log: its kind, id and task, never its prompt. */
-  const jobLabel = (job: MachineJobRequest | MachineOperationRequest): string => {
+  const jobLabel = (job: MachineJob): string => {
     if (job.kind === MACHINE_OPERATION_KIND && "operation" in job) return `operation ${job.operation} (job ${job.id})`;
+    if ("project" in job) return `${job.kind} job ${job.id} in ${job.project.title}`;
     if (!("taskId" in job)) return `job ${job.id}`;
     let task = job.taskId;
     try {
@@ -388,7 +419,7 @@ export function createRemoteWork(deps: {
    */
   async function runJob(
     machine: { id: string; name: string },
-    job: MachineJobRequest | MachineOperationRequest,
+    job: MachineJob,
     graceMs: number,
     onUpdate: (patch: Record<string, unknown>) => void = () => {},
   ): Promise<unknown> {
@@ -460,7 +491,12 @@ export function createRemoteWork(deps: {
   ): Promise<JobEnding> => {
     let state: MachineJobState;
     try {
-      state = await follow(runId, await ask(`${fleetJobPath(runId)}?after=0`, undefined, JOB_MARGIN_MS), ask, onUpdate);
+      state = await follow(
+        runId,
+        await ask(`${fleetJobPath(runId)}?after=0`, undefined, JOB_MARGIN_MS),
+        ask,
+        linkingSession(runId, onUpdate),
+      );
     } catch (error) {
       return error instanceof MachineUnreachableError
         ? { kind: "unreachable", error: error.message }
@@ -471,7 +507,8 @@ export function createRemoteWork(deps: {
     return state.state === "unknown" && state.started === false ? { kind: "never_started" } : { kind: "unknown" };
   };
 
-  const jobId = (kind: MachineJobKind | typeof MACHINE_OPERATION_KIND) => `${kind}-${crypto.randomUUID()}`;
+  const jobId = (kind: MachineJobKind | MachineProjectJobKind | typeof MACHINE_OPERATION_KIND) =>
+    `${kind}-${crypto.randomUUID()}`;
 
   const taskless: RemoteWork["taskless"] = async (machineId, target, spec, args, opts = {}) => {
     const machine = { id: machineId, name: services().fleet.get(machineId).name };
@@ -874,6 +911,66 @@ export function createRemoteWork(deps: {
     return withNotes(result) as typeof result;
   };
 
+  /** The request of a job in one of the board's projects, for no held task. Refuses a machine that can't do one. */
+  const projectJob = async (
+    machine: { id: string; name: string },
+    projectId: string,
+    job: { id: string; kind: MachineProjectJobKind; request: unknown },
+  ): Promise<MachineProjectJobRequest> => {
+    if (deps.fleet.can(machine.id, "projectWork") === false) {
+      throw new Error(`${machine.name} runs a version that can't run things without a task it holds; update it first`);
+    }
+    const project = services().projects.get(projectId);
+    const repository = await repositoryOf(project, deps.runGit);
+    return {
+      id: job.id,
+      kind: job.kind,
+      project: {
+        id: project.id,
+        title: project.title,
+        remote: repository?.remote ?? null,
+        remoteUrl: repository?.remoteUrl ?? null,
+      },
+      params: { request: job.request },
+    };
+  };
+
+  /** Sends an agent run that no machine holds a task for to the machine it was recorded for (ADR 0032). */
+  const sendRun = async (
+    machine: { id: string; name: string },
+    request: RunnerRequest,
+    update: (patch: RunPatch) => void,
+  ) => {
+    const s = services();
+    const { run } = request;
+    const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
+    if (!run.projectId) throw new Error("A run sent to a machine needs a project");
+    const task = run.taskId ? s.tasks.summary(run.taskId) : null;
+    // The server's own defaults resolved here, as for a held task's run. No T3 Code thread: its agent couldn't read
+    // a task the machine doesn't hold, and one without a task has none to show it on.
+    const options = { ...readRunnerOptions(request.options, s.sail.engine().agentDefaults), runner: "headless" };
+    const job = await projectJob(machine, run.projectId, {
+      id: run.id,
+      kind: "project-run",
+      request: {
+        ...sent,
+        options: { ...request.options, ...options },
+        ...(task ? { unheldTask: task } : {}),
+      },
+    });
+    await syncSettings(machine.id).catch(() => {
+      // The job's own request says what is wrong with the machine.
+    });
+    try {
+      return (await runJob(machine, job, RUN_GRACE_MS, linkingSession(run.id, update))) as Awaited<
+        ReturnType<Runner["start"]>
+      >;
+    } catch (error) {
+      if (error instanceof MachineUnreachableError) markUnreachable(run.id, machine.id);
+      throw error;
+    }
+  };
+
   /** Records that a run's job was given up on because its machine couldn't be reached. Never throws. */
   const markUnreachable = (runId: string, machineId: string) => {
     try {
@@ -903,7 +1000,23 @@ export function createRemoteWork(deps: {
     );
   };
 
+  /** A command or a script for no held task, on the machine `to` names. */
+  const sentCommand = async <T>(
+    kind: "shell" | "script",
+    to: SentWork,
+    request: Omit<ShellRequest | ScriptRequest, "cwd" | "taskId" | "sentTo" | "signal">,
+  ): Promise<T> => {
+    const machine = { id: to.machineId, name: services().fleet.get(to.machineId).name };
+    const projectKind = kind === "shell" ? "project-shell" : "project-script";
+    const job = await projectJob(machine, to.projectId, { id: jobId(projectKind), kind: projectKind, request });
+    return (await runJob(machine, job, COMMAND_GRACE_MS)) as T;
+  };
+
   const command = <T>(kind: "shell" | "script", request: ShellRequest | ScriptRequest): Promise<T> | null => {
+    if (request.sentTo) {
+      const { cwd: _folder, taskId: _task, sentTo, signal: _signal, ...rest } = request;
+      return sentCommand<T>(kind, sentTo, rest);
+    }
     const machine = holderOf(request.taskId);
     if (!machine || !request.taskId) return null;
     // The folder is the machine's own checkout, and the task goes as the job's.
@@ -949,6 +1062,7 @@ export function createRemoteWork(deps: {
 
     runner: (local) => ({
       start(request, update = () => {}) {
+        if (request.run.sentTo) return sendRun(request.run.sentTo, request, update);
         const machine = holderOf(request.run.taskId);
         // A nudge goes into the task's thread through the board's T3 integration, which reaches a thread in the
         // holding machine's T3 Code through that machine (withMachineThreads).
