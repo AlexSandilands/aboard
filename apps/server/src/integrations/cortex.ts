@@ -110,6 +110,7 @@ export const CLOUD_STANDS = {
   sailPass: HERE,
   generateDigest: HERE,
   digestsIdle: HERE,
+  bringImage: HERE,
   backupStatus: HERE,
   runBackup: HERE,
   backupMachines: HERE,

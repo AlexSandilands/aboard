@@ -44,6 +44,7 @@ export function createContext(
         | "hostedBy"
         | "signIn"
         | "proxy"
+        | "bucket"
       >
     > & {
       /** This board's id (instance.ts); read from the data dir unless set. An in-memory database gets a new one. */

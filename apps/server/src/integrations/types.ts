@@ -292,6 +292,11 @@ export interface Integrations {
   generateDigest(): Promise<DigestStart>;
   /** Resolves when no digest is being written. */
   digestsIdle(): Promise<void>;
+  /**
+   * Fetches an image's file from a cloud server's bucket when it isn't on disk; does nothing anywhere else. Before
+   * anything that reads the file, such as the page that shows it.
+   */
+  bringImage(id: string): Promise<void>;
   /** The last scheduled or manual git backup. */
   backupStatus(): BackupStatus;
   /** Backs the board up to its git repo now; failures land in the returned status. */

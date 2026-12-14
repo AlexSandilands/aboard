@@ -54,6 +54,7 @@ import type { ReviewRecord } from "../db/repos/reviews.ts";
 import type { ApprovalsService } from "./approvals.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { SailService } from "./sail.ts";
+import type { ImageCopiesService } from "./imageCopies.ts";
 import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { RecurringService } from "./recurring.ts";
@@ -95,6 +96,8 @@ export interface Services {
   labels: LabelsService;
   imports: ImportsService;
   attachments: AttachmentsService;
+  /** Which images are in a cloud server's bucket. */
+  imageCopies: ImageCopiesService;
   backup: BackupService;
   templates: TemplatesService;
   sail: SailService;

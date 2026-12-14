@@ -186,6 +186,28 @@ export const BackupStatus = z.object({
 });
 export type BackupStatus = z.infer<typeof BackupStatus>;
 
+/** How one of a cloud server's copies in its bucket is doing. Times are ISO strings; null means never. */
+const BucketCopy = z.object({
+  lastCopiedAt: z.string().nullable(),
+  /** Why the latest of it isn't in the bucket; null when all is well. */
+  error: z.string().nullable(),
+});
+
+/** The bucket a cloud server copies itself to as it changes (docs/features/cortex.md#how-the-backups-are-doing). */
+export const BucketStatus = z.object({
+  name: z.string(),
+  /** Litestream's copy. `lastCopiedAt` is when the last change got there, which is long ago on a quiet board. */
+  database: BucketCopy,
+  images: BucketCopy.extend({
+    copied: z.number().int(),
+    /** Not in the bucket yet. */
+    waiting: z.number().int(),
+    /** On the board without a file on the server: still to come from the bucket, or lost. */
+    missing: z.number().int(),
+  }),
+});
+export type BucketStatus = z.infer<typeof BucketStatus>;
+
 /** A machine folder in the backup repo (`GET /api/backup/machines`). */
 export const BackupMachine = z.object({
   folder: z.string(),

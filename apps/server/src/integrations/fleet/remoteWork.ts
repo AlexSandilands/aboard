@@ -174,6 +174,8 @@ export function createRemoteWork(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "request" | "can"> &
     Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts">>;
+  /** Puts an image's file on disk where it is only in the bucket (a cloud server). */
+  bringImage?: (id: string) => Promise<void>;
   runGit: RunGit;
   /** The providers worth checking on a machine, sent with the settings; the board's own by default (providersInUse). */
   providersInUse?: () => ProviderId[];
@@ -612,6 +614,7 @@ export function createRemoteWork(deps: {
     taskId: string,
     image: { id: string; filename: string; mime: string },
   ): Promise<boolean> => {
+    await deps.bringImage?.(image.id);
     const { bytes } = services().attachments.read(image.id);
     const query = new URLSearchParams({ taskId, filename: image.filename });
     const res = await deps.fleet.request(machineId, `${fleetAttachmentPath(image.id)}?${query.toString()}`, {
@@ -779,6 +782,7 @@ export function createRemoteWork(deps: {
   const sendLaunchImages = async (machine: { id: string; name: string }, taskId: string, ids: readonly string[]) => {
     if (ids.length === 0) return;
     // Checked here first, so an image that is gone is said as it is on a board.
+    for (const id of ids) await deps.bringImage?.(id);
     const images = services().attachments.forLaunch(ids, taskId);
     for (const image of images) {
       let sent: boolean;

@@ -30,6 +30,7 @@ import { createApprovalsService } from "./approvals.ts";
 import { createAttentionService } from "./attention.ts";
 import { createSailService } from "./sail.ts";
 import { createAttachmentsService } from "./attachments.ts";
+import { createImageCopiesService } from "./imageCopies.ts";
 import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
 import { createCore } from "./core.ts";
@@ -303,6 +304,7 @@ export function createServices(deps: ServiceDeps): Services {
     labels: labels.service,
     imports: imports.service,
     attachments,
+    imageCopies: createImageCopiesService(core),
     backup: createBackupService(core, deps.attachmentsDir, {
       instanceId: deps.instanceId ?? randomUUID(),
       notifications: () => notifications,

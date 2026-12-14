@@ -1,4 +1,5 @@
 import { SIGN_IN_CALLBACK_PATH, brandEnv } from "@repo/contracts";
+import type { BucketConfig } from "@repo/server/bucket";
 
 // What the image makes of the environment its host gives it (docs/features/cortex.md#the-image). Pure, so it can be
 // tested without a container; entrypoint.ts acts on it.
@@ -31,67 +32,30 @@ export function serverEnv(env: Env): Env {
   return { ...env, ...Object.fromEntries(set) };
 }
 
-/** The bucket variables by what they hold, e.g. `brandEnv("BUCKET")`. */
-const KEYS = {
-  bucket: "BUCKET",
-  accessKeyId: "BUCKET_ACCESS_KEY_ID",
-  secretAccessKey: "BUCKET_SECRET_ACCESS_KEY",
-  endpoint: "BUCKET_ENDPOINT",
-  region: "BUCKET_REGION",
-  path: "BUCKET_PATH",
-  pathStyle: "BUCKET_PATH_STYLE",
-} as const;
-
-/** The folder in the bucket. */
-const DEFAULT_PATH = "cortex";
-
-/** Railway's buckets, which Litestream doesn't know by this address: Tigris, with the bucket in the host name. */
-const isRailwayBucket = (endpoint: string | undefined): boolean => {
-  const { hostname } = endpoint && URL.canParse(endpoint) ? new URL(endpoint) : {};
-  return hostname?.endsWith(".storageapi.dev") ?? false;
-};
-
-/**
- * Litestream's config for copying `dbPath` to the bucket the environment names, or null when it names none. Half a
- * bucket throws, naming what is missing: a server that looks backed up and isn't is worse than one that doesn't start.
- */
-export function litestreamConfig(env: Env, dbPath: string): string | null {
-  const value = (key: keyof typeof KEYS) => read(env, brandEnv(KEYS[key]));
-  if (!Object.values(KEYS).some((key) => read(env, brandEnv(key)))) return null;
-  const missing = (["bucket", "accessKeyId", "secretAccessKey"] as const).filter((key) => !value(key));
-  if (missing.length > 0) {
-    throw new Error(
-      `The backup bucket needs ${missing.map((key) => brandEnv(KEYS[key])).join(", ")} too. ` +
-        `Unset every ${brandEnv(KEYS.bucket)} variable to run without backups`,
-    );
-  }
-  const pathStyle = value("pathStyle");
-  if (pathStyle !== undefined && pathStyle !== "true" && pathStyle !== "false") {
-    throw new Error(`${brandEnv(KEYS.pathStyle)} must be true or false, not "${pathStyle}"`);
-  }
-  const endpoint = value("endpoint");
-  const railway = isRailwayBucket(endpoint);
+/** Litestream's config for copying `dbPath` to `bucket`. */
+export function litestreamConfig(bucket: BucketConfig, dbPath: string): string {
   const config = {
     dbs: [
       {
         path: dbPath,
         replica: {
           type: "s3",
-          bucket: value("bucket"),
-          path: value("path") ?? DEFAULT_PATH,
-          endpoint,
-          region: value("region"),
-          "access-key-id": value("accessKeyId"),
-          "secret-access-key": value("secretAccessKey"),
+          bucket: bucket.name,
+          path: bucket.path,
+          endpoint: bucket.endpoint ?? undefined,
+          region: bucket.region ?? undefined,
+          "access-key-id": bucket.accessKeyId,
+          "secret-access-key": bucket.secretAccessKey,
           // Most stores need it, and it does no harm in the rest. Litestream only does it for the ones it knows.
           "sign-payload": true,
-          "force-path-style": pathStyle === undefined ? endpoint !== undefined && !railway : pathStyle === "true",
+          "force-path-style": bucket.pathStyle,
           // As Litestream does for Tigris under its own address.
-          ...(railway ? { "require-content-md5": false } : {}),
+          ...(bucket.railway ? { "require-content-md5": false } : {}),
         },
       },
     ],
-    // How far back a restore can go.
+    // How far back a restore can go. Deleted images are kept in the bucket as long (DELETED_IMAGE_MS in
+    // apps/server/src/services/imageCopies.ts).
     snapshot: { interval: "24h", retention: "168h" },
   };
   // JSON is YAML, whose strings may also spell a character by its code. Litestream expands `$NAME` in the file before it

@@ -45,6 +45,8 @@ import type { RunGh } from "./gh.ts";
 import { createTakeOver } from "./fleet/handoverFork.ts";
 import { createTaskStopper } from "./stopTask.ts";
 import { createBackupSetup } from "./backupSetup.ts";
+import { createBucketIntegration } from "./bucket/index.ts";
+import { createBucketStore } from "./bucket/s3.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./gitHosts.ts";
 import { createGithubHost } from "./githubHost.ts";
 import { createRepoUrls } from "./gitRemote.ts";
@@ -125,9 +127,17 @@ const WARM_PROVIDERS_AFTER_MS = 5_000;
 export interface IntegrationDeps {
   config: Pick<
     Config,
-    "t3Home" | "pollers" | "sessionDirs" | "userHome" | "worktreesDir" | "attachmentsDir" | "port" | "webPort"
+    | "dbPath"
+    | "t3Home"
+    | "pollers"
+    | "sessionDirs"
+    | "userHome"
+    | "worktreesDir"
+    | "attachmentsDir"
+    | "port"
+    | "webPort"
   > &
-    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn">> & {
+    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn" | "bucket">> & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
       fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
@@ -152,6 +162,8 @@ export interface IntegrationOverrides {
   githubFetch?: FetchFn;
   /** Fetches LiteLLM's price list. The real `fetch` is passed here and nowhere else; tests pass a fake. */
   modelPricesFetch?: FetchFn;
+  /** Reaches the bucket of a cloud server, which is there only when the config names one. */
+  bucketFetch?: typeof fetch;
   openSocket?: OpenSocket;
   runHeadless?: RunHeadless;
   runImport?: RunImport;
@@ -355,6 +367,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.runGit ? { projectGit: overrides.runGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  const bucketConfig = isCortex ? deps.config.bucket : null;
+  const bucket = bucketConfig
+    ? createBucketIntegration({
+        bucket: bucketConfig,
+        store: createBucketStore(bucketConfig, overrides.bucketFetch ? { fetch: overrides.bucketFetch } : {}),
+        services: deps.services,
+        dbPath: deps.config.dbPath,
+        ...(overrides.log ? { log: overrides.log } : {}),
+        ...(overrides.now ? { now: overrides.now } : {}),
+      })
+    : null;
+  const bringImage = async (id: string) => bucket?.bringImage(id);
   const backupSetup = createBackupSetup({
     services: deps.services,
     host: github,
@@ -723,6 +747,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   remoteWork = createRemoteWork({
     services: deps.services,
     fleet,
+    bringImage,
     runGit: overrides.runGit ?? defaultRunGit,
     // Built below; only called once a job has ended.
     pump: (machineId) => fleetSync.pump(machineId),
@@ -979,6 +1004,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       hosts.start();
       poller.start();
       backup.start();
+      bucket?.start();
       sail.start();
       modelPrices.start();
       // What these read and tidy is on the user's computer: T3 Code, sessions, worktrees, transcripts.
@@ -1013,6 +1039,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       t3.stop();
       reviews.stop();
       backup.stop();
+      bucket?.stop();
       sessions.stop();
       sail.stop();
       worktrees.stop();
@@ -1183,6 +1210,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     generateDigest: () => digests.generate(),
     digestsIdle: () => digests.idle(),
+    bringImage,
     backupStatus: () => backup.status(),
     runBackup: () => backup.run(),
     backupMachines: () => backup.machines(),
