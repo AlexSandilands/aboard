@@ -2,6 +2,7 @@ import {
   INHERIT,
   parseModelChoice,
   ReviewSkillRef,
+  SAIL_DIGEST,
   type SailConfig,
   type SailAutomation,
   type SailField,
@@ -67,9 +68,9 @@ export function useBoardAutomations() {
   return { message: null, items, pending: set.isPending, rejected };
 }
 
-/** A time of day's help, with the clock it goes by. */
-const timeHelp = (help: string | undefined, clock: BoardClock): string =>
-  `${help ? `${help} ` : ""}In ${clockPhrase(clock)}.`;
+/** A field's help. The digest is made by the board itself, so its time says which clock that is. */
+const helpOf = (automation: SailAutomation, field: SailField, clock: BoardClock): string | undefined =>
+  automation.key === SAIL_DIGEST && field.kind === "time" ? `${field.help} In ${clockPhrase(clock)}.` : field.help;
 
 /**
  * One config field of an automation as a settings row: its label and help on the left, its control at the right edge
@@ -193,7 +194,7 @@ export function AutomationField({
   return (
     <SettingsRow
       title={field.label}
-      description={description ?? (field.kind === "time" ? timeHelp(field.help, clock) : field.help)}
+      description={description ?? helpOf(automation, field, clock)}
       info={info ?? field.info}
       status={status}
       className={className}

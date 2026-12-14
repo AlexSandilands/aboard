@@ -967,8 +967,7 @@ const PR_EVENT_LABEL: Record<CustomPrEvent, string> = {
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** "When a task moves into Review", "Every 6 hours": the trigger as one line. */
-/** A trigger in words; `zone` is named behind a time of day, for a reader whose clock isn't the board's. */
-export function describeCustomTrigger(trigger: CustomTrigger, zone: string | null = null): string {
+export function describeCustomTrigger(trigger: CustomTrigger): string {
   switch (trigger.kind) {
     case "status_change":
       return `When a task moves ${trigger.from ? `from ${STATUS_LABEL[trigger.from]} ` : ""}into ${STATUS_LABEL[trigger.to]}`;
@@ -979,7 +978,7 @@ export function describeCustomTrigger(trigger: CustomTrigger, zone: string | nul
       if (s.kind === "hourly") return s.everyHours === 1 ? "Every hour" : `Every ${s.everyHours} hours`;
       if (s.kind === "minutes") return `Every ${s.everyMinutes} minutes`;
       const days = s.days.length === 7 ? "Every day" : s.days.map((d) => DAY_NAMES[d]).join(", ");
-      return `${days} at ${s.time}${zone ? ` (${zone})` : ""}`;
+      return `${days} at ${s.time}`;
     }
     case "stale":
       return `When a task has been in ${STATUS_LABEL[trigger.status]} for ${trigger.hours} hour${trigger.hours === 1 ? "" : "s"}`;

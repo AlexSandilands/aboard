@@ -46,8 +46,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
-import { clockName } from "~/lib/boardClock.logic";
-import { useBoardClock, useSettings, useSettingsSelect, useUserMcpServers } from "~/state/queries";
+import { useSettings, useSettingsSelect, useUserMcpServers } from "~/state/queries";
 import { mcpProviderItems, serversMissing } from "~/components/settings/providers.logic";
 import {
   BUILDER_STEPS,
@@ -332,7 +331,6 @@ export function WhenStep({ form, patch }: StepProps) {
 }
 
 function TriggerFields({ form, patch }: Pick<StepProps, "form" | "patch">) {
-  const clock = useBoardClock();
   switch (form.triggerKind) {
     case "status_change":
       return (
@@ -387,7 +385,7 @@ function TriggerFields({ form, patch }: Pick<StepProps, "form" | "patch">) {
     case "schedule":
       return (
         <>
-          <Field label="Repeats" hint={`${clockName(clock)}, once per project it's on in.`}>
+          <Field label="Repeats" hint="Local time, once per project it's on in.">
             <ToggleGroup
               aria-label="Repeat"
               value={[form.scheduleKind]}

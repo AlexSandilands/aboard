@@ -147,7 +147,7 @@ export const improveAutomations = defineAutomation({
       tier: "essential",
       options: WEEKDAY_NAMES.map((name, day) => ({ value: String(day), label: name })),
     },
-    { key: "time", label: "Time", kind: "time", tier: "essential" },
+    { key: "time", label: "Time", kind: "time", tier: "essential", help: "In the server's local time." },
     {
       key: "lookBackDays",
       label: "Look back",
