@@ -450,7 +450,7 @@ export function CommandSnippet({ command, wrap = false }: { command: string; wra
       <code
         className={cn(
           "min-w-0 flex-1 font-mono text-xs text-foreground/90",
-          wrap ? "break-words" : "overflow-x-auto whitespace-nowrap",
+          wrap ? "break-words whitespace-pre-wrap" : "overflow-x-auto whitespace-nowrap",
         )}
       >
         {command}

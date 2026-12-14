@@ -27,8 +27,8 @@ code. One command does all of it; don't rebuild it by hand.
   ([Cortex](../../../docs/features/cortex.md)), empty, on its own port and data dir. The ready line has
   `cortex: {url, port, home}`. It serves a build of the web app made at the start (no hot
   reload: start again after a web change), and everything needs a credential: open `<cortex.url>`, click **Sign in** and
-  pick **Sign in as the owner** (a stand-in for WorkOS). Call `/api` from that page, or add a device there for
-  `curl` and `/mcp` ([how](../../../docs/features/cortex.md#devices)). The same limits as `--runner`.
+  pick **Sign in as the owner** (a stand-in for WorkOS). Call `/api` from that page, or add an agent
+  there under Settings → Integrations → Devices for `curl` and `/mcp`. The same limits as `--runner`.
 - **Background work on:** add `--pollers`. The isolated sandbox runs with its pollers off, so Sail's engine, the
   review watchdog and session status never act. With this they do, on the board and on a `--runner`, in the
   sandbox's own data dirs: for trying a Sail run or a board review end to end. Nothing is enabled until you

@@ -22,3 +22,31 @@ describe("offered providers", () => {
     expect(offeredHarnessesOf(flipped)).toEqual(["claude-code", "codex", "copilot-cli", "antigravity"]);
   });
 });
+
+describe("mcpWithCredential", () => {
+  const setup = (id: keyof typeof PROVIDERS) =>
+    PROVIDERS[id].mcpWithCredential?.("cortex", "https://board.example.com/mcp", "secret");
+
+  // Word for word: each was run against a real server, and the CLIs are particular about the order.
+  it("is what each agent app took", () => {
+    expect(setup("claude-code")).toEqual({
+      kind: "command",
+      text: 'claude mcp add --scope user --transport http cortex https://board.example.com/mcp --header "Authorization: Bearer secret"',
+      removeFirst: "claude mcp remove --scope user cortex",
+    });
+    expect(setup("codex")).toEqual({
+      kind: "lines",
+      file: "~/.codex/config.toml",
+      text: '[mcp_servers.cortex]\nurl = "https://board.example.com/mcp"\nhttp_headers = { Authorization = "Bearer secret" }',
+    });
+    expect(setup("antigravity")).toEqual({
+      kind: "command",
+      text: 'agy mcp add --type http --header "Authorization: Bearer secret" cortex https://board.example.com/mcp',
+    });
+  });
+
+  it("is there for every offered app but T3 Code, which runs the others", () => {
+    const without = OFFERED_PROVIDERS.filter((id) => PROVIDERS[id].mcpWithCredential === null);
+    expect(without).toEqual(["t3-code"]);
+  });
+});

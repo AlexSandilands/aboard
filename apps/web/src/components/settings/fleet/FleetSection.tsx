@@ -32,6 +32,7 @@ import {
   useCheckMachineReadiness,
   useConnectMachineT3,
   useDismissMachineInstall,
+  machineAnchor,
   useMachineFocus,
   useFleet,
   useRepairMachine,
@@ -538,15 +539,16 @@ function MachineRow({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per opening, not on every mutation state change
   }, [open, connected, machine.id]);
   const focused = useMachineFocus((state) => state.id === machine.id);
-  // Sent here to connect this machine's T3 Code: bring that part into view, once.
+  // Sent here to connect this machine's T3 Code: bring that part into view, once. Settings scrolls to a whole card.
   useEffect(() => {
     if (!focused || !open) return;
-    t3Ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (useMachineFocus.getState().part === "t3")
+      t3Ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
     onShown();
     useMachineFocus.getState().focus(null);
   }, [focused, open, onShown]);
   return (
-    <div data-machine={machine.id}>
+    <div id={machineAnchor(machine.id)} data-machine={machine.id} className="scroll-mt-4">
       <button
         type="button"
         aria-expanded={open}

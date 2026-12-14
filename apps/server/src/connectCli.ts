@@ -59,7 +59,9 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
       continue;
     }
     if (res.status === 401)
-      throw new ConnectError("The board doesn't accept that credential. Was it copied whole, or revoked?");
+      throw new ConnectError(
+        "The board doesn't accept that credential. Was it copied whole, revoked, or left unused for 10 minutes?",
+      );
     if (res.status === 403)
       throw new ConnectError("The board refused. Is the credential one for a machine (the kind `runner`)?");
     const info = res.ok ? FleetConnectInfo.safeParse(await res.json().catch(() => null)) : null;
@@ -171,6 +173,7 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
     seen = await runnerStatus(config);
     if (!seen) {
       out(`It does so once the runner runs here: \`${SERVER_LAUNCHER_NAME} service install\` starts it.`);
+      out("Start it within 10 minutes: a new credential that no machine has connected with by then stops working.");
       return 0;
     }
     // Still about the last connection until the runner has read the file again.
