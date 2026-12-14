@@ -55,6 +55,7 @@ import type { ApprovalsService } from "./approvals.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { SailService } from "./sail.ts";
 import type { ImageCopiesService } from "./imageCopies.ts";
+import type { SecretsService } from "./secrets.ts";
 import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { RecurringService } from "./recurring.ts";
@@ -98,6 +99,7 @@ export interface Services {
   attachments: AttachmentsService;
   /** Which images are in a cloud server's bucket. */
   imageCopies: ImageCopiesService;
+  secrets: SecretsService;
   backup: BackupService;
   templates: TemplatesService;
   sail: SailService;

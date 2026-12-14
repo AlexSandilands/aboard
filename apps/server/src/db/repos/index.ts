@@ -12,6 +12,7 @@ import { createSailSettingsRepo } from "./sailSettings.ts";
 import { createLogbookRepo } from "./logbook.ts";
 import { createHoldsRepo } from "./holds.ts";
 import { createImageCopiesRepo } from "./imageCopies.ts";
+import { createSecretsRepo } from "./secrets.ts";
 import { createImportsRepo } from "./imports.ts";
 import { createLabelsRepo } from "./labels.ts";
 import { createLinksRepo } from "./links.ts";
@@ -58,6 +59,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     links: createLinksRepo(sql),
     logbook: createLogbookRepo(sql),
     imageCopies: createImageCopiesRepo(sql),
+    secrets: createSecretsRepo(sql),
     imports: createImportsRepo(sql),
     labels: createLabelsRepo(sql),
     relations: createRelationsRepo(sql),

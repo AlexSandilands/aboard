@@ -12,12 +12,13 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
+import { AppError } from "../../errors.ts";
 import { manualFix } from "../../sail/automations/fixPrs.ts";
 import { browseDirectory } from "../../fs.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
 
 /** Board snapshot, links, settings, integrations and the folder picker. */
-export function registerSystemRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerSystemRoutes(app: Hono, { services, integrations, config }: AppContext): void {
   app.get(
     "/api/board",
     handle((c) => c.json(services.board.snapshot())),
@@ -139,6 +140,9 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
     "/api/settings",
     handle(async (c) => {
       const input = await parseBody(c, UpdateSettingsInput);
+      if (config.role === "cortex" && (input.backupDir !== undefined || input.backupRemote !== undefined)) {
+        throw new AppError("VALIDATION", "A board in the cloud backs up to the repository its deploy key is for");
+      }
       const settings = services.settings.update(input);
       // Switching the price fetch back on fetches now if the list is a day old, not at the next hourly check.
       if (input.modelPriceFetch === true) void integrations.modelPrices.refresh().catch(() => undefined);

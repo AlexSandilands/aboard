@@ -22,6 +22,7 @@ const NO_PROCESSES: IntegrationOverrides = {
   listMcpServers: () => Promise.resolve([]),
   listUserMcpServers: () => Promise.resolve(null),
   bucketFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
+  backupFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   providerLimitProbes: { resolve: () => null },
   // Startup doesn't scan (and remove from) the developer's real temp folder.
@@ -68,7 +69,7 @@ export function withoutProcesses(integrations: IntegrationOverrides = {}): Integ
 }
 
 /** A cloud server's sign-in in tests: the stand-in, at the address the harness asks for. */
-const TEST_SIGN_IN: SignInConfig = {
+export const TEST_SIGN_IN: SignInConfig = {
   provider: { kind: "stand-in" },
   ownerEmail: STAND_IN_OWNER,
   redirectUrl: null,
@@ -86,6 +87,8 @@ export function createTestHarness(
     userHome?: string;
     harnessHomes?: Config["harnessHomes"];
     worktreesDir?: string;
+    /** A file instead of memory, for a test that restarts the server; close `db` before its folder goes. */
+    dbPath?: string;
     attachmentsDir?: string;
     /** Registers the sandbox's /api/demo routes. */
     demo?: boolean;

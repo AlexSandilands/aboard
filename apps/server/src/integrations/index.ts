@@ -45,6 +45,7 @@ import type { RunGh } from "./gh.ts";
 import { createTakeOver } from "./fleet/handoverFork.ts";
 import { createTaskStopper } from "./stopTask.ts";
 import { createBackupSetup } from "./backupSetup.ts";
+import { createBackupKeys, createCloudBackup, type CloudBackup } from "./cloudBackup.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./gitHosts.ts";
@@ -164,6 +165,10 @@ export interface IntegrationOverrides {
   modelPricesFetch?: FetchFn;
   /** Reaches the bucket of a cloud server, which is there only when the config names one. */
   bucketFetch?: typeof fetch;
+  /** Asks GitHub whether a cloud server's backup repository is public. */
+  backupFetch?: typeof fetch;
+  /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
+  backupSsh?: string;
   openSocket?: OpenSocket;
   runHeadless?: RunHeadless;
   runImport?: RunImport;
@@ -358,12 +363,23 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     executor: headless,
   });
-  const backupGit = overrides.backupGit ?? overrides.runGit;
+  const backupKeys = isCortex
+    ? createBackupKeys({
+        services: deps.services,
+        runGit: overrides.backupGit ?? defaultRunGit,
+        ...(overrides.backupSsh ? { ssh: overrides.backupSsh } : {}),
+      })
+    : null;
+  const backupGit = backupKeys?.git ?? overrides.backupGit ?? overrides.runGit;
+  let cloudBackup: CloudBackup | null = null;
   const backup = createBackupIntegration({
     services: deps.services,
     attachmentsDir: deps.config.attachmentsDir,
     instanceId: deps.config.instanceId,
     ...(backupGit ? { runGit: backupGit } : {}),
+    // A server in the cloud has no folders of its user's to choose from.
+    ...(isCortex ? { cloneDir: deps.config.backupDefaultDir } : {}),
+    onRun: () => cloudBackup?.afterRun(),
     ...(overrides.runGit ? { projectGit: overrides.runGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
@@ -378,6 +394,21 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ...(overrides.now ? { now: overrides.now } : {}),
       })
     : null;
+  if (backupKeys) {
+    cloudBackup = createCloudBackup({
+      services: deps.services,
+      keys: backupKeys,
+      backup,
+      bucket,
+      cloneDir: deps.config.backupDefaultDir,
+      instanceId: deps.config.instanceId,
+      fetch: overrides.backupFetch ?? fetch,
+    });
+  }
+  const inCloud = (): CloudBackup => {
+    if (!cloudBackup) throw new AppError("VALIDATION", "Only a server in the cloud backs up with a deploy key");
+    return cloudBackup;
+  };
   const bringImage = async (id: string) => bucket?.bringImage(id);
   const backupSetup = createBackupSetup({
     services: deps.services,
@@ -1223,6 +1254,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     backupSetupInfo: () => backupSetup.info(),
     createBackupRepo: (name) => backupSetup.createRepo(name),
     checkBackupRemote: (remote) => backupSetup.checkRemote(remote),
+    cloudBackups: () => inCloud().status(),
+    backupDeployKey: (repository) => inCloud().deployKey(repository),
+    checkBackupDeployKey: async () => inCloud().check(),
+    connectCloudBackup: async (machineName) => inCloud().connect(machineName),
+    disconnectCloudBackup: async () => inCloud().disconnect(),
   };
   if (!isCortex) return integrations;
   return inTheCloud(integrations, {

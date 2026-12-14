@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyLink,
+  githubRepositoryOf,
   MachineName,
   machineNameFrom,
   deliveryHintApplies,
@@ -723,4 +724,24 @@ describe("machine names", () => {
     expect(MachineName.safeParse("laptop.").success).toBe(false);
     expect(MachineName.safeParse("console").success).toBe(true);
   });
+});
+
+describe("githubRepositoryOf", () => {
+  it.each([
+    "kay/board-backup",
+    "https://github.com/kay/board-backup",
+    "https://github.com/kay/board-backup.git",
+    "https://github.com/kay/board-backup/settings/keys?x=1",
+    "github.com/kay/board-backup/",
+    "git@github.com:kay/board-backup.git",
+    "ssh://git@github.com/kay/board-backup.git",
+    "  https://www.github.com/kay/board-backup#readme ",
+  ])("reads %s", (text) => {
+    expect(githubRepositoryOf(text)).toEqual({ owner: "kay", repo: "board-backup" });
+  });
+
+  it.each(["", "kay", "https://gitlab.com/kay/board", "https://github.com/kay", "kay/..", "a/b/c", "-o/x y"])(
+    "refuses %j",
+    (text) => expect(githubRepositoryOf(text)).toBeNull(),
+  );
 });

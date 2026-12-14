@@ -2,8 +2,11 @@ import {
   BackupTaskNumber,
   BackupSource,
   BoardDump,
+  CLOUD_BACKUPS_PATH,
   CheckBackupRemoteInput,
+  ConnectCloudBackupInput,
   CreateBackupRepoInput,
+  DeployKeyInput,
   ImportTasksInput,
   RestoreBoardInput,
   RestoreTasksInput,
@@ -80,6 +83,32 @@ export function registerBackupRoutes(app: Hono, { services, integrations }: AppC
     handle(async (c) => {
       const { remote } = await parseBody(c, CheckBackupRemoteInput);
       return c.json(await integrations.checkBackupRemote(remote));
+    }),
+  );
+  app.get(
+    CLOUD_BACKUPS_PATH,
+    handle((c) => c.json(integrations.cloudBackups())),
+  );
+  app.post(
+    `${CLOUD_BACKUPS_PATH}/key`,
+    handle(async (c) => c.json(integrations.backupDeployKey((await parseBody(c, DeployKeyInput)).repository))),
+  );
+  app.post(
+    `${CLOUD_BACKUPS_PATH}/check`,
+    handle(async (c) => c.json(await integrations.checkBackupDeployKey())),
+  );
+  app.post(
+    `${CLOUD_BACKUPS_PATH}/connect`,
+    handle(async (c) => {
+      const { machineName } = await parseBody(c, ConnectCloudBackupInput);
+      return c.json(await integrations.connectCloudBackup(machineName));
+    }),
+  );
+  app.delete(
+    CLOUD_BACKUPS_PATH,
+    handle(async (c) => {
+      await integrations.disconnectCloudBackup();
+      return c.json({ ok: true });
     }),
   );
   app.post(
