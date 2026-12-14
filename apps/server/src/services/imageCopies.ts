@@ -2,7 +2,7 @@ import { attachmentExtension, isAttachmentPathId, type TaskAttachment } from "@r
 import type { Core } from "./core.ts";
 
 // What a cloud server's bucket holds of the pasted images (docs/features/attachments.md#in-a-cloud-servers-bucket). The
-// copying itself is integrations/bucket/images.ts.
+// copying itself is integrations/bucket/index.ts.
 
 /**
  * How long a deleted image stays in the bucket: as far back as the database there can be taken

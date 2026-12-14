@@ -73,6 +73,8 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   it is a task the board holds itself: restoring the whole board from Settings drops every hold and every edit
   waiting for a machine, and a machine that still has one of the tasks is told to drop it. The counters are in the dump, so the highest number each machine's prefix
   reached (`machine_task_number:<prefix>`) survives a restore.
+- **What a cloud server keeps for itself:** its devices, its [secrets](cortex.md#secrets) and the record of images in its
+  bucket (`image_copies`). On a server filled from a backup, add the devices and the backup's key again.
 - **Approvals** on a [cloud board](cortex.md#approval) are in the dump, and count only when the owner restores it, signed
   in. Restored by anyone else, or moved from another board, every task needs approval again.
 - **A link's `snapshot_json`, `synced_at` and `pr_changes_json`** are the GitHub and T3 pollers' cache, rewritten on
@@ -188,6 +190,9 @@ Text settings saved on blur use `BlurInput`, which replaces its draft immediatel
 value changes, even while focused. Setup, restore and live updates therefore appear without a reload,
 and blurring an unchanged field does not save an older value over them. Ordinary typing is preserved
 until the saved value changes.
+
+A [cloud server](cortex.md#backup-to-a-github-repository) runs the same backup with a deploy key instead of the machine's
+logins, keeps the clone in its data dir, and has a setup of its own.
 
 ### Guided setup
 
