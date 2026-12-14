@@ -319,11 +319,16 @@ export function useAddMachineProjectToT3() {
 
 /**
  * A machine to open and bring into view on the Fleet page, set by whatever sends the user there to do something
- * about it (connecting its T3 Code). The page clears it once shown.
+ * about it: the part that connects its T3 Code, or the whole card. The page clears it once shown.
  */
-export const useMachineFocus = create<{ id: string | null; focus: (id: string | null) => void }>((set) => ({
+export const useMachineFocus = create<{
+  id: string | null;
+  part: "t3" | "card";
+  focus: (id: string | null, part?: "t3" | "card") => void;
+}>((set) => ({
   id: null,
-  focus: (id) => set({ id }),
+  part: "t3",
+  focus: (id, part = "t3") => set({ id, part }),
 }));
 
 // --- This board's own runner, for another board (docs/features/fleet.md#a-board-that-is-also-a-runner) ---

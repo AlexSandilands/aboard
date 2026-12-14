@@ -54,7 +54,8 @@ function Outcome({ step, onClose }: { step: JoinStep; onClose: () => void }) {
           <Spinner className="size-3.5" /> {step.name} has used the code and is connecting…
         </p>
         <Hint>
-          If it stays like this, run <Code>{SERVER_LAUNCHER_NAME} connect status</Code> on the machine to see why.
+          If it stays like this, run <Code>{SERVER_LAUNCHER_NAME} connect status</Code> on the machine to see why. It
+          has 10 minutes to connect; after that, start again with a new code.
         </Hint>
       </div>
     );

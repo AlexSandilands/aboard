@@ -16,6 +16,7 @@ import { BackupSection } from "../BackupSection";
 import { GitHostsSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
+import { DevicesSection } from "../devices/DevicesSection";
 import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
 import { FleetSection } from "../fleet/FleetSection";
 import { NeedsRunnerSection } from "../NeedsRunnerSection";
@@ -167,6 +168,11 @@ function IntegrationsContent() {
         <FleetSection />
         {inCloud ? null : <HostedRunnerSection />}
       </SettingsSubsection>
+      {inCloud ? (
+        <SettingsSubsection id="integrations.devices">
+          <DevicesSection />
+        </SettingsSubsection>
+      ) : null}
       <SettingsSubsection id="integrations.model-prices">
         <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>
       </SettingsSubsection>

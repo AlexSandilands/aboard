@@ -63,12 +63,15 @@ export function AddMachineDialog({
   inCloud,
   join,
   target: initialTarget = "",
+  onByHand,
   onClose,
 }: {
   data: FleetResponse;
   inCloud: boolean;
   join: JoinCode;
   target?: string;
+  /** Makes a credential for a script instead of the code. Only the Devices page offers it. */
+  onByHand?: () => void;
   onClose: () => void;
 }) {
   const connect = useConnectMachine();
@@ -174,7 +177,21 @@ export function AddMachineDialog({
           )}
 
           {via === "machine" ? (
-            <JoinMachinePart data={data} inCloud={inCloud} join={join} onClose={onClose} />
+            <>
+              <JoinMachinePart data={data} inCloud={inCloud} join={join} onClose={onClose} />
+              {onByHand && !join.status?.machine ? (
+                <p className="text-xs text-muted-foreground">
+                  Setting it up with a script?{" "}
+                  <button
+                    type="button"
+                    className="cursor-pointer rounded-sm text-foreground/80 underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={onByHand}
+                  >
+                    Make a credential by hand
+                  </button>
+                </p>
+              ) : null}
+            </>
           ) : via === "ssh" ? (
             <>
               {data.releaseAvailable ? null : (

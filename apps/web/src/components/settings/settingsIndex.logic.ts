@@ -752,6 +752,25 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Make a one-time code for the board that will run tasks on this machine, or unpair the one it works for.",
     ["pairing code", "pair", "unpair", "another board", "code"],
   ),
+  // Integrations › Devices (only in the cloud)
+  draft(
+    "integrations.devices.list",
+    "Devices",
+    "Everything that may use this board: the browsers you are signed in with, your agents and your machines. Rename one, or revoke its access.",
+    ["browsers", "apps", "agents", "machines", "credentials", "tokens", "revoke", "last used", "lost laptop", "stolen"],
+  ),
+  draft(
+    "integrations.devices.add",
+    "Add a device",
+    "Connect an agent app to this board with a credential of its own, or add a machine.",
+    ["connect an agent", "claude code", "codex", "antigravity", "mcp", "token", "credential", "bearer"],
+  ),
+  draft(
+    "integrations.devices.sign-out-others",
+    "Sign out all other browsers",
+    "Ends every other browser's session at once. Agents and machines stay connected.",
+    ["log out", "sign out everywhere", "sessions", "signed in"],
+  ),
   // Integrations › Model prices
   draft(
     "integrations.model-prices.fetch",

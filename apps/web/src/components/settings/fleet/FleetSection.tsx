@@ -528,6 +528,7 @@ function MachineRow({
 }) {
   const summary = machineSummary(machine, providersInUse);
   const inCloud = useInCloud();
+  const cardRef = useRef<HTMLDivElement>(null);
   const t3Ref = useRef<HTMLDivElement>(null);
   const readyRef = useRef<HTMLDivElement>(null);
   const checkReadiness = useCheckMachineReadiness();
@@ -538,15 +539,16 @@ function MachineRow({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per opening, not on every mutation state change
   }, [open, connected, machine.id]);
   const focused = useMachineFocus((state) => state.id === machine.id);
-  // Sent here to connect this machine's T3 Code: bring that part into view, once.
+  // Sent here to connect this machine's T3 Code, or to the machine itself: bring that into view, once.
   useEffect(() => {
     if (!focused || !open) return;
-    t3Ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (useMachineFocus.getState().part === "card") cardRef.current?.scrollIntoView({ behavior: "smooth" });
+    else t3Ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
     onShown();
     useMachineFocus.getState().focus(null);
   }, [focused, open, onShown]);
   return (
-    <div data-machine={machine.id}>
+    <div ref={cardRef} data-machine={machine.id} className="scroll-mt-4">
       <button
         type="button"
         aria-expanded={open}

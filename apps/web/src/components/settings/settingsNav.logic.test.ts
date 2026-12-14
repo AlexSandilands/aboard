@@ -125,6 +125,17 @@ describe("providers in the list", () => {
     expect([true, false].map((inCloud) => rowIsShown("board.time-zone.zone", inCloud))).toEqual([true, false]);
   });
 
+  it("shows Devices, right below Fleet, only in the cloud: nobody signs in to a board at home", () => {
+    const ids = (inCloud: boolean) =>
+      visibleSections(settingsGroup("integrations"), undefined, false, inCloud).map((s) => s.id);
+    expect(ids(true)[ids(true).indexOf("integrations.fleet") + 1]).toBe("integrations.devices");
+    expect(ids(false)).toEqual(ids(true).filter((id) => id !== "integrations.devices"));
+    const entries = (inCloud: boolean) => settingsPaletteEntries(inCloud).map((e) => e.target);
+    expect(entries(true)).toContain("integrations.devices");
+    expect(entries(false).filter((target) => target.startsWith("integrations.devices"))).toEqual([]);
+    expect([true, false].map((inCloud) => rowIsShown("integrations.devices.add", inCloud))).toEqual([true, false]);
+  });
+
   it("leaves a project's checks out in the cloud, where it has no folder to check", () => {
     const ids = (inCloud: boolean) =>
       visibleSections(settingsGroup("project"), undefined, false, inCloud).map((s) => s.id);

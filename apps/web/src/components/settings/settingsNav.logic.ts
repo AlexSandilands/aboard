@@ -193,6 +193,17 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "pairing code",
         "routes",
       ]),
+      section("integrations.devices", "Devices", [
+        "browsers",
+        "agents",
+        "credential",
+        "token",
+        "sign out",
+        "signed in",
+        "revoke",
+        "connect an agent",
+        "mcp",
+      ]),
       section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
     ],
   },
@@ -368,11 +379,14 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 
-/** Sections only a board in the cloud has: one on a computer goes by that computer's clock. */
-const CLOUD_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.time-zone"]);
+/**
+ * Sections only a board in the cloud has, with every row in them: one on a computer goes by that computer's clock, and
+ * nobody signs in to it.
+ */
+const CLOUD_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.time-zone", "integrations.devices"]);
 
-/** Rows only a board in the cloud has, some in place of those that set up the user's computer. */
-const CLOUD_ONLY_ROWS: ReadonlySet<string> = new Set(["project.general.repository", "board.time-zone.zone"]);
+/** Rows only a board in the cloud has, in place of one that sets up the user's computer. */
+const CLOUD_ONLY_ROWS: ReadonlySet<string> = new Set(["project.general.repository"]);
 
 /** The rows those replace: a section, whose note stays, loses the rows in it. */
 const NOT_IN_CLOUD: ReadonlyArray<string> = [
@@ -394,7 +408,7 @@ const SECTIONS_NOT_IN_CLOUD: ReadonlySet<string> = new Set(["project.checks"]);
 
 /** Whether the page has the row, here or on a board in the cloud, so that search only finds what is there. */
 export function rowIsShown(id: string, inCloud: boolean): boolean {
-  if (!inCloud) return !CLOUD_ONLY_ROWS.has(id) && !CLOUD_ONLY_SECTIONS.has(id);
+  if (!inCloud) return !CLOUD_ONLY_ROWS.has(id) && !CLOUD_ONLY_SECTIONS.has(sectionOf(id)?.id ?? "");
   // The sections themselves have a place in the list (two dots make a row).
   if (id.split(".").length < 3) return !SECTIONS_NOT_IN_CLOUD.has(id);
   return !NOT_IN_CLOUD.some((gone) => id === gone || id.startsWith(`${gone}.`) || id.startsWith(`${gone}-`));
@@ -403,8 +417,8 @@ export function rowIsShown(id: string, inCloud: boolean): boolean {
 /**
  * The sub-sections the list shows for a group: on Agents only Providers until the user adds one, since Models and
  * Operations have nothing to set without one (a board in the cloud has Custom hand-offs too, which start on its
- * machines); Board's Desktop app only in the desktop shell and its Time zone only in the cloud; and none that a board
- * in the cloud leaves out.
+ * machines); Board's Desktop app only in the desktop shell; and those of a board in the cloud, or of one at home, only
+ * there.
  */
 export function visibleSections(
   group: SettingsGroupDef,
@@ -412,13 +426,9 @@ export function visibleSections(
   desktop = false,
   inCloud = false,
 ): ReadonlyArray<SettingsSectionDef> {
-  if (inCloud && group.sections.some((s) => SECTIONS_NOT_IN_CLOUD.has(s.id)))
-    return group.sections.filter((s) => !SECTIONS_NOT_IN_CLOUD.has(s.id));
-  if (group.id === "board") {
-    const hidden = (s: SettingsSectionDef) =>
-      (!desktop && DESKTOP_ONLY_SECTIONS.has(s.id)) || (!inCloud && CLOUD_ONLY_SECTIONS.has(s.id));
-    return group.sections.some(hidden) ? group.sections.filter((s) => !hidden(s)) : group.sections;
-  }
+  const hidden = (s: SettingsSectionDef) =>
+    (!desktop && DESKTOP_ONLY_SECTIONS.has(s.id)) || (inCloud ? SECTIONS_NOT_IN_CLOUD : CLOUD_ONLY_SECTIONS).has(s.id);
+  if (group.sections.some(hidden)) return group.sections.filter((s) => !hidden(s));
   if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;
   return group.sections.filter(
     (entry) => entry.id === "agents.providers" || (inCloud && entry.id === "agents.handoffs"),
