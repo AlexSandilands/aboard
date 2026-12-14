@@ -246,7 +246,7 @@ function DeviceListCard({ list }: { list: DeviceList }) {
       <Part title="Machines">
         <DeviceRows
           devices={machines}
-          empty="No machines yet. Add the computer your agents work on to start tasks from here."
+          empty="No machine has a credential. Add the computer your agents work on to start tasks from here."
           {...row}
         />
       </Part>
