@@ -10,6 +10,7 @@ on:
       - apps/cortex/**
       - apps/server/package.json
       - apps/server/scripts/bundleServer.ts
+      - apps/server/src/boards/**
       - apps/server/src/bucketConfig.ts
       - apps/server/src/config.ts
       - apps/server/src/db/**
