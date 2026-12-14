@@ -24,6 +24,7 @@ import {
   type TaskLink,
   remoteRepo,
 } from "@repo/contracts";
+import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
 import { ensureEpicBranch } from "../sail/epicBranch.ts";
 import { createDigestGenerator } from "../sail/digest.ts";
@@ -127,7 +128,7 @@ export interface IntegrationDeps {
     Config,
     "t3Home" | "pollers" | "sessionDirs" | "userHome" | "worktreesDir" | "attachmentsDir" | "port" | "webPort"
   > &
-    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn">> & {
+    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn" | "bind">> & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
       fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
@@ -714,6 +715,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // Not with pollers off (tests, the sandbox), unless a test asks for it; the card and menus still check on demand.
     backgroundSshChecks: deps.config.pollers || overrides.fleet?.backgroundSshChecks === true,
     releaseUrl: deps.config.releaseUrl ?? null,
+    joinAddress: () => joinAddressOf(deps.config),
     // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs
     // ended.
     onConnected: (machineId) => {

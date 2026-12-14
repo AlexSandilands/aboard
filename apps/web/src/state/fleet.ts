@@ -18,6 +18,7 @@ import {
   type MachineProjectT3,
   type FleetResponse,
   type ProjectChecklistView,
+  type ReplaceMachineInput,
   type SetProjectChecklistInput,
   type UpdateMachineInput,
 } from "@repo/contracts";
@@ -73,6 +74,14 @@ export function useRemoveMachine() {
   return useMutation({
     mutationFn: (id: string) => api<void>(`/api/fleet/${enc(id)}`, { method: "DELETE" }),
     onError: failed("Couldn't remove the machine"),
+  });
+}
+
+/** Puts a new install in the place of a wiped machine, `id`. The confirmation shows a refusal itself. */
+export function useReplaceMachine() {
+  return useMutation({
+    mutationFn: ({ id, ...input }: ReplaceMachineInput & { id: string }) =>
+      api<Machine>(`/api/fleet/${enc(id)}/replace`, { method: "POST", body: input }),
   });
 }
 

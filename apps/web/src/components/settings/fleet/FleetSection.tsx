@@ -34,11 +34,11 @@ import {
   useDismissMachineInstall,
   useMachineFocus,
   useFleet,
-  useRemoveMachine,
   useRepairMachine,
   useRequestMachineUpdate,
   useUpdateMachine,
 } from "~/state/fleet";
+import { useJoinCode } from "~/state/joinCodes";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { MACHINE_LIMIT_MAX, stepLimit } from "~/components/task/runOn.logic";
 import { BlurInput } from "../BlurInput";
@@ -46,6 +46,8 @@ import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from ".
 import { AddMachineDialog } from "./AddMachineDialog";
 import { MachineProjectsPart } from "./MachineProjectsPart";
 import { Callout, Hint, Part, ToneBadge } from "./parts";
+import { RemoveMachineCallout } from "./RemoveMachine";
+import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
 import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
 import { asSentence, directRouteFrom, machineSummary, moveRoute, t3Line, untilLabel, versionLine } from "./fleet.logic";
 
@@ -363,7 +365,6 @@ function RoutesPart({ machine, asOf }: { machine: Machine; asOf: number }) {
 
 function IdentityPart({ machine }: { machine: Machine }) {
   const save = useUpdateMachine();
-  const remove = useRemoveMachine();
   const [confirming, setConfirming] = useState(false);
   const nameId = useId();
   const prefixId = useId();
@@ -401,32 +402,45 @@ function IdentityPart({ machine }: { machine: Machine }) {
         </div>
       </div>
       {confirming ? (
-        <Callout tone="error">
-          <p>
-            <strong className="font-semibold">Remove {machine.name}?</strong> The board unpairs from it and forgets it.
-            The runner stays installed there; to remove that too, run{" "}
-            <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} service uninstall</code> on the machine.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="xs"
-              variant="destructive"
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(machine.id)}
-            >
-              Remove {machine.name}
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </div>
-        </Callout>
+        <RemoveMachineCallout machine={machine} onCancel={() => setConfirming(false)} />
       ) : (
         <div>
           <Button size="xs" variant="destructive-outline" onClick={() => setConfirming(true)}>
             Remove machine…
           </Button>
         </div>
+      )}
+    </Part>
+  );
+}
+
+/**
+ * On a machine that may be a new install of one the board has lost: taking that one's place, for who didn't do it in the
+ * Add machine window. Two computers in contact that share a name are left alone.
+ */
+function ReplacePart({ machine, machines }: { machine: Machine; machines: readonly Machine[] }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!mayReplace(machine)) return null;
+  const old = machine.replaces;
+  if (old.refusal && machines.find((m) => m.id === old.id)?.connection === "connected") return null;
+  return (
+    <Part title={`The old ${old.name}`}>
+      {confirming ? (
+        <ReplaceMachineCallout machine={machine} onCancel={() => setConfirming(false)} />
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground">
+            If this is the same computer as {old.name}, wiped or reinstalled, it can take that one&apos;s name, settings
+            and tasks{old.refusal ? `, but not yet. ${old.refusal}` : "."}
+          </p>
+          {old.refusal ? null : (
+            <div>
+              <Button size="xs" variant="outline" onClick={() => setConfirming(true)}>
+                Replace the old {old.name}…
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </Part>
   );
@@ -495,6 +509,7 @@ function LimitPart({ machine }: { machine: Machine }) {
 
 function MachineRow({
   machine,
+  machines,
   providersInUse,
   open,
   asOf,
@@ -502,6 +517,8 @@ function MachineRow({
   onShown,
 }: {
   machine: Machine;
+  /** The whole Fleet, with the one it may be a new install of. */
+  machines: readonly Machine[];
   providersInUse: FleetResponse["providersInUse"];
   open: boolean;
   asOf: number;
@@ -574,6 +591,7 @@ function MachineRow({
             providersInUse={providersInUse}
             onShowAll={() => readyRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })}
           />
+          <ReplacePart machine={machine} machines={machines} />
           <NotePart machine={machine} />
           {inCloud ? <LimitPart machine={machine} /> : null}
           <VersionPart machine={machine} />
@@ -667,18 +685,12 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
           <p className="text-sm font-semibold">No machines yet</p>
           <p className="max-w-md text-xs text-muted-foreground">
             {inCloud
-              ? "A machine connects to a board in the cloud by itself. Run this on the computer your agents work on, and give it the credential of a device of the kind runner:"
+              ? "Agents run on your own computers, which connect to this board by themselves. Add the one your agents work on to start tasks from here."
               : "Add a server or a second computer to run tasks on. The task stays on this board; its agents run there, and keep going when this machine is off."}
           </p>
-          {inCloud ? (
-            <code className="rounded-md bg-muted/60 px-2 py-1 font-mono text-xs break-all select-all">
-              {SERVER_LAUNCHER_NAME} connect {window.location.origin}
-            </code>
-          ) : (
-            <Button size="sm" className="mt-1" onClick={() => onAdd()}>
-              <PlusIcon /> Add machine
-            </Button>
-          )}
+          <Button id="integrations.fleet.add" size="sm" className="mt-1" onClick={() => onAdd()}>
+            <PlusIcon /> Add machine
+          </Button>
         </div>
       </SettingsGroup>
     );
@@ -695,6 +707,7 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
           <MachineRow
             key={machine.id}
             machine={machine}
+            machines={data.machines}
             providersInUse={data.providersInUse}
             open={open}
             asOf={asOf}
@@ -717,6 +730,15 @@ export function FleetSection() {
   const machines = useFleet();
   // `null`: closed. A string prefills the SSH destination, for trying a failed install again.
   const [adding, setAdding] = useState<string | null>(null);
+  const join = useJoinCode();
+  const open = (target = "") => {
+    setAdding(target);
+    if (inCloud) join.make();
+  };
+  const close = () => {
+    setAdding(null);
+    join.close();
+  };
   const data = machines.data;
   const empty = data ? data.machines.length === 0 && data.installs.every((i) => i.status === "done") : true;
   return (
@@ -724,22 +746,22 @@ export function FleetSection() {
       <SettingsSectionHeader
         title="Fleet"
         headerAction={
-          data && !empty && !inCloud ? (
-            <Button size="xs" variant="outline" onClick={() => setAdding("")}>
+          data && !empty ? (
+            <Button id="integrations.fleet.add" size="xs" variant="outline" onClick={() => open()}>
               <PlusIcon /> Add machine
             </Button>
           ) : null
         }
       />
       {data ? (
-        <MachineList data={data} asOf={machines.dataUpdatedAt} onAdd={(target) => setAdding(target ?? "")} />
+        <MachineList data={data} asOf={machines.dataUpdatedAt} onAdd={open} />
       ) : (
         <SettingsGroup>
           <SettingsNote>{machines.error ? machines.error.message : "Loading machines..."}</SettingsNote>
         </SettingsGroup>
       )}
       {data && adding !== null ? (
-        <AddMachineDialog key={adding} data={data} target={adding} onClose={() => setAdding(null)} />
+        <AddMachineDialog key={adding} data={data} inCloud={inCloud} join={join} target={adding} onClose={close} />
       ) : null}
     </section>
   );

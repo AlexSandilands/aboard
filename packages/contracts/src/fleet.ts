@@ -722,6 +722,15 @@ export type RequestMachineUpdateInput = z.infer<typeof RequestMachineUpdateInput
 export const ConnectMachineT3Response = z.object({ machine: Machine, warning: z.string().nullable() });
 export type ConnectMachineT3Response = z.infer<typeof ConnectMachineT3Response>;
 
+/** Where a machine connects to this board, for the command its owner runs there. */
+export const JoinAddress = z.object({
+  /** A cloud server's public address, or a board's on the tailnet; null when the board knows none. */
+  url: z.string().nullable(),
+  /** Whether another computer gets an answer there: not from a board that listens on its own computer only. */
+  listens: z.boolean(),
+});
+export type JoinAddress = z.infer<typeof JoinAddress>;
+
 /** `GET /api/fleet`. */
 export const FleetResponse = z.object({
   machines: z.array(Machine),
@@ -737,6 +746,7 @@ export const FleetResponse = z.object({
    * older server, which reads as every provider added and on.
    */
   providersInUse: z.array(ProviderId).optional(),
+  joinAddress: JoinAddress,
 });
 export type FleetResponse = z.infer<typeof FleetResponse>;
 

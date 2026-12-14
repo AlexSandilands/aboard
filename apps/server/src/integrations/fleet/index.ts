@@ -30,6 +30,7 @@ import {
   type MachineRoute,
   type MachineSshCheck,
   type FleetResponse,
+  type JoinAddress,
   type MachineWait,
   type Project,
   type SshMachineRoute,
@@ -71,6 +72,8 @@ export interface FleetDeps {
   backgroundSshChecks?: boolean;
   /** Where release files are, instead of GitHub: lets a board run from source install and update a machine. */
   releaseUrl: string | null;
+  /** Where a machine that opens the connection itself reaches this board. */
+  joinAddress: () => JoinAddress;
   /**
    * After each pass of a machine's link that finds it connected: as it comes up, and on every check after (about every
    * 30 seconds), so what was given up on while it seemed up is looked at again too.
@@ -827,6 +830,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       installCommandTailscale: runnerInstallCommand(BRAND.version, { tailscale: true, baseUrl: deps.releaseUrl }),
       releaseAvailable,
       providersInUse: providersInUse(deps.services()),
+      joinAddress: deps.joinAddress(),
     }),
 
     async connect(input) {
