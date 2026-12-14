@@ -1,0 +1,48 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRAND, SERVICE_SWITCHES_FILE, SYSTEMD_UNIT } from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { serviceRuns } from "./service.ts";
+
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), `${BRAND.id}-desktop-service-`));
+});
+afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+const unit = (exec: string) => {
+  const dir = join(home, ".config", "systemd", "user");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, SYSTEMD_UNIT), `[Service]\nExecStart=${exec}\n`);
+};
+const switches = (text: string) => {
+  const dir = join(home, `.${BRAND.id}-runner`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, SERVICE_SWITCHES_FILE), text);
+};
+const runs = (part: "runner" | "server", platform: NodeJS.Platform = "linux") =>
+  serviceRuns(part, { env: {}, home, platform });
+
+describe("serviceRuns", () => {
+  it("is for the part that is switched on in an installed service", () => {
+    expect(runs("server")).toBe(false);
+    unit('"/opt/x" "--service"');
+    // The defaults: the runner alone.
+    expect(runs("runner")).toBe(true);
+    expect(runs("server")).toBe(false);
+    switches('{ "runner": false, "server": true }');
+    expect(runs("runner")).toBe(false);
+    expect(runs("server")).toBe(true);
+    expect(runs("server", "win32")).toBe(false);
+  });
+
+  it("isn't for a service that runs the runner alone, or switches that can't be read", () => {
+    switches('{ "server": true }');
+    unit('"/opt/x" "--runner"');
+    expect(runs("server")).toBe(false);
+    unit('"/opt/x" "--service"');
+    switches("{ nonsense");
+    expect(runs("server")).toBe(false);
+  });
+});

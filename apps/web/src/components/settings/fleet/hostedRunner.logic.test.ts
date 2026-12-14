@@ -1,8 +1,15 @@
 import type { HostedRunnerStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { hostedRunnerLine, pairingAddresses, runsWarning } from "./hostedRunner.logic";
+import {
+  hostedRunnerDescription,
+  hostedRunnerLine,
+  hostedRunnerPairing,
+  pairingAddresses,
+  runsWarning,
+} from "./hostedRunner.logic";
 
 const status = (over: Partial<HostedRunnerStatus> = {}): HostedRunnerStatus => ({
+  service: false,
   enabled: true,
   bind: "loopback",
   state: "running",
@@ -13,6 +20,7 @@ const status = (over: Partial<HostedRunnerStatus> = {}): HostedRunnerStatus => (
   instanceId: "bf549746-2379-4a1c-98c5-6cb10f70aafb",
   name: "laptop",
   board: null,
+  notConnected: null,
   heldTasks: 0,
   runsInFlight: 0,
   ...over,
@@ -35,6 +43,26 @@ describe("hostedRunnerLine", () => {
     expect(hostedRunnerLine(status({ board, tailscaleUrl: "http://100.64.0.7:4318" })).text).toBe(
       "Listening on port 4318 and on the tailnet. Runs tasks for desk.",
     );
+    expect(hostedRunnerLine(status({ board, notConnected: "connect ECONNREFUSED" }))).toMatchObject({
+      tone: "warning",
+      text: "Not connected to desk: connect ECONNREFUSED",
+    });
+  });
+});
+
+describe("hostedRunnerDescription", () => {
+  it("says where a runner of the machine's service is switched, as this page can't", () => {
+    expect(hostedRunnerDescription(status())).toContain("Another board pairs with this machine");
+    expect(hostedRunnerDescription(status({ service: true }))).toContain("service runner off");
+  });
+});
+
+describe("hostedRunnerPairing", () => {
+  it("tells a board that paired from one this machine connects to", () => {
+    const board = { instanceId: "5d6c0e4a-7d3e-4f0b-9a55-0a2b2b3c4d5e", name: "desk", lastUsedAt: null };
+    const paired = new Date().toISOString();
+    expect(hostedRunnerPairing({ ...board, pairedAt: paired })).toMatch(/^Paired /);
+    expect(hostedRunnerPairing({ ...board, pairedAt: null })).toMatch(/^This machine opens the connection/);
   });
 });
 

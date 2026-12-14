@@ -1,4 +1,4 @@
-import { SESSION_PATH, SIGN_IN_CALLBACK_PATH, SIGN_IN_PATH, SIGN_OUT_PATH, type Device } from "@repo/contracts";
+import { SESSION_PATH, SIGN_IN_CALLBACK_PATH, SIGN_IN_PATH, SIGN_OUT_PATH } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Config } from "../config.ts";
 import { scrub } from "../logging.ts";
@@ -7,6 +7,7 @@ import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { addressKind } from "./addresses.ts";
 import { readSessionCookie } from "./authCookies.ts";
+import { deviceOf, setCaller } from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
 import { readForwarding } from "./proxy.ts";
 
@@ -21,13 +22,6 @@ const isProgramPath = (path: string) => /^\/(?:api|mcp|events|fleet|machine|auth
 /** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
 const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;
 
-interface Caller {
-  /** Null on an open path, where nobody has to be signed in. */
-  device: Device | null;
-  address: string | null;
-}
-
-const callers = new WeakMap<Request, Caller>();
 /** Requests this process makes to itself. Nothing that arrives over the network can be one. */
 const internal = new WeakSet<Request>();
 
@@ -36,12 +30,6 @@ export function asInternal(request: Request): Request {
   internal.add(request);
   return request;
 }
-
-/** The device whose credential the guard accepted for this request; null for one that needed none. */
-export const deviceOf = (c: Context): Device | null => callers.get(c.req.raw)?.device ?? null;
-
-/** Where the request came from, through the proxy; null where that can't be told. */
-export const clientAddressOf = (c: Context): string | null => callers.get(c.req.raw)?.address ?? null;
 
 /**
  * Lets only the owner at a signed-in browser through: what manages devices. Every other credential is held by a
@@ -128,7 +116,7 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
       return forbidden(c, "Forbidden origin");
     }
     if (OPEN_PATHS.has(path)) {
-      callers.set(c.req.raw, { device: null, address });
+      setCaller(c, { device: null, address });
       return withHeaders(c, next, origin);
     }
 
@@ -148,7 +136,7 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
     if (accepted.kind === "runner" && !isRunnerPath(path)) {
       return forbidden(c, "A machine's credential opens the machine API only");
     }
-    callers.set(c.req.raw, { device: accepted, address });
+    setCaller(c, { device: accepted, address });
     return withHeaders(c, next, origin);
   };
 }

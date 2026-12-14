@@ -1,9 +1,10 @@
-import { FLEET_DESCRIPTOR_PATH, FLEET_PAIR_PATH } from "@repo/contracts";
+import { FLEET_CONNECT_PATH, FLEET_DESCRIPTOR_PATH, FLEET_PAIR_PATH, type Device } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import { isIP } from "node:net";
 import type { Config } from "../config.ts";
 import type { MachinePairing } from "../services/fleetAuth.ts";
 import { addressKind } from "./addresses.ts";
+import { setCaller } from "./caller.ts";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -55,6 +56,15 @@ const PROXY_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-re
 
 const pairings = new WeakMap<Request, MachinePairing>();
 
+/**
+ * Lets a request the board sent over the connection this runner opened to it past the guard, as that board. Nothing that
+ * arrives at the listener can be one. Returns it.
+ */
+export function asConnected(request: Request, pairing: MachinePairing): Request {
+  pairings.set(request, pairing);
+  return request;
+}
+
 /** The pairing whose token the guard accepted for this machine API request. */
 export function machinePairingOf(c: Context): MachinePairing {
   const pairing = pairings.get(c.req.raw);
@@ -66,33 +76,40 @@ export interface GuardOptions {
   config: Pick<Config, "token" | "port" | "webPort"> & Partial<Pick<Config, "role" | "bind">>;
   /** The pairing a machine token belongs to (services.fleetAuth.verify). */
   verifyFleetToken: (token: string) => MachinePairing | null;
+  /** The device a credential belongs to (services.devices.verify): how a machine connects to a board. */
+  verifyDevice: (token: string) => Device | null;
 }
+
+const bearerOf = (c: Context): string | null => /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? null;
 
 /**
  * The guard every request passes (ADRs 0003 and 0015), except on a cloud server, which has its own (publicGuard.ts).
  *
  * Everything but a runner's machine API is local only: it rejects non-local Host headers (DNS rebinding), browser
- * requests from any origin other than this server or the Vite dev server, and, on a runner, any peer that isn't
- * this machine, whether it connected itself or a proxy forwarded it; a Host header alone proves nothing there. It
- * enforces the optional
- * bearer token on /api, /mcp and /events. `/mcp/run` (run tools, and its hook) is not behind the board's token: a run's own token is
+ * requests from any origin other than this server or the Vite dev server, and any peer that isn't this machine,
+ * whether it connected itself or a proxy forwarded it; a Host header alone proves nothing there. It enforces the
+ * optional bearer token on /api, /mcp and /events. `/mcp/run` (run tools, and its hook) is not behind the board's token: a run's own token is
  * the credential, so an agent reading untrusted text never holds the board's.
  *
  * A runner's machine API (`/fleet/*`, and the few `/machine/*` paths) is what a board on another machine calls. It never answers a browser, and
  * everything but the descriptor and the pairing exchange needs a paired board's token, loopback included: an SSH
  * tunnel arrives from loopback too. A machine token is good for nothing else.
+ *
+ * A board has one path for other computers, where a machine connects to it (ADR 0027): it needs the machine's credential,
+ * from loopback too, and never answers a browser.
  */
-export function guard({ config, verifyFleetToken }: GuardOptions): MiddlewareHandler {
+export function guard({ config, verifyFleetToken, verifyDevice }: GuardOptions): MiddlewareHandler {
   return async (c, next) => {
     const path = c.req.path;
     const host = c.req.header("host");
     const origin = c.req.header("origin");
 
     if (config.role === "runner" && isFleetPath(path)) {
+      if (pairings.has(c.req.raw)) return next();
       if (origin !== undefined) return forbidden(c, "Forbidden origin");
       if (host && !isFleetHost(host)) return forbidden(c, "Forbidden host");
       if (!isPublicFleetPath(path)) {
-        const token = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+        const token = bearerOf(c);
         const pairing = token ? verifyFleetToken(token) : null;
         if (!pairing) return unauthorized(c);
         pairings.set(c.req.raw, pairing);
@@ -101,14 +118,23 @@ export function guard({ config, verifyFleetToken }: GuardOptions): MiddlewareHan
     }
 
     const peer = peerAddress(c);
+    if (config.role !== "runner" && path === FLEET_CONNECT_PATH) {
+      // Any Host and any peer the listener takes: what gets in here is the credential alone, which no browser holds.
+      if (origin !== undefined) return forbidden(c, "Forbidden origin");
+      const token = bearerOf(c);
+      const device = token ? verifyDevice(token) : null;
+      if (!device) return unauthorized(c);
+      setCaller(c, { device, address: peer });
+      return next();
+    }
+
     // Bound to loopback, the kernel only delivers local peers. Bound wider, a peer we can't see is not let in.
     const local = peer === null ? (config.bind ?? "loopback") === "loopback" : addressKind(peer) === "loopback";
     if (!local) return forbidden(c, "Forbidden peer");
-    // A proxy on a runner's machine (for https) makes every one of its clients a loopback peer. Only the machine
-    // API is for them, so a request it forwarded to anything else is refused, as its sender would have been.
-    if (config.role === "runner" && PROXY_HEADERS.some((name) => c.req.header(name) !== undefined)) {
-      return forbidden(c, "Forbidden peer");
-    }
+    // A proxy on this machine (for https) makes every one of its clients a loopback peer, whatever the server listens on.
+    // Only the machine API, or on a board the path machines connect at, is for them, so a request it forwarded to
+    // anything else is refused, as its sender would have been.
+    if (PROXY_HEADERS.some((name) => c.req.header(name) !== undefined)) return forbidden(c, "Forbidden peer");
     if (host && !LOCAL_HOSTS.has(hostname(host))) return forbidden(c, "Forbidden host");
     if (origin && !isAllowedOrigin(origin, config)) return forbidden(c, "Forbidden origin");
     if (config.token && (path.startsWith("/api/") || path === "/mcp" || path === "/events") && path !== "/api/health") {

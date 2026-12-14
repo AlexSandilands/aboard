@@ -1,9 +1,8 @@
-import { BRAND, type HostedRunnerPairingCode, type UpdateHostedRunnerInput } from "@repo/contracts";
+import type { HostedRunnerPairingCode, UpdateHostedRunnerInput } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { ApiError } from "~/lib/api";
-import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import {
   useConfigureHostedRunner,
   useHostedRunner,
@@ -12,7 +11,13 @@ import {
 } from "~/state/fleet";
 import { cn } from "~/lib/utils";
 import { CopyButton, SettingsNote, SettingsRow, SettingsSection, StatusDot } from "../settingsLayout";
-import { hostedRunnerLine, pairingAddresses, runsWarning } from "./hostedRunner.logic";
+import {
+  hostedRunnerDescription,
+  hostedRunnerLine,
+  hostedRunnerPairing,
+  pairingAddresses,
+  runsWarning,
+} from "./hostedRunner.logic";
 
 /** The code just made, with where to type it on the other board. */
 function PairingCode({ code }: { code: HostedRunnerPairingCode }) {
@@ -93,7 +98,7 @@ export function HostedRunnerSection() {
       <SettingsRow
         id="integrations.fleet.runner"
         title="Let other machines run tasks here"
-        description={`Another board pairs with this machine and runs its tasks here, beside this board's own. Its tasks never appear on this board. The runner updates with ${BRAND.name}, and its T3 Code threads use this board's T3 Code connection.`}
+        description={hostedRunnerDescription(data)}
         status={
           <span className="flex min-w-0 items-baseline gap-2">
             <StatusDot tone={line.tone} label={line.label} className="translate-y-[-1px]" />
@@ -103,9 +108,10 @@ export function HostedRunnerSection() {
           </span>
         }
         control={
+          // The service's is switched on the machine.
           <Switch
             checked={data.enabled}
-            disabled={configure.isPending}
+            disabled={configure.isPending || data.service}
             onCheckedChange={(enabled) => change({ enabled })}
             aria-label="Let other machines run tasks here"
           />
@@ -132,7 +138,7 @@ export function HostedRunnerSection() {
           </div>
         ) : null}
       </SettingsRow>
-      {data.enabled ? (
+      {data.enabled && !data.service ? (
         <SettingsRow
           id="integrations.fleet.runner-tailscale"
           title="Reachable over Tailscale"
@@ -151,9 +157,7 @@ export function HostedRunnerSection() {
         <SettingsRow
           id="integrations.fleet.runner-pairing"
           title={`Works for ${data.board.name}`}
-          description={`Paired ${formatRelativeTimeLabel(data.board.pairedAt)}${
-            data.board.lastUsedAt ? `, last heard from ${formatRelativeTimeLabel(data.board.lastUsedAt)}` : ""
-          }. A machine works for one board; unpair it to pair another. What it holds stays here until that board takes it back.`}
+          description={hostedRunnerPairing(data.board)}
           control={
             confirmUnpair ? (
               <>

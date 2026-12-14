@@ -1,6 +1,6 @@
 # Fleet
 
-Board tasks: #179, #180, #181, #12, #182, #183, #184, #185, #188, in epic #178 (run tasks on another machine).
+Board tasks: #179, #180, #181, #12, #182, #183, #184, #185, #188, in epic #178 (run tasks on another machine); #343 in epic #357.
 
 The machines a board connects to are its **Fleet**; a single one is called a machine. A task can be set to run on one
 of them, a server or a second computer. That machine
@@ -15,7 +15,8 @@ replays, the board's own edits to a held task, the numbers a machine gives the t
 the board shows the sessions and tokens of work it can't see, [interactive work](#interactive-work): T3 Code
 threads in the machine's own T3 Code and CLI sessions opened over ssh in tmux there, and [Sail on the
 machine](#sail-on-the-machine): the machine's own engine running the board's automations over the tasks it
-holds, so a chain of tasks goes on while the board is off, and [a board that is also a
+holds, so a chain of tasks goes on while the board is off, [a machine that connects by
+itself](#a-machine-that-connects-by-itself), to a board it can reach and that can't reach it, and [a board that is also a
 runner](#a-board-that-is-also-a-runner): one install, a laptop say, with its own board that another board can run
 tasks on.
 
@@ -64,6 +65,7 @@ and `darwin-arm64`, with `SHA256SUMS-server.txt`. Each carries its own Node runt
   lib/node             Node, pinned in apps/server/scripts/tarball.ts
   lib/server.mjs       the bundled server, the same file the desktop app runs
   lib/migrations/
+  lib/web/             the built web app, for the service's local server
   lib/NODE-LICENSE
   VERSION
 ```
@@ -84,7 +86,7 @@ into the service.
 `<id>-server --version` prints the version and `--help` the commands. Other arguments are refused.
 
 `pnpm server:package [platform...]` builds the tarballs into `apps/server/release/`, with `install-runner.sh` for
-that version beside them: it bundles the server
+that version beside them: it builds the web app, bundles the server
 (`apps/server/scripts/bundle.ts`), downloads Node from nodejs.org into `node_modules/.cache/node-runtime`, checks it
 against the pinned SHA-256, and packs. The release workflow's `server` job runs it
 ([releases](releases.md#the-workflow)). To bump Node, change `NODE_VERSION` and the three checksums from that
@@ -132,16 +134,45 @@ Running it again installs over what is there, which is also how a runner is upda
 ### The service
 
 A runner has to outlive the SSH session or terminal that started it, and the board that talks to it.
-`<id>-server service install` makes it a background service of the user's, with no root needed:
+`<id>-server service install` makes it a background service of the user's, with no root needed.
+
+**One process, two servers** ([ADR 0027](../decisions/0027-runners-connect-outward.md)). The service runs
+`<id>-server --service` (`runService`, `service/supervisor.ts`), which holds two `startServer`s with a data dir each:
+
+| Part           | What it is                                         | Data dir, port, listening                                        | Unless switched |
+| -------------- | -------------------------------------------------- | ---------------------------------------------------------------- | --------------- |
+| `runner`       | The runner, for the board this machine works for   | `brandEnv("HOME")`, `brandEnv("PORT")`, `brandEnv("BIND")`       | on              |
+| `server`       | The local server: a board for this machine's user  | `brandEnv("BOARD_HOME")`, `brandEnv("BOARD_PORT")`, `brandEnv("BOARD_BIND")`; by default `~/.<id>` and 4317 on loopback, as the desktop app's | off |
+
+- **Switching.** `<id>-server service runner|server on|off` writes `service.json` in the runner's data dir
+  (`service/switches.ts`), which the service looks at every 2 seconds, so nothing restarts and the other part carries
+  on. One switched off stops once its runs have ended; `--now` ends them.
+- **A part that can't start** is tried again every 15 seconds and leaves the other alone. One never starts on a data dir
+  another server answers on (its `server.json`): while the desktop app runs its own server, the service's waits, and
+  takes over when the app quits. From then on the app uses the service's ([desktop](desktop.md#attach-or-spawn)).
+- **Never an older server on newer data.** The app updates by itself and the service by its runner, so the app can leave
+  the data migrated further than the service knows. The local server then doesn't start until the service is updated,
+  and its log says so (`unknownMigrations`).
+- **The local server hosts no runner** while the service's is switched on, started or not. One it hosted before finishes
+  its runs first, then makes way. The service's takes that place: the board's Settings show it, agents' calls about its
+  tasks go to it ([one address for agents](#a-board-that-is-also-a-runner)), and the switch there is off limits. It keeps what a normal runner has: folders the user chose, its own T3 Code token, its own updates. A call that
+  names only a folder goes to the runner when the folder is in its data dir (its runs' worktrees), else to the local
+  server, as both may have the project's checkout.
+- **The runner won't work for the local server beside it** (`RunnerHost.localBoard`): the tasks are on this machine
+  already, and each would have one number on both.
+- **Updates** restart the process, so one waits for the local server's runs as well as the runner's.
+
+A service installed before this runs `--runner`, the runner alone, and keeps working. Installing again moves it over;
+`service server on` says so.
 
 | OS    | What it installs                                                    | Keeps running                                             |
 | ----- | ------------------------------------------------------------------- | --------------------------------------------------------- |
 | Linux | a systemd user unit, `~/.config/systemd/user/<id>-runner.service`   | after logout and across reboots, with linger on           |
 | macOS | a launchd agent, `~/Library/LaunchAgents/<id>.runner.plist`         | while the user is logged in at the Mac's desktop; it stops at logout |
 
-Both run the launcher with `--runner` and restart it after a crash but not after a clean stop. The service gets
-`PATH` from the shell that installed it, so the runner finds `git`, `gh` and the agent CLIs, plus
-`brandEnv("HOME")`, `brandEnv("PORT")` and `brandEnv("BIND")` when set. A token is never written into the service file. `status`
+Both run the launcher with `--service` and restart it after a crash but not after a clean stop. The service gets
+`PATH` from the shell that installed it, so the runner finds `git`, `gh` and the agent CLIs, plus the variables in the
+table above when set. A token is never written into the service file. `status`
 and a reinstall find the runner through the same variables in the shell they run in, so run them with the values
 used at install (or none, for the defaults).
 
@@ -149,8 +180,8 @@ used at install (or none, for the defaults).
 runs the new command), then turns on linger with `loginctl enable-linger <user>` if it is off. Without linger
 systemd stops a user's services when their last session ends; when the user may not turn it on, install says so
 and prints the `sudo` command. On macOS it boots out any loaded agent and bootstraps the new one into
-`gui/<uid>`. Either way it then waits up to 20 seconds for a runner to answer on the data dir's `server.json`
-and prints its URL, or says where the log is: `journalctl --user -u <id>-runner.service` on Linux,
+`gui/<uid>`. Either way it then waits up to 20 seconds for each part that is switched on to answer on its data dir's
+`server.json` and prints its URL, or says where the log is: `journalctl --user -u <id>-runner.service` on Linux,
 `<data dir>/logs/runner.log` on macOS.
 
 Install refuses, changing nothing, when a runner started by hand already answers on the data dir (the service
@@ -160,9 +191,9 @@ on automatic login, first. If `systemctl` or `launchctl` fails, install undoes w
 disables the unit and removes the file, a reinstall puts the previous file back and starts that service again.
 `install --dry-run` prints the file and the commands without running them.
 
-`uninstall` stops the service and removes the file; the data dir stays, and so does linger, which other
-services may rely on. `status` prints the file, systemd's or launchd's state, linger, and whether a runner
-answers; it exits 0 only when the service is installed and the runner answers.
+`uninstall` stops the service and removes the file; the data dirs stay, and so does linger, which other
+services may rely on. `status` prints the file, systemd's or launchd's state, linger, and for each part whether it is
+switched on and answers; it exits 0 only when the service is installed and what is switched on answers.
 
 Windows has no service; `service` says to run `<id>-server --runner` by hand.
 
@@ -176,8 +207,8 @@ Where each one goes:
 | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
 | The desktop app's board                  | `server.log` in the app's logs folder (`~/.config/<Name>/logs` on Linux), appended per boot |
 | A runner the desktop board hosts         | the same `server.log`, its lines marked `[runner]` after the time                         |
-| A runner as a service, Linux             | `journalctl --user -u <id>-runner.service` (journald adds its own time too)              |
-| A runner as a service, macOS             | `<data dir>/logs/runner.log`                                                              |
+| The service, Linux                       | `journalctl --user -u <id>-runner.service` (journald adds its own time too), its lines marked `[runner]` and `[server]` after the time |
+| The service, macOS                       | `<runner's data dir>/logs/runner.log`, marked the same way                                |
 | Started by hand (`<id>-server`, `--runner`) | the terminal                                                                           |
 
 `installLogStamp` (`apps/server/src/logging.ts`) wraps the console when `runServer` starts a server, and only then:
@@ -215,6 +246,8 @@ span is `elapsed()` (`8s`, `12m 5s`, `4h 3m`).
 | Runner | `[fleet]`   | A hand-over received: a project new here (its folder, and on a hosted runner how long its clone took), the task now held and its folder; a take-back given (`http/routes/fleetApi.ts`)                                                                                                                                       |
 | Runner | `[fleet]`   | Each paired board's first poll since the runner started, and its first after a gap of over two minutes (`<board> is back after 4h 3m`), never the polls between                                                                                                                                           |
 | Runner | `[fleet]`   | A job for the board started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the board's settings and Sail's taken, and projects cloned for a pinned automation                                                                                                                  |
+| Both   | `[fleet]`      | A connection the machine opened: up, refused with why, down (`connections.ts`, `outward.ts`); on the runner each reason once, not every try |
+| Service | `[service]`   | Each part of the [service](#the-service) started, switched off, waiting for its runs, or why it can't start, once (`supervisor.ts`) |
 | Runner | `[update]`     | A self-update waiting for runs, starting, downloading (or the release already there), checked and unpacked, made current (`selfUpdate.ts`), beside the warnings when it fails or restarts                                                                                                                  |
 | Runner | `[t3]`         | The board connecting the runner's T3 Code: the state it ends in, or why it failed (`runnerInteractive.ts`)                                                                                                                                                                                                 |
 | Runner | `[logins]`     | The logins whose state changed since the last check, in one line (`gh ok → logged-out`), and a project's push check when its state changes (`logins.ts`)                                                                                                                                                  |
@@ -234,6 +267,7 @@ a runner with different protocol versions still say to each other, so that the o
 
 | Route                      | Token | What it does                                                                |
 | -------------------------- | ----- | --------------------------------------------------------------------------- |
+| `GET /fleet/connect`     | device | On a board: the connection a machine opens ([below](#a-machine-that-connects-by-itself)); a plain GET says who the board is |
 | `GET /machine/descriptor`  | no    | Who this server is. Served by a board too, to its own machine only          |
 | `POST /machine/pair`       | no    | Trades a pairing code for a token                                           |
 | `GET /fleet/session`     | yes   | What the token is good for: the paired board, since when, and the descriptor |
@@ -285,7 +319,8 @@ The guard treats `/fleet/*` and `/machine/*` on a runner by its own rules ([arch
 [ADR 0015](../decisions/0015-machine-api-auth.md)): no `Origin` at all, a `Host` that is an address, a local name
 or a `*.ts.net` name, and a paired token on every route but the first two, which the guard checks before the route
 runs. A route reads who called with `machinePairingOf(c)`. The token goes in `Authorization: Bearer` only, and opens
-nothing outside those two.
+nothing outside those two. A call that arrives over a connection the runner opened has no token: the connection stands
+in for it ([below](#a-machine-that-connects-by-itself)).
 
 ### Pairing
 
@@ -346,7 +381,8 @@ platform, logins, when). The table is in no backup: which machines a board reach
 the board runs on. How each is reached right now is not stored; `integrations/fleet/` holds it in memory and
 `GET /api/fleet` returns both together.
 
-There are two ways in, and they end in the same paired state:
+There are two ways in that start on the board, and they end in the same paired state. The third starts on the machine,
+for a board that can't reach it: [a machine that connects by itself](#a-machine-that-connects-by-itself).
 
 - **Over SSH** (`POST /api/fleet {via: "ssh", target}`): the board pipes the install script to
   `ssh <target> sh -s -- --porcelain --version <its own version>`, opens a tunnel to the port the script reports,
@@ -418,11 +454,15 @@ A machine has an ordered list of routes (`MachineRoute`), the first being the on
 | -------- | -------------------------------------------------------------------------------------------------- |
 | `ssh`    | `ssh -N -L 127.0.0.1:<free port>:127.0.0.1:<runner port> <target>`: the runner stays on its own loopback and the board reaches it at a loopback port of its own |
 | `direct` | The runner's own URL: its Tailscale address or name over http, or an https URL                      |
+| `socket` | The connection the machine opens to the board, with the credential (`deviceId`) it opens it with. Added and replaced only by a machine connecting: `PATCH` can reorder it, not make, change or drop one |
 
 `integrations/fleet/link.ts` is one machine's connection:
 
 - Routes are tried in order, and the first that answers **as the expected instance** is used. A route that
   answers as another machine fails like one that doesn't answer.
+- A machine that connects by itself has no pairing, so an `ssh` or `direct` route to it fails while its credential
+  stands, and its `socket` route is used wherever it is in the list. An `ssh` route is still what a terminal session
+  there opens over.
 - A route that fails waits before its next try: 2s, 4s, 8s, doubling up to 5 minutes.
 - Every 30 seconds the route in use is checked, and every better route whose wait is over is tried again. When
   one works the link moves back to it and closes the other.
@@ -442,6 +482,92 @@ What a machine's `connection` says:
 `routeStates` has each route's own state (`active`, `standby`, `connecting`, `failed` with its error and next try).
 `integrations.fleet.request(id, path)` is how the rest of the server talks to a machine: over the route in use,
 and only while it is `connected`.
+
+### A machine that connects by itself
+
+A board in the cloud can't reach a computer at home, and one behind a router can't be reached by a board elsewhere. So a
+machine can open the connection itself ([ADR 0027](../decisions/0027-runners-connect-outward.md)), to a
+[cloud server](cortex.md) or to a board on the user's network, and the board sends its calls back through it. Nothing
+above the route changes: held tasks, jobs, Sail and updates work as over any other.
+
+**Joining.** It takes two steps:
+
+1. Make the machine a credential on the board: a [device](cortex.md#devices) of the kind `runner`. There is no page for
+   it yet, only REST. On a board, from that computer:
+
+   ```sh
+   curl -X POST http://127.0.0.1:4317/api/devices -H 'content-type: application/json' \
+     -d '{"kind":"runner","name":"Laptop"}'
+   ```
+
+   On a cloud server the signed-in owner makes the same request. `token` in the answer is shown once.
+2. On the machine, with the runner installed:
+
+   ```text
+   $ <id>-server connect https://board.example.com
+   The machine's credential, as the board showed it:
+   This machine connects to desk from now on, as Laptop.
+   Connected.
+   ```
+
+`connect` (`connectCli.ts`) asks for the credential without showing it, or reads it from standard input, never from an
+argument. It asks the board who it is, refuses when the machine already works for another, and writes
+`connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only. The
+runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
+`connect stop` ends it and forgets the credential.
+
+**Addresses** follow the board's client ([above](#the-boards-client)): https to anywhere, plain http only to loopback or
+the tailnet. A board at a LAN address therefore needs https in front of it.
+
+**On the wire** (`packages/contracts/src/fleetConnection.ts`, `integrations/fleet/socket.ts`). `GET /fleet/connect`
+upgraded to a WebSocket, with the credential in `Authorization: Bearer`. A message is a head in JSON, its length
+before it, and the raw body after it. A body over 128 MiB is refused and the call fails; the largest there are, a
+session's transcript and a pasted image, stay far below it.
+
+```text
+ machine                                              board
+ GET /fleet/connect, Upgrade ─────────────────────►   device of the kind runner, not revoked
+   ◄── request GET /machine/descriptor                who are you
+ response ────────────────────────────────────────►   is the credential yours, do we know you another way
+   ◄── welcome {board, protocolVersion}               (or refused {message})
+   ◄── request GET /fleet/status, POST /fleet/tasks …
+ response ────────────────────────────────────────►
+```
+
+- **The runner answers through its own app** (`asConnected` in `http/guard.ts`), so no route exists twice. It serves
+  `/fleet/*`, the descriptor and the update and nothing else (`servedOverConnection`), and before `welcome` the
+  descriptor alone.
+- **Both ends ping** every 30 seconds and drop a connection that doesn't answer. The runner opens another, after 2
+  seconds and then twice as long each time up to 5 minutes; after a refusal it waits the 5 minutes at once. When a
+  machine counts as gone, and what happens to its work, is the same as for the other routes.
+- **A credential belongs to the first machine that uses it** (`admit` and `joined` in `integrations/fleet/index.ts`).
+  Refused: another machine with it; a machine the board knows only over SSH or an address, until it is removed there; a
+  machine whose earlier credential still works. Revoked, it can be replaced by a new one, and the machine stays the same
+  one with its tasks.
+- **A new machine** is named after its credential and gets a suggested prefix.
+- **Only its tasks.** The board sends a machine what is handed to it, over the same calls as before, and a connection can
+  ask for nothing.
+
+**Ending it.** `DELETE /api/devices/:id` revokes the credential and drops the connection at once; every send checks it
+again (`services.devices.active`). Removing the machine from the Fleet tells the runner to forget the board, and revokes
+its credential. `connect stop` on the machine ends that side only: the board still lists it.
+
+**One board per runner** holds across both ways in: a runner paired with a board refuses to connect to another, and
+pairing is refused on one that connects to another.
+
+**What needs an ssh route still does.** A CLI session in a terminal on the machine is opened over ssh, so a machine with
+only its own connection has none. On a cloud server, Sail doesn't yet start agents on machines ([cortex](cortex.md)).
+
+#### A board on the user's network
+
+A board listens on `127.0.0.1`, so a machine elsewhere can't connect to it. `brandEnv("BIND")=private` lets one, off by
+default, for `<id>-server` and for the service's local server (as `brandEnv("BOARD_BIND")`). It listens on every
+interface as [a runner does](#listening-beyond-loopback), and answers another computer `GET /fleet/connect` and nothing
+else: no page, `/api`, `/mcp` or `/events`, decided by the socket's address and not by a header.
+
+A reverse proxy for https on the board's computer needs no `BIND`, since it reaches the board over loopback. Have it
+forward `/fleet/connect` **only**: the guard refuses anything else that carries a forwarding header, however the board
+listens, but a proxy that adds none is not caught.
 
 ### Status and logins
 
@@ -734,7 +860,8 @@ variable). Then:
   whatever `Host` it sends;
 - `server.json` and the service still name `127.0.0.1`, so local tools and agents on the machine are unaffected.
 
-A board refuses to start with it.
+On a board it opens the path machines connect at and nothing else
+([a board on the user's network](#a-board-on-the-users-network)). A cloud server refuses to start with it.
 
 To reach a runner over `https`, put a reverse proxy in front of it that forwards **only paths under `/fleet/` and `/machine/`**.
 Everything a proxy on the machine forwards arrives from loopback, so anything else it passed on would be the
@@ -1975,8 +2102,9 @@ an agent on the board would get. The runner's server instructions end with a par
 
 ### Asking the board
 
-A runner never dials out: the board may be behind a NAT, or reach it only through an SSH tunnel. So what a runner
-asks of its board (`integrations/fleet/bridgeChannel.ts`: a number for a new task, a tool call) waits until the
+A runner never calls its board: most know no address of it, and over a
+[connection the runner opened](#a-machine-that-connects-by-itself) only the board asks. So what a
+runner asks of its board (`integrations/fleet/bridgeChannel.ts`: a number for a new task, a tool call) waits until the
 board's next poll of the log, which returns at once when there is a question, and the answer comes back as
 `POST /fleet/replies`. The board counts as reachable while it polled within the last 20 seconds; a question
 unanswered after 15 fails as if the board were away.
@@ -2014,8 +2142,14 @@ backups, stats or notifications. What differs:
 - it reports `updatesWithApp` and never updates itself ([updates](#updates));
 - it doesn't install the board skills (the board installs the same ones), and takes the board's T3 token, at its
   start and whenever the board's changes, since both talk to the one T3 Code on the machine;
-- a start that fails (its port taken, by a standalone runner say) is kept as `failed` with the reason, which Settings
+- a start that fails (its port taken, say) is kept as `failed` with the reason, which Settings
   shows; the board runs on.
+
+**Never a second runner.** A board doesn't start one while the machine has its own, as a service or by hand: it looks for
+a runner answering on that one's data dir (`brandEnv("RUNNER_HOME")`, `~/.<id>-runner`) and fails with its address. The
+local server of the [service](#the-service) runs beside the service's runner, and everything below is then about that one:
+`GET /api/runner` says `service: true`, `PATCH` is refused (CONFLICT) with the command that switches it, and Settings
+shows it on with no switch to use.
 
 **Where it listens.** On loopback, which an SSH tunnel from the other board needs. **Reachable over Tailscale**
 (`bind: "private"`) restarts it listening as `brandEnv("BIND")=private` does ([above](#listening-beyond-loopback)).
@@ -2064,7 +2198,9 @@ otherwise off in a sandbox, and the seed gives the board a project whose reposit
 of, with an agent automation and a script automation to switch on. For an agent without a real one, set a stand-in
 script as the provider's CLI path in the runner's settings (`PATCH <runner.url>/api/settings`). The `SANDBOX_READY` line carries
 `runner: {url, port, home}`, and `pnpm sandbox stop` stops it with the rest
-([sandbox skill](../../.claude/skills/sandbox/SKILL.md)). To pair with it, make a code on its data dir from
+([sandbox skill](../../.claude/skills/sandbox/SKILL.md)). To have it connect by itself instead, make a credential on the
+board (`POST <board>/api/devices {"kind":"runner","name":"…"}`) and, from `apps/server`, pipe its `token` into
+`<ID>_HOME=<runner.home>/data node --import tsx src/main.ts connect http://127.0.0.1:<serverPort>`. To pair with it, make a code on its data dir from
 `apps/server`: `<ID>_HOME=<runner.home>/data node --import tsx src/main.ts pair --json`, then
 `POST /api/fleet {"via": "code", "url": "<runner.url>", "code": "<code>"}` on the board. The sandbox's board also
 gets a free `brandEnv("RUNNER_PORT")` (`hostedRunnerPort` in its ready line), so turning on **Let other machines run
@@ -2091,6 +2227,8 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 - **A project's folder on a machine is the user's choice, never a clone the runner made by itself**
   ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so the agents, T3 Code and the user work in the
   same checkout there. It replaced mapping projects by remote and cloning on demand, which the hosted runner keeps.
+- **A machine may open the connection, and the board's calls still go one way over it**
+  ([ADR 0027](../decisions/0027-runners-connect-outward.md)), so the protocol, its replay and its refusals stay single.
 - **The same bundle in another role, not a second program.** Spawning agents, worktrees, session status and the
   usage readers already work in the server, so the runner gets them unchanged, and agents keep calling
   `127.0.0.1`. The cost is a runner carrying code it doesn't use, such as the board's routes.
@@ -2119,8 +2257,8 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 - **A long poll, not a stream.** The board's client already sends requests with a token to a verified address and
   a timeout; a read held open for 8 seconds reuses all of it, works through an SSH tunnel and a proxy alike, and is
   the catch-up and the live feed in one. A change still arrives within the request.
-- **The runner's questions ride on the board's poll.** Nothing on the runner needs the board's address, a route
-  to it, or a credential for it.
+- **The runner's questions ride on the board's poll.** They work the same over every route, so a runner that knows no
+  address of its board asks as one that connects to it does.
 - **Held tasks live in the runner's own tables.** A separate store would have needed every tool rewritten against
   it; under the board's ids in the ordinary tables, the tools and services are the ones a board runs.
 - **A job the board reads, not a request it holds open.** A run takes an hour and the link may drop in between; a
@@ -2202,8 +2340,8 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | Rolling back when the new release fails to start | Needs a launcher that outlives the server and a database snapshot, as T3 Code's has; the previous release stays on disk for now |
 | Replaying operations (the service call and its arguments) on the board | Rules run on both sides, and ids and times differ between them; a state is the same wherever it is written |
 | The board proxying every edit to the machine and waiting | A card that can't be touched while its machine is off; the service layer would have to become asynchronous |
-| A WebSocket or SSE stream from the runner | A second kind of connection to authenticate, time out and keep alive, for a latency a long poll already gives |
-| The runner calling the board | The board would need an address the runner can reach and a credential for it; it has neither |
+| An event stream for the change log | A second way to read it beside the poll, for a latency a long poll already gives |
+| The runner calling an API on the board | A second protocol with its own replay and refusals; a machine that has to dial out carries the board's calls instead (ADR 0027) |
 | A run's progress as log entries | The log is a task's state; a run that fails before touching the task has none to write, and a run is the board's record, not the task's |
 | Syncing every setting to the runner | Most are about the board's own machine (terminal, CLI paths, backup); only what work on a task reads is sent |
 | Renumbering a machine's tasks when the board sees them | A number in a commit, a branch or a note would point at another task |
@@ -2220,12 +2358,19 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 
 | File                                    | What it does                                                         |
 | --------------------------------------- | -------------------------------------------------------------------- |
-| `apps/server/src/run.ts`                | `runServer`: starts the server in the role it is given and stops it on a signal |
-| `apps/server/src/main.ts`               | Arguments: `--runner`, `--version`, `--help`, `service …`, `pair …`   |
+| `apps/server/src/run.ts`                | `runServer`: starts the server in the role it is given and stops it on a signal; `runService`, the same for the service |
+| `apps/server/src/main.ts`               | Arguments: `--runner`, `--service`, `--version`, `--help`, `service …`, `pair …`, `connect …` |
 | `apps/server/src/logging.ts`            | The log stamp, the hosted runner's `[runner]` scope, `scrub`         |
 | `apps/server/src/config.ts`             | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind` |
 | `apps/server/src/app.ts`                | `/api/health` with the role                                           |
-| `apps/server/src/service/cli.ts`        | `service install`, `uninstall`, `status`                              |
+| `apps/server/src/service/cli.ts`        | `service install`, `uninstall`, `status`, `runner` and `server` `on` and `off` |
+| `apps/server/src/service/supervisor.ts`, `switches.ts` | The service's two servers, and the file that switches them |
+| `packages/contracts/src/machineService.ts` | The service's unit name, flag and switches, which the desktop app reads too |
+| `packages/contracts/src/fleetConnection.ts` | The connection a machine opens: its path, messages and what it may ask for |
+| `apps/server/src/connectCli.ts`         | `connect <url>`, `connect status`, `connect stop`                     |
+| `apps/server/src/integrations/fleet/outward.ts`, `connectionFile.ts` | The runner's end of that connection, and `connection.json` |
+| `apps/server/src/integrations/fleet/connections.ts`, `http/routes/fleetConnect.ts` | The board's end: the machines connected now, and the path they connect at |
+| `apps/server/src/integrations/fleet/socket.ts` | Messages to bytes and back, and the pings                      |
 | `packages/contracts/src/fleet.ts`       | The machine API's schemas, paths and `MACHINE_PROTOCOL_VERSION`       |
 | `apps/server/src/http/routes/fleetApi.ts` | The descriptor, the pairing exchange and the session                 |
 | `apps/server/src/http/guard.ts`         | The machine API's rules and the peer check                            |

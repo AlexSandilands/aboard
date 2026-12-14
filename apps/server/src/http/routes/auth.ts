@@ -16,7 +16,8 @@ import {
   takeSigningInCookie,
 } from "../authCookies.ts";
 import { browserName } from "../browserName.ts";
-import { SIGNED_OUT_PATH, clientAddressOf } from "../publicGuard.ts";
+import { clientAddressOf } from "../caller.ts";
+import { SIGNED_OUT_PATH } from "../publicGuard.ts";
 
 const random = () => randomBytes(32).toString("base64url");
 

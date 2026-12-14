@@ -1,6 +1,6 @@
 # Cortex
 
-Board tasks: #339, #341, #346 (epic #357).
+Board tasks: #339, #341, #343, #346 (epic #357).
 
 Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
 folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same REST, SSE and
@@ -8,7 +8,8 @@ MCP. Why it is a role and not a second server is in [ADR 0025](../decisions/0025
 whole design.
 
 The role, its sign-in and its [image](#the-image) are built, so it can be hosted at a public address: how is in the
-[hosting guide](../guide/hosting.md). It serves no web app yet, and no runner can connect to it.
+[hosting guide](../guide/hosting.md). It serves no web app yet. The
+user's machines [connect to it](#machines) and can hold its tasks, but it doesn't start agents on them yet.
 
 ## How it works
 
@@ -72,7 +73,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | ---- | ------------ | -------------- | ------------- |
 | `browser` | A browser the owner signed in with | The cookie | The board, and the owner's devices |
 | `client` | An app or an agent | `Authorization: Bearer` | The board: REST, `/events` and `/mcp` |
-| `runner` | A machine | `Authorization: Bearer` | `/fleet/*` only, where nothing answers yet |
+| `runner` | A machine | `Authorization: Bearer` | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board |
 
 | Route | What it does |
 | ----- | ------------ |
@@ -80,7 +81,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | `GET /api/devices` | The devices, and which is this browser |
 | `POST /api/devices` `{kind, name}` | Adds a `client` or a `runner`. The answer is the only place its token is ever shown |
 | `PATCH /api/devices/:id` `{name}` | Renames it |
-| `DELETE /api/devices/:id` | Revokes it: its next request gets a 401, and its live updates end before anything more is sent |
+| `DELETE /api/devices/:id` | Revokes it: its next request gets a 401, its live updates end before anything more is sent, and a machine's connection is dropped |
 
 `/api/devices` is for a signed-in browser only. A program's credential gets a 403, Claude's connector's included, and no
 MCP tool reaches it: an agent could otherwise be talked into adding a device by something it read.
@@ -103,6 +104,8 @@ and give the agent its `token`:
 ```sh
 claude mcp add --transport http aboard https://<railway address>/mcp --header "Authorization: Bearer <token>"
 ```
+
+A machine's credential is made the same way, with `kind: "runner"`.
 
 Devices aren't in the board's own [backup file](backup.md): on a server filled from one, the owner signs in and adds them
 again. The [bucket](#the-image) has the whole database, devices included, so a server restored from it takes the same
@@ -195,6 +198,20 @@ works, then **Project Settings → Generate Template from Project**. In the temp
 required and empty, and `ABOARD_COOKIE_SECRET` is `${{secret(48)}}`, never the project's own. Check that the volume, its
 daily backups and the bucket came along: Railway's docs don't say that they do. Publish it, and put its address behind both buttons.
 
+### Machines
+
+A machine at home can't be reached from the cloud, so it connects by itself: the owner makes it a `runner`
+[device](#devices), and the machine runs
+
+```sh
+aboard-server connect https://<address>
+```
+
+and is given that device's token. From then on it is a machine of this board's [Fleet](fleet.md#a-machine-that-connects-by-itself),
+which has how the connection works, what it may ask for and how it ends. The server never dials a machine or logs in to
+one, so adding one by address, pairing code or SSH is refused with a `CONFLICT` that says what to do instead. The
+[Docker image](#the-image) needs nothing for it: the connection arrives at the address everything else does.
+
 ### What needs a runner
 
 Anything that uses the user's own computer answers `NEEDS_RUNNER` (HTTP 409), and the message names what was asked
@@ -202,7 +219,7 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 
 | Where | What it refuses |
 | ----- | --------------- |
-| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, T3 Code, terminals, transcripts, plan limits, agent apps and their models, connecting a machine, an epic's integration branch, proposing a checklist |
+| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, T3 Code, terminals, transcripts, plan limits, agent apps and their models, an epic's integration branch, proposing a checklist |
 | Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, automations that start an agent, a command or a script |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, testing a script, the local review prompt, running Orchestrate |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript`, `start_review` and `draft_automation`, before their own checks, which would blame T3 Code or the task, or promise a Preview that never runs |
@@ -227,7 +244,8 @@ a skill file. The prompts of custom automations are, as they are stored on the b
 
 ### Sail
 
-An automation that starts an agent, a command or a script is blocked, with the reason on its row. It can't be switched
+An automation that starts an agent, a command or a script is blocked, with the reason on its row, also with a machine
+connected: giving it to that machine is #351. It can't be switched
 on, and it isn't listed under **Needs you**, since nothing the user can set up unblocks it. `runsWithoutComputer`
 (`sail/placement.ts`) tells the two kinds apart. A custom automation
 can still be imported over REST and comes in in Preview as on a board, but it records nothing. The digest works without an agent, so it can be switched on; set to be
@@ -312,7 +330,9 @@ The web app doesn't show the address yet.
 | `apps/server/src/run.ts` | `runServer`: what every entrypoint runs |
 | `apps/server/src/config.ts` | The role's port, data dir and `cloudHomes` |
 | `apps/server/src/signInConfig.ts` | The sign-in variables and what is refused |
-| `apps/server/src/http/publicGuard.ts` | The guard, `deviceOf`, `ownerOnly`, `asInternal` |
+| `apps/server/src/http/publicGuard.ts` | The guard, `ownerOnly`, `asInternal` |
+| `apps/server/src/http/caller.ts` | `deviceOf`: whose credential a request came with |
+| `apps/server/src/http/routes/fleetConnect.ts` | Where a machine connects |
 | `apps/server/src/http/proxy.ts` | Which forwarding headers are believed |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts` | Signing in and out, its pages and the two cookies |
 | `apps/server/src/http/routes/devices.ts` | `/api/session` and `/api/devices` |

@@ -385,6 +385,7 @@ function installUpdate(): void {
       if (!ownsServer || server || quitting) return;
       try {
         server = await connectServer(serverOptions);
+        ownsServer = server.owned;
         void window?.loadURL(withToken(boardUrl(), "hash"));
       } catch (error) {
         if (!quitting && (await reportStartFailure(error)) === 0) app.quit();
@@ -581,8 +582,9 @@ function restartServer(): void {
     try {
       await old?.stop();
       const next = await connectServer(serverOptions);
-      // Attaching means something still answers on the port (the old server not gone yet); there is nothing of ours to run.
-      if (!next.owned && !quitting) {
+      // Attaching means something still answers on the port (the old server not gone yet); there is nothing of ours to
+      // run. Unless the background service was given the local server meanwhile, which has taken over.
+      if (!next.owned && !next.fromService && !quitting) {
         throw new ServerStartError(`The old server is still answering on port ${port}; it did not restart.`, "");
       }
       if (quitting) {
@@ -590,6 +592,7 @@ function restartServer(): void {
         return;
       }
       server = next;
+      ownsServer = next.owned;
       void window?.loadURL(withToken(boardUrl(), "hash"));
     } catch (error) {
       // Quitting mid-restart isn't a failure to report. Otherwise the tray stays, so Restart server can try again.

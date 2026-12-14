@@ -435,7 +435,7 @@ export type ReferencesUpdate = z.infer<typeof ReferencesUpdate>;
 export const LogPosition = z.object({ head: z.number().int().nonnegative() });
 export type LogPosition = z.infer<typeof LogPosition>;
 
-/** What a runner may ask of its board, carried back on the board's own poll: a runner never dials out. */
+/** What a runner may ask of its board, carried back on the board's own poll, also over a connection the runner opened. */
 export const BridgeRequestMethod = z.enum(["allocateNumber", "callTool"]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
 

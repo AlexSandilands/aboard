@@ -504,13 +504,31 @@ export const DirectMachineRoute = z.object({
 });
 export type DirectMachineRoute = z.infer<typeof DirectMachineRoute>;
 
+/**
+ * The connection the machine opens itself (fleetConnection.ts), with the credential `deviceId` names. It is made by the
+ * machine connecting, never by the user: a board can only wait for it.
+ */
+export const SocketMachineRoute = z.object({
+  kind: z.literal("socket"),
+  deviceId: z.string().min(1).max(64),
+});
+export type SocketMachineRoute = z.infer<typeof SocketMachineRoute>;
+
 /** One way to reach a machine. A machine's routes are tried in order; the first is the one preferred. */
-export const MachineRoute = z.discriminatedUnion("kind", [SshMachineRoute, DirectMachineRoute]);
+export const MachineRoute = z.discriminatedUnion("kind", [SshMachineRoute, DirectMachineRoute, SocketMachineRoute]);
 export type MachineRoute = z.infer<typeof MachineRoute>;
 
-/** How a route reads in a sentence: `ssh engine` or the URL. */
-export const machineRouteLabel = (route: MachineRoute): string =>
-  route.kind === "ssh" ? `ssh ${route.target}${route.port ? `:${route.port}` : ""}` : route.url;
+/** How a route reads in a sentence: `ssh engine`, the URL, or the connection the machine opens. */
+export function machineRouteLabel(route: MachineRoute): string {
+  switch (route.kind) {
+    case "ssh":
+      return `ssh ${route.target}${route.port ? `:${route.port}` : ""}`;
+    case "direct":
+      return route.url;
+    case "socket":
+      return "its own connection";
+  }
+}
 
 /**
  * `active`: the route in use. `standby`: not tried, as a better one works. `connecting`: being tried. `failed`: its
@@ -707,6 +725,8 @@ export type HostedRunnerSetting = z.infer<typeof HostedRunnerSetting>;
 
 /** `GET /api/runner`: the runner this board hosts for another board, and who it works for. */
 export const HostedRunnerStatus = z.object({
+  /** The machine's background service runs it (ADR 0027), which switches it on and off instead of this board. */
+  service: z.boolean(),
   enabled: z.boolean(),
   bind: HostedRunnerBind,
   /** `failed`: it was on and couldn't start (its port taken, say); `error` says why. */
@@ -720,8 +740,10 @@ export const HostedRunnerStatus = z.object({
   /** The runner's identity, which another board pairs with; null until it has started once. */
   instanceId: z.uuid().nullable(),
   name: z.string().nullable(),
-  /** The board it works for; null until one has paired. */
-  board: PairedBoard.extend({ pairedAt: z.string(), lastUsedAt: z.string().nullable() }).nullable(),
+  /** The board it works for; null until one has paired, or the runner connects to one. */
+  board: PairedBoard.extend({ pairedAt: z.string().nullable(), lastUsedAt: z.string().nullable() }).nullable(),
+  /** Why the connection it opens to that board is down; null when it is up, or the board calls the runner instead. */
+  notConnected: z.string().nullable(),
   /** Tasks it holds for that board, which never appear on this one. */
   heldTasks: z.number().int().nonnegative(),
   runsInFlight: z.number().int().nonnegative(),

@@ -1,6 +1,7 @@
 # 0025 A cloud server is a role of the same server, and what needs a computer waits for a runner
 
-Status: Accepted. Sign-in and devices are built in [0026](0026-cortex-sign-in-and-devices.md)
+Status: Accepted. Sign-in and devices are built in [0026](0026-cortex-sign-in-and-devices.md), and the
+connection from runners, with the opt-in for a board to listen on the user's network, in [0027](0027-runners-connect-outward.md)
 
 Records the design of Cortex (epic #357, design task #334). Amends no ADR yet: [0003](0003-localhost-guard.md) and
 [0015](0015-machine-api-auth.md) hold for the new role too, until the ADRs named under

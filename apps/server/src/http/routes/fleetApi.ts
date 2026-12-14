@@ -1,6 +1,7 @@
 import {
   BRAND,
   BridgeReply,
+  CONNECTION_PATH,
   ChangesQuery,
   HandOverRequest,
   HeldEditRequest,
@@ -51,6 +52,7 @@ import {
   type MachineDescriptor,
   type MachineSession,
   type MachineStatusInput,
+  type OutwardStatus,
   type PairMachineResult,
 } from "@repo/contracts";
 import { existsSync } from "node:fs";
@@ -58,6 +60,7 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
+import { CONNECTION_PAIRING_ID } from "../../integrations/fleet/outward.ts";
 import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/fleet/projectFolders.ts";
 import { machinePairingOf, peerAddress } from "../guard.ts";
 import { AppError } from "../../errors.ts";
@@ -99,7 +102,10 @@ const CAPABILITIES: MachineCapability[] = [
  * runner's. The guard has already checked the token of everything but the descriptor and the pairing exchange, so a
  * route added here under `/fleet/` is behind it without doing anything.
  */
-export function registerFleetApiRoutes(app: Hono, { services, integrations, config, instanceId }: AppContext): void {
+export function registerFleetApiRoutes(
+  app: Hono,
+  { services, integrations, config, instanceId, outward }: AppContext,
+): void {
   const role = config.role ?? "board";
   const hosted = Boolean(config.hostedBy);
   const descriptor = (): MachineDescriptor => ({
@@ -111,7 +117,7 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
     role,
     // A board's own runner keeps cloning projects by itself (ADR 0019), so it never says `checkouts`.
     capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts", "t3Projects"]) : [],
-    paired: services.fleetAuth.paired(),
+    paired: services.fleetAuth.paired() || Boolean(outward?.board()),
     updatesWithApp: Boolean(config.hostedBy),
   });
 
@@ -120,14 +126,27 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
     handle((c) => c.json(descriptor())),
   );
   if (role !== "runner") return;
+  if (outward)
+    app.get(
+      CONNECTION_PATH,
+      handle((c) => c.json(outward.status() satisfies OutwardStatus)),
+    );
 
   app.post(
     FLEET_PAIR_PATH,
     handle(async (c) => {
       const input = await parseBody(c, PairMachineInput);
       // A runner a board hosts works for other boards: the one it runs inside has the tasks already.
-      if (config.hostedBy && input.board.instanceId === config.hostedBy) {
+      const own = config.hostedBy ?? integrations.runnerHost.localBoard()?.instanceId;
+      if (input.board.instanceId === own) {
         throw new AppError("CONFLICT", "This is the board's own machine: its tasks already run here.");
+      }
+      const connected = outward?.board();
+      if (connected && connected.instanceId !== input.board.instanceId) {
+        throw new AppError(
+          "CONFLICT",
+          `This machine connects to another board (${connected.name}). End that on the machine first: ${BRAND.id}-server connect stop`,
+        );
       }
       const { token, tokenId } = services.fleetAuth.pair(input, peerAddress(c));
       // The one response that carries a token; nothing may keep it.
@@ -142,11 +161,13 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
       return c.json({ tokenId, board, pairedAt, machine: descriptor() } satisfies MachineSession);
     }),
   );
-  // The board unpairing itself: its token stops working at once.
+  // The board unpairing itself: its token stops working at once, or the machine stops connecting to it.
   app.delete(
     FLEET_SESSION_PATH,
     handle((c) => {
-      services.fleetAuth.revoke(machinePairingOf(c).tokenId);
+      const { tokenId } = machinePairingOf(c);
+      if (tokenId === CONNECTION_PAIRING_ID) outward?.forget();
+      else services.fleetAuth.revoke(tokenId);
       return noContent(c);
     }),
   );

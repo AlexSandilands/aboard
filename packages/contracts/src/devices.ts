@@ -36,8 +36,8 @@ export const Device = z.object({
 });
 export type Device = z.infer<typeof Device>;
 
-/** `GET /api/devices`. `current` is the browser that asked. */
-export const DeviceList = z.object({ devices: z.array(Device), current: z.string() });
+/** `GET /api/devices`. `current` is the browser that asked; null on a board at home, where nobody signs in. */
+export const DeviceList = z.object({ devices: z.array(Device), current: z.string().nullable() });
 export type DeviceList = z.infer<typeof DeviceList>;
 
 /** `POST /api/devices`. A browser gets its credential by signing in, never here. */
