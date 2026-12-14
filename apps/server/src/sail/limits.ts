@@ -50,7 +50,7 @@ export const STARTS_AGENTS: ReadonlySet<string> = new Set([SAIL_START_PLANNED, S
  * snapshots of its the board has read. Such a run has ended, so `usage` doesn't count it, but the machine's Start planned leaves room for
  * it (startPlanned.ts' workingAgents) as long as its thread works.
  */
-function machineWorkingAgents(s: Services, machineId: string, at: Date): number {
+export function machineWorkingAgents(s: Services, machineId: string, at: Date): number {
   return s.holds.forMachine(machineId).filter((hold) => {
     let task;
     try {

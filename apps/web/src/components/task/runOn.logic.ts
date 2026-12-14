@@ -1,7 +1,9 @@
 import {
   codeMachineOf,
   machineOptionOf,
+  machineWait,
   movesForCode,
+  needsMachine,
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
@@ -13,6 +15,8 @@ import {
   type Machine,
   type WaitingOnHeld,
   type MachineOption,
+  type MachineWait,
+  type ProviderId,
   type MachineProjectView,
   type MoveCheck,
   type Project,
@@ -38,7 +42,7 @@ export const runsOnMachines = (
   inCloud: boolean,
 ): boolean => !!(project?.workspaceRoot || (inCloud && project?.repository));
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
-  Partial<Pick<Machine, "ssh" | "readiness" | "t3">>;
+  Partial<Pick<Machine, "ssh" | "readiness" | "t3" | "note">>;
 
 /** A machine that can't be worked with now; `connecting` is only the link coming up, so it isn't counted. */
 export function machineOffline(machine: Pick<Machine, "connection">): boolean {
@@ -51,9 +55,10 @@ export type Placement =
   | { state: "here" }
   /**
    * It hasn't started, and will start on this machine. `atLaunch`: a Backlog task, which a session started on it now
-   * hands to the machine first (ADR 0020); a Planned one goes when Sail's Start planned starts it.
+   * hands to the machine first (ADR 0020); a Planned one goes when Sail's Start planned starts it. `inCloud`: on a cloud
+   * board the pick only says where it runs, and a Planned task goes with a session too.
    */
-  | { state: "will"; machine: MachineLike; atLaunch: boolean }
+  | { state: "will"; machine: MachineLike; atLaunch: boolean; inCloud?: true }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
   | {
       state: "held";
@@ -74,6 +79,7 @@ export function placementOf(
   task: RunOnTask,
   project: RunOnProject | undefined,
   machines: readonly MachineLike[],
+  inCloud = false,
 ): Placement {
   if (task.hold) {
     const machine = machines.find((m) => m.id === task.hold!.machineId);
@@ -100,7 +106,53 @@ export function placementOf(
   if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return ran;
   const { machineId } = resolveRunOn(task.runOn, project?.runOn, (id) => machines.some((m) => m.id === id));
   const machine = machineId ? machines.find((m) => m.id === machineId) : undefined;
-  return machine ? { state: "will", machine, atLaunch: handsOverAtLaunch(task) } : ran;
+  if (!machine) return ran;
+  return {
+    state: "will",
+    machine,
+    atLaunch: handsOverAtLaunch(task, inCloud),
+    ...(inCloud ? { inCloud: true as const } : {}),
+  };
+}
+
+/**
+ * What a cloud board's Planned task needs of a machine before it can start (fleet.md#choosing-a-machine-on-cortex):
+ * `choose` while it has none, `waiting` while the one it runs on can't take it. Null when it can start, when it has
+ * started, and on a board that runs tasks itself.
+ */
+export type MachineNeed =
+  | { kind: "choose"; title: string; detail: string }
+  | { kind: "waiting"; title: string; detail: string; wait: MachineWait };
+
+export function machineNeed(
+  task: RunOnTask,
+  project: (RunOnProject & Pick<Project, "id" | "title">) | undefined,
+  machines: readonly Machine[],
+  inCloud: boolean,
+  providersInUse?: readonly ProviderId[],
+): MachineNeed | null {
+  if (!inCloud || !project || !runsOnMachines(project, inCloud) || task.status !== "planned") return null;
+  const placement = placementOf(task, project, machines, inCloud);
+  if (placement.state === "will") {
+    const machine = machines.find((m) => m.id === placement.machine.id);
+    const wait = machine ? machineWait(machine, { repository: null, ...project }, providersInUse) : null;
+    if (!wait) return null;
+    return {
+      kind: "waiting",
+      title: `Waiting for ${placement.machine.name}`,
+      detail: `${wait.detail}. The task runs there and nowhere else, and starts once it can.`,
+      wait,
+    };
+  }
+  if (placement.state === "held" || !needsMachine(task, null)) return null;
+  return {
+    kind: "choose",
+    title: "Choose a machine",
+    detail:
+      machines.length === 0
+        ? "Nothing can run this task until a machine is connected to this board, in Settings, Fleet."
+        : `${project.title} has no default machine, so this task starts nowhere until you choose one.`,
+  };
 }
 
 /** A machine a task can be set to run on: paired, and on a version that can take it (it may be away for now). */
@@ -118,13 +170,15 @@ export function canChooseRunOn(
   machines: ReadonlyArray<Pick<Machine, "connection">>,
   inCloud = false,
 ): boolean {
-  if (!machines.some(machineUsable) || !runsOnMachines(project, inCloud)) return false;
+  // In the cloud a machine that is away can be chosen too: the task waits for it.
+  if (!(inCloud ? machines.length > 0 : machines.some(machineUsable)) || !runsOnMachines(project, inCloud))
+    return false;
   if (task.kind === "epic" || task.manual || task.archivedAt) return false;
   return !runOnLocked(task);
 }
 
 /** Which part of the menu a machine sits in (docs/features/fleet.md#choosing-the-machine). */
-export type RunOnGroup = "ready" | "set-up" | "offline";
+export type RunOnGroup = "ready" | "set-up" | "waiting" | "offline";
 
 export interface RunOnOption {
   /** What `PUT run-on` takes: null follows the project, `here`, or a machine's id. */
@@ -139,6 +193,8 @@ export interface RunOnOption {
   group?: RunOnGroup;
   /** Picking it opens Set up first: the project isn't set up there, so the board would refuse it as it is. */
   needsSetUp: boolean;
+  /** The user's note on the machine, such as "strong GPU". */
+  note?: string;
 }
 
 const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
@@ -152,9 +208,10 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
 /** The project's checkout on a machine, from that machine's Projects view; undefined while it isn't known. */
 export type CheckoutOf = (machineId: string) => Pick<MachineProjectView, "state" | "path"> | undefined;
 
-function machineDetail(machine: MachineLike, state: MachineOption): string {
-  // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice.
-  const noSessions = cliSessionsBlocked(machine);
+function machineDetail(machine: MachineLike, state: MachineOption, inCloud: boolean): string {
+  // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice. A cloud board
+  // opens none on any machine, so it has nothing to say of them.
+  const noSessions = !inCloud && cliSessionsBlocked(machine);
   switch (state.state) {
     case "ready":
       if (!state.folder) break;
@@ -183,6 +240,8 @@ export function runOnOptions(
   loading: (machineId: string) => boolean = () => false,
   /** A board in the cloud: nothing runs where it is, so staying there means waiting for a machine. */
   inCloud = false,
+  /** Why a machine can't take the project's tasks now (machineWait), which a cloud board's menu says. */
+  waitOf: (machineId: string) => MachineWait | null = () => null,
 ): RunOnOption[] {
   const fallback = machines.find((m) => m.id === project?.runOn);
   return [
@@ -212,42 +271,62 @@ export function runOnOptions(
           state,
           group: "ready",
           needsSetUp: false,
+          ...noteOf(machine),
         };
       }
+      const wait = inCloud ? waitOf(machine.id) : null;
+      const detail = machineDetail(machine, state, inCloud);
       return {
         value: machine.id,
         label: machine.name,
-        detail: machineDetail(machine, state),
-        disabled: state.state === "offline" || state.state === "unavailable",
+        // Set up is offered by its own detail; anything else in the way is said with what it costs: the wait.
+        detail: wait && state.state !== "not-set-up" ? `${WAIT_DETAIL[wait.reason]} · tasks wait for it` : detail,
+        // A cloud board's task goes nowhere until it starts, so one can be set to a machine that is away.
+        disabled: !inCloud && (state.state === "offline" || state.state === "unavailable"),
         machine,
+        ...noteOf(machine),
         state,
         group:
           state.state === "offline" || state.state === "unavailable"
             ? "offline"
             : state.state === "not-set-up"
               ? "set-up"
-              : "ready",
+              : wait
+                ? "waiting"
+                : "ready",
         needsSetUp: state.state === "not-set-up",
       };
     }),
   ];
 }
 
+const noteOf = (machine: MachineLike): { note?: string } => (machine.note ? { note: machine.note } : {});
+
+const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
+  offline: "Offline",
+  update: "Needs an update",
+  "not-set-up": "Not set up",
+  "signed-out": "No agent signed in",
+  t3: "T3 Code can't start threads there",
+  "no-provider": "No provider switched on",
+};
+
 const GROUP_LABELS: Record<RunOnGroup, string> = {
   ready: "Ready",
   "set-up": "Needs setting up",
+  waiting: "Can't start tasks now",
   offline: "Can't be reached",
 };
 
 /**
- * The menu in its parts: the project default and this machine first, then machines under Ready, Needs setting up and
- * Can't be reached, each in the board's order. Empty parts are left out.
+ * The menu in its parts: the project default and this machine first, then machines under Ready, Needs setting up, Can't
+ * start tasks now and Can't be reached, each in the board's order. Empty parts are left out.
  */
 export function runOnGroups(options: readonly RunOnOption[]): Array<{ label: string | null; options: RunOnOption[] }> {
   const groups: Array<{ label: string | null; options: RunOnOption[] }> = [
     { label: null, options: options.filter((o) => !o.group) },
   ];
-  for (const group of ["ready", "set-up", "offline"] as const) {
+  for (const group of ["ready", "set-up", "waiting", "offline"] as const) {
     const inGroup = options.filter((o) => o.group === group);
     if (inGroup.length > 0) groups.push({ label: GROUP_LABELS[group], options: inGroup });
   }
@@ -288,7 +367,12 @@ export function runOnChipText(
   placement: Placement,
   handingTo: string | null,
   inCloud = false,
+  /** Set while the chosen machine can't take the task (machineNeed). */
+  waiting = false,
 ): { full: string; short: string } {
+  if (waiting && placement.state === "will") {
+    return { full: `Waiting for ${placement.machine.name}`, short: placement.machine.name };
+  }
   if (handingTo) return { full: `Handing over to ${handingTo}…`, short: `To ${handingTo}` };
   if (inCloud && placement.state !== "will") return { full: "Choose a machine", short: "Machine" };
   return placement.state === "will"
@@ -462,6 +546,9 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
       return null;
     case "will": {
       const name = placement.machine.name;
+      if (placement.inCloud) {
+        return `Runs on ${name}: it goes there when Sail or a session starts it. Until then it stays on this board, and you can choose another machine.`;
+      }
       const when = placement.atLaunch
         ? `Runs on ${name}: a session started on it from here hands it over first, and Sail starts it there.`
         : `Starts on ${name}: Sail hands it over when it starts the task.`;
@@ -679,6 +766,8 @@ export function moveOptions(
         if (o.value === RUN_HERE) return { ...o, detail: `Where the board runs · moves ${taskNumber} here` };
         if (o.needsSetUp)
           return { ...o, detail: o.detail.replace(/ · Set up…$/, ""), disabled: true, needsSetUp: false };
+        // A move needs the machine now, unlike a choice saved for later.
+        if (o.state?.state === "offline") return { ...o, disabled: true };
         return o.disabled ? o : { ...o, detail: `${o.detail} · moves ${taskNumber} here` };
       })
   );
@@ -808,6 +897,12 @@ export function withMoveT3Branch(
   };
 }
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A machine's tasks at once after one press of − or +, held to what the board takes (SailLimits.maxConcurrent). */
+export const stepLimit = (current: number, by: 1 | -1): number =>
+  Math.min(MACHINE_LIMIT_MAX, Math.max(1, current + by));
+export const MACHINE_LIMIT_MAX = 10;
+
 /** "a", "a and b", "a, b and c". */
 export const listText = (items: readonly string[]) =>
   items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;

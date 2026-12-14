@@ -98,6 +98,7 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
           logins: null,
           lastSeenAt: null,
           disconnectedAt: null,
+          note: null,
           createdAt: core.now().toISOString(),
         };
         repo.insert(machine);
@@ -121,6 +122,7 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
           ...machine,
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.prefix !== undefined ? { prefix: input.prefix } : {}),
+          ...(input.note !== undefined ? { note: input.note } : {}),
           ...(input.routes !== undefined ? { routes: validRoutes(input.routes) } : {}),
         };
         repo.update(next);
@@ -129,8 +131,10 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
     },
 
     remove(id) {
-      core.write(() => {
+      core.write((fx) => {
         if (repo.delete(id) === 0) throw notFound("Machine", id);
+        // Those set to run on it have no machine now, which their cards say.
+        if (core.repos.inCloud) for (const task of core.repos.tasks.list({ status: "planned" })) fx.task(task.id);
       });
     },
 

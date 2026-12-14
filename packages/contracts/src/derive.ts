@@ -85,6 +85,8 @@ export interface AttentionInput {
   request?: AttentionRequest | null;
   /** The machine holding the task, when the board has lost contact with it; null otherwise. */
   disconnected?: { machineId: string; machineName: string; since: string } | null;
+  /** Since when a task Sail may start has no machine to start on (a cloud server's only); null otherwise. */
+  noMachineSince?: string | null;
   /** What the user dismissed on this task. One hides a reason only while its fingerprint still matches. */
   dismissals?: ReadonlyArray<AttentionDismissal>;
 }
@@ -110,6 +112,7 @@ export function deriveAttention(input: AttentionInput): {
     sail = null,
     request = null,
     disconnected = null,
+    noMachineSince = null,
   } = input;
   const reasons: AttentionReason[] = [];
   if (request) {
@@ -129,6 +132,15 @@ export function deriveAttention(input: AttentionInput): {
       message: `${disconnected.machineName} is disconnected`,
       key: `machine:${disconnected.machineId}`,
       fingerprint: disconnected.since,
+    });
+  }
+  if (noMachineSince) {
+    reasons.push({
+      kind: "choose_machine",
+      severity: "warning",
+      message: "Choose a machine: Sail can't start this without one",
+      key: "machine",
+      fingerprint: noMachineSince,
     });
   }
   if (sail) {

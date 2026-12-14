@@ -1,6 +1,6 @@
 import { customHandoffsFor, type CustomHandoff, type Machine } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { placementOf, type RunOnTask } from "~/components/task/runOn.logic";
+import type { RunOnTask } from "~/components/task/runOn.logic";
 import { cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
 
 const task = (over: Partial<RunOnTask> = {}): RunOnTask => ({
@@ -31,7 +31,7 @@ const hint = (
   } = {},
 ) => {
   const t = task(over);
-  return cloudThreadHint(t, placementOf(t, on, machines), on, machines);
+  return cloudThreadHint(t, on, machines);
 };
 
 describe("cloudThreadHint", () => {
@@ -53,10 +53,6 @@ describe("cloudThreadHint", () => {
     // The choice is locked once the task has started.
     expect(hint({ status: "in_progress" })).toContain("back to Planned");
     expect(hint({ kind: "epic" })).toContain("epic");
-  });
-
-  it("names the machine a Planned task waits for", () => {
-    expect(hint({ runOn: "m1" })).toContain("pick engine under Run on");
   });
 
   it("asks for the repository a machine would clone", () => {

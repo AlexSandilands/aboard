@@ -17,6 +17,7 @@ export const RUNNER_READ_TOOLS: ReadonlySet<string> = new Set([
   "board_logbook",
   "list_projects",
   "list_templates",
+  "list_machines",
   "list_tasks",
   "get_task",
   "epic_overview",
@@ -50,7 +51,7 @@ export const RUNNER_INSTRUCTIONS =
   "until the board hands it over: when work starts on it, or when the user picks this machine under Run on in the " +
   "task's panel. A task you create here belongs to this " +
   "machine until the board takes it back; made while the board can't be reached, it gets the machine's prefix in " +
-  'its number ("#E7"), which it keeps. Epics, Sail, starting or messaging threads and merging are the ' +
+  'its number ("#E7"), which it keeps. Epics, Sail, where a task runs, starting or messaging threads and merging are the ' +
   "board's. Link your own session or T3 Code thread with link as usual: the link records that it is on this " +
   "machine, so the board opens it here. A task that is finished (Done, Won't do or archived) goes back to the board " +
   "by itself once nothing works on it here, and this machine then removes its worktrees that hold nothing unpushed: " +

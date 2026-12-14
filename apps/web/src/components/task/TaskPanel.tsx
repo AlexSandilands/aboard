@@ -51,7 +51,7 @@ import { EpicChildren } from "./EpicChildren";
 import { useEpicFilter, useSetEpicFilter } from "~/components/board/boardNavigation";
 import { splitsIntoColumns, type SectionId, type TaskPanelLayout } from "./sections.logic";
 import { TaskLayoutContext } from "./taskLayout";
-import { MachineOfflineCallout, WaitingStepsProvider, useRunOn } from "./RunOn";
+import { MachineNeedCallout, MachineOfflineCallout, WaitingStepsProvider, useRunOn } from "./RunOn";
 import { waitingOnHeldText } from "./runOn.logic";
 import { useCancelWaiting } from "~/state/mutations";
 
@@ -296,6 +296,7 @@ export function TaskPanelContent({
         onOpenPlanEditor={openPlanEditor}
       />
       <HeldOfflineCallout task={task} />
+      <MachineNeedCallout task={task} />
       <WaitingOnHeldCallout task={task} />
       <div className="min-h-0 flex-1">
         <PanelTaskLinksProvider>

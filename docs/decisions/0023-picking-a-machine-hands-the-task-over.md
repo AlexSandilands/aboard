@@ -5,6 +5,8 @@ Status: Accepted
 Narrows [0020](0020-code-location-and-session-location.md), which rejected "hand the task over when the machine is
 picked". That still holds for the hand-off window; it no longer holds for the task panel.
 
+Amended by [0029](0029-a-cloud-boards-pick-only-says-where.md) for a cloud server, where a pick only says where the task runs.
+
 ## Context
 
 A task's Run on was only a saved choice: the board kept the task until a session launched on it or Autopilot's Start

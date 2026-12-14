@@ -334,6 +334,7 @@ export function createSailEngine(deps: {
       repoOf: deps.repoOf ?? (() => Promise.resolve(null)),
       ...(standby ? { standby } : {}),
       ...(deps.placement?.handsOver ? { handsOver: (taskId: string) => deps.placement!.handsOver!(taskId) } : {}),
+      ...(deps.placement?.handsOverByRoom ? { handsOverByRoom: true } : {}),
       ...(deps.placement
         ? {
             ownsTask: (taskId: string) => deps.placement!.owns({ dedupeKey: "", summary: "", taskId }, automation),

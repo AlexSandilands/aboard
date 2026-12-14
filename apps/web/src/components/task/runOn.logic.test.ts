@@ -1,4 +1,4 @@
-import type { HeldIntent, Machine, MoveCheck, TaskHold } from "@repo/contracts";
+import { machineWait, SailLimits, type HeldIntent, type Machine, type MoveCheck, type TaskHold } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   canChooseRunOn,
@@ -14,6 +14,9 @@ import {
   sessionMachine,
   stripShowsMachine,
   machineNumberParts,
+  machineNeed,
+  MACHINE_LIMIT_MAX,
+  stepLimit,
   placementOf,
   placementTitle,
   handOverTo,
@@ -742,6 +745,107 @@ describe("moving a started task for a session that writes code (#234)", () => {
     expect(t3?.refs).toEqual([
       { name: "origin/aboard/7-session", isRemote: true, current: false, isDefault: false, worktreePath: null },
     ]);
+  });
+});
+
+describe("the machine a cloud board's task needs", () => {
+  const cloudProject = {
+    id: "p1",
+    title: "App",
+    workspaceRoot: null,
+    repository: "github.com/acme/app",
+    runOn: null as string | null,
+  };
+  const full = (over: Partial<Machine>): Machine =>
+    ({
+      id: "bridge",
+      name: "bridge",
+      prefix: "B",
+      connection: "connected",
+      lastSeenAt: null,
+      logins: [],
+      pushes: null,
+      t3: null,
+      os: null,
+      readiness: null,
+      ssh: null,
+      version: null,
+      note: null,
+      runsSail: true,
+      projectsSetUp: null,
+      ...over,
+    }) as Machine;
+  const bridge = full({ note: "strong GPU" });
+  const away = full({ id: "engine", name: "engine", prefix: "E", connection: "unreachable" });
+  const fleet = [bridge, away];
+  const need = (patch = {}, on = cloudProject, list: Machine[] = fleet, inCloud = true) =>
+    machineNeed(task(patch), on, list, inCloud);
+
+  it("asks for one while the task and its project have none", () => {
+    expect(need()).toMatchObject({ kind: "choose", title: "Choose a machine" });
+    expect(need({ runOn: "here" }, { ...cloudProject, runOn: "bridge" })).toMatchObject({ kind: "choose" });
+    expect(need({}, cloudProject, [])?.detail).toContain("Settings, Fleet");
+  });
+
+  it("waits for a machine that can't take it, and says why", () => {
+    expect(need({ runOn: "engine" })).toMatchObject({ kind: "waiting", title: "Waiting for engine" });
+    expect(need({ runOn: "engine" })?.detail).toContain("engine is offline");
+    expect(need({}, { ...cloudProject, runOn: "engine" })).toMatchObject({ kind: "waiting" });
+    const bare = full({ projectsSetUp: [] });
+    expect(need({ runOn: "bridge" }, cloudProject, [bare])?.detail).toContain("App isn't set up on bridge");
+  });
+
+  it("needs nothing once its machine is ready, before it is planned, once it started, or on a local board", () => {
+    expect(need({ runOn: "bridge" })).toBeNull();
+    expect(need({ status: "backlog" })).toBeNull();
+    expect(need({ status: "in_progress", hold: hold(0) })).toBeNull();
+    expect(need({}, cloudProject, fleet, false)).toBeNull();
+    expect(need({}, { ...cloudProject, repository: null as unknown as string })).toBeNull();
+  });
+
+  it("says so on the chip", () => {
+    const set = placementOf(task({ runOn: "engine" }), cloudProject, fleet, true);
+    expect(runOnChipText(set, null, true, true).full).toBe("Waiting for engine");
+    expect(runOnChipText(set, null, true).full).toBe("Run on engine");
+    expect(runOnChipText(placementOf(task(), cloudProject, fleet, true), null, true).full).toBe("Choose a machine");
+    expect(placementTitle(set)).toContain("you can choose another machine");
+  });
+
+  it("sends a Planned task with a session too", () => {
+    const set = placementOf(task({ runOn: "bridge" }), cloudProject, fleet, true);
+    expect(sessionMachine(set)).toEqual({ machineId: "bridge", machineName: "bridge" });
+    expect(launchElsewhere(set, false).blocker).toBeNull();
+  });
+
+  it("lists each machine's status and note, and lets one that is away be chosen", () => {
+    const waitOf = (id: string) => machineWait(id === "bridge" ? bridge : away, null);
+    const option = (id: string, inCloud = true) =>
+      runOnOptions(cloudProject, fleet, undefined, undefined, inCloud, waitOf).find((o) => o.value === id);
+    expect(option("bridge")).toMatchObject({ detail: "Connected", note: "strong GPU", disabled: false });
+    expect(option("engine")).toMatchObject({
+      detail: "Offline · tasks wait for it",
+      disabled: false,
+      group: "offline",
+    });
+    expect(option("engine")).not.toHaveProperty("note");
+    const signedOut = () => ({ reason: "signed-out" as const, detail: "No agent is signed in on bridge" });
+    const options = runOnOptions(cloudProject, [bridge], undefined, undefined, true, signedOut);
+    expect(options.find((o) => o.value === "bridge")).toMatchObject({ group: "waiting", disabled: false });
+    expect(runOnGroups(options).map((g) => g.label)).toEqual([null, "Can't start tasks now"]);
+    expect(option("engine", false)).toMatchObject({ detail: "Can't be reached", disabled: true });
+    expect(canChooseRunOn(task(), cloudProject, [away], true)).toBe(true);
+    // A move takes the machine now, so there it must be reachable.
+    const held = { hold: hold(0, "bridge") };
+    const moves = moveOptions(held, "#4", cloudProject, fleet, undefined, undefined, true);
+    expect(moves.find((o) => o.value === "engine")?.disabled).toBe(true);
+  });
+
+  it("steps a machine's limit within what Sail takes", () => {
+    expect(stepLimit(2, 1)).toBe(3);
+    expect(stepLimit(1, -1)).toBe(1);
+    expect(stepLimit(MACHINE_LIMIT_MAX, 1)).toBe(MACHINE_LIMIT_MAX);
+    expect(SailLimits.shape.maxConcurrent.safeParse(MACHINE_LIMIT_MAX).success).toBe(true);
+    expect(SailLimits.shape.maxConcurrent.safeParse(MACHINE_LIMIT_MAX + 1).success).toBe(false);
   });
 });
 

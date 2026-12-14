@@ -79,7 +79,7 @@ describe("where a task runs, in get_task", () => {
     expect(text).toContain(
       "Until then the board still holds it, so it can be changed on the board but not from engine",
     );
-    expect(text).toContain("Only the user changes where a task runs");
+    expect(text).toContain("Change it with update_task(machine) only when the user says so");
     expect(renderTaskDetail(detail, undefined)).not.toContain("Machine:");
   });
 

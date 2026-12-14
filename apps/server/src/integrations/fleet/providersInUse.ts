@@ -32,13 +32,16 @@ function automationsInUse(services: Services): AutomationInUse[] {
 
 /** Reused this long: every poll of a machine asks, and it reads every project's Sail scope. */
 const REUSE_MS = 5_000;
-const recent = new WeakMap<Services, { at: number; value: ProviderId[] }>();
+const recent = new WeakMap<Services, { at: number; providers: string; value: ProviderId[] }>();
 
 /** The providers worth checking on a machine, in the user's Providers order. */
 export function providersInUse(services: Services, now: number = Date.now()): ProviderId[] {
+  const settings = services.settings.get();
+  // Switching one on or off counts at once: the page that did it asks again right after.
+  const providers = settings.providers.map((p) => `${p.id}:${p.enabled}`).join();
   const hit = recent.get(services);
-  if (hit && now - hit.at < REUSE_MS) return hit.value;
-  const value = configuredProviders(services.settings.get(), automationsInUse(services));
-  recent.set(services, { at: now, value });
+  if (hit && hit.providers === providers && now - hit.at < REUSE_MS) return hit.value;
+  const value = configuredProviders(settings, automationsInUse(services));
+  recent.set(services, { at: now, providers, value });
   return value;
 }

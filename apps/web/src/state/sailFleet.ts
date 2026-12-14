@@ -1,5 +1,5 @@
 import type { SailLimits, SailMachine, CustomAutomation, UpdateSailLimitsInput } from "@repo/contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
@@ -8,7 +8,7 @@ import { queryKeys } from "./queries";
  * Sail on connected machines (docs/features/fleet.md#sail-on-the-machine): each machine's limits
  * and whether the board's latest settings and Pause Sail reached it. Under the overview's key, so every
  * sail.changed refetches it; fleet.changed does too (useBoardEvents). The mutations publish
- * sail.changed, so they don't touch the cache.
+ * sail.changed, so only a limit, which is pressed several times in a row, writes the reply into the cache.
  */
 
 const enc = encodeURIComponent;
@@ -33,12 +33,18 @@ const errorToast = (title: string) => (error: unknown) =>
 
 /** Changes a machine's own limits, or with `reset` puts it back on the board's. */
 export function useUpdateMachineLimits(machineId: string) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: UpdateSailLimitsInput) =>
       api<{ limits: SailLimits; own: boolean }>(`/api/sail/fleet/${enc(machineId)}/limits`, {
         method: "PUT",
         body: input,
       }),
+    // The reply is the machine's whole limits: shown at once, so a second press of + counts from it.
+    onSuccess: ({ limits, own }) =>
+      queryClient.setQueryData<SailMachine[]>(sailMachinesKey, (machines) =>
+        machines?.map((m) => (m.id === machineId ? { ...m, limits, ownLimits: own } : m)),
+      ),
     onError: errorToast("Couldn't save the machine's limits"),
   });
 }

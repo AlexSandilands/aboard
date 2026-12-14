@@ -19,7 +19,7 @@ import { needsRunner } from "../errors.ts";
 import { createRepos } from "../db/repos/index.ts";
 import { AUTOMATIONS } from "../sail/automations/index.ts";
 import { createCheckRuns, customAutomation } from "../sail/custom.ts";
-import { runsWithoutComputer } from "../sail/placement.ts";
+import { runsFromCloud } from "../sail/placement.ts";
 import type { Automation } from "../sail/types.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { createRepoUrls } from "../integrations/gitRemote.ts";
@@ -127,8 +127,8 @@ export interface ServiceDeps {
 
 /** Builds the service layer over one database. */
 export function createServices(deps: ServiceDeps): Services {
-  const core = createCore({ ...deps, repos: createRepos(deps.db) });
   const inCloud = deps.role === "cortex";
+  const core = createCore({ ...deps, repos: createRepos(deps.db, { inCloud }) });
   const attachments = createAttachmentsService(core, deps.attachmentsDir, { agentPaths: !inCloud });
   const builtIn = deps.automations ?? AUTOMATIONS;
   const settings = createSettingsService(core);
@@ -255,11 +255,11 @@ export function createServices(deps: ServiceDeps): Services {
         customAutomation(c, { runShell: taskShell, runScript: taskScript, checkRuns, repoUrl, boardVariables }),
       ),
   ];
-  // In the cloud, one that starts an agent or a command says so rather than standing switched on and doing nothing.
+  // In the cloud, one that no machine would run either says so rather than standing switched on and doing nothing.
   const automations = inCloud
     ? () =>
         catalogue().map((a) =>
-          runsWithoutComputer(a) ? a : { ...a, needsRunner: true, blocked: needsRunner(`"${a.title}"`).message },
+          runsFromCloud(a) ? a : { ...a, needsRunner: true, blocked: needsRunner(`"${a.title}"`).message },
         )
     : catalogue;
 

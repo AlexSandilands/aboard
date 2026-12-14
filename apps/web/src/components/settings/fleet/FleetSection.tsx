@@ -1,5 +1,6 @@
 import {
   BRAND,
+  MACHINE_NOTE_MAX,
   SERVER_LAUNCHER_NAME,
   machineRouteLabel,
   type Machine,
@@ -13,6 +14,7 @@ import {
   ChevronRightIcon,
   CircleDashedIcon,
   CircleIcon,
+  MinusIcon,
   PlusIcon,
   ServerIcon,
   XIcon,
@@ -37,6 +39,8 @@ import {
   useRequestMachineUpdate,
   useUpdateMachine,
 } from "~/state/fleet";
+import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
+import { MACHINE_LIMIT_MAX, stepLimit } from "~/components/task/runOn.logic";
 import { BlurInput } from "../BlurInput";
 import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { AddMachineDialog } from "./AddMachineDialog";
@@ -428,6 +432,67 @@ function IdentityPart({ machine }: { machine: Machine }) {
   );
 }
 
+/** What the user wants to remember of the machine when choosing where a task runs. */
+function NotePart({ machine }: { machine: Machine }) {
+  const save = useUpdateMachine();
+  return (
+    <Part title="Note">
+      <BlurInput
+        size="sm"
+        aria-label={`Note on ${machine.name}`}
+        maxLength={MACHINE_NOTE_MAX}
+        placeholder="e.g. strong GPU"
+        value={machine.note ?? ""}
+        onSave={(note) => save.mutate({ id: machine.id, note: note.trim() || null })}
+      />
+      <Hint>Shown beside {machine.name} when you choose where a task runs.</Hint>
+    </Part>
+  );
+}
+
+/**
+ * On a cloud board: how many of its tasks the machine runs at once, which the board stores and sends it. The Run on
+ * menu changes the same limit. A local board has it among Sail's limits.
+ */
+function LimitPart({ machine }: { machine: Machine }) {
+  const limits = useSailMachines().data?.find((m) => m.id === machine.id)?.limits;
+  const save = useUpdateMachineLimits(machine.id);
+  if (!limits) return null;
+  const value = limits.maxConcurrent;
+  const step = (by: 1 | -1) => save.mutate({ maxConcurrent: stepLimit(value, by) });
+  return (
+    <Part title="Tasks at once">
+      <div className="flex items-center gap-1.5">
+        <Button
+          size="icon-xs"
+          variant="outline"
+          aria-label={`Fewer tasks at once on ${machine.name}`}
+          disabled={save.isPending || value <= 1}
+          onClick={() => step(-1)}
+        >
+          <MinusIcon />
+        </Button>
+        <span className="w-6 text-center text-sm font-medium tabular-nums" aria-live="polite">
+          {value}
+        </span>
+        <Button
+          size="icon-xs"
+          variant="outline"
+          aria-label={`More tasks at once on ${machine.name}`}
+          disabled={save.isPending || value >= MACHINE_LIMIT_MAX}
+          onClick={() => step(1)}
+        >
+          <PlusIcon />
+        </Button>
+      </div>
+      <Hint>
+        How many of Sail&apos;s agent runs {machine.name} has open at once. {machine.name} follows it as soon as it can
+        be reached.
+      </Hint>
+    </Part>
+  );
+}
+
 function MachineRow({
   machine,
   providersInUse,
@@ -445,6 +510,7 @@ function MachineRow({
   onShown: () => void;
 }) {
   const summary = machineSummary(machine, providersInUse);
+  const inCloud = useInCloud();
   const t3Ref = useRef<HTMLDivElement>(null);
   const readyRef = useRef<HTMLDivElement>(null);
   const checkReadiness = useCheckMachineReadiness();
@@ -481,6 +547,7 @@ function MachineRow({
             #{machine.prefix}
           </span>
           <span className="min-w-0 text-xs text-muted-foreground">{summary.text}</span>
+          {machine.note ? <span className="min-w-0 text-xs break-words text-foreground/75">{machine.note}</span> : null}
           <span className="ms-auto flex flex-wrap items-center justify-end gap-1.5 max-sm:ms-4 max-sm:w-full max-sm:justify-start">
             {summary.badges.map((badge) => (
               <ToneBadge key={badge.label} tone={badge.tone}>
@@ -507,6 +574,8 @@ function MachineRow({
             providersInUse={providersInUse}
             onShowAll={() => readyRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })}
           />
+          <NotePart machine={machine} />
+          {inCloud ? <LimitPart machine={machine} /> : null}
           <VersionPart machine={machine} />
           <MachineProjectsPart machine={machine} />
           <ReadinessPart machine={machine} providersInUse={providersInUse} anchorRef={readyRef} />

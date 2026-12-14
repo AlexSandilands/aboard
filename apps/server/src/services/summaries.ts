@@ -2,6 +2,8 @@ import {
   compareTaskNumbers,
   deriveAttention,
   isBlocked,
+  needsMachine,
+  resolveRunOn,
   deriveReviewSummary,
   deriveCurrentStep,
   deriveEpicRollup,
@@ -174,6 +176,20 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     };
   };
 
+  // A cloud server's task that Sail may start, with no machine to start it on (fleet.md#choosing-a-machine-on-cortex).
+  const flagged = repos.inCloud ? records.filter((r) => r.sail === true && needsMachine(r, null)) : [];
+  const known = new Set(flagged.length > 0 ? repos.fleet.all().map((m) => m.id) : []);
+  const projects = new Map([...new Set(flagged.map((r) => r.projectId))].map((id) => [id, repos.projects.get(id)]));
+  const noMachineSince = new Map(
+    flagged.flatMap((r) => {
+      const project = projects.get(r.projectId);
+      // Without a repository Sail doesn't start it anywhere, so a machine wouldn't help.
+      if (!project?.repository || holds.has(r.id)) return [];
+      const { machineId } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id));
+      return machineId === null ? [[r.id, r.statusChangedAt] as const] : [];
+    }),
+  );
+
   for (const record of records) {
     const phases: PlanPhase[] = (phasesByTask.get(record.id) ?? []).map((phase) => ({
       id: phase.id,
@@ -201,6 +217,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       disconnected: hold?.disconnectedAt
         ? { machineId: hold.machineId, machineName: hold.machineName, since: hold.disconnectedAt }
         : null,
+      noMachineSince: noMachineSince.get(record.id) ?? null,
       dismissals: dismissalsByTask.get(record.id) ?? [],
     });
     const summary: TaskSummary = {

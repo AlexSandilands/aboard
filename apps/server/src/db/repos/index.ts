@@ -32,10 +32,14 @@ import { createTasksRepo } from "./tasks.ts";
 import { createTaskSessionRequestsRepo } from "./taskSessionRequests.ts";
 import { createWorkingCopiesRepo } from "./workingCopies.ts";
 
-/** All table repositories over one database. */
-export function createRepos(db: Db) {
+/**
+ * All table repositories over one database. `inCloud` is the cortex role's: tasks run only on machines, so a summary
+ * says when one has none to start on.
+ */
+export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } = {}) {
   const sql = createSql(db);
   return {
+    inCloud,
     projects: createProjectsRepo(sql),
     tasks: createTasksRepo(sql),
     plans: createPlansRepo(sql),

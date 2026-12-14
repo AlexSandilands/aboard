@@ -18,6 +18,8 @@ export interface MachineRecord {
   lastSeenAt: string | null;
   /** Since when the board counts it as disconnected; null while it is in contact. */
   disconnectedAt: string | null;
+  /** What the user says of it, for whoever picks one; null without. */
+  note: string | null;
   createdAt: string;
 }
 
@@ -34,6 +36,7 @@ interface MachineRow {
   logins_json: string | null;
   last_seen_at: string | null;
   disconnected_at: string | null;
+  note: string | null;
   created_at: string;
 }
 
@@ -54,6 +57,7 @@ const recordOf = (r: MachineRow): MachineRecord => ({
   logins: r.logins_json === null ? null : (Logins.safeParse(parseJson(r.logins_json)).data ?? null),
   lastSeenAt: r.last_seen_at,
   disconnectedAt: r.disconnected_at,
+  note: r.note,
   createdAt: r.created_at,
 });
 
@@ -70,6 +74,7 @@ const rowOf = (m: MachineRecord): MachineRow => ({
   logins_json: m.logins === null ? null : JSON.stringify(m.logins),
   last_seen_at: m.lastSeenAt,
   disconnected_at: m.disconnectedAt,
+  note: m.note,
   created_at: m.createdAt,
 });
 
