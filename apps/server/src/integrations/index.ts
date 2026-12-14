@@ -58,11 +58,12 @@ import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecuto
 import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
-import { createFleetClient } from "./fleetClient.ts";
+import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import { createFleetSecrets, createMemoryFleetSecrets } from "./fleetSecrets.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
-import { createFleetIntegration } from "./fleet/index.ts";
+import { createMachineConnections } from "./fleet/connections.ts";
+import { createFleetIntegration, type FleetIntegration } from "./fleet/index.ts";
 import { ALWAYS_SETTLED, createHeldFreshness } from "./fleet/freshness.ts";
 import { createFleetSync } from "./fleet/sync.ts";
 import { createSailSync } from "./fleet/sailSync.ts";
@@ -96,6 +97,7 @@ import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector, type LoginProbes } from "./fleet/logins.ts";
 import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "./fleet/readiness.ts";
 import { createSelfUpdater, type SelfUpdateDeps } from "./fleet/selfUpdate.ts";
+import type { OutwardDeps } from "./fleet/outward.ts";
 import { createRouteOpener, type TunnelDeps } from "./fleet/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
@@ -110,7 +112,7 @@ import { createRunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import { inTheCloud } from "./cortex.ts";
-import type { Integrations, RunnerHost } from "./types.ts";
+import type { Integrations, LocalBoard, RunnerHost } from "./types.ts";
 import type { Logger } from "./util.ts";
 import { AppError } from "../errors.ts";
 
@@ -200,6 +202,8 @@ export interface IntegrationOverrides {
     readiness?: Partial<ReadinessProbes>;
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
+    /** The timing of the connection it opens to its board (server.ts). */
+    outward?: Pick<OutwardDeps, "fileCheckMs" | "pingEveryMs" | "retryDelay">;
     /** The operations task-less jobs may name, instead of machineOperations'. */
     operations?: readonly MachineOperation[];
     /** The folder machine-wide operations run in, instead of the user's home. */
@@ -549,7 +553,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     status: () => runnerHost.interactive.t3Status(),
     hosted: Boolean(deps.config.hostedBy),
     // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
-    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.current()) }),
+    ...(deps.config.hostedBy
+      ? {}
+      : {
+          agentMcp: async () => {
+            // Beside a board, the machine's agents have one address for both: the board passes their calls on too.
+            const own = await agentMcpBlocker(() => providers.current());
+            const board = own === null ? null : runnerHost.localBoard();
+            return board ? board.agentMcp() : own;
+          },
+        }),
   });
   // On a runner, every run goes through this, whoever started it (fleet.md#work-on-the-machine).
   const machineRunner = createMachineRunner({
@@ -643,17 +656,28 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const fleetSecrets = deps.config.fleetSecretsPath
     ? createFleetSecrets(deps.config.fleetSecretsPath)
     : createMemoryFleetSecrets();
-  const fleet = createFleetIntegration({
+  const thisBoard = () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName });
+  const connections = createMachineConnections({
+    board: thisBoard,
+    active: (deviceId) => deps.services().devices.active(deviceId),
+    readDescriptor,
+    admit: (device, descriptor) => fleet.admit(device, descriptor),
+    joined: (device, descriptor) => fleet.joined(device, descriptor),
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
+  const fleet: FleetIntegration = createFleetIntegration({
     services: deps.services,
     bus: deps.bus,
     secrets: fleetSecrets,
+    connections,
     client: createFleetClient({
       secrets: fleetSecrets,
-      board: () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName }),
+      connections,
+      board: thisBoard,
       ...(overrides.fleet?.fetch ? { fetch: overrides.fleet.fetch } : {}),
       ...(overrides.fleet?.resolve ? { resolve: overrides.fleet.resolve } : {}),
     }),
-    open: createRouteOpener(overrides.fleet),
+    open: createRouteOpener(overrides.fleet, connections),
     ...(overrides.fleet?.spawn ? { spawnSsh: overrides.fleet.spawn } : {}),
     // Not with pollers off (tests, the sandbox), unless a test asks for it; the card and menus still check on demand.
     backgroundSshChecks: deps.config.pollers || overrides.fleet?.backgroundSshChecks === true,
@@ -791,7 +815,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     overrides.runnerHost?.readiness,
   );
+  let localBoard: () => LocalBoard | null = () => null;
   const runnerHost: RunnerHost = {
+    localBoard: () => localBoard(),
+    besideBoard: (board) => {
+      localBoard = board;
+    },
     folders,
     jobs,
     release: createRunnerRelease({
@@ -834,7 +863,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     logins: runnerLogins,
     readiness: runnerReadiness,
     updater: createSelfUpdater({
-      runsInFlight: workInFlight,
+      // The restart takes the board beside it down too.
+      runsInFlight: () => workInFlight() + (localBoard()?.workInFlight() ?? 0),
       ...(deps.config.hostedBy ? { withApp: true } : {}),
       restart: () => restartRunner?.(),
       ...(overrides.log ? { log: overrides.log } : {}),
@@ -1081,6 +1111,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     resumeCommand: (linkId, mode) => sessions.resumeCommand(linkId, mode),
     resumeSession: (linkId, input) => sessions.resume(linkId, input),
     terminalInfo: () => sessions.terminalInfo(),
+    asLocalBoard: () => ({
+      // Those a machine's own Sail has going are only shown here.
+      workInFlight: () =>
+        deps
+          .services()
+          .sail.status()
+          .active.filter((run) => !run.machine).length,
+      agentMcp: () => agentMcpBlocker(() => providers.current()),
+    }),
     providers: (refresh, parts) => providers.status(refresh, parts),
     repairT3AntigravityLink: (input) => providers.repairT3AntigravityLink(input),
     agentModels: (refresh) => agentModels.status(refresh),

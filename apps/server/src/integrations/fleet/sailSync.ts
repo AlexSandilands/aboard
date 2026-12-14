@@ -11,7 +11,7 @@ import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
-import { remoteIdentity } from "./checkouts.ts";
+import { repositoryOf } from "./repositoryOf.ts";
 import type { FleetIntegration } from "./index.ts";
 
 // A board's side of Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine):
@@ -60,12 +60,9 @@ export function createSailSync(deps: {
     const out: CopiedProject[] = [];
     for (const id of projectIds) {
       const project = services().projects.get(id);
-      if (!project.workspaceRoot) continue;
-      const result = await deps.runGit(["remote", "get-url", "origin"], project.workspaceRoot).catch(() => null);
-      const remoteUrl = result?.code === 0 ? result.stdout.trim() : "";
-      const remote = remoteUrl ? remoteIdentity(remoteUrl) : null;
+      const found = await repositoryOf(project, deps.runGit);
       // Only a project with a repository can be cloned there.
-      if (remote) out.push({ id, title: project.title, remote, remoteUrl });
+      if (found) out.push({ id, title: project.title, ...found });
     }
     return out;
   };

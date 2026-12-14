@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { CODE_MIGRATIONS } from "./codeMigrations.ts";
@@ -83,6 +83,23 @@ export function schemaVersion(db: Db): string {
   const row = db.prepare("SELECT max(name) AS name FROM migrations").get() as { name: string | null };
   if (!row.name) throw new Error("The database has no migrations applied");
   return row.name;
+}
+
+/**
+ * The migrations applied to the database at `path` that this build doesn't have: a newer one used it last. Reads it and
+ * changes nothing; none for a database that doesn't exist yet.
+ */
+export function unknownMigrations(path: string): string[] {
+  if (!existsSync(path)) return [];
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migrations'").get()) return [];
+    const known = new Set(migrationNames());
+    const applied = db.prepare("SELECT name FROM migrations").all() as Array<{ name: string }>;
+    return applied.map((row) => row.name).filter((name) => !known.has(name));
+  } finally {
+    db.close();
+  }
 }
 
 /** Applies pending migrations, or those up to and including `upTo`. */

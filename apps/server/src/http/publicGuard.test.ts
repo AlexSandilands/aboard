@@ -320,14 +320,17 @@ describe("live updates of a cloud server", () => {
 });
 
 describe("every other server", () => {
-  it("has no sign-in, no devices and the localhost guard it had", async () => {
+  it("has no sign-in and the localhost guard it had, and only a board hands out credentials", async () => {
     for (const role of ["board", "runner"] as const) {
       const h = createTestHarness({ role });
       expect((await h.request("/api/board")).status).toBe(200);
       expect((await h.request("/api/board", { headers: { host: "board.example.com" } })).status).toBe(403);
-      for (const path of [SIGN_IN_PATH, DEVICES_PATH, SESSION_PATH]) {
+      for (const path of [SIGN_IN_PATH, SESSION_PATH]) {
         expect([`${role} ${path}`, (await h.request(path)).status]).toEqual([`${role} ${path}`, 404]);
       }
+      // A board's are for the machines that connect to it (ADR 0027), and behind the same guard.
+      expect((await h.request(DEVICES_PATH)).status).toBe(role === "board" ? 200 : 404);
+      expect((await h.request(DEVICES_PATH, { headers: { host: "board.example.com" } })).status).toBe(403);
     }
   });
 });

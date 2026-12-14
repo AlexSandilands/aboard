@@ -1,0 +1,212 @@
+import type { WebSocket } from "ws";
+import {
+  FLEET_DESCRIPTOR_PATH,
+  MACHINE_PROTOCOL_VERSION,
+  MAX_FLEET_BODY_BYTES,
+  SERVER_LAUNCHER_NAME,
+  MachineFrame,
+  type BoardFrame,
+  type Device,
+  type MachineDescriptor,
+  type PairedBoard,
+} from "@repo/contracts";
+import { messageOf, logInfo, type Logger } from "../util.ts";
+import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "./socket.ts";
+import type { RouteHandle } from "./tunnel.ts";
+
+// The connections machines opened to this board (docs/features/fleet.md#a-machine-that-connects-by-itself, ADR 0027).
+// Each is a route like any other: the fleet client's requests go out over it by its address, `connection://<device id>`.
+
+const SCHEME = "connection://";
+export const connectionUrl = (deviceId: string): string => `${SCHEME}${deviceId}`;
+/** The device a connection's address names; null for any other address. */
+export const connectionDevice = (url: string): string | null =>
+  url.startsWith(SCHEME) ? url.slice(SCHEME.length) : null;
+
+/** How long a machine gets to say who it is once it has connected. */
+const HANDSHAKE_TIMEOUT_MS = 10_000;
+
+const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
+
+export interface MachineConnections {
+  /** Takes over a socket the guard let in for `device`: asks who it is and makes it the machine's route. */
+  accept(device: Pick<Device, "id" | "name">, socket: WebSocket): Promise<void>;
+  /** A request to the machine connected as `deviceId`. Rejects when it isn't, or the connection drops before it answers. */
+  request(deviceId: string, path: string, init: RequestInit, timeoutMs: number): Promise<Response>;
+  /** The connection as a route. Throws when the machine isn't connected. */
+  open(deviceId: string): RouteHandle;
+  /** Closes the device's connection, telling the machine why. */
+  drop(deviceId: string, why: string): void;
+  close(): void;
+}
+
+export interface ConnectionsDeps {
+  board: () => PairedBoard;
+  /** Whether the credential still stands: asked before each request and with each ping, since revoking is elsewhere. */
+  active: (deviceId: string) => boolean;
+  /** Reads a descriptor answer; throws for one that isn't a runner's of ours. */
+  readDescriptor: (res: Response, from: string) => Promise<MachineDescriptor>;
+  /**
+   * Whether this machine may connect with this credential: throws the sentence to refuse it with. Called before the
+   * connection takes the place of an earlier one.
+   */
+  admit: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => void;
+  /** The connection is in place: make it the machine's route and use it. */
+  joined: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => void;
+  pingEveryMs?: number;
+  log?: Logger;
+}
+
+/** One socket, with the requests waiting for an answer on it. */
+interface Connection {
+  send(path: string, init: RequestInit, timeoutMs: number): Promise<Response>;
+  end(why: string | null): void;
+  /** Resolves with why, in a sentence, once the socket has closed. */
+  ended: Promise<string>;
+}
+
+function createConnection(socket: WebSocket): Connection {
+  let lastId = 0;
+  const waiting = new Map<number, { resolve: (res: Response) => void; reject: (error: Error) => void }>();
+  const write = (head: BoardFrame, body?: Uint8Array) => socket.send(encodeFrame(head, body));
+
+  socket.on("message", (data) => {
+    const frame = decodeFrame(MachineFrame, bytesOf(data));
+    // Nothing else is a machine's to send; one that does isn't speaking our protocol.
+    if (!frame) return socket.terminate();
+    const { id, status, headers } = frame.head;
+    const call = waiting.get(id);
+    // Its asker gave up waiting.
+    if (!call) return;
+    waiting.delete(id);
+    // A copy: the body is a view of the socket's buffer, and these statuses can't have one at all.
+    const body = [204, 205, 304].includes(status) ? null : new Uint8Array(frame.body);
+    call.resolve(new Response(body, { status, headers }));
+  });
+  // `ws` closes the socket after an error; without a listener it would end the process.
+  socket.on("error", () => {});
+  const ended = new Promise<string>((resolve) => {
+    socket.once("close", () => {
+      for (const { reject } of waiting.values()) reject(new Error("The connection closed before the machine answered"));
+      waiting.clear();
+      resolve("The machine's connection closed");
+    });
+  });
+
+  return {
+    async send(path, init, timeoutMs) {
+      const method = (init.method ?? "GET").toUpperCase();
+      if (!METHODS.has(method)) throw new Error(`${method} can't be sent to a machine`);
+      const headers = new Headers(init.headers);
+      // The connection is the credential; a token for another way in has no business on it.
+      headers.delete("authorization");
+      const body = init.body == null ? undefined : new Uint8Array(await new Response(init.body).arrayBuffer());
+      if (body && body.length > MAX_FLEET_BODY_BYTES) throw new Error("That is too large to send to a machine");
+      if (socket.readyState !== socket.OPEN) throw new Error("The connection is closed");
+      const id = ++lastId;
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          waiting.delete(id);
+          reject(new Error(`The machine didn't answer within ${Math.round(timeoutMs / 1000)} seconds`));
+        }, timeoutMs);
+        timer.unref();
+        waiting.set(id, {
+          resolve: (res) => (clearTimeout(timer), resolve(res)),
+          reject: (error) => (clearTimeout(timer), reject(error)),
+        });
+        write({ type: "request", id, method: method as "GET", path, headers: Object.fromEntries(headers) }, body);
+      });
+    },
+    end(why) {
+      if (socket.readyState !== socket.OPEN) return socket.terminate();
+      if (why !== null) write({ type: "refused", message: why });
+      socket.close(1000);
+      // A peer that is gone never answers the close.
+      setTimeout(() => socket.terminate(), 2_000).unref();
+    },
+    ended,
+  };
+}
+
+export function createMachineConnections(deps: ConnectionsDeps): MachineConnections {
+  const log = deps.log ?? console;
+  const connected = new Map<string, Connection>();
+  /** Every open socket, so closing the server ends one that is still saying who it is too. */
+  const sockets = new Set<WebSocket>();
+  const REVOKED = "Its credential was revoked.";
+
+  const drop = (deviceId: string, why: string) => {
+    const connection = connected.get(deviceId);
+    connected.delete(deviceId);
+    connection?.end(why);
+  };
+  const current = (deviceId: string): Connection => {
+    const connection = connected.get(deviceId);
+    if (connection && !deps.active(deviceId)) drop(deviceId, REVOKED);
+    const left = connected.get(deviceId);
+    if (!left) {
+      throw new Error(
+        deps.active(deviceId)
+          ? "It connects by itself when it is on and online."
+          : `${REVOKED} Make a new one and run \`${SERVER_LAUNCHER_NAME} connect\` on the machine again.`,
+      );
+    }
+    return left;
+  };
+
+  return {
+    async accept(device, socket) {
+      sockets.add(socket);
+      socket.once("close", () => sockets.delete(socket));
+      const connection = createConnection(socket);
+      keepAlive(socket, deps.pingEveryMs ?? PING_EVERY_MS, () => {
+        if (!deps.active(device.id)) connection.end(REVOKED);
+      });
+      let descriptor: MachineDescriptor;
+      try {
+        const res = await connection.send(FLEET_DESCRIPTOR_PATH, {}, HANDSHAKE_TIMEOUT_MS);
+        descriptor = await deps.readDescriptor(res, device.name);
+        if (!deps.active(device.id)) throw new Error(REVOKED);
+        deps.admit(device, descriptor);
+      } catch (error) {
+        log.warn(`[fleet] refused the connection of ${device.name}: ${messageOf(error)}`);
+        connection.end(messageOf(error));
+        return;
+      }
+      if (socket.readyState !== socket.OPEN) return;
+      socket.send(encodeFrame({ type: "welcome", board: deps.board(), protocolVersion: MACHINE_PROTOCOL_VERSION }));
+      const earlier = connected.get(device.id);
+      connected.set(device.id, connection);
+      // The machine lost the earlier one before the board did: its own end is closed already.
+      earlier?.end(null);
+      void (async () => {
+        await connection.ended;
+        if (connected.get(device.id) !== connection) return;
+        connected.delete(device.id);
+        logInfo(log, "fleet", `${descriptor.name} disconnected`);
+      })();
+      logInfo(log, "fleet", `${descriptor.name} connected`);
+      deps.joined(device, descriptor);
+    },
+
+    request: async (deviceId, path, init, timeoutMs) => current(deviceId).send(path, init, timeoutMs),
+
+    open(deviceId) {
+      const connection = current(deviceId);
+      return {
+        url: connectionUrl(deviceId),
+        // Not the socket: the machine keeps it open for when this route is wanted again.
+        close: () => {},
+        ended: connection.ended,
+      };
+    },
+
+    drop,
+
+    close() {
+      connected.clear();
+      for (const socket of sockets) socket.terminate();
+      sockets.clear();
+    },
+  };
+}

@@ -1,8 +1,9 @@
 import { BRAND } from "@repo/contracts";
-import { boardUrlOf, loadConfig } from "./config.ts";
+import { boardUrlOf, loadConfig, serviceConfigs } from "./config.ts";
 import { RESTART_EXIT_CODE } from "./integrations/fleet/selfUpdate.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
+import { createSupervisor } from "./service/supervisor.ts";
 
 /** Set when running as an Electron utilityProcess; the desktop shell talks to us over it. */
 interface ParentPort {
@@ -42,4 +43,25 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   });
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Electron MessagePortMain, not window.postMessage
   parentPort?.postMessage({ type: "ready", url: server.url });
+}
+
+/**
+ * Runs this machine's background service as this process until it is told to stop: the runner and the local server,
+ * whichever are switched on (service/supervisor.ts).
+ */
+export async function runService(env: NodeJS.ProcessEnv): Promise<void> {
+  installLogStamp();
+  const supervisor = createSupervisor({
+    ...serviceConfigs(env),
+    start: (config, parts) => startServer(config, undefined, parts),
+    // As in runServer: a failure code is what makes systemd start it again, now on the new release.
+    onRestart: () => void shutdown(RESTART_EXIT_CODE),
+  });
+  async function shutdown(code = 0) {
+    await supervisor.close();
+    process.exit(code);
+  }
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
+  await supervisor.start();
 }

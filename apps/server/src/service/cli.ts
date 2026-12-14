@@ -3,20 +3,25 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir, userInfo } from "node:os";
 // POSIX paths whatever the host: services exist only on Linux and macOS, and tests run on Windows too.
 import { dirname, join } from "node:path/posix";
-import { BRAND, DEFAULT_RUNNER_PORT, brandEnv } from "@repo/contracts";
+import {
+  BRAND,
+  DEFAULT_RUNNER_PORT,
+  SERVER_LAUNCHER_NAME,
+  SERVICE_FLAG,
+  SYSTEMD_UNIT,
+  ServicePart,
+  brandEnv,
+  type ServerRole,
+  type ServiceSwitches,
+} from "@repo/contracts";
 import { defaultHomeDir } from "../config.ts";
 import { runningServer } from "../serverFile.ts";
-import {
-  LAUNCHD_LABEL,
-  SYSTEMD_UNIT,
-  launchdPlist,
-  systemdUnit,
-  type ServiceFile,
-  type ServiceSpec,
-} from "./definitions.ts";
+import { LAUNCHD_LABEL, launchdPlist, systemdUnit, type ServiceFile, type ServiceSpec } from "./definitions.ts";
+import { readSwitches, writeSwitches } from "./switches.ts";
 
-// `<id>-server service install | uninstall | status`: runs the runner as a background service of the user's, so it
-// outlives the SSH session or terminal that started it (docs/features/fleet.md#the-service).
+// `<id>-server service install | uninstall | status`: runs the runner and the local server as a background service of
+// the user's, so they outlive the SSH session or terminal that started them (docs/features/fleet.md#the-service).
+// `service runner | server on | off` switches each.
 
 interface CommandResult {
   status: number | null;
@@ -45,14 +50,22 @@ export interface ServiceDeps {
   readFile(path: string): string | null;
   /** The URL of the runner answering on the data dir, or null (none, or a board there). */
   runnerUrl(): Promise<string | null>;
+  /** The URL of the board answering on this machine's own data dir, whoever started it, or null. */
+  serverUrl(): Promise<string | null>;
+  switches(): ServiceSwitches;
+  setSwitches(switches: ServiceSwitches): void;
   sleep(ms: number): Promise<void>;
   out(line: string): void;
 }
 
 const READY_TIMEOUT_MS = 20_000;
+const SERVICE = `${SERVER_LAUNCHER_NAME} service`;
 
 /** The variables the service keeps from the shell that installed it. */
-const KEPT_ENV = ["PATH", brandEnv("HOME"), brandEnv("PORT"), brandEnv("BIND"), brandEnv("RELEASE_URL")];
+const KEPT_ENV = [
+  "PATH",
+  ...["HOME", "PORT", "BIND", "BOARD_HOME", "BOARD_PORT", "BOARD_BIND", "RELEASE_URL"].map((name) => brandEnv(name)),
+];
 
 function spec(deps: ServiceDeps, command: string[]): ServiceSpec {
   const environment: Record<string, string> = {};
@@ -62,7 +75,7 @@ function spec(deps: ServiceDeps, command: string[]): ServiceSpec {
   }
   // How the runner knows a service will start it again when it exits to update (integrations/fleet/selfUpdate.ts).
   environment[brandEnv("SERVICE")] = "1";
-  return { command: [...command, "--runner"], environment, logFile: join(deps.dataDir, "logs", "runner.log") };
+  return { command: [...command, SERVICE_FLAG], environment, logFile: join(deps.dataDir, "logs", "runner.log") };
 }
 
 function serviceFile(deps: ServiceDeps, command: string[]): ServiceFile {
@@ -203,33 +216,93 @@ async function install(deps: ServiceDeps, dryRun: boolean): Promise<number> {
 
   if (deps.platform === "linux" && !lingering(deps)) {
     const linger = deps.run("loginctl", ["enable-linger", deps.user]);
-    if (linger.status === 0) deps.out("Turned on linger, so the runner keeps running after you log out.");
+    if (linger.status === 0) deps.out("Turned on linger, so the service keeps running after you log out.");
     else {
       deps.out(
-        `Linger is off and couldn't be turned on (${(linger.stderr || "no permission").trim()}), so the runner stops ` +
+        `Linger is off and couldn't be turned on (${(linger.stderr || "no permission").trim()}), so the service stops ` +
           `when you log out. An admin can turn it on: sudo loginctl enable-linger ${deps.user}`,
       );
     }
   }
 
+  const switches = deps.switches();
+  let answering = true;
+  for (const part of ServicePart.options) {
+    if (!switches[part]) continue;
+    const url = await until(deps, () => urlOf(deps, part), Boolean);
+    if (url) deps.out(`The ${BRAND.name} ${NAMES[part]} is running at ${url}.`);
+    else {
+      deps.out(`The service is installed but the ${NAMES[part]} isn't answering yet; ${where(deps)}.`);
+      answering = false;
+    }
+  }
+  if (!switches.runner && !switches.server) deps.out("The runner and the local server are both switched off.");
+  return answering ? 0 : 1;
+}
+
+const NAMES: Record<ServicePart, string> = { runner: "runner", server: "local server" };
+
+const urlOf = (deps: ServiceDeps, part: ServicePart) => (part === "runner" ? deps.runnerUrl() : deps.serverUrl());
+
+/** Reads until it is as wanted or the time is up, and returns what was read last. */
+async function until<T>(deps: ServiceDeps, read: () => Promise<T>, wanted: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   for (;;) {
-    const url = await deps.runnerUrl();
-    if (url) {
-      deps.out(`The ${BRAND.name} runner is running at ${url}.`);
-      return 0;
-    }
-    if (Date.now() > deadline) break;
+    const value = await read();
+    if (wanted(value) || Date.now() > deadline) return value;
     await deps.sleep(500);
   }
-  deps.out(`The service is installed but the runner isn't answering yet; ${where(deps)}.`);
-  return 1;
+}
+
+/** `service runner | server on | off`. The running service follows the file; nothing here talks to it. */
+async function switchPart(deps: ServiceDeps, part: ServicePart, on: boolean, now: boolean): Promise<number> {
+  const name = NAMES[part];
+  const was = deps.switches();
+  // One that answers though the service has it off is someone else's: the desktop app's own, or one started by hand.
+  const other = on && !was[part] ? await urlOf(deps, part) : null;
+  const others = was.now.filter((ending) => ending !== part);
+  deps.setSwitches({ ...was, [part]: on, now: !on && now ? [...others, part] : others });
+  const path = servicePath(deps);
+  const unit = deps.readFile(path);
+  if (unit === null || !serviceRunning(deps)) {
+    const how = unit === null ? "once it is installed" : "once it runs";
+    deps.out(`The ${name} is switched ${on ? "on" : "off"} in the background service, ${how}: \`${SERVICE} install\`.`);
+    return 0;
+  }
+  if (!unit.includes(SERVICE_FLAG)) {
+    deps.out(
+      `Saved, but the installed service is from an earlier version and runs the runner alone. Install it again: ` +
+        `\`${SERVICE} install\`.`,
+    );
+    return 1;
+  }
+  if (other) {
+    deps.out(
+      `Another ${name} is running at ${other}, the app's own perhaps. The service starts its own when that ends.`,
+    );
+    return 0;
+  }
+  const url = await until(
+    deps,
+    () => urlOf(deps, part),
+    (found) => Boolean(found) === on,
+  );
+  if (on) {
+    deps.out(url ? `The ${name} is running at ${url}.` : `The ${name} isn't answering yet; ${where(deps)}.`);
+    return url ? 0 : 1;
+  }
+  deps.out(
+    url
+      ? `The ${name} still has runs going and stops when they have ended. To end them now: \`${SERVICE} ${part} off --now\`.`
+      : `The ${name} has stopped. What it holds is kept.`,
+  );
+  return 0;
 }
 
 function uninstall(deps: ServiceDeps): number {
   const path = servicePath(deps);
   if (!deps.exists(path)) {
-    deps.out("The runner service isn't installed.");
+    deps.out("The service isn't installed.");
     return 0;
   }
   if (deps.platform === "darwin") {
@@ -241,7 +314,7 @@ function uninstall(deps: ServiceDeps): number {
     deps.removeFile(path);
     must(deps, "systemctl", ["--user", "daemon-reload"]);
   }
-  deps.out(`Stopped the runner and removed ${path}. Its data dir, ${deps.dataDir}, is kept.`);
+  deps.out(`Stopped the service and removed ${path}. The data dirs are kept (the runner's is ${deps.dataDir}).`);
   if (deps.platform === "linux" && lingering(deps)) {
     deps.out(`Linger stays on, as other services may need it: sudo loginctl disable-linger ${deps.user} turns it off.`);
   }
@@ -260,20 +333,40 @@ async function status(deps: ServiceDeps): Promise<number> {
     const active = deps.run("systemctl", ["--user", "is-active", SYSTEMD_UNIT]).stdout.trim() || "unknown";
     const enabled = deps.run("systemctl", ["--user", "is-enabled", SYSTEMD_UNIT]).stdout.trim() || "unknown";
     deps.out(`systemd: ${active}, ${enabled}`);
-    deps.out(`Linger: ${lingering(deps) ? "on" : "off (the runner stops when you log out)"}`);
+    deps.out(`Linger: ${lingering(deps) ? "on" : "off (the service stops when you log out)"}`);
   }
-  const url = await deps.runnerUrl();
-  deps.out(`Runner: ${url ? `answering at ${url}` : "not answering"}`);
-  if (installed && !url) deps.out(`The service is installed but the runner isn't answering; ${where(deps)}.`);
-  return installed && url ? 0 : 1;
+  const switches = deps.switches();
+  let healthy = installed;
+  for (const part of ServicePart.options) {
+    const url = await urlOf(deps, part);
+    const label = part === "runner" ? "Runner" : "Local server";
+    deps.out(`${label}: switched ${switches[part] ? "on" : "off"}, ${url ? `answering at ${url}` : "not answering"}`);
+    if (switches[part] && !url) {
+      healthy = false;
+      if (installed) deps.out(`The service is installed but the ${NAMES[part]} isn't answering; ${where(deps)}.`);
+    }
+  }
+  return healthy ? 0 : 1;
+}
+
+const USAGE = `Usage: ${SERVICE} install [--dry-run] | uninstall | status | runner on|off [--now] | server on|off [--now]`;
+
+/** The part and state `args` ask for, or null when they aren't a switch. */
+function switchOf(args: string[]): { part: ServicePart; on: boolean; now: boolean } | null {
+  const [name, state, ...flags] = args;
+  const part = ServicePart.safeParse(name);
+  if (!part.success || (state !== "on" && state !== "off")) return null;
+  const now = flags.length === 1 && flags[0] === "--now" && state === "off";
+  return flags.length === 0 || now ? { part: part.data, on: state === "on", now } : null;
 }
 
 export async function runServiceCommand(args: string[], deps: ServiceDeps = defaultDeps()): Promise<number> {
   const [command, ...flags] = args;
   const dryRun = flags.includes("--dry-run");
   const unknown = flags.find((flag) => flag !== "--dry-run" || command !== "install");
-  if (!command || !["install", "uninstall", "status"].includes(command) || unknown !== undefined) {
-    deps.out(`Usage: ${BRAND.id}-server service install [--dry-run] | uninstall | status`);
+  const change = switchOf(args);
+  if (!change && (!command || !["install", "uninstall", "status"].includes(command) || unknown !== undefined)) {
+    deps.out(USAGE);
     return 2;
   }
   if (!supported(deps.platform)) {
@@ -283,6 +376,7 @@ export async function runServiceCommand(args: string[], deps: ServiceDeps = defa
     return 1;
   }
   try {
+    if (change) return await switchPart(deps, change.part, change.on, change.now);
     if (command === "install") return await install(deps, dryRun);
     if (command === "uninstall") return uninstall(deps);
     return await status(deps);
@@ -307,6 +401,11 @@ function defaultDeps(): ServiceDeps {
   const env = process.env;
   // Not loadConfig, which makes the folder: `status` or a dry run shouldn't leave one behind.
   const dataDir = env[brandEnv("HOME")] ?? defaultHomeDir("runner");
+  const boardDir = env[brandEnv("BOARD_HOME")] ?? defaultHomeDir("board");
+  const answering = async (dir: string, role: ServerRole) => {
+    const running = await runningServer(dir);
+    return running?.health.role === role ? running.url : null;
+  };
   return {
     platform: process.platform,
     env,
@@ -331,10 +430,10 @@ function defaultDeps(): ServiceDeps {
     removeFile: (path) => rmSync(path, { force: true }),
     exists: existsSync,
     readFile: (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
-    runnerUrl: async () => {
-      const running = await runningServer(dataDir);
-      return running?.health.role === "runner" ? running.url : null;
-    },
+    runnerUrl: () => answering(dataDir, "runner"),
+    serverUrl: () => answering(boardDir, "board"),
+    switches: () => readSwitches(dataDir),
+    setSwitches: (switches) => writeSwitches(dataDir, switches),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     out: (line) => console.log(line),
   };

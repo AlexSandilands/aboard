@@ -515,6 +515,8 @@ async function start(argv: string[]): Promise<void> {
     env[brandEnv("DEMO")] = "1";
     // A folder that doesn't exist: no T3 Code install is detected, so nothing reaches the user's T3 threads.
     env.T3CODE_HOME = join(home, "no-t3");
+    // Nor is the user's own runner looked for, which would keep the sandbox's board from hosting one.
+    env[brandEnv("RUNNER_HOME")] = join(home, "no-runner");
     // A home of its own: installing or syncing skills writes `<home>/.claude/skills`, never the user's.
     env[brandEnv("USER_HOME")] = join(home, "user");
     // Vite serves the UI; a stale build in apps/web/dist would only confuse.

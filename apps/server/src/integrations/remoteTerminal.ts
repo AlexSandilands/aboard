@@ -125,6 +125,8 @@ export function ownMcpArgs(cli: string, url: string): string | null {
 export function runnerPortOf(routes: readonly MachineRoute[]): number {
   for (const route of routes) {
     if (route.kind === "ssh") return route.remotePort;
+    // The machine opened that one: it says nothing of where the runner listens.
+    if (route.kind === "socket") continue;
     try {
       const url = new URL(route.url);
       if (url.protocol === "http:" && url.port) return Number(url.port);

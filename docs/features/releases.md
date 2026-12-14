@@ -168,8 +168,8 @@ read from the root `package.json` `repository`; it also writes `resources/app-up
 is where the updater looks. It never uploads anything itself (`publish: "never"`). How the app uses the feed:
 [desktop](desktop.md#updates).
 
-`server` runs beside them on `ubuntu-latest`: it stamps the version, runs `pnpm server:package`, which bundles the
-server and builds one tarball per platform with a pinned Node runtime
+`server` runs beside them on `ubuntu-latest`: it stamps the version, runs `pnpm server:package`, which builds
+the web app, bundles the server and builds one tarball per platform with a pinned Node runtime
 ([Fleet](fleet.md#the-release)), and uploads them with `SHA256SUMS-server.txt` and
 `install-runner.sh`, which the same command writes for that version. The bundle is plain JavaScript, so one Linux
 runner builds the macOS tarball too.

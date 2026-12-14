@@ -30,6 +30,7 @@ console.log(`bundled ${outdir}/server.mjs`);
 if (tarballs) {
   await buildServerTarballs({
     distDir: outdir,
+    webDir: `${root}../web/dist`,
     outDir: `${root}release`,
     cacheDir: `${root}node_modules/.cache/node-runtime`,
     version: BRAND.version,

@@ -38,7 +38,7 @@ function world(routes: MachineRoute[] = [ssh, tailnet]) {
       const handle: RouteHandle = {
         url: `http://${route.kind}.test`,
         close: () => closed.push(route.kind),
-        ended: new Promise<void>((resolve) => end.set(route.kind, resolve)),
+        ended: new Promise<string>((resolve) => end.set(route.kind, () => resolve("The tunnel closed"))),
       };
       return Promise.resolve(handle);
     },
@@ -175,7 +175,7 @@ describe("a machine's link", () => {
     });
     await vi.advanceTimersByTimeAsync(0);
     link.close();
-    finish({ url: "http://ssh.test", close: () => closed.push("ssh"), ended: new Promise<void>(() => {}) });
+    finish({ url: "http://ssh.test", close: () => closed.push("ssh"), ended: new Promise<string>(() => {}) });
     await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 2);
     expect(closed).toEqual(["ssh"]);
     expect(link.url()).toBeNull();

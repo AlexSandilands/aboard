@@ -15,7 +15,6 @@ import {
   type MachineProjectState,
   type MachineProjectView,
   type MachineProjectsView,
-  type Project,
   type SetMachineCheckoutRequest,
   remoteRepo,
 } from "@repo/contracts";
@@ -24,7 +23,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { messageOf, type Logger } from "../util.ts";
-import { remoteIdentity } from "./checkouts.ts";
+import { repositoryOf } from "./repositoryOf.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { ProjectChecks } from "./projectChecks.ts";
 import type { RemoteWork } from "./remoteWork.ts";
@@ -73,18 +72,10 @@ export function createMachineProjects(deps: {
   const cloneKey = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
 
-  const remoteOf = async (project: Project): Promise<{ remote: string; remoteUrl: string } | null> => {
-    if (!project.workspaceRoot) return null;
-    const result = await deps.runGit(["remote", "get-url", "origin"], project.workspaceRoot).catch(() => null);
-    const remoteUrl = result?.code === 0 ? result.stdout.trim() : "";
-    const remote = remoteUrl ? remoteIdentity(remoteUrl) : null;
-    return remote ? { remote, remoteUrl } : null;
-  };
-
   /** The project as a machine knows it, with its repository; throws for one with none, which needs no folder. */
   const copiedOf = async (projectId: string): Promise<CopiedProject & { remote: string; remoteUrl: string }> => {
     const project = deps.services().projects.get(projectId);
-    const found = await remoteOf(project);
+    const found = await repositoryOf(project, deps.runGit);
     if (!found)
       throw new AppError("VALIDATION", `${project.title} has no repository, so it needs no folder on a machine`);
     return { id: project.id, title: project.title, ...found };
@@ -209,7 +200,7 @@ export function createMachineProjects(deps: {
       const reported = new Map((report ?? []).map((c) => [c.projectId, c]));
       const projects: MachineProjectView[] = [];
       for (const project of deps.services().projects.list()) {
-        const found = await remoteOf(project);
+        const found = await repositoryOf(project, deps.runGit);
         if (!found) continue;
         const checkout = reported.get(project.id);
         let clone = clones.get(cloneKey(machineId, project.id));
