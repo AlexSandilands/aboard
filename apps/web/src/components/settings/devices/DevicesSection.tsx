@@ -6,7 +6,7 @@ import { Input } from "~/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { useNow } from "~/hooks/useNow";
 import { useDevices, useRenameDevice, useRevokeDevice, useSignOutOthers } from "~/state/devices";
-import { useFleet, useMachineFocus } from "~/state/fleet";
+import { machineAnchor, useFleet, useMachineFocus } from "~/state/fleet";
 import { useJoinCode } from "~/state/joinCodes";
 import { AddMachineDialog } from "../fleet/AddMachineDialog";
 import { Callout, Part, ToneBadge } from "../fleet/parts";
@@ -20,7 +20,7 @@ function useOpenMachine() {
   const openSettings = useOpenSettings();
   return (id: string) => {
     useMachineFocus.getState().focus(id, "card");
-    openSettings("integrations.fleet");
+    openSettings(machineAnchor(id));
   };
 }
 
@@ -123,18 +123,20 @@ function DeviceRow({ device, current, now }: { device: ListedDevice; current: st
               {view.online === null ? null : (
                 <StatusDot tone={view.online ? "success" : "muted"} label={view.online ? "Online" : "Offline"} />
               )}
-              <span className="min-w-0 text-sm font-medium break-words">{view.name}</span>
-              {/* A machine is called what its card in the Fleet says. */}
-              {device.kind === "runner" ? null : (
-                <Button
-                  size="icon-micro"
-                  variant="ghost-muted"
-                  aria-label={`Rename ${view.name}`}
-                  onClick={() => setDoing("rename")}
-                >
-                  <PencilIcon className="size-3" />
-                </Button>
-              )}
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 text-sm font-medium break-words">{view.name}</span>
+                {/* A machine is called what its card in the Fleet says. */}
+                {device.kind === "runner" ? null : (
+                  <Button
+                    size="icon-micro"
+                    variant="ghost-muted"
+                    aria-label={`Rename ${view.name}`}
+                    onClick={() => setDoing("rename")}
+                  >
+                    <PencilIcon className="size-3" />
+                  </Button>
+                )}
+              </span>
               {view.badge ? <ToneBadge tone={view.badge.tone}>{view.badge.label}</ToneBadge> : null}
             </span>
           )}

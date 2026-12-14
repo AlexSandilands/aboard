@@ -319,7 +319,8 @@ export function useAddMachineProjectToT3() {
 
 /**
  * A machine to open and bring into view on the Fleet page, set by whatever sends the user there to do something
- * about it: the part that connects its T3 Code, or the whole card. The page clears it once shown.
+ * about it: the part that connects its T3 Code, or the whole card, which Settings itself scrolls to when it is opened
+ * at `machineAnchor`. The page clears it once shown.
  */
 export const useMachineFocus = create<{
   id: string | null;
@@ -330,6 +331,9 @@ export const useMachineFocus = create<{
   part: "t3",
   focus: (id, part = "t3") => set({ id, part }),
 }));
+
+/** The settings target of a machine's card. */
+export const machineAnchor = (id: string): string => `integrations.fleet.machine.${id}`;
 
 // --- This board's own runner, for another board (docs/features/fleet.md#a-board-that-is-also-a-runner) ---
 
