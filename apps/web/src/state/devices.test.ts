@@ -14,6 +14,7 @@ const device = (id: string): ListedDevice => ({
 });
 
 const fetched = vi.fn<typeof fetch>();
+const setItem = vi.fn<Storage["setItem"]>();
 let client: QueryClient;
 const listed = () => client.getQueryData<DeviceList>(devicesKey)?.devices.map((d) => d.id);
 const answer = (status: number, body: unknown) =>
@@ -23,11 +24,14 @@ const answer = (status: number, body: unknown) =>
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetched);
+  // Node 24 has no sessionStorage of its own, and `api` looks there for the board's token.
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem });
   client = new QueryClient();
   client.setQueryData<DeviceList>(devicesKey, { devices: [device("a"), device("b")], current: null });
 });
 afterEach(() => {
   fetched.mockReset();
+  setItem.mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -48,6 +52,7 @@ it("lists a new credential's device, and keeps the credential out of the query c
       .map((m) => m.state),
   ];
   expect(JSON.stringify(kept)).not.toContain("the-secret");
+  expect(setItem).not.toHaveBeenCalled();
   // Nor is it sent anywhere, the address of a request included.
   expect(JSON.stringify(fetched.mock.calls)).not.toContain("the-secret");
 });
