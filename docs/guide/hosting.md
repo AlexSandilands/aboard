@@ -185,21 +185,10 @@ claude mcp add --transport http aboard https://<address>/mcp --header "Authoriza
 
 A computer of yours can connect to the server and hold tasks for it. The server never has to reach your computer.
 
-1. Open the server's address and sign in. In the browser's console on that page, run:
-
-   ```js
-   await (
-     await fetch("/api/devices", {
-       method: "POST",
-       headers: { "content-type": "application/json" },
-       body: JSON.stringify({ kind: "runner", name: "Laptop" }),
-     })
-   ).json();
-   ```
-
-   The answer has the machine's `token`, which is shown only once.
-2. On the machine, [with the runner installed](fleet.md#a-machine-that-connects-by-itself), run
-   `aboard-server connect https://<address>` and paste the token when it asks.
+1. Open the server's address, sign in, and click **Add machine** in **Settings → Integrations → Fleet**.
+2. On the machine, run the two commands it shows. The first installs the runner, the second connects it with a code that
+   works once, for ten minutes. [More about it](fleet.md#a-machine-that-connects-by-itself), and what to do with
+   [a machine you wiped](fleet.md#a-machine-you-wiped-or-reinstalled).
 3. In **Settings → Agents → Providers**, switch on the agents your machines should use, such as Claude Code. Until one is
    on, Sail starts nothing.
 4. In **Settings → Fleet**, set up your projects on the machine and sign its agents in

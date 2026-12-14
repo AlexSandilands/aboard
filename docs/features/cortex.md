@@ -108,7 +108,8 @@ and give the agent its `token`:
 claude mcp add --transport http aboard https://<railway address>/mcp --header "Authorization: Bearer <token>"
 ```
 
-A machine's credential is made the same way, with `kind: "runner"`.
+A machine gets its credential by [joining with a code](fleet.md#joining-with-a-code). One for a script is made the same
+way as above, with `kind: "runner"`.
 
 Devices aren't in the board's own [backup file](backup.md): on a server filled from one, the owner signs in and adds them
 again. The [bucket](#the-image) has the whole database, devices included, so a server restored from it takes the same
@@ -131,7 +132,8 @@ open. A test lists every other route that writes, so a new one has to be put on 
 2. The peer is this computer or, with `BIND=public`, on a private network, which is where a host's proxy comes from.
 3. The proxy's headers are right ([below](#behind-a-proxy)).
 4. `Host` is the server's own address, and so is `Origin` when there is one. A write with a browser's cookie needs one.
-5. The sign-in pages need no credential. Everything else does, a path that doesn't exist included. A page goes to
+5. The sign-in pages need no credential, nor does `/fleet/join`, where [a machine trades a code for one](#machines).
+   Everything else does, a path that doesn't exist included. A page goes to
    sign in; a program gets a 401.
 
 A 401 means there is no valid credential, a 403 that this one, or this caller, may not.
@@ -212,14 +214,14 @@ daily backups and the bucket came along: Railway's docs don't say that they do. 
 
 ### Machines
 
-A machine at home can't be reached from the cloud, so it connects by itself: the owner makes it a `runner`
-[device](#devices), and the machine runs
+A machine at home can't be reached from the cloud, so it connects by itself: the owner clicks **Add machine** in the Fleet,
+which gives them a code, and the machine runs
 
 ```sh
-aboard-server connect https://<address>
+aboard-server connect https://<address> <code>
 ```
 
-and is given that device's token. From then on it is a machine of this board's [Fleet](fleet.md#a-machine-that-connects-by-itself),
+It swaps the code for a `runner` [device](#devices) of its own ([how](fleet.md#joining-with-a-code)). From then on it is a machine of this board's [Fleet](fleet.md#a-machine-that-connects-by-itself),
 which has how the connection works, what it may ask for and how it ends. The server never dials a machine or logs in to
 one, so adding one by address, pairing code or SSH is refused with a `CONFLICT` that says what to do instead. The
 [Docker image](#the-image) needs nothing for it: the connection arrives at the address everything else does.
