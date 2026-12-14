@@ -209,6 +209,48 @@ describe("a task a machine holds", () => {
     expect(text("released", { machine: "engine", lost: true })).toBe("took this back: engine no longer has it");
   });
 
+  it("says what became of a machine that went away, in full", () => {
+    expect(text("machine_disconnected", { machine: "engine", sailOff: true })).toBe(
+      "lost contact with engine and turned Sail off for this",
+    );
+    expect(text("machine_disconnected", { machine: "engine", sailOff: false })).toBe("lost contact with engine");
+    expect(text("machine_reconnected", { machine: "engine" })).toBe("reached engine again");
+    expect(text("reassigned", { from: "engine", to: "laptop" })).toBe("reassigned this from engine to laptop");
+    const late = {
+      machine: "engine",
+      changes: [{ what: "moved it from in_progress to review" }, { what: "wrote a note", text: "One\n\nTwo" }],
+    };
+    expect(describeEvent(event("late_update_refused", late), ctx)).toMatchObject({
+      text: "didn't apply what engine did after it lost this",
+      quote: "- moved it from in_progress to review\n- wrote a note:\n\n  One\n\n  Two",
+    });
+    const gaveUp = {
+      machine: "engine",
+      stopped: ["Review locally"],
+      left: [],
+      pushed: [{ branch: "feat", count: 3, commits: [{ sha: "abcdef1234", subject: "wip" }] }],
+      kept: [{ path: "/w/a", branch: "feat", why: "uncommitted", detail: "it was in the middle of a merge" }],
+    };
+    expect(describeEvent(event("machine_gave_up", gaveUp), ctx).quote).toBe(
+      [
+        "- Stopped Review locally",
+        "- Pushed 3 commits to `feat`",
+        "  - `abcdef1` wip",
+        "  - and 2 more",
+        "- Not pushed, still in `/w/a`: it was in the middle of a merge",
+      ].join("\n"),
+    );
+    expect(text("machine_gave_up", { ...gaveUp, stays: true })).toBe(
+      "stopped the work on engine for a reassign that failed, so this stays there",
+    );
+    expect(text("branch_forked", { machine: "engine", branch: "feat-laptop", from: "feat", base: "abcdef1234" })).toBe(
+      "forked feat-laptop from feat at abcdef1",
+    );
+    expect(text("branch_forked", { machine: "engine", branch: null, from: null, base: null })).toBe(
+      "found nothing pushed by engine to go on from, so this starts on a new branch",
+    );
+  });
+
   it("says a finished task came back by itself, naming the worktrees the machine kept", () => {
     expect(text("released", { machine: "engine", handedBack: "done", kept: [] })).toBe("handed this back: done");
     expect(text("released", { machine: "engine", handedBack: "wont_do", kept: [] })).toBe("handed this back: won't do");

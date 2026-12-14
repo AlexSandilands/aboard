@@ -5,7 +5,7 @@ import {
   agentAtWorkOn,
   codeMachineOf,
   handsOverAtLaunch,
-  fleetTaskPath,
+  fleetTaskCodePath,
   machineT3Unavailable,
   movesForCode,
   taskLabel,
@@ -203,7 +203,7 @@ export function createLaunchHandOver(deps: {
   const codeState = async (task: TaskSummary, from: Where): Promise<TaskCodeState> => {
     const s = deps.services();
     if (from) {
-      const res = await deps.fleet().request(from.id, `${fleetTaskPath(task.id)}/code`, { method: "GET" });
+      const res = await deps.fleet().request(from.id, fleetTaskCodePath(task.id), { method: "GET" });
       if (!res.ok) throw new AppError("CONFLICT", `${from.name} couldn't say what of ${taskLabel(task)} is pushed`);
       return TaskCodeState.parse(await res.json());
     }

@@ -40,7 +40,8 @@ A task is named by `"#42"`, `"42"` or its uuid, and one a connected machine numb
 ([numbering](task-lifecycle.md#numbering)); results print numbers with `taskLabel`, so they read `#E7` too. A task
 a machine holds says so in its header (`Held by: engine (…)`, with how many of the board's edits are waiting), and
 a change made to it through the board's tools goes through that machine
-([Fleet](fleet.md#edits-from-the-board)).
+([Fleet](fleet.md#edits-from-the-board)). One that was reassigned from another machine has a `Branch:` line with the
+branch its work goes on and the ones to leave alone ([Fleet](fleet.md#handover-branches)).
 
 On a runner the same tools are served, wrapped by `mcp/runnerTools.ts`: they act on the tasks the runner holds,
 pass a read of anything else to the board, and refuse a change to anything else

@@ -276,9 +276,10 @@ export interface SailService {
   keepFromMachine(run: SailRun, machine: RunMachine): void;
   /**
    * Ends, as failed, the runs a machine's own Sail has going as the board last heard: the machine was removed, or
-   * its database replaced, so nothing will end them. Returns how many.
+   * its database replaced, so nothing will end them. With `taskId`, only those on a task the machine lost: that is the
+   * user's own doing, so they ask for nothing. Returns how many.
    */
-  endMachineRuns(machineId: string, error: string): number;
+  endMachineRuns(machineId: string, error: string, taskId?: string): number;
   /** Says Sail changed without changing anything here: what a connected machine has of it did. */
   touch(): void;
   /** A connected machine's Sail limits: its own once set, else the board's (`own: false`). */
@@ -1483,8 +1484,10 @@ export function createSailService(
     },
     machineLimits: (machineId) => machineLimitsOf(machineId),
     touch: () => core.write((fx) => fx.sail()),
-    endMachineRuns(machineId, error) {
-      const stranded = repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter((r) => r.machine?.id === machineId);
+    endMachineRuns(machineId, error, taskId) {
+      const stranded = repos.sailRuns
+        .withStatus(SAIL_ACTIVE_STATUSES)
+        .filter((r) => r.machine?.id === machineId && (taskId === undefined || r.taskId === taskId));
       if (stranded.length === 0) return 0;
       core.write((fx) => {
         const at = nowIso();
@@ -1493,13 +1496,13 @@ export function createSailService(
             ...run,
             status: "failed",
             error,
-            needsAttention: run.taskId !== null,
+            needsAttention: run.taskId !== null && taskId === undefined,
             finishedAt: at,
             updatedAt: at,
           };
           repos.sailRuns.update(failed);
           logRun(fx, failed);
-          notifyEnded(failed);
+          if (taskId === undefined) notifyEnded(failed);
         }
         fx.sail();
       });

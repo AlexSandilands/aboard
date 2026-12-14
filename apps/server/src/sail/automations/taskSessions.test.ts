@@ -1,11 +1,11 @@
-import { SAIL_ORCHESTRATE, canRetryRun, type PlanInput, type PrSnapshot } from "@repo/contracts";
+import { SAIL_ORCHESTRATE, canRetryRun, type PlanInput, type PrSnapshot, type TaskLink } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { WorktreeHeadError, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { orchestrate } from "./orchestrate.ts";
-import { SAIL_TASK_SESSIONS, taskSessions } from "./taskSessions.ts";
+import { SAIL_TASK_SESSIONS, sessionWorkspace, taskSessions } from "./taskSessions.ts";
 
 const plan: PlanInput = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const MINUTE = 60_000;
@@ -381,5 +381,18 @@ describe("start_task_session's refusals", () => {
     expect(refused(() => ask())).toMatch(/already asked for .* one session per task per hour/);
     vi.setSystemTime(Date.now() + 61 * MINUTE);
     expect(refused(() => ask())).toBeNull();
+  });
+});
+
+describe("where a session works", () => {
+  it("goes on on a reassigned task's branch until its pull request has merged", () => {
+    const task = {
+      links: [] as TaskLink[],
+      integrationBranch: "epic/1-big",
+      workingBranch: { name: "feat/thing", from: "old", base: SHA, retired: ["old"] },
+    };
+    expect(sessionWorkspace(task)).toEqual({ workspace: { branch: "feat/thing" } });
+    const merged = { kind: "pr", snapshot: pr({ state: "merged" }) } as unknown as TaskLink;
+    expect(sessionWorkspace({ ...task, links: [merged] })).toEqual({ workspace: { prBase: "epic/1-big" } });
   });
 });

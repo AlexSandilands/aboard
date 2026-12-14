@@ -42,6 +42,8 @@ export interface FleetService {
   remove(id: string): void;
   /** Keeps what the machine said of itself, stamped with now. A machine removed meanwhile is ignored. */
   observe(id: string, seen: MachineObservation): MachineRecord | null;
+  /** Stamps the machine as heard from now. One removed meanwhile is ignored. */
+  seen(id: string): void;
   /** Fixes the prefix for good: a task now carries it. */
   fixPrefix(id: string): MachineRecord;
   /** A prefix no machine has, from `name`. */
@@ -95,6 +97,7 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
           platform: null,
           logins: null,
           lastSeenAt: null,
+          disconnectedAt: null,
           createdAt: core.now().toISOString(),
         };
         repo.insert(machine);
@@ -146,6 +149,13 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
         };
         repo.update(next);
         return next;
+      });
+    },
+
+    seen(id) {
+      core.write(() => {
+        const machine = repo.get(id);
+        if (machine) repo.update({ ...machine, lastSeenAt: core.now().toISOString() });
       });
     },
 

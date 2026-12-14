@@ -66,6 +66,11 @@ export const MachineCapability = z.enum([
    */
   "prerequisiteFixes",
   /**
+   * Takes a task over from another machine, on a fresh branch (`HandOverRequest.fork`), stops what works on a task
+   * (`/stop`) and gives up one it lost (`/give-up`): fleet.md#reassigning-a-task.
+   */
+  "reassign",
+  /**
    * `POST /fleet/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
    * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
    */

@@ -53,6 +53,8 @@ export interface ConnectionsDeps {
   admit: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => void;
   /** The connection is in place: make it the machine's route and use it. */
   joined: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => void;
+  /** The machine connected as `deviceId` said it is online and ready. Not called for a connection another one replaced. */
+  heartbeat?: (deviceId: string) => void;
   pingEveryMs?: number;
   log?: Logger;
 }
@@ -65,7 +67,7 @@ interface Connection {
   ended: Promise<string>;
 }
 
-function createConnection(socket: WebSocket): Connection {
+function createConnection(socket: WebSocket, onHeartbeat: () => void): Connection {
   let lastId = 0;
   const waiting = new Map<number, { resolve: (res: Response) => void; reject: (error: Error) => void }>();
   const write = (head: BoardFrame, body?: Uint8Array) => socket.send(encodeFrame(head, body));
@@ -74,6 +76,7 @@ function createConnection(socket: WebSocket): Connection {
     const frame = decodeFrame(MachineFrame, bytesOf(data));
     // Nothing else is a machine's to send; one that does isn't speaking our protocol.
     if (!frame) return socket.terminate();
+    if (frame.head.type === "heartbeat") return onHeartbeat();
     const { id, status, headers } = frame.head;
     const call = waiting.get(id);
     // Its asker gave up waiting.
@@ -158,7 +161,9 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
     async accept(device, socket) {
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
-      const connection = createConnection(socket);
+      const connection = createConnection(socket, () => {
+        if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id);
+      });
       keepAlive(socket, deps.pingEveryMs ?? PING_EVERY_MS, () => {
         if (!deps.active(device.id)) connection.end(REVOKED);
       });

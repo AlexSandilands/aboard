@@ -557,7 +557,7 @@ function HeldOfflineCallout({ task }: { task: TaskDetail }) {
   if (placement.state !== "held" || !placement.offline) return null;
   return (
     <div className="shrink-0 px-3 pt-2">
-      <MachineOfflineCallout placement={placement} />
+      <MachineOfflineCallout placement={placement} sail={task.sail === true} />
     </div>
   );
 }

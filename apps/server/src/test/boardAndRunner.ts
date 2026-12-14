@@ -28,6 +28,12 @@ export interface PairOptions {
   runnerWorktreesDir?: string;
 }
 
+/** The link to a machine added beside the first: `answering` runs before an answer of its reaches the board. */
+interface OtherLink {
+  up: boolean;
+  answering: ((path: string) => Promise<void>) | null;
+}
+
 /**
  * A board and a runner, each the real app on its own in-memory database, paired and connected. The board's
  * requests to the runner are handed straight to the runner's app; `net.up = false` makes them fail as a machine
@@ -75,7 +81,23 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   });
   runner.services.settings.update({ machineName: "engine" });
 
+  /** The machines added beside the first one (`addRunner`), by host. */
+  const others = new Map<string, { app: ReturnType<typeof createTestHarness>; net: OtherLink }>();
+
   const fetchFn = (async (input: string, init?: RequestInit) => {
+    const other = others.get(new URL(input).host);
+    if (other) {
+      const { signal: _signal, ...rest } = init ?? {};
+      const { pathname, search, host } = new URL(input);
+      if (!other.net.up) throw new TypeError("fetch failed");
+      const res = await other.app.request(`${pathname}${search}`, {
+        ...rest,
+        headers: { ...Object.fromEntries(new Headers(init?.headers)), host },
+      });
+      await other.net.answering?.(pathname);
+      if (!other.net.up) throw new TypeError("fetch failed");
+      return res;
+    }
     if (!net.up) throw new TypeError("fetch failed");
     const url = new URL(input);
     net.sent.push({ path: url.pathname, method: init?.method ?? "GET" });
@@ -129,12 +151,33 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     clock.now = new Date(clock.now.getTime() + 60_000);
     await board.integrations.fleet.check(machine.id).catch(() => {});
   };
+  /** Connects one more machine, with a link of its own. Its projects' folders are the test's to set up. */
+  const addRunner = async (name: string, own: { worktreesDir?: string; integrations?: IntegrationOverrides } = {}) => {
+    const app = createTestHarness({
+      role: "runner",
+      ...(own.worktreesDir ? { worktreesDir: own.worktreesDir } : {}),
+      integrations: { now: () => clock.now, readRemote: () => null, ...own.integrations },
+    });
+    app.services.settings.update({ machineName: name });
+    const host = `100.101.102.${110 + others.size}:4318`;
+    const reach: OtherLink = { up: true, answering: null };
+    others.set(host, { app, net: reach });
+    const added = await board.integrations.fleet.connect({
+      via: "code",
+      url: `http://${host}`,
+      code: app.services.fleetAuth.createPairingCode().code,
+    });
+    if (!added.machine) throw new Error(`${name} didn't pair`);
+    await board.integrations.fleet.check(added.machine.id);
+    return { app, machine: added.machine, net: reach };
+  };
   const stop = () => {
+    for (const { app } of others.values()) app.integrations.runnerHost.bridge.wake();
     board.integrations.fleet.stop();
     board.integrations.fleetSync.stop();
     // The fake fetch can't abort the runner's side of a held read of the log, which would wait out its 8 seconds while
     // the next test files run in this worker (as a tracked job: loopMonitor.test.ts).
     runner.integrations.runnerHost.bridge.wake();
   };
-  return { board, runner, machine, net, clock, cloned, sync, link, stop, setUpFor };
+  return { board, runner, machine, net, clock, cloned, sync, link, stop, setUpFor, addRunner };
 }

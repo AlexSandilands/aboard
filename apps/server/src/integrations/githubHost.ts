@@ -315,6 +315,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
   const api: GithubApi = createGithubApi({ tokens, rateLimits, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const gh = createGhStatus(runGh);
   const repoPrs = createGithubRepoPrs(api);
+  const reads = createGithubReads(api);
   const ci = createGithubCi(api);
   const timers: NodeJS.Timeout[] = [];
 
@@ -472,7 +473,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       createRepo: true,
       ci: true,
     },
-    ...createGithubReads(api),
+    ...reads,
     async listChecks(ref, headSha) {
       await requireSignedIn(ref.host);
       return asAppError(() => ci.listChecks(ref, headSha), "GitHub couldn't list the checks: ");
@@ -730,6 +731,33 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
               title: input.title,
               body: input.body,
               draft: true,
+            },
+          }),
+        );
+        if (!created.success) throw new Error("GitHub returned an unexpected PR shape");
+        return { ...created.data.createPullRequest.pullRequest, created: true };
+      });
+    },
+    async continuePr(ref, head) {
+      await requireSignedIn(ref.host);
+      const [owner, name] = splitRepo(ref.repo);
+      return asAppError(async () => {
+        const old = await reads.getPr(ref);
+        const parsed = EpicPrData.safeParse(await api.graphql(ref.host, EPIC_PR_QUERY, { owner, name, head }));
+        if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+        const { repository } = parsed.data;
+        const open = repository.pullRequests.nodes.find((pr) => pr?.baseRefName === old.baseRef);
+        if (open) return { number: open.number, url: open.url, created: false };
+        const carriesOn = `Carries on from #${old.number}, whose branch \`${old.headRef}\` is left as it is.`;
+        const created = CreatedPr.safeParse(
+          await api.graphql(ref.host, CREATE_PR_MUTATION, {
+            input: {
+              repositoryId: repository.id,
+              baseRefName: old.baseRef,
+              headRefName: head,
+              title: old.title,
+              body: [old.body.trim(), carriesOn].filter(Boolean).join("\n\n"),
+              draft: old.draft,
             },
           }),
         );

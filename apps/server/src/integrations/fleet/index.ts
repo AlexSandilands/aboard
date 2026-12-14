@@ -73,6 +73,8 @@ export interface FleetDeps {
    * 30 seconds), so what was given up on while it seemed up is looked at again too.
    */
   onConnected?: (id: string) => void;
+  /** The machine was heard from, over any route: its heartbeat, an answer, a check of its link (contact.ts). */
+  onHeard?: (id: string) => void;
   log?: Logger;
 }
 
@@ -86,6 +88,8 @@ export interface FleetIntegration {
   admit(device: ConnectingDevice, descriptor: MachineDescriptor): void;
   /** A machine's connection is in place: adds the machine, or gives the one it is its new way in, and uses it. */
   joined(device: ConnectingDevice, descriptor: MachineDescriptor): void;
+  /** The machine connected with the credential of `deviceId` said it is online and ready. */
+  heartbeat(deviceId: string): void;
   /** Ends the connection a credential just revoked had opened, rather than at its next use. */
   credentialRevoked(deviceId: string): void;
   /** Forgets an install that has ended. One still running is left alone. */
@@ -364,6 +368,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       .list()
       .find((m) => m.id === id);
     if (!entry || !machine) return;
+    deps.onHeard?.(id);
     const { descriptor } = found;
     entry.capabilities = descriptor.capabilities;
     entry.updatesWithApp = descriptor.updatesWithApp;
@@ -498,7 +503,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       throw new AppError("CONFLICT", `${machine.name} isn't connected. ${state.error ?? ""}`.trim());
     }
     try {
-      return await deps.client.request(targetOf(machine, reachableUrl(machine, entry)), path, init, options);
+      const res = await deps.client.request(targetOf(machine, reachableUrl(machine, entry)), path, init, options);
+      deps.onHeard?.(id);
+      return res;
     } catch (error) {
       throw asAppError(error);
     }
@@ -591,6 +598,15 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       return;
     }
     remember({ instanceId: descriptor.instanceId, name: device.name, prefix: undefined, routes: [route] });
+  }
+
+  function heartbeat(deviceId: string): void {
+    const machine = fleet()
+      .list()
+      .find((m) => socketDevices(m.routes).includes(deviceId));
+    if (!machine) return;
+    fleet().seen(machine.id);
+    deps.onHeard?.(machine.id);
   }
 
   /** A connection is made by the machine, so editing the routes may reorder it, or drop one whose credential is gone. */
@@ -753,6 +769,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     },
     admit,
     joined,
+    heartbeat,
     credentialRevoked: (deviceId) => deps.connections.drop(deviceId, "Its credential was revoked."),
 
     dismissInstall(id) {

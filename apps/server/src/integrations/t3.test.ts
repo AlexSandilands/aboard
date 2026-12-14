@@ -1380,6 +1380,24 @@ describe("T3 thread launch", () => {
     );
   });
 
+  it("interrupts the turn going in a linked thread and holds its queue, and does nothing when none is", async () => {
+    const { t3, socket } = setup((frame) => success(frame.id, { sequence: 1 }));
+    await t3.discover();
+    expect(await t3.interruptThread(threadLink("l1", "th-run") as ThreadLink, "the task moved away")).toBe(true);
+    expect(socket.sent.map((f) => f.payload)).toEqual([
+      {
+        type: "run.interrupt",
+        commandId: expect.any(String),
+        threadId: "th-run",
+        runId: expect.any(String),
+        reason: "the task moved away",
+        holdQueue: true,
+      },
+    ]);
+    expect(await t3.interruptThread(threadLink("l2", "th-wt") as ThreadLink, "x")).toBe(false);
+    expect(socket.sent).toHaveLength(1);
+  });
+
   it("reads a linked thread's worktree from the shell", async () => {
     const { t3 } = setup(() => undefined);
     await t3.discover();

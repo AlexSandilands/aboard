@@ -214,6 +214,9 @@ which has how the connection works, what it may ask for and how it ends. The ser
 one, so adding one by address, pairing code or SSH is refused with a `CONFLICT` that says what to do instead. The
 [Docker image](#the-image) needs nothing for it: the connection arrives at the address everything else does.
 
+A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
+owner, by the same rules as on a board at home. A deploy isn't that: the server starts counting again when it starts.
+
 ### What needs a runner
 
 Anything that uses the user's own computer answers `NEEDS_RUNNER` (HTTP 409), and the message names what was asked

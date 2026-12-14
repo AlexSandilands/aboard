@@ -90,7 +90,8 @@ and other URLs. Like the other sections, each can be collapsed, moved or hidden 
 three sessions, **Show N more** reveals the rest. When the task has one T3 thread, its Claude Code sessions are in
 the thread's ⌄ menu instead of rows of their own.
 
-Failing checks, requested changes, blocked steps and requests from agents ("please review the plans") show up under
+Failing checks, requested changes, blocked steps, requests from agents ("please review the plans") and tasks on a
+machine that [disconnected](fleet.md#when-a-machine-disconnects) show up under
 **Needs attention** in the sidebar. An agent's request stays until you press **Dismiss** in the task panel (or the
 agent clears it).
 
