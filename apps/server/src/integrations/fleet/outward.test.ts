@@ -545,6 +545,14 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
 
     // A thread on it is the machine's T3 Code's to start, which says it isn't running here.
     await expect(cortex.ctx.integrations.t3LaunchOptions(task.id)).rejects.toThrow("On engine: T3 Code is not running");
+    // A custom hand-off goes there too, though a cloud board has no T3 Code of its own to add as a provider.
+    const handoff = { id: "shape", name: "Shape it", prompt: "{{task}}", target: "t3-code" as const, skipDialog: true };
+    cortex.ctx.services.settings.update({
+      customHandoffs: [{ ...handoff, model: "inherit", workspace: "new_worktree", projectIds: null }],
+    });
+    await expect(cortex.ctx.integrations.startCustomHandoff(task.id, "shape", {}, "user")).rejects.toThrow(
+      "On engine: T3 Code is not running",
+    );
     // One in Backlog that is set to run there is handed over by the launch; one that stays has nowhere to run.
     const chosen = tasks.create({ projectId: project.id, title: "Chosen" });
     await expect(cortex.ctx.integrations.t3LaunchOptions(chosen.id)).rejects.toMatchObject({ code: "NEEDS_RUNNER" });

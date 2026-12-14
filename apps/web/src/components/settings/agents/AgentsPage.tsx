@@ -14,7 +14,7 @@ import { shownProviders } from "../providers.logic";
  * Settings → Agents: split cards of the same shape (Providers, Models, Custom hand-offs), then the Operations rows. Everything that
  * comes in numbers (providers, tiers, custom models) is a row in a list with the selected one's settings beside it, so
  * the page is the same shape with one provider or eight. Before a provider is added there is one empty state and
- * nothing else.
+ * nothing else. A board in the cloud has a note for Providers, and the custom hand-offs its machines start.
  */
 export function AgentsPage({ settings }: { settings: AppSettings }) {
   const t3 = useIntegrationsStatus().data?.t3;
@@ -33,7 +33,7 @@ export function AgentsPage({ settings }: { settings: AppSettings }) {
         <Providers />
       )}
       {any ? <Models t3={t3} /> : null}
-      {any ? <Handoffs /> : null}
+      {any || inCloud ? <Handoffs /> : null}
       {any ? <OperationsSection blocked={activeProviderIds(settings).length === 0} /> : null}
     </>
   );

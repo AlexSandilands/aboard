@@ -129,10 +129,13 @@ export const shownProviders = <T extends Pick<ProviderSetting, "id">>(providers:
 
 /**
  * The targets a custom hand-off's Starts picker offers: every one the board offers, plus the saved one when it is a
- * provider the board has since hidden, so the picker still shows what is saved.
+ * provider the board has since hidden, so the picker still shows what is saved. A board in the cloud starts only T3 Code
+ * threads, on its machines.
  */
-export function offeredHandoffTargets(current: HandoffTarget): HandoffTarget[] {
-  return HandoffTarget.options.filter((target) => providerOffered(target) || target === current);
+export function offeredHandoffTargets(current: HandoffTarget, inCloud = false): HandoffTarget[] {
+  return HandoffTarget.options.filter(
+    (target) => target === current || (inCloud ? target === "t3-code" : providerOffered(target)),
+  );
 }
 
 /** The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op. */

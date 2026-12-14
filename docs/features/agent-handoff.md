@@ -459,7 +459,8 @@ here, by the same rules as the built-in entries (`canStartT3Thread`, `handoffCli
 switches). An epic, a manual task and an archived task offer none, and show no entry. Elsewhere, with no hand-off to
 offer (none saved, or none for this project or what can start here), the entry stays without a count, and its submenu
 explains the feature and links to **Set up custom hand-offs…**, so the feature isn't only found in Settings. The entry
-is hidden only when nothing at all can start here (no T3 Code and no CLI in the menu).
+is hidden only when nothing at all can start here (no T3 Code and no CLI in the menu). On a board in the cloud, T3 Code
+ones are offered when the task's machine can start a thread (`customHandoffStarts`), and CLI ones never.
 
 **With the dialog.** The entry opens its target's own launch dialog (`openT3Launch` / `openSessionLaunch` with the
 hand-off as `preset`) with the rendered prompt, and a badge beside the title naming the hand-off. The dialog has no
@@ -474,7 +475,8 @@ hand-off as `preset`) with the rendered prompt, and a badge beside the title nam
   so several threads on one task can be told apart in T3 Code.
 
 **Without the dialog** (`POST /api/tasks/:id/custom-handoffs/:handoffId`, `integrations/customHandoff.ts`): the server
-renders the prompt and starts it, after checking what the menu checked (the project, the provider, its menu switch).
+renders the prompt and starts it, after checking what the menu checked (the project, the provider, its menu switch). A
+cloud server checks for a machine to start the thread on instead of the provider.
 
 - **T3 Code** goes through `launchTaskThread`, the launch Sail and `start_task_thread` use, so the access is never
   above T3's default. The hand-off's workspace is passed as `AutoLaunchChoice.workspace` (the project's checkout, or

@@ -1,7 +1,7 @@
-import type { Machine } from "@repo/contracts";
+import { customHandoffsFor, type CustomHandoff, type Machine } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { placementOf, type RunOnTask } from "~/components/task/runOn.logic";
-import { cloudThreadHint } from "./cloudRunner.logic";
+import { cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
 
 const task = (over: Partial<RunOnTask> = {}): RunOnTask => ({
   kind: "task",
@@ -61,5 +61,38 @@ describe("cloudThreadHint", () => {
 
   it("asks for the repository a machine would clone", () => {
     expect(hint({}, { on: { workspaceRoot: null, repository: null, runOn: null } })).toContain("repository");
+  });
+});
+
+describe("customHandoffStarts", () => {
+  const handoff = (target: CustomHandoff["target"]): CustomHandoff => ({
+    id: target,
+    name: target,
+    prompt: "{{task}}",
+    target,
+    skipDialog: true,
+    model: "inherit",
+    workspace: "new_worktree",
+    projectIds: null,
+  });
+  const offered = (over: Partial<Parameters<typeof customHandoffStarts>[0]>) =>
+    customHandoffsFor(
+      { projectId: "p1" },
+      [handoff("t3-code"), handoff("codex")],
+      customHandoffStarts({ inCloud: true, canStartT3: false, heldT3: null, clis: [], ...over }),
+    ).map((h) => h.id);
+
+  it("offers the T3 Code ones in the cloud once the task's machine can start a thread", () => {
+    expect(offered({ heldT3: { enabled: true } })).toEqual(["t3-code"]);
+  });
+
+  it("offers none in the cloud without a machine, or while its T3 Code can't start one", () => {
+    expect(offered({})).toEqual([]);
+    expect(offered({ heldT3: { enabled: false } })).toEqual([]);
+  });
+
+  it("goes by the board's own T3 Code and CLIs on a computer", () => {
+    expect(offered({ inCloud: false, canStartT3: true, clis: ["codex"] })).toEqual(["t3-code", "codex"]);
+    expect(offered({ inCloud: false, heldT3: { enabled: true } })).toEqual([]);
   });
 });

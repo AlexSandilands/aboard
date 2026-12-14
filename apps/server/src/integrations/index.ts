@@ -465,6 +465,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     taskBranches: (taskId) => sessionLaunch.taskBranches(taskId),
     sessionOptions: (taskId) => sessionLaunch.options(taskId),
     startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
+    inCloud: isCortex,
   });
   // A provider or models check that ran behind a served answer found something new: open pages read it again.
   const providersRechecked = () => {

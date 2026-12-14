@@ -29,7 +29,7 @@ import { copyToClipboard } from "~/components/task/InlineInput";
 import { useRunOn } from "~/components/task/RunOn";
 import { sessionMachine } from "~/components/task/runOn.logic";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
-import { CLOUD_SESSION_HINT, cloudThreadHint } from "./cloudRunner.logic";
+import { CLOUD_SESSION_HINT, cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
 import { canStartProjectT3Thread } from "./handoff.logic";
 import { t3InMenus } from "./machineT3.logic";
 import { useHeldT3Entry } from "./useHeldT3Entry";
@@ -331,7 +331,11 @@ export function HandoffMenu({
           label={(harness) => `New ${AGENT_HARNESSES[harness].label} session…`}
           onPick={(harness) => useDialogs.getState().openSessionLaunch(task.id, harness)}
         />
-        <CustomHandoffItems task={task} canStartT3={canStartT3} clis={sessionClis} popupProps={cardHandlers} />
+        <CustomHandoffItems
+          task={task}
+          starts={customHandoffStarts({ inCloud, canStartT3, heldT3, clis: sessionClis })}
+          popupProps={cardHandlers}
+        />
         {canStartT3 || heldT3On || taskClis.length || inCloud ? <MenuSeparator /> : null}
         {suggested === "orchestrate" ? (
           // An epic has one prompt: the one that starts its tasks.

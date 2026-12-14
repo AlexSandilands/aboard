@@ -619,7 +619,7 @@ Board has one section that only exists in the desktop app: **Desktop app** (`boa
 results, in a browser (`DESKTOP_ONLY_SECTIONS`). How updates work: [desktop](desktop.md#updates) and
 [Insiders](desktop.md#insiders).
 
-Models, Custom hand-offs and Operations show only once a provider is added.
+Models, Custom hand-offs and Operations show only once a provider is added (a board in the cloud always has Custom hand-offs).
 
 `sail` is three tabs, each a sidebar section with a path of its own: **Automations** (`sail.automations`,
 `/settings/sail`: a status strip, Needs you, and every automation on the same split card, `?automation=`

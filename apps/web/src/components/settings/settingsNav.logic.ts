@@ -398,7 +398,8 @@ export function rowIsShown(id: string, inCloud: boolean): boolean {
 
 /**
  * The sub-sections the list shows for a group: on Agents only Providers until the user adds one, since Models and
- * Operations have nothing to set without one; Board's Desktop app only in the desktop shell; and
+ * Operations have nothing to set without one (a board in the cloud has Custom hand-offs too, which start on its
+ * machines); Board's Desktop app only in the desktop shell; and
  * none that a board in the cloud leaves out.
  */
 export function visibleSections(
@@ -412,7 +413,9 @@ export function visibleSections(
   if (group.id === "board")
     return desktop ? group.sections : group.sections.filter((s) => !DESKTOP_ONLY_SECTIONS.has(s.id));
   if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;
-  return group.sections.filter((entry) => entry.id === "agents.providers");
+  return group.sections.filter(
+    (entry) => entry.id === "agents.providers" || (inCloud && entry.id === "agents.handoffs"),
+  );
 }
 
 /** The sidebar section that holds an anchor (a section id, or a row id under one). */

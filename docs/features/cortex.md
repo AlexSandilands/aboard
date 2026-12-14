@@ -260,6 +260,9 @@ on a computer nothing below applies. On a cloud server:
 - **A T3 Code thread** starts on the machine that holds the task, as it does [on a board](agent-handoff.md), or on the one
   a Backlog task is set to run on. With neither, the hand-off menu's entry is off and says what is missing: a machine, the
   project's repository, or a choice under **Run on** (`cloudRunner.logic.ts`).
+- **Custom hand-offs** that start a T3 Code thread are offered on a task whose machine can start one, with the dialog or
+  without. Their settings show with no provider added, offer T3 Code as the only target, and leave the model out, since
+  there are no Models to pick from. One saved for a CLI says why the menus leave it out.
 - **A CLI session** can't be opened or resumed, with a machine connected or without: it opens in a terminal on the
   server's computer, which nobody sits at. Its entry says so, and **Copy prompt** and **Copy resume command** stay.
 - **Local review** shows only the rounds a task already has, with no way to start another.

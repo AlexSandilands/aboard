@@ -103,6 +103,11 @@ describe("providers in the list", () => {
     expect(visibleSections(settingsGroup("tasks"), undefined)).toBe(settingsGroup("tasks").sections);
   });
 
+  it("keeps Custom hand-offs in the cloud, where no provider can be added but a machine starts them", () => {
+    const ids = visibleSections(settingsGroup("agents"), [], false, true).map((s) => s.id);
+    expect(ids).toEqual(["agents.providers", "agents.handoffs"]);
+  });
+
   it("shows Board's Desktop app only in the desktop shell", () => {
     const board = settingsGroup("board");
     expect(visibleSections(board, undefined).map((s) => s.id)).not.toContain("board.desktop");

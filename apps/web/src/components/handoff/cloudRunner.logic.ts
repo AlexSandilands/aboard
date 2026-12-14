@@ -1,6 +1,6 @@
 // What a cloud board's menus say of the things that run on a computer (docs/features/cortex.md#in-the-web-app). The
 // server has none of its own, so a T3 Code thread starts on the connected machine that has the task, or not at all.
-import { runOnLocked, type Machine, type Project } from "@repo/contracts";
+import { runOnLocked, type AgentHarness, type HandoffAvailability, type Machine, type Project } from "@repo/contracts";
 import { machineUsable, runsOnMachines, type Placement, type RunOnTask } from "~/components/task/runOn.logic";
 
 /**
@@ -24,6 +24,22 @@ export function cloudThreadHint(
   if (runOnLocked(task)) return "Needs a runner: move the task back to Planned to choose its machine";
   return "Needs a runner: choose a machine under Run on first";
 }
+
+/**
+ * What a task's custom hand-offs can start. In the cloud a T3 Code one starts where a plain thread does, on the machine
+ * that has the task (`heldT3`, its entry from useHeldT3Entry), since the server has no T3 Code for `canStartT3` to find.
+ */
+export const customHandoffStarts = ({
+  inCloud,
+  canStartT3,
+  heldT3,
+  clis,
+}: {
+  inCloud: boolean;
+  canStartT3: boolean;
+  heldT3: { enabled: boolean } | null;
+  clis: readonly AgentHarness[];
+}): HandoffAvailability => ({ t3: inCloud ? heldT3?.enabled === true : canStartT3, clis });
 
 /** Why no CLI session can be opened from a cloud board, with a machine connected or without. */
 export const CLOUD_SESSION_HINT =
