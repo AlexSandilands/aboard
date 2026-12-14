@@ -1,0 +1,426 @@
+import { boardBasePath, splitBoardPath, taskLabel, type ListedBoard } from "@repo/contracts";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import type { AppContext } from "../app.ts";
+import type { Boards, BoardSummary, ReadableBoard } from "../boards/types.ts";
+import { routeMcpCall, toolCallOf, type ToolCall } from "../http/hostedForward.ts";
+import { AppError } from "../errors.ts";
+import type { ProjectRef } from "../services/types.ts";
+import { run, textResult } from "./shared.ts";
+
+// Which board a tool call is for (docs/features/mcp.md#several-boards, ADR 0033). Agents have one connection, the
+// server's `/mcp`, so the board comes out of what a call names: a board, a task, a folder, a repository or a project. The
+// address `/b/<id>/mcp` is that board's alone, and so is every call there: what a board starts itself gets that one.
+
+/** The tools that change nothing, which may fall back on the default board. mcp.test.ts holds it to their annotations. */
+export const READ_TOOLS: ReadonlySet<string> = new Set([
+  "board_overview",
+  "board_logbook",
+  "list_boards",
+  "list_projects",
+  "list_templates",
+  "list_machines",
+  "list_tasks",
+  "get_task",
+  "epic_overview",
+  "get_handoff_prompt",
+  "get_session_transcript",
+  "list_editable_prompts",
+  "get_editable_prompt",
+  "get_automation",
+  "social_read",
+]);
+
+/** How a call reached a board: by what it named, or because it named nothing. A request without one came by address. */
+const routed = new WeakMap<Request, { byDefault: boolean }>();
+
+const strings = (value: unknown): string[] =>
+  typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+
+type Args = Record<string, unknown>;
+
+/** Every task a call names, whatever it is to it: they are all on one board. */
+const TASK_ARGS = [
+  "task",
+  "tasks",
+  "epic",
+  "byTask",
+  "beforeTask",
+  "afterTask",
+  "blockedBy",
+  "addBlockedBy",
+  "removeBlockedBy",
+];
+
+const taskRefs = (args: Args): string[] => [...new Set(TASK_ARGS.flatMap((name) => strings(args[name])))];
+
+/** The projects a call names, each in its own words. */
+function placesOf(args: Args): ProjectRef[] {
+  const [projectId] = strings(args.projectId);
+  const [workspacePath] = strings(args.workspacePath);
+  const [repository] = strings(args.repository);
+  return projectId || workspacePath || repository
+    ? [
+        {
+          ...(projectId ? { projectId } : {}),
+          ...(workspacePath ? { workspacePath } : {}),
+          ...(repository ? { repository } : {}),
+        },
+      ]
+    : [];
+}
+
+const idOf = ({ ctx }: ReadableBoard, ref: string): string | null => {
+  try {
+    return ctx.services.tasks.resolveId(ref);
+  } catch {
+    return null;
+  }
+};
+
+const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(", ");
+
+const stateOf = (board: BoardSummary): string =>
+  board.state === "archived" ? " (archived, read-only)" : board.state === "failed" ? " (couldn't be opened)" : "";
+
+/** The server's boards in one line, as refusals and instructions name them. */
+export const boardNames = (boards: Boards): string =>
+  boards
+    .all()
+    .map((board) => `"${board.name}"${stateOf(board)}`)
+    .join(", ");
+
+export type BoardChoice =
+  | { board: ReadableBoard; byDefault: boolean }
+  /** The sentence to answer with instead. */
+  | { refused: string };
+
+const refuse = (
+  code: "CONFLICT" | "NOT_FOUND" | "VALIDATION",
+  why: string,
+  boards: Boards,
+  ask: string,
+): BoardChoice => ({
+  refused: `${code}: ${why} ${ask} The boards here: ${boardNames(boards)}.`,
+});
+
+/** The board `ref` names by its id, or by its name in any case; null for none. */
+const boardNamed = (boards: Boards, ref: string): BoardSummary | null => {
+  const all = boards.all();
+  const name = ref.trim().toLowerCase();
+  return all.find((b) => b.id === name) ?? all.find((b) => b.name.toLowerCase() === name) ?? null;
+};
+
+/**
+ * The board of a call to an address that names none. A read that names nothing is the default board's. A call that could
+ * be about two is refused, and so is a write that says nothing of where it belongs: it would be a guess, and only a
+ * folder or repository that no board knows has an answer of its own, the default board.
+ */
+export function chooseBoard(boards: Boards, { name, args }: ToolCall): BoardChoice {
+  const writes = !READ_TOOLS.has(name);
+  const readable = boards.readable();
+  const byDefault = (): BoardChoice => {
+    const board = readable.find((b) => b.id === boards.defaultId());
+    if (board) return { board, byDefault: true };
+    const summary = boards.all().find((b) => b.id === boards.defaultId());
+    return refuse("CONFLICT", `The default board "${summary?.name}" couldn't be opened.`, boards, "Pass board.");
+  };
+
+  const [wanted] = strings(args.board);
+  if (wanted?.trim()) {
+    const named = boardNamed(boards, wanted);
+    if (!named) return refuse("NOT_FOUND", `There is no board "${wanted.trim()}" here.`, boards, "Pass one of them.");
+    const board = readable.find((b) => b.id === named.id);
+    return board
+      ? { board, byDefault: false }
+      : { refused: `CONFLICT: The board "${named.name}" couldn't be opened: ${named.error ?? "no reason is known"}` };
+  }
+
+  const failed = boards.all().filter((b) => b.state === "failed");
+  const places = placesOf(args);
+  const knownTo = (ref: ProjectRef) => readable.filter((b) => b.ctx.services.projects.knows(ref));
+  const placed = new Set(places.flatMap(knownTo));
+  // Only a hint: a session may run anywhere.
+  const cwd = strings((args.agentSession as Args | undefined)?.cwd);
+  const around = placed.size > 0 ? placed : new Set(cwd.flatMap((workspacePath) => knownTo({ workspacePath })));
+
+  const found = taskRefs(args)
+    .map((ref) => ({ ref, on: readable.filter((b) => idOf(b, ref) !== null) }))
+    .filter(({ on }) => on.length > 0);
+  if (found.length > 0) {
+    const common = readable.filter((b) => found.every(({ on }) => on.includes(b)));
+    if (common.length === 0) {
+      const where = found.map(({ ref, on }) => `${ref} is on ${quoted(on.map((b) => b.name))}`).join(", ");
+      return refuse(
+        "CONFLICT",
+        `This call names tasks on different boards: ${where}.`,
+        boards,
+        "Make one call per board.",
+      );
+    }
+    const active = common.filter((b) => !b.archived);
+    // A number on an archived board too: a read means the one in use, but a write from an agent that still works on the
+    // archived one would land on another task.
+    const open = writes || active.length === 0 ? common : active;
+    const settled = open.filter((b) => placed.has(b));
+    const fits = settled.length > 0 ? settled : open.filter((b) => around.has(b));
+    const left = open.length > 1 && fits.length > 0 ? fits : open;
+    if (left.length === 1) {
+      const [board] = left;
+      if (placed.size > 0 && !placed.has(board!)) {
+        return refuse(
+          "CONFLICT",
+          `The tasks this call names are on "${board!.name}", and the project it names is on ` +
+            `${quoted([...placed].map((b) => b.name))}.`,
+          boards,
+          "Pass board to say which you mean.",
+        );
+      }
+      const unsure = failed.length > 0 && writes && !around.has(board!) && found.some(({ ref }) => !isId(ref));
+      if (!unsure) return { board: board!, byDefault: false };
+      return refuse(
+        "CONFLICT",
+        `${found[0]!.ref} may also be on ${quoted(failed.map((b) => b.name))}, which couldn't be opened.`,
+        boards,
+        `Pass board, or the id of the task on "${board!.name}" (${idOf(board!, found[0]!.ref)}).`,
+      );
+    }
+    const { ref } = found.find(({ on }) => on.length > 1)!;
+    const which = left.map((b) => {
+      const task = b.ctx.services.tasks.summary(idOf(b, ref)!);
+      return `"${task.title}" on "${b.name}"${b.archived ? " (archived, read-only)" : ""} (id ${task.id})`;
+    });
+    const label = taskLabel(left[0]!.ctx.services.tasks.summary(idOf(left[0]!, ref)!));
+    return {
+      refused:
+        `CONFLICT: ${label} is a task on ${left.length} boards: ${which.join("; ")}. Call again with the id of the one ` +
+        "you mean, or with its board as board.",
+    };
+  }
+
+  if (places.length > 0) {
+    const active = [...placed].filter((b) => !b.archived);
+    if (active.length === 1) return { board: active[0]!, byDefault: false };
+    if (active.length > 1) {
+      return refuse(
+        "CONFLICT",
+        `This project is on ${active.length} boards: ${quoted(active.map((b) => b.name))}.`,
+        boards,
+        "Pass board to say which you mean.",
+      );
+    }
+    const [archived] = placed;
+    if (archived) {
+      if (!writes) return { board: archived, byDefault: false };
+      return refuse(
+        "CONFLICT",
+        `This project is on "${archived.name}", which is archived, so nothing on it can be changed.`,
+        boards,
+        "To add it to another board, pass that one as board, after asking the user.",
+      );
+    }
+    if (writes && failed.length > 0) {
+      return refuse(
+        "CONFLICT",
+        `No board knows this project, but it may be on ${quoted(failed.map((b) => b.name))}, which couldn't be opened.`,
+        boards,
+        "Pass board to say where it belongs.",
+      );
+    }
+    return byDefault();
+  }
+  // Unknown tasks: the default board says so, in the words every board has for it.
+  if (!writes || taskRefs(args).length > 0 || readable.filter((b) => !b.archived).length + failed.length === 1) {
+    return byDefault();
+  }
+  return refuse(
+    "VALIDATION",
+    "Nothing in this call says which board it is for.",
+    boards,
+    "Pass board; ask the user if you don't know.",
+  );
+}
+
+const isId = (ref: string): boolean => ref.length === 36;
+
+const answer = (id: unknown, text: string): Response =>
+  Response.json({ jsonrpc: "2.0", id: id ?? null, result: { content: [{ type: "text", text }], isError: true } });
+
+/** Whether `request` came to the server's own address, so that what it is for has to be found out. */
+const namesNoBoard = (request: Request): boolean => splitBoardPath(new URL(request.url).pathname).board === null;
+
+/** More boards than one, whatever state they are in: until then, nothing an agent sees has boards in it. */
+const hasBoards = (ctx: Pick<AppContext, "server">): boolean => (ctx.server?.boards.all().length ?? 0) > 1;
+
+/**
+ * The answer to a call on this board's `/mcp` that another store gives: the runner this server hosts, or another board.
+ * Null to run it here.
+ */
+export async function routeCall(ctx: AppContext, request: Request, env: unknown): Promise<Response | null> {
+  const { server, hostedRunner } = ctx;
+  const open = namesNoBoard(request) && !routed.has(request);
+  const parsed = server ? await toolCallOf(request) : null;
+  const [wanted] = parsed && parsed !== "batch" ? strings(parsed.args.board) : [];
+  // A task number is looked for on every board the call may be for. A board that is named settles it. A board's own
+  // address, which its runs and machines are given, stays the board's: the runner's tasks are another board's.
+  if (hostedRunner && (open || !server) && !wanted?.trim()) {
+    const boards = open && server ? server.boards.readable().map((b) => b.ctx.services) : [ctx.services];
+    const elsewhere = await routeMcpCall(hostedRunner, boards, request);
+    if (elsewhere) return elsewhere;
+  }
+  if (!server || !parsed) return null;
+  if (!open || !hasBoards(ctx)) {
+    if (parsed === "batch" || !wanted?.trim() || routed.has(request)) return null;
+    // This address is one board's, or the server has only one: another one's name must not end up here.
+    const named = boardNamed(server.boards, wanted);
+    if (named?.id === server.boardId) return null;
+    return answer(
+      parsed.id,
+      named
+        ? `CONFLICT: This connection is for the board "${server.name()}" alone, so it can't reach "${named.name}".`
+        : `NOT_FOUND: There is no board "${wanted.trim()}" here. This is the board "${server.name()}".`,
+    );
+  }
+  if (parsed === "batch") {
+    return Response.json({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
+    });
+  }
+  // About the boards themselves, so any of them answers.
+  if (parsed.name === LIST_BOARDS) return null;
+  const choice = chooseBoard(server.boards, parsed);
+  if ("refused" in choice) return answer(parsed.id, choice.refused);
+  const { board, byDefault } = choice;
+  if (board.id === server.boardId) {
+    routed.set(request, { byDefault });
+    return null;
+  }
+  // To its own address, with the caller's credential: that board's guard looks at it as at any other call.
+  const to = new URL(request.url);
+  to.pathname = `${boardBasePath(board.id)}${to.pathname}`;
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  const passed = new Request(to, { method: "POST", headers, body: parsed.text });
+  routed.set(passed, { byDefault });
+  return board.fetch(passed, env);
+}
+
+export const LIST_BOARDS = "list_boards";
+
+/**
+ * Refuses every tool registered on `server` after this call that may change something, while the board is archived. Before
+ * the tool starts: some act on GitHub or T3 Code first, and the database would refuse only what they write after.
+ */
+export function guardArchivedBoard(server: McpServer, ctx: AppContext): void {
+  const refused = ctx.server?.readOnly() ?? null;
+  if (refused === null) return;
+  const answerRefused = (): Promise<CallToolResult> =>
+    run(() => {
+      throw new AppError("CONFLICT", refused);
+    });
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: unknown, handler: unknown) =>
+    register(name, config, READ_TOOLS.has(name) ? handler : answerRefused)) as typeof server.registerTool;
+}
+
+const boardField = z
+  .string()
+  .optional()
+  .describe(
+    "The board this is about, by name or id, when the server has several. Usually leave it out: the board is found from " +
+      "the task, folder, repository or project you pass. Pass it when a result says that wasn't enough, or when the " +
+      "user names a board.",
+  );
+
+const listedLine = (board: ListedBoard, here: string): string =>
+  [
+    `- "${board.name}"  [id: ${board.id}]`,
+    board.isDefault ? "default" : null,
+    board.id === here && !board.isDefault ? "this one" : null,
+    board.state === "archived" ? "archived, read-only" : null,
+    board.state === "failed" ? `couldn't be opened: ${board.error}` : null,
+    board.taskCount === null ? null : `${board.taskCount} task${board.taskCount === 1 ? "" : "s"}`,
+  ]
+    .filter((part) => part !== null)
+    .join("  ·  ");
+
+/** Whether a call that came in `request` may be for any of several boards: the address names none, and there are several. */
+export const reachesSeveralBoards = (ctx: AppContext, request: Request): boolean =>
+  hasBoards(ctx) && (routed.has(request) || namesNoBoard(request));
+
+/**
+ * Prepares an MCP server for a call that may be for any of several boards, before its tools are registered: each takes
+ * `board`, and each answer ends with the board it is from. Only where
+ * `reachesSeveralBoards`.
+ */
+export function withBoards(server: McpServer, ctx: AppContext, request: Request): void {
+  const scope = ctx.server!;
+  const how = routed.get(request);
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+
+  register(
+    LIST_BOARDS,
+    {
+      title: "List boards",
+      description:
+        "Lists the boards on this server by name and id, with the default one, the archived ones (read-only) and how many " +
+        "tasks each has. Each board has its own projects, settings and task numbers. You need it only when a result asks " +
+        "you to pass board, or the user names a board. Boards are made, archived and deleted by the user, in Settings.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      run(() =>
+        textResult(
+          scope.boards
+            .list()
+            .map((b) => listedLine(b, scope.boardId))
+            .join("\n"),
+        ),
+      ),
+  );
+
+  const label = (): string => {
+    const line = `Board: ${scope.name()}`;
+    if (!how?.byDefault) return line;
+    const others = scope.boards
+      .all()
+      .filter((b) => b.id !== scope.boardId)
+      .map((b) => `${b.name}${b.state === "archived" ? " (archived)" : ""}`);
+    return `${line} (the default; pass board for another: ${others.join(", ")})`;
+  };
+  const signed = (result: CallToolResult): CallToolResult => {
+    const { content } = result;
+    const last = content.findLastIndex((part) => part.type === "text");
+    return {
+      ...result,
+      content: content.map((part, i) =>
+        i === last && part.type === "text" ? { ...part, text: `${part.text}\n\n${label()}` } : part,
+      ),
+    };
+  };
+  server.registerTool = ((
+    name: string,
+    config: { inputSchema?: z.ZodRawShape },
+    handler: (...args: unknown[]) => CallToolResult | Promise<CallToolResult>,
+  ) =>
+    register(
+      name,
+      { ...config, inputSchema: { ...config.inputSchema, board: boardField } },
+      async (...args: unknown[]) => signed(await handler(...args)),
+    )) as typeof server.registerTool;
+}
+
+/** Appended to the instructions for a connection that reaches several boards. */
+export const boardsInstructions = (ctx: AppContext): string =>
+  `\n- This server has several boards: ${boardNames(ctx.server!.boards)}. Each has its own projects, settings and task ` +
+  "numbers, so #12 can be a different task on each. You have one connection for all of them, and each call goes to the " +
+  "board that has the task, folder, repository or project it names: keep passing workspacePath (or repository), and a " +
+  "task's uuid where you have it. A result ends with the board it is from; check it after you create something. A call " +
+  "that could be about two boards, or says nothing of where it belongs, is refused with the boards listed: pass `board` " +
+  "(a name or id) then, and ask the user when you don't know which. A folder or repository no board knows goes to the " +
+  'default board. In a link such as <server>/b/k3f9x2ab/?task=12, k3f9x2ab is the board\'s id: get_task(task: "12", ' +
+  'board: "k3f9x2ab"). list_boards lists them; only the user makes, archives or deletes one.';

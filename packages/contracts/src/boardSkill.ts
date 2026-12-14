@@ -52,6 +52,16 @@ do or archived) comes back to the board by itself once nothing works on it there
 \`Branch:\` line: go on on the branch it names and never push to the old ones it lists. What the lost machine did after
 that isn't applied to the task; the Logbook has it, so read it and pick up what is missing.
 
+The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
+them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
+repository or project it names, so keep passing \`workspacePath\` (or \`repository\`). Each board numbers its own tasks: a \`#12\`
+that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or \`board\` (a
+name or id). When the user or your first message names the board, pass \`board\` on every call. Results end with
+\`Board: <name>\`: check it after you create something. When you don't know which board new work belongs on, ask the
+user. A board's link has its id in it: for \`http://127.0.0.1:4317/b/k3f9x2ab/?task=12\`, call
+\`get_task("12", board: "k3f9x2ab")\`. An archived board can be read, not changed. \`list_boards\` lists them; only the user
+makes, renames, archives or deletes one.
+
 ## Workflow
 
 1. **Orient.** At the start of meaningful work call \`board_overview\` (with \`workspacePath\`) or
@@ -943,6 +953,7 @@ export const BOARD_AGENTS_SNIPPET = `## ${BRAND.name} (task board)
 Track work on the user's local task board via the \`${BRAND.id}\` MCP server (Backlog → Planned → In Progress → Review → Done). Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project; on a board in the cloud pass \`repository\`, your git remote, instead), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
 
 - **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_logbook(since: "7d")\` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
+- **Several boards:** the user can keep more than one on the server, each with its own projects and task numbers (the server's instructions name them when you connect). A call goes to the board that has the task, folder, repository or project it names. One that could be about two is refused: pass \`board\` (a name or id) then, and whenever the user or your first message names the board; ask when you don't know. Results end with \`Board: <name>\`, and \`list_boards\` lists them.
 - **Resume:** always \`get_task\` before continuing an existing task; it has the plan, current step and handover notes. Add any **Missing links** it lists, and open any **Images** it lists (absolute file paths; often a screenshot of the bug).
 - **Backlog:** something worth doing comes up mid-task (an idea, a follow-up, a ticket for later)? \`add_to_backlog\` once, then carry on.
 - **Plan first:** tasks can't leave Backlog without a plan. \`set_plan\` (or \`create_task\` with a plan): phases with 3–8 concrete, verifiable steps, approach in \`context\`. Markdown checklists (\`## Phase\` / \`- [ ] step\`) are accepted. Set \`suggestedModel: {tier: "light" | "standard" | "deep", reason}\` by how much reasoning implementing it needs. Then \`move_task\` → \`in_progress\`.

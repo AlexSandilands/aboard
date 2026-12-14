@@ -1,0 +1,133 @@
+# Boards
+
+Board task: #E2. Why it is built this way: [ADR 0033](../decisions/0033-a-server-holds-several-boards.md).
+
+A server, on a computer or in the cloud, holds as many boards as its owner makes. Each has its own projects, tasks and
+numbers, settings, Sail, notifications, machines and images. Sign-in, devices, the time zone and the list of boards are
+the server's. With one board nothing shows that there could be more, apart from the **Boards** page in Settings.
+
+## How it works
+
+### Files
+
+| Where                                | What                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| `<data dir>/server.sqlite`           | The list of boards, devices, and the server's settings (`SERVER_SETTINGS`)            |
+| `<data dir>/data.sqlite`, and beside it | The first board: the one the server had before it could hold several               |
+| `<data dir>/boards/<id>/`            | Every other board, with the same files                                                |
+
+Each board is [backed up to GitHub](backup.md#several-boards) and to a cloud server's [bucket](cortex.md#several-boards)
+by itself.
+
+`server.sqlite` has migrations of its own, numbered by `PRAGMA user_version` (`db/serverDatabase.ts`). A newer version's
+file stops the start, and so does a list that can't be read: starting without it would lose boards.
+
+The first board's database keeps a copy of the devices and the server's settings, for a version from before this
+(`boards/mirror.ts`). The copy also notes what it held, so the next start can tell what an older version changed.
+
+### The boards of a running server
+
+`boards/host.ts` (`openBoards`) is the only code that opens, starts and stops boards. A board is a context
+(`createContext`), an app (`createApp`) and its own work (`boards/runtime.ts`). It knows of the others only through
+`ctx.server` (`BoardScope` in `boards/types.ts`): its address and name, the server's devices and settings, whether it is
+read-only, and the agents at work for the other boards. A runner, and a test of one board, have no `ctx.server`.
+
+- **Archived**: opened with `PRAGMA query_only`, its services refuse every write, its timers aren't started and its routes
+  refuse anything but a read. Pages can still read it. On Cortex only its images go on to the bucket (`startArchived`).
+- **Failed**: its address answers why it couldn't be opened, and still lists the boards (`createClosedApp`). **Try again**
+  opens it again. The server doesn't start when no board can be opened.
+- **Deleted**: its folder goes at once, or at the next start if a file is in use. Its machines' credentials are revoked.
+  Its copies in a cloud server's [bucket](cortex.md#several-boards) go after seven days.
+
+`boards.changed` is published on every board when the list changes.
+
+### Addresses
+
+`boards/front.ts` takes `/b/<id>` off a request's path and hands it to that board's app, which has the guard. Without it,
+a request is the default board's: the first board, or the oldest active one once the first is archived.
+
+- The first board's pages stay at `/`; `/b/<first>/…` redirects there. The others are always at `/b/<id>/`.
+- `/?task=<uuid>` goes to the board that has the task. `/?task=12` goes to the first board, whose links look like that.
+- A machine's `/fleet/connect` goes to the board its credential is for, and `/fleet/join` to the one that gave the code.
+
+### Agents
+
+Agents use one connection, `/mcp`, and each call finds its board from what it names
+([MCP](mcp.md#several-boards)). What a board starts itself stays on it: its runs get `/b/<id>/mcp`, and the prompt of a thread or
+session it starts says which board it is about.
+
+### The web app
+
+The address says which board a page is on, so two tabs can be on two boards (`apps/web/src/lib/boardAddress.ts`). It is
+the router's base path and goes in front of every request (`onBoard`), and what the browser remembers about a board
+has its id in the key (`boardStorageKey`). Going to another board loads the page anew.
+
+The server's list decides what a page shows (`components/boards/boards.logic.ts`, read by `useThisBoard` in
+`state/boards.ts`). A page stays with the board it was opened on: when the address without a board comes to mean another
+one, as after archiving the first, it moves itself to `/b/<id>/`.
+
+- **The switcher** (`BoardSwitcher`) is at the top of the sidebar while there is another board to go to. Archived
+  boards aren't in it, apart from the one that is open. It has no unread count: notifications, pop-ups and badges are
+  delivered by a board's own open page.
+- **An archived board** shows a banner with **Restore** and is read-only the way an offline one is
+  ([Live sync](live-sync.md#offline)). What is the server's still works (`EditingControls ofServer`).
+- **A board that was deleted or couldn't be opened** shows `ClosedBoard` in place of the app, with the other boards. It
+  hears no events, so the page asks for the list every five seconds and opens once the board does.
+
+### The Boards page
+
+**Settings → Integrations → Boards** (`components/settings/boards/`), below Devices in the cloud. Each row says where the
+board is stored, how many tasks it has, and when it was made, last used and archived. `boardActions` decides which
+buttons a row has and the server checks again, so a refusal (agents at work, the last active board) shows in the
+row that asked. A delete is typed, and the question says what goes and which copies stay.
+
+**New board** suggests the first colour no board has (`nextBoardColor`), and opens the board it made.
+
+### The list's API
+
+| Route                            |                                                                                              |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `GET /api/boards`                | Every board with its folder, task count, dates and state; `current` is the one asked         |
+| `POST /api/boards`               | Makes one with the settings of the board asked, Sail and the backup off                      |
+| `PATCH /api/boards/:id`          | Name and colour                                                                              |
+| `POST /api/boards/:id/archive`   | Refused for the last active board and while agents are at work for it, whoever started them  |
+| `POST /api/boards/:id/restore`   | Also tries a board again that couldn't be opened                                             |
+| `DELETE /api/boards/:id`         | With its name typed, when it is archived or can't be opened, and no worktree of it has uncommitted changes |
+
+All but the first are the owner's: the signed-in owner on a cloud server, a page of the board's own on a computer. No
+MCP tool does any of it.
+
+### Deleting
+
+The board's whole folder goes, the worktrees its sessions ran in too, so one with changes that aren't committed is
+refused (`uncommittedWork`): a session can go on after its board was archived. Git removes the others, so their
+branches stay in the repository and can be checked out again. Files that are in use stay until the next
+start, which removes only those (`files_left` in `server.sqlite`). The first board's are in the data dir itself, where an
+older version makes a board of its own once the database is gone: that one is kept and taken onto the list, while the
+deleted board's own database never is.
+
+### What is done once
+
+The hosted runner, the installed skills, the sweep of temp folders, the price list, the process's clock and the
+limits on wrong join codes and failed sign-ins are the server's. The stall monitor is one board's, and another takes over
+when that one is archived (`integrations/loopMonitor.ts`). `agentHold` counts the agents at work on every board against each board's own limit, as they share a computer.
+A change of time zone starts the schedules (recurring tasks and the digest) of every board again (`boards/zone.ts`); a
+board that was archived meanwhile catches up when it is restored.
+
+## Rules
+
+- Module-level state is shared by every board: key it by `Services` or by board.
+- Anything that leaves a board names it once there are several: `boardLabel` in `boards/label.ts`.
+- A new setting isn't copied to a new board unless `COPIED_SETTINGS` takes it in (`boards/copySettings.ts`).
+- In the web app, use `onBoard` for an address the browser asks, `boardUrl` for one that leaves the page, `pagePath` to read
+  the page's own, and `boardStorageKey` for what is remembered about the board rather than the user.
+- An archived board refuses a change before it starts: the routes in `registerBoardRules`, every tool that isn't in
+  `READ_TOOLS` in `guardArchivedBoard`. What writes past them is stopped by the database, after it acted elsewhere.
+- Opening a board's database makes one that isn't there. Look first: a board whose file is missing says so.
+- Only the routes named in `SERVERS_OWN` (`http/routes/boards.ts`) write for the server on an archived board.
+
+## Tests
+
+`boards/boards.test.ts` and `boards/shared.test.ts` start whole servers on temp data dirs (`test/boards.ts`), and
+`boards.logic.test.ts` covers what the web app makes of the list. `pnpm sandbox --boards` starts a server with a board to
+switch to, an archived one and one that can't be opened; with `--cortex` the cloud server has them too.

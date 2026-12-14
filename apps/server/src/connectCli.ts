@@ -15,7 +15,7 @@ import { createContext } from "./context.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createConnectionFile, credentialId } from "./integrations/fleet/connectionFile.ts";
 import { JoinError, joinBoard } from "./integrations/fleet/join.ts";
-import { FleetClientError, safeOrigins } from "./integrations/fleetClient.ts";
+import { boardAddress, FleetClientError, safeBoardAddresses } from "./integrations/fleetClient.ts";
 import { messageOf } from "./integrations/util.ts";
 import { runningServer } from "./serverFile.ts";
 import { looksLikeJoinCode } from "./services/oneTimeCode.ts";
@@ -45,7 +45,7 @@ class ConnectError extends Error {}
 
 async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
   let last: unknown;
-  for (const origin of await safeOrigins(url)) {
+  for (const origin of await safeBoardAddresses(url)) {
     let res: Response;
     try {
       res = await fetch(`${origin}${FLEET_CONNECT_PATH}`, {
@@ -122,7 +122,7 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
   }
   const file = createConnectionFile(config.homeDir);
   // Before asking for anything: an address it won't be sent to shouldn't cost the user a code.
-  await safeOrigins(url);
+  await safeBoardAddresses(url);
   const read = given === undefined ? await readSecret() : null;
   const secret = given ?? read?.secret.trim();
   if (read?.shown && secret?.includes(".")) {
@@ -159,7 +159,7 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
     joined = { token: secret, board, name: device.name, protocolVersion };
   }
   const { token, board, protocolVersion } = joined;
-  file.write({ url: new URL(url).origin, token, board });
+  file.write({ url: boardAddress(url), token, board });
   out(`This machine connects to ${board.name} from now on, as ${joined.name}.`);
   if (!machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, protocolVersion)) {
     out(

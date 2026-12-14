@@ -17,6 +17,7 @@ import { CloudBackupSection } from "../CloudBackupSection";
 import { GitHostsSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
+import { BoardsSection } from "../boards/BoardsSection";
 import { DevicesSection } from "../devices/DevicesSection";
 import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
 import { FleetSection } from "../fleet/FleetSection";
@@ -52,6 +53,8 @@ function GroupPage({ group }: { group: SettingsGroupId }) {
         {group === "sail" ? (
           // Mostly for reading: its parts switch off their own controls.
           <SailAutomationsTab />
+        ) : group === "integrations" ? (
+          <IntegrationsContent />
         ) : (
           <EditingControls className="space-y-8">
             <GroupContent group={group} />
@@ -71,7 +74,7 @@ function BoardBackupSection() {
   );
 }
 
-function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail"> }) {
+function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail" | "integrations"> }) {
   const inCloud = useInCloud();
   switch (group) {
     case "board":
@@ -107,8 +110,6 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "
       return <TasksContent />;
     case "agents":
       return <AgentsContent />;
-    case "integrations":
-      return <IntegrationsContent />;
   }
 }
 
@@ -155,38 +156,48 @@ function IntegrationsContent() {
   const inCloud = useInCloud();
   const integrations = useIntegrationsStatus();
   return (
-    <>
-      <SettingsSubsection id="integrations.github">
-        <WithSettings>
-          {(settings) => <GitHostsSection settings={settings} statuses={integrations.data?.gitHosts} />}
-        </WithSettings>
-      </SettingsSubsection>
-      <SettingsSubsection id="integrations.tickets">
-        <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
-      </SettingsSubsection>
-      <SettingsSubsection id="integrations.terminal">
-        {inCloud ? (
-          <NeedsRunnerSection title="Terminal">
-            Needs a computer of yours. A session opens in a terminal, which a board in the cloud hasn&apos;t got: copy
-            its prompt or its resume command instead.
-          </NeedsRunnerSection>
-        ) : (
-          <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
-        )}
-      </SettingsSubsection>
-      <SettingsSubsection id="integrations.fleet">
-        <FleetSection />
-        {inCloud ? null : <HostedRunnerSection />}
-      </SettingsSubsection>
-      {inCloud ? (
-        <SettingsSubsection id="integrations.devices">
-          <DevicesSection />
+    <div className="space-y-8">
+      <EditingControls className="space-y-8">
+        <SettingsSubsection id="integrations.github">
+          <WithSettings>
+            {(settings) => <GitHostsSection settings={settings} statuses={integrations.data?.gitHosts} />}
+          </WithSettings>
         </SettingsSubsection>
-      ) : null}
-      <SettingsSubsection id="integrations.model-prices">
-        <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>
-      </SettingsSubsection>
-    </>
+        <SettingsSubsection id="integrations.tickets">
+          <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
+        </SettingsSubsection>
+        <SettingsSubsection id="integrations.terminal">
+          {inCloud ? (
+            <NeedsRunnerSection title="Terminal">
+              Needs a computer of yours. A session opens in a terminal, which a board in the cloud hasn&apos;t got: copy
+              its prompt or its resume command instead.
+            </NeedsRunnerSection>
+          ) : (
+            <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
+          )}
+        </SettingsSubsection>
+        <SettingsSubsection id="integrations.fleet">
+          <FleetSection />
+          {inCloud ? null : <HostedRunnerSection />}
+        </SettingsSubsection>
+      </EditingControls>
+      {/* The server's, so they work on an archived board too: it is restored here. */}
+      <EditingControls ofServer className="space-y-8">
+        {inCloud ? (
+          <SettingsSubsection id="integrations.devices">
+            <DevicesSection />
+          </SettingsSubsection>
+        ) : null}
+        <SettingsSubsection id="integrations.boards">
+          <BoardsSection />
+        </SettingsSubsection>
+      </EditingControls>
+      <EditingControls className="space-y-8">
+        <SettingsSubsection id="integrations.model-prices">
+          <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>
+        </SettingsSubsection>
+      </EditingControls>
+    </div>
   );
 }
 

@@ -27,10 +27,19 @@ const post = <T,>(path: string, body: unknown) => api<T>(`${CLOUD_BACKUPS_PATH}/
  * into it, then the first backup and how it went. `replacing` names the repository connected now, which only gets a new
  * key. Mount it only while open, so each opening starts over; a key already made is offered again.
  */
-export function CloudBackupDialog({ replacing, onClose }: { replacing: string | null; onClose: () => void }) {
+export function CloudBackupDialog({
+  replacing,
+  suggested = null,
+  onClose,
+}: {
+  replacing: string | null;
+  /** The repository another board of this server is backed up to, offered for this one. */
+  suggested?: string | null;
+  onClose: () => void;
+}) {
   const queryClient = useQueryClient();
   const id = useId();
-  const [address, setAddress] = useState(replacing ?? "");
+  const [address, setAddress] = useState(replacing ?? (suggested ? `https://github.com/${suggested}` : ""));
   const [check, setCheck] = useState<DeployKeyCheck | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [folder, setFolder] = useState("");

@@ -82,8 +82,8 @@ instead of a broken image until it loads.
 
 [Cortex](cortex.md#the-image) with a bucket copies each image there as well, since Litestream copies only the database.
 `integrations/bucket/index.ts` looks every five seconds for images that aren't copied, and tries again a minute after a
-failure. They are in a folder beside the database's, `<ABOARD_BUCKET_PATH>-images/<id>.<ext>`, so neither program touches
-the other's files. The `image_copies` table records what is there, and is compared with the bucket at startup and daily.
+failure. They are in a folder beside the database's, `<ABOARD_BUCKET_PATH>-images/<id>.<ext>` for the first board and
+[one of its own](cortex.md#several-boards) for every other, so neither program touches the other's files. The `image_copies` table records what is there, and is compared with the bucket at startup and daily.
 
 - **Back on an empty volume**, the database comes first and its images after it, in the background. One that a page or a
   machine asks for before then is fetched at once (`bringImage`).

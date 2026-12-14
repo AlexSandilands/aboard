@@ -136,6 +136,14 @@ describe("providers in the list", () => {
     expect([true, false].map((inCloud) => rowIsShown("integrations.devices.add", inCloud))).toEqual([true, false]);
   });
 
+  it("shows Boards everywhere, beside Devices in the cloud", () => {
+    const ids = (inCloud: boolean) =>
+      visibleSections(settingsGroup("integrations"), undefined, false, inCloud).map((s) => s.id);
+    expect(ids(false)).toContain("integrations.boards");
+    expect(ids(true)[ids(true).indexOf("integrations.devices") + 1]).toBe("integrations.boards");
+    expect([true, false].map((inCloud) => rowIsShown("integrations.boards.new", inCloud))).toEqual([true, true]);
+  });
+
   it("leaves a project's checks out in the cloud, where it has no folder to check", () => {
     const ids = (inCloud: boolean) =>
       visibleSections(settingsGroup("project"), undefined, false, inCloud).map((s) => s.id);

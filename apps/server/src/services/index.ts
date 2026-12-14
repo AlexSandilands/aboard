@@ -37,7 +37,7 @@ import { createImageCopiesService } from "./imageCopies.ts";
 import { createSecretsService } from "./secrets.ts";
 import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
-import { createCore } from "./core.ts";
+import { createCore, type ServerData } from "./core.ts";
 import { isOwner } from "./requester.ts";
 import { routeHeldEdits } from "./heldEdits.ts";
 import { createHeldIntentsService } from "./heldIntents.ts";
@@ -50,6 +50,7 @@ import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
 import { createDevicesService } from "./devices.ts";
+import type { FailureLimit } from "./failureLimit.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
 import { createWorkPlacesService } from "./workPlaces.ts";
@@ -139,6 +140,21 @@ export interface ServiceDeps {
   machineCheckout?: (machineId: string, projectId: string) => MachineProjectState;
   /** Called when an edit to a held task is queued for its machine, so it is sent at once. */
   onHeldEdit?: (machineId: string) => void;
+  /** What this board shares with the others on its server; its own database's unless set (ADR 0033). */
+  shared?: ServerData & {
+    /** This board's id in the server's list. */
+    boardId: string;
+    /** Tells every board here of a new time zone. */
+    zoneSet: (zone: string, moved: boolean) => void;
+    /** What this board is called until it is given a name; null for the computer's host name. */
+    defaultMachineName: () => string | null;
+    /** Why this board can't be changed, or null: it is archived. */
+    readOnly: () => string | null;
+    /** The agents the other boards here have at work, which count against this one's limit too. */
+    agentsElsewhere: () => number;
+    /** The wrong join codes every board here counts together. */
+    wrongCodes: FailureLimit;
+  };
   /** The repository a folder's `origin` names, read on the spot; a runner uses it for projects made there. */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
 }
@@ -146,12 +162,21 @@ export interface ServiceDeps {
 /** Builds the service layer over one database. */
 export function createServices(deps: ServiceDeps): Services {
   const inCloud = deps.role === "cortex";
-  const core = createCore({ ...deps, repos: createRepos(deps.db, { inCloud }) });
+  const { shared } = deps;
+  const core = createCore({
+    ...deps,
+    repos: createRepos(deps.db, { inCloud }),
+    ...(shared ? { server: shared, readOnly: shared.readOnly } : {}),
+  });
   const attachments = createAttachmentsService(core, deps.attachmentsDir, { agentPaths: !inCloud });
   const builtIn = deps.automations ?? AUTOMATIONS;
   // Recurring rules are built after the projects they belong to, and go on from now when the clock changes zone.
   let recurringClockMoved: (() => void) | null = null;
-  const settings = createSettingsService(core, { inCloud, clockMoved: () => recurringClockMoved?.() });
+  const settings = createSettingsService(core, {
+    inCloud,
+    clockMoved: () => recurringClockMoved?.(),
+    ...(shared ? { zoneSet: shared.zoneSet, defaultMachineName: shared.defaultMachineName } : {}),
+  });
   // A runner passes what it raises and resolves to its board; bound once the working copies, which log it, exist.
   let raised: ((input: NotifyInput) => void) | null = null;
   let resolved: ((match: ResolveMatch, changed: number) => void) | null = null;
@@ -340,12 +365,17 @@ export function createServices(deps: ServiceDeps): Services {
   projects.update = rearmingVariables(updateProject, (_id, input) => input.variables !== undefined);
   settings.update = rearmingVariables(updateSettings, (input) => input.automationVariables !== undefined);
 
-  const devices = createDevicesService(core);
+  const devices = createDevicesService(core, { boardId: shared?.boardId ?? null });
   const fleet = createFleetService(core);
-  const joinCodes = createJoinCodesService(core, { devices, fleet });
+  const joinCodes = createJoinCodesService(core, {
+    devices,
+    fleet,
+    ...(shared ? { wrongCodes: shared.wrongCodes } : {}),
+  });
   const sail = createSailService(core, {
     automations,
     agents: !inCloud,
+    ...(shared ? { agentsElsewhere: shared.agentsElsewhere } : {}),
     notifications,
     workPlaces,
     services: () => all!,

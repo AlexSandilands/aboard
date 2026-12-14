@@ -26,7 +26,7 @@ import { createKeyPair, gitWithKey, type KeyPair } from "./deployKey.ts";
 const IN_USE = "backup-key";
 const NEXT = "backup-key-next";
 /** The folder a board in the cloud backs up to unless it is given a name: its host name is a container's random one. */
-const DEFAULT_MACHINE_NAME = "cortex";
+export const CLOUD_MACHINE_NAME = "cortex";
 const ASK_GITHUB_MS = 10_000;
 
 interface StoredKey extends KeyPair {
@@ -122,16 +122,21 @@ export function createCloudBackup(deps: {
   /** The clone, which the server keeps to itself. */
   cloneDir: string;
   instanceId: string;
+  /** A board beside the server's first one has a name of its own from the start; null for the first. */
+  defaultMachineName: () => string | null;
+  /** The remote another board here is backed up to. */
+  otherRemote: () => string | null;
   fetch: typeof fetch;
 }): CloudBackup {
   const { keys, backup } = deps;
   const settings = () => deps.services().settings;
   let publicNow: { repository: string; value: boolean | null } | null = null;
 
-  const connected = (): string | null => {
-    const found = githubRepositoryOf(settings().get().backupRemote ?? "");
+  const repositoryOf = (remote: string | null): string | null => {
+    const found = githubRepositoryOf(remote ?? "");
     return found && nameOf(found);
   };
+  const connected = () => repositoryOf(settings().get().backupRemote);
   const askPublic = async (repository: string) => {
     const value = await isPublic(repository, deps.fetch);
     // An answer that says nothing doesn't take back one that did.
@@ -203,6 +208,7 @@ export function createCloudBackup(deps: {
               public: publicNow?.repository === repository ? publicNow.value : null,
             }
           : null,
+        otherBoardsRepository: repositoryOf(deps.otherRemote()),
       };
     },
 
@@ -217,7 +223,7 @@ export function createCloudBackup(deps: {
         repository,
         publicKey: key.publicKey,
         keysUrl: keysUrlOf(repository),
-        machineName: machineNameIsDefault ? DEFAULT_MACHINE_NAME : machineName,
+        machineName: machineNameIsDefault ? (deps.defaultMachineName() ?? CLOUD_MACHINE_NAME) : machineName,
       };
     },
 

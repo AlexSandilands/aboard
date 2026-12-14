@@ -5,20 +5,24 @@
  *   pnpm backup import <folder|file> [--machine <name>] [--force]                 replaces the whole board; the server must be stopped
  *   pnpm backup restore-task <folder|file> <number> [--machine <name>] [--force]  puts one task back; works while the server runs, except a cloud server
  *
+ * Each takes `--board <name or id>`; without it, it is about the first board, whether or not the server runs.
  * A folder is a dump (a machine folder, or a flat backup from before machine folders) or a git backup repo, whose
  * machine `--machine` picks (not needed when it holds one).
  */
-import { existsSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   ACTOR_HEADER,
   BRAND,
+  boardBasePath,
   parseTaskNumberRef,
   taskNumberValue,
   type BoardDump,
   type TaskNumberValue,
 } from "@repo/contracts";
+import { boardConfig } from "./boards/folders.ts";
+import { boardsOnDisk } from "./boards/onDisk.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
 import { openDatabase } from "./db/database.ts";
@@ -34,7 +38,45 @@ const USAGE = `Usage:
   pnpm backup import <folder|file> [--machine <name>] [--force]
   pnpm backup restore-task <folder|file> <number> [--machine <name>] [--force]
 
+Each takes --board <name or id>, for another board than the first one.
 A backup repo with several machines needs --machine: the machine's folder or name.`;
+
+/** The board a command is about: its own config, and what is in front of its paths on the server that runs. */
+interface Target {
+  config: Config;
+  basePath: string;
+  /** Its name, once the server has a list of boards. */
+  name: string | null;
+  archived: boolean;
+}
+
+/** The board `ref` names by id or name, or the first one. Throws when there is no such board. */
+function targetOf(config: Config, ref: string | undefined): Target {
+  const boards = boardsOnDisk(config.homeDir) ?? [];
+  if (boards.length === 0) {
+    if (ref) throw new AppError("NOT_FOUND", `There is no list of boards in ${config.homeDir}: start the server once`);
+    return { config, basePath: "", name: null, archived: false };
+  }
+  const wanted = ref?.trim().toLowerCase();
+  const board = wanted
+    ? (boards.find((b) => b.id === wanted) ?? boards.find((b) => b.name.toLowerCase() === wanted))
+    : boards.find((b) => b.first);
+  if (!board) {
+    const why = wanted ? `There is no board "${ref!.trim()}" here` : "The first board was deleted, so pass --board";
+    throw new AppError("NOT_FOUND", `${why}. The boards: ${boards.map((b) => `"${b.name}"`).join(", ")}`);
+  }
+  return {
+    config: boardConfig(config, board),
+    basePath: boardBasePath(board.id),
+    name: board.name,
+    archived: board.archived,
+  };
+}
+
+function refuseArchived({ name, archived }: Target): void {
+  if (!archived) return;
+  throw new AppError("CONFLICT", `The board "${name}" is archived. Restore it in Settings, under Boards, first.`);
+}
 
 /** The dump to read at `path`: the file, or the dump folder it is or holds (one machine's, in a backup repo). */
 function dumpPath(path: string, machine: string | undefined): { path: string; folder: string | null } {
@@ -51,7 +93,15 @@ function dumpPath(path: string, machine: string | undefined): { path: string; fo
 // pnpm runs package scripts from the package's folder; INIT_CWD is where the user typed the command.
 const fromCwd = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
 
-function exportBoard(config: Config, options: { dir?: string; file?: string }): void {
+/** Opening a database that isn't there makes an empty one, which would then be the board. */
+function requireDatabase({ config, name }: Target): void {
+  if (name === null || existsSync(config.dbPath)) return;
+  throw new AppError("NOT_FOUND", `The database of the board "${name}" isn't there: ${config.dbPath}`);
+}
+
+function exportBoard(target: Target, options: { dir?: string; file?: string }): void {
+  const { config } = target;
+  requireDatabase(target);
   const db = openDatabase(config.dbPath);
   let dump: BoardDump;
   try {
@@ -71,14 +121,24 @@ function exportBoard(config: Config, options: { dir?: string; file?: string }): 
   console.log(`Exported ${tasks} to ${dir} (${written.length} file(s) written, ${removed.length} removed)`);
 }
 
-async function importBoard(config: Config, path: string, machine: string | undefined, force: boolean): Promise<void> {
-  const running = await runningServerUrl(config.homeDir);
+async function importBoard(
+  dataDir: string,
+  target: Target,
+  path: string,
+  machine: string | undefined,
+  force: boolean,
+): Promise<void> {
+  const { config } = target;
+  const running = await runningServerUrl(dataDir);
   if (running) {
-    throw new AppError("CONFLICT", `A server is running on ${config.homeDir} (${running}). Stop it, then import.`);
+    throw new AppError("CONFLICT", `A server is running on ${dataDir} (${running}). Stop it, then import.`);
   }
+  refuseArchived(target);
   const from = dumpPath(fromCwd(path), machine);
   const dump = readDump(from.path);
   if (config.role === "cortex") assertCloudDump(dump);
+  // The folder of a board other than the first can be what is missing.
+  mkdirSync(dirname(config.dbPath), { recursive: true });
   const result = restoreBoard(config.dbPath, dump, {
     force,
     attachments: { from: from.folder, to: config.attachmentsDir },
@@ -95,28 +155,31 @@ async function importBoard(config: Config, path: string, machine: string | undef
 }
 
 async function restoreTask(
-  config: Config,
+  dataDir: string,
+  target: Target,
   path: string,
   number: TaskNumberValue,
   machine: string | undefined,
   force: boolean,
 ): Promise<void> {
+  const { config } = target;
   const from = dumpPath(fromCwd(path), machine);
   const dump = readDump(from.path);
   const attachmentsFrom = from.folder;
-  const running = await runningServerUrl(config.homeDir);
+  const running = await runningServerUrl(dataDir);
   let result: { taskId: string; number: TaskNumberValue };
   if (running && config.role === "cortex") {
     // It takes a device's credential at its public address only, and this command has neither.
     throw new AppError(
       "CONFLICT",
-      `A cloud server is running on ${config.homeDir}. Stop it, then restore the task, or send the backup to it ` +
+      `A cloud server is running on ${dataDir}. Stop it, then restore the task, or send the backup to it ` +
         "with a device's credential (docs/features/cortex.md).",
     );
   }
+  refuseArchived(target);
   if (running) {
     // Through the server, so open boards update and its database connection isn't bypassed.
-    const res = await fetch(`${running}/api/backup/restore-task`, {
+    const res = await fetch(`${running}${target.basePath}/api/backup/restore-task`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -129,6 +192,7 @@ async function restoreTask(
     if (!res.ok) throw new Error(body.error?.message ?? `The server answered ${res.status}`);
     result = body;
   } else {
+    requireDatabase(target);
     const ctx = createContext({ ...config, pollers: false });
     try {
       result = ctx.services.backup.restoreTask(dump, number, { force, actor: "user", attachmentsFrom });
@@ -150,6 +214,7 @@ async function main(): Promise<void> {
       dir: { type: "string" },
       file: { type: "string" },
       machine: { type: "string" },
+      board: { type: "string" },
       force: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -160,19 +225,21 @@ async function main(): Promise<void> {
     return;
   }
   const config = loadConfig();
+  const target = targetOf(config, values.board);
   switch (command) {
     case "export":
       if (values.dir && values.file) throw new Error("Pass --dir or --file, not both");
-      return exportBoard(config, values);
+      return exportBoard(target, values);
     case "import":
       if (!args[0]) throw new Error(USAGE);
-      return importBoard(config, args[0], values.machine, values.force);
+      return importBoard(config.homeDir, target, args[0], values.machine, values.force);
     case "restore-task": {
       // `42`, `#42`, or `E7` for a task a connected machine numbered.
       const ref = parseTaskNumberRef(args[1] ?? "")[0];
       if (!args[0] || !ref || ref.number < 1) throw new Error(USAGE);
       return restoreTask(
-        config,
+        config.homeDir,
+        target,
         args[0],
         taskNumberValue({ number: ref.number, numberPrefix: ref.prefix }),
         values.machine,

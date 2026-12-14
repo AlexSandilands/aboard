@@ -1,8 +1,8 @@
 import type { BucketStatus, TaskAttachment } from "@repo/contracts";
-import { imagesFolder, type BucketConfig } from "../../bucketConfig.ts";
+import type { BucketConfig } from "../../bucketConfig.ts";
 import { AppError } from "../../errors.ts";
 import { scrub } from "../../logging.ts";
-import { imageFile } from "../../services/imageCopies.ts";
+import { imageFile, type ImageCopiesService } from "../../services/imageCopies.ts";
 import type { Services } from "../../services/types.ts";
 import { logInfo, type Logger } from "../util.ts";
 import { readDatabaseCopy, type DatabaseCopy } from "./databaseCopy.ts";
@@ -18,6 +18,8 @@ const COMPARE_EVERY_MS = 24 * 60 * 60 * 1000;
 const MISSING_EVERY_MS = 60_000;
 /** How often the database's copy is looked at, once there is one. */
 const DATABASE_EVERY_MS = 60_000;
+/** How often the copy of an archived board's database is looked at once it is whole: nothing changes there. */
+const ARCHIVED_DATABASE_EVERY_MS = 60 * 60 * 1000;
 /** Failures after which a pass gives up: then it is the bucket, not one image. */
 const MAX_FAILURES = 3;
 
@@ -39,14 +41,24 @@ export function createBucketIntegration(deps: {
   store: BucketStore;
   services: () => Services;
   dbPath: string;
+  /** The board is archived: its images are still copied, and nothing is written to its database. */
+  readOnly?: boolean;
+  /** Why the list of boards beside this one's database isn't in the bucket, which is this board's trouble too. */
+  listProblem?: () => string | null;
   log?: Logger;
   now?: () => Date;
 }): BucketIntegration {
   const { store } = deps;
   const log = deps.log ?? console;
   const now = deps.now ?? (() => new Date());
-  const folder = imagesFolder(deps.bucket);
+  const folder = deps.bucket.images;
   const keyOf = (file: string) => `${folder}/${file}`;
+
+  let remembered: ImageCopiesService | null = null;
+  const copies = (): ImageCopiesService => {
+    const { imageCopies } = deps.services();
+    return deps.readOnly ? (remembered ??= imageCopies.remembered()) : imageCopies;
+  };
 
   const startedAt = now();
   let database: DatabaseCopy = { lastCopiedAt: null, problem: null };
@@ -94,16 +106,15 @@ export function createBucketIntegration(deps: {
   const compare = async () => {
     const files = await store.list(`${folder}/`);
     const at = now().toISOString();
-    deps
-      .services()
-      .imageCopies.found(new Map(files.map((f) => [f.key.slice(folder.length + 1), f.lastModified || at])));
+    copies().found(new Map(files.map((f) => [f.key.slice(folder.length + 1), f.lastModified || at])));
     notThere.clear();
   };
 
   const images = async () => {
     const at = now().getTime();
     if (at < nextLook) return;
-    const { attachments, imageCopies } = deps.services();
+    const { attachments } = deps.services();
+    const imageCopies = copies();
     let failures = 0;
     let lastFailure: string | null = null;
     /** Runs `work` for each, one at a time, going on past a failure until the pass has had too many. */
@@ -165,6 +176,7 @@ export function createBucketIntegration(deps: {
       database = await readDatabaseCopy({ dbPath: deps.dbPath, bucket: deps.bucket, store, startedAt, now: at });
       // Litestream is starting: the first copy is seconds away.
       if (database.lastCopiedAt === null && database.problem === null) nextDatabase = 0;
+      else if (deps.readOnly && database.problem === null) nextDatabase = at.getTime() + ARCHIVED_DATABASE_EVERY_MS;
     } catch (error) {
       database = { ...database, problem: messageOf(error) };
     }
@@ -186,15 +198,17 @@ export function createBucketIntegration(deps: {
 
   return {
     status() {
-      const { attachments, imageCopies } = deps.services();
-      const { copied, lastCopiedAt } = imageCopies.summary();
+      const { attachments } = deps.services();
+      const { copied, lastCopiedAt } = copies().summary();
       const missing = attachments.withoutFiles().length;
       return {
         name: deps.bucket.name,
-        database: { lastCopiedAt: database.lastCopiedAt, error: database.problem },
+        database: { lastCopiedAt: database.lastCopiedAt, error: database.problem ?? deps.listProblem?.() ?? null },
         images: {
           copied,
-          waiting: imageCopies.waiting().filter((image) => !attachments.lacksFile(image.id)).length,
+          waiting: copies()
+            .waiting()
+            .filter((image) => !attachments.lacksFile(image.id)).length,
           missing,
           lastCopiedAt,
           error: imagesError,

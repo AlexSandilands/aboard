@@ -789,6 +789,33 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Ends every other browser's session at once. Agents and machines stay connected.",
     ["log out", "sign out everywhere", "sessions", "signed in"],
   ),
+  // Integrations › Boards
+  draft(
+    "integrations.boards.list",
+    "Boards",
+    "Every board on this server, with where it is stored, its tasks and when it was last used. Open, rename, archive or delete one.",
+    [
+      "switch",
+      "rename",
+      "colour",
+      "color",
+      "folder",
+      "data dir",
+      "stored",
+      "archived",
+      "read-only",
+      "last used",
+      "restore",
+      "unarchive",
+      "remove",
+    ],
+  ),
+  draft(
+    "integrations.boards.new",
+    "New board",
+    "Make another board with its own projects, tasks, settings and Sail, such as one for personal things.",
+    ["add", "create", "another", "second", "personal", "work", "separate"],
+  ),
   // Integrations › Model prices
   draft(
     "integrations.model-prices.fetch",

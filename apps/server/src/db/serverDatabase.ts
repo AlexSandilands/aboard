@@ -1,0 +1,85 @@
+import { existsSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { configure, transaction, type Db } from "./database.ts";
+
+// What belongs to the server and not to one of its boards (ADR 0033): the list of boards, the devices that may use them,
+// and the few settings that describe the process or this computer. Its schema is numbered by itself, apart from the
+// boards'.
+
+/** In order; an index past the end is a newer version's. Never edit one that shipped: add another. */
+const MIGRATIONS: readonly string[] = [
+  `
+  CREATE TABLE boards (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    archived_at TEXT,
+    -- The board this server had before it could hold several, in the data dir itself.
+    is_first INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE UNIQUE INDEX boards_first ON boards (is_first) WHERE is_first = 1;
+  -- Boards that are gone, for what of them is still to be removed: files that were in use, copies in a bucket.
+  CREATE TABLE deleted_boards (
+    id TEXT PRIMARY KEY,
+    was_first INTEGER NOT NULL,
+    deleted_at TEXT NOT NULL,
+    -- A JSON list of what was still there after removing its files; null until that was tried, empty once all is gone.
+    files_left TEXT,
+    copies_gone INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE TABLE devices (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    secret_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    expires_at TEXT,
+    instance_id TEXT,
+    board_id TEXT
+  ) STRICT;
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL) STRICT;
+  `,
+];
+
+const versionOf = (db: Db): number =>
+  (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+
+/** Opens (or creates) the server's database at `path`. Throws for one a newer version wrote, which is left as it is. */
+export function openServerDatabase(path: string): Db {
+  const db = new DatabaseSync(path);
+  try {
+    const version = versionOf(db);
+    if (version > MIGRATIONS.length) {
+      throw new Error(
+        `The list of boards (${path}) was last used by a newer version, which this one could damage. Update this one, ` +
+          "or start the newer version again.",
+      );
+    }
+    configure(db);
+    for (const [index, sql] of MIGRATIONS.entries()) {
+      if (index < version) continue;
+      transaction(db, () => {
+        db.exec(sql);
+        db.exec(`PRAGMA user_version = ${index + 1}`);
+      });
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+/** Whether a newer version wrote the server's database at `path`; false for one that doesn't exist yet. */
+export function serverDatabaseIsNewer(path: string): boolean {
+  if (!existsSync(path)) return false;
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return versionOf(db) > MIGRATIONS.length;
+  } finally {
+    db.close();
+  }
+}

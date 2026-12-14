@@ -27,6 +27,8 @@ import {
   type T3ThreadSnapshot,
   type TaskLink,
   isFollowUpThread,
+  type BoardRef,
+  withBoardNote,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { EventBus } from "../bus.ts";
@@ -535,9 +537,10 @@ export interface T3Integration {
   launchTaskThread(taskId: string, input: TaskThreadInput, actor: string): Promise<TaskThreadLaunch>;
   /**
    * Posts a message into a linked thread, as if the user had typed it: T3 starts a turn, or queues it behind
-   * the running one. `commandId` de-duplicates retries. Needs the orchestration:operate scope.
+   * the running one. `commandId` de-duplicates retries. Needs the orchestration:operate scope. The board's own messages
+   * say which board they are from when there are several; one somebody wrote (`asTyped`) goes as it is.
    */
-  sendToThread(link: ThreadLink, text: string, commandId: string): Promise<void>;
+  sendToThread(link: ThreadLink, text: string, commandId: string, options?: { asTyped?: boolean }): Promise<void>;
   /**
    * Stops the turn going in a linked thread, as its Stop button does, and holds whatever is queued behind it. False
    * when none is going. Needs the orchestration:operate scope.
@@ -572,6 +575,8 @@ export function createT3Integration(deps: {
   t3Home: string;
   bus: EventBus;
   services: () => T3Services;
+  /** The board, where a thread here reaches several (withBoardNote). */
+  boardRef?: () => BoardRef | null;
   fetch?: FetchFn;
   openSocket?: OpenSocket;
   log?: Logger;
@@ -593,6 +598,7 @@ export function createT3Integration(deps: {
 }): T3Integration {
   const fetchFn: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
   const log = deps.log ?? console;
+  const boardRef = () => deps.boardRef?.() ?? null;
   let discovery: Discovery = NOT_DETECTED;
   let live: { liveStatus: T3IntegrationStatus["liveStatus"]; error: string | null } = {
     liveStatus: "off",
@@ -988,7 +994,7 @@ export function createT3Integration(deps: {
         // have no visible way out. "Plan with me" is carried by the prompt instead.
         interactionMode: "default",
         workspaceStrategy: toWorkspaceStrategy(input.workspace),
-        initialMessage: { text: input.prompt, attachments },
+        initialMessage: { text: withBoardNote(input.prompt, boardRef()), attachments },
       });
       // The command was sent, so T3 may have accepted it; tag the failure so a retry keeps the commandId.
       const parsed = WireLaunchResult.safeParse(raw);
@@ -1087,7 +1093,7 @@ export function createT3Integration(deps: {
     return { origin, bearer };
   };
 
-  const sendToThread = async (link: ThreadLink, text: string, commandId: string): Promise<void> => {
+  const sendToThread: T3Integration["sendToThread"] = async (link, text, commandId, { asTyped = false } = {}) => {
     const { origin, bearer } = await threadAccess(link);
     await withRpc(origin, bearer, (rpc) =>
       rpc.request("orchestration.dispatchCommand", {
@@ -1098,7 +1104,7 @@ export function createT3Integration(deps: {
         commandId,
         threadId: link.ref.threadId,
         messageId: randomUUID(),
-        text,
+        text: asTyped ? text : withBoardNote(text, boardRef()),
         attachments: [],
         // T3 resolves "auto" against the thread's state: start now when idle, else queue or steer.
         deliveryIntent: "auto",

@@ -256,7 +256,7 @@ describe("the background service", { timeout: 30_000 }, () => {
     await supervisor.start();
     const board = supervisor.server()!.ctx;
     const { runnerHost } = supervisor.runner()!.ctx.integrations;
-    expect(runnerHost.localBoard()).toMatchObject({ instanceId: board.instanceId });
+    expect(runnerHost.localBoard()).toMatchObject({ instanceIds: [board.instanceId] });
     expect(runnerHost.localBoard()!.workInFlight()).toBe(0);
   });
 

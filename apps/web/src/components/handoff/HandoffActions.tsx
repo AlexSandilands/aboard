@@ -10,6 +10,7 @@ import {
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import {
   ChevronDownIcon,
   ClipboardCopyIcon,
@@ -25,7 +26,7 @@ import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { HarnessIcon, T3Icon, useHandoffClis, useTaskHandoffClis } from "~/components/sessions/SessionParts";
-import { copyToClipboard } from "~/components/task/InlineInput";
+import { copyPrompt } from "~/components/task/InlineInput";
 import { useRunOn } from "~/components/task/RunOn";
 import { sessionMachine } from "~/components/task/runOn.logic";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
@@ -75,12 +76,12 @@ export function copyHandoffPrompt(
 ) {
   const prompt = taskHandoffPrompt({
     task,
-    boardUrl: window.location.origin,
+    boardUrl: boardUrl(),
     mode,
     epicBranch,
     ...(modelSettings ? { modelTiers: modelSettings.modelTiers, modelProfiles: modelSettings.modelProfiles } : {}),
   });
-  copyToClipboard(
+  copyPrompt(
     prompt,
     mode === "plan"
       ? "planning prompt"
@@ -94,7 +95,7 @@ export function copyHandoffPrompt(
 
 /** Copies the project's "Suggest epics" prompt (see suggestEpicsPrompt). */
 export function copySuggestEpicsPrompt(project: Pick<Project, "id" | "title">) {
-  copyToClipboard(suggestEpicsPrompt({ project, boardUrl: window.location.origin }), "prompt");
+  copyPrompt(suggestEpicsPrompt({ project, boardUrl: boardUrl() }), "prompt");
 }
 
 /**
@@ -235,7 +236,7 @@ function HintedItem({ icon, label, hint }: { icon: ReactNode; label: string; hin
 
 /** Copies a short pointer to the task (see taskReferenceLine), for a new session on any task status. */
 export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "title">) {
-  copyToClipboard(taskReferenceLine({ task, boardUrl: window.location.origin }), `${BRAND.id} link`);
+  copyPrompt(taskReferenceLine({ task, boardUrl: boardUrl() }), `${BRAND.id} link`);
 }
 
 /**
@@ -443,7 +444,7 @@ export function AskAgentMenu({
           </MenuItem>
         ))}
         {projects.length > 0 ? <MenuSeparator /> : null}
-        <MenuItem onClick={() => copyToClipboard(prompt(), "prompt")}>
+        <MenuItem onClick={() => copyPrompt(prompt(), "prompt")}>
           <ClipboardCopyIcon />
           Copy prompt
         </MenuItem>

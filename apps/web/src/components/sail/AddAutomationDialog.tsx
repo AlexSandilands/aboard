@@ -1,6 +1,7 @@
 // + Add automation: one place to start anything. Quick setup, a line to ask the user's own agent, recipes, import a
 // file, or start from scratch. Switched-off built-ins stay in the main list, so they aren't repeated here.
 import { AUTOMATION_RECIPES, createAutomationPrompt } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { useNavigate } from "@tanstack/react-router";
 import { FileUpIcon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
@@ -76,7 +77,7 @@ export function AddAutomationDialog({
             <AskAgentMenu
               label="Ask an agent to write an automation"
               threadLabel="Write an automation"
-              prompt={() => createAutomationPrompt({ boardUrl: window.location.origin })}
+              prompt={() => createAutomationPrompt({ boardUrl: boardUrl() })}
               variant="outline"
               triggerLabel="Ask an agent"
             />

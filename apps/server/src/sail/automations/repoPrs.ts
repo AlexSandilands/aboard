@@ -209,17 +209,22 @@ interface ProjectPoll {
   done: Promise<void>;
 }
 
-/** Each project's latest read, kept between passes (a restart reads again; run keys keep it from acting twice). */
-const polls = new Map<string, ProjectPoll>();
+/**
+ * Each project's latest read, kept between passes (a restart reads again; run keys keep it from acting twice). By board:
+ * several share this process, and a copied one has the same project ids.
+ */
+let pollsOf = new WeakMap<Services, Map<string, ProjectPoll>>();
+/** The reads under way, on any board. */
+const reading = new Set<Promise<void>>();
 
 /** Forgets every read, so the next pass reads again (tests). */
 export function resetOtherPrsPolls(): void {
-  polls.clear();
+  pollsOf = new WeakMap();
 }
 
 /** Settles once every read under way has ended (tests). */
 export async function otherPrsPolled(): Promise<void> {
-  await Promise.all([...polls.values()].map((p) => p.done));
+  await Promise.all(reading);
 }
 
 /** Numbers of the repository's PRs a task works on: those are the task source's (and Fix PRs'). */
@@ -367,6 +372,8 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
   if (!ctx.gitHosts || !ctx.repoOf) return [];
   const nowMs = ctx.now.getTime();
   const candidates: Candidate[] = [];
+  const polls = pollsOf.get(ctx.services) ?? new Map<string, ProjectPoll>();
+  pollsOf.set(ctx.services, polls);
   for (const { project, config } of ctx.projects) {
     // A project with no folder has no repository to read (General): that is its nature, not a failed read.
     if (config.otherPrs !== true || !project.workspaceRoot) continue;
@@ -400,6 +407,9 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
           next.running = false;
           return ctx.wake?.();
         });
+      const { done } = next;
+      reading.add(done);
+      void done.finally(() => reading.delete(done)).catch(() => {});
     }
     if (poll.error && !poll.running) {
       candidates.push({

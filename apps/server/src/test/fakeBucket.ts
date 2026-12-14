@@ -7,6 +7,7 @@ export const TEST_BUCKET: BucketConfig = {
   endpoint: "https://bucket.test",
   region: "auto",
   path: "cortex",
+  images: "cortex-images",
   pathStyle: true,
   railway: false,
 };

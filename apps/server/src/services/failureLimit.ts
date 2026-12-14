@@ -34,3 +34,4 @@ export function createFailureLimit(now: () => Date) {
     },
   };
 }
+export type FailureLimit = ReturnType<typeof createFailureLimit>;

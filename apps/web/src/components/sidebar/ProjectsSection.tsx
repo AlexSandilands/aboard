@@ -45,6 +45,7 @@ const collisionDetection: CollisionDetection = (args) => {
 export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const [expanded, setExpanded] = useState(true);
   const applyProjectOrder = useApplyProjectOrder();
+  const readOnly = useReadOnly();
   // In-progress-only looks across every project, so the project scope waits and every project is listed.
   const inProgressOnly = useBoardFilters().inProgress;
   const projectFilter = useProjectFilter();
@@ -93,6 +94,7 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
           <Button
             variant="outline"
             size="xs"
+            disabled={readOnly}
             onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
           >
             <FolderPlusIcon />

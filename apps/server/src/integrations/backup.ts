@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   type BackupCommit,
@@ -139,6 +139,22 @@ export interface BackupIntegration {
   stop(): void;
 }
 
+/** The last run in each clone: two boards can be given the same folder, and git takes one at a time. */
+const runsIn = new Map<string, Promise<unknown>>();
+
+/** Runs `work` once nothing else of this process runs in `dir`. */
+async function aloneIn<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  const key = resolvePath(dir);
+  const before = runsIn.get(key);
+  const mine = (before ?? Promise.resolve()).then(work, work);
+  runsIn.set(key, mine);
+  try {
+    return await mine;
+  } finally {
+    if (runsIn.get(key) === mine) runsIn.delete(key);
+  }
+}
+
 /**
  * Scheduled backup: writes the dump into a local clone, commits when anything changed, and pushes. A failed push
  * leaves the commit queued locally; the next run pushes it.
@@ -193,7 +209,9 @@ export function createBackupIntegration(deps: {
   const adoptionFile = (dir: string) => join(dir, ".git", `${BRAND.id}-adopting`);
   const adopting = (dir: string): string | null => {
     try {
-      return readFileSync(adoptionFile(dir), "utf8").trim() || null;
+      // Another board can share the clone, so the file says whose it is; one from before that says only the folder.
+      const [folder = "", owner = deps.instanceId] = readFileSync(adoptionFile(dir), "utf8").trim().split("\n");
+      return owner === deps.instanceId && folder ? folder : null;
     } catch {
       return null;
     }
@@ -488,13 +506,17 @@ export function createBackupIntegration(deps: {
 
   /**
    * Every place a machine folder's backup has been: its name, the names it had before a rename in Settings, and ""
-   * for the repo's root before machine folders. Found by following its manifest across the commits that moved it.
+   * for the repo's root before machine folders. Found by following its manifest across the commits that moved it, back
+   * to the one that made it. Git goes on from there when the new file looks like a copy of another, which two boards'
+   * manifests do: that one is another board's.
    */
   const folderPlaces = async (dir: string, folder: string): Promise<Set<string>> => {
-    const moved = await runGit(["log", "--follow", "--name-only", "--format=", "--", `${folder}/manifest.json`], dir);
+    const moved = await runGit(["log", "--follow", "--name-status", "--format=", "--", `${folder}/manifest.json`], dir);
     const places = new Set([folder]);
-    for (const path of moved.code === 0 ? moved.stdout.split("\n").filter(Boolean) : []) {
-      places.add(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+    for (const line of moved.code === 0 ? moved.stdout.split("\n").filter(Boolean) : []) {
+      const [change = "", ...paths] = line.split("\t");
+      if (/^[AC]/.test(change)) break;
+      for (const path of paths) places.add(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
     }
     return places;
   };
@@ -655,7 +677,7 @@ export function createBackupIntegration(deps: {
       // New hardware, same board: back up into the old machine's folder from now on, rather than forking the board
       // into a folder of its own. The machine-only settings survived the restore, so the name is set after it.
       services.settings.update({ machineName: folder.folder });
-      writeFileSync(adoptionFile(backupClone()), folder.folder);
+      writeFileSync(adoptionFile(backupClone()), `${folder.folder}\n${deps.instanceId}\n`);
       void (inFlight ?? Promise.resolve()).then(() => run());
       return { ...result, tookOver: folder.folder };
     });
@@ -818,7 +840,7 @@ export function createBackupIntegration(deps: {
       if (changes.length > 0) await commit(dir, commitMessage(changes));
       if (settings.backupRemote) await push(dir);
       // Pushed (a failed push throws), or there is no remote holding the old owner's manifest: the folder is ours.
-      rmSync(adoptionFile(dir), { force: true });
+      if (adopting(dir)) rmSync(adoptionFile(dir), { force: true });
       status.lastError = pullError;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -835,7 +857,8 @@ export function createBackupIntegration(deps: {
   };
 
   const run = () => {
-    inFlight ??= runOnce().finally(() => {
+    const dir = cloneDir();
+    inFlight ??= (dir ? aloneIn(dir, runOnce) : runOnce()).finally(() => {
       inFlight = null;
     });
     return inFlight;

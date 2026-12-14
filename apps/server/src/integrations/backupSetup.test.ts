@@ -70,6 +70,7 @@ describe("backup setup info", () => {
       machineName: "laptop",
       machineNameIsDefault: false,
       suggestedRepoName: `${BRAND.id}-backup`,
+      otherBoardsRemote: null,
     });
   });
 

@@ -2,7 +2,7 @@ import { reviewBadgeLabel, type ReviewFinding, type TaskDetail, type TaskReview 
 import { CheckIcon, CopyIcon, PlayIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "~/components/markdown/Markdown";
-import { copyToClipboard, InlineInput } from "~/components/task/InlineInput";
+import { copyPrompt, InlineInput } from "~/components/task/InlineInput";
 import { ReviewModelPicker, Row } from "~/components/task/SailFlags";
 import { automationUpdate, mayState, type AutomationChange } from "~/components/task/automation.logic";
 import { PanelControl, ROW_HOVER_ACTION_CLASS } from "~/components/task/PanelControl";
@@ -54,7 +54,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
               title="Copy the review loop prompt, to run it in any agent session"
               onClick={() =>
                 void fetchReviewPrompt(task.id).then(
-                  (prompt) => copyToClipboard(prompt, "review prompt"),
+                  (prompt) => copyPrompt(prompt, "review prompt"),
                   (error: unknown) =>
                     toastManager.add({
                       type: "error",

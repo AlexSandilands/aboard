@@ -56,7 +56,7 @@ import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { loadServerRole, servedFromCloud } from "~/lib/serverRole";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
-import { isReadOnly, useConnection } from "./connection";
+import { isOffline, useConnection } from "./connection";
 import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
 import { SETTINGS_QUERY_KEY, withPendingSettingsWrites } from "./settingsWrites";
 
@@ -117,6 +117,7 @@ export const queryKeys = {
   suggestions: ["suggestions"] as const,
   fleet: ["fleet"] as const,
   hostedRunner: ["hostedRunner"] as const,
+  boards: ["boards"] as const,
 };
 
 /** Marks a Where it runs save in flight, so the event stream doesn't refetch the switches between its writes. */
@@ -564,10 +565,11 @@ export function useBackupStatus() {
 }
 
 /** How a cloud server's bucket and GitHub backup are doing. Polled while shown. */
-export function useCloudBackups() {
+export function useCloudBackups(enabled = true) {
   return useQuery({
     queryKey: queryKeys.cloudBackups,
     queryFn: ({ signal }) => api<CloudBackups>(CLOUD_BACKUPS_PATH, { signal }),
+    enabled,
     refetchInterval: 15_000,
   });
 }
@@ -803,7 +805,7 @@ export function useBoardEvents() {
       failures = 0;
       clearTimeout(graceTimer);
       graceTimer = undefined;
-      const wasOffline = isReadOnly();
+      const wasOffline = isOffline();
       if (servedFromCloud()) connection.send("ready");
       heard();
       if (wasOffline) {
@@ -811,6 +813,8 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries();
       } else if (connectedOnce) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.board });
+        // The stream ends when its board is archived, restored or deleted.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.boards });
         void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
         void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
         void queryClient.invalidateQueries({ queryKey: ["task"] });
@@ -897,6 +901,10 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
         // A machine connecting or dropping changes what Sail settings say of it.
         void queryClient.invalidateQueries({ queryKey: [...queryKeys.sail, "fleet"] });
+      }
+      // A board was made, renamed, archived, restored or deleted.
+      if (event.type === "boards.changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.boards });
       }
       if (event.type === "runner.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.hostedRunner });

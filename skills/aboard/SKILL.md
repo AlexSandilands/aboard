@@ -48,6 +48,16 @@ do or archived) comes back to the board by itself once nothing works on it there
 `Branch:` line: go on on the branch it names and never push to the old ones it lists. What the lost machine did after
 that isn't applied to the task; the Logbook has it, so read it and pick up what is missing.
 
+The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
+them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
+repository or project it names, so keep passing `workspacePath` (or `repository`). Each board numbers its own tasks: a `#12`
+that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or `board` (a
+name or id). When the user or your first message names the board, pass `board` on every call. Results end with
+`Board: <name>`: check it after you create something. When you don't know which board new work belongs on, ask the
+user. A board's link has its id in it: for `http://127.0.0.1:4317/b/k3f9x2ab/?task=12`, call
+`get_task("12", board: "k3f9x2ab")`. An archived board can be read, not changed. `list_boards` lists them; only the user
+makes, renames, archives or deletes one.
+
 ## Workflow
 
 1. **Orient.** At the start of meaningful work call `board_overview` (with `workspacePath`) or

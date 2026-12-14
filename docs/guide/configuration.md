@@ -5,7 +5,8 @@ The defaults work for most people; nothing here is required.
 ## Data
 
 Everything lives in `~/.aboard/`. Set `ABOARD_HOME` to use a different folder. The browser and the
-desktop app share it, so it's one board however you open it.
+desktop app share it, so you see the same boards however you open them. If you have
+[several boards](boards.md), each has a folder of its own in there.
 
 ## Network and ports
 
@@ -26,7 +27,7 @@ Set `ABOARD_TOKEN` to require a bearer token on the API and the MCP endpoint. Wi
 
 ## Backup and restore
 
-The board is one SQLite file in the data dir. To keep a copy off the machine, open **Settings → Board → Data**
+The board is one SQLite file in the data dir. With [several boards](boards.md#backups), set this up on each one. To keep a copy off the machine, open **Settings → Board → Data**
 and click **Set up backup**. It asks for a folder (`<data dir>/backup` unless you pick another), then where to
 push:
 
@@ -101,6 +102,7 @@ pnpm backup import <folder|file>         # restore a whole board; stop the serve
 pnpm backup import <folder|file> --force # replace an existing board (the old file is kept beside it)
 pnpm backup restore-task <folder|file> 42   # put task #42 back, with its plan and history
 pnpm backup import <repo> --machine laptop  # a backup repo with several machines: pick one
+pnpm backup export --board Personal      # with several boards: any of these on another board than the first
 ```
 
 A folder can be a backup repo, one machine's folder in it, or an older backup with the board at its root.

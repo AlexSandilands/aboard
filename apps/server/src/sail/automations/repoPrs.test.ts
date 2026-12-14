@@ -15,7 +15,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import type { Runner, RunnerRequest, RunnerResult } from "../types.ts";
 import { reviewMarker } from "@repo/contracts";
-import { otherPrsPolled, renderHandoff, resetOtherPrsPolls, settleDecision } from "./repoPrs.ts";
+import { otherPrCandidates, otherPrsPolled, renderHandoff, resetOtherPrsPolls, settleDecision } from "./repoPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
 
 const ME = "owner";
@@ -219,6 +219,33 @@ function setup() {
     state: () => s.repoPrReviews.get("github.com", "acme/app", 42),
   };
 }
+
+describe("other people's PRs: two boards in one process", () => {
+  it("reads for each, also where a copied board has the same project", async () => {
+    const [one, two] = [setup(), setup()];
+    const project = one.s.projects.get(one.project.id);
+    const read: string[] = [];
+    const check = (name: string, services: typeof one.s) =>
+      otherPrCandidates({
+        services,
+        now: new Date(),
+        projects: [{ project, config: { otherPrs: true, otherAuthors: "alice" } }],
+        repoOf: async () => ({ host: "github.com", repo: "acme/app" }),
+        gitHosts: {
+          ...NO_GIT_HOSTS,
+          listOpenPrs: async () => {
+            read.push(name);
+            return [];
+          },
+        },
+      } as unknown as Parameters<typeof otherPrCandidates>[0]);
+    check("one", one.s);
+    check("two", two.s);
+    check("one", one.s);
+    await otherPrsPolled();
+    expect(read).toEqual(["one", "two"]);
+  });
+});
 
 describe("other people's PRs: rate limits", () => {
   const limited = () =>

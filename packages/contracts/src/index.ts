@@ -9,6 +9,7 @@ export * from "./reviews.ts";
 export * from "./reviewPrompt.ts";
 export * from "./planPrompt.ts";
 export * from "./boardSkill.ts";
+export * from "./boards.ts";
 export * from "./skillSync.ts";
 export * from "./derive.ts";
 export * from "./sessionHealth.ts";

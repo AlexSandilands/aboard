@@ -6,6 +6,7 @@ import { ToastProvider } from "./components/ui/toast.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { initTheme } from "./hooks/useTheme.ts";
 import { captureTokenFromHash } from "./lib/api.ts";
+import { onBoard } from "./lib/boardAddress.ts";
 import { loadServerRole } from "./lib/serverRole.ts";
 import { syncDocumentWindowControlsOverlayClass } from "./lib/windowControlsOverlay.ts";
 import { restoredProjectScope } from "./components/board/projectScope.logic.ts";
@@ -41,7 +42,7 @@ function restoreProjectScope() {
   if (!project) return;
   const params = new URLSearchParams(window.location.search);
   params.set("project", project);
-  router.history.replace(`${pathname}?${params}${window.location.hash}`);
+  router.history.replace(`${onBoard(pathname)}?${params}${window.location.hash}`);
 }
 
 const queryClient = new QueryClient({

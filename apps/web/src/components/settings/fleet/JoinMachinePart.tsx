@@ -4,6 +4,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useNow } from "~/hooks/useNow";
+import { boardBase } from "~/lib/boardAddress";
 import type { JoinCode } from "~/state/joinCodes";
 import { CommandSnippet, CopyButton, StatusDot } from "../settingsLayout";
 import { canJoinAt, connectCommand, countdown, joinStep, joinUrlFrom, type JoinStep } from "./joinMachine.logic";
@@ -204,7 +205,7 @@ export function JoinMachinePart({
           )}
           {code && url ? (
             <>
-              <CommandSnippet wrap command={connectCommand(url, code.code)} />
+              <CommandSnippet wrap command={connectCommand(`${url}${boardBase}`, code.code)} />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span className="flex items-center gap-1">
                   <code className="font-mono text-base font-semibold tracking-wider">{code.code}</code>
