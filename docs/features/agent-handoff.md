@@ -403,6 +403,9 @@ too, and each branch also stays in its usual place in the full list.
   call for a task without such links. A git failure only leaves the group out.
 - **Order.** Branches of open PRs first, then the other active ones, newest link first, then those whose PRs all merged
   or closed, dimmed. A branch found several ways is listed once with each source.
+- **After a reassign** the branch the new machine forked leads the group ("Forked from …"), and the branches it replaces
+  aren't offered: they are a record only their own machine writes to ([Fleet](fleet.md#handover-branches)). The work
+  prompt says the same in words (`workingBranchLine`).
 - **Left out.** The default branch and the epic's integration branch: they are bases, not the task's work. A task with
   no known branch has no group, and the picker looks as before. So do Plan tasks, Suggest epics and a PR's **Fix in →**.
 - **Picking one with its own worktree runs the session there**, whatever workspace was chosen: in T3 the dialog switches

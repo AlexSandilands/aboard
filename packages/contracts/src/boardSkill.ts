@@ -33,7 +33,9 @@ machine can read it but not change it; if that stops you, ask the user to pick t
 Only the user chooses or changes that, pulls a task back, or moves a started task to another machine (by
 starting a session that writes code on it there, once its work is pushed); there is no tool for it. A finished task (Done, Won't
 do or archived) comes back to the board by itself once nothing works on it there, and \`get_task\` then says
-\`Ran on: <name>\`.
+\`Ran on: <name>\`. The user can also give a task to another machine when its own is lost. \`get_task\` then has a
+\`Branch:\` line: go on on the branch it names and never push to the old ones it lists. What the lost machine did after
+that isn't applied to the task; the Logbook has it, so read it and pick up what is missing.
 
 ## Workflow
 

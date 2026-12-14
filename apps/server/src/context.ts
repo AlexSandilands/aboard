@@ -114,6 +114,10 @@ export function createContext(
       shell: (request) => integrations.remoteWork.shell(request),
       script: (request) => integrations.remoteWork.script(request),
     },
+    stoppable: {
+      shell: (run) => integrations.runnerHost.stopper.command("command", run),
+      script: (run) => integrations.runnerHost.stopper.command("script", run),
+    },
     readRemote: overrides.readRemote ?? readRemote,
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.automations ? { automations: overrides.automations } : {}),

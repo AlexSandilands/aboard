@@ -3,7 +3,7 @@ import { taskLabel, type HeldEditOp, type MachineCapability, type TaskReference 
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
-import { referenceOf } from "./taskState.ts";
+import { readTaskState, referenceOf } from "./taskState.ts";
 import type { Services } from "./types.ts";
 import { notHeldHere } from "./workingCopies.ts";
 
@@ -188,6 +188,9 @@ export function routeHeldEdits(
       if (!taskId || !hold) return call();
       const result = core.write((fx) => {
         const lastEvent = repos.logbook.lastId();
+        // As the machine has it, unless an earlier edit already moved the board's copy on.
+        const before = repos.tasks.getAny(taskId);
+        const base = before && !repos.holds.base(taskId) ? readTaskState(repos, before) : null;
         depth += 1;
         let made: { result: unknown; ids: string[] };
         try {
@@ -202,6 +205,7 @@ export function routeHeldEdits(
         // The call may have released the task itself (it can't today); then there is no one to send it to.
         if (out && repos.holds.get(taskId)) {
           const references: TaskReference[] = repos.tasks.getMany([...new Set(out.references ?? [])]).map(referenceOf);
+          if (base) repos.holds.setBase(taskId, base);
           repos.holds.insertEdit({
             id: randomUUID(),
             taskId,

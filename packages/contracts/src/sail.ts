@@ -672,7 +672,7 @@ export const OrchestrateHold = z.enum(["off", "paused", "quiet_hours", "daily_ca
 export type OrchestrateHold = z.infer<typeof OrchestrateHold>;
 
 /** Attention that is the user's to answer: an orchestrator can only wait on it. */
-const WAITING_ON_USER = new Set(["agent_request", "session_needs_input"]);
+const WAITING_ON_USER = new Set(["agent_request", "session_needs_input", "machine_disconnected"]);
 
 /**
  * A T3 thread or Claude Code session on the task is at work now (a follow-up thread is the user's, so it doesn't

@@ -1,0 +1,166 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TaskLink } from "@repo/contracts";
+import { afterEach, describe, expect, it } from "vitest";
+import { RunAbandonedError, type Runner, type RunnerResult } from "../sail/types.ts";
+import type { ThreadLink } from "./t3.ts";
+import { createTaskStopper } from "./stopTask.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const HERE = "here";
+
+function setup(
+  links: unknown[] = [],
+  own: { leaving?: boolean; ended?: "stopped" | "in_app"; interrupt?: () => Promise<boolean> } = {},
+) {
+  const root = mkdtempSync(join(tmpdir(), "stop-"));
+  dirs.push(root);
+  const worktrees = join(root, "worktrees");
+  mkdirSync(join(worktrees, "one"), { recursive: true });
+  mkdirSync(join(root, "checkout"));
+  const calls: string[] = [];
+  const stopper = createTaskStopper({
+    services: () =>
+      ({
+        tasks: { summary: () => ({ number: 1, prefix: null, links: links as TaskLink[] }) },
+        workingCopies: { leaving: () => own.leaving ?? false },
+      }) as never,
+    jobs: { stopFor: (id) => (id === "task" ? ["shell", "script"] : []) },
+    t3: {
+      interruptThread: async (link, reason) => {
+        calls.push(`interrupt ${link.ref.threadId}: ${reason}`);
+        return own.interrupt ? own.interrupt() : true;
+      },
+    },
+    ownThread: (link: ThreadLink) => link.ref.environmentId === "mine",
+    sessions: () => ({
+      end: async (link) => {
+        calls.push(`end ${link.ref.sessionId}`);
+        return own.ended ?? "stopped";
+      },
+    }),
+    instanceId: HERE,
+    worktreesDir: worktrees,
+    settleMs: 50,
+    log: { info: () => {}, warn: () => {} },
+  });
+  return { stopper, calls, root, worktrees };
+}
+
+const request = (taskId: string | null) =>
+  ({ run: { id: "run", taskId, automation: "reviewLocal" }, label: "Review locally" }) as never;
+const RESULT = { result: "Done" } as unknown as RunnerResult;
+
+/** A runner that goes on until its signal fires; `deaf` ignores it. */
+const going = (deaf = false): { inner: Runner; wanted: () => boolean | undefined } => {
+  let asked: (() => boolean) | undefined;
+  return {
+    wanted: () => asked?.(),
+    inner: {
+      start: (r) => {
+        asked = r.stillWanted;
+        return new Promise((_resolve, reject) => {
+          if (!deaf) r.signal!.addEventListener("abort", () => reject(new Error("killed")));
+        });
+      },
+    },
+  };
+};
+
+describe("stopping a running task", () => {
+  it("ends the task's runs as abandoned, with its commands, and leaves other tasks' alone", async () => {
+    const { stopper } = setup();
+    const one = going();
+    const two = going();
+    const mine = stopper.runner(one.inner).start(request("task"), () => {});
+    const other = stopper.runner(two.inner).start(request("other"), () => {});
+    let otherEnded = false;
+    void other.finally(() => (otherEnded = true)).catch(() => {});
+    const ended = mine.catch((error: unknown) => error);
+    expect(one.wanted()).toBe(true);
+    expect(await stopper.stop("task", "moved away")).toEqual({
+      stopped: ["a command", "a script", "Review locally"],
+      left: [],
+    });
+    expect(await ended).toEqual(new RunAbandonedError("moved away"));
+    expect(one.wanted()).toBe(false);
+    expect(two.wanted()).toBe(true);
+    expect(otherEnded).toBe(false);
+  });
+
+  it("says so when a run won't end, and passes on what a run answers when nobody stopped it", async () => {
+    const { stopper } = setup();
+    void stopper.runner(going(true).inner).start(request("task"), () => {});
+    expect((await stopper.stop("task", "moved away")).left).toEqual(["Review locally (it is still ending)"]);
+    expect(await stopper.runner({ start: async () => RESULT }).start(request("calm"), () => {})).toBe(RESULT);
+  });
+
+  it("starts nothing for a task that is being given up", async () => {
+    const { stopper } = setup([], { leaving: true });
+    let started = false;
+    const inner: Runner = {
+      start: async () => {
+        started = true;
+        return RESULT;
+      },
+    };
+    await expect(stopper.runner(inner).start(request("task"), () => {})).rejects.toThrow(RunAbandonedError);
+    expect(started).toBe(false);
+    const command = stopper.command("command", async () => (started = true));
+    await expect(command({ taskId: "task" })).rejects.toThrow(RunAbandonedError);
+    expect(started).toBe(false);
+    // A run on no task isn't anyone's to give up.
+    expect(await stopper.runner(inner).start(request(null), () => {})).toBe(RESULT);
+    expect(await command({ taskId: null })).toBe(true);
+  });
+
+  it("stops this computer's threads and the sessions in its worktrees, never one in the user's own checkout", async () => {
+    const links: unknown[] = [];
+    const { stopper, calls, root, worktrees } = setup(links);
+    const session = (sessionId: string, cwd: string, machine?: string, status = "busy") => ({
+      kind: "agent_session",
+      ref: { harness: "claude-code", sessionId, cwd, ...(machine ? { machine: { id: machine, name: machine } } : {}) },
+      snapshot: { status, inApp: false },
+    });
+    const thread = (threadId: string, environmentId: string) => ({
+      kind: "t3_thread",
+      ref: { threadId, environmentId },
+      snapshot: { title: threadId, status: "working" },
+    });
+    links.push(
+      thread("t-mine", "mine"),
+      thread("t-other", "other"),
+      session("in-worktree", join(worktrees, "one"), HERE),
+      session("elsewhere", join(worktrees, "one"), "another"),
+      session("own-checkout", join(root, "checkout")),
+      session("idle-checkout", join(root, "checkout"), HERE, "not_running"),
+    );
+    const out = await stopper.stop("task", "moved away");
+    expect(calls).toEqual(["interrupt t-mine: moved away", "end in-worktree"]);
+    expect(out.stopped).toEqual([
+      "a command",
+      "a script",
+      'the T3 Code thread "t-mine"',
+      `the Claude Code session in ${join(worktrees, "one")}`,
+    ]);
+    expect(out.left).toEqual([
+      `the Claude Code session in ${join(root, "checkout")} (it isn't in a worktree made for the task)`,
+    ]);
+  });
+
+  it("names a thread it couldn't reach only when it was working", async () => {
+    const thread = (status: string) => ({
+      kind: "t3_thread",
+      ref: { threadId: status, environmentId: "mine" },
+      snapshot: { title: status, status },
+    });
+    const down = { interrupt: () => Promise.reject(new Error("T3 Code isn't running")) };
+    const { stopper } = setup([thread("working"), thread("done")], down);
+    expect((await stopper.stop("other", "x")).left).toEqual(['the T3 Code thread "working" (T3 Code isn\'t running)']);
+  });
+});

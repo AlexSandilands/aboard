@@ -326,7 +326,7 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
     // Which machine held what, and the edits and actions waiting for one, were about the board that was replaced: the queued
     // edits name Logbook entries by id, and those ids are other entries now. The restored tasks are the board's
     // own; a machine that still has one is told to drop it on its next read.
-    db.exec("DELETE FROM held_intents; DELETE FROM held_edits; DELETE FROM task_holds");
+    db.exec("DELETE FROM held_intents; DELETE FROM held_edits; DELETE FROM task_holds; DELETE FROM lost_holds");
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }

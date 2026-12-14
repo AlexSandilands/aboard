@@ -142,8 +142,9 @@ function TakeBackConfirm({
         Take {label} back without {machineName}?
       </p>
       <p className="text-muted-foreground">
-        What {machineName}&apos;s agent did since it was last reached, and hasn&apos;t sent, is lost. Commits it pushed
-        are kept. {machineName} drops its copy when it&apos;s next reached.
+        What {machineName}&apos;s agent did since it was last reached isn&apos;t applied here. Once {machineName} is
+        back, its agent is stopped, its work goes to the branch it was on, and what it did meanwhile goes in the
+        Logbook.
       </p>
       <div className="flex justify-end gap-1.5">
         <Button variant="ghost" size="xs" onClick={onCancel}>

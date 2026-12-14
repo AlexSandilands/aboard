@@ -39,6 +39,26 @@ describe("a runner's jobs", () => {
     expect(await jobs.read("a", 0, 1_000)).toMatchObject({ state: "done", result: { result: "Done" } });
   });
 
+  it("stops a task's commands and scripts, not its runs or another task's", async () => {
+    const jobs = createMachineJobs();
+    const signals: Record<string, AbortSignal> = {};
+    const handler: JobHandler = (r, _update, signal) => {
+      signals[r.id] = signal;
+      return new Promise(() => {});
+    };
+    jobs.start(request("shell", "shell"), handler);
+    jobs.start(request("run"), handler);
+    jobs.start({ ...request("other", "shell"), taskId: "task-2" }, handler);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(jobs.stopFor("task-1", "the task moved away")).toEqual(["shell"]);
+    expect(Object.entries(signals).map(([id, signal]) => [id, signal.aborted])).toEqual([
+      ["shell", true],
+      ["run", false],
+      ["other", false],
+    ]);
+  });
+
   it("hands each update over once, and holds a read open until there is something new", async () => {
     const jobs = createMachineJobs();
     const job = held();

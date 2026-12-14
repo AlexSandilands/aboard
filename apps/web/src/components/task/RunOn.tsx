@@ -22,7 +22,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
-import { useCancelHeldIntent, usePullBack, useSetRunOn } from "~/state/mutations";
+import { useCancelHeldIntent, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
 import { useBoard, useInCloud, useTaskActiveRun } from "~/state/queries";
 import {
   canChooseRunOn,
@@ -36,6 +36,8 @@ import {
   machineUsable,
   placementOf,
   ranLabel,
+  reassignOptions,
+  reassignText,
   placementTitle,
   runOnChipText,
   runOnGroups,
@@ -286,9 +288,18 @@ function HeldChip({
 }) {
   const inCloud = useInCloud();
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState<"pull" | "force" | null>(null);
+  const [confirm, setConfirm] = useState<"pull" | "force" | { reassignTo: string; name: string } | null>(null);
+  const { machines, project } = useRunOn(task);
+  // Read once the popover opens, as the machine menu does.
+  const { checkoutOf, loading } = useProjectCheckouts(
+    task.projectId,
+    machines.filter((m) => machineUsable(m) && m.id !== placement.machineId).map((m) => m.id),
+    open,
+  );
+  const others = reassignOptions({ ...task, hold: task.hold ?? null }, project, machines, checkoutOf, loading);
   const run = useTaskActiveRun(task.id);
   const pullBack = usePullBack(task.id);
+  const reassign = useReassign(task.id, { errorTitle: `${taskLabel(task)} wasn't reassigned` });
   const cancelIntent = useCancelHeldIntent(task.id);
   const tone = placement.offline
     ? "text-muted-foreground"
@@ -296,13 +307,16 @@ function HeldChip({
       ? "border-transparent bg-warning/8 text-warning-foreground dark:bg-warning/16"
       : "text-foreground/80";
   const label = taskLabel(task);
-  const go = (force: boolean) =>
-    pullBack.mutate(force, {
-      onSuccess: () => {
-        setOpen(false);
-        setConfirm(null);
-      },
-    });
+  const onSuccess = () => {
+    setOpen(false);
+    setConfirm(null);
+  };
+  const pending = pullBack.isPending || reassign.isPending;
+  const go = () => {
+    if (confirm === null) return;
+    if (typeof confirm === "object") reassign.mutate(confirm.reassignTo, { onSuccess });
+    else pullBack.mutate(confirm === "force", { onSuccess });
+  };
   return (
     <Popover
       open={open}
@@ -331,7 +345,14 @@ function HeldChip({
       <PopoverPopup side="bottom" align="start" padding="compact" className="w-80 text-xs leading-relaxed">
         {confirm ? (
           <div className="space-y-2">
-            {confirm === "pull" ? (
+            {typeof confirm === "object" ? (
+              <>
+                <p className="font-medium text-foreground">
+                  Reassign {label} to {confirm.name}?
+                </p>
+                <p className="text-muted-foreground">{reassignText(placement, confirm.name)}</p>
+              </>
+            ) : confirm === "pull" ? (
               <>
                 <p className="font-medium text-foreground">
                   Pull {label} back{inCloud ? "" : " to this machine"}?
@@ -349,8 +370,9 @@ function HeldChip({
                   Take {label} back without {placement.machineName}?
                 </p>
                 <p className="text-muted-foreground">
-                  What {placement.machineName}&apos;s agent did since it was last reached, and hasn&apos;t sent, is
-                  lost. Commits it pushed are kept. {placement.machineName} drops its copy when it&apos;s next reached.
+                  What {placement.machineName}&apos;s agent did since it was last reached isn&apos;t applied here. Once{" "}
+                  {placement.machineName} is back, its agent is stopped, its work goes to the branch it was on, and what
+                  it did meanwhile goes in the Logbook.
                 </p>
               </>
             )}
@@ -361,11 +383,11 @@ function HeldChip({
               <Button
                 variant={confirm === "force" ? "destructive" : "default"}
                 size="xs"
-                disabled={pullBack.isPending}
-                onClick={() => go(confirm === "force")}
+                disabled={pending}
+                onClick={go}
               >
-                {pullBack.isPending ? <Spinner size="xs" /> : null}
-                {confirm === "force" ? "Take back" : "Pull back"}
+                {pending ? <Spinner size="xs" /> : null}
+                {typeof confirm === "object" ? "Reassign" : confirm === "force" ? "Take back" : "Pull back"}
               </Button>
             </div>
           </div>
@@ -432,6 +454,16 @@ function HeldChip({
                 Take back without {placement.machineName}…
               </PullBackAction>
             ) : null}
+            {others.map((other) => (
+              <PullBackAction
+                key={other.machineId}
+                icon={ArrowRightIcon}
+                disabledReason={other.disabledReason}
+                onClick={() => setConfirm({ reassignTo: other.machineId, name: other.name })}
+              >
+                Reassign to {other.name}…
+              </PullBackAction>
+            ))}
           </div>
         )}
       </PopoverPopup>
@@ -451,11 +483,13 @@ function PullBackAction({
   children,
   disabledReason,
   danger = false,
+  icon: Icon = Undo2Icon,
   onClick,
 }: {
   children: ReactNode;
   disabledReason: string | null;
   danger?: boolean;
+  icon?: typeof Undo2Icon;
   onClick: () => void;
 }) {
   return (
@@ -465,7 +499,7 @@ function PullBackAction({
       onClick={onClick}
       className="flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:bg-transparent"
     >
-      <Undo2Icon
+      <Icon
         className={cn("mt-0.5 size-4 shrink-0", danger ? "text-destructive-foreground" : "text-muted-foreground")}
       />
       <span className="min-w-0">
@@ -591,7 +625,7 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
 }
 
 /** In the task panel while the machine holding the task can't be reached: what that means, and Try now. */
-export function MachineOfflineCallout({ placement }: { placement: Placement }) {
+export function MachineOfflineCallout({ placement, sail }: { placement: Placement; sail: boolean }) {
   const check = useCheckMachine();
   if (placement.state !== "held" || !placement.offline || !placement.machine) return null;
   const { machineName, machine } = placement;
@@ -605,6 +639,9 @@ export function MachineOfflineCallout({ placement }: { placement: Placement }) {
           {machineName} {sinceText(machine.lastSeenAt)}.
         </span>{" "}
         Its agent carries on there. What you change here is shown now and lands on {machineName} when it&apos;s back.
+        {placement.disconnected
+          ? `${sail ? "" : " Sail is off for this task."} To go on without waiting, reassign it or take it back from the chip above.`
+          : null}
       </p>
       <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
         {check.isPending ? <Spinner size="xs" /> : null}

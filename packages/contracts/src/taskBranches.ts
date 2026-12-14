@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AGENT_HARNESSES } from "./agentSessions.ts";
-import type { TaskLink } from "./schemas.ts";
+import type { TaskLink, WorkingBranch } from "./schemas.ts";
 
 // The branches a task's work is on, pinned at the top of the hand-off dialogs' branch pickers. They come from the
 // task's links (a PR's head, a T3 thread's branch, the branch an agent session's folder has checked out), worked out
@@ -8,7 +8,8 @@ import type { TaskLink } from "./schemas.ts";
 
 /** Where the board found a task's branch: one chip in the picker, e.g. "PR #61 open" or "Codex session". */
 export const TaskBranchSource = z.object({
-  kind: z.enum(["pr", "t3_thread", "agent_session"]),
+  /** `handover`: the fresh branch a machine made when it took the task over (fleet.md#handover-branches). */
+  kind: z.enum(["pr", "t3_thread", "agent_session", "handover"]),
   label: z.string(),
   /** A merged or closed PR: the work there is over. */
   inactive: z.boolean(),
@@ -29,10 +30,32 @@ export type TaskBranch = z.infer<typeof TaskBranch>;
 const prStateLabel = { open: "open", draft: "draft", merged: "merged", closed: "closed" } as const;
 
 /**
+ * The branch a task taken over from another machine goes on on; null once its pull request has merged and none is open
+ * from it: what is left then starts on a new branch, as any task's work does.
+ */
+export function activeWorkingBranch(task: {
+  links?: readonly TaskLink[] | undefined;
+  workingBranch?: WorkingBranch | null | undefined;
+}): string | null {
+  const name = task.workingBranch?.name;
+  if (!name) return null;
+  const states = (task.links ?? []).flatMap((link) =>
+    link.kind === "pr" && link.snapshot?.headRef === name && !link.snapshot.isCrossRepository
+      ? [link.snapshot.state]
+      : [],
+  );
+  return states.includes("merged") && !states.some((s) => s === "open" || s === "draft") ? null : name;
+}
+
+/**
  * The task's branches from its links, ordered for the picker: branches of open PRs first, then other active ones,
  * newest link first, then those whose PRs merged or closed. A branch found several ways is listed once with each
  * source. Archived threads are skipped, and so are `exclude`d branches (the default branch and the epic's integration
  * branch, which are bases rather than the task's own work). `worktreePath` is left null for the caller to fill in.
+ *
+ * A task that was reassigned to another machine goes on on its `working` branch, which leads the list until its pull
+ * request has merged; the branches it
+ * was on before are a record nothing writes to again, so they aren't offered at all.
  */
 export function linkBranches(
   links: readonly TaskLink[],
@@ -40,11 +63,21 @@ export function linkBranches(
     /** The branch an agent session's folder has checked out, read by the caller (with git); null when unknown. */
     sessionBranch?: (link: Extract<TaskLink, { kind: "agent_session" }>) => string | null;
     exclude?: ReadonlyArray<string | null | undefined>;
+    working?: WorkingBranch | null | undefined;
   } = {},
 ): TaskBranch[] {
-  const excluded = new Set(options.exclude?.filter((b): b is string => !!b).map(localName));
+  const { working } = options;
+  const excluded = new Set(
+    [...(options.exclude ?? []), ...(working?.retired ?? [])].filter((b): b is string => !!b).map(localName),
+  );
   type Found = { name: string; source: TaskBranchSource; open: boolean; at: string };
   const found: Found[] = [];
+  if (working?.name) {
+    const open = activeWorkingBranch({ links, workingBranch: working }) !== null;
+    const source: TaskBranchSource = { kind: "handover", label: `Forked from ${working.from}`, inactive: !open };
+    // Newer than any link, so ahead of another open pull request's too.
+    found.push({ name: working.name, source, open, at: open ? "9999" : "" });
+  }
   for (const link of links) {
     if (link.kind === "pr") {
       const s = link.snapshot;

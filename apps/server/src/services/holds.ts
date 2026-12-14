@@ -11,7 +11,10 @@ import {
   type ChangeLogEntry,
   type ChangesResponse,
   type CopiedEvent,
+  type GaveUp,
+  type HandoverFork,
   type AgentSessionSnapshot,
+  type T3ThreadSnapshot,
   type SailRun,
   type CopiedUsage,
   type HandOverRequest,
@@ -22,7 +25,7 @@ import {
   type TaskReference,
   type TaskState,
 } from "@repo/contracts";
-import type { HeldEditRecord, HoldRecord } from "../db/repos/holds.ts";
+import type { HeldEditRecord, HoldRecord, LostHoldRecord } from "../db/repos/holds.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import type { RanOnRecord, TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
@@ -37,6 +40,7 @@ import {
   referencedIds,
   writeTaskState,
 } from "./taskState.ts";
+import { lateChanges } from "./lateUpdates.ts";
 import type { ResolveMatch } from "./notifications.ts";
 import type { ProjectsService } from "./types.ts";
 
@@ -83,23 +87,48 @@ export interface HoldsService {
   forMachine(machineId: string): HoldRecord[];
   /**
    * What to send a machine to hand it the task. Throws VALIDATION for a task that can't be handed over (an epic, a
-   * manual or archived task) and CONFLICT for one already held. `remote` is the project's repository, read by the
-   * caller.
+   * manual or archived task) and CONFLICT for one already held, unless by `from`: the machine it is taken over from,
+   * which keeps the hold until `confirm`. `remote` is the project's repository, read by the caller.
    */
   prepare(
     taskId: string,
     machineId: string,
     remote: { remote: string; remoteUrl: string } | null,
-    opts?: { forRun?: string },
+    opts?: { forRun?: string; from?: string; fork?: HandoverFork },
   ): HandOverRequest;
   /**
    * Records that the machine took the task, at `head` of its log: what it logged about the task before that is from
    * an earlier hold. Throws CONFLICT when the task is no longer as `sent` (the state `prepare` read): the machine's
-   * copy is then stale, and the caller takes it back.
+   * copy is then stale, and the caller takes it back. With `from`, the hold moves from that machine in the same write,
+   * and what that one still says of the task is refused from then on (`lost`).
    */
-  confirm(taskId: string, machineId: string, sent: TaskState, head: number, actor: string): TaskDetail;
-  /** Takes a task back without its machine. What the machine changed and the board hasn't applied is lost. */
+  confirm(
+    taskId: string,
+    machineId: string,
+    sent: TaskState,
+    head: number,
+    actor: string,
+    opts?: { from?: string; forked?: boolean },
+  ): TaskDetail;
+  /**
+   * Takes a task back without its machine. What the machine changed and the board hasn't applied isn't: it is written in
+   * the Logbook once the machine is heard from (`lost`).
+   */
   forceRelease(taskId: string, actor: string): void;
+  /**
+   * The machines that lost the task and may still push to the branch it is on, the latest first: until it goes on on a
+   * fresh one, or they have given it up.
+   */
+  unforked(taskId: string): LostHoldRecord[];
+  /** The machine's loss of the task, until it has given its copy up; null when it didn't lose it. */
+  lost(taskId: string, machineId: string): LostHoldRecord | null;
+  /**
+   * Writes down what the machine did when it was told it lost the task, or as it made way for a reassign that failed
+   * (it still holds the task then). Once per report for a loss; nothing to say, nothing written.
+   */
+  gaveUp(taskId: string, machineId: string, report: GaveUp): void;
+  /** Remembers the branch a held task's work is on there, as origin has it. Nothing for a task the machine doesn't hold. */
+  seenOnBranch(taskId: string, machineId: string, branch: string): void;
   position(machineId: string): MachinePosition;
   /**
    * Applies a machine's log entries in order, each once, in one write. `projectByRemote` maps a repository to this
@@ -136,7 +165,7 @@ export function createHoldsService(
     /** Marks read what the machine marked read. */
     resolve?: (match: ResolveMatch) => void;
     /** Ends a machine's runs the board has going, when nothing on the machine will end them any more. */
-    endMachineRuns?: (machineId: string, error: string) => void;
+    endMachineRuns?: (machineId: string, error: string, taskId?: string) => void;
     /** An automation's title, for saying which run stops a hand-over. */
     automationTitle?: (key: string) => string;
     /** Takes back the session requests the board passed to the machine for the task, once its hold ends. */
@@ -174,9 +203,17 @@ export function createHoldsService(
    */
   const forgetMachineSessions = (taskId: string, instanceId: string): void => {
     for (const row of repos.links.forTasks([taskId])) {
-      if (row.kind !== "agent_session" || !row.ref_json || !row.snapshot_json) continue;
+      if ((row.kind !== "agent_session" && row.kind !== "t3_thread") || !row.ref_json || !row.snapshot_json) continue;
       try {
         const ref = JSON.parse(row.ref_json) as { machine?: { id?: unknown }; harness?: unknown; sessionId?: unknown };
+        if (row.kind === "t3_thread") {
+          // A thread in the machine's T3 Code, read there too.
+          if (ref.machine?.id !== instanceId) continue;
+          const thread = JSON.parse(row.snapshot_json) as T3ThreadSnapshot;
+          repos.links.setSnapshot(row.id, JSON.stringify({ ...thread, status: "idle" }), core.now().toISOString());
+          deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
+          continue;
+        }
         const snapshot = JSON.parse(row.snapshot_json) as AgentSessionSnapshot;
         if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
         const { lastActivityAt: _waitedSince, ...rest } = snapshot;
@@ -192,7 +229,16 @@ export function createHoldsService(
     }
   };
 
-  /** Ends a hold inside a write, saying why in the task's Logbook. Its waiting edits become the task's own state. */
+  /** Ends a hold inside a write. Its waiting edits become the task's own state. False when there was none. */
+  const endHold = (taskId: string, machine: MachineRecord, forced: boolean): boolean => {
+    for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
+    if (!holds.delete(taskId)) return false;
+    forgetMachineSessions(taskId, machine.instanceId);
+    deps.takeBackRequests?.(taskId, machine.id, { forced });
+    return true;
+  };
+
+  /** Ends a hold inside a write, saying why in the task's Logbook. */
   const dropHold = (
     taskId: string,
     machine: MachineRecord,
@@ -200,11 +246,42 @@ export function createHoldsService(
     why: Record<string, unknown>,
     fx: Effects,
   ): void => {
-    for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
-    if (!holds.delete(taskId)) return;
-    forgetMachineSessions(taskId, machine.instanceId);
+    if (!endHold(taskId, machine, why.forced === true || why.lost === true)) return;
     fx.log(taskId, actor, "released", { machine: machine.name, ...why });
-    deps.takeBackRequests?.(taskId, machine.id, { forced: why.forced === true || why.lost === true });
+  };
+
+  /**
+   * The machine no longer has the task and hasn't been told: what it says of it from here on is refused, and what was
+   * going there on it is over as far as the board goes.
+   */
+  const loseHold = (task: TaskRecord, machine: MachineRecord, why: string): void => {
+    holds.setLost({
+      taskId: task.id,
+      machineId: machine.id,
+      lostAt: core.now().toISOString(),
+      state: holds.base(task.id) ?? readTaskState(repos, task),
+      reportId: null,
+      branch: holds.get(task.id)?.branch ?? null,
+      forked: false,
+    });
+    deps.endMachineRuns?.(machine.id, why, task.id);
+  };
+
+  /** Refuses what a machine says of a task it lost, and writes it in the Logbook so nothing of it is gone. */
+  const refuseLate = (
+    lost: LostHoldRecord,
+    entry: Extract<ChangeLogEntry, { kind: "state" | "released" }>,
+    machine: MachineRecord,
+    fx: Effects,
+  ): void => {
+    const { state, events, usage } = entry.payload;
+    // What it cost was spent all the same.
+    if (usage) deps.keepUsage(machine.id, lost.taskId, usage);
+    const changes = lateChanges(lost.state, state, events);
+    if (changes.length > 0) fx.log(lost.taskId, BOARD_ACTOR, "late_update_refused", { machine: machine.name, changes });
+    // Its copy is gone with the release: nothing more comes.
+    if (entry.kind === "released") holds.deleteLost(lost.taskId, machine.id);
+    else holds.setLost({ ...lost, state });
   };
 
   /** Removes an edit whose outcome the board now has, with the Logbook entries it wrote when it showed the edit early. */
@@ -226,6 +303,7 @@ export function createHoldsService(
     // The lane is the board's: a task that changed column goes to the end of its new one.
     const base = statusChanged ? { ...task, position: positionAmong(lane, {}) } : task;
     const saved = writeTaskState(repos, base, payload.state, { actor: machine.name });
+    holds.setBase(task.id, null);
     for (const edit of holds.editsForTask(task.id)) {
       if (edit.settledHead !== null && edit.settledHead <= entryId) finishEdit(edit);
     }
@@ -292,12 +370,14 @@ export function createHoldsService(
   ): void => {
     // A machine's runs and notifications are history and news, not the task's state: whoever holds the task now,
     // and whether or not it is still held, they are the board's to keep.
-    if (entry.kind === "run")
-      return deps.keepRun?.(entry.payload.run, {
-        id: machine.id,
-        name: machine.name,
-      });
+    const lost = entry.taskId ? holds.lost(entry.taskId, machine.id) : null;
+    if (entry.kind === "run") {
+      const { run } = entry.payload;
+      // The flag would ask for something about a task that is elsewhere now.
+      return deps.keepRun?.(lost ? { ...run, needsAttention: false } : run, { id: machine.id, name: machine.name });
+    }
     if (entry.kind === "notice") {
+      if (lost) return;
       const { payload } = entry;
       if ("resolve" in payload) {
         if ("taskId" in payload.resolve && !repos.tasks.get(payload.resolve.taskId)) return;
@@ -313,7 +393,8 @@ export function createHoldsService(
     // like those of a task the machine doesn't hold: what they say was given up.
     const held = hold?.machineId === machine.id && entry.id > hold.afterLogId;
     if (entry.kind === "created" && !task) return applyCreated(entry, machine, projectByRemote, fx);
-    // A task this board doesn't have the machine holding (taken back by force, say): its changes aren't the board's.
+    if (task && !held && lost && entry.kind !== "created") return refuseLate(lost, entry, machine, fx);
+    // A task this board doesn't have the machine holding: its changes aren't the board's.
     if (!task || !held) return;
     applyState(task, entry.payload, entry.id, machine, fx);
     if (entry.kind !== "released") return;
@@ -347,9 +428,15 @@ export function createHoldsService(
         );
       }
       const hold = holds.get(taskId);
-      if (hold) {
+      if (hold && hold.machineId !== opts.from) {
         const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
         throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
+      }
+      if (holds.lost(taskId, machineId)) {
+        throw new AppError(
+          "CONFLICT",
+          `${machine.name} had ${label} before and hasn't given it up yet; try again once it's connected and has`,
+        );
       }
       // A run going here would go on with the task held there, and its key no longer stops the machine's Sail
       // doing the same work: one engine per task. Start planned's own hand-over is the run that sends it.
@@ -384,23 +471,40 @@ export function createHoldsService(
         // This board sets each project's folder on its machines (ADR 0019), and names the machine in what it says.
         checkouts: true,
         machineName: machine.name,
+        ...(opts.fork ? { fork: opts.fork } : {}),
       };
     },
 
-    confirm(taskId, machineId, sent, head, actor) {
+    confirm(taskId, machineId, sent, head, actor, opts = {}) {
       core.write((fx) => {
         const task = taskOf(taskId);
         const machine = machineOf(machineId);
-        if (holds.get(taskId)) throw new AppError("CONFLICT", `${taskLabel(task)} is already held`);
+        const before = holds.get(taskId);
+        if (opts.from ? before?.machineId !== opts.from : before) {
+          throw new AppError(
+            "CONFLICT",
+            before
+              ? `${taskLabel(task)} is already held`
+              : `${taskLabel(task)} came back meanwhile; hand it over again`,
+          );
+        }
         // The whole state, not only when the task was last touched: a link or a label added meanwhile doesn't
         // stamp the task, and the machine's first entry would take it away again.
         if (JSON.stringify(readTaskState(repos, task)) !== JSON.stringify(sent)) {
           throw new AppError("CONFLICT", `${taskLabel(task)} changed while it was being handed over; try again`);
         }
+        const from = opts.from ? machineOf(opts.from) : null;
+        if (from) {
+          loseHold(task, from, `${taskLabel(task)} was reassigned from ${from.name} to ${machine.name}`);
+          endHold(taskId, from, true);
+        }
+        if (opts.forked) holds.setForked(taskId);
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString(), afterLogId: head });
-        // Kept once the task is back, so the card still says where it ran.
-        repos.tasks.update({ ...task, ranOn: ranOnOf(machine) });
-        fx.log(taskId, actor, "handed_over", { machine: machine.name });
+        // Kept once the task is back, so the card still says where it ran. A task that was reassigned also runs there
+        // from now on, whatever was chosen before.
+        repos.tasks.update({ ...task, ranOn: ranOnOf(machine), ...(from ? { runOn: machine.id } : {}) });
+        if (from) fx.log(taskId, actor, "reassigned", { from: from.name, to: machine.name });
+        else fx.log(taskId, actor, "handed_over", { machine: machine.name });
       });
       return deps.detail(taskId);
     },
@@ -410,8 +514,37 @@ export function createHoldsService(
         const task = taskOf(taskId);
         const hold = holds.get(taskId);
         if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
-        dropHold(taskId, machineOf(hold.machineId), actor, { forced: true }, fx);
+        const machine = machineOf(hold.machineId);
+        loseHold(task, machine, `${taskLabel(task)} was taken back from ${machine.name} without waiting for it`);
+        dropHold(taskId, machine, actor, { forced: true }, fx);
       });
+    },
+
+    lost: (taskId, machineId) => holds.lost(taskId, machineId),
+    unforked: (taskId) => holds.unforked(taskId),
+
+    gaveUp(taskId, machineId, report) {
+      core.write((fx) => {
+        const lost = holds.lost(taskId, machineId);
+        const stays = !lost && holds.get(taskId)?.machineId === machineId;
+        if (!stays && (!lost || lost.reportId === report.id)) return;
+        if (lost) holds.setLost({ ...lost, reportId: report.id });
+        const { stopped, left, pushed, kept } = report;
+        if (stopped.length + left.length + pushed.length + kept.length === 0) return;
+        fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {
+          machine: machineOf(machineId).name,
+          stopped,
+          left,
+          pushed,
+          kept,
+          ...(stays ? { stays } : {}),
+        });
+      });
+    },
+
+    seenOnBranch(taskId, machineId, branch) {
+      const hold = holds.get(taskId);
+      if (hold?.machineId === machineId && hold.branch !== branch) core.write(() => holds.setBranch(taskId, branch));
     },
 
     position(machineId) {
@@ -461,6 +594,10 @@ export function createHoldsService(
         // Only once the whole log is read: a task made on the machine has no hold here until its `created` entry is
         // applied, and that entry may be past what this answer carried or past one that couldn't be read.
         const caughtUp = error === null && cursor >= response.head;
+        // A copy it dropped without saying so (its database was replaced): nothing more comes of it.
+        if (caughtUp) {
+          for (const id of holds.lostBy(machineId)) if (!response.held.includes(id)) holds.deleteLost(id, machineId);
+        }
         const stray = caughtUp ? response.held.filter((id) => holds.get(id)?.machineId !== machineId) : [];
         return { applied, appliedLogId: cursor, stray, error, more: error === null && cursor < response.head };
       });

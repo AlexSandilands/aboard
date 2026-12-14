@@ -12,7 +12,9 @@ import {
   taskBoardUrl,
   taskHandoffPrompt,
   taskReferenceLine,
+  workingBranchLine,
 } from "./handoff.ts";
+import type { TaskLink } from "./schemas.ts";
 import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./modelTiers.ts";
 
 const task = { id: "abc-123", number: 9, title: "Hand tasks to agents" };
@@ -37,6 +39,21 @@ describe("taskHandoffPrompt", () => {
     const blocked = taskHandoffPrompt({ task: { ...task, blocked: true }, boardUrl: "http://x", mode: "work" });
     expect(blocked).toContain("This task is blocked");
     expect(blocked).toContain("Blocked by");
+  });
+
+  it("says which branch a reassigned task goes on on, and which are a record", () => {
+    const at = (workingBranch: object) =>
+      taskHandoffPrompt({ task: { ...task, workingBranch } as typeof task, boardUrl: "http://x", mode: "work" });
+    const forked = at({ name: "feat-laptop", from: "feat", base: "abcdef1234567", retired: ["feat"] });
+    expect(forked).toContain("`feat-laptop`, a fresh branch made from `feat` at abcdef1");
+    expect(forked).toContain("start from `origin/feat-laptop`");
+    expect(forked).toContain("Never push to `feat`: it is kept as a record.");
+    expect(at({ name: null, from: null, base: null, retired: [] })).toContain("start a new branch for it.");
+    const merged = { kind: "pr", snapshot: { state: "merged", headRef: "feat-laptop" } } as unknown as TaskLink;
+    const workingBranch = { name: "feat-laptop", from: "feat", base: "abcdef1234567", retired: ["feat"] };
+    const over = workingBranchLine({ links: [merged], workingBranch });
+    expect(over).toContain("`feat-laptop` has merged: start a new branch for what is left.");
+    expect(over).toContain("Never push to `feat`");
   });
 
   it("asks a planning session to collaborate and not implement", () => {

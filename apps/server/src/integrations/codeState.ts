@@ -8,7 +8,7 @@ import { taskBranches } from "./taskBranches.ts";
 // here; a runner answers `GET /fleet/tasks/:id/code` for a task it holds.
 
 export async function taskCodeState(input: {
-  task: Pick<TaskSummary, "links" | "integrationBranch">;
+  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">;
   /** The project's checkout on this machine; null when it has none (then nothing here can be unpushed). */
   root: string | null;
   defaultBranch: string | null;
@@ -20,9 +20,11 @@ export async function taskCodeState(input: {
   const found = await taskBranches({ task: input.task, root, defaultBranch, runGit });
   // The branch to carry on from: an open PR's head first, then the newest active branch, then any.
   const active = found.filter((b) => !b.inactive);
-  const candidates = [...active.filter((b) => b.sources.some((s) => s.kind === "pr")), ...active, ...found].map(
-    (b) => b.name,
-  );
+  const candidates = [
+    ...active.filter((b) => b.sources.some((s) => s.kind === "pr" || s.kind === "handover")),
+    ...active,
+    ...found,
+  ].map((b) => b.name);
   if (!root) return { branch: candidates[0] ?? null, unpushed: [], dirty: [] };
 
   const git = (args: string[], cwd: string) =>

@@ -47,6 +47,8 @@ import {
   taskLabel,
   type ChangesResponse,
   type CopiedProject,
+  type GaveUp,
+  type StoppedWork,
   type MachineSailAck,
   type MachineCapability,
   type MachineDescriptor,
@@ -95,6 +97,7 @@ const CAPABILITIES: MachineCapability[] = [
   "codeState",
   "t3Runs",
   "attachmentsBack",
+  "reassign",
 ];
 
 /**
@@ -273,6 +276,9 @@ export function registerFleetApiRoutes(
           `handed ${label}: ${request.project.title} is new here, at ${project.workspaceRoot ?? "no folder (it has no repository)"} (${elapsed(Date.now() - startedAt)})`,
         );
       }
+      const named = request.machineName || services.settings.get().machineName;
+      // Before the task is taken: a branch that can't be made leaves it where it was.
+      const branch = await integrations.runnerHost.takeOver.branch(request, project.workspaceRoot, named);
       const position = copies.accept(request, project);
       logInfo(
         console,
@@ -281,6 +287,9 @@ export function registerFleetApiRoutes(
       );
       // A project new here gets the board's Sail switches for it now.
       if (!known) services.runnerSail.reapply();
+      // Logged as what happened here since, so the board gets it with the next read. Not waited for: the board moves
+      // the hold once it has this answer, and opening a pull request takes a while.
+      if (branch) void integrations.runnerHost.takeOver.taken(request, branch);
       return c.json(position);
     }),
   );
@@ -296,6 +305,29 @@ export function registerFleetApiRoutes(
   app.get(
     `${FLEET_TASKS_PATH}/:id/code`,
     handle(async (c) => c.json(await integrations.runnerHost.release.codeState(idParam(c)))),
+  );
+  // Ends what works on a held task here (fleet.md#stopping-a-running-task). The task stays.
+  app.post(
+    `${FLEET_TASKS_PATH}/:id/stop`,
+    handle(async (c) => {
+      const id = idParam(c);
+      if (copies.role(id) !== "held") throw new AppError("NOT_FOUND", "This machine doesn't hold that task");
+      return c.json(
+        (await integrations.runnerHost.stopper.stop(id, "it was stopped from the board")) satisfies StoppedWork,
+      );
+    }),
+  );
+  // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up), and taking that back.
+  app.post(
+    `${FLEET_TASKS_PATH}/:id/give-up`,
+    handle(async (c) => c.json((await integrations.runnerHost.release.giveUp(idParam(c))) satisfies GaveUp)),
+  );
+  app.delete(
+    `${FLEET_TASKS_PATH}/:id/give-up`,
+    handle((c) => {
+      integrations.runnerHost.release.keep(idParam(c));
+      return noContent(c);
+    }),
   );
   app.delete(
     `${FLEET_TASKS_PATH}/:id`,

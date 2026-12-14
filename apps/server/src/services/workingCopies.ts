@@ -2,7 +2,10 @@ import {
   SAIL_ACTIVE_STATUSES,
   BOARD_HISTORY,
   CHANGE_LOG_FORMAT,
+  GaveUp,
   taskLabel,
+  type HandoverFork,
+  type WorkingBranch,
   type SailRun,
   type NotifyInput,
   type ChangesResponse,
@@ -48,6 +51,9 @@ const EDIT_MEMORY_MS = 7 * 24 * 60 * 60 * 1000;
 const BOARD_ACTOR = "board";
 /** Where a runner keeps the revision of the board's settings it last took. */
 const SETTINGS_REVISION_KEY = "settings_revision";
+/** Where a runner keeps that a task is leaving it, and what giving it up did once that is known. */
+const leavingKey = (taskId: string): string => `leaving:${taskId}`;
+const STILL_GOING = "going";
 
 export interface WorkingCopiesService {
   /** On a runner: the revision of the board's settings it last took (`PUT /fleet/settings`); null when it never did. */
@@ -85,6 +91,24 @@ export interface WorkingCopiesService {
    * `handBack` is the board's reason for taking a finished task back by itself, with the worktrees kept.
    */
   release(taskId: string, handBack?: { reason: HandBackReason; kept: KeptWorktree[] }): LogPosition;
+  /**
+   * Whether the board has taken the task away from this machine, which stops and pushes what it has of it
+   * (fleet.md#the-old-machine-gives-up): nothing new starts on it here, and the copy stays until its release.
+   */
+  leaving(taskId: string): boolean;
+  /** Marks a held task as leaving; `null` undoes it, when the board keeps it here after all. */
+  setLeaving(taskId: string, leaving: true | null): void;
+  /** What giving the task up did, kept until its release so the board can ask for it again. */
+  gaveUp(taskId: string): GaveUp | null;
+  setGaveUp(taskId: string, report: GaveUp): void;
+  /**
+   * Records the branch made for a task taken over from another machine, and lets go of the pull requests that came
+   * from the one it was forked from (their addresses are in the Logbook): nothing here goes on on them. Returns the log
+   * entry that says so, for `read`.
+   */
+  forked(taskId: string, branch: WorkingBranch, fork: HandoverFork): number;
+  /** Resolves once the board has applied the log up to an entry. Forgotten when this server stops. */
+  read(entryId: number): Promise<void>;
   /**
    * What the board hasn't applied: the entries after `after`. `epoch` is the log the board's position belongs to;
    * when it isn't this runner's (its database was replaced), the answer starts from the beginning. Entries the board
@@ -149,6 +173,8 @@ export function createWorkingCopiesService(
 ): WorkingCopiesService {
   const { repos } = core;
   const copies = repos.workingCopies;
+  /** Who waits for the board to have applied the log that far. */
+  const readers: Array<{ entryId: number; resolve: () => void }> = [];
   const listeners: Array<() => void> = [];
   /** Tasks whose next write logs an entry even when nothing changed: the answer to an edit. */
   const forced = new Set<string>();
@@ -562,6 +588,7 @@ export function createWorkingCopiesService(
           loggedState: loggedText(stateOf(saved), deps.usageOf(saved.id)),
           createdAt: now,
         });
+        copies.deleteState(leavingKey(saved.id));
         fx.task(saved.id);
         return { head: copies.head() };
       });
@@ -581,6 +608,7 @@ export function createWorkingCopiesService(
         });
         // Another held task may still point at it (its blocker, say): then it stays, as a reference.
         copies.upsert({ ...copy, role: "reference", loggedState: null });
+        copies.deleteState(leavingKey(taskId));
         // A session asked for here that hasn't run is the board's again (taskSessions.takeBack).
         repos.taskSessionRequests.dropWaiting(taskId, core.now().toISOString(), "the task went back to the board");
         dropLooseReferences(fx);
@@ -591,6 +619,54 @@ export function createWorkingCopiesService(
       return { head: copies.head() };
     },
 
+    leaving: (taskId) => copies.state(leavingKey(taskId)) !== null,
+    setLeaving(taskId, leaving) {
+      core.write(() => {
+        if (!leaving) copies.deleteState(leavingKey(taskId));
+        else if (copies.state(leavingKey(taskId)) === null) copies.setState(leavingKey(taskId), STILL_GOING);
+      });
+    },
+    gaveUp(taskId) {
+      const stored = copies.state(leavingKey(taskId));
+      return stored === null || stored === STILL_GOING ? null : GaveUp.parse(JSON.parse(stored));
+    },
+    setGaveUp(taskId, report) {
+      core.write(() => copies.setState(leavingKey(taskId), JSON.stringify(report)));
+    },
+
+    forked(taskId, branch, fork) {
+      core.write((fx) => {
+        const task = repos.tasks.getAny(taskId);
+        if (copies.get(taskId)?.role !== "held" || !task) return;
+        const retired = [...new Set([...(task.workingBranch?.retired ?? []), ...branch.retired])];
+        repos.tasks.update({ ...task, workingBranch: { ...branch, retired } });
+        const dropped = branch.name
+          ? repos.links
+              .forTasks([taskId])
+              .filter(
+                (row) =>
+                  row.kind === "pr" &&
+                  fork.pullRequests.some((pr) => pr.linkId === row.id && pr.branch === branch.from),
+              )
+          : [];
+        for (const row of dropped) repos.links.delete(row.id);
+        fx.log(taskId, BOARD_ACTOR, "branch_forked", {
+          machine: fork.from,
+          branch: branch.name,
+          from: branch.from,
+          base: branch.base,
+          ...(dropped.length > 0 ? { pullRequests: dropped.map((row) => row.url) } : {}),
+        });
+        fx.task(taskId);
+      });
+      return copies.head();
+    },
+
+    read: (entryId) =>
+      new Promise((resolve) => {
+        readers.push({ entryId, resolve });
+      }),
+
     settingsRevision: () => repos.workingCopies.state(SETTINGS_REVISION_KEY),
     setSettingsRevision(revision) {
       if (revision === null) repos.workingCopies.deleteState(SETTINGS_REVISION_KEY);
@@ -600,11 +676,17 @@ export function createWorkingCopiesService(
       const own = epoch();
       const from = boardEpoch === own ? after : 0;
       if (from > 0) core.write(() => copies.dropThrough(from));
+      const held = copies.heldIds();
+      for (const reader of readers.splice(0)) {
+        if (reader.entryId <= from) reader.resolve();
+        else readers.push(reader);
+      }
       return {
         epoch: own,
         head: copies.head(),
         entries: copies.entriesAfter(from, ENTRIES_PER_READ),
-        held: copies.heldIds(),
+        held,
+        leaving: held.filter((id) => copies.state(leavingKey(id)) !== null),
       };
     },
 

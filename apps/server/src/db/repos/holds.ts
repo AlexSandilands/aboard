@@ -1,4 +1,4 @@
-import type { HeldEditOp, HeldIntentAction, TaskReference } from "@repo/contracts";
+import type { HeldEditOp, HeldIntentAction, TaskReference, TaskState } from "@repo/contracts";
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
@@ -9,6 +9,22 @@ export interface HoldRecord {
   heldAt: string;
   /** The machine's log position when it took the task; its entries for the task up to it are from an earlier hold. */
   afterLogId: number;
+  /** The branch its work was last seen on there, as origin has it; null until the machine has said. */
+  branch: string | null;
+}
+
+/** A task a machine held and lost without being told (see the lost_holds migration). */
+export interface LostHoldRecord {
+  taskId: string;
+  machineId: string;
+  lostAt: string;
+  /** The task as the machine last had it. */
+  state: TaskState;
+  reportId: string | null;
+  /** The branch its work was last seen on there. */
+  branch: string | null;
+  /** The task has gone on on a fresh branch since. */
+  forked: boolean;
 }
 
 /** How far the board has applied a machine's change log. */
@@ -40,6 +56,17 @@ interface HoldRow {
   machine_id: string;
   held_at: string;
   after_log_id: number;
+  branch: string | null;
+}
+
+interface LostHoldRow {
+  task_id: string;
+  machine_id: string;
+  lost_at: string;
+  state_json: string;
+  report_id: string | null;
+  branch: string | null;
+  forked: number;
 }
 
 interface EditRow {
@@ -109,6 +136,17 @@ const toHold = (r: HoldRow): HoldRecord => ({
   machineId: r.machine_id,
   heldAt: r.held_at,
   afterLogId: r.after_log_id,
+  branch: r.branch,
+});
+
+const toLost = (r: LostHoldRow): LostHoldRecord => ({
+  taskId: r.task_id,
+  machineId: r.machine_id,
+  lostAt: r.lost_at,
+  state: parseJson<TaskState>(r.state_json)!,
+  reportId: r.report_id,
+  branch: r.branch,
+  forked: r.forked !== 0,
 });
 
 const toEdit = (r: EditRow): HeldEditRecord => ({
@@ -164,7 +202,7 @@ export function createHoldsRepo(sql: Sql) {
     any(): boolean {
       return sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM task_holds")!.n > 0;
     },
-    insert(hold: HoldRecord): void {
+    insert(hold: Omit<HoldRecord, "branch">): void {
       sql.run(
         "INSERT INTO task_holds (task_id, machine_id, held_at, after_log_id) VALUES (?, ?, ?, ?)",
         hold.taskId,
@@ -173,12 +211,65 @@ export function createHoldsRepo(sql: Sql) {
         hold.afterLogId,
       );
     },
+    setBranch(taskId: string, branch: string): void {
+      sql.run("UPDATE task_holds SET branch = ? WHERE task_id = ?", branch, taskId);
+    },
+    /** The task as the machine last had it, when edits made here have moved the board's copy on; else null. */
+    base(taskId: string): TaskState | null {
+      const row = sql.get<{ base_json: string | null }>("SELECT base_json FROM task_holds WHERE task_id = ?", taskId);
+      return parseJson<TaskState>(row?.base_json ?? null);
+    },
+    setBase(taskId: string, base: TaskState | null): void {
+      sql.run("UPDATE task_holds SET base_json = ? WHERE task_id = ?", base && JSON.stringify(base), taskId);
+    },
     /** Forgets where a machine's holds started in its log: the log is another one now, and its ids start again. */
     resetLogPositions(machineId: string): void {
       sql.run("UPDATE task_holds SET after_log_id = 0 WHERE machine_id = ?", machineId);
     },
     delete(taskId: string): boolean {
       return Number(sql.run("DELETE FROM task_holds WHERE task_id = ?", taskId).changes) > 0;
+    },
+
+    lost(taskId: string, machineId: string): LostHoldRecord | null {
+      const row = sql.get<LostHoldRow>(
+        "SELECT * FROM lost_holds WHERE task_id = ? AND machine_id = ?",
+        taskId,
+        machineId,
+      );
+      return row ? toLost(row) : null;
+    },
+    /** Records the loss, or what its row now says. */
+    setLost(lost: LostHoldRecord): void {
+      sql.run(
+        `INSERT INTO lost_holds (task_id, machine_id, lost_at, state_json, report_id, branch, forked)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET lost_at = excluded.lost_at, state_json = excluded.state_json,
+           report_id = excluded.report_id, branch = excluded.branch, forked = excluded.forked`,
+        lost.taskId,
+        lost.machineId,
+        lost.lostAt,
+        JSON.stringify(lost.state),
+        lost.reportId,
+        lost.branch,
+        lost.forked ? 1 : 0,
+      );
+    },
+    /** The task's losses since which it hasn't gone on on a fresh branch, the latest first. */
+    unforked(taskId: string): LostHoldRecord[] {
+      return sql
+        .all<LostHoldRow>("SELECT * FROM lost_holds WHERE task_id = ? AND forked = 0 ORDER BY lost_at DESC", taskId)
+        .map(toLost);
+    },
+    setForked(taskId: string): void {
+      sql.run("UPDATE lost_holds SET forked = 1 WHERE task_id = ?", taskId);
+    },
+    deleteLost(taskId: string, machineId: string): void {
+      sql.run("DELETE FROM lost_holds WHERE task_id = ? AND machine_id = ?", taskId, machineId);
+    },
+    lostBy(machineId: string): string[] {
+      return sql
+        .all<{ task_id: string }>("SELECT task_id FROM lost_holds WHERE machine_id = ?", machineId)
+        .map((r) => r.task_id);
     },
 
     sync(machineId: string): FleetSyncRecord {
