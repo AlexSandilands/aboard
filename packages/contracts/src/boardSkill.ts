@@ -25,7 +25,9 @@ user's computer (threads, session transcripts, local review rounds, custom autom
 there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 
 Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). A task made on one of the user's connected
-machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A task
+machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A link
+to the board names a task in \`?task=\`, by number or uuid: for \`http://127.0.0.1:4317/?task=351\`, call \`get_task("351")\`
+instead of opening the link. A task
 can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\` before it goes there and \`Held by:
 <name>\` once it has (when the user picks the machine under Run on in the task's panel, when Sail starts it, or
 for a Backlog task with the first session the user starts on it). Until then the board holds it, so an agent on that
