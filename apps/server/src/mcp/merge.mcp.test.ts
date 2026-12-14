@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { clockTime, NO_CHECKS_WAIT_MS } from "@repo/contracts";
 import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
 import { createTestHarness } from "../test/harness.ts";
 
@@ -284,6 +285,25 @@ describe("merge_task_pr", () => {
     expect(result.text).toContain(
       "PR #7 goes into epic/2-checkout, but the task isn't in an epic that delivers through that branch",
     );
+    expect(merges()).toEqual([]);
+  });
+
+  it("says until when it waits for a first check, as get_task does", async () => {
+    const noChecks = { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } };
+    const task = await reviewTask({ autoMerge: true, pr: noChecks });
+    const link = linkOf(task.id);
+    const seen = Date.parse(link.kind === "pr" ? link.snapshot!.headSeenAt! : "");
+    const ends = clockTime(new Date(seen + NO_CHECKS_WAIT_MS).toISOString());
+    const result = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      `no checks have reported on PR #7 yet; if none do, that counts as passing at ${ends}`,
+    );
+    const line = async () => (await call("get_task", { task: `#${task.number}` })).text;
+    expect(await line()).toContain(`PR o/r#7 (open, no checks yet, passes at ${ends}, approved)`);
+    // Nothing merges it without the flag, so there is no wait to tell of.
+    h.services.tasks.update(task.id, { autoMerge: false }, "user");
+    expect(await line()).toContain("PR o/r#7 (open, checks none, approved)");
     expect(merges()).toEqual([]);
   });
 

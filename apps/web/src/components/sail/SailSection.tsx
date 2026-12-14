@@ -36,14 +36,13 @@ import { useReadOnly } from "~/state/connection";
  * The task's one Sail section: what Sail may do with it (SailFlags), the flag it put on the task, and
  * the runs it has made, newest first: what it did, how it ran, where to follow it and what it cost. An epic has no
  * flags of its own, and neither does a task for a person, so their panels show the section only once Sail has
- * run on them.
+ * run on them (`sectionApplies`).
  */
 export function SailSection({ task }: { task: TaskDetail }) {
   const runs = useSailRuns({ taskId: task.id }).data ?? [];
   const overview = useSailOverview().data;
   const automations = overview?.automations ?? [];
   const epic = task.kind === "epic";
-  if ((epic || task.manual) && runs.length === 0) return null;
   // Newest first. The run Dismiss belongs to is what the card and the collapsed header point at, so it is shown first.
   const { run: shown, flagged: shownFlagged } = summaryRun(runs, task.attention);
   const flag = dismissableRun(runs, task.attention);

@@ -34,6 +34,8 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
   /** Refuse the next review that has inline threads, as GitHub does for a line outside the diff. */
   let failNextThreadedReview = false;
   let reviewCount = 0;
+  /** What the lookup for CI answers: by default nothing it can tell from, which keeps the merge gate's long wait. */
+  let noCiAnswer: () => unknown = () => ({ data: { repository: null } });
   /** An error for the next review post, which GitHub may or may not have created before answering with it. */
   let failNextReview: { message: string; landed: boolean } | null = null;
   /** The reviews the signed-in account has posted, by PR key. */
@@ -101,6 +103,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
       }
       return errors.length > 0 ? { data: { repository }, errors } : { data: { repository } };
     }
+    if (operation === "RepositoryCi") return noCiAnswer();
     if (operation === "PullRequestActionState") {
       const { owner, name, number } = variables as { owner: string; name: string; number: number };
       const key = `${owner}/${name}#${number}`;
@@ -300,6 +303,10 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     runGh,
     failNextMutation(message: string) {
       failNextMutations.push(message);
+    },
+    /** What the next lookups for a repository's CI answer (githubNoCi.ts). */
+    answerNoCi(answer: () => unknown) {
+      noCiAnswer = answer;
     },
     failNextThreadedReview() {
       failNextThreadedReview = true;

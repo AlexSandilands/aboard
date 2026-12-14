@@ -375,7 +375,8 @@ Ready means all of these hold:
 - its local review has finished with no blocking or major finding open, and Review PRs (when it's on) found nothing at
   or above the fix threshold at the current commit;
 - no reviewer asked for changes;
-- its checks pass (a repository with no checks waits ten minutes after each push, in case they just haven't started);
+- its checks pass (when none have reported, it waits ten minutes after each push in case they just haven't started, or about one minute
+  in a GitHub repository that has no CI; the pull request's row on the task says when the wait ends);
 - it merges cleanly.
 
 Anything else waits, including a pull request that still needs an approving review: that's how a pull request

@@ -281,6 +281,10 @@ export function checkedAgoLabel(syncedAt: string | null, nowMs: number): string 
   return hours < 24 ? `checked ${hours}h ago` : `checked ${Math.floor(hours / 24)}d ago`;
 }
 
+/** The checks wait's tooltip (`checksWaitText` says until when). */
+export const CHECKS_WAIT_WHY =
+  "GitHub reports no checks for a moment after a push, so Sail waits in case they haven't started.";
+
 /**
  * An open PR's review state in words, for the card chip's tooltip and the panel's "Review required" hint: "Approved",
  * "Changes requested", or "Needs approval" with the unresolved threads that may be holding it back

@@ -14,7 +14,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { APP_WINDOW_HEADER_CLASS, AppRouteModal, AppRouteModalClose } from "~/components/layout/AppRouteModal";
 import { useLeaveWindow } from "~/components/settings/settingsNavigation";
-import { afterScroll, useScrollSpy } from "~/hooks/useScrollSpy";
+import { useScrollSpyJump } from "~/hooks/useScrollSpy";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
@@ -229,31 +229,14 @@ function StatsBody({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<string | null>(null);
-  // While a jump travels, the spy would light each section it passes: the pick stays lit until the scroll comes to rest.
-  const jumping = useRef<(() => void) | null>(null);
-  useScrollSpy(scrollRef, "data-stats-nav", (id) => {
-    if (!jumping.current) setActive(id);
-  });
-  useEffect(() => () => jumping.current?.(), []);
+  const scrollTo = useScrollSpyJump(scrollRef, "data-stats-nav", setActive);
 
   /** Scrolls the page to a section or card and lights it in the rail. False when it isn't on the page. */
   const scrollToTarget = (id: string, smooth: boolean): boolean => {
     const area = scrollRef.current;
     const element = document.getElementById(id);
     if (!area || !element || !area.contains(element)) return false;
-    setActive(id);
-    jumping.current?.();
-    const cancel = afterScroll(area, () => {
-      jumping.current = null;
-    });
-    jumping.current = () => {
-      cancel();
-      jumping.current = null;
-    };
-    // Only the page scrolls: scrollIntoView would also scroll the window's frame around it.
-    const margin = Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
-    const top = element.getBoundingClientRect().top - area.getBoundingClientRect().top + area.scrollTop - margin;
-    area.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
+    scrollTo(element, id, { smooth });
     return true;
   };
 

@@ -275,6 +275,115 @@ export function collapsedByDefault(id: SectionId, task: SectionTask): boolean {
   }
 }
 
+/**
+ * Whether a section has a place in this task's details at all, whatever the user's layout says. An epic has no plan
+ * and isn't reviewed itself (its tasks are). An epic or a task for a person has no Sail flags, so its Sail section is
+ * only the runs on it; a closed task, one for a person or any task on a cloud board (which has no working tree to
+ * review) gets no new review round, so its Local review is only the past ones. With none of those there is nothing to
+ * show.
+ */
+export function sectionApplies(
+  id: SectionId,
+  task: Pick<SectionTask, "kind" | "manual" | "resolution" | "reviews">,
+  { hasSailRuns, inCloud }: { hasSailRuns: boolean; inCloud: boolean },
+): boolean {
+  switch (id) {
+    case "plan":
+      return task.kind !== "epic";
+    case "review":
+      return (
+        task.kind !== "epic" && ((task.resolution === null && !task.manual && !inCloud) || task.reviews.length > 0)
+      );
+    case "sail":
+      return (task.kind !== "epic" && !task.manual) || hasSailRuns;
+    default:
+      return true;
+  }
+}
+
+/** Whether a section has nothing in it for this task. Sail's settings are always something. */
+export function sectionIsEmpty(id: SectionId, task: SectionTask): boolean {
+  switch (id) {
+    case "labels":
+      return task.labels.length === 0;
+    case "plan":
+      return task.progress.total === 0;
+    case "sail":
+      return false;
+    case "logbook":
+      return task.events.length === 0;
+    default:
+      return collapsedByDefault(id, task);
+  }
+}
+
+/** The side nav's entry for the start of the task's details, above the sections. */
+export const NAV_TOP = "top";
+/** Marks an entry's place in the scroll areas, with its NavId. */
+export const NAV_ATTRIBUTE = "data-task-nav";
+export type NavId = SectionId | typeof NAV_TOP;
+
+export interface NavEntry {
+  id: NavId;
+  title: string;
+  /** The column of the task window it scrolls; always main when the sections are one column. */
+  column: SectionColumn;
+  attention: AttentionReason | null;
+  empty: boolean;
+}
+
+/**
+ * What the side nav lists, in order: Top, then the sections shown for this task as they are laid out, the main
+ * column's before the side column's when there are two.
+ */
+export function navEntries(
+  task: SectionTask,
+  layout: Pick<SectionLayout, "order" | "hidden" | "columns">,
+  { exclude, twoColumns }: { exclude: ReadonlyArray<SectionId>; twoColumns: boolean },
+): NavEntry[] {
+  const shown = layout.order.filter((id) => !layout.hidden.includes(id) && !exclude.includes(id));
+  const entries = (ids: ReadonlyArray<SectionId>, column: SectionColumn): NavEntry[] =>
+    ids.map((id) => ({
+      id,
+      title: SECTION_TITLES[id],
+      column,
+      attention: sectionAttention(id, task),
+      empty: sectionIsEmpty(id, task),
+    }));
+  return [
+    { id: NAV_TOP, title: "Top", column: "main", attention: null, empty: false },
+    ...(twoColumns
+      ? (["main", "rail"] as const).flatMap((column) =>
+          entries(sectionsInColumn(shown, column, layout.columns), column),
+        )
+      : entries(shown, "main")),
+  ];
+}
+
+/** Where each column is being read (by scroll-spy or a jump), and which column was scrolled last. */
+export interface NavPosition {
+  main: string | null;
+  rail: string | null;
+  column: SectionColumn;
+}
+
+/** `column` is now at `id`. Content that merely changed size moves its column's place, not which column is current. */
+export function movePosition(
+  position: NavPosition,
+  column: SectionColumn,
+  id: string | null,
+  scrolled: boolean,
+): NavPosition {
+  const current = scrolled ? column : position.column;
+  if (position[column] === id && position.column === current) return position;
+  return { ...position, [column]: id, column: current };
+}
+
+/** The one entry the side nav marks. */
+export function currentNavId(position: NavPosition, twoColumns: boolean): string | null {
+  return (twoColumns && position.column === "rail" ? position.rail : null) ?? position.main;
+}
+
 /** Records a collapse choice; choosing the section's default clears it so the smart default applies again. */
 export function withCollapseChoice(
   collapsed: SectionLayout["collapsed"],

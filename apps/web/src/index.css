@@ -314,6 +314,21 @@
   animation: settings-flash 1.6s ease-out;
 }
 
+/* A task section the side nav jumped to: a tint that fades out once the jump lands. */
+.section-flash {
+  animation: section-flash 1.6s ease-out;
+}
+
+@keyframes section-flash {
+  0%,
+  35% {
+    background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
 @keyframes settings-flash {
   0%,
   35% {

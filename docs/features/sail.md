@@ -1244,11 +1244,17 @@ Sail explains integration branches and gives each target a sentence, its gate an
   carried across a base merge counts, so a PR that only merged the epic's branch in after its last round still
   merges; one whose own code changed after it waits, and Review PRs' run says why under Needs attention); no reviewer
   requested
-  changes on GitHub; checks pass, or none has reported for `NO_CHECKS_WAIT_MS` (10 minutes) since the board first saw
-  the head (`PrChanges.newHead`, else the link's creation: GitHub reports no checks for a moment after a push); and
+  changes on GitHub; checks pass, or none has reported for long enough since the board first saw
+  the head (`headSeenSince`: the snapshot's `headSeenAt`), as GitHub reports no checks for a moment after a push; and
   GitHub says it merges cleanly and isn't blocked on a check or rule (only a missing review is left to GitHub). A PR
   GitHub says still needs an approving review (`reviewDecision` `review_required`) waits, with no run, and so does
   one GitHub refused for want of an approval, until the PR changes on GitHub (`awaitsApproval` in `mergeGate.ts`).
+  The wait for checks is `checksWait` (contracts): `NO_CHECKS_WAIT_MS` (10 minutes), or `NO_CI_WAIT_MS` (1 minute) in
+  [a repository with no CI](github-prs.md#a-repository-with-no-ci), where the PR must also have been read again
+  (`syncedAt`) after that minute, so what was read before checks could register never counts. In practice such a PR
+  merges 1 to 3 minutes after its last push. While it lasts, the PR row, the card's PR chip and `get_task` say "No checks
+  yet, passes at 16:02" ([Board layout](board-layout.md), `shownChecksWait`): "passes", as a review or a conflict can
+  still hold the merge.
   The dedupe key is `merge:<linkId>:<headOid>`. The action re-checks all
   of it, then calls `ctx.gitHosts.mergeIntoEpicBranch` (`integrations/prMerge.ts`): a fresh read (the host's `mergeTarget`) of the PR and the repository's default
   branch, `checkSailMergeTarget` (refuses the default branch, a base that isn't an `epic/` branch, and a PR

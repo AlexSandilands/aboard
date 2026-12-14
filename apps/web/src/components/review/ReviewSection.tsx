@@ -32,10 +32,9 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
   const { mutate: startReview, isPending: starting } = useStartReview();
   const { mutate: updateTask } = useUpdateTask();
   const inCloud = useInCloud();
-  // Closed and manual tasks only keep the section when there's a history to show; neither gets a new round. Nor does
-  // any task on a cloud board, which has no working tree to review.
+  // Closed and manual tasks get no new round, and nor does any task on a cloud board, which has no working tree to
+  // review: they keep the section only for past ones (`sectionApplies`).
   const noRounds = task.resolution !== null || task.manual || inCloud;
-  if (noRounds && task.reviews.length === 0) return null;
 
   const latest = task.reviews.at(-1);
   const earlierOpen = task.reviews.slice(0, -1).flatMap((r) => visibleFindings(r, false));

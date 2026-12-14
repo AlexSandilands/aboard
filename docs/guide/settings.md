@@ -41,7 +41,7 @@ over budget on Claude Code) the row shows why, and a click tries again.
 
 | Page             | Sections                                                                                                  |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
-| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the Sail countdown on lanes, panel animations, fonts), Notifications, [Desktop app](#updating-the-desktop-app) (desktop app only), Data (backup to git, archived projects, recently deleted tasks and how long they are kept) |
+| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts), Notifications, [Desktop app](#updating-the-desktop-app) (desktop app only), Data (backup to git, archived projects, recently deleted tasks and how long they are kept) |
 | **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box |
 | **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes) |
 | **Agents**       | [Providers](#providers) (T3 Code, Claude Code, Codex and Antigravity, once you add them: [connecting agents](connect-agents.md), [T3 Code](t3-code.md)), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), Operations (the model each kind of run uses) |
@@ -230,6 +230,8 @@ kept in this browser, not on the server: another browser (or the desktop app) ha
   each day. **Firefly**, a firefly crossing a starry night sky, is one of them.
 - **Contrast** (50–200 %) fades text and borders below 100 % and strengthens them above it.
 - **Glass opacity** (40–100 %) sets how see-through menus, dialogs and popovers are; 100 % makes them solid.
+- **Open the task's side nav on hover** opens the [section icons](using-the-board.md#jumping-between-sections) beside a
+  task into a list with names when you point at them. Turn it off to have a tooltip on each icon instead.
 - **Panel animations** (0–400 ms) sets how fast the sidebar and the task panel slide in and out, with the board moving
   over to make room; a slide takes three times the value. The preview beside it replays when clicked. The default is
   150 ms; 0 ms turns them off, and they stay off when your system asks for reduced

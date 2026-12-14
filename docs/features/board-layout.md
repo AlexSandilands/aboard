@@ -282,6 +282,35 @@ had them, since it used to be part of Links). There was once a separate Automati
 so a saved layout that names it loses that id (its hidden and collapsed choice with it), and Sail keeps its own.
 The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relations, Sail, Local review, Plan, Details, Logbook): the task-panel store's migration (`migrateTaskPanelPrefs`) writes that old order (`LEGACY_SECTION_ORDER`) into any stored layout without an order of its own, so a layout saved before #3 keeps the old order. Version 3 of the store renamed the `autopilot` and `activity` sections `sail` and `logbook` wherever a layout names them. A browser that never saved a layout (a first-time install, or an older one whose panel prefs were never changed) has no stored key to migrate and gets the new one. A saved order is kept as it is, and **Reset** goes to the new default for everyone.
 
+#### The side nav
+
+A 32px strip of section icons (`TaskSectionNav`) runs down the right edge of the docked panel and the task window,
+for jumping between sections. Pointing at it opens a named list over the details; the icons stay where they are and the
+names appear to their left.
+
+- **What it lists.** `navEntries` in `sections.logic.ts`: **Top**, then the shown sections in the saved order; in the
+  window's two columns, the main column's, a line, then the side column's. Hidden sections are left out, and so are the
+  ones this task has no use for (`sectionApplies`: an epic's Plan, Local review on a closed task or a cloud board when it was never
+  reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
+  (`sectionIsEmpty`) is dimmed.
+- **Opening.** CSS only: `:hover` (after 150 ms, so passing over it does nothing) or `:focus-visible` inside it. Not any
+  focus: a clicked entry keeps focus, and the list must still close when the pointer leaves. Touch has no hover, so a tap on
+  an icon just jumps. With **Open the task's side nav on hover** off ([appearance](appearance.md#contrast-glass-panel-animations-and-fonts))
+  the strip stays shut and each icon has a tooltip.
+- **Jumping.** A jump opens a collapsed section first, then scrolls its own column to it and tints it for a moment
+  (`.section-flash`); under reduced motion it neither glides nor tints. The section is open for this visit only
+  (`openedForVisit` in the task-panel store, not persisted), since saved collapse choices apply to every task. It
+  lasts until another task opens (`endVisit` in `AppLayout`; docking and the window keep it). Collapsing such a section from its header, **Collapse all**,
+  **Expand all** and **Reset** end it sooner.
+- **The marked entry.** Each column has its own [scroll-spy](#the-settings-page) (`useScrollSpyJump`), and the column
+  last scrolled or jumped in has the marked entry (`movePosition`, `currentNavId`). The spy's line is 40px down rather
+  than the usual distance, because a collapsed section is only a header tall.
+- **Room.** The panel keeps its width, so the details are 32px narrower. They, not the panel, are the query container
+  and what `TWO_COLUMNS_FROM` measures. The loading skeleton leaves the same room. **Show side nav** in **Customize
+  sections** (`showSideNav`, on by default) removes the strip and gives the room back.
+
+#### The Sail section
+
 The Sail section (`SailSection`) is where a task's Sail settings and runs are. Its first part is
 `SailFlags`, the task's automation settings (the old Automation section, #168, merged in by #125): **Sail
 may** with two chips, **start it** (`sail`: whether Start planned tasks may start it) and **merge it**
@@ -362,12 +391,17 @@ a Claude Code session; with no label it reads "Claude artifact" rather than the 
 link. Every other URL keeps the globe.
 
 A PR row's status (merge conflicts, checks, "checked … ago", review decision) gives up text as the panel narrows, using
-the panel's own width (it is the `@container`): below 620px "checked … ago" goes (the refresh button's tooltip still
-says it), below 520px the review decision and the "Auto-merge on" badge become icons with their words in a tooltip. The title keeps a minimum width
+the width of the panel, or of the task window's side column (each is a `@container`): below 620px "checked … ago" goes (the refresh button's tooltip still
+says it), below 520px the checks wait, the review decision and the "Auto-merge on" badge become icons with their words in a tooltip. The title keeps a minimum width
 and the status clips instead of spilling under the Merge / Fix in slot, refresh button and menu (the panel's narrowest
 width is 380px).
 
 Row labels in Links and Sessions, and the session name and model in Usage rows (`PanelLabel`), are one line with an ellipsis. They clip on x (`overflow-x-clip`) instead of using `truncate`, whose `overflow: hidden` would turn the `overflow-y-visible` that keeps trimmed text from being cut into a scroll container. While a truncated label is hovered it pans to show its end, pauses, and jumps back (`label-pan` in `index.css`, distance from `labelPan` in `labelPan.logic.ts`); it stays still under `prefers-reduced-motion`.
+
+An open PR with no checks on a task in Review that the board may merge (flagged **Auto-merge**, or in an epic with an
+integration branch) shows a clock and "No checks yet, passes at 16:02" where the checks icon goes, until a check reports
+or the time passes (`useChecksWait`, over `shownChecksWait` in contracts). Its tooltip says why
+[the merge waits](sail.md#merge-ready-prs).
 
 ### The task window
 
@@ -413,7 +447,7 @@ task drops it (`withClosedTask`).
   (and so saved) even when the window goes without closing, as on the browser's Back. Behind the
   Settings or Stats window the task window steps aside (one window at a time) and its contents go back to the aside
   until that window closes.
-- **Layout.** From a window width of 56rem (`TWO_COLUMNS_FROM` in `TaskPanel.tsx`, measured with a ResizeObserver) the
+- **Layout.** From 56rem of room beside the [side nav](#the-side-nav) (`TWO_COLUMNS_FROM` in `TaskPanel.tsx`, measured with a ResizeObserver) the
   body is two columns: the title, callouts and where-it's-up-to (or an epic's tasks) then the main sections, and a
   21rem properties rail. `SECTION_COLUMNS` in `sections.logic.ts` is each section's default column (Plan, Details and
   Logbook in the main column, the rest in the rail); the user can move any section to the other column, saved in the
@@ -460,7 +494,7 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
   a run is going in the project a bright arc circles the border and a glow breathes behind it (`.sail-pill`
   in `index.css`; both animations are off under `prefers-reduced-motion`), and the pill
   [says what Sail is doing](#what-sail-is-doing). A run still going counts as active
-  even under Pause Sail. Its icon, the epic button's and the settings sidebar's is `SailIcon` (lucide's Orbit); the bolt
+  even under Pause Sail. Its icon, the epic button's and the settings sidebar's is `SailIcon`, a spaceship of our own that also stands for Sail in the card menu, the task's side nav and Stats (a robot means an agent); the bolt
   on custom hand-offs means "skip the dialog". Clicking it opens a popover (`ScopePopover`) with a header ("Sail" and a cog button,
   tooltip "Sail settings", that closes it and opens Settings → Sail) and one row per automation, the compact
   form of the **Where it runs** widget in Settings ([sail.md](sail.md#the-ui)). Every row is a `WhereRow`
@@ -577,7 +611,8 @@ A PR chip's tooltip (`PrStatusChip`) gives the PR's title, its state and checks,
 (`prReviewLine` in `task/links.logic.ts`): "Approved", "Changes requested", or "Needs approval" followed by the
 unresolved review threads that may be holding the approval back (`approvalBlockText` in contracts:
 "Needs approval · 2 unresolved review threads (@coderabbitai) may be holding it back: 1 waiting on a reply, 1 answered
-and waiting on the reviewer"). The chip itself looks the same whatever the review: waiting for an approval is how a PR
+and waiting on the reviewer"). While the merge waits for a first check it also says until when ("No checks yet, passes at
+16:02"). The chip itself looks the same whatever the review: waiting for an approval is how a PR
 normally ends. The panel's PR row puts the same text in a hint on **Review required**.
 
 ### The card menu
@@ -794,7 +829,7 @@ redirect.
   field: title (exact, prefix, word start, contains), keyword, group or sub-section name, description. `/` and
   Ctrl/Cmd+F focus the box (`isSearchShortcut`). A pick calls `useOpenSettings` with `highlight`, which
   `requestScroll` carries to `SettingsScroller`; it scrolls, `FoldedSettingsSection` opens when the id is its own or
-  under it, and `flashElement` adds `.settings-flash` for 1.6 s, once a smooth jump has landed (`afterScroll`). Picking a
+  under it, and `flashElement` (`lib/flashElement.ts`) adds `.settings-flash` for 1.6 s, once a smooth jump has landed (`afterScroll`). Picking a
   sub-section only scrolls. A row that isn't rendered (the issue import's model with import off) falls back to the nearest id that is,
   dropping trailing segments (`nearestRendered`): after about a third of a second for a pick within a loaded page, after
   the two-second wait for a page that is still opening. A URL hash never falls back. The index's titles
@@ -822,7 +857,7 @@ redirect.
   error). When it can't, the row is disabled with the reason and a button: **Set the <provider> CLI path**, which
   opens `agents.providers.<id>.cli-path`, when the CLI is missing, else **Open Providers** (`agents.providers`). Copilot as a second engine isn't built.
 - **Scroll-spy.** `SettingsScroller` runs `useScrollSpy` (`apps/web/src/hooks/useScrollSpy.ts`, shared with the
-  Stats rail, see [stats.md](stats.md#the-rail)) over the `SettingsSubsection` anchors (`data-settings-section`): on
+  Stats rail, see [stats.md](stats.md#the-rail), and the task's [side nav](#the-side-nav)) over the `SettingsSubsection` anchors (`data-settings-section`): on
   scroll and resize it reads their tops, and `activeSectionId` (`scrollSpy.logic.ts`) picks the last whose top has
   passed a line near the top (the last one when scrolled to the bottom). The list highlights that section.
 - **Ways in.** The sidebar gear, Ctrl/Cmd+, (`settings.open`), the palette's "Settings: <group or section>"
@@ -972,6 +1007,7 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/task/sections.logic.ts`       | Section ids, defaults, summaries, layout validation (tested)      |
 | `apps/web/src/components/task/links.logic.ts`, `LinksSection.tsx`, `SessionsSection.tsx` | Which links are sessions, the two sections' rows, folding and "Show N more" (`groupLinks` and `previewRows` are tested) |
 | `apps/web/src/components/task/ManagedSections.tsx`, `SectionsMenu.tsx`, `TaskSection.tsx` | Rendering, drag reorder, the customize popover |
+| `apps/web/src/components/task/TaskSectionNav.tsx` | The side nav |
 | `apps/web/src/state/boardView.logic.ts`                | Board view defaults and the version 0 and 1 migrations (tested)         |
 | `apps/web/src/state/ui.ts`                             | The persisted stores, and `useSettingsNav` (scroll-spy, scroll requests, `boardReturn`) |
 | `apps/web/src/components/layout/AppShell.tsx`, `AppFrame.tsx` | The frame every page shares (one layout route), which keeps the board mounted behind a window; the app-wide shortcuts |

@@ -168,6 +168,20 @@ export function createLinksService(
   };
 
   /**
+   * The PR's snapshot with when its head was first seen here. It is kept from the stored one until the head moves, so
+   * a poll that reads nothing new stores the same snapshot. A first read (a link just added, a task just handed over,
+   * a restored board) counts from now: how long the head had been there isn't known, and the merge gate waits on it.
+   */
+  const withHeadSeenAt = (row: LinkRow, next: PrSnapshot, at: string): PrSnapshot => {
+    const prev = parseJson<PrSnapshot>(row.snapshot_json);
+    const moved = prev?.headOid && next.headOid && prev.headOid !== next.headOid;
+    if (!prev || moved) return { ...next, headSeenAt: moved ? at : (next.headSeenAt ?? at) };
+    // A snapshot stored before this was: the head's recorded move, else the link's creation.
+    const before = () => repos.links.prChanges([row.id]).get(row.id)?.newHead ?? row.created_at;
+    return { ...next, headSeenAt: next.headSeenAt ?? prev.headSeenAt ?? before() };
+  };
+
+  /**
    * Tells the inbox about a poll that moved a link into a state that needs the user. Only a change counts: a link
    * seen for the first time (no snapshot before) was already in whatever state it is in when it was linked.
    */
@@ -429,8 +443,9 @@ export function createLinksService(
     setSnapshot(linkId, snapshot) {
       core.write((fx) => {
         const row = rowOrThrow(linkId);
-        const json = snapshot ? JSON.stringify(snapshot) : null;
         const at = nowIso();
+        const stored = row.kind === "pr" && snapshot ? withHeadSeenAt(row, snapshot as PrSnapshot, at) : snapshot;
+        const json = stored ? JSON.stringify(stored) : null;
         repos.links.setSnapshot(linkId, json, at);
         if (json === row.snapshot_json) return;
         if (row.kind === "pr") {

@@ -20,10 +20,10 @@ import { ApiError } from "~/lib/api";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
 import { useReadOnly } from "~/state/connection";
-import { useBoard, useTaskDetail } from "~/state/queries";
+import { useBoard, useInCloud, useSailRuns, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
-import { usePanel, useSectionLayout } from "~/state/ui";
+import { usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
 import { cn } from "~/lib/utils";
 import { SailSection } from "~/components/sail/SailSection";
 import { LabelsSection } from "~/components/labels/LabelsSection";
@@ -44,12 +44,21 @@ import { SessionsSection } from "./SessionsSection";
 import { UsageSection } from "./UsageSection";
 import { TaskActions } from "./TaskActions";
 import { ClosePanelButton, PANEL_TOP_BAR_CLASS, TaskPanelHeader, WINDOW_TOP_BAR_CLASS } from "./TaskPanelHeader";
+import { TaskSectionNav, TaskSectionNavSkeleton } from "./TaskSectionNav";
 import { TaskTitle } from "./TaskTitle";
 import { usePlanActions } from "./usePlanActions";
 import { WhereItsUpTo } from "./WhereItsUpTo";
 import { EpicChildren } from "./EpicChildren";
 import { useEpicFilter, useSetEpicFilter } from "~/components/board/boardNavigation";
-import { splitsIntoColumns, type SectionId, type TaskPanelLayout } from "./sections.logic";
+import {
+  NAV_ATTRIBUTE,
+  NAV_TOP,
+  SECTION_IDS,
+  sectionApplies,
+  splitsIntoColumns,
+  type SectionId,
+  type TaskPanelLayout,
+} from "./sections.logic";
 import { TaskLayoutContext } from "./taskLayout";
 import { MachineNeedCallout, MachineOfflineCallout, WaitingStepsProvider, useRunOn } from "./RunOn";
 import { waitingOnHeldText } from "./runOn.logic";
@@ -58,8 +67,6 @@ import { useCancelWaiting } from "~/state/mutations";
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 540;
 const EMPTY_PROJECTS: ReadonlyArray<Project> = [];
-/** An epic has no plan and isn't reviewed itself (its children are). Its Sail section shows runs only, and only once there are some (as for a task for a person). */
-const EPIC_HIDDEN_SECTIONS: ReadonlyArray<SectionId> = ["plan", "review"];
 
 /**
  * Highest usePanel.planEditorRequest already acted on. Module-level so a request made just
@@ -328,7 +335,7 @@ export function TaskPanelContent({
   );
 }
 
-/** The task window's width from which the sections split into two columns: about 56rem. */
+/** The details' width in the task window, beside the side nav, from which the sections split into two columns: about 56rem. */
 const TWO_COLUMNS_FROM = 896;
 
 /**
@@ -376,7 +383,12 @@ function TaskPanelBody({
   // Layout A: the story in a main column and the properties in a rail beside it, each scrolling on its own so the rail
   // is always in view. Narrower, one column in the panel's saved order, as the docked panel has it.
   const wide = useWiderThan(rootRef, TWO_COLUMNS_FROM, inWindow);
-  const exclude = task.kind === "epic" ? EPIC_HIDDEN_SECTIONS : undefined;
+  const hasSailRuns = (useSailRuns({ taskId: task.id }).data?.length ?? 0) > 0;
+  const inCloud = useInCloud();
+  const exclude = SECTION_IDS.filter((id) => !sectionApplies(id, task, { hasSailRuns, inCloud }));
+  const showSideNav = useTaskPanelPrefs((s) => s.showSideNav);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const sections = useSectionLayout();
   // With every shown section in one column, one column rather than an empty strip beside it.
   const twoColumns = wide && splitsIntoColumns(sections, exclude);
@@ -405,7 +417,7 @@ function TaskPanelBody({
     }
   };
   const top = (
-    <>
+    <div {...{ [NAV_ATTRIBUTE]: NAV_TOP }}>
       <div className={cn("px-4 pt-4 pb-3", inWindow && "sm:px-6 sm:pt-6")}>
         <TaskTitle task={task} project={projects.find((p) => p.id === task.projectId)} actions={titleActions} />
       </div>
@@ -421,49 +433,57 @@ function TaskPanelBody({
           <WhereItsUpTo task={task} actions={actions} onWritePlan={() => onOpenEditor("outline")} />
         )}
       </div>
-    </>
+    </div>
   );
   return (
     <TaskLayoutContext value={{ layout }}>
-      <div ref={rootRef} data-task-layout={layout} className="size-full">
-        {twoColumns ? (
-          <div className="grid size-full grid-cols-[minmax(0,1fr)_21rem] grid-rows-[minmax(0,1fr)]">
-            <ScrollArea scrollFade className={COLUMN_SCROLLBAR_CLASS}>
-              <div className="flex min-w-0 flex-col px-2 pb-10">
-                {top}
-                <TaskLayoutContext value={{ layout, column: "main" }}>
-                  <ManagedSections task={task} column="main" exclude={exclude} render={render} />
-                </TaskLayoutContext>
-              </div>
-            </ScrollArea>
-            {/* The border sits on the scroll area, outside its fade, so it runs unbroken from the header down. */}
-            <ScrollArea
-              scrollFade
-              radius="none"
-              role="complementary"
-              aria-label="Properties"
-              className={cn("border-s border-border/65", COLUMN_SCROLLBAR_CLASS)}
-            >
-              {/* The header's bottom line already tops the rail, so what comes first (a section, or the hidden
-                  sections note when every rail section is hidden) drops its own hairline. */}
-              <div className="flex min-w-0 flex-col pb-10 [&>*:first-child]:border-t-0 [&>*:first-child>section]:border-t-0">
-                <TaskLayoutContext value={{ layout, column: "rail" }}>
-                  <ManagedSections task={task} column="rail" exclude={exclude} render={render} />
-                </TaskLayoutContext>
-              </div>
-            </ScrollArea>
-          </div>
-        ) : (
-          <ScrollArea scrollFade>
-            <div className={cn("flex flex-col pb-10", inWindow && "sm:px-2")}>
-              {top}
-              {/* Wide, with every section in one column, it is the main column: side sections keep their width. */}
-              <TaskLayoutContext value={{ layout, column: wide ? "main" : undefined }}>
-                <ManagedSections task={task} exclude={exclude} render={render} />
-              </TaskLayoutContext>
+      <div className="flex size-full">
+        {/* The container the rows' @ queries see, so they fit the room the side nav leaves them. */}
+        <div ref={rootRef} data-task-layout={layout} className="@container h-full min-w-0 flex-1">
+          {twoColumns ? (
+            <div className="grid size-full grid-cols-[minmax(0,1fr)_21rem] grid-rows-[minmax(0,1fr)]">
+              <ScrollArea scrollFade viewportRef={mainRef} className={COLUMN_SCROLLBAR_CLASS}>
+                <div className="flex min-w-0 flex-col px-2 pb-10">
+                  {top}
+                  <TaskLayoutContext value={{ layout, column: "main" }}>
+                    <ManagedSections task={task} column="main" exclude={exclude} render={render} />
+                  </TaskLayoutContext>
+                </div>
+              </ScrollArea>
+              {/* The border sits on the scroll area, outside its fade, so it runs unbroken from the header down. */}
+              <ScrollArea
+                scrollFade
+                viewportRef={railRef}
+                radius="none"
+                role="complementary"
+                aria-label="Properties"
+                className={cn("border-s border-border/65", COLUMN_SCROLLBAR_CLASS)}
+              >
+                {/* The header's bottom line already tops the rail, so what comes first (a section, or the hidden
+                    sections note when every rail section is hidden) drops its own hairline. */}
+                {/* A container of its own: the rows in it fit themselves to the rail's width, not the window's. */}
+                <div className="@container flex min-w-0 flex-col pb-10 [&>*:first-child]:border-t-0 [&>*:first-child>section]:border-t-0">
+                  <TaskLayoutContext value={{ layout, column: "rail" }}>
+                    <ManagedSections task={task} column="rail" exclude={exclude} render={render} />
+                  </TaskLayoutContext>
+                </div>
+              </ScrollArea>
             </div>
-          </ScrollArea>
-        )}
+          ) : (
+            <ScrollArea scrollFade viewportRef={mainRef}>
+              <div className={cn("flex flex-col pb-10", inWindow && "sm:px-2")}>
+                {top}
+                {/* Wide, with every section in one column, it is the main column: side sections keep their width. */}
+                <TaskLayoutContext value={{ layout, column: wide ? "main" : undefined }}>
+                  <ManagedSections task={task} exclude={exclude} render={render} />
+                </TaskLayoutContext>
+              </div>
+            </ScrollArea>
+          )}
+        </div>
+        {showSideNav ? (
+          <TaskSectionNav task={task} exclude={exclude} twoColumns={twoColumns} mainRef={mainRef} railRef={railRef} />
+        ) : null}
       </div>
     </TaskLayoutContext>
   );
@@ -471,26 +491,29 @@ function TaskPanelBody({
 
 function PanelSkeleton({ layout, onClose }: { layout: TaskPanelLayout; onClose: () => void }) {
   return (
-    <div aria-busy className="flex flex-col">
+    <div aria-busy className="flex min-h-0 flex-1 flex-col">
       <div className={layout === "window" ? WINDOW_TOP_BAR_CLASS : PANEL_TOP_BAR_CLASS}>
         {layout === "window" ? null : <ClosePanelButton onClose={onClose} />}
         <Skeleton className="h-4 w-8" />
         <Skeleton className="h-6 w-24" />
       </div>
-      <div className="flex flex-col gap-3 px-4 pt-4">
-        <div className="flex items-start gap-2">
-          <Skeleton className="h-6 w-3/4" />
-          <Skeleton className="ms-auto hidden size-6 shrink-0 @min-[460px]:block" />
+      <div className="flex min-h-0 flex-1">
+        <div className="@container flex min-w-0 flex-1 flex-col gap-3 px-4 pt-4">
+          <div className="flex items-start gap-2">
+            <Skeleton className="h-6 w-3/4" />
+            <Skeleton className="ms-auto hidden size-6 shrink-0 @min-[460px]:block" />
+          </div>
+          <Skeleton className="h-4 w-40" />
+          <Skeleton shape="card" className="mt-1 h-28 w-full" />
+          <Skeleton className="mt-3 h-4 w-16" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="mt-3 h-4 w-16" />
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-6 w-full" />
+          ))}
         </div>
-        <Skeleton className="h-4 w-40" />
-        <Skeleton shape="card" className="mt-1 h-28 w-full" />
-        <Skeleton className="mt-3 h-4 w-16" />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="mt-3 h-4 w-16" />
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-6 w-full" />
-        ))}
+        <TaskSectionNavSkeleton />
       </div>
     </div>
   );
