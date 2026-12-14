@@ -173,6 +173,7 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
     seen = await runnerStatus(config);
     if (!seen) {
       out(`It does so once the runner runs here: \`${SERVER_LAUNCHER_NAME} service install\` starts it.`);
+      out("Start it within 10 minutes: a new credential that no machine has connected with by then stops working.");
       return 0;
     }
     // Still about the last connection until the runner has read the file again.
