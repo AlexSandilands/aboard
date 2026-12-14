@@ -319,7 +319,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     await until(async () => expect((await statusOf(runner)).error).toContain("revoked"));
     await board.ctx.integrations.fleet.check(machine.id);
     expect(machinesOf(board)[0]?.connection).toBe("unreachable");
-    expect(machinesOf(board)[0]?.error).toContain("Its credential was revoked. Make a new one");
+    expect(machinesOf(board)[0]?.error).toContain("Its credential was revoked. Get a code under Add machine");
 
     // A new credential for the same machine takes the place of the revoked one: the machine stays itself.
     const next = await credential(board);
@@ -453,7 +453,7 @@ describe("the connect command", { timeout: 30_000 }, () => {
     const config = { ...(runner.ctx.config as Config) };
     const code = await runConnectCommand(args, {
       config,
-      readCredential: () => Promise.resolve(`${token}\n`),
+      readSecret: () => Promise.resolve(`${token}\n`),
       out: (line) => lines.push(line),
     });
     expect(lines.join("\n")).not.toContain(token || "nothing was given");
@@ -494,6 +494,133 @@ describe("the connect command", { timeout: 30_000 }, () => {
     const second = await command(runner, [other.url], (await credential(other)).token);
     expect(second).toMatchObject({ code: 1, text: expect.stringContaining("already works for another board") });
     expect((await statusOf(runner)).url).toBe(board.url);
+  });
+
+  describe("with a join code", () => {
+    /** Runs it as the window has it typed: nothing is read, so it works without a terminal. */
+    const withCode = async (runner: RunningServer, args: string[]) => {
+      const lines: string[] = [];
+      const code = await runConnectCommand(args, {
+        config: { ...(runner.ctx.config as Config) },
+        readSecret: () => Promise.reject(new Error("Nothing should be read")),
+        out: (line) => lines.push(line),
+      });
+      return { code, text: lines.join("\n") };
+    };
+    const codeOf = (board: RunningServer) => board.ctx.services.joinCodes.create();
+
+    it.each(["board", "cortex"] as const)("joins a %s, and joins it again as the same machine", async (role) => {
+      const board = role === "cortex" ? await startCortex() : await start({});
+      const runner = await start({ role: "runner" });
+      runner.ctx.services.settings.update({ machineName: "engine" });
+      const first = codeOf(board);
+      const done = await withCode(runner, [board.url, first.code]);
+      expect(done).toMatchObject({ code: 0, text: expect.stringMatching(/as engine\.\nConnected\./) });
+      const machine = await connected(board);
+      expect(machine.name).toBe("engine");
+      expect(board.ctx.services.joinCodes.get(first.id)).toMatchObject({
+        state: "joined",
+        machine: { id: machine.id, again: false },
+      });
+      const { credential: before } = await statusOf(runner);
+
+      const second = codeOf(board);
+      expect((await withCode(runner, [board.url, second.code.toLowerCase()])).code).toBe(0);
+      await until(() => expect(board.ctx.services.joinCodes.get(second.id).state).toBe("joined"));
+      expect(machinesOf(board)).toHaveLength(1);
+      expect(await connected(board)).toMatchObject({ id: machine.id, name: "engine" });
+      const { devices } = board.ctx.services;
+      expect(devices.active(before!)).toBe(false);
+      // Ending the old connection doesn't end the new one, nor make the runner think it was turned away.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await statusOf(runner)).toMatchObject({ state: "connected", error: null });
+    });
+
+    it("asks for the code when there is none, and takes it or a credential from standard input", async () => {
+      const board = await start({});
+      const runner = await start({ role: "runner" });
+      expect((await command(runner, [board.url], codeOf(board).code)).code).toBe(0);
+      const other = await start({ role: "runner" });
+      expect((await command(other, [board.url], (await credential(board, "laptop")).token)).code).toBe(0);
+      expect(machinesOf(board)).toHaveLength(2);
+
+      const nothing = await command(await start({ role: "runner" }), [board.url], "");
+      expect(nothing).toMatchObject({
+        code: 1,
+        text: expect.stringContaining("Make one on the board under Add machine"),
+      });
+    });
+
+    it("takes no credential as an argument, and nothing that can't be a code", async () => {
+      const board = await start({});
+      const runner = await start({ role: "runner" });
+      const { token } = await credential(board);
+      const told = await withCode(runner, [board.url, token]);
+      expect(told).toMatchObject({ code: 1, text: expect.stringContaining("That is a credential, not a code") });
+      expect(told.text).not.toContain(token);
+      for (const wrong of ["K7P4", "K7P4-9QXM-22", "K7P4/9QXM", "https"]) {
+        expect(await withCode(runner, [board.url, wrong])).toMatchObject({
+          code: 1,
+          text: expect.stringContaining("That isn't a code"),
+        });
+      }
+      expect((await withCode(runner, ["status", "K7P4-9QXM"])).code).toBe(2);
+      expect((await withCode(runner, [board.url, "K7P4", "9QXM"])).code).toBe(2);
+      expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
+    });
+
+    it("doesn't spend the code on a machine that works for another board", async () => {
+      const [board, other] = [await start({}), await start({})];
+      const runner = await start({ role: "runner" });
+      await withCode(runner, [board.url, codeOf(board).code]);
+      const { id, code } = codeOf(other);
+      expect(await withCode(runner, [other.url, code])).toMatchObject({
+        code: 1,
+        text: expect.stringContaining("already works for another board"),
+      });
+      expect(other.ctx.services.joinCodes.get(id).state).toBe("waiting");
+      expect((await statusOf(runner)).url).toBe(board.url);
+      await withCode(runner, ["stop"]);
+      expect((await withCode(runner, [other.url, code])).code).toBe(0);
+    });
+
+    it("says what to do about a code that isn't good, a board that isn't there and one that isn't ours", async () => {
+      const board = await start({});
+      const runner = await start({ role: "runner" });
+      const { code } = codeOf(board);
+      codeOf(board);
+      const says = async (url: string, text: string) =>
+        expect(await withCode(runner, [url, code])).toMatchObject({ code: 1, text: expect.stringContaining(text) });
+      await says(board.url, "wrong, already used or expired. Make a new one on the board");
+      await says("http://192.168.1.20:4317", "could be read on the way");
+      const page = await listening((_request, res) => res.end("<html>"));
+      await says(page, "Is the address right, and the board up to date?");
+      const away = await start({});
+      await away.close();
+      await says(away.url, "Nothing answers at");
+      expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
+    });
+
+    it("doesn't follow a redirect with the code, and gives it up when the answer got lost", async () => {
+      const runner = await start({ role: "runner" });
+      const asked: string[] = [];
+      const info = { id: BRAND.id, instanceId: randomUUID(), protocolVersion: MACHINE_PROTOCOL_VERSION };
+      const elsewhere = await listening((request, res) => {
+        asked.push(request.method!);
+        res.end(JSON.stringify(info));
+      });
+      const moved = await listening((_request, res) => res.writeHead(302, { location: elsewhere }).end());
+      expect((await withCode(runner, [moved, "K7P4-9QXM"])).code).toBe(1);
+      expect(asked).toEqual([]);
+
+      const cut = await listening((request, res) =>
+        request.method === "POST" ? void request.socket.destroy() : void res.end(JSON.stringify(info)),
+      );
+      expect(await withCode(runner, [cut, "K7P4-9QXM"])).toMatchObject({
+        code: 1,
+        text: expect.stringContaining("the code may be used up"),
+      });
+    });
   });
 });
 

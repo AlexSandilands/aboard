@@ -578,6 +578,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const activeDevice = (id: string): boolean => deps.services().devices.active(id);
 
   function admit(device: ConnectingDevice, descriptor: MachineDescriptor): void {
+    const madeFor = deps.services().devices.madeFor(device.id);
+    if (madeFor !== null && madeFor !== descriptor.instanceId) {
+      throw new Error("This credential was made for another machine. Join with a new code from the board.");
+    }
     const owner = fleet()
       .list()
       .find((m) => socketDevices(m.routes).includes(device.id));
@@ -591,27 +595,65 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     if (devices.length === 0) {
       throw new Error(`The board already reaches this machine itself, as ${known.name}. Remove it there first.`);
     }
-    if (devices.some(activeDevice)) {
+    // One it got with a join code is for this very install, so it may take the place of the one before (ADR 0031).
+    if (madeFor === null && devices.some(activeDevice)) {
       throw new Error(`This machine is ${known.name} on the board, with another credential. Revoke that one first.`);
     }
   }
 
+  /** Revokes a machine's credential and ends the connection it opened. */
+  function revokeDevice(deviceId: string, why: string): void {
+    if (activeDevice(deviceId)) deps.services().devices.revoke(deviceId);
+    deps.connections.drop(deviceId, why);
+  }
+
+  /**
+   * Once a machine is connected with a newer credential, the ones before it have served: those its record had, and any
+   * made for it that never got used. One made since is kept, as the machine may be about to connect with it.
+   */
+  function revokeEarlier(device: ConnectingDevice, instanceId: string, had: readonly string[]): void {
+    const made = deps.services().devices.ofInstance(instanceId);
+    const before = made.slice(
+      0,
+      Math.max(
+        0,
+        made.findIndex((d) => d.id === device.id),
+      ),
+    );
+    for (const id of new Set([...had, ...before.map((d) => d.id)])) {
+      if (id !== device.id) revokeDevice(id, "This machine joined again, with a new credential.");
+    }
+  }
+
   function joined(device: ConnectingDevice, descriptor: MachineDescriptor): void {
+    const machine = place(device, descriptor);
+    deps.services().joinCodes.joined(device.id, machine);
+  }
+
+  /** Gives a machine that connected its place in the Fleet: the one it had, or a new one. */
+  function place(device: ConnectingDevice, descriptor: MachineDescriptor): MachineRecord {
     const route: MachineRoute = { kind: "socket", deviceId: device.id };
     const known = fleet().byInstance(descriptor.instanceId);
     if (known && socketDevices(known.routes).includes(device.id)) {
       // Back on the way in it had. Its link may be waiting minutes for its next try.
       void entryOf(known.id).entry.link.check();
-      return;
+      return known;
     }
     if (known) {
-      // A new credential after the last was revoked takes that one's place.
+      // A new credential takes the last one's place, whether that was revoked or is still good until now.
       const routes = known.routes.filter((r) => r.kind !== "socket");
-      startLink(fleet().update(known.id, { routes: [route, ...routes] }));
+      const machine = fleet().update(known.id, { routes: [route, ...routes] });
+      revokeEarlier(device, descriptor.instanceId, socketDevices(known.routes));
+      startLink(machine);
       changed();
-      return;
+      return machine;
     }
-    remember({ instanceId: descriptor.instanceId, name: device.name, prefix: undefined, routes: [route] });
+    // Asked again here: another machine may have taken the name since the credential was made.
+    const name = fleet().freeName(device.name);
+    const machine = remember({ instanceId: descriptor.instanceId, name, prefix: undefined, routes: [route] });
+    if (name !== device.name) deps.services().devices.rename(device.id, name);
+    revokeEarlier(device, descriptor.instanceId, []);
+    return machine;
   }
 
   function heartbeat(deviceId: string): void {
@@ -812,8 +854,11 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       live.delete(id);
       // Its credential was for this machine only, and would let it join again by itself.
       for (const deviceId of socketDevices(machine.routes)) {
-        if (activeDevice(deviceId)) deps.services().devices.revoke(deviceId);
-        deps.connections.drop(deviceId, "The board removed this machine.");
+        revokeDevice(deviceId, "The board removed this machine.");
+      }
+      // One it got with a code and hasn't used yet would too.
+      for (const { id: deviceId } of deps.services().devices.ofInstance(machine.instanceId)) {
+        revokeDevice(deviceId, "The board removed this machine.");
       }
       // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
       for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");

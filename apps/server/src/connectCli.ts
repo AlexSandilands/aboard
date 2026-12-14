@@ -1,5 +1,4 @@
 import { createInterface } from "node:readline/promises";
-import { Writable } from "node:stream";
 import {
   BRAND,
   CONNECTION_PATH,
@@ -13,25 +12,29 @@ import {
 } from "@repo/contracts";
 import { loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
+import { instanceIdOf } from "./instance.ts";
 import { createConnectionFile, credentialId } from "./integrations/fleet/connectionFile.ts";
+import { JoinError, joinBoard } from "./integrations/fleet/join.ts";
 import { FleetClientError, safeOrigins } from "./integrations/fleetClient.ts";
 import { messageOf } from "./integrations/util.ts";
 import { runningServer } from "./serverFile.ts";
+import { looksLikeJoinCode } from "./services/oneTimeCode.ts";
 
 // `<id>-server connect`: which board this machine connects to (docs/features/fleet.md#a-machine-that-connects-by-itself).
 // It writes a file in the runner's data dir, which the running runner follows, so it takes a login on the machine, as
 // pairing does, and works whether or not the runner runs.
 
 export const CONNECT_USAGE = `Usage:
-  ${SERVER_LAUNCHER_NAME} connect <url>    connect this machine to the board at that address, with a credential
-                                made for it there. Asks for the credential, or reads it from standard input
-  ${SERVER_LAUNCHER_NAME} connect status   the board this machine connects to, and whether it is connected
-  ${SERVER_LAUNCHER_NAME} connect stop     stop connecting to it and forget the credential`;
+  ${SERVER_LAUNCHER_NAME} connect <url> [code]   connect this machine to the board at that address, with the code its
+                                      Add machine window shows. Asks for the code when it is left out. A
+                                      credential made there by hand works too, from standard input only
+  ${SERVER_LAUNCHER_NAME} connect status         the board this machine connects to, and whether it is connected
+  ${SERVER_LAUNCHER_NAME} connect stop           stop connecting to it and forget the credential`;
 
 export interface ConnectDeps {
   config: Config;
-  /** The credential, asked for or read from standard input. Never an argument, which other users of the machine see. */
-  readCredential: () => Promise<string>;
+  /** The code, asked for at a terminal, or whatever standard input holds: a code or a credential. */
+  readSecret: () => Promise<string>;
   out: (line: string) => void;
   /** How long to wait for the running runner to connect. */
   waitMs?: number;
@@ -70,11 +73,14 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
   throw new ConnectError(`Nothing answers at ${url}${last ? ` (${messageOf(last)})` : ""}.`);
 }
 
-/** The board this machine is paired with, from the runner's database; null when there is none. */
-function pairedBoard(config: Config): PairedBoard | null {
+/** What this machine calls itself and the board it is paired with, from the runner's database. */
+function thisMachine(config: Config): { name: string; paired: PairedBoard | null } {
   const ctx = createContext({ ...config, pollers: false });
   try {
-    return ctx.services.fleetAuth.pairings()[0]?.board ?? null;
+    return {
+      name: ctx.services.settings.get().machineName,
+      paired: ctx.services.fleetAuth.pairings()[0]?.board ?? null,
+    };
   } finally {
     ctx.db.close();
   }
@@ -91,23 +97,61 @@ async function runnerStatus(config: Config): Promise<OutwardStatus | null> {
   return res?.ok ? (OutwardStatus.safeParse(await res.json().catch(() => null)).data ?? null) : null;
 }
 
-async function connect(url: string, { config, readCredential, out, waitMs = 15_000 }: ConnectDeps): Promise<number> {
-  const file = createConnectionFile(config.homeDir);
-  // Before asking for anything: an address it won't be sent to shouldn't cost the user a credential.
-  await safeOrigins(url);
-  const token = (await readCredential()).trim();
-  if (!token) throw new ConnectError("No credential given.");
-  const { board, protocolVersion, device } = await boardAt(url, token);
+/**
+ * A credential is `<id>.<secret>` and no code has a dot, so one is never taken for the other, whichever way it came.
+ * Anything else is neither, and is said to be before it is sent anywhere.
+ */
+function kindOf(secret: string): "credential" | "code" {
+  if (secret.includes(".")) return "credential";
+  if (looksLikeJoinCode(secret)) return "code";
+  throw new ConnectError(
+    "That isn't a code. It is eight letters and digits, such as K7P4-9QXM, and the board shows it under Add machine.",
+  );
+}
 
-  const other = [file.read()?.board, pairedBoard(config)].find((b) => b && b.instanceId !== board.instanceId);
-  if (other) {
+async function connect(url: string, given: string | undefined, deps: ConnectDeps): Promise<number> {
+  const { config, readSecret, out, waitMs = 15_000 } = deps;
+  if (given !== undefined && kindOf(given) === "credential") {
+    // Not repeated here: the less of it on the screen, the better.
+    throw new ConnectError(
+      "That is a credential, not a code, and everyone on this computer can read a command's arguments. Revoke it on " +
+        "the board, and use a code from its Add machine window. A script gives a credential from standard input.",
+    );
+  }
+  const file = createConnectionFile(config.homeDir);
+  // Before asking for anything: an address it won't be sent to shouldn't cost the user a code.
+  await safeOrigins(url);
+  const secret = given ?? (await readSecret()).trim();
+  if (!secret) {
+    throw new ConnectError(
+      `No code given. Make one on the board under Add machine, then run \`${SERVER_LAUNCHER_NAME} connect ${url} <code>\`.`,
+    );
+  }
+  const { name, paired } = thisMachine(config);
+  const requireSameBoard = (instanceId: string): void => {
+    const other = [file.read()?.board, paired].find((b) => b && b.instanceId !== instanceId);
+    if (!other) return;
     throw new ConnectError(
       `This machine already works for another board (${other.name}), and a machine serves one. End that first: ` +
         `\`${SERVER_LAUNCHER_NAME} connect stop\`, or \`${SERVER_LAUNCHER_NAME} pair revoke --all\`.`,
     );
+  };
+
+  let joined: { token: string; board: PairedBoard; name: string; protocolVersion: number };
+  if (kindOf(secret) === "code") {
+    joined = await joinBoard(url, {
+      code: secret,
+      machine: { instanceId: instanceIdOf(config.homeDir), name },
+      admit: requireSameBoard,
+    });
+  } else {
+    const { board, protocolVersion, device } = await boardAt(url, secret);
+    requireSameBoard(board.instanceId);
+    joined = { token: secret, board, name: device.name, protocolVersion };
   }
+  const { token, board, protocolVersion } = joined;
   file.write({ url: new URL(url).origin, token, board });
-  out(`This machine connects to ${board.name} from now on, as ${device.name}.`);
+  out(`This machine connects to ${board.name} from now on, as ${joined.name}.`);
   if (!machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, protocolVersion)) {
     out(
       `Its version and this one can't work together yet (protocol ${protocolVersion} and ${MACHINE_PROTOCOL_VERSION}): update the older one.`,
@@ -166,45 +210,43 @@ function stop({ config, out }: ConnectDeps): number {
 /** Runs a `connect` command on the runner's data dir and returns the exit code. */
 export async function runConnectCommand(args: string[], deps: ConnectDeps = defaultDeps()): Promise<number> {
   const [what, ...rest] = args;
-  if (what === undefined || what.startsWith("-") || rest.length > 0) {
+  const known = what === "status" || what === "stop";
+  if (what === undefined || what.startsWith("-") || rest.length > (known ? 0 : 1)) {
     deps.out(CONNECT_USAGE);
     return 2;
   }
   try {
     if (what === "status") return await status(deps);
     if (what === "stop") return stop(deps);
-    return await connect(what, deps);
+    return await connect(what, rest[0], deps);
   } catch (error) {
-    if (!(error instanceof ConnectError) && !(error instanceof FleetClientError)) throw error;
-    deps.out(error.message);
+    if (![ConnectError, JoinError, FleetClientError].some((kind) => error instanceof kind)) throw error;
+    deps.out(messageOf(error));
     return 1;
   }
 }
 
-/** Asks without showing what is typed; from a pipe, reads all of it. */
-async function promptForCredential(): Promise<string> {
+/** Asks for the code at a terminal; from a pipe, reads all of it. */
+async function askForCode(): Promise<string> {
   if (!process.stdin.isTTY) {
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
     return Buffer.concat(chunks).toString("utf8");
   }
-  process.stdout.write("The machine's credential, as the board showed it: ");
-  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
-  const prompt = createInterface({ input: process.stdin, output: silent, terminal: true });
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    return await prompt.question("");
+    return await prompt.question("The code the board shows under Add machine: ");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ABORT_ERR")
       throw new ConnectError("Cancelled. Nothing was changed.");
     throw error;
   } finally {
     prompt.close();
-    process.stdout.write("\n");
   }
 }
 
 const defaultDeps = (): ConnectDeps => ({
   config: loadConfig(process.env, ["--runner"]),
-  readCredential: promptForCredential,
+  readSecret: askForCode,
   out: (line) => console.log(line),
 });

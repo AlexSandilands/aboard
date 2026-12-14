@@ -151,7 +151,7 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       throw new Error(
         deps.active(deviceId)
           ? "It connects by itself when it is on and online."
-          : `${REVOKED} Make a new one and run \`${SERVER_LAUNCHER_NAME} connect\` on the machine again.`,
+          : `${REVOKED} Get a code under Add machine and run \`${SERVER_LAUNCHER_NAME} connect\` on the machine again.`,
       );
     }
     return left;

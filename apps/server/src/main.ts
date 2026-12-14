@@ -9,7 +9,7 @@ const USAGE = `Usage:
   ${BRAND.id}-server service status        whether the service is installed, running and answering
   ${BRAND.id}-server service server on     also run the local server in it, the board for this machine (off: stop it)
   ${BRAND.id}-server service runner off    stop running tasks for another board in it (on: start again)
-  ${BRAND.id}-server connect <url>         connect this machine to a board it can reach, such as one in the cloud
+  ${BRAND.id}-server connect <url> [code]  connect this machine to a board it can reach, such as one in the cloud
   ${BRAND.id}-server connect status        the board it connects to, and whether it is connected
   ${BRAND.id}-server connect stop          stop connecting to it
   ${BRAND.id}-server pair                  print a one-time code to pair this machine with a board
