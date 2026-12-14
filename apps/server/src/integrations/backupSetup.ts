@@ -89,6 +89,8 @@ export function createBackupSetup(deps: {
   /** `<data dir>/backup`. */
   defaultDir: string;
   instanceId: string;
+  /** The remote another board of this server pushes to. */
+  otherRemote?: () => string | null;
 }): BackupSetup {
   const { host } = deps;
   const { cli } = host.definition;
@@ -112,6 +114,7 @@ export function createBackupSetup(deps: {
       machineName: settings.machineName,
       machineNameIsDefault: settings.machineNameIsDefault,
       suggestedRepoName: `${BRAND.id}-backup`,
+      otherBoardsRemote: deps.otherRemote?.() ?? null,
     };
   };
 

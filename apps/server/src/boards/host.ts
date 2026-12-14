@@ -1,7 +1,15 @@
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
-import { boardBasePath, nextBoardColor, typedBoardName, type ListedBoard } from "@repo/contracts";
+import {
+  boardBasePath,
+  boardMachineName,
+  machineNameFrom,
+  nextBoardColor,
+  typedBoardName,
+  type ListedBoard,
+} from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
 import { createContext } from "../context.ts";
@@ -11,6 +19,7 @@ import { SERVER_DB_FILE } from "../db/serverDatabase.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { HostedRunner } from "../hostedRunner.ts";
 import { machinesOf } from "../http/routes/devices.ts";
+import { CLOUD_MACHINE_NAME } from "../integrations/cloudBackup.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { newPriceList } from "../integrations/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
@@ -157,6 +166,20 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       return record ? { id, name: record.name } : null;
     },
     boards: host,
+    defaultMachineName: () => {
+      const record = store.boards.get(id);
+      if (!record || record.first) return null;
+      const first = firstRecord();
+      const named = first && runtimes.get(first.id)?.ctx?.services.settings.get();
+      const ownName = named && !(config.role === "cortex" && named.machineNameIsDefault) ? named.machineName : null;
+      const base = config.role === "cortex" ? CLOUD_MACHINE_NAME : machineNameFrom(hostname());
+      return boardMachineName(ownName ?? base, record);
+    },
+    otherBackupRemote: () =>
+      records()
+        .filter((record) => record.id !== id)
+        .map((record) => runtimes.get(record.id)?.ctx?.services.settings.get().backupRemote)
+        .find((remote) => remote) ?? null,
     devices: store.devices,
     settings: store.settings,
     write: (fn) => store.write(fn),

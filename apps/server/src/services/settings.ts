@@ -388,6 +388,8 @@ export function createSettingsService(
     clockMoved: () => void;
     /** Tells every board here that the zone is now `zone`, and whether that moved the clock; this one alone unless set. */
     zoneSet?: (zone: string, moved: boolean) => void;
+    /** What this board is called until it is given a name; null for the computer's host name. */
+    defaultMachineName?: () => string | null;
   },
 ): SettingsService {
   const { repos, server } = core;
@@ -425,7 +427,7 @@ export function createSettingsService(
       ...rest,
       timeZone: deps.inCloud ? rest.timeZone : null,
       t3TokenSet: Boolean(t3Token),
-      machineName: machineName ?? machineNameFrom(hostname()),
+      machineName: machineName ?? deps.defaultMachineName?.() ?? machineNameFrom(hostname()),
       machineNameIsDefault: machineName === null,
     };
   };

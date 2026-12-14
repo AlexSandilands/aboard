@@ -36,15 +36,16 @@ export function canResetBackup(
   return settings.backupEnabled || !!settings.backupDir || !!settings.backupRemote || !settings.machineNameIsDefault;
 }
 
-/** The choice the remote step starts on: creating a repo needs the CLI signed in, and a set remote is kept. */
+/** The choice the remote step starts on: creating a repo needs the CLI signed in, and a set remote is kept, or another board's shared. */
 export function initialRemoteChoice(info: BackupSetupInfo): RemoteChoice {
-  if (info.backupRemote) return "existing";
+  if (info.backupRemote ?? info.otherBoardsRemote) return "existing";
   return info.host.signedIn ? "create" : "existing";
 }
 
-/** The URL the existing-repo field starts with: the current remote, or where the CLI would have made the repo. */
+/** The URL the existing-repo field starts with: the current remote, the one this server's other boards use, or where the CLI would have made the repo. */
 export function suggestedRemote(info: BackupSetupInfo): string {
-  if (info.backupRemote) return info.backupRemote;
+  const inUse = info.backupRemote ?? info.otherBoardsRemote;
+  if (inUse) return inUse;
   const { site } = gitHostDefinition(info.host.kind);
   return info.host.login ? `https://${site}/${info.host.login}/${info.suggestedRepoName}.git` : "";
 }

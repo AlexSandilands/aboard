@@ -173,7 +173,7 @@ export interface IntegrationDeps {
   /** Late-bound: services are created after integrations (they read t3Status). */
   services: () => Services;
   /** The board's view of the server it shares with others; none for a runner, or a test of one board. */
-  server?: Pick<BoardScope, "priceList" | "name" | "boards">;
+  server?: Pick<BoardScope, "boardId" | "priceList" | "name" | "boards" | "defaultMachineName" | "otherBackupRemote">;
 }
 
 /** Test seams: replace process spawning and network access. */
@@ -434,6 +434,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       bucket,
       cloneDir: deps.config.backupDefaultDir,
       instanceId: deps.config.instanceId,
+      defaultMachineName: () => deps.server?.defaultMachineName() ?? null,
+      otherRemote: () => deps.server?.otherBackupRemote() ?? null,
       fetch: overrides.backupFetch ?? fetch,
     });
   }
@@ -448,6 +450,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: backupGit ?? defaultRunGit,
     defaultDir: deps.config.backupDefaultDir,
     instanceId: deps.config.instanceId,
+    otherRemote: () => deps.server?.otherBackupRemote() ?? null,
   });
   /**
    * A moved thread's options (#234): the task's branches as its links name them, each on origin's refs so the new

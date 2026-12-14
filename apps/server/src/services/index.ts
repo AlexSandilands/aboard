@@ -146,6 +146,8 @@ export interface ServiceDeps {
     boardId: string;
     /** Tells every board here of a new time zone. */
     zoneSet: (zone: string, moved: boolean) => void;
+    /** What this board is called until it is given a name; null for the computer's host name. */
+    defaultMachineName: () => string | null;
     /** Why this board can't be changed, or null: it is archived. */
     readOnly: () => string | null;
     /** The agents the other boards here have at work, which count against this one's limit too. */
@@ -173,7 +175,7 @@ export function createServices(deps: ServiceDeps): Services {
   const settings = createSettingsService(core, {
     inCloud,
     clockMoved: () => recurringClockMoved?.(),
-    ...(shared ? { zoneSet: shared.zoneSet } : {}),
+    ...(shared ? { zoneSet: shared.zoneSet, defaultMachineName: shared.defaultMachineName } : {}),
   });
   // A runner passes what it raises and resolves to its board; bound once the working copies, which log it, exist.
   let raised: ((input: NotifyInput) => void) | null = null;

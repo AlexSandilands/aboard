@@ -291,6 +291,22 @@ desktop/
 The CLI's `import` and `restore-task` take a backup repo with `--machine <folder or name>` (not needed when it
 has one machine), one machine's folder, or a flat backup (`resolveDumpDir` in `repo.ts`).
 
+### Several boards
+
+Each board of a server ([Boards](boards.md)) is a machine of its own to the backup: its own setup, schedule, clone
+(`<the board's folder>/backup`), `instanceId` and folder in the repo, so it has its own history and is restored by itself.
+Boards can share one repo, and the setup offers a new board the one another board uses (`otherBoardsRemote`,
+`otherBoardsRepository`).
+
+- **The name** of a board beside the first one starts as the first one's with its own, such as `laptop-personal`
+  (`boardMachineName`), and is kept from its first backup on like any default name.
+- **One clone for two boards**, when the user chose the same folder for both: their runs take turns (`aloneIn`), since
+  each stages and commits everything. A take-over's note in `.git` says which board it is for.
+- **An archived board** isn't backed up again until it is restored. Its folder in the repo stays as it was, and so does
+  a deleted board's: only the user deletes that.
+- **Move tasks…** lists the other boards' folders among the machines, so tasks can go from one board to another through
+  a repo they share.
+
 ### Moving tasks between machines
 
 Settings → Board → Data → **Move tasks…** (`MoveTasksDialog.tsx`) brings tasks from another machine's latest backup

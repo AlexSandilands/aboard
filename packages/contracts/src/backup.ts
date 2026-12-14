@@ -69,6 +69,21 @@ export function machineNameFrom(hostname: string): string {
   return MachineName.safeParse(name).success ? name : "machine";
 }
 
+/**
+ * The default machine name of a board beside the server's first one, whose name is `base`: each board is a machine of its
+ * own to the backup repo, so `laptop` and `laptop-personal` can share one.
+ */
+export function boardMachineName(base: string, board: { id: string; name: string }): string {
+  const named = board.name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const ending = `-${named || board.id}`.slice(0, MACHINE_NAME_MAX / 2).replace(/-$/, "");
+  return machineNameFrom(`${base.slice(0, MACHINE_NAME_MAX - ending.length)}${ending}`);
+}
+
 /** One table row as stored: column name to value. */
 export const BackupRow = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
 export type BackupRow = z.infer<typeof BackupRow>;
@@ -300,6 +315,8 @@ export const CloudBackups = z.object({
       public: z.boolean().nullable(),
     })
     .nullable(),
+  /** The repository another board of this server is backed up to, which this one can be too; null when none is. */
+  otherBoardsRepository: z.string().nullable(),
 });
 export type CloudBackups = z.infer<typeof CloudBackups>;
 
@@ -428,6 +445,8 @@ export const BackupSetupInfo = z.object({
   machineNameIsDefault: z.boolean(),
   /** The repo name the dialog offers to create: `<product id>-backup`. */
   suggestedRepoName: z.string(),
+  /** Where another board of this server pushes to, which this one can too; null when none does. */
+  otherBoardsRemote: z.string().nullable(),
 });
 export type BackupSetupInfo = z.infer<typeof BackupSetupInfo>;
 

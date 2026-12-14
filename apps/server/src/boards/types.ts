@@ -57,6 +57,10 @@ export interface BoardScope extends ServerData {
   /** How a prompt names it, for an agent that reaches every board; null while there is no other. */
   ref: () => BoardRef | null;
   boards: Boards;
+  /** The machine name it goes by until it is given one: the first board's with its own name. Null for the first. */
+  defaultMachineName: () => string | null;
+  /** Where the other boards here are backed up to, for one that has no backup yet. */
+  otherBackupRemote: () => string | null;
   readOnly: () => string | null;
   zoneSet: (zone: string, moved: boolean) => void;
   agentsElsewhere: () => number;

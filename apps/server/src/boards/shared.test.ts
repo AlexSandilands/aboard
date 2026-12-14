@@ -172,7 +172,7 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     );
     const personal = s.host.readable().find((b) => b.id === id)!.ctx;
     expect(joined.board.instanceId).toBe(personal.instanceId);
-    expect(joined.board.name).toContain("(Personal)");
+    expect(joined.board.name).toBe("cortex-personal");
 
     // The address its page shows names the board, so the machine checks the right one before it sends the code.
     const second = await read<{ code: string }>(

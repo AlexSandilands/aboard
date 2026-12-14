@@ -171,7 +171,9 @@ describe("the boards of a server", TIMEOUT, () => {
       autoReview: true,
       t3TokenSet: true,
       trashRetentionDays: 3,
-      machineName: "desk",
+      // Its folder in the backup repo, beside the first board's.
+      machineName: "desk-personal",
+      machineNameIsDefault: true,
       backupEnabled: false,
     });
     const sail = services()[1]!.sail;
