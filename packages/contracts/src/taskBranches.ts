@@ -55,7 +55,11 @@ export function linkBranches(
   const found: Found[] = [];
   if (working?.name) {
     const source: TaskBranchSource = { kind: "handover", label: `Forked from ${working.from}`, inactive: false };
-    found.push({ name: working.name, source, open: true, at: "" });
+    // Ahead of any link, also another open pull request's, until its own is merged.
+    const merged = links.some(
+      (l) => l.kind === "pr" && l.snapshot?.state === "merged" && l.snapshot.headRef === working.name,
+    );
+    found.push({ name: working.name, source, open: true, at: merged ? "" : "9999" });
   }
   for (const link of links) {
     if (link.kind === "pr") {

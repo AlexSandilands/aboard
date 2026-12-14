@@ -478,7 +478,7 @@ export const GaveUp = StoppedWork.extend({
       count: z.number().int().positive(),
     }),
   ),
-  /** The branches its work there goes to, pushed or not, the ones just pushed first. */
+  /** The branches its work there goes to, pushed or not, the one to go on from first. */
   branches: z.array(z.string()),
   /** Work that stays on the machine, with where and why. */
   kept: z.array(

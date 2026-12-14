@@ -404,7 +404,13 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
         lateChangesText(p.changes),
       );
     case "machine_gave_up":
-      return line("other", `had ${str(p.machine) ?? "the old machine"} let go of this`, gaveUpText(p));
+      return line(
+        "other",
+        p.stays
+          ? `stopped the work on ${str(p.machine) ?? "its machine"} for a reassign that failed, so this stays there`
+          : `had ${str(p.machine) ?? "the old machine"} let go of this`,
+        gaveUpText(p),
+      );
     case "branch_forked": {
       const branch = str(p.branch);
       const old = str(p.machine) ?? "the old machine";

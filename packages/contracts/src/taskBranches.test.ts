@@ -58,6 +58,11 @@ describe("linkBranches", () => {
     const working = { name: "old-laptop", from: "old", base: "abc1234", retired: ["old"] };
     expect(names(links, { working })).toEqual(["old-laptop", "new-thread"]);
     expect(names(links, { working: { ...working, name: null, from: null, base: null } })).toEqual(["new-thread"]);
+    // Also ahead of another open pull request, until its own is merged.
+    const other = pr(8, "other", "open", "2030-01-01T00:00:00.000Z");
+    expect(names([other], { working })).toEqual(["old-laptop", "other"]);
+    const merged = pr(7, "old-laptop", "merged", "2029-01-01T00:00:00.000Z");
+    expect(names([other, merged], { working })).toEqual(["other", "old-laptop"]);
   });
 
   it("puts open PRs first, then other active branches newest first, then merged or closed ones", () => {

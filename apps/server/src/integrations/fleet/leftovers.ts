@@ -53,7 +53,10 @@ export async function pushLeftovers(input: {
   worktrees: readonly string[];
   /** The project's checkout. Only its own worktrees are touched. */
   root: string;
-  /** The task's branches: those no worktree has are pushed from the checkout, and only these may be pushed to by tracking. */
+  /**
+   * The task's branches, the one to go on from first: those no worktree has are pushed from the checkout, and only these
+   * may be pushed to by tracking.
+   */
   branches: readonly string[];
   /** Branches nothing is pushed to: the default branch, an epic's integration branch. */
   never: readonly string[];
@@ -66,6 +69,8 @@ export async function pushLeftovers(input: {
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>((done) => void setTimeout(done, ms).unref()));
   const out: Leftovers = { pushed: [], kept: [], branches: [] };
   const known = new Set(input.branches);
+  /** Where each local branch's work goes; null when it is all in a merged pull request. */
+  const targets = new Map<string, string | null>();
   const git = (args: string[], cwd: string) =>
     runGit(args, cwd).catch((error: unknown) => ({ code: 1, stdout: "", stderr: messageOf(error) }));
   const said = (result: { stdout: string; stderr: string }): string =>
@@ -123,11 +128,11 @@ export async function pushLeftovers(input: {
     const tip = await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
     if (tip.code !== 0) return;
     const sha = tip.stdout.trim();
-    if (await tipInMerged(runGit, cwd, sha, input.mergedHeads)) return;
+    if (await tipInMerged(runGit, cwd, sha, input.mergedHeads)) return void targets.set(branch, null);
     // A branch that tracks a base (an epic's, another task's) was started from it: its work goes to its own name.
     const meant = await pushToOf(runGit, cwd, branch, known);
     const target = input.never.includes(meant) ? branch : meant;
-    if (!input.never.includes(target)) out.branches.push(target);
+    targets.set(branch, input.never.includes(target) ? null : target);
     const own = await git(["rev-list", "--count", sha, "--not", "--remotes=origin"], cwd);
     if (own.code === 0 && own.stdout.trim() === "0") return;
     if (input.never.includes(target)) {
@@ -220,8 +225,16 @@ export async function pushLeftovers(input: {
     if (done.has(branch) || branch.startsWith("-")) continue;
     await push(input.root, `refs/heads/${branch}`, branch);
   }
-  // What just got work first: that is where it goes on.
-  const pushed = out.pushed.map((p) => p.branch);
-  out.branches = [...new Set([...pushed, ...out.branches])];
+  // By the task's own order, not by what was pushed: a file left lying in an older worktree says nothing of where the
+  // work is. A branch no link names (a run's) comes after.
+  const ordered = [...input.branches.filter((name) => !name.startsWith("-")), ...targets.keys()];
+  out.branches = [
+    ...new Set(
+      ordered.flatMap((name) => {
+        const target = targets.has(name) ? targets.get(name)! : name;
+        return target === null || input.never.includes(target) ? [] : [target];
+      }),
+    ),
+  ];
   return out;
 }

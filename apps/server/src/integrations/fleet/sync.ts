@@ -33,11 +33,12 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
-import { mergedHeadsOf } from "../../sail/worktrees.ts";
+import { defaultBranchOf, mergedHeadsOf } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/holds.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
+import { taskBranches } from "../taskBranches.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import { repositoryOf } from "./repositoryOf.ts";
 import type { MachineContact } from "./contact.ts";
@@ -455,9 +456,14 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
   /**
    * What the new machine starts from: the branches the work may be on, and the open pull requests that come from them.
-   * `report` is what the old machine said as it let go, when it could be asked.
+   * `report` is what the old machine said as it let go, when it could be asked; `since`, when it lost a task the board
+   * has had since: what was worked on here after that goes on from what it left.
    */
-  async function forkOf(task: TaskSummary, from: string, report: GaveUp | null = null): Promise<HandoverFork> {
+  async function forkOf(
+    task: TaskSummary,
+    from: string,
+    { report = null, since = null }: { report?: GaveUp | null; since?: string | null } = {},
+  ): Promise<HandoverFork> {
     const repository = await repositoryOf(services().projects.get(task.projectId), deps.runGit);
     // A pull request in another repository has its branch there: there is nothing of it to fork.
     const links = task.links.filter(
@@ -475,29 +481,34 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         ? [{ linkId: link.id, url: link.url, branch: link.snapshot.headRef }]
         : [],
     );
-    const heads = pullRequests.map((pr) => pr.branch);
-    const pushed = report?.pushed.map((p) => p.branch) ?? [];
     const { holds } = services();
     const worked = [
       ...(report?.branches ?? []),
       holds.get(task.id)?.branch,
       ...holds.unforked(task.id).map((lost) => lost.branch),
     ].filter((name): name is string => !!name);
-    const named = linkBranches(links, { exclude: [task.integrationBranch], working: task.workingBranch })
-      .filter((b) => !b.inactive)
+    const active = linkBranches(links, { exclude: [task.integrationBranch], working: task.workingBranch }).filter(
+      (b) => !b.inactive,
+    );
+    const named = active.map((b) => b.name);
+    // An open pull request's, or the fresh branch of an earlier hand-over: what the task's work is meant to go to.
+    const heads = active
+      .filter((b) => b.sources.some((s) => !s.inactive && (s.kind === "pr" || s.kind === "handover")))
       .map((b) => b.name);
+    const here = since === null ? [] : await branchesHere({ ...task, links: links.filter((l) => l.createdAt > since) });
     const retired = new Set(task.workingBranch?.retired ?? []);
-    const branches = [
-      // Where its last work went, a pull request's first; then what was worked on, the same way.
-      ...pushed.filter((name) => heads.includes(name)),
-      ...pushed,
-      ...worked.filter((name) => heads.includes(name)),
-      ...heads,
-      ...worked,
-      task.workingBranch?.name,
-      ...named,
-    ].filter((name): name is string => !!name && !retired.has(name) && name !== task.integrationBranch);
+    const branches = [...here, ...worked.filter((name) => heads.includes(name)), ...heads, ...worked, ...named].filter(
+      (name) => !retired.has(name) && name !== task.integrationBranch,
+    );
     return { from, branches: [...new Set(branches)], pullRequests };
+  }
+
+  /** The branches the task's links name on this computer, the one to go on from first. */
+  async function branchesHere(task: TaskSummary): Promise<string[]> {
+    const root = services().projects.get(task.projectId).workspaceRoot;
+    const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
+    const found = await taskBranches({ task, root, defaultBranch, runGit: deps.runGit });
+    return found.filter((b) => !b.inactive && b.name !== task.workingBranch?.name).map((b) => b.name);
   }
 
   /** Refuses a machine that can't start from a fork: it would go on on the branch another may still push to. */
@@ -521,7 +532,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const [latest] = services().holds.unforked(task.id);
     if (!latest) return null;
     await assertTakesForks(machine);
-    return forkOf(services().tasks.summary(task.id), services().fleet.get(latest.machineId).name);
+    return forkOf(services().tasks.summary(task.id), services().fleet.get(latest.machineId).name, {
+      since: latest.lostAt,
+    });
   }
 
   /** What follows a hand-over and must not undo it: the task's images, and a word on work the machine can't see. */
@@ -996,37 +1009,62 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       const report = asked ? await stopForReassign(task, from) : null;
       try {
         const current = services().tasks.summary(taskId);
-        const fork = await forkOf(current, from.name, report);
+        const fork = await forkOf(current, from.name, { report });
         const detail = await handOverNow(current, to.id, actor, {}, { machineId: from.id, fork });
         logInfo(log, "fleet", `reassigned ${label} from ${from.name} to ${to.name}`);
         // Told now when it is there; else with the next read of its log.
         void giveUp(from.id, taskId);
         return detail;
       } catch (error) {
-        if (asked && services().holds.get(taskId)?.machineId === from.id) await keep(from.id, taskId);
-        throw error;
+        if (!asked || services().holds.get(taskId)?.machineId !== from.id) throw error;
+        await keep(from.id, taskId);
+        throw stoppedFor(taskId, from, report, error);
       }
     } finally {
       handing.delete(taskId);
     }
   }
 
+  /**
+   * The task stays on `from` after all, where `report` is already done: that goes in the Logbook, and the error says so
+   * when an agent was stopped, as nothing starts it again.
+   */
+  function stoppedFor(
+    taskId: string,
+    from: { id: string; name: string },
+    report: GaveUp | null,
+    error: unknown,
+  ): unknown {
+    if (!report) return error;
+    services().holds.gaveUp(taskId, from.id, report);
+    if (report.stopped.length === 0 || !(error instanceof AppError)) return error;
+    return new AppError(
+      error.code,
+      `${error.message.replace(/[.\s]+$/, "")}. The task stays on ${from.name}, where work on it was stopped: start it again there`,
+    );
+  }
+
   /** Has a machine that answers stop and push before the task leaves it, and takes in its last changes. Null for none. */
   async function stopForReassign(task: TaskSummary, from: { id: string; name: string }): Promise<GaveUp | null> {
+    let report: GaveUp | null = null;
     try {
       await sendInOrder(from.id);
       const res = await deps.fleet.request(from.id, fleetTaskGiveUpPath(task.id), json({}), {
         timeoutMs: GIVE_UP_TIMEOUT_MS,
       });
       if (!res.ok && res.status !== 404) throw new Error(await refusal(res, from.name));
-      const report = res.ok ? GaveUp.parse(await res.json()) : null;
+      if (res.ok) report = GaveUp.parse(await res.json());
       await catchUp(from.id);
       return report;
     } catch (error) {
       // It went away in the middle: the task leaves it as it would a machine that was away all along.
-      if (!connectedTo(from.id)) return null;
+      if (!connectedTo(from.id)) return report;
       await keep(from.id, task.id);
-      throw new AppError("CONFLICT", `${from.name} couldn't let go of ${taskLabel(task)}: ${messageOf(error)}`);
+      const refused = new AppError(
+        "CONFLICT",
+        `${from.name} couldn't let go of ${taskLabel(task)}: ${messageOf(error)}`,
+      );
+      throw stoppedFor(task.id, from, report, refused);
     }
   }
 

@@ -443,7 +443,8 @@ export function eventText(event: LogbookEntry): string {
         ...pushed.map((b) => `pushed ${b.count} commit(s) to ${b.branch}`),
         ...kept.map((k) => `not pushed, still in ${k.path}: ${k.detail}`),
       ];
-      what = `${str("machine") ?? "the old machine"} let go of the task: ${did.join("; ")}`;
+      const machine = str("machine") ?? "the old machine";
+      what = `${machine} ${p.stays ? "made way for a reassign that failed, and keeps the task" : "let go of the task"}: ${did.join("; ")}`;
       break;
     }
     case "branch_forked":

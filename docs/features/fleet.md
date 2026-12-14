@@ -1373,6 +1373,8 @@ Run on menu) and a confirmation. Only the user does it: no tool and no automatio
 - **When the new machine can't take it**, the task stays where it was, and an old one that had stopped is told it keeps
   the task (`DELETE …/give-up`). If that doesn't reach it, or the board went down in between, its log still names the
   task among those `leaving`, and the board tells it with that read: until then nothing would start on the task there.
+  What it stopped, pushed and kept is logged all the same (`machine_gave_up` with `stays`), and the error says when an
+  agent was stopped: nothing starts it again by itself.
 - **Sail's flag isn't touched.** After a disconnect it is off, so the user turns it on, or starts a session, for the
   work to go on.
 
@@ -1385,9 +1387,11 @@ work may be on, likeliest first, and the task's open pull requests.
   another is forked the same way, as long as the lost machine hasn't given it up (`forkFromLost`, `lost_holds.forked`):
   it may still push. One that can be reached gives it up first, and then there is nothing to fork for. The board itself
   makes no fork when the user goes on with such a task on the board's own computer: they share the branch, and whichever pushes second is
-  refused by origin, never forced.
-- **Which branch.** The one an old machine that answers pushed to as it let go (`GaveUp.branches`); then, for one that is
-  away, the one its work was last seen on; a pull request's head before others, and last what else the task's links name.
+  refused by origin, never forced. Handing it on then starts from what was worked on there since: the branches of links
+  newer than the loss come first, before the lost machine's and its pull request's, which stays linked.
+- **Which branch.** An open pull request's head, or the fresh branch of an earlier hand-over; then the one the old machine names as it lets go (`GaveUp.branches`, the
+  newest session or thread first, whichever just got work), or for one that is away the one its work was last seen on;
+  last what else the task's links name.
   The board asks a connected machine every 3 minutes which branch each unfinished task is on (`readBranches`,
   `task_holds.branch`), since an away one can't be asked. The default branch and an epic's integration branch are bases
   and are never forked or pushed to.

@@ -240,6 +240,9 @@ describe("a task a machine holds", () => {
         "- Not pushed, still in `/w/a`: it was in the middle of a merge",
       ].join("\n"),
     );
+    expect(text("machine_gave_up", { ...gaveUp, stays: true })).toBe(
+      "stopped the work on engine for a reassign that failed, so this stays there",
+    );
     expect(text("branch_forked", { machine: "engine", branch: "feat-laptop", from: "feat", base: "abcdef1234" })).toBe(
       "forked feat-laptop from feat at abcdef1",
     );

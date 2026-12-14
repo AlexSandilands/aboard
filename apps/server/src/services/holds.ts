@@ -122,7 +122,10 @@ export interface HoldsService {
   unforked(taskId: string): LostHoldRecord[];
   /** The machine's loss of the task, until it has given its copy up; null when it didn't lose it. */
   lost(taskId: string, machineId: string): LostHoldRecord | null;
-  /** Writes down what the machine did when it was told it lost the task. Once per report; nothing to say, nothing written. */
+  /**
+   * Writes down what the machine did when it was told it lost the task, or as it made way for a reassign that failed
+   * (it still holds the task then). Once per report for a loss; nothing to say, nothing written.
+   */
   gaveUp(taskId: string, machineId: string, report: GaveUp): void;
   /** Remembers the branch a held task's work is on there, as origin has it. Nothing for a task the machine doesn't hold. */
   seenOnBranch(taskId: string, machineId: string, branch: string): void;
@@ -523,8 +526,9 @@ export function createHoldsService(
     gaveUp(taskId, machineId, report) {
       core.write((fx) => {
         const lost = holds.lost(taskId, machineId);
-        if (!lost || lost.reportId === report.id) return;
-        holds.setLost({ ...lost, reportId: report.id });
+        const stays = !lost && holds.get(taskId)?.machineId === machineId;
+        if (!stays && (!lost || lost.reportId === report.id)) return;
+        if (lost) holds.setLost({ ...lost, reportId: report.id });
         const { stopped, left, pushed, kept } = report;
         if (stopped.length + left.length + pushed.length + kept.length === 0) return;
         fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {
@@ -533,6 +537,7 @@ export function createHoldsService(
           left,
           pushed,
           kept,
+          ...(stays ? { stays } : {}),
         });
       });
     },

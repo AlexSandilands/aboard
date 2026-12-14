@@ -207,8 +207,21 @@ describe("pushing leftover work", () => {
     expect(out).toEqual({
       pushed: [{ branch: "a", count: 1, commits: [{ sha: shaA, subject: "a.txt" }] }],
       kept: [],
-      branches: ["a"],
+      // Not b's, which is merged. Whether origin has the last is for the fork to see.
+      branches: ["a", "gone"],
     });
+  });
+
+  it("names the branches in the task's order, not by what was pushed", async () => {
+    const t = setup();
+    const older = t.worktree("older", "main");
+    const newer = t.worktree("newer", "main");
+    t.commit(newer, "new.txt");
+    git(newer, "push", "--quiet", "origin", "newer");
+    writeFileSync(join(older, "stray.log"), "x\n");
+    const out = await push(t, [older, newer], { branches: ["newer", "older"] });
+    expect(out.pushed.map((p) => p.branch)).toEqual(["older"]);
+    expect(out.branches).toEqual(["newer", "older"]);
   });
 
   it("gives up on an origin that keeps refusing, with the work still there", async () => {

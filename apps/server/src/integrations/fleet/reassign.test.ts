@@ -272,6 +272,74 @@ describe("reassigning a task", () => {
     });
   });
 
+  describe("with a second, newer session on a branch of its own", () => {
+    const second = async (t: Awaited<ReturnType<typeof setup>>) => {
+      const worktree = await createWorktree(defaultRunGit, {
+        repo: t.engineRepo,
+        root: join(t.repo.root, "engine-worktrees"),
+        taskNumber: t.task.number,
+        runId: randomUUID(),
+      });
+      writeFileSync(join(worktree.path, "newer.txt"), "newer\n");
+      git(worktree.path, "add", "newer.txt");
+      git(worktree.path, "commit", "--quiet", "-m", "newer work");
+      git(worktree.path, "push", "--quiet", "origin", worktree.branch);
+      // Links made in the same millisecond have no order.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      t.engine.services.links.add(
+        t.task.id,
+        {
+          agentSession: {
+            harness: "claude-code",
+            sessionId: randomUUID(),
+            cwd: worktree.path,
+            machine: { id: t.engine.instanceId, name: "engine" },
+          },
+        },
+        "claude",
+      );
+      await t.sync();
+      return worktree;
+    };
+
+    it.each([true, false])("goes on from the newer one (the machine answers: %s)", async (answers) => {
+      const t = await setup();
+      const newer = await second(t);
+      // Left lying in the older one: pushed there, and no reason to go on from it.
+      if (answers) writeFileSync(join(t.worktree.path, "stray.log"), "x\n");
+      else {
+        t.board.services.holds.seenOnBranch(t.task.id, t.machine.id, newer.branch);
+        await t.link(false);
+      }
+      expect((await t.reassign()).workingBranch).toMatchObject({
+        name: `${newer.branch}-laptop`,
+        from: newer.branch,
+        base: t.originHead(newer.branch),
+      });
+    });
+
+    it("goes on from the open pull request's branch, whichever session is newer", async () => {
+      const t = await setup();
+      const newer = await second(t);
+      writeFileSync(join(newer.path, "stray.log"), "x\n");
+      const url = "https://github.com/acme/app/pull/7";
+      t.engine.services.links.add(t.task.id, { value: url }, "claude");
+      const link = t.engine.services.tasks.detail(t.task.id).links.find((l) => l.url === url)!;
+      t.engine.services.links.setSnapshot(link.id, {
+        state: "open",
+        title: "Ship it",
+        checks: "passing",
+        reviewDecision: null,
+        mergeable: "mergeable",
+        headRef: t.worktree.branch,
+        updatedAt: null,
+      } as never);
+      await t.sync();
+      expect((await t.reassign()).workingBranch?.from).toBe(t.worktree.branch);
+      expect(typed(t.onBoard().events, "branch_forked")).toMatchObject([{ pullRequests: [url] }]);
+    });
+  });
+
   it("isn't undone by what the old machine logs while the new one takes it", async () => {
     const t = await setup();
     const session = t.engine.services.tasks.detail(t.task.id).links.find((l) => l.kind === "agent_session")!;
@@ -341,6 +409,29 @@ describe("reassigning a task", () => {
     expect(t.onBoard().workingBranch?.name).toBe(`${t.worktree.branch}-laptop`);
   });
 
+  it("starts from what was worked on on the board's own computer since the task was taken back", async () => {
+    const t = await setup();
+    await t.link(false);
+    await t.board.integrations.fleetSync.pullBack(t.task.id, { force: true }, "user");
+    git(t.repo.checkout, "fetch", "--quiet", "origin");
+    git(t.repo.checkout, "checkout", "--quiet", "-b", "board-work", `origin/${t.worktree.branch}`);
+    writeFileSync(join(t.repo.checkout, "here.txt"), "here\n");
+    git(t.repo.checkout, "add", "here.txt");
+    git(t.repo.checkout, "commit", "--quiet", "-m", "work here");
+    git(t.repo.checkout, "push", "--quiet", "origin", "board-work");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    t.board.services.links.add(t.task.id, { t3Thread: { environmentId: "env-1", threadId: "here" } }, "user");
+    const thread = t.onBoard().links.find((l) => l.kind === "t3_thread")!;
+    t.board.services.links.setSnapshot(thread.id, { branch: "board-work", archived: false } as never);
+    await t.board.integrations.fleetSync.handOver(t.task.id, t.laptop.machine.id, "user");
+    expect(t.onBoard().workingBranch).toEqual({
+      name: "board-work-laptop",
+      from: "board-work",
+      base: t.originHead("board-work"),
+      retired: ["board-work", t.worktree.branch],
+    });
+  });
+
   it("goes on on the same branch once the machine it was taken back from has let go", async () => {
     const t = await setup();
     await t.link(false);
@@ -381,6 +472,31 @@ describe("reassigning a task", () => {
     // Work may go on there.
     expect(t.engine.services.workingCopies.leaving(t.task.id)).toBe(false);
     expect(t.engine.services.workingCopies.role(t.task.id)).toBe("held");
+  });
+
+  it("says what the old machine had stopped and pushed when the new one can't take the task", async () => {
+    const t = await setup();
+    const last = t.commit("two.txt", "last work");
+    const ended = new Promise<void>((resolve) => {
+      t.engine.integrations.runnerHost.jobs.start(
+        { id: "job-1", kind: "shell", taskId: t.task.id },
+        (_request, _update, signal) =>
+          new Promise((done) => {
+            signal.addEventListener("abort", () => {
+              resolve();
+              done(null);
+            });
+          }),
+      );
+    });
+    t.laptop.net.answering = async (path) => {
+      if (path === FLEET_TASKS_PATH) t.board.services.tasks.update(t.task.id, { title: "Changed" }, "user");
+    };
+    await expect(t.reassign()).rejects.toThrow(/changed while it was .*stays on engine, .*start it again there/);
+    await ended;
+    expect(typed(t.onBoard().events, "machine_gave_up")).toMatchObject([
+      { machine: "engine", stays: true, stopped: ["a command"], pushed: [{ commits: [{ sha: last }] }] },
+    ]);
   });
 
   it("is refused for a machine that isn't there, the one that has it, and a task nobody holds", async () => {
