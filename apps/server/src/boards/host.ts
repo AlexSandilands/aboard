@@ -31,7 +31,7 @@ import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
-import { createFailureLimit } from "../services/failureLimit.ts";
+import { createFailureLimit, type FailureLimit } from "../services/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
@@ -74,6 +74,7 @@ export interface BoardHostDeps {
 export interface BoardHost extends Boards {
   store: ServerStore;
   config: Config;
+  failedSignIns: FailureLimit;
   /** The app of the board with this id; null for no such board. */
   fetchOf(id: string): BoardFetch | null;
   /** The board a machine's request is for when its address names none: by its credential. Null for any other. */
@@ -122,7 +123,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const store = openServerStore(inMemory ? ":memory:" : join(config.homeDir, SERVER_DB_FILE));
   const runtimes = new Map<string, Runtime>();
   const priceList = newPriceList();
+  // Counted for the server: with a count for each board, every board would be another round of tries.
   const wrongCodes = createFailureLimit(() => new Date());
+  const failedSignIns = createFailureLimit(() => new Date());
   let started = false;
   // One change to the list at a time: each is a few steps, some of which wait.
   let queue: Promise<unknown> = Promise.resolve();
@@ -221,6 +224,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     agentsElsewhere: () => running().reduce((sum, b) => (b.record.id === id ? sum : sum + atWork(b.ctx)), 0),
     wrongCodes,
+    failedSignIns,
     priceList,
     used() {
       const now = Date.now();
@@ -360,6 +364,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const host: BoardHost = {
     store,
     config,
+    failedSignIns,
     scope,
     defaultId,
     first: firstRecord,

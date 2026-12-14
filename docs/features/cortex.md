@@ -41,7 +41,7 @@ passkey is gone. Why it is built this way is in [ADR 0026](../decisions/0026-cor
 
 Each sign-in asks for the passkey again (`max_age=0`), or WorkOS's own session would sign a browser back in after it was
 signed out. A browser stays signed in for 90 days. `POST /auth/sign-out` revokes its credential, so a copy of the
-cookie is worth nothing either. Ten failed sign-ins in a minute from one address refuse that address for the rest of it;
+cookie is worth nothing either. Ten failed sign-ins in a minute from one address, on whichever boards, refuse that address for the rest of it;
 one still waiting for WorkOS's answer counts as failed until it succeeds.
 
 #### Setting up sign-in

@@ -4,6 +4,7 @@ import { getPath } from "hono/utils/url";
 import type { BoardScope } from "./boards/types.ts";
 import type { Config } from "./config.ts";
 import type { EventBus } from "./bus.ts";
+import { createFailureLimit, type FailureLimit } from "./services/failureLimit.ts";
 import type { DevicesService } from "./services/devices.ts";
 import type { MachinePairing } from "./services/fleetAuth.ts";
 import type { Services } from "./services/types.ts";
@@ -70,6 +71,8 @@ export interface GuardedBy {
   /** A runner's: whose a paired board's token is. */
   verifyFleetToken: (token: string) => MachinePairing | null;
   signInProvider?: SignInProvider;
+  /** The server's count of them, which its boards share; one of its own unless set. */
+  failedSignIns?: FailureLimit;
 }
 
 /**
@@ -100,10 +103,18 @@ export function guardedApp({ config, devices, verifyFleetToken }: GuardedBy): Ho
 }
 
 /** The sign-in pages, on a cloud server. */
-export function registerSignIn(app: Hono, { config, devices, signInProvider }: GuardedBy): void {
+export function registerSignIn(app: Hono, { config, devices, signInProvider, failedSignIns }: GuardedBy): void {
   const { signIn } = config;
   if (!signIn) return;
-  registerAuthRoutes(app, { config, devices }, { signIn, provider: signInProvider ?? createSignInProvider(signIn) });
+  registerAuthRoutes(
+    app,
+    { config, devices },
+    {
+      signIn,
+      provider: signInProvider ?? createSignInProvider(signIn),
+      failures: failedSignIns ?? createFailureLimit(() => new Date()),
+    },
+  );
 }
 
 /** Composes the HTTP app of one board. Exported separately from main.ts so tests can drive it via app.request(). */
@@ -114,6 +125,7 @@ export function createApp(ctx: AppContext): Hono {
     devices,
     verifyFleetToken: (token) => fleetAuth.verify(token),
     ...(ctx.signInProvider ? { signInProvider: ctx.signInProvider } : {}),
+    ...(ctx.server ? { failedSignIns: ctx.server.failedSignIns } : {}),
   };
   const app = guardedApp(by);
   registerSignIn(app, by);

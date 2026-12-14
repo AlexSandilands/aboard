@@ -67,6 +67,7 @@ export interface BoardScope extends ServerData {
   zoneSet: (zone: string, moved: boolean) => void;
   agentsElsewhere: () => number;
   wrongCodes: FailureLimit;
+  failedSignIns: FailureLimit;
   priceList: PriceListState;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
