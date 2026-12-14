@@ -3,6 +3,7 @@ import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRAND, DEFAULT_CORTEX_PORT, brandEnv } from "@repo/contracts";
+import { loadBucket, type BucketConfig } from "@repo/server/bucket";
 import { litestreamConfig, serverEnv } from "./hosting.ts";
 
 // What the image runs (Dockerfile, docs/features/cortex.md#the-image): brings the board back from the bucket when the
@@ -63,17 +64,17 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
   mkdirSync(dataDir, { recursive: true });
   dropRoot(dataDir);
   const dbPath = join(dataDir, "data.sqlite");
-  let config: string | null;
+  let bucket: BucketConfig | null;
   try {
-    config = litestreamConfig(given, dbPath);
+    bucket = loadBucket(given);
   } catch (error) {
     fail((error as Error).message);
   }
   const env = { ...given, HOME: process.env.HOME, LITESTREAM_CONFIG: CONFIG_PATH };
-  if (config !== null) writeFileSync(CONFIG_PATH, config, { mode: 0o600 });
+  if (bucket) writeFileSync(CONFIG_PATH, litestreamConfig(bucket, dbPath), { mode: 0o600 });
 
   if (command === "litestream") {
-    if (config === null) fail(`there is no backup bucket: ${brandEnv("BUCKET")} isn't set`);
+    if (!bucket) fail(`there is no backup bucket: ${brandEnv("BUCKET")} isn't set`);
     become(LITESTREAM, args, env);
   }
   if (command !== undefined) fail(`unknown command "${command}" (health, litestream <arguments>)`);
@@ -83,9 +84,10 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
       `[${BRAND.id}] WARNING: no volume is mounted at ${dataDir}, so the board is lost with this container. Mount one there.`,
     );
   }
-  if (config === null) {
+  if (!bucket) {
     console.warn(
-      `[${BRAND.id}] WARNING: running without backups. If the volume is lost, so is the board. Set ${brandEnv("BUCKET")} ` +
+      `[${BRAND.id}] WARNING: running without a bucket. If the volume is lost, so is the board, unless it is backed up ` +
+        `to GitHub, which Settings can connect. Set ${brandEnv("BUCKET")} ` +
         "and its keys to copy it to an S3 bucket (docs/guide/hosting.md).",
     );
     become(process.execPath, [SERVER], env);
@@ -93,7 +95,7 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
 
   // Does nothing when there is a database, or no backup of one yet. A bucket that can't be read stops the start: a new
   // board would otherwise be made on the spot, and take the place of the one in the bucket.
-  say(`backing up to the bucket ${given[brandEnv("BUCKET")]}`);
+  say(`backing up to the bucket ${bucket.name}`);
   const restore = spawnSync(LITESTREAM, ["restore", "-if-db-not-exists", "-if-replica-exists", dbPath], {
     env,
     stdio: "inherit",

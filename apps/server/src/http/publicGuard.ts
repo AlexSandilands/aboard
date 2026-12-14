@@ -49,6 +49,8 @@ const OWNERS_WRITES = [
   /^\/api\/projects\/[^/]+(?:\/(?!recurring$).*)?$/,
   // It brings a backup's settings with it.
   /^\/api\/backup\/restore-board$/,
+  // Where the board is copied to, all of it.
+  /^\/api\/backup\/cloud(?:\/|$)/,
 ];
 
 /** Requests this process makes to itself. Nothing that arrives over the network can be one. */

@@ -132,6 +132,7 @@ describe("firstBackupOutcome", () => {
     lastCommitAt: "2026-11-03T10:00:00.000Z",
     lastCommit: "abc1234",
     lastPushAt: "2026-11-03T10:00:00.000Z",
+    lastSuccessAt: "2026-11-03T10:00:00.000Z",
     lastError: null,
     ...over,
   });

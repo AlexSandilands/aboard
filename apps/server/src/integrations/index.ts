@@ -46,6 +46,9 @@ import type { RunGh } from "./gh.ts";
 import { createTakeOver } from "./fleet/handoverFork.ts";
 import { createTaskStopper } from "./stopTask.ts";
 import { createBackupSetup } from "./backupSetup.ts";
+import { createBackupKeys, createCloudBackup, type CloudBackup } from "./cloudBackup.ts";
+import { createBucketIntegration } from "./bucket/index.ts";
+import { createBucketStore } from "./bucket/s3.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./gitHosts.ts";
 import { createGithubHost } from "./githubHost.ts";
 import { createRepoUrls } from "./gitRemote.ts";
@@ -126,9 +129,17 @@ const WARM_PROVIDERS_AFTER_MS = 5_000;
 export interface IntegrationDeps {
   config: Pick<
     Config,
-    "t3Home" | "pollers" | "sessionDirs" | "userHome" | "worktreesDir" | "attachmentsDir" | "port" | "webPort"
+    | "dbPath"
+    | "t3Home"
+    | "pollers"
+    | "sessionDirs"
+    | "userHome"
+    | "worktreesDir"
+    | "attachmentsDir"
+    | "port"
+    | "webPort"
   > &
-    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn" | "bind">> & {
+    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn" | "bind" | "bucket">> & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
       fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
@@ -153,6 +164,12 @@ export interface IntegrationOverrides {
   githubFetch?: FetchFn;
   /** Fetches LiteLLM's price list. The real `fetch` is passed here and nowhere else; tests pass a fake. */
   modelPricesFetch?: FetchFn;
+  /** Reaches the bucket of a cloud server, which is there only when the config names one. */
+  bucketFetch?: typeof fetch;
+  /** Asks GitHub whether a cloud server's backup repository is public. */
+  backupFetch?: typeof fetch;
+  /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
+  backupSsh?: string;
   openSocket?: OpenSocket;
   runHeadless?: RunHeadless;
   runImport?: RunImport;
@@ -347,15 +364,53 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     executor: headless,
   });
-  const backupGit = overrides.backupGit ?? overrides.runGit;
+  const backupKeys = isCortex
+    ? createBackupKeys({
+        services: deps.services,
+        runGit: overrides.backupGit ?? defaultRunGit,
+        ...(overrides.backupSsh ? { ssh: overrides.backupSsh } : {}),
+      })
+    : null;
+  const backupGit = backupKeys?.git ?? overrides.backupGit ?? overrides.runGit;
+  let cloudBackup: CloudBackup | null = null;
   const backup = createBackupIntegration({
     services: deps.services,
     attachmentsDir: deps.config.attachmentsDir,
     instanceId: deps.config.instanceId,
     ...(backupGit ? { runGit: backupGit } : {}),
+    // A server in the cloud has no folders of its user's to choose from.
+    ...(isCortex ? { cloneDir: deps.config.backupDefaultDir } : {}),
+    onRun: () => cloudBackup?.afterRun(),
     ...(overrides.runGit ? { projectGit: overrides.runGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  const bucketConfig = isCortex ? deps.config.bucket : null;
+  const bucket = bucketConfig
+    ? createBucketIntegration({
+        bucket: bucketConfig,
+        store: createBucketStore(bucketConfig, overrides.bucketFetch ? { fetch: overrides.bucketFetch } : {}),
+        services: deps.services,
+        dbPath: deps.config.dbPath,
+        ...(overrides.log ? { log: overrides.log } : {}),
+        ...(overrides.now ? { now: overrides.now } : {}),
+      })
+    : null;
+  if (backupKeys) {
+    cloudBackup = createCloudBackup({
+      services: deps.services,
+      keys: backupKeys,
+      backup,
+      bucket,
+      cloneDir: deps.config.backupDefaultDir,
+      instanceId: deps.config.instanceId,
+      fetch: overrides.backupFetch ?? fetch,
+    });
+  }
+  const inCloud = (): CloudBackup => {
+    if (!cloudBackup) throw new AppError("VALIDATION", "Only a server in the cloud backs up with a deploy key");
+    return cloudBackup;
+  };
+  const bringImage = async (id: string) => bucket?.bringImage(id);
   const backupSetup = createBackupSetup({
     services: deps.services,
     host: github,
@@ -728,6 +783,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   remoteWork = createRemoteWork({
     services: deps.services,
     fleet,
+    bringImage,
     runGit: overrides.runGit ?? defaultRunGit,
     // Built below; only called once a job has ended.
     pump: (machineId) => fleetSync.pump(machineId),
@@ -984,6 +1040,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       hosts.start();
       poller.start();
       backup.start();
+      bucket?.start();
       sail.start();
       modelPrices.start();
       // What these read and tidy is on the user's computer: T3 Code, sessions, worktrees, transcripts.
@@ -1018,6 +1075,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       t3.stop();
       reviews.stop();
       backup.stop();
+      bucket?.stop();
       sessions.stop();
       sail.stop();
       worktrees.stop();
@@ -1188,6 +1246,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     generateDigest: () => digests.generate(),
     digestsIdle: () => digests.idle(),
+    bringImage,
     backupStatus: () => backup.status(),
     runBackup: () => backup.run(),
     backupMachines: () => backup.machines(),
@@ -1200,6 +1259,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     backupSetupInfo: () => backupSetup.info(),
     createBackupRepo: (name) => backupSetup.createRepo(name),
     checkBackupRemote: (remote) => backupSetup.checkRemote(remote),
+    cloudBackups: () => inCloud().status(),
+    backupDeployKey: (repository) => inCloud().deployKey(repository),
+    checkBackupDeployKey: async () => inCloud().check(),
+    connectCloudBackup: async (machineName) => inCloud().connect(machineName),
+    disconnectCloudBackup: async () => inCloud().disconnect(),
   };
   if (!isCortex) return integrations;
   return inTheCloud(integrations, {

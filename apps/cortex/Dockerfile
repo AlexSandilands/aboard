@@ -29,11 +29,31 @@ RUN case "$TARGETARCH" in \
   && echo "$sum  litestream.tar.gz" | sha256sum -c \
   && tar -xzf litestream.tar.gz litestream LICENSE
 
+# git and ssh, for the backup to the owner's repository (docs/features/cortex.md#backup-to-a-github-repository). Alpine's
+# packages for the target, unpacked here, without what the image below has already: its C library, and the packages'
+# records, which would replace its own.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS git
+ARG TARGETARCH
+WORKDIR /git
+RUN case "$TARGETARCH" in \
+    amd64) arch=x86_64 ;; \
+    arm64) arch=aarch64 ;; \
+    *) echo "no git for $TARGETARCH" >&2; exit 1 ;; \
+  esac \
+  && apk add --no-cache --no-scripts --initdb --root /git --arch "$arch" \
+    --keys-dir "/usr/share/apk/keys/$arch" --repositories-file /etc/apk/repositories \
+    git openssh-client-default \
+  && find usr \( -type f -o -type l \) | while read -r file; do \
+    if [ -e "/$file" ] || [ -L "/$file" ]; then rm "$file"; fi; \
+  done \
+  && rm -rf usr/lib/apk
+
 # The newest Node 24, so each release brings its fixes.
 FROM node:24-alpine
 ENV NODE_ENV=production
 COPY --from=litestream /litestream/litestream /usr/local/bin/litestream
 COPY --from=litestream /litestream/LICENSE /usr/share/licenses/litestream/LICENSE
+COPY --from=git /git/usr /usr
 COPY LICENSE NOTICE /app/
 COPY --from=build /src/apps/cortex/dist /app
 # Where the server looks for the web app (builtWeb in apps/server/src/config.ts).

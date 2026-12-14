@@ -385,8 +385,13 @@ export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.deskto
  */
 const CLOUD_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.time-zone", "integrations.devices"]);
 
-/** Rows only a board in the cloud has, in place of one that sets up the user's computer. */
-const CLOUD_ONLY_ROWS: ReadonlySet<string> = new Set(["project.general.repository"]);
+/** Rows only a board in the cloud has, some in place of those that set up the user's computer. */
+const CLOUD_ONLY_ROWS: ReadonlySet<string> = new Set([
+  "project.general.repository",
+  "board.data.backup-none",
+  "board.data.backup-bucket",
+  "board.data.backup-github",
+]);
 
 /** The rows those replace: a section, whose note stays, loses the rows in it. */
 const NOT_IN_CLOUD: ReadonlyArray<string> = [
@@ -401,6 +406,12 @@ const NOT_IN_CLOUD: ReadonlyArray<string> = [
   "tasks.review",
   "integrations.terminal",
   "integrations.fleet.runner",
+  "board.data.backup-setup",
+  "board.data.backup-local-only",
+  "board.data.backup-enabled",
+  "board.data.backup-folder",
+  "board.data.backup-remote",
+  "board.data.backup-reset",
 ];
 
 /** Sections a board in the cloud leaves out whole, with no note in their place. */

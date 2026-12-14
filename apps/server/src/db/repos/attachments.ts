@@ -1,7 +1,7 @@
 import type { TaskAttachment } from "@repo/contracts";
 import type { Sql } from "./sql.ts";
 
-interface AttachmentRow {
+export interface AttachmentRow {
   id: string;
   task_id: string | null;
   filename: string;
@@ -10,7 +10,7 @@ interface AttachmentRow {
   created_at: string;
 }
 
-const toAttachment = (r: AttachmentRow): TaskAttachment => ({
+export const toAttachment = (r: AttachmentRow): TaskAttachment => ({
   id: r.id,
   taskId: r.task_id,
   filename: r.filename,
@@ -25,6 +25,9 @@ export function createAttachmentsRepo(sql: Sql) {
     get(id: string): TaskAttachment | null {
       const row = sql.get<AttachmentRow>("SELECT * FROM task_attachments WHERE id = ?", id);
       return row ? toAttachment(row) : null;
+    },
+    all(): TaskAttachment[] {
+      return sql.all<AttachmentRow>("SELECT * FROM task_attachments ORDER BY created_at, rowid").map(toAttachment);
     },
     forTask(taskId: string): TaskAttachment[] {
       // Uploads in the same millisecond keep the order they came in, not their random ids'.

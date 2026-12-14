@@ -33,6 +33,51 @@ export function remoteFailure(stderr: string): Exclude<BackupRemoteCheck["status
   return "error";
 }
 
+/** Whether `runGit` can read the remote, and what it holds. */
+export async function readRemoteContent(
+  remote: string,
+  deps: { runGit: RunGit; instanceId: string },
+): Promise<BackupRemoteCheck> {
+  const scratch = mkdtempSync(join(tmpdir(), `${BRAND.id}-remote-check-`));
+  try {
+    const heads = await deps.runGit(["ls-remote", "--heads", "--", remote], scratch);
+    if (heads.code !== 0) {
+      const message = (heads.stderr || heads.stdout).trim();
+      return { status: remoteFailure(message), message, content: null, machines: [] };
+    }
+    if (!heads.stdout.trim()) return { status: "reachable", message: null, content: "empty", machines: [] };
+    // Only the latest commit is needed to see what the repo holds.
+    const clone = join(scratch, "repo");
+    const cloned = await deps.runGit(["clone", "--quiet", "--depth", "1", "--", remote, clone], scratch);
+    if (cloned.code !== 0) {
+      const message = (cloned.stderr || cloned.stdout).trim();
+      return { status: remoteFailure(message), message, content: null, machines: [] };
+    }
+    let backup: boolean;
+    try {
+      backup = isBackupRepo(clone);
+    } catch {
+      // A manifest or backup.json of another app's.
+      backup = false;
+    }
+    if (!backup) {
+      const files = readdirSync(clone).filter((name) => name !== ".git");
+      const content = files.every((name) => REPO_BOILERPLATE.test(name)) ? "empty" : "other";
+      return { status: "reachable", message: null, content, machines: [] };
+    }
+    const machines = machineFolders(clone).map((f) => ({
+      folder: f.folder,
+      instanceId: f.instanceId,
+      machineName: f.machineName,
+      current: f.instanceId === deps.instanceId,
+      lastCommitAt: null,
+    }));
+    return { status: "reachable", message: null, content: "backup", machines };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 export function createBackupSetup(deps: {
   services: () => Services;
   /**
@@ -95,46 +140,7 @@ export function createBackupSetup(deps: {
     }
   };
 
-  const checkRemote = async (remote: string): Promise<BackupRemoteCheck> => {
-    const scratch = mkdtempSync(join(tmpdir(), `${BRAND.id}-remote-check-`));
-    try {
-      const heads = await deps.runGit(["ls-remote", "--heads", "--", remote], scratch);
-      if (heads.code !== 0) {
-        const message = (heads.stderr || heads.stdout).trim();
-        return { status: remoteFailure(message), message, content: null, machines: [] };
-      }
-      if (!heads.stdout.trim()) return { status: "reachable", message: null, content: "empty", machines: [] };
-      // Only the latest commit is needed to see what the repo holds.
-      const clone = join(scratch, "repo");
-      const cloned = await deps.runGit(["clone", "--quiet", "--depth", "1", "--", remote, clone], scratch);
-      if (cloned.code !== 0) {
-        const message = (cloned.stderr || cloned.stdout).trim();
-        return { status: remoteFailure(message), message, content: null, machines: [] };
-      }
-      let backup: boolean;
-      try {
-        backup = isBackupRepo(clone);
-      } catch {
-        // A manifest or backup.json of another app's.
-        backup = false;
-      }
-      if (!backup) {
-        const files = readdirSync(clone).filter((name) => name !== ".git");
-        const content = files.every((name) => REPO_BOILERPLATE.test(name)) ? "empty" : "other";
-        return { status: "reachable", message: null, content, machines: [] };
-      }
-      const machines = machineFolders(clone).map((f) => ({
-        folder: f.folder,
-        instanceId: f.instanceId,
-        machineName: f.machineName,
-        current: f.instanceId === deps.instanceId,
-        lastCommitAt: null,
-      }));
-      return { status: "reachable", message: null, content: "backup", machines };
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
-  };
+  const checkRemote = (remote: string) => readRemoteContent(remote, deps);
 
   return { info, createRepo, checkRemote };
 }
