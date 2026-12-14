@@ -1,10 +1,14 @@
+import { randomUUID } from "node:crypto";
 import {
   DEVICES_PATH,
+  MACHINE_PROTOCOL_VERSION,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
   SIGN_IN_PATH,
+  SIGN_OUT_OTHERS_PATH,
   SIGN_OUT_PATH,
   type DeviceList,
+  type MachineDescriptor,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
@@ -252,9 +256,10 @@ describe("the owner's devices", () => {
     expect(added.status).toBe(201);
     expect(added.headers.get("cache-control")).toBe("no-store");
     const { device, token } = (await added.json()) as { device: { id: string }; token: string };
-    expect(device).toMatchObject({ kind: "client", name: "Laptop", expiresAt: null });
+    expect(device).toMatchObject({ kind: "client", name: "Laptop", expiresAt: expect.any(String) });
     const asLaptop = () => h.request("/api/board", { headers: { authorization: `Bearer ${token}` } });
     expect((await asLaptop()).status).toBe(200);
+    expect(h.services.devices.list().find((d) => d.id === device.id)?.expiresAt).toBeNull();
 
     const renamed = await browser.request(`${DEVICES_PATH}/${device.id}`, { method: "PATCH", json: { name: "Desk" } });
     expect(await renamed.json()).toMatchObject({ name: "Desk" });
@@ -268,6 +273,52 @@ describe("the owner's devices", () => {
     expect((await browser.request(`${DEVICES_PATH}/${device.id}`, { method: "DELETE" })).status).toBe(404);
   });
 
+  it("sign out in one go: every other browser, and no agent or machine", async () => {
+    const h = cloud();
+    const [here, there, elsewhere] = [await signInBrowser(h), await signInBrowser(h), await signInBrowser(h)];
+    const programs = (["client", "connector", "runner"] as const).map((kind) =>
+      h.services.devices.add({ kind, name: kind }),
+    );
+    const live = await there.request("/events");
+    const reader = live.body!.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await reader.read()).value).toContain("ready");
+
+    const res = await here.request(SIGN_OUT_OTHERS_PATH, { method: "POST" });
+    expect(await res.json()).toEqual({ signedOut: 2 });
+    h.bus.publish({ type: "runner.changed" });
+    expect((await reader.read()).done).toBe(true);
+    expect((await here.request("/api/board")).status).toBe(200);
+    for (const browser of [there, elsewhere]) expect((await browser.request("/api/board")).status).toBe(401);
+    for (const { token } of programs) expect(h.services.devices.verify(token)).not.toBeNull();
+    // Nobody left to sign out, and another site can't ask for it.
+    expect(await (await here.request(SIGN_OUT_OTHERS_PATH, { method: "POST" })).json()).toEqual({ signedOut: 0 });
+    const forged = await here.request(SIGN_OUT_OTHERS_PATH, { method: "POST", origin: "https://evil.example" });
+    expect(forged.status).toBe(403);
+  });
+
+  it("show a machine as the Fleet has it, and a credential no machine joined with by itself", async () => {
+    const h = cloud();
+    const browser = await signInBrowser(h);
+    const { device } = h.services.devices.add({ kind: "runner", name: "engine" });
+    h.services.devices.add({ kind: "runner", name: "spare" });
+    const descriptor = { instanceId: randomUUID(), name: "engine", protocolVersion: MACHINE_PROTOCOL_VERSION };
+    h.integrations.fleet.joined(device, descriptor as MachineDescriptor);
+    const machine = h.services.fleet.byInstance(descriptor.instanceId)!;
+    h.services.fleet.update(machine.id, { name: "Big engine" });
+    h.services.fleet.seen(machine.id);
+
+    const { devices } = (await (await browser.request(DEVICES_PATH)).json()) as DeviceList;
+    expect(devices.filter((d) => d.kind === "runner")).toMatchObject([
+      {
+        name: "engine",
+        expiresAt: null,
+        machine: { id: machine.id, name: "Big engine", online: false, lastSeenAt: expect.any(String) },
+      },
+      { name: "spare", expiresAt: expect.any(String), machine: null },
+    ]);
+    expect(devices.find((d) => d.kind === "browser")?.machine).toBeNull();
+  });
+
   it("can't be added as a browser, or without a name", async () => {
     const browser = await signInBrowser(cloud());
     for (const json of [{ kind: "browser", name: "x" }, { kind: "client", name: "  " }, { kind: "client" }]) {
@@ -276,17 +327,19 @@ describe("the owner's devices", () => {
   });
 
   // An app, an agent and Claude's connector all send a bearer credential; none of them is the owner at a browser.
-  it.each(["client", "runner"] as const)("can't be touched with the credential of a %s", async (kind) => {
+  it.each(["client", "connector", "runner"] as const)("can't be touched with the credential of a %s", async (kind) => {
     const h = cloud();
     const { device, token } = h.services.devices.add({ kind, name: "program" });
     const ask = (path: string, init: RequestInit & { json?: unknown } = {}) =>
       h.request(path, { ...init, headers: { authorization: `Bearer ${token}` } });
+    await signInBrowser(h);
     const before = h.services.devices.list().map(({ id, name }) => [id, name]);
     const tries = [
       ask(DEVICES_PATH),
       ask(DEVICES_PATH, { method: "POST", json: { kind: "client", name: "mine" } }),
       ask(`${DEVICES_PATH}/${device.id}`, { method: "PATCH", json: { name: "mine" } }),
       ask(`${DEVICES_PATH}/${device.id}`, { method: "DELETE" }),
+      ask(SIGN_OUT_OTHERS_PATH, { method: "POST" }),
     ];
     for (const attempt of tries) expect((await attempt).status).toBe(403);
     expect(h.services.devices.list().map(({ id, name }) => [id, name])).toEqual(before);

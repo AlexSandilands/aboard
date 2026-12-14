@@ -502,8 +502,9 @@ above the route changes: held tasks, jobs, Sail and updates work as over any oth
 runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
 
-**A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`) and pipe its `token` into
-`connect <address>`. It is refused as an argument, which every user of the computer can read.
+**A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
+hand** on a cloud board's [Devices page](cortex.md#the-devices-page)) and pipe its `token` into `connect <address>`. The
+machine has to join within [10 minutes](cortex.md#devices), or the credential ends. It is refused as an argument, which every user of the computer can read.
 
 **Addresses** follow the board's client ([above](#the-boards-client)): https to anywhere, plain http only to loopback or
 the tailnet. A board at a LAN address therefore needs https in front of it.
@@ -544,7 +545,8 @@ session's transcript and a pasted image, stay far below it.
 
 **Ending it.** `DELETE /api/devices/:id` revokes the credential and drops the connection at once; every send checks it
 again (`services.devices.active`). Removing the machine from the Fleet tells the runner to forget the board, and revokes
-its credential. `connect stop` on the machine ends that side only: the board still lists it.
+its credential. `connect stop` on the machine ends that side only: the board still lists it. Agents at work on a machine
+whose credential is revoked carry on there.
 
 **One board per runner** holds across both ways in: a runner paired with a board refuses to connect to another, and
 pairing is refused on one that connects to another.
@@ -586,7 +588,7 @@ Left out, the code is asked for, or read from standard input. Case and the dash 
                               POST /fleet/join  ◄─── {code, machine: {instanceId, name}}
  a `runner` device for that install ──────────────►  connection.json
                               GET  /fleet/connect ◄─ from here on as any machine
- joined: the install's older credentials are revoked
+ joined, within 10 minutes: the install's older credentials are revoked
 ```
 
 - **The code** (`services/joinCodes.ts`) has eight characters, works once and for ten minutes. Only its hash is kept, in

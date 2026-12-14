@@ -4,6 +4,9 @@ On the computer running the board, its MCP endpoint is `http://127.0.0.1:4317/mc
 HTTP can use it. A machine that only runs tasks for your board uses port 4318 instead: see
 [On a machine that runs tasks for your board](#on-a-machine-that-runs-tasks-for-your-board).
 
+For a board on a server in the cloud, each agent needs a credential: see
+[Connecting an agent](hosting.md#connecting-an-agent).
+
 ## Add the server
 
 Each of these registers the server for your user, so every repo you open can use it:

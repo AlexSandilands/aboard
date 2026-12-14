@@ -497,6 +497,15 @@ describe("the connect command", { timeout: 30_000 }, () => {
     expect((await statusOf(runner)).url).toBe(board.url);
   });
 
+  it("says how long a new credential waits when no runner runs to use it", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const { token } = await credential(board);
+    await runner.close();
+    const done = await command(runner, [board.url], token);
+    expect(done).toMatchObject({ code: 0, text: expect.stringContaining("Start it within 10 minutes") });
+  });
+
   describe("with a join code", () => {
     /** Runs it as the window has it typed: nothing is read, so it works without a terminal. */
     const withCode = async (runner: RunningServer, args: string[]) => {

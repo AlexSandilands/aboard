@@ -92,7 +92,7 @@ function refusalLog() {
 export interface PublicGuardOptions {
   config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy">>;
   signIn: SignInConfig;
-  devices: Pick<DevicesService, "verify">;
+  devices: Pick<DevicesService, "verify" | "keep">;
 }
 
 /**
@@ -175,7 +175,11 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
       );
     }
     setCaller(c, { device: accepted, address });
-    return withHeaders(c, next, origin);
+    await withHeaders(c, next, origin);
+    // An agent's first request, unless the route refused it: some have a check of their own, such as `ownerOnly`. A
+    // machine's credential is in use once it has joined, which the Fleet says.
+    const agent = accepted.kind === "client" || accepted.kind === "connector";
+    if (agent && accepted.expiresAt !== null && c.res.status !== 403) devices.keep(accepted.id);
   };
 }
 
