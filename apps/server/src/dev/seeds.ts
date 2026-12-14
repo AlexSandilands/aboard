@@ -1922,7 +1922,23 @@ const handback: Scenario = (s) => {
   });
 };
 
+/** A board of somebody's own, beside the one for work (`--boards`). */
+const personal: Scenario = (s) => {
+  const flat = s.projects.create({ title: "Flat", icon: { kind: "lucide", name: "house", color: "green" } });
+  const site = s.projects.create({
+    title: "Recipe site",
+    icon: { kind: "lucide", name: "cooking-pot", color: "orange" },
+  });
+  addTask(s, flat.id, { title: "Compare power companies", status: "backlog", labels: ["money"] });
+  addTask(s, flat.id, { title: "Plan the move in March", status: "planned" });
+  addTask(s, flat.id, { title: "Renew the contents insurance", status: "done", labels: ["money"] });
+  addTask(s, site.id, { title: "Scale a recipe to the number of guests", status: "in_progress", labels: ["web"] });
+  addTask(s, site.id, { title: "Print a recipe on one page", status: "review", labels: ["web"] });
+  addTask(s, site.id, { title: "Import recipes from a photo", status: "backlog" });
+};
+
 export const SCENARIOS = {
+  personal,
   handback,
   machine,
   branches,

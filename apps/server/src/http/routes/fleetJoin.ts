@@ -12,6 +12,8 @@ import {
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { AppContext } from "../../app.ts";
+import { boardLabel } from "../../boards/label.ts";
+import { AppError } from "../../errors.ts";
 import { clientAddressOf } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { ownerOnly } from "../publicGuard.ts";
@@ -27,7 +29,7 @@ const MAX_JOIN_BODY_BYTES = 4 * 1024;
  *
  * Registered before `/api/fleet/:id`, which would take `join-codes` for a machine.
  */
-export function registerFleetJoinRoutes(app: Hono, { services, config, instanceId }: AppContext): void {
+export function registerFleetJoinRoutes(app: Hono, { services, config, instanceId, server }: AppContext): void {
   const { joinCodes } = services;
   if (config.role === "cortex") app.use(`${JOIN_CODES_PATH}/*`, ownerOnly);
   app.post(
@@ -64,12 +66,14 @@ export function registerFleetJoinRoutes(app: Hono, { services, config, instanceI
       onError: (c) => c.json({ error: { code: "VALIDATION", message: "That is too large" } }, 413),
     }),
     handle(async (c) => {
+      const refused = server?.readOnly() ?? null;
+      if (refused) throw new AppError("CONFLICT", refused);
       const { device, token } = joinCodes.take(await parseBody(c, JoinInput), clientAddressOf(c));
       c.header("cache-control", "no-store");
       return c.json(
         {
           token,
-          board: { instanceId, name: services.settings.get().machineName },
+          board: { instanceId, name: boardLabel(services.settings.get().machineName, server) },
           name: device.name,
         } satisfies JoinResult,
         201,

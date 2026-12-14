@@ -66,8 +66,8 @@ export function withMachineThreads(
       return { ...launched, link: await caughtUp(taskId, launched.link) };
     },
 
-    async sendToThread(link, text, commandId) {
-      if (!link.ref.machine) return t3.sendToThread(link, text, commandId);
+    async sendToThread(link, text, commandId, options) {
+      if (!link.ref.machine) return t3.sendToThread(link, text, commandId, options);
       const there = deps
         .remote()
         .t3(link.taskId, { op: "message", taskId: link.taskId, linkId: link.id, text, commandId });

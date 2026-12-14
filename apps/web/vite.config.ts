@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import type { Plugin } from "vite";
+import type { Plugin, ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
 import { BRAND, brandEnv, storageKey } from "../../packages/contracts/src/brand.ts";
 import defaultThemePaintSnapshot from "./src/theme/defaultThemePaint.json" with { type: "json" };
@@ -35,6 +35,18 @@ function brandHtml(): Plugin {
   };
 }
 
+const events: ProxyOptions = {
+  target,
+  changeOrigin: false,
+  // When the dev server restarts mid-stream the proxy logs the reset but leaves the browser's side
+  // open, so EventSource never notices and the board goes stale. Drop it so the client reconnects.
+  configure: (proxy) => {
+    proxy.on("error", (_error, _req, res) => {
+      res.destroy();
+    });
+  },
+};
+
 export default defineConfig({
   plugins: [brandHtml(), react(), tailwindcss()],
   resolve: {
@@ -47,17 +59,10 @@ export default defineConfig({
     proxy: {
       "/api": { target, changeOrigin: false },
       "/mcp": { target, changeOrigin: false },
-      "/events": {
-        target,
-        changeOrigin: false,
-        // When the dev server restarts mid-stream the proxy logs the reset but leaves the browser's side
-        // open, so EventSource never notices and the board goes stale. Drop it so the client reconnects.
-        configure: (proxy) => {
-          proxy.on("error", (_error, _req, res) => {
-            res.destroy();
-          });
-        },
-      },
+      "/events": events,
+      // The same of a board that isn't the server's first one.
+      "^/b/[a-z0-9]{8}/(api|mcp)(/|\\?|$)": { target, changeOrigin: false },
+      "^/b/[a-z0-9]{8}/events": events,
     },
   },
   test: {

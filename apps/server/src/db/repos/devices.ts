@@ -5,6 +5,8 @@ export interface DeviceRecord extends Device {
   secretHash: string;
   /** The install a machine's credential was made for; null for one that takes the first machine that connects. */
   instanceId: string | null;
+  /** The board a machine's credential was made for; null for the other kinds, and in a board's own table, where it goes without saying. */
+  boardId: string | null;
 }
 
 interface DeviceRow {
@@ -16,6 +18,8 @@ interface DeviceRow {
   last_used_at: string | null;
   expires_at: string | null;
   instance_id: string | null;
+  /** Only in the server's table (db/serverDatabase.ts). */
+  board_id?: string | null;
 }
 
 const recordOf = (r: DeviceRow): DeviceRecord => ({
@@ -27,10 +31,14 @@ const recordOf = (r: DeviceRow): DeviceRecord => ({
   lastUsedAt: r.last_used_at,
   expiresAt: r.expires_at,
   instanceId: r.instance_id,
+  boardId: r.board_id ?? null,
 });
 
-/** Typed access to the credentials a cloud server issued, stored hashed. */
-export function createDevicesRepo(sql: Sql) {
+/**
+ * Typed access to the credentials a server issued, stored hashed. They are in the server's own database, and a copy of
+ * them in the first board's, for a version from before there was one (boards/mirror.ts): `inServer` says which this is.
+ */
+export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: boolean } = {}) {
   return {
     list(): DeviceRecord[] {
       return sql.all<DeviceRow>("SELECT * FROM devices ORDER BY created_at, rowid").map(recordOf);
@@ -49,6 +57,7 @@ export function createDevicesRepo(sql: Sql) {
         last_used_at: d.lastUsedAt,
         expires_at: d.expiresAt,
         instance_id: d.instanceId,
+        ...(inServer ? { board_id: d.boardId } : {}),
       });
     },
     rename(id: string, name: string): void {
@@ -60,6 +69,10 @@ export function createDevicesRepo(sql: Sql) {
     clearExpiry(id: string): void {
       sql.run("UPDATE devices SET expires_at = NULL WHERE id = ?", id);
     },
+    /** Every credential a board's machines have, as the board goes. */
+    deleteOfBoard(boardId: string): void {
+      sql.run("DELETE FROM devices WHERE board_id = ?", boardId);
+    },
     /** How many rows went. */
     delete(id: string): number {
       return Number(sql.run("DELETE FROM devices WHERE id = ?", id).changes);
@@ -69,3 +82,4 @@ export function createDevicesRepo(sql: Sql) {
     },
   };
 }
+export type DevicesRepo = ReturnType<typeof createDevicesRepo>;

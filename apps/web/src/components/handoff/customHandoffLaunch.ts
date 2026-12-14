@@ -7,6 +7,7 @@ import {
   type T3IntegrationStatus,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { openHref, t3LinkTargets } from "~/lib/t3Links";
@@ -48,7 +49,7 @@ async function startNow(
 ) {
   const pending = toastManager.add({ type: "loading", title: `Starting “${handoff.name}”…`, timeout: 0 });
   const body: StartCustomHandoffInput = {
-    boardUrl: window.location.origin,
+    boardUrl: boardUrl(),
     commandId: crypto.randomUUID(),
     // The start approves the task as the user has it here (cortex.md#approval).
     ...(task.gate?.version ? { approving: task.gate.version } : {}),

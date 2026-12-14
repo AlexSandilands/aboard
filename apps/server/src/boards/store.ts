@@ -1,0 +1,37 @@
+import { transaction, type Db } from "../db/database.ts";
+import { createBoardsRepo, type BoardsRepo } from "../db/repos/boards.ts";
+import { createDevicesRepo, type DevicesRepo } from "../db/repos/devices.ts";
+import { createSettingsRepo, type SettingsRepo } from "../db/repos/settings.ts";
+import { createSql } from "../db/repos/sql.ts";
+import { openServerDatabase } from "../db/serverDatabase.ts";
+import type { ServerData } from "../services/core.ts";
+
+/** The server's own database (ADR 0033): its boards, the devices that may use them, and the settings they share. */
+export interface ServerStore extends ServerData {
+  db: Db;
+  boards: BoardsRepo;
+  devices: DevicesRepo;
+  settings: SettingsRepo;
+  /** Runs `hook` after every write that has committed. */
+  onWrite(hook: () => void): void;
+  close(): void;
+}
+
+export function openServerStore(path: string): ServerStore {
+  const db = openServerDatabase(path);
+  const sql = createSql(db);
+  const hooks: Array<() => void> = [];
+  return {
+    db,
+    boards: createBoardsRepo(sql),
+    devices: createDevicesRepo(sql, { inServer: true }),
+    settings: createSettingsRepo(sql),
+    write(fn) {
+      const result = transaction(db, fn);
+      for (const hook of hooks) hook();
+      return result;
+    },
+    onWrite: (hook) => void hooks.push(hook),
+    close: () => db.close(),
+  };
+}

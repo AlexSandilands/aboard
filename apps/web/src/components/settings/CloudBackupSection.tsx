@@ -173,6 +173,7 @@ function CloudBackupRows({ settings, backups }: { settings: AppSettings; backups
       {setup ? (
         <CloudBackupDialog
           replacing={setup === "replace" ? (repository?.name ?? null) : null}
+          suggested={backups.otherBoardsRepository}
           onClose={() => setSetup(null)}
         />
       ) : null}

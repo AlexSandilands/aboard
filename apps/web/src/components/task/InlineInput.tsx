@@ -1,3 +1,4 @@
+import { forThisBoard } from "~/lib/boardAddress";
 import { useRef, useState } from "react";
 
 import { Input, type InputProps } from "~/components/ui/input";
@@ -69,3 +70,6 @@ export function copyToClipboard(text: string, what: string) {
     () => toastManager.add({ type: "error", title: `Couldn't copy ${what}` }),
   );
 }
+
+/** Copies a prompt for an agent, which says what board it is about when the server has several. */
+export const copyPrompt = (prompt: string, what: string) => copyToClipboard(forThisBoard(prompt), what);

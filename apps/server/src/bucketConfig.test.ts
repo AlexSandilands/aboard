@@ -1,6 +1,6 @@
 import { brandEnv } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { imagesFolder, loadBucket } from "./bucketConfig.ts";
+import { boardInBucket, loadBucket, serverBucketPath } from "./bucketConfig.ts";
 
 type Env = Record<string, string | undefined>;
 const branded = (values: Env): Env =>
@@ -40,7 +40,18 @@ describe("loadBucket", () => {
   });
 
   it("keeps the images in a folder beside the database's", () => {
-    expect(imagesFolder(loadBucket(branded(keys))!)).toBe("cortex-images");
-    expect(imagesFolder({ path: "/boards/mine/" })).toBe("boards/mine-images");
+    expect(loadBucket(branded(keys))!.images).toBe("cortex-images");
+    expect(loadBucket(branded({ ...keys, BUCKET_PATH: "/boards/mine/" }))!.images).toBe("boards/mine-images");
+  });
+
+  it("gives every other board folders of its own, none of them inside another's", () => {
+    const server = loadBucket(branded({ ...keys, BUCKET_PATH: "/mine/" }))!;
+    expect(boardInBucket(server, { id: "k3f9x2ab", first: true }, "data.sqlite")).toEqual(server);
+    expect(boardInBucket(server, { id: "k3f9x2ab", first: false }, "data.sqlite")).toEqual({
+      ...server,
+      path: "mine-boards/k3f9x2ab/data.sqlite",
+      images: "mine-boards/k3f9x2ab/images",
+    });
+    expect(serverBucketPath(server)).toBe("mine-server");
   });
 });

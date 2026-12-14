@@ -29,9 +29,11 @@ export interface DevicesService {
   /** Whether a device let in earlier still is: what a long-lived connection asks before it sends more. */
   active(id: string): boolean;
   list(): Device[];
+  /** Whether it is a machine's credential for another board of this server, which alone takes its connection. */
+  ofAnotherBoard(id: string): boolean;
   /** The install a machine's credential was made for; null for one made by hand. */
   madeFor(id: string): string | null;
-  /** The credentials made for that install, oldest first. */
+  /** The credentials this board made for that install, oldest first. */
   ofInstance(instanceId: string): Device[];
   rename(id: string, name: string): Device;
   /** Its credential stops working at once. Throws NOT_FOUND for an id there is none of. */
@@ -50,8 +52,12 @@ const deviceOf = ({ id, kind, name, createdAt, lastUsedAt, expiresAt }: DeviceRe
   expiresAt,
 });
 
-export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">): DevicesService {
-  const repo = core.repos.devices;
+/** `boardId` is this board, which a machine's credential is for; null on a server with no list of boards. */
+export function createDevicesService(
+  core: Pick<Core, "server" | "now">,
+  { boardId = null }: { boardId?: string | null } = {},
+): DevicesService {
+  const { devices: repo, write } = core.server;
   const current = (record: DeviceRecord | null): record is DeviceRecord =>
     record !== null && (record.expiresAt === null || record.expiresAt > core.now().toISOString());
 
@@ -70,8 +76,9 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
           now.getTime() + (kind === "browser" ? BROWSER_SESSION_MS : UNUSED_CREDENTIAL_MS),
         ).toISOString(),
         instanceId: instanceId ?? null,
+        boardId: kind === "runner" ? boardId : null,
       };
-      core.write(() => {
+      write(() => {
         repo.deleteExpired(now.toISOString());
         repo.add(record);
       });
@@ -84,7 +91,7 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
       const now = core.now();
       if (!record.lastUsedAt || now.getTime() - Date.parse(record.lastUsedAt) > TOUCH_INTERVAL_MS) {
         record.lastUsedAt = now.toISOString();
-        core.write(() => repo.touch(record.id, now.toISOString()));
+        write(() => repo.touch(record.id, now.toISOString()));
       }
       return deviceOf(record);
     },
@@ -92,32 +99,36 @@ export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">
     keep(id) {
       const record = repo.get(id);
       if (!record || record.kind === "browser" || record.expiresAt === null) return;
-      core.write(() => repo.clearExpiry(id));
+      write(() => repo.clearExpiry(id));
     },
 
     active: (id) => current(repo.get(id)),
     list: () => repo.list().filter(current).map(deviceOf),
+    ofAnotherBoard: (id) => {
+      const made = repo.get(id)?.boardId ?? null;
+      return made !== null && made !== boardId;
+    },
     madeFor: (id) => repo.get(id)?.instanceId ?? null,
     ofInstance: (instanceId) =>
       repo
         .list()
-        .filter((d) => d.instanceId === instanceId && current(d))
+        .filter((d) => d.instanceId === instanceId && d.boardId === boardId && current(d))
         .map(deviceOf),
 
     rename(id, name) {
       const record = repo.get(id);
       if (!current(record)) throw notFound("Device", id);
-      core.write(() => repo.rename(id, name));
+      write(() => repo.rename(id, name));
       return deviceOf({ ...record, name });
     },
 
     revoke(id) {
-      if (core.write(() => repo.delete(id)) === 0) throw notFound("Device", id);
+      if (write(() => repo.delete(id)) === 0) throw notFound("Device", id);
     },
 
     signOutOthers(keeping) {
       const others = repo.list().filter((d) => d.kind === "browser" && d.id !== keeping);
-      core.write(() => {
+      write(() => {
         for (const { id } of others) repo.delete(id);
       });
       return others.filter(current).map((d) => d.id);

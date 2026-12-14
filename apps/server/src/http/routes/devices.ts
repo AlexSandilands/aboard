@@ -13,17 +13,40 @@ import {
 import type { Hono } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
+import type { Integrations } from "../../integrations/types.ts";
+import type { DevicesService } from "../../services/devices.ts";
 import { deviceOf } from "../caller.ts";
 import { ownerOnly } from "../publicGuard.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
+
+export interface DeviceRoutes {
+  config: AppContext["config"];
+  devices: DevicesService;
+  /** The machines that joined, by the credential each connects with. */
+  machines: () => Map<string, DeviceMachine>;
+  credentialRevoked: (deviceId: string) => void;
+}
+
+/** One board's machines that joined, by the credential each connects with. */
+export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<string, DeviceMachine> =>
+  new Map(
+    integrations.fleet
+      .list()
+      .machines.flatMap(({ id, name, connection, lastSeenAt, routes }) =>
+        routes.flatMap((r) =>
+          r.kind === "socket"
+            ? [[r.deviceId, { id, name, online: connection === "connected", lastSeenAt }] as const]
+            : [],
+        ),
+      ),
+  );
 
 /**
  * The credentials this server has handed out. No tool gives one. On a cloud server only its signed-in owner manages
  * them; on a board, whoever is at this computer does, and there they are only for machines that connect to it
  * (docs/features/fleet.md#a-machine-that-connects-by-itself): nothing else about a board is open to another computer.
  */
-export function registerDeviceRoutes(app: Hono, { services, integrations, config }: AppContext): void {
-  const { devices } = services;
+export function registerDeviceRoutes(app: Hono, { config, devices, machines, credentialRevoked }: DeviceRoutes): void {
   const cloud = config.role === "cortex";
 
   if (cloud) {
@@ -51,25 +74,11 @@ export function registerDeviceRoutes(app: Hono, { services, integrations, config
     );
   }
 
-  /** The machines that joined, by the credential each connects with. */
-  const machinesByDevice = (): Map<string, DeviceMachine> =>
-    new Map(
-      integrations.fleet
-        .list()
-        .machines.flatMap(({ id, name, connection, lastSeenAt, routes }) =>
-          routes.flatMap((r) =>
-            r.kind === "socket"
-              ? [[r.deviceId, { id, name, online: connection === "connected", lastSeenAt }] as const]
-              : [],
-          ),
-        ),
-    );
-
   app.get(
     DEVICES_PATH,
     handle((c) => {
-      const machines = machinesByDevice();
-      const listed = devices.list().map((device) => ({ ...device, machine: machines.get(device.id) ?? null }));
+      const joined = machines();
+      const listed = devices.list().map((device) => ({ ...device, machine: joined.get(device.id) ?? null }));
       return c.json({ devices: listed, current: deviceOf(c)?.id ?? null } satisfies DeviceList);
     }),
   );
@@ -95,7 +104,7 @@ export function registerDeviceRoutes(app: Hono, { services, integrations, config
     handle((c) => {
       const id = idParam(c);
       devices.revoke(id);
-      integrations.fleet.credentialRevoked(id);
+      credentialRevoked(id);
       return noContent(c);
     }),
   );

@@ -2,6 +2,10 @@ import { Outlet, useLocation, useNavigate, useSearch } from "@tanstack/react-rou
 import { useEffect, useRef } from "react";
 import { scopeToRemember } from "~/components/board/projectScope.logic";
 import { restoreBoardScope } from "~/components/board/projectScopeRestore";
+import { ClosedBoard } from "~/components/boards/ClosedBoard";
+import { isClosed, pageBoard } from "~/components/boards/boards.logic";
+import { boardBase } from "~/lib/boardAddress";
+import { useBoards, useThisBoard } from "~/state/boards";
 import { useProjectIds } from "~/state/queries";
 import { useProjectScope } from "~/state/ui";
 import { useCloseTask, useProjectFilter, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
@@ -20,6 +24,13 @@ import { isAppModalPath, showsBoard } from "./appModal.logic";
  * its search from where it was left (`useBoardSearch`). Only the social feed is a page of its own.
  */
 export function AppFrame() {
+  useThisBoard();
+  const list = useBoards().data;
+  // A server that can't say which boards it has shows its trouble on the board itself.
+  return list && isClosed(pageBoard(list, list.current, boardBase)) ? <ClosedBoard list={list} /> : <OpenBoard />;
+}
+
+function OpenBoard() {
   useRememberProjectScope();
   const pathname = useLocation({ select: (location) => location.pathname });
   const windowOpen = isAppModalPath(pathname);

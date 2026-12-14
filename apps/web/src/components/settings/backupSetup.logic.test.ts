@@ -20,6 +20,7 @@ const info = (over: Partial<BackupSetupInfo> = {}): BackupSetupInfo => ({
   machineName: "laptop",
   machineNameIsDefault: true,
   suggestedRepoName: "board-backup",
+  otherBoardsRemote: null,
   ...over,
 });
 const noGh = info({ host: { kind: "github", available: false, signedIn: false, login: null } });
@@ -72,6 +73,12 @@ describe("the GitHub step", () => {
     expect(suggestedRemote(noGh)).toBe("");
     expect(initialRemoteChoice(signedOut)).toBe("existing");
     expect(createUnavailableReason(signedOut)).toMatch(/gh auth login/);
+  });
+
+  it("offers the repo another board of this server pushes to, which a board has its own folder in", () => {
+    const shared = info({ otherBoardsRemote: "https://example.com/shared.git" });
+    expect(initialRemoteChoice(shared)).toBe("existing");
+    expect(suggestedRemote(shared)).toBe("https://example.com/shared.git");
   });
 
   it("keeps a remote that is already set", () => {

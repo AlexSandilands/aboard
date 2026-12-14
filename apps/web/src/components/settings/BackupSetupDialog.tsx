@@ -217,7 +217,11 @@ function SetupSteps({
             selected={choice === "existing"}
             onSelect={() => setChoice("existing")}
             title="Use an existing repo"
-            description="A backup repo another machine pushes to, or a new empty one. Paste its URL."
+            description={
+              info.otherBoardsRemote && !info.backupRemote
+                ? "Your other board's repo works for this one too: each board has its own folder there. Or paste the URL of another."
+                : "A backup repo another board or machine pushes to, or a new empty one. Paste its URL."
+            }
           >
             {choice === "existing" ? (
               <div className="flex flex-col gap-2">

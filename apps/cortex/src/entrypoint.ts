@@ -1,13 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRAND, DEFAULT_CORTEX_PORT, brandEnv } from "@repo/contracts";
 import { loadBucket, type BucketConfig } from "@repo/server/bucket";
-import { litestreamConfig, serverEnv } from "./hosting.ts";
+import { boardDatabase, BOARDS_FOLDER, SERVER_DB_FILE } from "@repo/server/on-disk";
+import { boardsToRestore, replicateConfig, restoreConfig, serverEnv } from "./hosting.ts";
 
-// What the image runs (Dockerfile, docs/features/cortex.md#the-image): brings the board back from the bucket when the
-// volume has none, then becomes Litestream with the server under it, or the server alone without a bucket.
+// What the image runs (Dockerfile, docs/features/cortex.md#the-image): brings back from the bucket the boards the
+// volume hasn't got, then becomes Litestream with the server under it, or the server alone without a bucket.
 //
 //   (nothing)           start the server
 //   health              whether it answers: the image's health check
@@ -59,11 +60,46 @@ async function health(env: NodeJS.ProcessEnv): Promise<never> {
   process.exit(ok ? 0 : 1);
 }
 
+const configure = (text: string) => writeFileSync(CONFIG_PATH, text, { mode: 0o600 });
+
+/**
+ * Brings back the list of boards and each board on it that the volume hasn't got. One that can't be read stops the
+ * start: the server would otherwise make a new board on the spot, and that would take the place of the one in the bucket.
+ */
+function restoreAll(bucket: BucketConfig, dataDir: string, env: NodeJS.ProcessEnv): void {
+  /** Does nothing when the file is there, or the bucket has no copy of it yet. */
+  const restore = (path: string, what: string) => {
+    const { status } = spawnSync(LITESTREAM, ["restore", "-if-db-not-exists", "-if-replica-exists", path], {
+      env,
+      stdio: "inherit",
+    });
+    if (status !== 0) {
+      fail(`couldn't check the bucket for a backup of ${what}, so the server wasn't started. The error is above.`);
+    }
+  };
+  configure(restoreConfig(bucket, dataDir, []));
+  restore(join(dataDir, SERVER_DB_FILE), "the list of boards");
+  let boards: ReturnType<typeof boardsToRestore>;
+  try {
+    boards = boardsToRestore(dataDir);
+  } catch (error) {
+    fail(`couldn't read the list of boards, so the server wasn't started: ${(error as Error).message}`);
+  }
+  configure(restoreConfig(bucket, dataDir, boards));
+  for (const board of boards) {
+    const path = boardDatabase(dataDir, board);
+    const there = existsSync(path);
+    restore(path, board.name === null ? "the board" : `the board "${board.name}"`);
+    if (board.name === null || there) continue;
+    if (existsSync(path)) say(`brought back the board "${board.name}"`);
+    else console.warn(`[${BRAND.id}] WARNING: the bucket has no copy of the board "${board.name}"`);
+  }
+}
+
 function start(command: string | undefined, args: string[], given: NodeJS.ProcessEnv): never {
   const dataDir = given[brandEnv("HOME")]!;
   mkdirSync(dataDir, { recursive: true });
   dropRoot(dataDir);
-  const dbPath = join(dataDir, "data.sqlite");
   let bucket: BucketConfig | null;
   try {
     bucket = loadBucket(given);
@@ -71,10 +107,10 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
     fail((error as Error).message);
   }
   const env = { ...given, HOME: process.env.HOME, LITESTREAM_CONFIG: CONFIG_PATH };
-  if (bucket) writeFileSync(CONFIG_PATH, litestreamConfig(bucket, dbPath), { mode: 0o600 });
 
   if (command === "litestream") {
     if (!bucket) fail(`there is no backup bucket: ${brandEnv("BUCKET")} isn't set`);
+    configure(restoreConfig(bucket, dataDir, boardsToRestore(dataDir)));
     become(LITESTREAM, args, env);
   }
   if (command !== undefined) fail(`unknown command "${command}" (health, litestream <arguments>)`);
@@ -93,16 +129,11 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
     become(process.execPath, [SERVER], env);
   }
 
-  // Does nothing when there is a database, or no backup of one yet. A bucket that can't be read stops the start: a new
-  // board would otherwise be made on the spot, and take the place of the one in the bucket.
   say(`backing up to the bucket ${bucket.name}`);
-  const restore = spawnSync(LITESTREAM, ["restore", "-if-db-not-exists", "-if-replica-exists", dbPath], {
-    env,
-    stdio: "inherit",
-  });
-  if (restore.status !== 0) {
-    fail("couldn't check the bucket for a backup, so the server wasn't started. Litestream's error is above.");
-  }
+  restoreAll(bucket, dataDir, env);
+  // Litestream watches it from the start, so it has to be there.
+  mkdirSync(join(dataDir, BOARDS_FOLDER), { recursive: true });
+  configure(replicateConfig(bucket, dataDir));
   become(LITESTREAM, ["replicate", "-exec", `${process.execPath} ${SERVER}`], env);
 }
 

@@ -11,7 +11,9 @@ import {
   MachineDescriptor,
   MachineSession,
   PairMachineResult,
+  boardBasePath,
   machineProtocolCompatible,
+  splitBoardPath,
   type PairMachineInput,
   type PairedBoard,
 } from "@repo/contracts";
@@ -161,6 +163,23 @@ export async function safeOrigins(url: string, resolve = resolveAll): Promise<st
   return [...new Set(addresses)]
     .toSorted((a, b) => isIP(a) - isIP(b))
     .map((address) => `http://${isIP(address) === 6 ? `[${address}]` : address}:${parsed.port || "80"}`);
+}
+
+/** The board a machine connects to, from what was typed: the server, and the board on it when the address names one. */
+export function boardAddress(url: string): string {
+  const { origin, pathname } = new URL(url);
+  const { board } = splitBoardPath(pathname);
+  return board ? `${origin}${boardBasePath(board)}` : origin;
+}
+
+/** `safeOrigins` for a board's address, with the board kept in each. */
+export async function safeBoardAddresses(
+  url: string,
+  resolve?: (host: string) => Promise<string[]>,
+): Promise<string[]> {
+  const origins = await safeOrigins(url, resolve);
+  const path = boardAddress(url).slice(new URL(url).origin.length);
+  return origins.map((origin) => `${origin}${path}`);
 }
 
 /** A descriptor answer. Throws `not-a-runner` unless it is from a runner of ours; `from` says where, in a sentence. */

@@ -1,0 +1,118 @@
+// What the web app makes of the server's boards (docs/features/boards.md#the-web-app).
+import { nextBoardColor, type BoardList, type ListedBoard } from "@repo/contracts";
+import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { dayLabel } from "../settings/devices/devices.logic";
+
+export interface PageBoard {
+  /** The board this page was opened on; null for one the server hasn't got. */
+  board: ListedBoard | null;
+  /** Where the page has to go to stay on it: an archived first board leaves the address without a board to another. */
+  moveTo: string | null;
+}
+
+/**
+ * The board of an open page. `openedOn` is the board its address was when it was opened, and `base` what is in front of
+ * its paths: an address without a board can be another board's by now.
+ */
+export function pageBoard(list: BoardList, openedOn: string, base: string): PageBoard {
+  const board = list.boards.find(({ id }) => id === openedOn) ?? null;
+  return { board, moveTo: board && board.path !== `${base}/` ? board.path : null };
+}
+
+/** Whether the page has nothing to show: its board is gone, or can't be read. */
+export const isClosed = ({ board }: PageBoard): boolean => board === null || board.error !== null;
+
+/** The boards the switcher offers, or null when there is nothing to switch to. The one that is open is always among them. */
+export function switcherBoards(list: BoardList, openedOn: string): ListedBoard[] | null {
+  const boards = list.boards.filter(({ id, state }) => state !== "archived" || id === openedOn);
+  return boards.length > 1 ? boards : null;
+}
+
+/** What the browser's tab is called, so that tabs on two boards can be told apart. */
+export const pageTitle = (app: string, list: BoardList, openedOn: string): string => {
+  const name = list.boards.length > 1 ? list.boards.find(({ id }) => id === openedOn)?.name : undefined;
+  return name ? `${name} · ${app}` : app;
+};
+
+export interface BoardGroups {
+  active: ListedBoard[];
+  archived: ListedBoard[];
+}
+
+export const boardGroups = ({ boards }: Pick<BoardList, "boards">): BoardGroups => ({
+  active: boards.filter(({ state }) => state !== "archived"),
+  archived: boards.filter(({ state }) => state === "archived"),
+});
+
+const taskCountLabel = (count: number): string =>
+  count === 0 ? "No tasks" : `${count.toLocaleString()} task${count === 1 ? "" : "s"}`;
+
+/** What is known of a board, each part a short phrase. What can't be read is left out. */
+export function boardFacts(board: ListedBoard, locale?: string): string[] {
+  return [
+    ...(board.taskCount === null ? [] : [taskCountLabel(board.taskCount)]),
+    `Created ${dayLabel(board.createdAt, locale)}`,
+    board.lastUsedAt ? `Last used ${formatRelativeTimeLabel(board.lastUsedAt)}` : "Not used yet",
+    ...(board.archivedAt ? [`Archived ${dayLabel(board.archivedAt, locale)}`] : []),
+  ];
+}
+
+/** Where its files are: on this computer, or on the cloud server at `host`. */
+export const boardPlace = (cloudHost: string | null): string =>
+  cloudHost ? `Stored on ${cloudHost}, in` : "Stored in";
+
+/** What can be done with a board, for whoever may manage them. */
+export interface BoardActions {
+  open: boolean;
+  /** Not for the last one: a server without a board that runs is of no use. */
+  archive: boolean;
+  restore: boolean;
+  /** One that couldn't be opened is tried again. */
+  retry: boolean;
+  delete: boolean;
+}
+
+export function boardActions(board: ListedBoard, { boards, current, canManage }: BoardList): BoardActions {
+  const others = boards.some(({ id, state }) => id !== board.id && state !== "archived");
+  const archived = board.state === "archived";
+  return {
+    open: board.id !== current && board.error === null,
+    archive: canManage && board.state === "open" && others,
+    restore: canManage && archived,
+    retry: canManage && board.state === "failed",
+    delete: canManage && board.state !== "open" && others,
+  };
+}
+
+/** What deleting a board takes along, asked before it is done. `bucket` is whether a cloud server copies its boards to one. */
+export function deleteText(
+  { taskCount }: Pick<ListedBoard, "taskCount">,
+  { inCloud, bucket }: { inCloud: boolean; bucket: boolean },
+): string {
+  const tasks =
+    taskCount === null
+      ? "its tasks"
+      : taskCount === 0
+        ? "everything on it"
+        : taskCount === 1
+          ? "its one task"
+          : `its ${taskCount.toLocaleString()} tasks`;
+  const backups = bucket
+    ? "The bucket keeps its copy for seven more days, and a GitHub backup stays where it is."
+    : "A backup you made of it stays where it is.";
+  // A cloud server runs nothing itself, so it has no worktrees.
+  const along = inCloud
+    ? "the history, images and settings"
+    : "the history, images, settings and the worktrees in its folder";
+  return `This deletes ${tasks} for good, with ${along}, and disconnects its machines. ${backups}`;
+}
+
+/** Why a name can't be used, as it is typed; null when it can, or is still empty. */
+export function nameProblem(name: string, boards: readonly ListedBoard[], except?: string): string | null {
+  const typed = name.trim().toLowerCase();
+  const taken = boards.find((board) => board.id !== except && board.name.toLowerCase() === typed);
+  return taken ? `There is a board named "${taken.name}" already.` : null;
+}
+
+export const newBoardColor = ({ boards }: Pick<BoardList, "boards">): number =>
+  nextBoardColor(boards.map(({ color }) => color));

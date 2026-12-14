@@ -84,7 +84,8 @@ Turning the switch off asks whether to delete the installed copies, and it never
 ## Projects
 
 Agents identify the project by passing their working directory, so there's nothing to configure per
-repo. A folder the board hasn't seen becomes a new project automatically.
+repo. A folder the board hasn't seen becomes a new project automatically. With [several boards](boards.md#agents), the
+same connection reaches all of them.
 
 ## Antigravity
 

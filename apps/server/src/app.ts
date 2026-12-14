@@ -1,7 +1,12 @@
-import { BRAND, type Health } from "@repo/contracts";
+import { BRAND, splitBoardPath, type Health } from "@repo/contracts";
 import { Hono } from "hono";
+import { getPath } from "hono/utils/url";
+import type { BoardScope } from "./boards/types.ts";
 import type { Config } from "./config.ts";
 import type { EventBus } from "./bus.ts";
+import { createFailureLimit, type FailureLimit } from "./services/failureLimit.ts";
+import type { DevicesService } from "./services/devices.ts";
+import type { MachinePairing } from "./services/fleetAuth.ts";
 import type { Services } from "./services/types.ts";
 import type { Integrations } from "./integrations/types.ts";
 import { registerSse } from "./sse.ts";
@@ -14,7 +19,8 @@ import { deviceOf } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
 import { internalRequester, publicGuard } from "./http/publicGuard.ts";
 import { registerAuthRoutes } from "./http/routes/auth.ts";
-import { registerDeviceRoutes } from "./http/routes/devices.ts";
+import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
+import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
 import type { SignInProvider } from "./integrations/signIn/types.ts";
 import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
@@ -27,7 +33,22 @@ import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
 export interface AppContext {
   config: Pick<Config, "port" | "webPort" | "token" | "userHome"> &
-    Partial<Pick<Config, "webDist" | "demo" | "role" | "bind" | "hostedBy" | "signIn" | "proxy">>;
+    Partial<
+      Pick<
+        Config,
+        | "webDist"
+        | "demo"
+        | "role"
+        | "bind"
+        | "hostedBy"
+        | "signIn"
+        | "proxy"
+        | "basePath"
+        | "pagePath"
+        | "boardRef"
+        | "besideBoards"
+      >
+    >;
   /** This server's identity (instance.ts), which the machine descriptor reports. */
   instanceId: string;
   bus: EventBus;
@@ -35,31 +56,40 @@ export interface AppContext {
   integrations: Integrations;
   /** A board's: the runner it hosts for another board when the user lets other machines run tasks here. */
   hostedRunner?: HostedRunner;
+  /** A board's: the server it shares with others. None for a runner, or a test of one board. */
+  server?: BoardScope;
   /** A runner's: the connection it opens to its board, when its user gave it one to connect to. */
   outward?: Outward;
   /** A cloud server's sign-in service, when a test brings its own; made from the config unless set. */
   signInProvider?: SignInProvider;
 }
 
-/** Composes the HTTP app. Exported separately from main.ts so tests can drive it via app.request(). */
-export function createApp(ctx: AppContext): Hono {
-  const app = new Hono();
-  const { signIn } = ctx.config;
-  if (ctx.config.role === "cortex") {
+/** What lets a request in, and what signs an owner in: the same for every board of a server. */
+export interface GuardedBy {
+  config: AppContext["config"];
+  devices: DevicesService;
+  /** A runner's: whose a paired board's token is. */
+  verifyFleetToken: (token: string) => MachinePairing | null;
+  signInProvider?: SignInProvider;
+  /** The server's count of them, which its boards share; one of its own unless set. */
+  failedSignIns?: FailureLimit;
+}
+
+/**
+ * An app behind the guard of its role, with nothing in it yet. The board in front of a path is taken off before any route
+ * or rule looks at it, so `/b/<id>/api/tasks` is `/api/tasks` to all of them: the server picked this app by it.
+ */
+export function guardedApp({ config, devices, verifyFleetToken }: GuardedBy): Hono {
+  const app = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path });
+  const { signIn } = config;
+  if (config.role === "cortex") {
     // It is made to be reached from anywhere, so it never runs on the localhost guard.
     if (!signIn) throw new Error("A cloud server needs sign-in");
-    app.use("*", publicGuard({ config: ctx.config, signIn, devices: ctx.services.devices }));
+    app.use("*", publicGuard({ config, signIn, devices }));
     // What a request changes is put down to its credential, whatever name it gives itself (cortex.md#approval).
     app.use("*", (c, next) => asRequester(internalRequester(c.req.raw) ?? requesterOf(deviceOf(c)), next));
   } else {
-    app.use(
-      "*",
-      guard({
-        config: ctx.config,
-        verifyFleetToken: (token) => ctx.services.fleetAuth.verify(token),
-        verifyDevice: (token) => ctx.services.devices.verify(token),
-      }),
-    );
+    app.use("*", guard({ config, verifyFleetToken, verifyDevice: (token) => devices.verify(token) }));
   }
   // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
   app.use("*", (c, next) => {
@@ -67,15 +97,49 @@ export function createApp(ctx: AppContext): Hono {
     return label ? track(label, next) : next();
   });
   app.get("/api/health", (c) =>
-    c.json({ ok: true, id: BRAND.id, version: BRAND.version, role: ctx.config.role ?? "board" } satisfies Health),
+    c.json({ ok: true, id: BRAND.id, version: BRAND.version, role: config.role ?? "board" } satisfies Health),
   );
+  return app;
+}
+
+/** The sign-in pages, on a cloud server. */
+export function registerSignIn(app: Hono, { config, devices, signInProvider, failedSignIns }: GuardedBy): void {
+  const { signIn } = config;
+  if (!signIn) return;
+  registerAuthRoutes(
+    app,
+    { config, devices },
+    {
+      signIn,
+      provider: signInProvider ?? createSignInProvider(signIn),
+      failures: failedSignIns ?? createFailureLimit(() => new Date()),
+    },
+  );
+}
+
+/** Composes the HTTP app of one board. Exported separately from main.ts so tests can drive it via app.request(). */
+export function createApp(ctx: AppContext): Hono {
+  const { devices, fleetAuth } = ctx.services;
+  const by: GuardedBy = {
+    config: ctx.config,
+    devices,
+    verifyFleetToken: (token) => fleetAuth.verify(token),
+    ...(ctx.signInProvider ? { signInProvider: ctx.signInProvider } : {}),
+    ...(ctx.server ? { failedSignIns: ctx.server.failedSignIns } : {}),
+  };
+  const app = guardedApp(by);
+  registerSignIn(app, by);
+  if (ctx.server) registerBoardRules(app, ctx.server);
   // Before the routes: a task the hosted runner holds is the runner's to answer for.
-  if (ctx.hostedRunner) registerHostedRunnerForwarding(app, ctx.hostedRunner);
-  if (signIn) {
-    registerAuthRoutes(app, ctx, { signIn, provider: ctx.signInProvider ?? createSignInProvider(signIn) });
-  }
+  if (ctx.hostedRunner) registerHostedRunnerForwarding(app, ctx.hostedRunner, ctx.services);
   if (ctx.config.role !== "runner") {
-    registerDeviceRoutes(app, ctx);
+    if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
+    registerDeviceRoutes(app, {
+      config: ctx.config,
+      devices,
+      machines: () => ctx.server?.boards.machines() ?? machinesOf(ctx.integrations),
+      credentialRevoked: (id) => (ctx.server?.boards ?? ctx.integrations.fleet).credentialRevoked(id),
+    });
     registerFleetConnectRoute(app, ctx);
     registerFleetJoinRoutes(app, ctx);
   }

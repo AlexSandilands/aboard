@@ -272,7 +272,7 @@ on independent timers:
 ## Event-loop stalls
 
 Everything runs on one thread, so a job that keeps it busy delays every request behind it. The stall monitor
-(`integrations/loopMonitor.ts`, started with the integrations, one per process even when a board hosts a runner) has a 100 ms timer that notices when it fires late; a
+(`integrations/loopMonitor.ts`, started with the integrations, one per process even when a board hosts a runner or the server has several boards) has a 100 ms timer that notices when it fires late; a
 stall of 200 ms or more is logged, at most one line a minute, with the jobs that were running:
 
 ```text

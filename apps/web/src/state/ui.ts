@@ -10,6 +10,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardStorageKey } from "~/lib/boardAddress";
 import { create } from "zustand";
 import type { BoardSearch } from "~/router";
 import { persist } from "zustand/middleware";
@@ -110,7 +111,7 @@ export const useBoardView = create<BoardViewState>()(
         }),
     }),
     {
-      name: storageKey("board-view"),
+      name: boardStorageKey("board-view"),
       version: 3,
       migrate: migrateBoardView,
       partialize: ({
@@ -370,7 +371,7 @@ export const usePalette = create<PaletteState>()(
       closePalette: () => set({ open: false }),
       setLastProjectId: (lastProjectId) => set({ lastProjectId }),
     }),
-    { name: storageKey("palette"), partialize: ({ lastProjectId }) => ({ lastProjectId }) },
+    { name: boardStorageKey("palette"), partialize: ({ lastProjectId }) => ({ lastProjectId }) },
   ),
 );
 
@@ -391,7 +392,7 @@ export const useProjectScope = create<ProjectScopeState>()(
       setProjectIds: (projectIds) => set({ projectIds }),
     }),
     {
-      name: storageKey("project-scope"),
+      name: boardStorageKey("project-scope"),
       // Stored data is untrusted: anything but a list of strings is no scope.
       merge: (persisted, current) => {
         const ids = (persisted as Partial<ProjectScopeState> | undefined)?.projectIds;

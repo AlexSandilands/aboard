@@ -4,7 +4,7 @@ import { AppError, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 import { sha256 } from "./credentials.ts";
 import type { DevicesService } from "./devices.ts";
-import { createFailureLimit } from "./failureLimit.ts";
+import { createFailureLimit, type FailureLimit } from "./failureLimit.ts";
 import type { FleetService } from "./fleet.ts";
 import { JOIN_CODE_LENGTH, formatCode, newCode, normalizeCode } from "./oneTimeCode.ts";
 
@@ -19,6 +19,8 @@ const REMEMBERED = 10;
 export interface JoinCodesService {
   /** A new code, shown once. It cancels the one before it. */
   create(): NewJoinCode;
+  /** Whether this is the board whose code it is, so a machine that names no board gets to the right one. Says nothing else. */
+  issued(code: string): boolean;
   /** Throws NOT_FOUND for a code from before a restart, or long gone. */
   get(id: string): JoinCodeStatus;
   /** Cancels a code nobody has used. One already used stays as it is. */
@@ -46,9 +48,15 @@ interface Entry {
 
 export function createJoinCodesService(
   core: Pick<Core, "now">,
-  { devices, fleet }: { devices: DevicesService; fleet: FleetService },
+  deps: {
+    devices: DevicesService;
+    fleet: FleetService;
+    /** Counted for every board of the server together, so several boards don't mean several tries. */
+    wrongCodes?: FailureLimit;
+  },
 ): JoinCodesService {
-  const wrongCodes = createFailureLimit(() => core.now());
+  const { devices, fleet } = deps;
+  const wrongCodes = deps.wrongCodes ?? createFailureLimit(() => core.now());
   /** Newest first. Only the first can still be waiting. */
   const entries: Entry[] = [];
 
@@ -77,6 +85,11 @@ export function createJoinCodesService(
       entries.unshift(entry);
       entries.length = Math.min(entries.length, REMEMBERED);
       return { id: entry.id, code: formatCode(code), expiresAt: entry.expiresAt };
+    },
+
+    issued(code) {
+      const hash = sha256(normalizeCode(code));
+      return entries.some((e) => e.hash === hash);
     },
 
     get(id) {

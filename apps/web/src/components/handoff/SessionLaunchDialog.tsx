@@ -19,12 +19,13 @@ import {
   type TaskSummary,
   type SessionWorkspace,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { modelLevels } from "~/components/models/choicePicker.logic";
-import { copyToClipboard } from "~/components/task/InlineInput";
+import { copyPrompt } from "~/components/task/InlineInput";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -233,10 +234,10 @@ function Composer({
     fix
       ? fix.prompt
       : preset
-        ? renderCustomHandoffPrompt(preset, task, window.location.origin)
+        ? renderCustomHandoffPrompt(preset, task, boardUrl())
         : taskHandoffPrompt({
             task,
-            boardUrl: window.location.origin,
+            boardUrl: boardUrl(),
             mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
             linkedSession: true,
             // Codex picks its own session id, so its prompt asks it to link itself.
@@ -501,7 +502,7 @@ function Composer({
         <LaunchUnavailable
           message={failure.message}
           onRetry={failure.onRetry}
-          onCopy={() => copyToClipboard(prompt, fix ? "fix prompt" : "prompt")}
+          onCopy={() => copyPrompt(prompt, fix ? "fix prompt" : "prompt")}
         />
       ) : null}
       {options?.model && !plan ? (

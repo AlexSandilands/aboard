@@ -164,6 +164,8 @@ export interface ProjectsService {
    * (VALIDATION, naming them) rather than guessed at.
    */
   resolve(ref: ProjectRef, opts?: { autoCreate?: boolean }): Project;
+  /** Whether `ref` names a project here, archived ones included. Never throws: what can't name one here is unknown. */
+  knows(ref: ProjectRef): boolean;
   /**
    * resolve with autoCreate, also saying whether the project was just made, so MCP results can flag it. A path
    * inside a linked git worktree matches (or creates, at its root) the main checkout's project, unless a project
@@ -449,6 +451,8 @@ export interface SettingsService {
   fillTimeZone(zone: string): FillTimeZoneResult;
   /** When the time zone last moved the clock (an instant), or null: a schedule's slots before it aren't owed. */
   timeZoneChangedAt(): string | null;
+  /** The server's time zone was set to `zone`, on this board or another: says so, and starts the schedules again if it `moved` the clock. */
+  timeZoneIs(zone: string, moved: boolean): void;
   /** The stored T3 token (server-side only). */
   t3Token(): string | null;
   /**

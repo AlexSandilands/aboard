@@ -187,6 +187,39 @@ Read tools treat an unknown path as an empty project rather than an error. `add_
 made again if needed). It is refused together with a path, repository or id, and omitting both still errors. See
 [task-lifecycle.md](task-lifecycle.md#creating).
 
+### Several boards
+
+One server can hold several boards ([Boards](boards.md)), and an agent has one connection for all of them.
+[`mcp/boardRouting.ts`](../../apps/server/src/mcp/boardRouting.ts) picks the board of each tool call that comes in on `/mcp`, before the
+call runs, and hands it to that board with the caller's own credential. While a server has one board, agents see none
+of this: no `board` argument, no `list_boards`, the same results.
+
+- **`board` wins.** Every tool takes it, as a name (in any case) or an id.
+- **Else the tasks decide.** A uuid is on one board. A number can be on several, and then the project, folder or
+  repository in the same call settles it. Tasks on different boards in one call are refused.
+- **Else the project, folder or repository.** On two active boards it is refused. One that no board knows goes to the
+  default board, where an unknown folder makes a project as it always did, but a write is refused while a board
+  couldn't be opened, as it may be that board's.
+- **A call that names nothing** is the default board's when it reads, and refused when it writes, unless only one board is
+  active.
+- **An archived board** can be read. Nothing new goes there, but a number it has counts as taken for a write: the
+  agent may still mean that task.
+- **A refusal lists the boards** and asks for `board`. It never guesses on a write.
+
+Each result ends with `Board: <name>`, or says that the board was the default. `READ_TOOLS` is the list of tools that
+only read; `boardRouting.test.ts` holds it to their annotations, so a new read-only tool goes there too. Several tool
+calls in one JSON-RPC batch are refused while there are several boards, as each may be for another one.
+
+The address `/b/<id>/mcp` is one board's alone. A board gives it to its own headless runs (`boardMcpUrl`), on every
+provider, so they can't reach another. A T3 Code thread, a terminal session and a prompt somebody pastes use the
+user's own connection instead, so `withBoardNote` ends their prompt with the board and the `board` to pass. That is added
+where the prompt is sent (`integrations/t3.ts`, `sessionLaunch.ts`), copied (`forThisBoard` in the web app) or handed out
+(`get_handoff_prompt`), and only while there are several boards. A session on a connected machine goes without: it talks to
+that machine, which works for one board.
+
+A server that also runs another board's tasks ([ADR 0017](../decisions/0017-board-hosts-a-runner.md)) asks that runner
+first, at its own `/mcp` only and unless the call names a `board`. A board's own address never reaches the runner's tasks.
+
 ### Who did it
 
 Each write is logged with an actor, resolved in this order: the `ACTOR_HEADER` header when the caller sends one (it pins
@@ -430,6 +463,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `sailFlagHint`, `renderTranscript` |
 | `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |
 | `apps/server/src/mcp/tools/approvals.ts` | `approve_task`, and `cameFrom` on the tools that create a task     |
+| `apps/server/src/mcp/boardRouting.ts` | Which board a call is for, `list_boards` and the `board` argument     |
 | `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools a cloud server refuses           |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |

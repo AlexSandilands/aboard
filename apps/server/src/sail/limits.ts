@@ -45,9 +45,13 @@ const holdOf = (limits: SailLimits, usage: Usage, at: Date, zone: string | null 
   return capHold(limits, usage);
 };
 
-/** Why an agent run can't start at `at`, or null when it can. */
+/**
+ * Why an agent run can't start at `at`, or null when it can. Agents the server's other boards have at work fill this
+ * board's slots too: they run on the same computer (ADR 0033).
+ */
 export function agentHold(s: Services, engine: SailEngineSettings, at: Date): AgentHold | null {
-  return holdOf(engine, usageAt(s, at), at);
+  const usage = usageAt(s, at);
+  return holdOf(engine, { ...usage, active: usage.active + s.sail.agentsElsewhere() }, at);
 }
 
 /** The automations whose T3 runs end once their thread is up, with the agent still at work on the task. */

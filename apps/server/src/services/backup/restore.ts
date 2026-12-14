@@ -14,7 +14,7 @@ import {
 import { migrate, migrationNames, openDatabase, transaction, type Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
 import { currentRequester } from "../requester.ts";
-import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS } from "../settings.ts";
+import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS, SERVER_COPY_KEY } from "../settings.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 
@@ -248,9 +248,12 @@ function machineSettings(path: string): BackupRow[] {
   try {
     db = new DatabaseSync(path, { readOnly: true });
     // They go into a database at the current schema, whatever schema this one is at.
-    return (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[])
-      .map((r) => ({ ...r, key: renamedSettingKey(String(r.key)) }))
-      .filter((r) => !EXPORTED_SETTINGS.has(r.key));
+    return (
+      (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[])
+        .map((r) => ({ ...r, key: renamedSettingKey(String(r.key)) }))
+        // The copy of the server's devices goes with the file this replaces, so the note of what it held does too.
+        .filter((r) => !EXPORTED_SETTINGS.has(r.key) && r.key !== SERVER_COPY_KEY)
+    );
   } catch {
     return [];
   } finally {

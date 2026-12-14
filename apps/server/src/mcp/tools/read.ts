@@ -14,6 +14,7 @@ import {
   type TaskStatus,
   type Project,
   runOnLocked,
+  withBoardNote,
   type TaskDetail,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
@@ -433,7 +434,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           });
           return textResult(`Plan prompt for ${planningSessionLabel(tasks).replace(/^Planning /, "")}. Pass it on as it is:
 ---
-${prompt}
+${withBoardNote(prompt, ctx.server?.ref() ?? null)}
 ---`);
         }
         if (!args.task) throw new AppError("VALIDATION", "Pass task, or tasks to plan several at once");
@@ -471,7 +472,7 @@ ${model}`
           : "";
         return textResult(`${head}
 ---
-${prompt}
+${withBoardNote(prompt, ctx.server?.ref() ?? null)}
 ---${tail}`);
       }),
   );
