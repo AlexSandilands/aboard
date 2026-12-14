@@ -304,7 +304,12 @@ export function createHoldsService(
   /** Writes a machine's state of a task over the board's, with the Logbook entries the machine logged. */
   const applyState = (
     task: TaskRecord,
-    payload: { state: TaskState; events: CopiedEvent[]; usage?: CopiedUsage[] | undefined },
+    payload: {
+      state: TaskState;
+      events: CopiedEvent[];
+      usage?: CopiedUsage[] | undefined;
+      begun?: string | null | undefined;
+    },
     entryId: number,
     machine: MachineRecord,
     fx: Effects,
@@ -323,6 +328,7 @@ export function createHoldsService(
     deps.approvals.replayed(task.id, {
       plan: replanned ? (sentPlan ? "echoed" : "written") : null,
       behind: edits.some((edit) => !done.includes(edit) && edit.op !== "approvals.changed"),
+      begun: payload.begun,
     });
     if (payload.usage) deps.keepUsage(machine.id, task.id, payload.usage);
     for (const event of payload.events) fx.replay(task.id, event);

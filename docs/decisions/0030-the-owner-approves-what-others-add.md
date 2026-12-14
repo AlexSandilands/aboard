@@ -22,7 +22,8 @@ the same agent that read it. The actor name an agent gives is free text, so it p
   The connector passes on a spoken yes with a tool no other credential is offered.
 - **The yes is for what was read.** It names the version of the task that was shown, and is refused if that has changed. Until the task starts, a change by anyone else to its title, description, plan, project
   or machine takes the approval back. Progress, notes, labels and the model tier don't. Once it has started, nothing its agent does
-  takes it back.
+  takes it back. A start is an agent at work on a machine: a task somebody only moved to In Progress, or that only waits
+  on its machine, hasn't started.
 - **Only the owner starts a thread.** Whoever starts one writes its first message, which no approval of the task covers.
   Others can only have an approved task go to the machine it is set to run on, as Sail does.
 - **Only the owner changes what a start is made of**: the settings with the hand-offs' prompts, Sail, the machines, a

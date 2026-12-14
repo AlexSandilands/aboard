@@ -202,7 +202,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     return {
       origin: record.origin,
       approval: approval ? { how: approval.how, by: approval.by, at: approval.at } : null,
-      needed: isUncovered(repos, record) && isGated(record),
+      needed: isUncovered(record) && isGated(record),
       version: versionOf(repos, record, phases),
     };
   };

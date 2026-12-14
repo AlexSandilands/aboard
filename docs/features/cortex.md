@@ -344,9 +344,15 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
   does a plan written again in the same words. The owner's own edit keeps it.
 - Progress, step notes and their images, task notes, labels, the tier and the flag aren't in the fingerprint.
 - After that nothing cancels it. A started task that was changed is marked `drifted`, so moving it back to Planned
-  doesn't pass off the new text as approved. One that was changed before any machine had it shows as needing approval
-  again, beside the approval it keeps, as no machine takes it.
-- A held task is where it was sent, so another default machine for its project changes nothing for it. Only the owner
+  doesn't pass off the new text as approved.
+- Being In Progress isn't proof of a start, as any agent can move a task there. The approval is marked `begun` when an agent
+  starts on a machine: it moves the task to In Progress or Review there, or a session or thread is linked to it there while
+  it is in one. A link Sail makes doesn't count, as its reviewers get one too, and neither does an edit the board sent. A
+  task rewritten before that shows as needing approval again, beside the approval it keeps, and no agent starts on it.
+  That includes one waiting on the machine it was handed to. Back in Backlog or Planned, a task hasn't begun.
+- When the owner gives a project another default machine, what they approved for the old one counts for the new one,
+  started and finished tasks included (`approveDefaultMachine`). A held task is where it was sent, so another default
+  changes nothing for it. Only the owner
   [reassigns](fleet.md#reassigning-a-task) it (`assertMayReassign`), which is then the machine they approved.
 - A move that [waits for a held task](fleet.md#archiving-deleting-and-moving-a-held-task) is made as whoever asked for it
   (`held_intents.requester_json`), not as whoever takes the task back.
@@ -354,7 +360,8 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
 **On a machine.** A held task carries its approval to the machine (`runner_state["approvals"]` says it has a gate), whose own Sail
 checks it too. The machine takes the board's word for it, if its copy still has the text that was approved, and keeps its
 own mark that the task was changed there until the owner says a new yes. When an approval is given, cancelled or marked
-on the board, the machine hears of it in an edit of its own (`approvals.changed`). A task made
+on the board, the machine hears of it in an edit of its own (`approvals.changed`). Only the machine can tell that an agent started: its log
+entries name the approval one has started under (`begun`), which the board takes as it is. A task made
 there by an agent arrives unapproved. Edits still on their way to the machine don't count as changes made there.
 
 **A backup** holds both columns. Restored by anyone but the owner, or brought over from another board, no task keeps an

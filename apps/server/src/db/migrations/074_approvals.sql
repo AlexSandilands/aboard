@@ -9,9 +9,14 @@ ALTER TABLE tasks ADD COLUMN origin_json TEXT;
 ALTER TABLE tasks ADD COLUMN approval_json TEXT;
 
 -- Tasks from before the gate count as approved. Their own date rather than today's, so a backup brought up to this
--- schema says the same. The server fills in what was approved when it starts.
+-- schema says the same. The server fills in what was approved when it starts. One past Planned that a machine has, or
+-- had, was started there.
 UPDATE tasks SET approval_json = json_object(
-  'how', 'before_gate', 'by', NULL, 'at', created_at, 'content', NULL, 'place', NULL, 'drifted', json('false')
+  'how', 'before_gate', 'by', NULL, 'at', created_at, 'content', NULL, 'place', NULL, 'drifted', json('false'),
+  'begun', json(CASE WHEN status NOT IN ('backlog', 'planned') AND (
+    ran_on_machine_name IS NOT NULL
+    OR EXISTS (SELECT 1 FROM working_copies WHERE task_id = tasks.id AND role = 'held')
+  ) THEN 'true' ELSE 'false' END)
 );
 
 -- Whose credential asked for what waits for a held task (a Requester as JSON), so a move the owner asked for keeps the

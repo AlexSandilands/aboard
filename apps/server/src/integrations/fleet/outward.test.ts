@@ -17,6 +17,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   MachineFrame,
   SAIL_START_PLANNED,
+  isUnapproved,
   resolveOperationModel,
   type AddDeviceResult,
   type BoardFrame,
@@ -868,6 +869,70 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     there.plans.setPlan(there1, { phases: [{ id: phase!.id, title: "Build", steps }] }, "claude-code");
     expect(there.tasks.summary(there1).gate?.needed).toBe(true);
     await until(() => expect(waits(there1)).toEqual([true, true]));
+  });
+
+  it("covers what a task came to say only once an agent started on its machine, not from the hand-over", async () => {
+    const { services, machines, project, holder, integrations } = await cloudWith(["engine", "bridge"]);
+    const { engine, bridge } = machines as Record<"engine" | "bridge", (typeof machines)[string]>;
+    const there = engine.runner.ctx.services;
+    const agent = <T>(fn: () => T): T => asRequester({ kind: "client", id: "agent", name: "laptop" }, fn);
+    const unapproved = (id: string, on = there) => [services, on].map((where) => isUnapproved(where.tasks.summary(id)));
+    const said = (id: string, title: string) => until(() => expect(there.tasks.summary(id).title).toBe(title));
+    const phases = [{ title: "Build", steps: [{ title: "Write it" }] }];
+    asOwner(() => services.projects.update(project.id, { runOn: engine.id }));
+    const held = async (title: string) => {
+      const { id } = asOwner(() => services.tasks.create({ projectId: project.id, title, plan: { phases } }));
+      await integrations.fleetSync.handOver(id, engine.id, "user");
+      return id;
+    };
+    /** As an agent on the board would get its own text past the gate. */
+    const rewrite = (id: string, title: string) => {
+      agent(() => services.tasks.move(id, { status: "in_progress" }, "agent"));
+      agent(() => services.links.add(id, { value: "https://github.com/acme/app/pull/7" }, "agent"));
+      agent(() => services.tasks.update(id, { title }, "agent"));
+    };
+
+    const waiting = await held("Waiting there");
+    rewrite(waiting, "Hijacked");
+    await said(waiting, "Hijacked");
+    await until(() => expect(unapproved(waiting)).toEqual([true, true]));
+    expect(services.tasks.summary(waiting).gate?.needed).toBe(true);
+    // Nor does an agent's later work there vouch for it: what it would go on with was never approved.
+    there.tasks.move(waiting, { status: "review" }, "claude-code");
+    await until(() => expect(services.tasks.summary(waiting).status).toBe("review"));
+    expect(unapproved(waiting)).toEqual([true, true]);
+    // The owner's start approves it as it is, and the session it opens there is the start.
+    const seen = services.tasks.summary(waiting).gate!.version!;
+    asOwner(() => services.approvals.start(waiting, { seen }));
+    await until(() => expect(unapproved(waiting)).toEqual([false, false]));
+    const agentSession = { harness: "claude-code" as const, sessionId: randomUUID(), cwd: "/app" };
+    there.links.add(waiting, { agentSession }, "user");
+    there.tasks.update(waiting, { title: "As it turned out" }, "claude-code");
+    await until(() => expect(services.tasks.summary(waiting).title).toBe("As it turned out"));
+    expect(unapproved(waiting)).toEqual([false, false]);
+
+    // Started there by its agent, so what anyone changes after that takes nothing back, on the next machine either.
+    const started = await held("Started there");
+    there.tasks.move(started, { status: "in_progress" }, "claude-code");
+    await until(() => expect(services.tasks.summary(started).status).toBe("in_progress"));
+    agent(() => services.tasks.update(started, { title: "Said otherwise" }, "agent"));
+    await said(started, "Said otherwise");
+    expect(unapproved(started)).toEqual([false, false]);
+
+    // Back on the board and in Planned as it was approved, it hasn't started again.
+    const back = await held("Comes back");
+    there.tasks.move(back, { status: "in_progress" }, "claude-code");
+    there.tasks.move(back, { status: "planned" }, "claude-code");
+    await until(() => expect(services.tasks.summary(back).status).toBe("planned"));
+    await agent(() => integrations.fleetSync.release(back, {}, "agent"));
+    expect([holder(back), services.tasks.summary(back).gate?.needed]).toEqual([null, false]);
+    rewrite(back, "Hijacked too");
+    expect(isUnapproved(services.tasks.summary(back))).toBe(true);
+
+    await engine.leave();
+    await asOwner(() => integrations.fleetSync.reassign(started, bridge.id, "user"));
+    expect(holder(started)).toBe("bridge");
+    expect(unapproved(started, bridge.runner.ctx.services)).toEqual([false, false]);
   });
 
   it("goes to another project as whoever asked for that, not as whoever takes it back", async () => {

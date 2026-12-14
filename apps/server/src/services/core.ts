@@ -1,5 +1,6 @@
 import {
   isLinkReasonKey,
+  SAIL_ACTOR,
   type BoardEvent,
   type InboxNotification,
   type T3IntegrationStatus,
@@ -52,6 +53,8 @@ export interface WriteMarks {
   tasks: readonly string[];
   /** Those whose plan was written anew, which can change what its steps say without changing their titles. */
   replanned: readonly string[];
+  /** Those an agent is seen at work on: moved to In Progress or Review, or given a session or thread of their own. */
+  workedOn: readonly string[];
 }
 
 /** Log entries that can leave a task Done or archived (`status_changed`, `closed`, `archived`). */
@@ -60,9 +63,15 @@ const FINISHING_EVENTS: ReadonlySet<string> = new Set(["status_changed", "closed
 /** The log entry of a plan written over the one before. */
 const PLAN_WRITTEN = "plan_set";
 
+/** Whether a log entry is an agent at work (`WriteMarks.workedOn`). Sail links the sessions of its reviewers too. */
+const showsWork = (actor: string, type: string, payload: Record<string, unknown> = {}): boolean =>
+  (type === "status_changed" && (payload.to === "in_progress" || payload.to === "review")) ||
+  (type === "link_added" && (payload.kind === "agent_session" || payload.kind === "t3_thread") && actor !== SAIL_ACTOR);
+
 interface Pending {
   tasks: Set<string>;
   replanned: Set<string>;
+  workedOn: Set<string>;
   details: Set<string>;
   projects: Set<string>;
   deletedProjects: Set<string>;
@@ -150,6 +159,7 @@ export function createCore(deps: {
       repos.logbook.append(taskId, nowIso(), actor, type, payload);
       if (FINISHING_EVENTS.has(type)) p.finishing.add(taskId);
       if (type === PLAN_WRITTEN) p.replanned.add(taskId);
+      if (showsWork(actor, type, payload)) p.workedOn.add(taskId);
       if (endQuietNotice(repos, taskId, actor, nowIso())) p.notificationsChanged = true;
       p.tasks.add(taskId);
     },
@@ -280,6 +290,7 @@ export function createCore(deps: {
       const p: Pending = {
         tasks: new Set(),
         replanned: new Set(),
+        workedOn: new Set(),
         details: new Set(),
         projects: new Set(),
         deletedProjects: new Set(),
@@ -300,7 +311,8 @@ export function createCore(deps: {
           const value = fn(fx);
           if (beforeCommitHooks.length > 0) {
             const tasks = [...new Set([...p.tasks, ...p.details])].filter((id) => !p.deletedTasks.has(id));
-            for (const hook of beforeCommitHooks) hook({ tasks, replanned: [...p.replanned] }, fx);
+            for (const hook of beforeCommitHooks)
+              hook({ tasks, replanned: [...p.replanned], workedOn: [...p.workedOn] }, fx);
           }
           readFinished(p);
           dropLapsedDismissals(p);

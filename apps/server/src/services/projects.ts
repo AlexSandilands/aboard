@@ -16,7 +16,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
+import { approveDefaultMachine } from "./approvals.ts";
 import type { Core } from "./core.ts";
+import { isOwner } from "./requester.ts";
 import type { ProjectRef, ProjectsService } from "./types.ts";
 
 /** True when `key` is `root` or lies inside it (segment-boundary aware). */
@@ -399,6 +401,7 @@ export function createProjectsService(
           for (const status of ["backlog", "planned"] as const) {
             for (const task of repos.tasks.list({ projectId: id, status, includeArchived: true })) fx.task(task.id);
           }
+          if (isOwner()) approveDefaultMachine(repos, id, current.runOn ?? null);
         }
         // Clients drop an archived lane's tasks; unarchiving must send them back.
         if (current.archivedAt && !next.archivedAt) {

@@ -247,6 +247,11 @@ const StatePayload = z.object({
   events: z.array(CopiedEvent),
   /** What the task's sessions and runs on the machine have used so far; absent when the entry says nothing of it. */
   usage: z.array(CopiedUsage).optional(),
+  /**
+   * The approval (its `at`) an agent on the machine has started under; null for none, and absent without the approval
+   * gate. Only the machine can tell: on the board, a task it holds can be moved to In Progress by anyone.
+   */
+  begun: z.string().nullable().optional(),
 });
 const CreatedPayload = StatePayload.extend({
   identity: TaskIdentity,
@@ -432,6 +437,8 @@ export const CopiedApproval = z.object({
   at: z.string(),
   /** The task changed after it started, so what it says now isn't what was approved. */
   drifted: z.boolean(),
+  /** An agent started on what was approved, on this machine or the one that had the task before. */
+  begun: z.boolean(),
 });
 export type CopiedApproval = z.infer<typeof CopiedApproval>;
 

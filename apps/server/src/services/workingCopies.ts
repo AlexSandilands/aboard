@@ -235,6 +235,10 @@ export function createWorkingCopiesService(
   const loggedText = (state: TaskState, usage: readonly CopiedUsage[]): string =>
     `${JSON.stringify(state)}\n${JSON.stringify(usage)}`;
 
+  /** The approval an agent here has started under, as the board is told it; undefined without the gate. */
+  const begunOf = ({ approval }: TaskRecord): string | null | undefined =>
+    repos.gated() ? (approval?.begun ? approval.at : null) : undefined;
+
   /** Logs what this write changed on held tasks, and takes a task made here as a held one. */
   const logChanges = (marks: WriteMarks): void => {
     const roles = copies.forTasks(marks.tasks);
@@ -259,7 +263,7 @@ export function createWorkingCopiesService(
           references,
         });
       } else if (json !== copy.loggedState || events.length > 0 || forced.has(id)) {
-        append("state", id, { state, events: events.map(copiedEvent), usage });
+        append("state", id, { state, events: events.map(copiedEvent), usage, begun: begunOf(task) });
       } else continue;
       forced.delete(id);
       copies.upsert({
@@ -615,6 +619,7 @@ export function createWorkingCopiesService(
           state: stateOf(task),
           events: events.map(copiedEvent),
           usage: deps.usageOf(taskId),
+          begun: begunOf(task),
           ...(handBack ? { handBack } : {}),
         });
         // Another held task may still point at it (its blocker, say): then it stays, as a reference.

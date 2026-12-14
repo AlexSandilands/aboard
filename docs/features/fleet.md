@@ -1927,6 +1927,7 @@ id and name, set by the runner's run and by `link` on a runner's MCP.
 | ------------------- | ---------------------------------------- | -------------------------------------------------------------- |
 | Status and title    | The runner's session poll, which runs with no browser connected | In the task's state: `links[].snapshot`       |
 | Token usage         | The runner's usage readers and its runs' own output | Beside the state in each entry: `usage`, the task's rows whole |
+| Whether an agent has started on what the owner approved | The machine, which alone can tell | Beside the state in each entry: `begun` ([Cortex](cortex.md#approval)), only with a cloud board |
 | Transcript          | On the runner, by session id and folder  | `POST /fleet/transcript`, when `get_session_transcript` asks |
 
 The board never reads or polls a session whose link names another machine, and opens it there over ssh

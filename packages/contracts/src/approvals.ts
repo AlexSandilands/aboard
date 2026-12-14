@@ -61,8 +61,7 @@ export const TaskGate = z.object({
   needed: z.boolean(),
   /**
    * Names what a yes would approve, as it is now: `<the text, the plan and the project>.<the machine>`. It goes back
-   * with the yes, so one given to a text that has changed since is refused. Null for a task that is approved, and on a
-   * machine, where nobody approves.
+   * with the yes, so one given to a text that has changed since is refused. Null for a task that is approved.
    */
   version: z.string().nullable(),
 });

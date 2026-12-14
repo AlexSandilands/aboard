@@ -165,6 +165,11 @@ describe("tasks from before the gate", () => {
       `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at,
          status_changed_at) VALUES ('t', 1, 'p', 'Old', 'planned', 'a0', 'agent', ?, ?, ?)`,
     ).run(at, at, at);
+    db.prepare(
+      `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at,
+         status_changed_at, ran_on_machine_name)
+       VALUES ('there', 2, 'p', 'On engine', 'in_progress', 'a1', 'agent', ?, ?, ?, 'engine')`,
+    ).run(at, at, at);
     db.prepare("INSERT INTO devices (id, kind, name, secret_hash, created_at) VALUES ('d', 'client', 'x', 'h', ?)").run(
       at,
     );
@@ -173,6 +178,11 @@ describe("tasks from before the gate", () => {
     expect(row.origin_json).toBeNull();
     expect(JSON.parse(row.approval_json!)).toMatchObject({ how: "before_gate", by: null, at, content: null });
     expect(db.prepare("SELECT kind FROM devices").all()).toEqual([{ kind: "client" }]);
+    const begun = db.prepare("SELECT id, json_extract(approval_json, '$.begun') AS begun FROM tasks ORDER BY id").all();
+    expect(begun).toEqual([
+      { id: "t", begun: 0 },
+      { id: "there", begun: 1 },
+    ]);
     db.close();
   });
 });
@@ -261,6 +271,26 @@ describe("what cancels an approval before the task starts", () => {
     asAgent(() => services.tasks.move(same.id, { status: "in_progress" }, "agent"));
     asAgent(() => services.tasks.move(same.id, { status: "planned" }, "agent"));
     expect(gate(same.id).needed).toBe(false);
+  });
+
+  it("nor the owner giving its project another machine once it has started, or is done", async () => {
+    const { services, ownerMakes, gate, asAgent, project } = await cloud();
+    const going = await ownerMakes({ title: "Going" });
+    const done = await ownerMakes({ title: "Done" });
+    asAgent(() => {
+      for (const task of [going, done]) services.tasks.move(task.id, { status: "in_progress" }, "agent");
+      services.tasks.move(done.id, { status: "done" }, "agent");
+    });
+    // A machine, then another one.
+    for (let i = 0; i < 2; i++) {
+      asOwner(() => services.projects.update(project.id, { runOn: addMachine(services) }));
+      asAgent(() => services.plans.updateStep(stepOf(going), { status: "in_progress", notes: `Try ${i}` }, "agent"));
+      expect(gate(going.id)).toMatchObject({ needed: false, version: null });
+    }
+    asAgent(() => {
+      for (const task of [going, done]) services.tasks.move(task.id, { status: "planned" }, "agent");
+    });
+    expect([gate(going.id).needed, gate(done.id).needed]).toEqual([false, false]);
   });
 
   it("asks for nothing on epics, manual tasks and finished ones", async () => {
@@ -439,6 +469,18 @@ describe("approving", () => {
     await expect(integrations.fleetSync.handOver(task.id, chosen, "user")).rejects.not.toMatchObject({
       code: "NEEDS_APPROVAL",
     });
+  });
+
+  it("doesn't take a session linked on the board for one that started on a machine", async () => {
+    const { services, ownerMakes, asAgent } = await cloud();
+    const task = await ownerMakes();
+    asAgent(() => {
+      services.tasks.move(task.id, { status: "in_progress" }, "agent");
+      const agentSession = { harness: "claude-code" as const, sessionId: randomUUID(), cwd: "/app" };
+      services.links.add(task.id, { agentSession }, "agent");
+      services.tasks.update(task.id, { title: "Something else" }, "agent");
+    });
+    expect(isUnapproved(services.tasks.summary(task.id))).toBe(true);
   });
 
   it("doesn't cover what an agent wrote into a task it moved on by itself", async () => {

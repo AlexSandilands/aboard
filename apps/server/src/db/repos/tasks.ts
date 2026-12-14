@@ -107,6 +107,11 @@ export const StoredApproval = TaskApproval.extend({
   place: z.string().nullable(),
   /** The task changed after it started, so what it says now isn't what was approved. */
   drifted: z.boolean().default(false),
+  /**
+   * An agent started on what was approved, on a machine: what the task came to say after that is the work's own. False
+   * again once the task is back in Backlog or Planned.
+   */
+  begun: z.boolean().default(false),
 });
 export type StoredApproval = z.infer<typeof StoredApproval>;
 
