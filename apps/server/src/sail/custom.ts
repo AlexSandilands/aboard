@@ -1,4 +1,5 @@
 import {
+  awaitsFirstYes,
   taskLabel,
   capHandover,
   CHECK_FAILED_KEY_PREFIX,
@@ -234,7 +235,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
     services.sail.lastHandover(customAutomationKey(custom.id), projectId);
 
   // A required tool slot nobody filled: the agent would start without what it needs.
-  const blocked = customBlockedReason(action);
+  const blocked = customBlockedReason(action, awaitsFirstYes(custom));
   const tools = customAllowedTools(action);
   // Its runs' entry in REQUEST_SHAPES, the one its form's provider check reads too (customAgentNeeds).
   const shape = action.kind === "agent" ? customAgentShape(trigger.kind, action) : undefined;

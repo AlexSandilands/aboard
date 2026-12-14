@@ -2,6 +2,7 @@ import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { VARIABLE_NAME, variableHasValue } from "./automationVariables.ts";
 import { AgentHarness } from "./agentSessions.ts";
+import { Requester } from "./approvals.ts";
 import { BRAND, brandEnv } from "./brand.ts";
 import { INHERIT, ModelChoice } from "./modelProfiles.ts";
 import type { OperationNeed } from "./operations.ts";
@@ -239,6 +240,34 @@ const Definition = {
   action: CustomAction,
 };
 
+/**
+ * What an agent asks the owner of a cloud board to say yes to (docs/features/cortex.md#automations-agents-write): an
+ * automation it made, which is off until then, or a change to one, kept beside it while it runs as it was.
+ */
+export const AutomationProposal = z.object({
+  /** The new version; null when the automation itself waits, never switched on since it was made. */
+  definition: z.object(Definition).nullable(),
+  /** The machine asked for; absent leaves the automation's own choice. Only for a schedule. */
+  machineId: z.string().nullable().optional(),
+  /** Where a new one is switched on: these projects, or everywhere when empty. A change leaves the switches as they are. */
+  projectIds: z.array(z.string()).default([]),
+  /** To the owner, from whoever wrote it. */
+  note: z.string().default(""),
+  by: Requester,
+  at: z.string(),
+});
+export type AutomationProposal = z.infer<typeof AutomationProposal>;
+
+/** The owner's yes to an automation: signed in on its page, or spoken to their connector. */
+export const AutomationApproval = z.object({
+  how: z.enum(["page", "spoken"]),
+  by: Requester,
+  at: z.string(),
+  /** Whether it was to a change, rather than to switching it on. */
+  change: z.boolean(),
+});
+export type AutomationApproval = z.infer<typeof AutomationApproval>;
+
 export const CustomAutomation = z.object({
   id: z.string(),
   ...Definition,
@@ -257,6 +286,10 @@ export const CustomAutomation = z.object({
    * board's machines, or on a runner the instance id of the runner it is pinned to. Null or absent: the board.
    */
   machineId: z.string().nullable().optional(),
+  /** On a cloud board: what waits for the owner's yes. */
+  proposal: AutomationProposal.nullable().optional(),
+  /** On a cloud board: the last yes the owner gave to something an agent wrote or asked for. */
+  approval: AutomationApproval.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -264,6 +297,39 @@ export type CustomAutomation = z.infer<typeof CustomAutomation>;
 
 export type CustomDefinition = Pick<CustomAutomation, "name" | "trigger" | "filters" | "action">;
 
+/** Whether an agent wrote the automation and nobody has said yes to it: it is off, Preview included. */
+export const awaitsFirstYes = (custom: Pick<CustomAutomation, "proposal">): boolean =>
+  custom.proposal != null && custom.proposal.definition === null;
+
+/**
+ * What a yes would do, as its page and the connector are shown it (`GET /api/sail/custom/:id/request`). `version` names
+ * all of it: a yes to another version is refused.
+ */
+export interface AutomationRequest {
+  automationId: string;
+  /** Switch on one that is off (an agent's new one, or one that was on before), or take a proposed change. */
+  kind: "switch_on" | "change";
+  version: string;
+  /** The automation as it is now; `next` is what it becomes. The same when nothing changes but its switch. */
+  current: CustomDefinition;
+  next: CustomDefinition;
+  /** Where it runs (a change) or would be switched on, and on which machine there. `everywhere` covers later projects. */
+  everywhere: boolean;
+  projects: Array<{ id: string; title: string; machineId: string | null; machineName: string | null }>;
+  /** Whether a change is to one that is on somewhere, so it takes effect at once. */
+  live: boolean;
+  /** Why it can't be said yes to yet; null when it can. */
+  refusal: string | null;
+  /** Projects it would skip, for want of a value for one of its variables. */
+  skips: string[];
+  note: string;
+  by: Requester | null;
+  at: string | null;
+}
+
+/** `POST /api/sail/custom/:id/approve`. */
+export const ApproveAutomationInput = z.object({ version: z.string().min(1).max(100) });
+export type ApproveAutomationInput = z.infer<typeof ApproveAutomationInput>;
 /** The `armedProjects` key of an epic. */
 export const epicArmKey = (epicId: string): string => `epic:${epicId}`;
 
@@ -736,8 +802,9 @@ export const customAgentNeeds = (triggerKind: CustomTrigger["kind"], action: Age
 export const emptySlots = (action: CustomAction): AutomationSlot[] =>
   action.kind === "agent" ? action.slots.filter((slot) => slot.tools.length === 0) : [];
 
-/** Why an automation can't be switched on, or null: a required tool slot is empty. */
-export function customBlockedReason(action: CustomAction): string | null {
+/** Why an automation can't be switched on, or null: nobody said yes to it (`awaitsFirstYes`), or a required tool slot is empty. */
+export function customBlockedReason(action: CustomAction, waiting = false): string | null {
+  if (waiting) return "An agent wrote it: read it and say yes on its page to switch it on";
   const empty = emptySlots(action);
   return empty.length > 0 ? `Won't work until you fill in: ${empty.map((slot) => slot.label).join(", ")}` : null;
 }

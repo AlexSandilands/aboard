@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
+  awaitsFirstYes,
   taskLabel,
   AUTOMATION_WEEK_DAYS,
   AUTOMATION_WEEK_LAST_RUNS,
@@ -19,6 +20,7 @@ import {
   SAIL_REVIEW_PRS,
   BOARD_RESTARTED_ERROR,
   CUSTOM_AUTOMATION_PREFIX,
+  customAutomationKey,
   SailEngineSettings,
   SailKeptReason,
   capHandover,
@@ -825,9 +827,30 @@ export function createSailService(
         createdBy: d.createdBy,
         createdAt: d.createdAt,
       }));
+    const asked = repos.sailCustom.all().flatMap((c): SailNeed[] =>
+      c.proposal
+        ? [
+            {
+              kind: "automation_request",
+              automation: customAutomationKey(c.id),
+              name: c.name,
+              change: c.proposal.definition !== null,
+              createdBy: c.proposal.by.name ?? "An agent",
+              createdAt: c.proposal.at,
+            },
+          ]
+        : [],
+    );
+    // One that waits for its first yes is blocked by that, which its row above says.
+    const waiting = new Set(
+      repos.sailCustom
+        .all()
+        .filter(awaitsFirstYes)
+        .map((c) => customAutomationKey(c.id)),
+    );
     // Nothing the user can set up unblocks one that needs a runner; its own row says why it is off.
     const setup = described.flatMap((a): SailNeed[] =>
-      !find(a.key)?.needsRunner && (a.blocked || a.needs)
+      !waiting.has(a.key) && !find(a.key)?.needsRunner && (a.blocked || a.needs)
         ? [{ kind: "setup", automation: a.key, title: a.title, reason: (a.blocked ?? a.needs)! }]
         : [],
     );
@@ -847,7 +870,7 @@ export function createSailService(
         reason: r.reasonDetail ?? "ready for your approval",
         since: r.readySince!,
       }));
-    return [...failed, ...approvals, ...drafts, ...setup];
+    return [...failed, ...approvals, ...asked, ...drafts, ...setup];
   };
 
   /** Local midnight `days` days before today's. */
@@ -1079,13 +1102,15 @@ export function createSailService(
         : projects.has(key);
     const custom = repos.sailCustom
       .all()
-      .filter((c) => c.trigger.kind !== "schedule" || worked.has(`${CUSTOM_AUTOMATION_PREFIX}${c.id}`));
+      .filter((c) => c.trigger.kind !== "schedule" || worked.has(`${CUSTOM_AUTOMATION_PREFIX}${c.id}`))
+      // Off until the owner's yes, so it is no machine's business yet.
+      .filter((c) => !awaitsFirstYes(c));
     const replacedAt = repos.fleet.get(machineId)?.replacedAt ?? "";
     return {
       paused: loadSailStatus(repos).paused,
       engine: { ...loadSailEngine(repos), ...limits },
       settings: repos.sailSettings.all().filter(inProjects),
-      custom: custom.map((c) => ({
+      custom: custom.map(({ proposal: _proposal, approval: _approval, ...c }) => ({
         ...c,
         machineId: null,
         armedProjects: Object.fromEntries(Object.entries(c.armedProjects).filter(([key]) => armedHere(key))),

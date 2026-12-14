@@ -27,3 +27,7 @@ ALTER TABLE sail_runs ADD COLUMN sent_to_name TEXT;
 ALTER TABLE fleet ADD COLUMN time_zone TEXT;
 -- When another install took this machine's place: the runs before it are the old install's, which the new one hasn't got.
 ALTER TABLE fleet ADD COLUMN replaced_at TEXT;
+
+-- On a cloud server: what waits for the owner's yes (AutomationProposal), and the last yes they gave (AutomationApproval).
+ALTER TABLE sail_custom ADD COLUMN proposal_json TEXT;
+ALTER TABLE sail_custom ADD COLUMN approval_json TEXT;

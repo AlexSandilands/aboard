@@ -620,6 +620,15 @@ export const SailNeed = z.discriminatedUnion("kind", [
     createdBy: z.string(),
     createdAt: z.string(),
   }),
+  /** On a cloud board: an automation an agent wrote, or a change to one, that waits for the owner's yes. */
+  z.object({
+    kind: z.literal("automation_request"),
+    automation: z.string(),
+    name: z.string(),
+    change: z.boolean(),
+    createdBy: z.string(),
+    createdAt: z.string(),
+  }),
   z.object({
     kind: z.literal("setup"),
     automation: z.string(),

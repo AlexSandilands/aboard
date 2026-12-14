@@ -59,6 +59,7 @@ import type { ImageCopiesService } from "./imageCopies.ts";
 import type { SecretsService } from "./secrets.ts";
 import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
+import type { AutomationRequestsService } from "./automationRequests.ts";
 import type { RecurringService } from "./recurring.ts";
 import type { LogbookService } from "./logbook.ts";
 import type { DigestsService } from "./digests.ts";
@@ -109,6 +110,7 @@ export interface Services {
   sail: SailService;
   recurring: RecurringService;
   customAutomations: CustomAutomationsService;
+  automationRequests: AutomationRequestsService;
   digests: DigestsService;
   logbook: LogbookService;
   stats: StatsService;

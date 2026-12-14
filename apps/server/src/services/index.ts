@@ -44,6 +44,7 @@ import { createHeldIntentsService } from "./heldIntents.ts";
 import { createHoldsService } from "./holds.ts";
 import { createWorkingCopiesService } from "./workingCopies.ts";
 import { createCustomAutomationsService } from "./customAutomations.ts";
+import { createAutomationRequestsService } from "./automationRequests.ts";
 import { createDigestsService } from "./digests.ts";
 import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
@@ -335,6 +336,32 @@ export function createServices(deps: ServiceDeps): Services {
   const devices = createDevicesService(core);
   const fleet = createFleetService(core);
   const joinCodes = createJoinCodesService(core, { devices, fleet });
+  const sail = createSailService(core, {
+    automations,
+    agents: !inCloud,
+    notifications,
+    workPlaces,
+    services: () => all!,
+    // Recurring rules keep their own schedule, and custom automations only act on what happens from now: switching
+    // one on, or lifting Pause Sail, doesn't catch up.
+    onEnabled: (automation, projectIds) => {
+      if (automation === SAIL_RECURRING) recurring.restart(projectIds);
+      const customId = customAutomationId(automation);
+      if (customId) customAutomations.rearm(customId, projectIds);
+    },
+    onEpicOwnSetting: (automation, epicIds) => {
+      const customId = customAutomationId(automation);
+      if (customId) customAutomations.inheritEpicArming(customId, epicIds);
+    },
+    onEpicEnabled: (automation, epicIds) => {
+      const customId = customAutomationId(automation);
+      if (customId) customAutomations.rearm(customId, epicIds.map(epicArmKey));
+    },
+    plannedTasks: (projectIds) =>
+      projectIds.flatMap((projectId) => tasks.service.summaries({ projectId, status: "planned" })),
+    // A runner's own runs go to its board through the log; its board counts failures and pauses.
+    ...(role === "runner" ? { runWritten: (run) => workingCopies.logRun(run), autoPause: false } : {}),
+  });
   all = {
     projects,
     tasks: tasks.service,
@@ -400,34 +427,16 @@ export function createServices(deps: ServiceDeps): Services {
       },
       ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
     }),
-    sail: createSailService(core, {
-      automations,
-      agents: !inCloud,
-      notifications,
-      workPlaces,
-      services: () => all!,
-      // Recurring rules keep their own schedule, and custom automations only act on what happens from now: switching
-      // one on, or lifting Pause Sail, doesn't catch up.
-      onEnabled: (automation, projectIds) => {
-        if (automation === SAIL_RECURRING) recurring.restart(projectIds);
-        const customId = customAutomationId(automation);
-        if (customId) customAutomations.rearm(customId, projectIds);
-      },
-      onEpicOwnSetting: (automation, epicIds) => {
-        const customId = customAutomationId(automation);
-        if (customId) customAutomations.inheritEpicArming(customId, epicIds);
-      },
-      onEpicEnabled: (automation, epicIds) => {
-        const customId = customAutomationId(automation);
-        if (customId) customAutomations.rearm(customId, epicIds.map(epicArmKey));
-      },
-      plannedTasks: (projectIds) =>
-        projectIds.flatMap((projectId) => tasks.service.summaries({ projectId, status: "planned" })),
-      // A runner's own runs go to its board through the log; its board counts failures and pauses.
-      ...(role === "runner" ? { runWritten: (run) => workingCopies.logRun(run), autoPause: false } : {}),
-    }),
+    sail,
     recurring,
     customAutomations,
+    automationRequests: createAutomationRequestsService(core, {
+      inCloud,
+      customAutomations,
+      sail,
+      settings,
+      notifications,
+    }),
     suggestions: createSuggestionsService(core, {
       settings,
       projects,

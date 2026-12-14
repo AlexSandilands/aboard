@@ -204,7 +204,6 @@ describe("MCP on a cloud server", () => {
     ["message_task_thread", { task: "#1", text: "hi" }],
     ["get_session_transcript", { task: "#1" }],
     ["start_review", { task: "#1" }],
-    ["draft_automation", { automation: {} }],
     ["link", { task: "#1", agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/x" } }],
   ])("%s answers NEEDS_RUNNER", async (name, args) => {
     await call("add_to_backlog", { repository, title: "First" });

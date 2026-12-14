@@ -18,7 +18,41 @@ import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { FRESH_BUDGETS_PER_PR, freshBudgetRefusal } from "../../sail/automations/fixPrs.ts";
-import { actorField, boardUrl, run, taskField, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
+import {
+  actorField,
+  boardUrl,
+  inCloud,
+  run,
+  taskField,
+  taskResult,
+  textResult,
+  type ToolRegistrar,
+} from "../shared.ts";
+
+/** What an automation is written as, for the tools that take one. */
+export const automationField = z
+  .record(z.string(), z.unknown())
+  .describe(
+    "The automation as a shared automation file (format and version are filled in). Fields: name (up to 80 " +
+      "characters); description (what it does, for the user); trigger, one of {kind: 'status_change', to, " +
+      "from?} (statuses backlog|planned|in_progress|review|done), {kind: 'pr_event', event: " +
+      "linked|new_head|checks_failing|conflict|merged}, {kind: 'stale', status, hours}, {kind: " +
+      "'blocker_finished'} or {kind: 'schedule', schedule: {kind: 'weekly', days: [0-6, 0 is Sunday], time: " +
+      "'HH:MM'} | {kind: 'hourly', everyHours} | {kind: 'minutes', everyMinutes (5-1440)}}; filters: {labels, " +
+      "epicTasks?: false to skip tasks in epics} (not for a schedule; where it runs, projects and epics, is " +
+      "the user's to pick, so never name them; a change with replaces keeps the automation's own epicTasks); action, one of {kind: 'agent', prompt, skill?, model?: {tier: light|standard|deep} " +
+      "(omit it to inherit the automation's Model setting, then the task's), " +
+      "onPrBranch?, allowedTools?: ['mcp__server__tool'], check?: {language, body, timeoutSeconds?}, " +
+      "untrustedItems?}, {kind: 'shell', command, timeoutSeconds?} or {kind: 'script', language: " +
+      "python|node|powershell|sh, body, timeoutSeconds?}; inputs: [{name, label, type: text|number|boolean, " +
+      "default}] for values the user picks; slots: [{name, label, description}] for tools the agent needs from " +
+      "the user's own MCP servers (agent only; never name a server in the prompt; they run on the provider " +
+      "the user chose for their own MCP servers, so never set mcpProvider). A prompt reads " +
+      "{{task.title}}, {{task.number}}, {{task.id}}, {{task.status}}, {{pr.url}}, {{project.name}}, " +
+      "{{project.path}}, {{project.repo_url}}, {{automation.name}}, {{inputs.<name>}} and {{vars.<name>}} " +
+      "(the user's variables, such as a Jira key); a command or script reads them as environment variables " +
+      "or JSON on stdin, never as {{...}}.",
+  );
 
 /** One line per variable the draft reads that some project has no value for, or none. */
 function missingVariables(services: Services, draft: AutomationDraft): string[] {
@@ -136,6 +170,8 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
       }),
   );
 
+  // A board in the cloud has its own, which saves the automation switched off (tools/automations.ts).
+  if (inCloud(ctx)) return;
   server.registerTool(
     "draft_automation",
     {
@@ -151,29 +187,7 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
         "and say they must review it; never claim it is set up or changed. A draft with problems is refused with every " +
         "problem listed: fix them all and call again. Each call makes a new draft.",
       inputSchema: {
-        automation: z
-          .record(z.string(), z.unknown())
-          .describe(
-            "The automation as a shared automation file (format and version are filled in). Fields: name (up to 80 " +
-              "characters); description (what it does, for the user); trigger, one of {kind: 'status_change', to, " +
-              "from?} (statuses backlog|planned|in_progress|review|done), {kind: 'pr_event', event: " +
-              "linked|new_head|checks_failing|conflict|merged}, {kind: 'stale', status, hours}, {kind: " +
-              "'blocker_finished'} or {kind: 'schedule', schedule: {kind: 'weekly', days: [0-6, 0 is Sunday], time: " +
-              "'HH:MM'} | {kind: 'hourly', everyHours} | {kind: 'minutes', everyMinutes (5-1440)}}; filters: {labels, " +
-              "epicTasks?: false to skip tasks in epics} (not for a schedule; where it runs, projects and epics, is " +
-              "the user's to pick, so never name them; a change with replaces keeps the automation's own epicTasks); action, one of {kind: 'agent', prompt, skill?, model?: {tier: light|standard|deep} " +
-              "(omit it to inherit the automation's Model setting, then the task's), " +
-              "onPrBranch?, allowedTools?: ['mcp__server__tool'], check?: {language, body, timeoutSeconds?}, " +
-              "untrustedItems?}, {kind: 'shell', command, timeoutSeconds?} or {kind: 'script', language: " +
-              "python|node|powershell|sh, body, timeoutSeconds?}; inputs: [{name, label, type: text|number|boolean, " +
-              "default}] for values the user picks; slots: [{name, label, description}] for tools the agent needs from " +
-              "the user's own MCP servers (agent only; never name a server in the prompt; they run on the provider " +
-              "the user chose for their own MCP servers, so never set mcpProvider). A prompt reads " +
-              "{{task.title}}, {{task.number}}, {{task.id}}, {{task.status}}, {{pr.url}}, {{project.name}}, " +
-              "{{project.path}}, {{project.repo_url}}, {{automation.name}}, {{inputs.<name>}} and {{vars.<name>}} " +
-              "(the user's variables, such as a Jira key); a command or script reads them as environment variables " +
-              "or JSON on stdin, never as {{...}}.",
-          ),
+        automation: automationField,
         note: z
           .string()
           .trim()
