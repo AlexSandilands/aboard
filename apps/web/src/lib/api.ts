@@ -1,6 +1,6 @@
 import { attachmentUrl, storageKey, type ApiErrorBody, type ApiErrorCode, type TaskAttachment } from "@repo/contracts";
 import { OFFLINE_MESSAGE } from "~/state/connection.logic";
-import { isReadOnly } from "~/state/connection";
+import { isOffline } from "~/state/connection";
 import { onBoard } from "./boardAddress";
 import { loadServerRole } from "./serverRole";
 import { needsSignIn, signInUrl } from "./signIn.logic";
@@ -57,7 +57,7 @@ export function iconCandidateSrc(projectId: string, path: string): string {
 
 /** Refuses an edit while a cloud board is offline, rather than leave it to a request that can't arrive. */
 function assertOnline(): void {
-  if (isReadOnly()) throw new ApiError("CONFLICT", OFFLINE_MESSAGE, 0);
+  if (isOffline()) throw new ApiError("CONFLICT", OFFLINE_MESSAGE, 0);
 }
 
 /** Takes the browser to a cloud server's sign-in when its session is over. The request still fails as it would. */
