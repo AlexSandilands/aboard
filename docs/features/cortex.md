@@ -308,12 +308,22 @@ one part the maker says for itself, and it only ever makes a task wait.
 | `spoken` | The connector called `approve_task` |
 | `before_gate` | The task is older than the gate (migration 074) |
 
-Choosing a machine approves nothing, and neither does marking a plan step as started, as they start no agent.
+Choosing a machine approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
+**Up next** has no Start button while a task needs approval, so it isn't taken for one.)
 
-**What asks.** `approvals.start(taskId)` stands before every start. From the owner it approves; from anyone else an
-unapproved task is refused with `NEEDS_APPROVAL` (HTTP 409). Sail asks `needsApproval(task)` first and leaves the task
-alone, with no failed run: Start planned, task sessions, Fix PRs, and a custom automation that runs an agent on the
-task, whose event waits for the approval. Epics and manual tasks have no approval, since nothing starts on them.
+**A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes, its project
+and its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
+the board's starts, and as `version` in `approve_task`. If the task has changed since, the yes is refused with `CONFLICT`.
+
+**What asks.** `approvals.start` stands before every start. From the owner it approves. Anyone else is refused with
+`NEEDS_APPROVAL` (HTTP 409), except to hand an approved, unfinished task to the machine it is set to run on: a thread's first
+message is written by whoever starts it, so only the owner starts one. Sail asks `isUnapproved(task)` first and leaves
+the task alone, with no failed run: Start planned, task sessions, Review PRs, Fix PRs, the board's reviewer, and a custom
+automation that runs an agent on the task, whose event waits for the approval.
+
+`isUnapproved` and the service don't look at the status, since anyone can finish a task or mark it manual. `gate.needed`
+does: it is what the board and agents are shown, and a finished, archived or manual task asks for nothing. An epic has no
+gate, and only the owner starts a thread on one.
 
 **What takes it back.** An approval is stored with a fingerprint of what it was for: the title, the description, the
 plan's context, phases and steps, the project and the machine. Before every write commits, the fingerprint of each changed task is taken
@@ -323,10 +333,15 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
   does a plan written again in the same words. The owner's own edit keeps it.
 - Progress, step notes and their images, task notes, labels, the tier and the flag aren't in the fingerprint.
 - After that nothing cancels it. A started task that was changed is marked `drifted`, so moving it back to Planned
-  doesn't pass off the new text as approved.
+  doesn't pass off the new text as approved. No machine takes one that was changed before any machine had it.
+- A held task is where it was sent, so another default machine for its project changes nothing for it.
+- A move that [waits for a held task](fleet.md#archiving-deleting-and-moving-a-held-task) is made as whoever asked for it
+  (`held_intents.requester_json`), not as whoever takes the task back.
 
 **On a machine.** A held task carries its approval to the machine (`runner_state["approvals"]` says it has a gate), whose own Sail
-checks it too. The machine takes the board's word for it, if its copy still has the text that was approved. A task made
+checks it too. The machine takes the board's word for it, if its copy still has the text that was approved, and keeps its
+own mark that the task was changed there until the owner says a new yes. When an approval is given, cancelled or marked
+on the board, the machine hears of it in an edit of its own (`approvals.changed`). A task made
 there by an agent arrives unapproved. Edits still on their way to the machine don't count as changes made there.
 
 **A backup** holds both columns. Restored by anyone but the owner, or brought over from another board, no task keeps an

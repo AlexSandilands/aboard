@@ -83,9 +83,9 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
   app.post(
     "/api/tasks/:id/hold",
     handle(async (c) => {
-      const { machineId } = await parseBody(c, HandOverInput);
+      const { machineId, approving } = await parseBody(c, HandOverInput);
       // Its machine may start it at once, so handing it over by hand is a start.
-      services.approvals.start(taskId(c));
+      services.approvals.start(taskId(c), { seen: approving, machineId });
       return c.json(await integrations.fleetSync.handOver(taskId(c), machineId, actorOf(c)));
     }),
   );

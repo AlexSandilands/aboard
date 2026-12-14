@@ -16,7 +16,7 @@ import {
   describeMissingVariables,
   effectiveVariables,
   missingVariables,
-  needsApproval,
+  isUnapproved,
   variablesNamedBy,
   customValues,
   prLinksOf,
@@ -480,7 +480,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       const byId = new Map(tasks.map((t) => [t.id, t]));
       // An agent on an unapproved task would read and act on what nobody vouched for; the event waits for the approval.
       const eligible = tasks.filter(
-        (task) => customTaskMatches(filters, task, ownEpics) && !(isAgent && needsApproval(task)),
+        (task) => customTaskMatches(filters, task, ownEpics) && !(isAgent && isUnapproved(task)),
       );
       const scopeChanged = services.customAutomations.scopeChangedAt([
         ...eligible.map((t) => t.id),
@@ -641,7 +641,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
               : {}),
           };
         }
-        if (needsApproval(task)) {
+        if (isUnapproved(task)) {
           return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: it needs approval` };
         }
         const prompt = customAgentPrompt(custom, values, task, services.tasks.detail(task.id).description);

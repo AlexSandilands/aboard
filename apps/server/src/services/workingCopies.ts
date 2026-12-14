@@ -370,7 +370,7 @@ export function createWorkingCopiesService(
         return call(sail.retry.bind(sail));
       case "sail.dismiss":
         return call(sail.dismiss.bind(sail));
-      case "approvals.approve":
+      case "approvals.changed":
         // The request's `approval` says it.
         return;
       case "taskSessions.request": {
@@ -598,7 +598,7 @@ export function createWorkingCopiesService(
         copies.deleteState(leavingKey(saved.id));
         if (request.approval !== undefined) {
           copies.setState(GATED_STATE, "1");
-          deps.services().approvals.fromBoard(saved.id, request.approval);
+          deps.services().approvals.fromBoard(saved.id, request.approval, { handedOver: true });
         }
         fx.task(saved.id);
         return { head: copies.head() };

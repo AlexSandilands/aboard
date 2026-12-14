@@ -468,9 +468,11 @@ describe("summarizeSection", () => {
 
   it("sail says first that the task needs approval", () => {
     const origin = { kind: "client", id: "d1", name: "laptop", cameFrom: null } as const;
-    const gate = { origin, approval: null, needed: true };
+    const gate = { origin, approval: null, needed: true, version: "v1" };
     expect(summarizeSection("sail", task({ sail: true, gate }))).toBe("Needs approval · May start");
-    expect(summarizeSection("sail", task({ sail: true, gate: { ...gate, needed: false } }))).toBe("May start");
+    expect(summarizeSection("sail", task({ sail: true, gate: { ...gate, needed: false, version: null } }))).toBe(
+      "May start",
+    );
   });
 
   it("sail says what it may do with the task", () => {

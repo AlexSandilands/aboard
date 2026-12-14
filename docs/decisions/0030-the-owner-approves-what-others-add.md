@@ -20,9 +20,11 @@ the same agent that read it. The actor name an agent gives is free text, so it p
   email waits whoever makes it.
 - **Only the owner approves, in two ways.** Starting an agent on it from the board approves and starts in one click.
   The connector passes on a spoken yes with a tool no other credential is offered.
-- **The yes is for what was read.** Until the task starts, a change by anyone else to its title, description, plan, project
+- **The yes is for what was read.** It names the version of the task that was shown, and is refused if that has changed. Until the task starts, a change by anyone else to its title, description, plan, project
   or machine takes the approval back. Progress, notes, labels and the model tier don't. Once it has started, nothing its agent does
   takes it back.
+- **Only the owner starts a thread.** Whoever starts one writes its first message, which no approval of the task covers.
+  Others can only have an approved task go to the machine it is set to run on, as Sail does.
 - **The check is in the services**, below REST, MCP and Sail, and a machine makes it again for the tasks it holds.
 - **Tasks from before the gate count as approved.**
 

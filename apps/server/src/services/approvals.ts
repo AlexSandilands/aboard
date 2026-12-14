@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   isGated,
   notStartedYet,
@@ -19,16 +19,48 @@ import { currentRequester, isOwner } from "./requester.ts";
 // make any task and flag it for Sail; nothing starts on it until the owner has said yes, which is recorded here with the
 // credential it came with. A machine of such a board keeps the same record of the tasks it holds, on the board's word.
 
+const fingerprint = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("base64url");
+
 /** What the owner reads before saying yes, as one fingerprint: the title, the description and the plan, without its progress. */
 export function contentOf(repos: Repos, task: TaskRecord): string {
   const steps = repos.plans.stepsFor([task.id]);
   const phases = repos.plans
     .phasesFor([task.id])
     .map((phase) => [phase.title, steps.filter((s) => s.phaseId === phase.id).map((s) => s.title)]);
-  return createHash("sha256")
-    .update(JSON.stringify([task.title, task.description ?? "", task.planContext ?? "", phases]))
-    .digest("base64url");
+  return fingerprint([task.title, task.description ?? "", task.planContext ?? "", phases]);
 }
+
+/** Where the task goes when it starts: its project, and the machine chosen for it or for the project. */
+const placeOn = (repos: Repos, task: TaskRecord): string =>
+  `${task.projectId}\n${task.runOn ?? repos.projects.get(task.projectId)?.runOn ?? ""}`;
+
+/**
+ * Whether the owner's yes covers nothing a start would use: there is none, or an agent moved the task out of Planned
+ * and rewrote it without it ever having been on a machine.
+ */
+export const isUncovered = (repos: Repos, task: TaskRecord): boolean =>
+  !task.approval || (repos.inCloud && task.approval.drifted && !task.ranOn);
+
+/**
+ * `TaskGate.version`: what a yes to the task would approve now. The steps' notes are in it too. They are where progress
+ * is written, so a change to them cancels no approval, but nobody should say yes to notes they haven't seen.
+ */
+export function versionOf(
+  repos: Repos,
+  task: TaskRecord,
+  phases: ReadonlyArray<{ title: string; steps: ReadonlyArray<{ title: string; notes: string | null }> }>,
+): string | null {
+  if (!repos.inCloud || !isUncovered(repos, task)) return null;
+  const plan = phases.map((phase) => [phase.title, phase.steps.map((s) => [s.title, s.notes ?? ""])]);
+  const text = [task.title, task.description ?? "", task.planContext ?? "", plan, placeOn(repos, task)];
+  return fingerprint(text).slice(0, VERSION_LENGTH);
+}
+/** Long enough that nobody writes another text with the same one, short enough for an agent to copy. */
+const VERSION_LENGTH = 16;
+
+/** A machine's: the yes whose task was changed there since, so the board's older word on it doesn't bring it back. */
+const overruledKey = (taskId: string): string => `overruled:${taskId}`;
+const overruled = (approval: Pick<CopiedApproval, "at">, content: string): string => `${approval.at}\n${content}`;
 
 export interface ApprovalsService {
   /** Whether this server has the gate: a cloud board, and a machine of one. */
@@ -37,23 +69,25 @@ export interface ApprovalsService {
   forNew(made: { imports: string | null; cameFrom: CameFrom | undefined }): Pick<TaskRecord, "origin" | "approval">;
   /**
    * Records the owner's yes on a task: from the board, signed in, or passed on by the connector. Refused for
-   * every other credential, since an agent could otherwise approve what it wrote itself.
+   * every other credential, since an agent could otherwise approve what it wrote itself. `seen` is the `gate.version`
+   * they were shown: a task that has changed since throws CONFLICT.
    */
-  approve(taskId: string): TaskDetail;
+  approve(taskId: string, seen: string): TaskDetail;
   /**
-   * Asked before anything starts on a task. The owner's own Start approves it; for anyone else a task without the
-   * owner's approval throws NEEDS_APPROVAL.
+   * Asked before anything starts on a task. The owner's own start approves what they were looking at (`seen`, as for
+   * `approve`). Anyone else may only send a task the owner approved to the machine it is set to run on (`machineId`):
+   * a thread's first message is written by whoever starts it, so nobody else starts one.
    */
-  start(taskId: string): void;
-  /** Throws NEEDS_APPROVAL for a task the owner hasn't approved. Changes nothing. */
+  start(taskId: string, opts: { seen?: string | undefined; machineId?: string }): void;
+  /** Throws NEEDS_APPROVAL for a task the owner hasn't approved, whatever its status. Changes nothing. */
   assertApproved(taskId: string): void;
   /** The approval as a held task's machine is told it; undefined on a server without the gate. */
   toMachine(taskId: string): CopiedApproval | null | undefined;
   /**
    * A machine's side: takes the board's word on a task it holds. Inside the write that changed the task, if one did.
-   * A yes to other text than the task has here is left out.
+   * A yes to other text than the task has here is left out. `handedOver`: the task comes with it.
    */
-  fromBoard(taskId: string, approval: CopiedApproval | null): void;
+  fromBoard(taskId: string, approval: CopiedApproval | null, opts?: { handedOver: boolean }): void;
   /**
    * A machine's log entry was written over its task. `plan`: what it says of the plan, `echoed` for the outcome of a
    * plan this board sent there, `written` for one written there. `behind`: edits made here hadn't reached it yet.
@@ -67,7 +101,12 @@ export interface ApprovalsService {
 
 export function createApprovalsService(
   core: Core,
-  deps: { role: "board" | "runner" | "cortex"; detail: (taskId: string) => TaskDetail },
+  deps: {
+    role: "board" | "runner" | "cortex";
+    detail: (taskId: string) => TaskDetail;
+    /** Called once an approval is queued for a machine, so it is sent without waiting for the next poll. */
+    onQueued?: (machineId: string) => void;
+  },
 ): ApprovalsService {
   const { repos } = core;
   const inCloud = deps.role === "cortex";
@@ -77,10 +116,33 @@ export function createApprovalsService(
   const rewritten = new Set<string>();
   /** Tasks in the current write whose machine hasn't taken every edit made here: its copy is behind, not changed. */
   const behind = new Set<string>();
+  /** Machines with an approval to send once the current write commits. */
+  const queued = new Set<string>();
 
   /** A machine decides neither the project nor where a task runs, and names projects by ids of its own. */
-  const placeOf = (task: TaskRecord): string | null =>
-    inCloud ? `${task.projectId}\n${task.runOn ?? repos.projects.get(task.projectId)?.runOn ?? ""}` : null;
+  const placeOf = (task: TaskRecord): string | null => (inCloud ? placeOn(repos, task) : null);
+
+  /**
+   * Has the machine holding a task hear what became of its approval: that can change without an edit of the task's own
+   * to carry it. What is sent is read as it goes (`toMachine`), so nothing is in the edit itself.
+   */
+  const tell = (taskId: string): void => {
+    const hold = inCloud ? repos.holds.get(taskId) : null;
+    if (!hold) return;
+    repos.holds.insertEdit({
+      id: randomUUID(),
+      taskId,
+      machineId: hold.machineId,
+      op: "approvals.changed",
+      args: [],
+      ids: [],
+      references: [],
+      eventIds: [],
+      settledHead: null,
+      createdAt: core.now().toISOString(),
+    });
+    queued.add(hold.machineId);
+  };
 
   const sealed = (task: TaskRecord, approval: StoredApproval): StoredApproval => ({
     ...approval,
@@ -92,9 +154,20 @@ export function createApprovalsService(
   const refusal = (task: TaskRecord): AppError =>
     new AppError(
       "NEEDS_APPROVAL",
-      `${taskLabel(task)} needs approval: nothing starts on it until the user has read it and approved it, with Start on ` +
-        "the board or by telling their connector. Don't start it another way.",
+      `${taskLabel(task)} needs approval: nothing starts on it until the user has read it and approved it, by starting ` +
+        "a thread from its hand-off menu on the board or by telling their connector. Don't start it another way.",
     );
+
+  const assertSeen = (task: TaskRecord, seen: string | undefined): void => {
+    if (seen === deps.detail(task.id).gate?.version) return;
+    throw new AppError(
+      "CONFLICT",
+      `${taskLabel(task)} changed since it was read, so it isn't approved. ` +
+        (isOwner()
+          ? "Close this, read what it says now and start it again."
+          : "Read it again, and ask the user again."),
+    );
+  };
 
   /**
    * Before every write commits: a task not started yet loses its approval when what was approved changes, unless the
@@ -104,9 +177,12 @@ export function createApprovalsService(
     const owner = isOwner();
     for (const task of repos.tasks.getMany(tasks)) {
       const { approval } = task;
-      if (!approval || task.kind === "epic" || behind.has(task.id)) continue;
+      // A plan written on its machine is a change however far behind the rest of the machine's copy is.
+      if (!approval || task.kind === "epic" || (behind.has(task.id) && !rewritten.has(task.id))) continue;
       const started = !notStartedYet(task.status);
       const next = sealed(task, approval);
+      // A held task is where it was sent: its project's choice of machine is for those that haven't gone yet.
+      if (inCloud && approval.place !== null && repos.holds.get(task.id)) next.place = approval.place;
       const changed =
         approval.content !== next.content ||
         approval.place !== next.place ||
@@ -117,8 +193,16 @@ export function createApprovalsService(
         repos.tasks.setApproval(task.id, null);
         // A machine's own log would reach the board as news of its own, which says it already.
         if (inCloud) fx.log(task.id, currentRequester()?.name ?? "board", "approval_cancelled");
-        else fx.task(task.id);
-      } else repos.tasks.setApproval(task.id, owner ? next : { ...approval, drifted: true });
+        else {
+          repos.workingCopies.setState(overruledKey(task.id), overruled(approval, next.content!));
+          fx.task(task.id);
+        }
+        tell(task.id);
+      } else if (owner) repos.tasks.setApproval(task.id, next);
+      else {
+        repos.tasks.setApproval(task.id, { ...approval, drifted: true });
+        tell(task.id);
+      }
     }
     echoes.clear();
     rewritten.clear();
@@ -128,6 +212,11 @@ export function createApprovalsService(
   const on = (): boolean => repos.gated();
   core.beforeCommit((marks, fx) => {
     if (on()) review(marks, fx);
+  });
+  core.afterCommit(() => {
+    const machines = [...queued];
+    queued.clear();
+    for (const id of machines) deps.onQueued?.(id);
   });
 
   const taskOf = (id: string): TaskRecord => {
@@ -142,6 +231,7 @@ export function createApprovalsService(
       const at = core.now().toISOString();
       repos.tasks.setApproval(task.id, sealed(task, { how, by, at, content: null, place: null, drifted: false }));
       fx.log(task.id, how === "start" ? "user" : (by?.name ?? "user"), "approved", { how });
+      tell(task.id);
     });
 
   const service: ApprovalsService = {
@@ -161,7 +251,7 @@ export function createApprovalsService(
       return { origin, approval: { how: "own", by, at, content: null, place: null, drifted: false } };
     },
 
-    approve(taskId) {
+    approve(taskId, seen) {
       const by = currentRequester();
       if (!inCloud) throw new AppError("VALIDATION", "Only a board in the cloud has tasks to approve");
       if (by?.kind !== "owner" && by?.kind !== "connector") {
@@ -181,51 +271,67 @@ export function createApprovalsService(
         throw new AppError("VALIDATION", `${taskLabel(task)} ${why}`);
       }
       // Said again, it stays as first recorded, unless the task has changed since.
-      if (!task.approval || task.approval.drifted) record(task, by.kind === "owner" ? "start" : "spoken");
+      if (isUncovered(repos, task)) {
+        assertSeen(task, seen);
+        record(task, by.kind === "owner" ? "start" : "spoken");
+      }
       return deps.detail(taskId);
     },
 
-    start(taskId) {
+    start(taskId, { seen, machineId }) {
       if (!on()) return;
       const task = taskOf(taskId);
-      if (!isGated(task)) return;
       if (inCloud && isOwner()) {
-        if (!task.approval || task.approval.drifted) service.approve(taskId);
-      } else service.assertApproved(taskId);
+        // A follow-up on a finished task is a start as well. An epic, a manual task and an archived one have nothing
+        // to approve, and no machine takes them.
+        if (task.kind === "epic" || task.manual || task.archivedAt !== null || !isUncovered(repos, task)) return;
+        assertSeen(task, seen);
+        record(task, "start");
+        return;
+      }
+      service.assertApproved(taskId);
+      const only = (what: string) => new AppError("NEEDS_APPROVAL", `Only the user ${what}, signed in on the board`);
+      if (machineId === undefined) throw only(`starts a thread on ${taskLabel(task)}`);
+      // Not asked of the status: anyone can finish a task, or mark it manual, and nobody read it for that.
+      if (!isGated(task)) throw only(`hands ${taskLabel(task)} over as it is`);
+      const chosen = task.runOn ?? repos.projects.get(task.projectId)?.runOn ?? null;
+      if (machineId !== chosen) throw only(`chooses the machine ${taskLabel(task)} runs on`);
     },
 
     assertApproved(taskId) {
       if (!on()) return;
       const task = taskOf(taskId);
-      if (!isGated(task)) return;
-      if (!task.approval) throw refusal(task);
-      // Moved out of Planned by an agent and rewritten there, without ever having been started on a machine.
-      if (inCloud && task.approval.drifted && !task.ranOn) throw refusal(task);
+      if (task.kind !== "epic" && isUncovered(repos, task)) throw refusal(task);
     },
 
     toMachine(taskId) {
       if (!inCloud) return undefined;
       const task = repos.tasks.getAny(taskId);
       if (!task?.approval) return null;
-      return { content: contentOf(repos, task) };
+      return { content: contentOf(repos, task), at: task.approval.at, drifted: task.approval.drifted };
     },
 
-    fromBoard(taskId, approval) {
+    fromBoard(taskId, approval, { handedOver } = { handedOver: false }) {
       if (deps.role !== "runner") return;
       core.write((fx) => {
         const task = repos.tasks.getAny(taskId);
         if (!task) return;
         const content = contentOf(repos, task);
+        if (handedOver) repos.workingCopies.deleteState(overruledKey(taskId));
+        // Said before the board heard of the change made here, which is the one that takes it back.
+        const stale =
+          approval !== null && repos.workingCopies.state(overruledKey(taskId)) === overruled(approval, content);
         if (!approval) repos.tasks.setApproval(taskId, null);
-        else if (approval.content === content) {
-          const at = core.now().toISOString();
+        else if (approval.content === content && !stale) {
+          // The same yes as before leaves the task as changed as it was here; only a new one covers what it says now.
+          const same = !handedOver && task.approval?.at === approval.at && task.approval.drifted;
           repos.tasks.setApproval(taskId, {
             how: "start",
             by: null,
-            at,
+            at: approval.at,
             content,
             place: placeOf(task),
-            drifted: false,
+            drifted: approval.drifted || same,
           });
           echoes.add(taskId);
         }

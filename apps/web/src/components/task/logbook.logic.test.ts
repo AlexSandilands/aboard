@@ -61,8 +61,8 @@ describe("describeEvent", () => {
   it("describes the approval gate", () => {
     const text = (type: string, payload?: Record<string, unknown>) => describeEvent(event(type, payload), ctx).text;
     expect(text("approved", { how: "start" })).toBe("approved this by starting it");
-    expect(text("approved", { how: "spoken" })).toBe("passed on your spoken yes, which approved this");
-    expect(text("approval_cancelled")).toBe("changed this before it started, so it needs your approval again");
+    expect(text("approved", { how: "spoken" })).toBe("approved this with your spoken yes");
+    expect(text("approval_cancelled")).toBe("changed this, so approve it again");
   });
 
   it("describes the local review loop", () => {

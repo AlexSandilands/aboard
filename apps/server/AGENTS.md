@@ -44,7 +44,8 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   refused in `withoutComputer`, and a service or route that does it otherwise refuses by itself.
 - On a cloud board nothing starts on a task its owner hasn't approved
   ([Approval](../../docs/features/cortex.md#approval)). A new way to start an agent on a task calls
-  `services.approvals.start` first; one of Sail's checks `needsApproval(task)`. Code that changes tasks for somebody other
+  `services.approvals.start` first; one of Sail's checks
+  `isUnapproved(task)` (not `needsApproval`, which is what to show and follows the status). Code that changes tasks for somebody other
   than the request it runs in says who with `asRequester`.
 - A task a connected machine holds is changed on that machine. Change tasks only through the service methods (they
   are wrapped in `services/heldEdits.ts`, which queues the edit for the machine); a new method that changes a task

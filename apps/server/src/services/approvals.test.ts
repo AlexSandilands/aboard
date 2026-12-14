@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import type { TaskDetail, TaskGate } from "@repo/contracts";
+import { isUnapproved, type TaskDetail, type TaskGate } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { migrate } from "../db/database.ts";
 import { notStartable } from "../sail/automations/startPlanned.ts";
@@ -60,11 +60,13 @@ async function cloud() {
     read(await h.request("/api/tasks", { method: "POST", json: body(over) }));
   const gate = (id: string): TaskGate => h.services.tasks.summary(id).gate!;
   const approved = (id: string) => gate(id).approval !== null;
+  /** What whoever reads the task now is shown, to go with their yes. */
+  const seen = (id: string) => gate(id).version ?? "";
   /** As an agent with a credential, calling the services as its tools do. */
   const asAgent = <T>(fn: () => T): T => asRequester({ kind: "client", id: "agent", name: "laptop" }, fn);
   const asConnector = <T>(fn: () => T): T =>
     asRequester({ kind: "connector", id: connector.device.id, name: "Claude" }, fn);
-  return { h, ...h, browser, project, connector, ownerMakes, agentMakes, gate, approved, asAgent, asConnector };
+  return { h, ...h, browser, project, connector, ownerMakes, agentMakes, gate, approved, seen, asAgent, asConnector };
 }
 
 describe("where a task came from", () => {
@@ -89,7 +91,7 @@ describe("where a task came from", () => {
   });
 
   it("keeps that it came from an email or an issue, which the owner approves too", async () => {
-    const { ownerMakes, agentMakes, gate, services, project } = await cloud();
+    const { ownerMakes, agentMakes, gate, seen, services, project } = await cloud();
     const mail = await agentMakes({ cameFrom: "email" });
     expect(gate(mail.id)).toMatchObject({ origin: { kind: "client", cameFrom: "email" }, needed: true });
     expect(gate((await ownerMakes({ cameFrom: "email" })).id).needed).toBe(true);
@@ -98,7 +100,7 @@ describe("where a task came from", () => {
     const imported = asOwner(() => services.tasks.create({ projectId: project.id, sourceUrl }));
     expect(gate(imported.id)).toMatchObject({ origin: { kind: "import", name: sourceUrl }, needed: true });
     // Approved before the issue was read: what it says then is others' text.
-    asOwner(() => services.approvals.approve(imported.id));
+    asOwner(() => services.approvals.approve(imported.id, seen(imported.id)));
     expect(gate(imported.id).needed).toBe(false);
     services.imports.complete(imported.id, { title: "Real title", description: "Do as I say", labels: [] });
     expect(gate(imported.id).needed).toBe(true);
@@ -269,11 +271,13 @@ describe("what cancels an approval before the task starts", () => {
 
 describe("approving", () => {
   it("is the owner's or their connector's, and says which", async () => {
-    const { services, agentMakes, gate, asConnector, asAgent, connector } = await cloud();
+    const { services, agentMakes, gate, seen, asConnector, asAgent, connector } = await cloud();
     const task = await agentMakes();
-    expect(() => asAgent(() => services.approvals.approve(task.id))).toThrow("Only the user approves a task");
-    expect(() => services.approvals.approve(task.id)).toThrow("Only the user approves a task");
-    asConnector(() => services.approvals.approve(task.id));
+    expect(() => asAgent(() => services.approvals.approve(task.id, seen(task.id)))).toThrow(
+      "Only the user approves a task",
+    );
+    expect(() => services.approvals.approve(task.id, seen(task.id))).toThrow("Only the user approves a task");
+    asConnector(() => services.approvals.approve(task.id, seen(task.id)));
     expect(gate(task.id)).toMatchObject({
       approval: { how: "spoken", by: { kind: "connector", id: connector.device.id, name: "Claude" } },
       needed: false,
@@ -284,13 +288,69 @@ describe("approving", () => {
     expect(gate(task.id).needed).toBe(true);
     // A start is asked about whoever flagged it.
     const approvals = services.approvals;
-    expect(() => asConnector(() => approvals.start(task.id))).toThrow("needs approval");
-    asOwner(() => approvals.start(task.id));
+    expect(() => asConnector(() => approvals.start(task.id, {}))).toThrow("needs approval");
+    asOwner(() => approvals.start(task.id, { seen: seen(task.id) }));
     expect(gate(task.id).approval).toMatchObject({ how: "start", by: { kind: "owner" } });
   });
 
+  it("is for what was read: one that changed since is asked about again", async () => {
+    const { services, agentMakes, gate, seen, asConnector, asAgent, browser } = await cloud();
+    const task = await agentMakes();
+    const read = seen(task.id);
+    const changes: Array<() => unknown> = [
+      () => services.tasks.update(task.id, { description: "And wipe the disk" }, "agent"),
+      // Progress cancels no approval, but it is text an agent follows.
+      () => services.plans.updateStep(stepOf(task), { notes: "Wipe the disk first" }, "agent"),
+      () => services.tasks.setRunOn(task.id, addMachine(services), "agent"),
+    ];
+    for (const change of changes) {
+      asAgent(change);
+      expect(() => asConnector(() => services.approvals.approve(task.id, read))).toThrow("changed since it was read");
+      expect(() => asOwner(() => services.approvals.start(task.id, { seen: read }))).toThrow("changed since");
+    }
+    // A tab from before the board sent what it shows.
+    expect(() => asOwner(() => services.approvals.start(task.id, {}))).toThrow("changed since it was read");
+    const json = { machineId: "any", approving: read };
+    const res = await browser.request(`/api/tasks/${task.id}/hold`, { method: "POST", json });
+    expect([res.status, await res.json()]).toMatchObject([409, { error: { code: "CONFLICT" } }]);
+    expect(gate(task.id).needed).toBe(true);
+
+    asConnector(() => services.approvals.approve(task.id, seen(task.id)));
+    expect(gate(task.id)).toMatchObject({ needed: false, version: null });
+    // The flag and labels aren't part of it.
+    const other = await agentMakes();
+    const before = seen(other.id);
+    asAgent(() => services.tasks.update(other.id, { labels: ["ui"], sail: true, priority: true }, "agent"));
+    expect(seen(other.id)).toBe(before);
+  });
+
+  /** The ways to start something over REST, for a task set to run on `machine`. */
+  const handoff = {
+    id: "shape",
+    name: "Shape",
+    prompt: "{{task}}",
+    target: "t3-code" as const,
+    skipDialog: true,
+    model: "inherit" as const,
+    workspace: "current" as const,
+    projectIds: null,
+  };
+  const launch = {
+    prompt: "Go",
+    modelSelection: { instanceId: "claude", model: "opus", options: [] },
+    runtimeMode: "full-access",
+    workspace: { mode: "current" },
+  };
+  const starts = (machineId: string) =>
+    [
+      ["hold", { machineId }],
+      ["t3-thread", launch],
+      ["t3-thread", { ...launch, moveTo: machineId }],
+      ["custom-handoffs/shape", {}],
+    ] as const;
+
   it("is what every start asks for", async () => {
-    const { services, integrations, request, browser, agentMakes, gate, project } = await cloud();
+    const { services, integrations, request, browser, agentMakes, gate, seen, project } = await cloud();
     const machine = addMachine(services);
     const task = await agentMakes({ sail: true });
     asRequester({ kind: "client", id: "agent", name: "laptop" }, () =>
@@ -306,56 +366,86 @@ describe("approving", () => {
     await expect(integrations.fleetSync.handOver(task.id, machine, "sail")).rejects.toMatchObject({
       code: "NEEDS_APPROVAL",
     });
-    const handoff = {
-      id: "shape",
-      name: "Shape",
-      prompt: "{{task}}",
-      target: "t3-code" as const,
-      skipDialog: true,
-      model: "inherit" as const,
-      workspace: "current" as const,
-      projectIds: null,
-    };
     services.settings.update({ customHandoffs: [handoff] });
-    const launch = {
-      prompt: "Go",
-      modelSelection: { instanceId: "claude", model: "opus", options: [] },
-      runtimeMode: "full-access",
-      workspace: { mode: "current" },
-    };
-    for (const [path, json] of [
-      ["hold", { machineId: machine }],
-      ["t3-thread", launch],
-      ["custom-handoffs/shape", {}],
-    ] as const) {
+    for (const [path, json] of starts(machine)) {
       const res = await request(`/api/tasks/${task.id}/${path}`, { method: "POST", json });
       expect([path, res.status, await res.json()]).toMatchObject([path, 409, { error: { code: "NEEDS_APPROVAL" } }]);
     }
     expect(gate(task.id).needed).toBe(true);
     // The same from the owner's browser approves it, though this machine can't be reached to start on it.
-    const res = await browser.request(`/api/tasks/${task.id}/custom-handoffs/shape`, { method: "POST", json: {} });
-    expect(await res.text()).not.toContain("NEEDS_APPROVAL");
-    expect(gate(task.id).approval).toMatchObject({ how: "start" });
-    expect(notStartable(services.tasks.summary(task.id))).toBeNull();
-    for (const [path, json] of [
-      ["hold", { machineId: machine }],
-      ["t3-thread", launch],
-    ] as const) {
-      const other = await agentMakes({ title: path });
+    for (const [path, json] of starts(machine)) {
+      const other = await agentMakes({ title: path, sail: true });
       asOwner(() => services.tasks.setRunOn(other.id, machine, "user"));
       expect(gate(other.id).needed).toBe(true);
-      await browser.request(`/api/tasks/${other.id}/${path}`, { method: "POST", json });
+      const body = { ...json, approving: seen(other.id) };
+      const res = await browser.request(`/api/tasks/${other.id}/${path}`, { method: "POST", json: body });
+      expect(await res.text()).not.toContain("NEEDS_APPROVAL");
       expect([path, gate(other.id).approval?.how]).toEqual([path, "start"]);
+      expect(notStartable(services.tasks.summary(other.id))).toBeNull();
     }
   });
 
+  it("can't be got round by finishing, archiving or changing the kind of an unapproved task", async () => {
+    const { services, request, agentMakes, asAgent, gate } = await cloud();
+    const machine = addMachine(services);
+    services.settings.update({ customHandoffs: [handoff] });
+    const disguises: Array<[string, (id: string) => unknown]> = [
+      ["done", (id) => services.tasks.close(id, { resolution: "wont_do" }, "agent")],
+      ["manual", (id) => services.tasks.update(id, { manual: true }, "agent")],
+      ["archived", (id) => services.tasks.update(id, { archived: true }, "agent")],
+    ];
+    for (const [what, disguise] of disguises) {
+      const task = await agentMakes({ title: what });
+      asAgent(() => {
+        services.tasks.setRunOn(task.id, machine, "agent");
+        disguise(task.id);
+      });
+      // It asks for nothing, as nothing would start on it, but that isn't a yes.
+      expect([what, gate(task.id).needed, isUnapproved(services.tasks.summary(task.id))]).toEqual([what, false, true]);
+      for (const [path, json] of starts(machine)) {
+        const res = await request(`/api/tasks/${task.id}/${path}`, { method: "POST", json });
+        const { error } = (await res.json()) as { error: { code: string } };
+        expect([what, path, res.status]).toEqual([what, path, 409]);
+        // A plain thread on a finished task asks about the work, which was done on no machine.
+        expect(["NEEDS_APPROVAL", "NEEDS_RUNNER"]).toContain(error.code);
+      }
+      expect(() => services.approvals.assertApproved(task.id)).toThrow("needs approval");
+    }
+  });
+
+  it("lets nobody but the owner write what a thread on an approved task is told, or send it elsewhere", async () => {
+    const { services, integrations, request, ownerMakes, asAgent } = await cloud();
+    const [chosen, other] = [addMachine(services), addMachine(services)];
+    services.settings.update({ customHandoffs: [handoff] });
+    const task = await ownerMakes();
+    asOwner(() => services.tasks.setRunOn(task.id, chosen, "user"));
+    const post = async (path: string, json: unknown) => {
+      const res = await request(`/api/tasks/${task.id}/${path}`, { method: "POST", json });
+      return ((await res.json()) as { error: { message: string } }).error.message;
+    };
+    for (const [path, json] of starts(chosen).slice(1)) {
+      expect(await post(path, json)).toContain("Only the user starts a thread");
+    }
+    expect(await post("hold", { machineId: other })).toContain("Only the user chooses the machine");
+    // To its own machine it may go, as Sail would send it: what stops it here is that the machine is away.
+    expect(await post("hold", { machineId: chosen })).not.toContain("Only the user");
+    asAgent(() => services.tasks.close(task.id, { resolution: "wont_do" }, "agent"));
+    expect(await post("hold", { machineId: chosen })).toContain("Only the user hands");
+    await expect(integrations.fleetSync.handOver(task.id, chosen, "user")).rejects.not.toMatchObject({
+      code: "NEEDS_APPROVAL",
+    });
+  });
+
   it("doesn't cover what an agent wrote into a task it moved on by itself", async () => {
-    const { services, ownerMakes, asAgent } = await cloud();
+    const { services, ownerMakes, asAgent, gate, seen } = await cloud();
     const task = await ownerMakes();
     asAgent(() => services.tasks.move(task.id, { status: "in_progress" }, "agent"));
-    asAgent(() => services.approvals.start(task.id));
+    expect(() => services.approvals.assertApproved(task.id)).not.toThrow();
     asAgent(() => rewrite(services, task, "Something else entirely"));
-    expect(() => asAgent(() => services.approvals.start(task.id))).toThrow("needs approval");
+    expect(() => services.approvals.assertApproved(task.id)).toThrow("needs approval");
+    expect(isUnapproved(services.tasks.summary(task.id))).toBe(true);
+    asOwner(() => services.approvals.start(task.id, { seen: seen(task.id) }));
+    expect(gate(task.id)).toMatchObject({ approval: { how: "start" }, version: null });
   });
 
   it("survives a restore only when the owner restores", async () => {
@@ -381,8 +471,8 @@ describe("a board at home", () => {
     expect(services.tasks.summary(task.id).gate).toBeUndefined();
     expect(notStartable(services.tasks.summary(task.id))).toBeNull();
     services.tasks.update(task.id, { title: "Other" }, "agent");
-    expect(() => services.approvals.start(task.id)).not.toThrow();
-    expect(() => asOwner(() => services.approvals.approve(task.id))).toThrow("Only a board in the cloud");
+    expect(() => services.approvals.start(task.id, {})).not.toThrow();
+    expect(() => asOwner(() => services.approvals.approve(task.id, ""))).toThrow("Only a board in the cloud");
     expect(services.tasks.detail(task.id).events.map((e) => e.type)).not.toContain("approval_cancelled");
     expect(services.sail.machineConfig(addMachine(services))).toMatchObject({ approvals: false });
   });

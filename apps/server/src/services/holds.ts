@@ -322,7 +322,7 @@ export function createHoldsService(
     const sentPlan = edits.some((edit) => edit.op === "plans.setPlan");
     deps.approvals.replayed(task.id, {
       plan: replanned ? (sentPlan ? "echoed" : "written") : null,
-      behind: edits.some((edit) => !done.includes(edit) && edit.op !== "approvals.approve"),
+      behind: edits.some((edit) => !done.includes(edit) && edit.op !== "approvals.changed"),
     });
     if (payload.usage) deps.keepUsage(machine.id, task.id, payload.usage);
     for (const event of payload.events) fx.replay(task.id, event);

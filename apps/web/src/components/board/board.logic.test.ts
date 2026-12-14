@@ -690,8 +690,8 @@ describe("buildLanes: task filters", () => {
     const lanes = buildLanes(
       board([
         task("e", { kind: "epic" }),
-        task("a", { gate: { origin, approval: null, needed: true } }),
-        task("b", { gate: { origin, approval: approved, needed: false } }),
+        task("a", { gate: { origin, approval: null, needed: true, version: "v1" } }),
+        task("b", { gate: { origin, approval: approved, needed: false, version: null } }),
         // A board at home sends no gate at all.
         task("c"),
       ]),

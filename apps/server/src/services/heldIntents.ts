@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { taskLabel, type HeldIntent, type HeldIntentAction, type TaskDetail } from "@repo/contracts";
+import { taskLabel, type HeldIntent, type HeldIntentAction, type Requester, type TaskDetail } from "@repo/contracts";
 import type { HeldIntentArgs, HeldIntentRecord } from "../db/repos/holds.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
+import { asRequester, currentRequester } from "./requester.ts";
 import type { Services } from "./types.ts";
 
 // Archive, delete and move on a task a machine holds (docs/features/fleet.md#archiving-deleting-and-moving-a-held-task).
@@ -16,6 +17,8 @@ import type { Services } from "./types.ts";
 
 /** Who carries out a waiting action, when the Logbook names nobody. */
 const BOARD_ACTOR = "board";
+/** Whose an action is that was asked for before that was recorded, or by nobody in particular. */
+const NOBODY: Requester = { kind: "board", id: null, name: null };
 
 /** The actions done to a project rather than to the task they wait for. */
 export type ProjectIntentAction = "archive_project" | "delete_project";
@@ -177,7 +180,7 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
     });
     if (stillHeld) return false;
     try {
-      carryOut(row);
+      asRequester(row.requester ?? NOBODY, () => carryOut(row));
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       try {
@@ -212,7 +215,18 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
         const groupId = randomUUID();
         const requestedAt = core.now().toISOString();
         for (const taskId of new Set(heldTaskIds)) {
-          repos.holds.insertIntent({ id: randomUUID(), groupId, taskId, targetId, action, args, actor, requestedAt });
+          const requester = currentRequester();
+          repos.holds.insertIntent({
+            id: randomUUID(),
+            groupId,
+            taskId,
+            targetId,
+            action,
+            args,
+            actor,
+            requester,
+            requestedAt,
+          });
           fx.task(taskId);
         }
         fx.log(targetId, actor, "intent_waiting", {
@@ -247,6 +261,7 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
             action,
             args: { projectId },
             actor,
+            requester: currentRequester(),
             requestedAt,
           });
           fx.log(taskId, actor, "intent_waiting", { action, machine: machineOf(taskId), project: projectId });

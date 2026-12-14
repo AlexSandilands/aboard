@@ -444,10 +444,10 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
     case "approved":
       return line(
         "other",
-        str(p.how) === "start" ? "approved this by starting it" : "passed on your spoken yes, which approved this",
+        str(p.how) === "start" ? "approved this by starting it" : "approved this with your spoken yes",
       );
     case "approval_cancelled":
-      return line("other", "changed this before it started, so it needs your approval again");
+      return line("other", "changed this, so approve it again");
     case "renumbered":
       return line("other", `gave this a new number: #${taskNum(p.from) ?? "?"} was taken`);
     default:

@@ -23,6 +23,7 @@ import {
   FindingSeverity,
   isReviewBySlot,
   latestPrReview,
+  isUnapproved,
   notStartedSummary,
   prAutomationsApply,
   prReviewDedupeKey,
@@ -717,6 +718,8 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
       if (task.kind === "epic" || task.manual || task.archivedAt !== null) return [];
       // A PR linked from Backlog or Planned waits for the task to start, as Fix PRs does.
       if (!prAutomationsApply(task.status)) return [];
+      // The reviewer reads the task and checks out its branch: an agent's work, so a start (services/approvals.ts).
+      if (isUnapproved(task)) return [];
       const reviewable = task.links.filter(isPrLink).flatMap((link) => {
         if (!link.snapshot) return [];
         const { state, headOid, headRef, isCrossRepository } = link.snapshot;
@@ -1183,6 +1186,9 @@ function stillWanted(services: Services, candidate: Candidate, data: ReviewData)
   // Moved back to Backlog or Planned since the pass chose it: reviewed once the task starts again.
   if (!prAutomationsApply(task.status)) {
     return { status: "skipped", release: true, summary: notStartedSummary(task.number, task.status) };
+  }
+  if (isUnapproved(task)) {
+    return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: it needs approval` };
   }
   const { state, headOid } = link.snapshot;
   if (state === "merged" || state === "closed") {

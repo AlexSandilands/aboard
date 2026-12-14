@@ -26,7 +26,7 @@ import {
   prFixedReply,
   prFixSessionMarker,
   prQuestionReply,
-  needsApproval,
+  isUnapproved,
   notStartedSummary,
   prAutomationsApply,
   prProblems,
@@ -994,7 +994,7 @@ export const fixPrs = defineAutomation({
         // (Done included, once its tasks are) until the user merges it.
         const epicBranch = task.kind === "epic" ? task.integrationBranch : null;
         // An agent that writes code on an unapproved task would be a start of it (services/approvals.ts).
-        if (task.archivedAt !== null || task.manual || needsApproval(task)) return [];
+        if (task.archivedAt !== null || task.manual || isUnapproved(task)) return [];
         // A task's own PRs wait for the task to start: one linked from Backlog or Planned isn't anyone's work yet.
         if (task.kind === "epic" ? !epicBranch : !prAutomationsApply(task.status)) return [];
         const links = task.links.flatMap((link) => {
@@ -1273,7 +1273,7 @@ export const fixPrs = defineAutomation({
     if (task.kind !== "epic" && !prAutomationsApply(task.status)) {
       return { status: "skipped", release: true, summary: notStartedSummary(task.number, task.status) };
     }
-    if (needsApproval(task)) {
+    if (isUnapproved(task)) {
       return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: it needs approval` };
     }
     const { state, headOid } = link.snapshot;

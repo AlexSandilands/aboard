@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApprovingVersion } from "./approvals.ts";
 import { AgentHarness } from "./agentSessions.ts";
 import { renamedChangeLogPayload } from "./legacyNames.ts";
 import { SailRun } from "./sail.ts";
@@ -423,11 +424,15 @@ export const HandoverFork = z.object({
 });
 export type HandoverFork = z.infer<typeof HandoverFork>;
 
-/**
- * The owner's approval as a machine gets it (approvals.ts): null for a task that has none. `content` is the fingerprint
- * of what was approved, so a machine whose agent changed the task meanwhile doesn't take it for a yes to that.
- */
-export const CopiedApproval = z.object({ content: z.string() });
+/** The owner's approval as a machine gets it (approvals.ts): null for a task that has none. */
+export const CopiedApproval = z.object({
+  /** What the task says on the board: a machine whose agent changed it meanwhile doesn't take this for a yes to that. */
+  content: z.string(),
+  /** When the owner said yes, which tells a new yes from the one the machine knows. */
+  at: z.string(),
+  /** The task changed after it started, so what it says now isn't what was approved. */
+  drifted: z.boolean(),
+});
 export type CopiedApproval = z.infer<typeof CopiedApproval>;
 
 /** `POST /fleet/tasks`: the board handing a task over. */
@@ -622,8 +627,8 @@ export const HeldEditOp = z.enum([
   "sail.dismiss",
   // A session Orchestrate asked for on the board (start_task_session): the machine's own Task sessions starts it.
   "taskSessions.request",
-  // The owner approved the task: nothing changes but the `approval` the request carries.
-  "approvals.approve",
+  // The owner approved the task, or its approval was cancelled: nothing changes but the `approval` the request carries.
+  "approvals.changed",
 ]);
 export type HeldEditOp = z.infer<typeof HeldEditOp>;
 
@@ -653,7 +658,7 @@ export const HeldEditResult = z.object({
 export type HeldEditResult = z.infer<typeof HeldEditResult>;
 
 /** `POST /api/tasks/:id/hold`. */
-export const HandOverInput = z.object({ machineId: z.string().min(1) });
+export const HandOverInput = z.object({ machineId: z.string().min(1), approving: ApprovingVersion.optional() });
 export type HandOverInput = z.infer<typeof HandOverInput>;
 
 /** `DELETE /api/tasks/:id/hold`. */

@@ -441,8 +441,8 @@ for `task.sail === true` on top of its scope being on. The flag does nothing by 
   the column restores with every task at Default.
 - Agents can flag tasks but still can't change any Sail setting.
 - On a [cloud board](cortex.md#approval) the flag isn't enough: the owner has to approve the task too, and the Sail
-  section says whether they have. Start planned, task sessions, Fix PRs and custom agents leave an unapproved task
-  alone until then.
+  section says whether they have. Start planned, task sessions, Review PRs, Fix PRs, the board's reviewer and
+  custom agents leave an unapproved task alone until then.
 
 ### Manual tasks
 

@@ -37,7 +37,7 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
 
 /**
  * - `own`: the owner made the task, signed in.
- * - `start`: the owner pressed Start on the board.
+ * - `start`: the owner started a thread on it from the board.
  * - `spoken`: the owner said yes to the connector, which called approve_task.
  * - `before_gate`: the task is older than the gate.
  */
@@ -59,10 +59,22 @@ export const TaskGate = z.object({
   approval: TaskApproval.nullable(),
   /** Nothing starts the task until the owner approves it. */
   needed: z.boolean(),
+  /**
+   * Names what a yes would approve: the text, the plan, the project and the machine as they are now. It goes back with
+   * the yes, so one given to a text that has changed since is refused. Null for a task that is approved, and on a
+   * machine, where nobody approves.
+   */
+  version: z.string().nullable(),
 });
 export type TaskGate = z.infer<typeof TaskGate>;
 
-/** Whether a task is one the gate holds at all: an epic and a manual task are never started, and a finished one is over. */
+/** With a start: the `TaskGate.version` the owner was looking at, which the start approves. */
+export const ApprovingVersion = z.string().max(100);
+
+/**
+ * Whether a task is one that asks for approval: an epic and a manual task are never started, and a finished one is over.
+ * It says what to show, not what may start: anyone can finish a task or mark it manual (`isUnapproved`).
+ */
 export const isGated = (task: {
   kind: TaskKind;
   manual: boolean;
@@ -73,7 +85,14 @@ export const isGated = (task: {
 /** A task nothing has started on: until then a change by anyone but the owner takes the approval back. */
 export const notStartedYet = (status: TaskStatus): boolean => status === "backlog" || status === "planned";
 
-/** Whether the task waits for the owner's approval. Always false on a board without the gate. */
+/**
+ * Whether no agent may be started on the task, whatever its status: the owner hasn't approved what it says. Always false
+ * on a board without the gate, and for an epic, which has none.
+ */
+export const isUnapproved = (task: { gate?: TaskGate | null | undefined }): boolean =>
+  task.gate != null && (task.gate.approval === null || task.gate.version !== null);
+
+/** Whether the task shows as waiting for the owner's approval. Always false on a board without the gate. */
 export const needsApproval = (task: { gate?: TaskGate | null | undefined }): boolean => task.gate?.needed === true;
 
 const named = (what: string, name: string | null): string => (name ? `${what} ${name}` : what);
@@ -98,7 +117,7 @@ export function approvalText(approval: Pick<TaskApproval, "how" | "by">, owner =
     case "own":
       return `when ${owner} created it`;
     case "start":
-      return `by ${owner}, with Start on the board`;
+      return `by ${owner}, starting a thread on the board`;
     case "spoken":
       return `by ${owner}, with a spoken yes to ${approval.by?.name ?? "the connector"}`;
     case "before_gate":

@@ -181,7 +181,11 @@ export function createServices(deps: ServiceDeps): Services {
   let relations: RelationsModule | null = null;
   let all: Services | null = null;
   const role = deps.role ?? "board";
-  const approvals = createApprovalsService(core, { role, detail: (id) => all!.tasks.detail(id) });
+  const approvals = createApprovalsService(core, {
+    role,
+    detail: (id) => all!.tasks.detail(id),
+    onQueued: (machineId) => deps.onHeldEdit?.(machineId),
+  });
   const workingCopies = createWorkingCopiesService(core, {
     projects,
     services: () => all!,

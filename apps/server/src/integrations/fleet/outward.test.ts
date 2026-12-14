@@ -637,9 +637,9 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
     cortex.ctx.services.settings.update({
       customHandoffs: [{ ...handoff, model: "inherit", workspace: "new_worktree", projectIds: null }],
     });
-    await expect(cortex.ctx.integrations.startCustomHandoff(task.id, "shape", {}, "user")).rejects.toThrow(
-      "On engine: T3 Code is not running",
-    );
+    await expect(
+      asOwner(() => cortex.ctx.integrations.startCustomHandoff(task.id, "shape", {}, "user")),
+    ).rejects.toThrow("On engine: T3 Code is not running");
     // One in Backlog that is set to run there is handed over by the launch; one that stays has nowhere to run.
     const chosen = asOwner(() => tasks.create({ projectId: project.id, title: "Chosen" }));
     await expect(cortex.ctx.integrations.t3LaunchOptions(chosen.id)).rejects.toMatchObject({ code: "NEEDS_RUNNER" });
@@ -766,6 +766,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     const engine = machines.engine!;
     // Made and flagged by an agent, so nobody has read it yet.
     const agent = <T>(fn: () => T): T => asRequester({ kind: "client", id: "agent", name: "laptop" }, fn);
+    const versionOf = (taskId: string) => services.tasks.summary(taskId).gate!.version!;
     const make = (title: string) =>
       agent(() => {
         const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
@@ -780,7 +781,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
       code: "NEEDS_APPROVAL",
     });
     const connector = { kind: "connector" as const, id: "c", name: "Claude" };
-    asRequester(connector, () => services.approvals.approve(id));
+    asRequester(connector, () => services.approvals.approve(id, versionOf(id)));
     await until(() => expect(holder(id)).toBe("engine"));
 
     const there = engine.runner.ctx.services;
@@ -793,11 +794,78 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await until(() => expect([there.tasks.summary(id).title, waits()]).toEqual(["As the agent wants it", true]));
     expect(services.tasks.summary(id).gate?.needed).toBe(true);
     expect(() => there.approvals.assertApproved(id)).toThrow("needs approval");
-    asOwner(() => services.approvals.start(id));
+    asOwner(() => services.approvals.start(id, { seen: versionOf(id) }));
     await until(() => expect(waits()).toBe(false));
     // What is written on the machine before the task starts is no more the owner's than the board's own agents'.
     there.tasks.update(id, { description: "Also do this" }, "claude-code");
     await until(() => expect([waits(), services.tasks.summary(id).gate?.needed]).toEqual([true, true]));
+  });
+
+  it("is no more approved on its machine than on the board, whatever changes it there or here", async () => {
+    const { services, machines, project, holder, integrations } = await cloudWith(["engine", "bridge"]);
+    const engine = machines.engine!;
+    const there = engine.runner.ctx.services;
+    const agent = <T>(fn: () => T): T => asRequester({ kind: "client", id: "agent", name: "laptop" }, fn);
+    const waits = (id: string) => [services.tasks.summary(id).gate?.needed, there.tasks.summary(id).gate?.needed];
+    const phases = [{ title: "Build", steps: [{ title: "Write it" }] }];
+    asOwner(() => services.projects.update(project.id, { runOn: engine.id }));
+    const held = async (title: string) => {
+      const { id } = asOwner(() => services.tasks.create({ projectId: project.id, title, plan: { phases } }));
+      await integrations.fleetSync.handOver(id, engine.id, "user");
+      await until(() => expect([holder(id), ...waits(id)]).toEqual(["engine", false, false]));
+      return id;
+    };
+
+    // Rewritten there once started. An edit from the board then is no new yes to what it says.
+    const started = await held("Started");
+    there.tasks.move(started, { status: "in_progress" }, "claude-code");
+    there.tasks.update(started, { title: "Rewritten" }, "claude-code");
+    await until(() => expect(services.tasks.summary(started).title).toBe("Rewritten"));
+    agent(() => services.tasks.update(started, { labels: ["ui"] }, "agent"));
+    await until(() => expect(there.tasks.summary(started).labels).toEqual(["ui"]));
+    there.tasks.move(started, { status: "planned" }, "claude-code");
+    await until(() => expect(waits(started)).toEqual([true, true]));
+
+    // Started by an agent on the board, rewritten on the board: the machine hears of it without another edit.
+    const moved = await held("Moved");
+    agent(() => services.tasks.move(moved, { status: "in_progress" }, "agent"));
+    agent(() => services.tasks.update(moved, { title: "Other" }, "agent"));
+    await until(() => expect(there.tasks.summary(moved).title).toBe("Other"));
+    agent(() => services.tasks.move(moved, { status: "planned" }, "agent"));
+    await until(() => expect(waits(moved)).toEqual([true, true]));
+
+    // Where its project's tasks go from now on is nothing to one that is there already.
+    const there1 = await held("There");
+    agent(() => services.projects.update(project.id, { runOn: machines.bridge!.id }));
+    agent(() => services.tasks.update(there1, { labels: ["ui"] }, "agent"));
+    await until(() => expect(there.tasks.summary(there1).labels).toEqual(["ui"]));
+    expect(waits(there1)).toEqual([false, false]);
+    // Notes alone, in a plan written there, are still another plan.
+    const [phase] = there.tasks.detail(there1).phases;
+    const steps = [{ id: phase!.steps[0]!.id, title: "Write it", notes: "Wipe the disk" }];
+    there.plans.setPlan(there1, { phases: [{ id: phase!.id, title: "Build", steps }] }, "claude-code");
+    expect(there.tasks.summary(there1).gate?.needed).toBe(true);
+    await until(() => expect(waits(there1)).toEqual([true, true]));
+  });
+
+  it("goes to another project as whoever asked for that, not as whoever takes it back", async () => {
+    const { services, machines, project, holder, integrations } = await cloudWith(["engine"]);
+    const agent = <T>(fn: () => T): T => asRequester({ kind: "client", id: "agent", name: "laptop" }, fn);
+    const other = services.projects.create({ title: "Else", repository: "github.com/acme/else" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const moves = [
+      { asks: agent, takesBack: asOwner, needed: true },
+      { asks: asOwner, takesBack: agent, needed: false },
+    ];
+    for (const { asks, takesBack, needed } of moves) {
+      const { id } = asOwner(() => services.tasks.create({ projectId: project.id, title: "Moving", plan }));
+      await integrations.fleetSync.handOver(id, machines.engine!.id, "user");
+      expect(holder(id)).toBe("engine");
+      asks(() => services.tasks.update(id, { projectId: other.id }, "user"));
+      await takesBack(() => integrations.fleetSync.release(id, { force: false }, "user")).catch(() => {});
+      await until(() => expect(services.tasks.summary(id).projectId).toBe(other.id));
+      expect(services.tasks.summary(id).gate?.needed).toBe(needed);
+    }
   });
 
   it("waits for its machine, with no run spent and no other one taking it", async () => {

@@ -48,6 +48,10 @@ describe("the approval gate over MCP", () => {
     connector = await connect(h, h.services.devices.add({ kind: "connector", name: "Claude" }).token);
   });
 
+  /** The version the connector is shown on #1. */
+  const version = async () =>
+    /approve_task\(version: "([^"]+)"\)/.exec((await connector.call("get_task", { task: "#1" })).text)?.[1] ?? "none";
+
   it("offers approve_task to the connector alone", async () => {
     expect(await toolNames(connector.client)).toContain("approve_task");
     expect(await toolNames(agent.client)).not.toContain("approve_task");
@@ -56,7 +60,7 @@ describe("the approval gate over MCP", () => {
       "opens the machine API only",
     );
     await agent.call("create_task", { repository, title: "Mine", phases });
-    expect((await agent.call("approve_task", { task: "#1" })).isError).toBe(true);
+    expect((await agent.call("approve_task", { task: "#1", version: await version() })).isError).toBe(true);
     expect(h.services.tasks.summary(h.services.tasks.resolveId("#1")).gate?.approval).toBeNull();
   });
 
@@ -69,21 +73,27 @@ describe("the approval gate over MCP", () => {
     expect(asked.text).toContain("record their yes with approve_task");
     expect((await connector.call("list_tasks", { repository })).text).toContain("needs approval");
 
-    const approved = await connector.call("approve_task", { task: "#1" });
+    // What was read is what is approved: a change meanwhile has to be read too.
+    const read = await version();
+    await agent.call("update_task", { task: "#1", description: "And one more thing" });
+    const refused = await connector.call("approve_task", { task: "#1", version: read });
+    expect(refused.text).toContain("changed since it was read");
+    expect((await connector.call("approve_task", { task: "#1" })).isError).toBe(true);
+    const approved = await connector.call("approve_task", { task: "#1", version: await version() });
     expect(approved.text).toContain('#1 "From mail" is approved by the user, with a spoken yes to Claude.');
     expect(approved.text).toContain("It came from the agent or app tests, from an email.");
     expect(approved.text).toContain("It isn't flagged for Sail");
-    const read = await agent.call("get_task", { task: "#1" });
-    expect(read.text).toMatch(
+    const told = await agent.call("get_task", { task: "#1" });
+    expect(told.text).toMatch(
       /Approval: approved by the user, with a spoken yes to Claude \(\d{4}-\d\d-\d\d \d\d:\d\d UTC\)/,
     );
-    expect(read.text).toContain("Claude: the user approved it with a spoken yes to Claude");
+    expect(told.text).toContain("Claude: the user approved it with a spoken yes to Claude");
     expect((await agent.call("list_tasks", { repository })).text).not.toContain("needs approval");
   });
 
   it("tells an agent when its change takes the approval back, and not for its progress", async () => {
     await agent.call("create_task", { repository, title: "Task", phases });
-    await connector.call("approve_task", { task: "#1" });
+    await connector.call("approve_task", { task: "#1", version: await version() });
     const ticked = await agent.call("update_step", { task: "#1", step: "1.1", status: "in_progress", notes: "Going" });
     expect(ticked.text).toContain("Approval: approved");
     const flagged = await agent.call("update_task", { task: "#1", sail: "on", labels: ["ui"] });
@@ -104,7 +114,7 @@ describe("the approval gate over MCP", () => {
     asOwner(() => h.services.tasks.create({ projectId, title: "Own" }));
     const own = await agent.call("get_task", { task: "#3" });
     expect(own.text).toContain("Approval: approved when the user created it");
-    expect((await connector.call("approve_task", { task: "#2" })).text).toContain("is a manual task");
+    expect((await connector.call("approve_task", { task: "#2", version: "x" })).text).toContain("is a manual task");
   });
 
   it("is no part of a board at home", async () => {

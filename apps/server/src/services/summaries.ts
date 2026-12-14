@@ -28,6 +28,7 @@ import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
+import { versionOf } from "./approvals.ts";
 import { heldIntentOf } from "./heldIntents.ts";
 import { loadSettings } from "./settings.ts";
 
@@ -193,7 +194,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   );
 
   const gated = repos.gated();
-  const gateOf = (record: TaskRecord): TaskGate | undefined => {
+  const gateOf = (record: TaskRecord, phases: readonly PlanPhase[]): TaskGate | undefined => {
     if (!gated || record.kind === "epic") return undefined;
     // On a machine, a task it only refers to: whether that one is approved is the board's to say.
     if (!repos.inCloud && repos.workingCopies.get(record.id)?.role === "reference") return undefined;
@@ -202,17 +203,18 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       origin: record.origin,
       approval: approval ? { how: approval.how, by: approval.by, at: approval.at } : null,
       needed: approval === null && isGated(record),
+      version: versionOf(repos, record, phases),
     };
   };
 
   for (const record of records) {
-    const gate = gateOf(record);
     const phases: PlanPhase[] = (phasesByTask.get(record.id) ?? []).map((phase) => ({
       id: phase.id,
       title: phase.title,
       position: phase.position,
       steps: (stepsByPhase.get(phase.id) ?? []).map(({ taskId: _taskId, ...step }): PlanStep => step),
     }));
+    const gate = gateOf(record, phases);
     const links = linksByTask.get(record.id) ?? [];
     const note = notes.get(record.id);
     const rounds = roundsByTask.get(record.id) ?? [];

@@ -1,5 +1,5 @@
--- The approval gate of a board in the cloud (docs/features/cortex.md#approval, ADR 0030). Both stay NULL on a board at
--- home, which has no credentials to tell callers apart by.
+-- The approval gate of a board in the cloud (docs/features/cortex.md#approval, ADR 0030). A board at home has no gate, for
+-- want of credentials to tell callers apart by: it writes neither column, and nothing there reads what this puts in them.
 
 -- Which credential made the task (a TaskOrigin as JSON); NULL for a task from before this.
 ALTER TABLE tasks ADD COLUMN origin_json TEXT;
@@ -13,6 +13,10 @@ ALTER TABLE tasks ADD COLUMN approval_json TEXT;
 UPDATE tasks SET approval_json = json_object(
   'how', 'before_gate', 'by', NULL, 'at', created_at, 'content', NULL, 'place', NULL, 'drifted', json('false')
 );
+
+-- Whose credential asked for what waits for a held task (a Requester as JSON), so a move the owner asked for keeps the
+-- approval and an agent's doesn't. NULL for one from before this.
+ALTER TABLE held_intents ADD COLUMN requester_json TEXT;
 
 -- `connector`: the assistant the owner talks to. A CHECK can't be changed in place, so the table is made again.
 CREATE TABLE devices_new (

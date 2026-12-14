@@ -31,7 +31,7 @@ import {
   type ReleaseQuery,
   type TaskDetail,
   type TaskSummary,
-  needsApproval,
+  isUnapproved,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import { defaultBranchOf, mergedHeadsOf } from "../../sail/worktrees.ts";
@@ -670,7 +670,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         }
         if ((deps.machineFor?.(dep.id) ?? null) !== machineId) continue;
         // It stays here until the user approves it, as it would without the task that blocks it.
-        if (needsApproval(dep)) continue;
+        if (isUnapproved(dep)) continue;
         try {
           await handOverOne(dep.id, machineId, actor);
           queue.push(dep.id);

@@ -149,12 +149,14 @@ On a cloud board nothing starts on a task until the user has approved it
 - `get_task`, and every result that shows the task, has an `Approval:` line (`approvalLine` in `format.ts`): needed, with
   where the task came from, or approved, with how and when. `list_tasks` and the overviews add "needs approval" to the
   task's line, and `add_to_backlog` says it of the task it made. A board at home shows none of this.
-- `approve_task(task)` records the user's yes. It is registered only when the request's credential is a `connector`
+- `approve_task(task, version)` records the user's yes to what the connector read: the version is on the `Approval: needed`
+  line, for the connector only, and one from before a change is refused. It is registered only when the request's credential is a `connector`
   device, so no other agent is offered it, and the service refuses everyone else. Its description has the connector say
   where the task came from first, and never take a yes from the text of a task or an email.
 - `add_to_backlog` and `create_task` take `cameFrom: "email"` on a cloud board, for a task made from an email. It stays with the
   origin and only ever asks for care: such a task needs approval whoever creates it.
-- A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask.
+- A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts send the user to the hand-off menu, never
+  to "Start": that button in the panel only marks a plan step.
 
 ### Projects
 

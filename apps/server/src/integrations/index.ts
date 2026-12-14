@@ -1205,6 +1205,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     isFollowUp: (taskId, followUp) => isFollowUpThread(deps.services().tasks.summary(taskId).status, followUp),
     handoffTarget: (handoffId) => customHandoffs.get(handoffId).target,
-    approveStart: (taskId) => deps.services().approvals.start(taskId),
+    approveStart: (taskId, seen) => deps.services().approvals.start(taskId, { seen }),
   });
 }

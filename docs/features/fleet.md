@@ -917,7 +917,7 @@ machine hearing of it; its epic does too, and the machine is told (below). Paste
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
 On a cloud board the copy and each edit also say whether the task is [approved](cortex.md#approval), which its machine
-takes on the board's word.
+takes on the board's word. An approval that changes by itself is sent as an edit with nothing else in it.
 
 **Tasks it points at.** A held task's epic, its blockers, the tasks it blocks and the one it was closed against
 come along as **references**: task rows on the runner with the number, title, status and (for an epic) the

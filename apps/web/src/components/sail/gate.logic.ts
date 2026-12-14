@@ -6,7 +6,6 @@ import { approvalText, originText, type TaskGate, type TaskSummary } from "@repo
  */
 export type GateNotice = { needed: true; text: string } | { needed: false; text: string; at: string };
 
-// Not "press Start": the Start in "Up next" only marks a plan step, which approves nothing.
 const HOW_TO_APPROVE =
   "Nothing starts on it until you approve it. Starting a thread from the hand-off menu approves it.";
 

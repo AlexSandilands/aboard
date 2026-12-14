@@ -247,6 +247,11 @@ function TaskLaunchContent({
   const mutation = useStartT3Thread({ silent: true });
   const epicBranch = useFollowupEpicBranch(task);
   const { placement } = useRunOn(task);
+  // The start approves the task as it was when the dialog opened (cortex.md#approval): one an agent changed meanwhile is
+  // refused. The strip's own machine pick changes it too, and is the user's.
+  const now = { version: task.gate?.version ?? undefined, runOn: task.runOn };
+  const [seen, setSeen] = useState(now);
+  if (now.runOn !== seen.runOn) setSeen(now);
   const where = epic
     ? {}
     : {
@@ -312,6 +317,7 @@ function TaskLaunchContent({
           ...input,
           ...(fix || epic ? {} : { followUp: true }),
           ...(move.moveTo ? { moveTo: move.moveTo } : {}),
+          ...(seen.version ? { approving: seen.version } : {}),
           // Named after the hand-off, as a thread it starts without the dialog is.
           ...(preset && !fix ? { title: customHandoffThreadTitle(preset, task) } : {}),
         },

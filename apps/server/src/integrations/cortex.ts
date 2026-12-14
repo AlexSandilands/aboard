@@ -154,8 +154,10 @@ export interface CloudLookups {
   /** Whether the thread only asks about finished work, which never moves the task. */
   isFollowUp: (taskId: string, followUp: boolean | undefined) => boolean;
   handoffTarget: (handoffId: string) => CustomHandoff["target"];
-  /** Refuses a start on a task the owner hasn't approved; the owner's own start approves it (services/approvals.ts). */
-  approveStart: (taskId: string) => void;
+  /**
+   * Refuses a thread to anyone but the owner, whose start approves the task as they saw it (services/approvals.ts).
+   */
+  approveStart: (taskId: string, seen: string | undefined) => void;
 }
 
 /** `all` as the cortex role has it: what needs a computer goes to a connected machine, or answers NEEDS_RUNNER. */
@@ -195,15 +197,15 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       assertThreadOnMachine(taskId, moveTo);
       return all.t3LaunchOptions(taskId, handoffId, moveTo);
     },
-    async startT3Thread(taskId, input, actor) {
+    async startT3Thread(taskId, { approving, ...input }, actor) {
       assertThreadOnMachine(taskId, look.isFollowUp(taskId, input.followUp) ? null : input.moveTo);
-      look.approveStart(taskId);
+      look.approveStart(taskId, approving);
       return all.startT3Thread(taskId, input, actor);
     },
-    async startCustomHandoff(taskId, handoffId, input, actor) {
+    async startCustomHandoff(taskId, handoffId, { approving, ...input }, actor) {
       if (look.handoffTarget(handoffId) !== "t3-code") throw needsRunner(SESSION, USE_A_THREAD);
       assertThreadOnMachine(taskId);
-      look.approveStart(taskId);
+      look.approveStart(taskId, approving);
       return all.startCustomHandoff(taskId, handoffId, input, actor);
     },
     // Only a thread can move a task to another machine: a session opens in a terminal, which the server hasn't got.

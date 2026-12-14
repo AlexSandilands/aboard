@@ -92,7 +92,10 @@ export interface TaskRecord {
   workingBranch: WorkingBranch | null;
   /** Which credential made it; null on a board at home, and for a task from before origins were recorded. */
   origin: TaskOrigin | null;
-  /** The owner's yes that it may be started; null for none, and on a board at home. Written with `setApproval` only. */
+  /**
+   * The owner's yes that it may be started; null for none. Written with `setApproval` only. A board at home reads it
+   * nowhere, though its tasks from before the gate have the migration's mark.
+   */
   approval: StoredApproval | null;
 }
 

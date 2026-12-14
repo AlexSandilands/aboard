@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApprovingVersion } from "./approvals.ts";
 import { RunOn } from "./runOn.ts";
 import { LaunchAttachmentIds } from "./attachments.ts";
 import { TaskBranch } from "./taskBranches.ts";
@@ -172,6 +173,7 @@ export const StartT3ThreadInput = z.object({
    * there first (#234). A machine's id, or `here`; absent or where the code is, it runs where it is.
    */
   moveTo: RunOn.optional(),
+  approving: ApprovingVersion.optional(),
 });
 export type StartT3ThreadInput = z.infer<typeof StartT3ThreadInput>;
 

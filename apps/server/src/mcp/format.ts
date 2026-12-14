@@ -389,7 +389,7 @@ export function eventText(event: LogbookEntry): string {
       break;
     case "approved": {
       const how = ApprovalHow.safeParse(p.how).data ?? "start";
-      what = `the user approved it ${how === "spoken" ? `with a spoken yes to ${event.actor}` : "with Start on the board"}`;
+      what = `the user approved it ${how === "spoken" ? `with a spoken yes to ${event.actor}` : "by starting a thread on the board"}`;
       break;
     }
     case "approval_cancelled":
@@ -1232,8 +1232,8 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
     return (
       `Approval: needed. ${from ? `${from}. ` : ""}Nothing starts on it until the user approves it. ` +
       (canApprove
-        ? "Tell them what it is and where it came from, and record their yes with approve_task"
-        : "They do that with Start on the board, or by telling their connector; there is no tool for you to do it, so don't start it another way")
+        ? `Tell them what it is and where it came from, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
+        : "They do that by starting a thread from its hand-off menu on the board, or by telling their connector; there is no tool for you to do it, so don't start it another way")
     );
   }
   if (!gate.approval) return null;
@@ -1241,7 +1241,12 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   const cancels = notStartedYet(task.status)
     ? " Until it starts, a change to its title, description, plan, project or machine by anyone but the user cancels that"
     : "";
-  return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${cancels}`;
+  // Rewritten once it was In Progress, with no machine having had it: no machine takes it on the yes it has.
+  const again = gate.version
+    ? " It was rewritten since, before any machine had it, so a machine starts on it only once the user approves it again" +
+      (canApprove ? ` (approve_task, version "${gate.version}")` : "")
+    : "";
+  return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${cancels}${again}`;
 }
 
 /** Short post-mutation rendering: header, current step and the plan. */
