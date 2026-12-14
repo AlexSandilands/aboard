@@ -5,9 +5,11 @@ import type { Machine, Project, TaskSummary } from "@repo/contracts";
 import { ArchiveIcon, ClockIcon, LockIcon, StarIcon } from "lucide-react";
 import { memo, useCallback, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { SailBadge } from "~/components/sail/SailBadge";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useReadOnly } from "~/state/connection";
 import { useUpdateTask } from "~/state/mutations";
 import { useBoardPick } from "~/state/ui";
 import { importPendingLabel } from "~/components/task/import.logic";
@@ -174,7 +176,9 @@ export const TaskCardContent = memo(function TaskCardContent({
           <CardLinks task={task} />
           {handoff ? (
             <div className="ms-auto flex shrink-0 items-center gap-0.5">
-              <HandoffMenu task={task} variant="card" canStartT3={startT3} />
+              <EditingControls>
+                <HandoffMenu task={task} variant="card" canStartT3={startT3} />
+              </EditingControls>
             </div>
           ) : null}
         </div>
@@ -267,6 +271,7 @@ function CardLabels({ labels }: { labels: ReadonlyArray<string> }) {
  */
 function PriorityButton({ task }: { task: TaskSummary }) {
   const { mutate: updateTask, isPending } = useUpdateTask();
+  const readOnly = useReadOnly();
   const label = task.priority ? `Remove priority from ${taskLabel(task)}` : `Mark ${taskLabel(task)} as priority`;
   return (
     <Tooltip>
@@ -283,7 +288,7 @@ function PriorityButton({ task }: { task: TaskSummary }) {
             )}
             aria-label={label}
             aria-pressed={task.priority}
-            disabled={isPending}
+            disabled={isPending || readOnly}
             {...linkHandlers}
             onClick={(event) => {
               event.stopPropagation();
@@ -302,6 +307,7 @@ function PriorityButton({ task }: { task: TaskSummary }) {
 /** Quick archive for Done cards. Must not open the panel or start a drag, like the card's links. */
 export function ArchiveButton({ task }: { task: TaskSummary }) {
   const { mutate: updateTask, isPending } = useUpdateTask();
+  const readOnly = useReadOnly();
   return (
     <Tooltip>
       <TooltipTrigger
@@ -311,7 +317,7 @@ export function ArchiveButton({ task }: { task: TaskSummary }) {
             size="icon-xs"
             className="-my-1 -me-1 size-6 shrink-0"
             aria-label={`Archive ${taskLabel(task)}`}
-            disabled={isPending}
+            disabled={isPending || readOnly}
             {...linkHandlers}
             onClick={(event) => {
               event.stopPropagation();
@@ -369,13 +375,14 @@ export const SortableTaskCard = memo(function SortableTaskCard({
   compact?: boolean;
 }) {
   const { openTask, suppressClickRef } = useBoardContext();
+  const readOnly = useReadOnly();
   const prefetchDetail = usePrefetchTaskDetail();
   const data: DragData = { type: "task", rowId, status: task.status };
   // Archived cards (Show archived) open in the panel but can't be dragged; unarchive first.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     data,
-    disabled: !!task.archivedAt,
+    disabled: !!task.archivedAt || readOnly,
   });
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const ref = useCallback(
@@ -415,6 +422,8 @@ export const SortableTaskCard = memo(function SortableTaskCard({
         // Restates dnd-kit's defaults so the card's semantics are visible statically.
         role="button"
         tabIndex={0}
+        // A card that can't be dragged still opens.
+        aria-disabled={undefined}
         aria-label={`${taskLabel(task)} ${task.title}${picked ? " (picked)" : ""}`}
         aria-current={selected || undefined}
         data-task-card={task.id}

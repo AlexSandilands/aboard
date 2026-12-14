@@ -114,6 +114,7 @@ new_volume plain
 start
 healthy
 logged "WARNING: running without backups"
+docker exec "$server" test -f /app/web/index.html || fail "it has no web app"
 [ "$(docker exec "$server" sh -c 'stat -c %U /proc/1 /data/data.sqlite | sort -u')" = node ] || fail "it runs as root"
 write kept
 stop

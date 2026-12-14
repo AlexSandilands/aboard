@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { ScrollArea } from "~/components/ui/scroll-area";
@@ -19,6 +20,7 @@ import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth, type ResizableWidthHandler
 import { ApiError } from "~/lib/api";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
+import { useReadOnly } from "~/state/connection";
 import { useBoard, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
@@ -245,6 +247,7 @@ export function TaskPanelContent({
     handledPlanEditorRequest = Math.max(handledPlanEditorRequest, seenPlanEditorRequest);
   }, [seenPlanEditorRequest]);
 
+  const readOnly = useReadOnly();
   if (detail.isPending) return <PanelSkeleton layout={layout} onClose={onClose} />;
   if (detail.isError && !detail.data) {
     const notFound = detail.error instanceof ApiError && detail.error.code === "NOT_FOUND";
@@ -256,12 +259,16 @@ export function TaskPanelContent({
           </EmptyMedia>
           <EmptyTitle>{notFound ? "Task not found" : "Couldn't load task"}</EmptyTitle>
           <EmptyDescription>
-            {notFound ? "It may have been deleted or the link is out of date." : detail.error.message}
+            {notFound
+              ? "It may have been deleted or the link is out of date."
+              : readOnly
+                ? "It wasn't opened before the board went offline. It loads once the board has reconnected."
+                : detail.error.message}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <div className="flex gap-2">
-            {notFound ? null : (
+            {notFound || readOnly ? null : (
               <Button size="sm" variant="outline" onClick={() => void detail.refetch()}>
                 Retry
               </Button>
@@ -401,16 +408,18 @@ function TaskPanelBody({
         <TaskTitle task={task} project={projects.find((p) => p.id === task.projectId)} actions={titleActions} />
       </div>
       <div className={cn("flex flex-col gap-2 px-3 pb-3", inWindow && "sm:px-5")}>
-        <AttentionRequestCallout task={task} />
-        <ImportCallout task={task} />
-        <AttentionFlags task={task} />
-        <ResolutionCallout task={task} />
-        {task.kind === "epic" ? (
-          <EpicChildren task={task} boardFilter={boardEpicFilter} onFilter={(epicId) => void setEpicFilter(epicId)} />
-        ) : // A task closed without a plan has nothing to be up to.
-        task.resolution && task.progress.total === 0 ? null : (
-          <WhereItsUpTo task={task} actions={actions} onWritePlan={() => onOpenEditor("outline")} />
-        )}
+        <EditingControls>
+          <AttentionRequestCallout task={task} />
+          <ImportCallout task={task} />
+          <AttentionFlags task={task} />
+          <ResolutionCallout task={task} />
+          {task.kind === "epic" ? (
+            <EpicChildren task={task} boardFilter={boardEpicFilter} onFilter={(epicId) => void setEpicFilter(epicId)} />
+          ) : // A task closed without a plan has nothing to be up to.
+          task.resolution && task.progress.total === 0 ? null : (
+            <WhereItsUpTo task={task} actions={actions} onWritePlan={() => onOpenEditor("outline")} />
+          )}
+        </EditingControls>
       </div>
     </>
   );

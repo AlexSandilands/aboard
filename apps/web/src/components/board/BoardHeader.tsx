@@ -8,6 +8,7 @@ import { LabelChip, useLabelColors } from "~/components/labels/LabelChip";
 import { labelCounts, toggleLabel } from "~/components/labels/labels.logic";
 import { BookmarkIcon, GroupIcon, InboxIcon, ListFilterIcon, SearchIcon, XIcon } from "lucide-react";
 import { NotificationsBell } from "~/components/notifications/NotificationsBell";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import {
@@ -88,23 +89,25 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
         <ActiveLabelFilters selected={selectedLabels} onChange={(labels) => void setLabelFilter(labels)} />
       </div>
       <div data-vt-move className="ms-auto flex items-center gap-1.5">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost-muted"
-                size="icon-sm"
-                aria-label="New general task"
-                disabled={newGeneralTask.pending}
-                onClick={newGeneralTask.start}
-              />
-            }
-          >
-            <InboxIcon />
-          </TooltipTrigger>
-          <TooltipPopup>New general task</TooltipPopup>
-        </Tooltip>
-        <PauseSailButton />
+        <EditingControls>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="icon-sm"
+                  aria-label="New general task"
+                  disabled={newGeneralTask.pending}
+                  onClick={newGeneralTask.start}
+                />
+              }
+            >
+              <InboxIcon />
+            </TooltipTrigger>
+            <TooltipPopup>New general task</TooltipPopup>
+          </Tooltip>
+          <PauseSailButton />
+        </EditingControls>
         <DigestButton />
         <NotificationsBell />
         <Menu>

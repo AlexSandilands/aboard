@@ -29,6 +29,9 @@ harness-specific way. It offers two levels:
 Both hand-offs send the same kind of prompt, so the agent behaves the same either way. The user's own saved prompts
 start the same threads and sessions with a prompt of theirs instead: see [Custom hand-offs](#custom-hand-offs).
 
+On a board [in the cloud](cortex.md#in-the-web-app) a thread starts on a connected machine or not at all, and no CLI
+session opens.
+
 ### The hand-off prompt
 
 The prompt is deliberately short. It points the agent at the task rather than copying the task's content,

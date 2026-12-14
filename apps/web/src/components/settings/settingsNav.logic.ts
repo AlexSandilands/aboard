@@ -367,6 +367,30 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 
+/** Rows a board in the cloud shows in place of those that set up the user's computer. */
+const CLOUD_ONLY_ROWS: ReadonlySet<string> = new Set(["project.general.repository"]);
+
+/** The rows those replace: a section, whose note stays, loses the rows in it. */
+const NOT_IN_CLOUD: ReadonlyArray<string> = [
+  "project.general.folder",
+  "project.general.t3-project",
+  "project.overrides.review-skill",
+  "project.overrides.reviewer",
+  "project.checks",
+  "agents.providers",
+  "tasks.review",
+  "integrations.terminal",
+  "integrations.fleet.runner",
+];
+
+/** Whether the page has the row, here or on a board in the cloud, so that search only finds what is there. */
+export function rowIsShown(id: string, inCloud: boolean): boolean {
+  if (!inCloud) return !CLOUD_ONLY_ROWS.has(id);
+  // The sections themselves have a place in the list (two dots make a row).
+  if (id.split(".").length < 3) return true;
+  return !NOT_IN_CLOUD.some((gone) => id === gone || id.startsWith(`${gone}.`) || id.startsWith(`${gone}-`));
+}
+
 /**
  * The sub-sections the list shows for a group: on Agents only Providers until the user adds one, since Models and
  * Operations have nothing to set without one; Board's Desktop app only in the desktop shell.

@@ -25,9 +25,14 @@ import {
 // Where a task runs, as the card, the task panel and the hand-off window show it
 // (docs/features/fleet.md#choosing-the-machine).
 
-type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
+export type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
   Partial<Pick<TaskSummary, "ranOn">>;
-type RunOnProject = Pick<Project, "workspaceRoot" | "runOn">;
+type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository">>;
+
+/** Whether a machine can have the project: it has a folder here, or the address of the repository to clone there. */
+export const runsOnMachines = (
+  project: (Pick<Project, "workspaceRoot"> & Partial<Pick<Project, "repository">>) | undefined,
+): boolean => !!(project?.workspaceRoot || project?.repository);
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
   Partial<Pick<Machine, "ssh" | "readiness" | "t3">>;
 
@@ -97,15 +102,15 @@ export function machineUsable(machine: Pick<Machine, "connection">): boolean {
 }
 
 /**
- * Whether the task's machine can be chosen: a code task that hasn't started, in a project with a folder (a repository a
- * machine can clone), on a board with a usable machine.
+ * Whether the task's machine can be chosen: a code task that hasn't started, in a project a
+ * machine can have (runsOnMachines), on a board with a usable machine.
  */
 export function canChooseRunOn(
   task: RunOnTask,
   project: RunOnProject | undefined,
   machines: ReadonlyArray<Pick<Machine, "connection">>,
 ): boolean {
-  if (!machines.some(machineUsable) || !project?.workspaceRoot) return false;
+  if (!machines.some(machineUsable) || !runsOnMachines(project)) return false;
   if (task.kind === "epic" || task.manual || task.archivedAt) return false;
   return !runOnLocked(task);
 }
@@ -168,20 +173,22 @@ export function runOnOptions(
   checkoutOf: CheckoutOf = () => undefined,
   /** A machine whose Projects view is still being read: shown as checking, and not picked until it is known. */
   loading: (machineId: string) => boolean = () => false,
+  /** A board in the cloud: nothing runs where it is, so staying there means waiting for a machine. */
+  inCloud = false,
 ): RunOnOption[] {
   const fallback = machines.find((m) => m.id === project?.runOn);
   return [
     {
       value: null,
       label: "Project default",
-      detail: fallback ? fallback.name : "This machine",
+      detail: fallback ? fallback.name : inCloud ? "No machine" : "This machine",
       disabled: false,
       needsSetUp: false,
     },
     {
       value: RUN_HERE,
-      label: "This machine",
-      detail: "Where the board runs",
+      label: inCloud ? "No machine" : "This machine",
+      detail: inCloud ? "Stays on the board until you choose one" : "Where the board runs",
       disabled: false,
       needsSetUp: false,
     },
@@ -269,8 +276,13 @@ export function runOnMenuLabel(task: RunOnTask): string {
 }
 
 /** The chip before the task starts, with a short text for a phone, where the header has no room for the sentence. */
-export function runOnChipText(placement: Placement, handingTo: string | null): { full: string; short: string } {
+export function runOnChipText(
+  placement: Placement,
+  handingTo: string | null,
+  inCloud = false,
+): { full: string; short: string } {
   if (handingTo) return { full: `Handing over to ${handingTo}…`, short: `To ${handingTo}` };
+  if (inCloud && placement.state !== "will") return { full: "Choose a machine", short: "Machine" };
   return placement.state === "will"
     ? { full: `Run on ${placement.machine.name}`, short: placement.machine.name }
     : { full: "Run on this machine", short: "Here" };
@@ -588,7 +600,7 @@ export function canMoveForSession(
   machines: ReadonlyArray<Pick<Machine, "connection">>,
   writesCode: boolean,
 ): boolean {
-  return writesCode && movesForCode(task) && !!project?.workspaceRoot && machines.some(machineUsable);
+  return writesCode && movesForCode(task) && runsOnMachines(project) && machines.some(machineUsable);
 }
 
 /** The strip's value for where the task's code is now: the machine that holds it, or `here`. */
@@ -608,20 +620,25 @@ export function moveOptions(
   machines: readonly MachineLike[],
   checkoutOf: CheckoutOf = () => undefined,
   loading: (machineId: string) => boolean = () => false,
+  inCloud = false,
 ): RunOnOption[] {
   const code = codeValueOf(task);
-  return runOnOptions(project, machines, checkoutOf, loading)
-    .filter((o) => o.value !== null)
-    .map((o): RunOnOption => {
-      if (o.value === code) {
-        // Not its folder (set in the folder's type), but where the code is now.
-        const { state: _folder, ...rest } = o;
-        return { ...rest, detail: `Has ${taskNumber}'s code now`, disabled: false, needsSetUp: false };
-      }
-      if (o.value === RUN_HERE) return { ...o, detail: `Where the board runs · moves ${taskNumber} here` };
-      if (o.needsSetUp) return { ...o, detail: o.detail.replace(/ · Set up…$/, ""), disabled: true, needsSetUp: false };
-      return o.disabled ? o : { ...o, detail: `${o.detail} · moves ${taskNumber} here` };
-    });
+  return (
+    runOnOptions(project, machines, checkoutOf, loading, inCloud)
+      // A session can't move to a board in the cloud: nothing would run it there.
+      .filter((o) => o.value !== null && !(inCloud && o.value === RUN_HERE))
+      .map((o): RunOnOption => {
+        if (o.value === code) {
+          // Not its folder (set in the folder's type), but where the code is now.
+          const { state: _folder, ...rest } = o;
+          return { ...rest, detail: `Has ${taskNumber}'s code now`, disabled: false, needsSetUp: false };
+        }
+        if (o.value === RUN_HERE) return { ...o, detail: `Where the board runs · moves ${taskNumber} here` };
+        if (o.needsSetUp)
+          return { ...o, detail: o.detail.replace(/ · Set up…$/, ""), disabled: true, needsSetUp: false };
+        return o.disabled ? o : { ...o, detail: `${o.detail} · moves ${taskNumber} here` };
+      })
+  );
 }
 
 /**

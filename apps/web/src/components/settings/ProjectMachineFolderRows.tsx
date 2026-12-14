@@ -6,7 +6,7 @@ import { SettingsRow } from "~/components/settings/settingsLayout";
 import { CHECKOUT_BADGES, checkoutLine } from "~/components/settings/fleet/fleet.logic";
 import { CheckoutT3Line } from "~/components/settings/fleet/CheckoutT3Line";
 import { SetUpCheckoutDialog } from "~/components/settings/fleet/SetUpCheckoutDialog";
-import { machineUsable } from "~/components/task/runOn.logic";
+import { machineUsable, runsOnMachines } from "~/components/task/runOn.logic";
 import { useMachineProjects, useFleet } from "~/state/fleet";
 
 const NO_MACHINES: Machine[] = [];
@@ -62,7 +62,7 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
  */
 export function ProjectMachineFolderRows({ project }: { project: Project }) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
-  if (!project.workspaceRoot) return null;
+  if (!runsOnMachines(project)) return null;
   return (
     <>
       {machines.filter(machineUsable).map((machine) => (

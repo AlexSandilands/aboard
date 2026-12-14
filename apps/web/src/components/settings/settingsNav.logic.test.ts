@@ -12,6 +12,7 @@ import {
   SETTINGS_GROUPS,
   settingsGroup,
   settingsPaletteEntries,
+  rowIsShown,
   visibleSections,
 } from "./settingsNav.logic";
 
@@ -218,5 +219,22 @@ describe("the Sail tabs", () => {
     expect(isEditorPath("/settings/sail/runs/all")).toBe(false);
     expect(isEditorPath("/settings/sail/custom/new")).toBe(true);
     expect(isEditorPath("/settings/tasks/templates/new")).toBe(true);
+  });
+});
+
+describe("rowIsShown", () => {
+  it("swaps the folder for the repository in the cloud, and leaves out what sets up a computer", () => {
+    const rows = [
+      "project.general.folder",
+      "project.general.repository",
+      "integrations.terminal.app",
+      "agents.providers",
+    ];
+    expect(rows.filter((id) => rowIsShown(id, false))).toEqual([rows[0], rows[2], rows[3]]);
+    expect(rows.filter((id) => rowIsShown(id, true))).toEqual([rows[1], rows[3]]);
+    expect(rowIsShown("integrations.fleet.runner-pairing", true)).toBe(false);
+    expect(rowIsShown("project.overrides.reviewer", true)).toBe(false);
+    expect(rowIsShown("project.overrides.plan-skill", true)).toBe(true);
+    expect(rowIsShown("integrations.fleet.list", true)).toBe(true);
   });
 });

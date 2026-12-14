@@ -155,7 +155,8 @@ export function createServices(deps: ServiceDeps): Services {
     checkout: (machineId, project) => {
       const state = deps.machineCheckout?.(machineId, project.id) ?? "unknown";
       if (state === "ready" || state === "unknown") return state;
-      return project.workspaceRoot && repositoryAt(project.workspaceRoot) ? state : "unknown";
+      const has = project.workspaceRoot ? repositoryAt(project.workspaceRoot) : project.repository !== null;
+      return has ? state : "unknown";
     },
     byRepository: inCloud,
     onUnarchived: (id) => restartRecurring?.([id]),

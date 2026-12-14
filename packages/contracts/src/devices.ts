@@ -3,6 +3,8 @@ import { z } from "zod";
 // Who may use a board in the cloud (docs/features/cortex.md#sign-in-and-devices, ADR 0026): the one owner, through a
 // credential per device that can be revoked by itself.
 
+/** The page that asks the owner to sign in, where a browser without a session is sent; `?returnTo=` is kept. */
+export const SIGN_IN_PAGE_PATH = "/auth";
 /** Where a browser starts signing in; `?returnTo=/path` brings it back there. */
 export const SIGN_IN_PATH = "/auth/sign-in";
 /** Where the sign-in service sends the browser back: the path of the redirect URL registered with it. */

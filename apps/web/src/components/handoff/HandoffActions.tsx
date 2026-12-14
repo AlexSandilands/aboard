@@ -16,6 +16,7 @@ import {
   LightbulbIcon,
   ListTodoIcon,
   SparklesIcon,
+  SquareTerminalIcon,
   TerminalIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -28,6 +29,7 @@ import { copyToClipboard } from "~/components/task/InlineInput";
 import { useRunOn } from "~/components/task/RunOn";
 import { sessionMachine } from "~/components/task/runOn.logic";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
+import { CLOUD_SESSION_HINT, cloudThreadHint } from "./cloudRunner.logic";
 import { canStartProjectT3Thread } from "./handoff.logic";
 import { t3InMenus } from "./machineT3.logic";
 import { useHeldT3Entry } from "./useHeldT3Entry";
@@ -40,7 +42,7 @@ import {
 import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
-import { useBoard, useFollowupEpicBranch, useSettings } from "~/state/queries";
+import { useBoard, useFollowupEpicBranch, useInCloud, useSettings } from "~/state/queries";
 import { useBoardPick, useDialogs, type PlanTarget } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
@@ -217,6 +219,19 @@ function HeldT3Item({ task, on }: { task: TaskSummary; on: { machineId: string; 
   );
 }
 
+/** An entry that can't be picked now, with why under it. */
+function HintedItem({ icon, label, hint }: { icon: ReactNode; label: string; hint: string }) {
+  return (
+    <MenuItem disabled>
+      {icon}
+      <span className="flex min-w-0 flex-col">
+        <span>{label}</span>
+        <span className="max-w-72 text-xs whitespace-normal text-muted-foreground">{hint}.</span>
+      </span>
+    </MenuItem>
+  );
+}
+
 /** Copies a short pointer to the task (see taskReferenceLine), for a new session on any task status. */
 export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "title">) {
   copyToClipboard(taskReferenceLine({ task, boardUrl: window.location.origin }), `${BRAND.id} link`);
@@ -240,12 +255,14 @@ export function HandoffMenu({
   const modelSettings = useSettings().data;
   // A thread or session on a task a machine holds, or that a Backlog task is handed to at launch, starts on that machine:
   // its T3 Code and its CLIs (ADR 0020).
-  const sessionOn = sessionMachine(useRunOn(task).placement);
-  const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn });
+  const runOn = useRunOn(task);
+  const sessionOn = sessionMachine(runOn.placement);
+  const inCloud = useInCloud();
+  const { clis: taskClis, machine } = useTaskHandoffClis({ hold: inCloud ? null : sessionOn });
   // What custom hand-offs and the prefetch go by: the CLIs a session can start in.
   const sessionClis = taskClis.filter((cli) => !cli.unavailable).map((cli) => cli.harness);
   // A held task's thread starts in its machine's T3 Code, whatever the board's own (HeldT3Item).
-  const t3Menus = t3InMenus(modelSettings);
+  const t3Menus = t3InMenus(modelSettings, inCloud);
   const heldT3On = sessionOn && t3Menus ? sessionOn : null;
   // The panel asks the machine whether its T3 Code can start the thread; a card only reads an answer already cached
   // (its open menu asks, through HeldT3Item).
@@ -293,6 +310,19 @@ export function HandoffMenu({
               New T3 Code thread…
             </MenuItem>
           </>
+        ) : inCloud && t3Menus ? (
+          <HintedItem
+            icon={<T3Icon className="size-4.5 self-start sm:size-4" />}
+            label="New T3 Code thread…"
+            hint={cloudThreadHint(task, runOn.placement, runOn.project, runOn.machines)}
+          />
+        ) : null}
+        {inCloud ? (
+          <HintedItem
+            icon={<SquareTerminalIcon className="self-start" />}
+            label="New CLI session…"
+            hint={CLOUD_SESSION_HINT}
+          />
         ) : null}
         <SessionLaunchItems
           clis={taskClis}
@@ -301,7 +331,7 @@ export function HandoffMenu({
           onPick={(harness) => useDialogs.getState().openSessionLaunch(task.id, harness)}
         />
         <CustomHandoffItems task={task} canStartT3={canStartT3} clis={sessionClis} popupProps={cardHandlers} />
-        {canStartT3 || heldT3On || taskClis.length ? <MenuSeparator /> : null}
+        {canStartT3 || heldT3On || taskClis.length || inCloud ? <MenuSeparator /> : null}
         {suggested === "orchestrate" ? (
           // An epic has one prompt: the one that starts its tasks.
           <MenuItem onClick={() => copyHandoffPrompt(task, "orchestrate", modelSettings)}>

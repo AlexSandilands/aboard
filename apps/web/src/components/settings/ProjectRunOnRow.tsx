@@ -3,10 +3,11 @@ import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SelectButton } from "~/components/ui/select";
 import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/settingsLayout";
 import { RunOnItems } from "~/components/task/RunOn";
-import { machineUsable, runOnOptions, type RunOnOption } from "~/components/task/runOn.logic";
+import { machineUsable, runOnOptions, runsOnMachines, type RunOnOption } from "~/components/task/runOn.logic";
 import { useRunOnSetUp } from "~/components/task/RunOnSetUp";
 import { useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
+import { useInCloud } from "~/state/queries";
 
 const HERE = RUN_HERE;
 const NO_MACHINES: Machine[] = [];
@@ -27,7 +28,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
   const known = machines.some((m) => m.id === project.runOn);
   const value = known && project.runOn ? project.runOn : HERE;
   // The project default is the project's own choice, so it isn't one of them here.
-  const options = runOnOptions(project, machines, checkoutOf, loading).filter((o) => o.value !== null);
+  const options = runOnOptions(project, machines, checkoutOf, loading, useInCloud()).filter((o) => o.value !== null);
   const choose = (next: string) => updateProject.mutate({ id: project.id, runOn: next === HERE ? null : next });
   const setUp = useRunOnSetUp({
     projectId: project.id,
@@ -36,7 +37,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     apply: choose,
   });
   // As the task's own picker: only once a machine could take the project's tasks (canChooseRunOn).
-  if (!machines.some(machineUsable) || !project.workspaceRoot) return null;
+  if (!machines.some(machineUsable) || !runsOnMachines(project)) return null;
   const onPick = (option: RunOnOption) => {
     const next = option.value ?? HERE;
     // Picked again, the current machine still cancels a choice waiting for a clone here.

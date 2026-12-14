@@ -56,6 +56,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
 import { taskPanelOpen } from "~/lib/windowZoom";
+import { isReadOnly } from "~/state/connection";
 import { isPlanRequired, useMoveTask, useUpdateProject, useUpdateTask } from "~/state/mutations";
 import { queryKeys, useArchivedTasks, useBoard, useSettings } from "~/state/queries";
 import { anyDialogOpen, useBoardPick, useBoardView, useDialogs, usePalette, usePanel, useReveal } from "~/state/ui";
@@ -741,6 +742,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
           ? { ...current, projects: current.projects.map((p) => (p.id === project.id ? { ...p, collapsed } : p)) }
           : current,
       );
+      // While offline the lane still opens and closes here; reconnecting brings back the server's.
+      if (isReadOnly()) return;
       updateProject.mutate(
         { id: project.id, collapsed },
         { onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.board }) },

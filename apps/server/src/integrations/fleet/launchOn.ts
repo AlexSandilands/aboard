@@ -148,9 +148,10 @@ export function createLaunchHandOver(deps: {
     const fleet = deps.fleet();
     const project = deps.services().projects.get(task.projectId);
     // Only what the machine reported: one not heard from yet is left to refuse the hand-over itself.
-    const checkout = project.workspaceRoot
-      ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
-      : undefined;
+    const checkout =
+      project.workspaceRoot || project.repository
+        ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
+        : undefined;
     const projects = `Settings › Fleet › ${machine.name} › Projects`;
     if (checkout?.state === "not-set-up") {
       throw new AppError(

@@ -1,6 +1,8 @@
 import { activeProviderIds, type AppSettings, type T3IntegrationStatus } from "@repo/contracts";
 import { memo } from "react";
-import { useIntegrationsStatus, useSettingsSelect } from "~/state/queries";
+import { useInCloud, useIntegrationsStatus, useSettingsSelect } from "~/state/queries";
+import { NeedsRunnerSection } from "../NeedsRunnerSection";
+import { SettingsSubsection } from "../settingsLayout";
 import { selectProviderEditorSettings } from "../ProviderEditors";
 import { CustomHandoffsSection, selectHandoffsSettings } from "./CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "./ModelsSection";
@@ -16,10 +18,20 @@ import { shownProviders } from "../providers.logic";
  */
 export function AgentsPage({ settings }: { settings: AppSettings }) {
   const t3 = useIntegrationsStatus().data?.t3;
+  const inCloud = useInCloud();
   const any = shownProviders(settings.providers).length > 0;
   return (
     <>
-      <Providers />
+      {inCloud ? (
+        <SettingsSubsection id="agents.providers">
+          <NeedsRunnerSection title="Providers">
+            Needs a runner. A board in the cloud runs no agent apps of its own: each connected machine uses the ones
+            installed there. Its card under Integrations › Fleet says which are ready.
+          </NeedsRunnerSection>
+        </SettingsSubsection>
+      ) : (
+        <Providers />
+      )}
       {any ? <Models t3={t3} /> : null}
       {any ? <Handoffs /> : null}
       {any ? <OperationsSection blocked={activeProviderIds(settings).length === 0} /> : null}

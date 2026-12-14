@@ -1,6 +1,7 @@
 import type { Project, TaskDetail } from "@repo/contracts";
 import { EllipsisIcon } from "lucide-react";
 
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -37,30 +38,32 @@ export function TaskActions({
 
   return (
     <div className="flex shrink-0 items-center gap-0.5">
-      {pinnedButtons(pins, task).map((id) => (
-        <PinnedButton key={id} action={actions[id]} />
-      ))}
-      {handoff ? <HandoffMenu task={task} variant="panel" canStartT3={startT3} /> : null}
-      <Menu>
-        <Tooltip>
-          <TooltipTrigger
-            render={<MenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />} />}
-          >
-            <EllipsisIcon />
-          </TooltipTrigger>
-          <TooltipPopup>More actions</TooltipPopup>
-        </Tooltip>
-        <MenuPopup align="end">
-          <TaskMenuItems
-            task={task}
-            detail={task}
-            projects={projects}
-            onOpenPlanEditor={onOpenPlanEditor}
-            onDeleted={onClose}
-            pins={{ pinned: pins, onToggle: togglePinnedAction }}
-          />
-        </MenuPopup>
-      </Menu>
+      <EditingControls>
+        {pinnedButtons(pins, task).map((id) => (
+          <PinnedButton key={id} action={actions[id]} />
+        ))}
+        {handoff ? <HandoffMenu task={task} variant="panel" canStartT3={startT3} /> : null}
+        <Menu>
+          <Tooltip>
+            <TooltipTrigger
+              render={<MenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />} />}
+            >
+              <EllipsisIcon />
+            </TooltipTrigger>
+            <TooltipPopup>More actions</TooltipPopup>
+          </Tooltip>
+          <MenuPopup align="end">
+            <TaskMenuItems
+              task={task}
+              detail={task}
+              projects={projects}
+              onOpenPlanEditor={onOpenPlanEditor}
+              onDeleted={onClose}
+              pins={{ pinned: pins, onToggle: togglePinnedAction }}
+            />
+          </MenuPopup>
+        </Menu>
+      </EditingControls>
     </div>
   );
 }

@@ -251,8 +251,11 @@ export interface AskStatus {
   runsOn: string | null;
   /** The lockdown note the provider carries for Ask (needsNote), else null. */
   warning: string | null;
-  /** Where the setup button goes: the provider's CLI path when its CLI isn't found, else the Providers list. */
-  setUp: { entryId: string; label: string };
+  /**
+   * Where the setup button goes: the provider's CLI path when its CLI isn't found, else the Providers list. Null in
+   * the cloud, where nothing sets it up.
+   */
+  setUp: { entryId: string; label: string } | null;
 }
 
 const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
@@ -265,8 +268,11 @@ const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
 export function askStatus(
   settings: OperationSettings | undefined,
   statuses: readonly ProviderStatus[] | undefined,
+  inCloud = false,
 ): AskStatus {
   const none = { provider: null, runsOn: null, warning: null, setUp: OPEN_PROVIDERS };
+  if (inCloud)
+    return { unavailable: "Ask needs a coding agent, and a board in the cloud has none.", ...none, setUp: null };
   if (!settings) return { unavailable: null, ...none };
   const resolved = resolveOperationModel("ask", { needs: requestNeeds("ask") }, settings);
   if (!resolved.ok) return { unavailable: resolved.reason, ...none };

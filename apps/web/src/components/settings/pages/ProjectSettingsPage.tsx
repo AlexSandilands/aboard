@@ -16,7 +16,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
 import { useCancelProjectWaiting, useDeleteProject, useUpdateProject } from "~/state/mutations";
-import { useBoard, useSettings } from "~/state/queries";
+import { useBoard, useInCloud, useSettings } from "~/state/queries";
 import { ProjectReviewerRow } from "../agents/OperationsSection";
 import { FolderPicker } from "../FolderPicker";
 import { ProjectPlanSkillRow } from "../PlanSkillSection";
@@ -35,6 +35,7 @@ import { heldDeleteNote, heldInProject, projectWaitingText, projectWaitToast } f
 import { useUnarchiveProject } from "../useArchivedProjects";
 import { ProjectChecklistSection } from "~/components/settings/ProjectChecklistSection";
 import { ProjectMachineFolderRows } from "~/components/settings/ProjectMachineFolderRows";
+import { ProjectRepositoryRow } from "~/components/settings/ProjectRepositoryRow";
 import { ProjectRunOnRow } from "~/components/settings/ProjectRunOnRow";
 
 // The picker pulls in lucide's full icon index; load it only when someone picks an icon.
@@ -90,6 +91,7 @@ export function ProjectSettingsPage() {
 
 function ProjectSections({ project }: { project: Project }) {
   const updateProject = useUpdateProject();
+  const inCloud = useInCloud();
   const deleteProject = useDeleteProject();
   const unarchive = useUnarchiveProject();
   const { setScope } = useSettingsScope();
@@ -186,60 +188,69 @@ function ProjectSections({ project }: { project: Project }) {
               </>
             }
           />
-          <SettingsRow
-            id="project.general.folder"
-            title="Workspace folder"
-            description={
-              project.workspaceRoot ? (
-                <span className="break-all font-mono">{project.workspaceRoot}</span>
-              ) : (
-                "No folder, so agents can't match it by working directory."
-              )
-            }
-            control={
-              browsing ? null : (
-                <>
-                  {project.workspaceRoot ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => updateProject.mutate({ id: project.id, workspaceRoot: null })}
-                    >
-                      Clear
+          {inCloud ? (
+            <ProjectRepositoryRow key={project.repository} project={project} />
+          ) : (
+            <SettingsRow
+              id="project.general.folder"
+              title="Workspace folder"
+              description={
+                project.workspaceRoot ? (
+                  <span className="break-all font-mono">{project.workspaceRoot}</span>
+                ) : (
+                  "No folder, so agents can't match it by working directory."
+                )
+              }
+              control={
+                browsing ? null : (
+                  <>
+                    {project.workspaceRoot ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => updateProject.mutate({ id: project.id, workspaceRoot: null })}
+                      >
+                        Clear
+                      </Button>
+                    ) : null}
+                    <Button size="sm" variant="outline" onClick={() => setBrowsing(true)}>
+                      {project.workspaceRoot ? "Change" : "Choose"}
                     </Button>
-                  ) : null}
-                  <Button size="sm" variant="outline" onClick={() => setBrowsing(true)}>
-                    {project.workspaceRoot ? "Change" : "Choose"}
-                  </Button>
-                </>
-              )
-            }
-          >
-            {browsing ? (
-              <FolderPicker
-                initialPath={project.workspaceRoot ? withTrailingSeparator(project.workspaceRoot) : "~/"}
-                pending={updateProject.isPending}
-                onCancel={() => setBrowsing(false)}
-                onPick={(path) =>
-                  updateProject.mutate({ id: project.id, workspaceRoot: path }, { onSuccess: () => setBrowsing(false) })
-                }
-              />
-            ) : null}
-          </SettingsRow>
+                  </>
+                )
+              }
+            >
+              {browsing ? (
+                <FolderPicker
+                  initialPath={project.workspaceRoot ? withTrailingSeparator(project.workspaceRoot) : "~/"}
+                  pending={updateProject.isPending}
+                  onCancel={() => setBrowsing(false)}
+                  onPick={(path) =>
+                    updateProject.mutate(
+                      { id: project.id, workspaceRoot: path },
+                      { onSuccess: () => setBrowsing(false) },
+                    )
+                  }
+                />
+              ) : null}
+            </SettingsRow>
+          )}
           <ProjectRunOnRow project={project} />
           <ProjectMachineFolderRows project={project} />
-          <SettingsRow
-            id="project.general.t3-project"
-            title="Linked T3 project"
-            description="Set when the project is imported from T3 Code."
-            control={
-              project.t3ProjectId ? (
-                <span className="truncate font-mono text-xs text-muted-foreground">{project.t3ProjectId}</span>
-              ) : (
-                <span className="text-xs text-muted-foreground">Not linked</span>
-              )
-            }
-          />
+          {inCloud ? null : (
+            <SettingsRow
+              id="project.general.t3-project"
+              title="Linked T3 project"
+              description="Set when the project is imported from T3 Code."
+              control={
+                project.t3ProjectId ? (
+                  <span className="truncate font-mono text-xs text-muted-foreground">{project.t3ProjectId}</span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">Not linked</span>
+                )
+              }
+            />
+          )}
         </SettingsSection>
       </SettingsSubsection>
       <ProjectChecklistSection project={project} />
@@ -248,8 +259,12 @@ function ProjectSections({ project }: { project: Project }) {
           {settings ? (
             <>
               <ProjectPlanSkillRow project={project} settings={settings} />
-              <ProjectReviewSkillRow project={project} settings={settings} />
-              <ProjectReviewerRow project={project} />
+              {inCloud ? null : (
+                <>
+                  <ProjectReviewSkillRow project={project} settings={settings} />
+                  <ProjectReviewerRow project={project} />
+                </>
+              )}
             </>
           ) : (
             <SettingsNote>Loading settings...</SettingsNote>

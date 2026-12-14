@@ -226,6 +226,12 @@ describe("askStatus", () => {
     });
   });
 
+  it("can't run in the cloud, whatever is added, and offers nothing to set up", () => {
+    const status = askStatus(settings([on("claude-code")]), [agent()], true);
+    expect(status.unavailable).toContain("needs a coding agent");
+    expect(status.setUp).toBeNull();
+  });
+
   it("names Claude Code when it is the only provider, with no note", () => {
     const status = askStatus(settings([on("claude-code")]), [agent()]);
     expect(status).toMatchObject({ unavailable: null, provider: "Claude Code", warning: null, setUp: PROVIDERS_LIST });

@@ -465,10 +465,11 @@ async function start(argv: string[]): Promise<void> {
   const viteConfig = join(webDir, "vite.config.ts");
   // React's development build is several times slower to render, so `--prod` judges performance on a production
   // build. It goes in the sandbox's home, leaving apps/web/dist alone; `vite preview` reuses the dev server's proxy.
-  // Built before anything starts, so a failed build leaves nothing running.
+  // The cloud server serves the same build itself, as it does when hosted: its guard answers one address only, so Vite
+  // can't stand before it. Built before anything starts, so a failed build leaves nothing running.
   const outDir = join(home, "web-dist");
-  if (prod) {
-    console.log("[sandbox] building the web app for --prod");
+  if (prod || cortex) {
+    console.log(`[sandbox] building the web app for ${prod ? "--prod" : "--cortex"}`);
     const build = spawnSync(process.execPath, [viteBin, "build", "--config", viteConfig, "--outDir", outDir], {
       cwd: webDir,
       env,
@@ -562,8 +563,9 @@ async function start(argv: string[]): Promise<void> {
         // A page with a button for the owner, in place of WorkOS. Its cookies outlive a reload of the server.
         [brandEnv("SIGN_IN")]: "stand-in",
         [brandEnv("COOKIE_SECRET")]: randomBytes(32).toString("base64url"),
+        [brandEnv("WEB_DIST")]: outDir,
       };
-      const unset = ["DEMO", "WEB_DIST", "WEB_PORT", "USER_HOME", "RUNNER_PORT", "BIND", "PROXY"];
+      const unset = ["DEMO", "WEB_PORT", "USER_HOME", "RUNNER_PORT", "BIND", "PROXY"];
       for (const name of unset) delete cortexEnv[brandEnv(name)];
       children.push(
         run(

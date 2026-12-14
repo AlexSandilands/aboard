@@ -3,6 +3,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { AttentionIcon } from "~/components/board/attention";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { cn } from "~/lib/utils";
 import { useSectionFrame } from "./ManagedSections";
 
@@ -113,10 +114,14 @@ export function TaskSection({
           </h3>
         )}
         {actions && expanded ? (
-          <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">{actions}</div>
+          <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+            <EditingControls>{actions}</EditingControls>
+          </div>
         ) : null}
       </div>
-      {expanded ? capped ? <div className={SECTION_CAP_CLASS}>{children}</div> : children : null}
+      {expanded ? (
+        <EditingControls>{capped ? <div className={SECTION_CAP_CLASS}>{children}</div> : children}</EditingControls>
+      ) : null}
     </section>
   );
 }

@@ -6,6 +6,7 @@ import { ToastProvider } from "./components/ui/toast.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { initTheme } from "./hooks/useTheme.ts";
 import { captureTokenFromHash } from "./lib/api.ts";
+import { loadServerRole } from "./lib/serverRole.ts";
 import { syncDocumentWindowControlsOverlayClass } from "./lib/windowControlsOverlay.ts";
 import { restoredProjectScope } from "./components/board/projectScope.logic.ts";
 import { restoreBoardScope } from "./components/board/projectScopeRestore.ts";
@@ -15,6 +16,7 @@ import { initAppearance } from "./theme/appearance.ts";
 import "./index.css";
 
 captureTokenFromHash();
+void loadServerRole().catch(() => {});
 syncDocumentWindowControlsOverlayClass();
 initTheme();
 initAppearance();
@@ -43,7 +45,12 @@ function restoreProjectScope() {
 }
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: 1 } },
+  defaultOptions: {
+    queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: 1 },
+    // Sent or refused at once. By default an edit made without a network waits and is sent when it returns, by which time
+    // it may overwrite someone else's; and a board on this computer is there with no network at all.
+    mutations: { networkMode: "always" },
+  },
 });
 
 createRoot(document.getElementById("root")!).render(

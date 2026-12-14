@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { GroupIcon } from "lucide-react";
 import { useOpenTask } from "~/components/board/boardNavigation";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useUpdateTask } from "~/state/mutations";
 import { InlineInput } from "./InlineInput";
@@ -27,28 +28,30 @@ export function TaskTitle({
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
       <div className="col-span-2 min-w-0 @min-[460px]:col-span-1">
-        {editing ? (
-          <InlineInput
-            ariaLabel="Task title"
-            size="lg"
-            value={task.title}
-            onCommit={(title) => {
-              setEditing(false);
-              updateTask({ id: task.id, title });
-            }}
-            onCancel={() => setEditing(false)}
-          />
-        ) : (
-          <h2 className="min-w-0">
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="-mx-1 w-[calc(100%+0.5rem)] cursor-text rounded-md px-1 text-left text-lg leading-snug font-semibold text-foreground wrap-anywhere outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {task.title}
-            </button>
-          </h2>
-        )}
+        <EditingControls>
+          {editing ? (
+            <InlineInput
+              ariaLabel="Task title"
+              size="lg"
+              value={task.title}
+              onCommit={(title) => {
+                setEditing(false);
+                updateTask({ id: task.id, title });
+              }}
+              onCancel={() => setEditing(false)}
+            />
+          ) : (
+            <h2 className="min-w-0">
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="-mx-1 w-[calc(100%+0.5rem)] cursor-text rounded-md px-1 text-left text-lg leading-snug font-semibold text-foreground wrap-anywhere outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {task.title}
+              </button>
+            </h2>
+          )}
+        </EditingControls>
       </div>
       {/* -my-1 centres the 32px buttons on the 24px line beside them without making the row taller;
           -me-1.5 lines the last icon up with the panel's content edge. */}

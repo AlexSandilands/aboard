@@ -23,7 +23,7 @@ import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useCancelHeldIntent, usePullBack, useSetRunOn } from "~/state/mutations";
-import { useBoard, useTaskActiveRun } from "~/state/queries";
+import { useBoard, useInCloud, useTaskActiveRun } from "~/state/queries";
 import {
   canChooseRunOn,
   canMoveForSession,
@@ -79,7 +79,7 @@ function useRunFolder(
 }
 
 /** The machines, the task's project and where the task is, read from the live queries. */
-export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "workspaceRoot" | "runOn">) {
+export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "workspaceRoot" | "runOn" | "repository">) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
   const boardProject = useBoard().data?.projects.find((p) => p.id === task.projectId);
   const project = projectOverride ?? boardProject;
@@ -164,7 +164,7 @@ export function RunOnItems({
 /** The menu's options for the task's project, with each machine's checkout of it, and Set up for one without. */
 function useTaskRunOnMenu(
   task: RunOnTask,
-  project: Pick<Project, "workspaceRoot" | "runOn"> | undefined,
+  project: Pick<Project, "workspaceRoot" | "runOn" | "repository"> | undefined,
   machines: Machine[],
   choosable: boolean,
   /** The panel's pick hands the task over at once; the hand-off window's is only saved, and its launch does (ADR 0023). */
@@ -183,7 +183,7 @@ function useTaskRunOnMenu(
     machines.filter(machineUsable).map((m) => m.id),
     choosable && warm,
   );
-  const options = runOnOptions(project, machines, checkoutOf, loading);
+  const options = runOnOptions(project, machines, checkoutOf, loading, useInCloud());
   const value = task.runOn ?? null;
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
@@ -220,6 +220,7 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project, placement, choosable } = useRunOn(task);
   const menu = useTaskRunOnMenu(task, project, machines, choosable, true);
   const folder = useRunFolder(placement, task.projectId, project);
+  const inCloud = useInCloud();
   if (placement.state === "held") return <HeldChip task={task} placement={placement} folder={folder} />;
   if (placement.state === "ran" && !choosable) {
     // History, not a control: nothing goes on there any more, so nothing to click.
@@ -235,7 +236,7 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
   }
   if (!choosable) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
-  const chip = runOnChipText(placement, menu.handingTo);
+  const chip = runOnChipText(placement, menu.handingTo, inCloud);
   return (
     <>
       <Menu onOpenChange={menu.onOpenChange}>
@@ -247,7 +248,8 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
               aria-label="Where it runs"
               disabled={menu.pending}
               title={withFolder(
-                placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to hand it over.",
+                placementTitle(placement) ??
+                  `${inCloud ? "Runs nowhere yet." : "Runs on this machine."} Choose a connected machine to hand it over.`,
                 placement,
                 folder,
               )}
@@ -281,6 +283,7 @@ function HeldChip({
   placement: Extract<Placement, { state: "held" }>;
   folder: string | null;
 }) {
+  const inCloud = useInCloud();
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<"pull" | "force" | null>(null);
   const run = useTaskActiveRun(task.id);
@@ -329,10 +332,14 @@ function HeldChip({
           <div className="space-y-2">
             {confirm === "pull" ? (
               <>
-                <p className="font-medium text-foreground">Pull {label} back to this machine?</p>
+                <p className="font-medium text-foreground">
+                  Pull {label} back{inCloud ? "" : " to this machine"}?
+                </p>
                 <p className="text-muted-foreground">
-                  {placement.machineName} gives the task back with everything it did, and this machine fetches its
-                  branch. Runs, reviews and sessions happen here from then on.
+                  {placement.machineName} gives the task back with everything it did
+                  {inCloud
+                    ? ". Nothing works on it from then on, until you choose a machine again."
+                    : ", and this machine fetches its branch. Runs, reviews and sessions happen here from then on."}
                 </p>
               </>
             ) : (
@@ -416,7 +423,7 @@ function HeldChip({
               }
               onClick={() => setConfirm("pull")}
             >
-              Pull back to this machine…
+              {inCloud ? "Pull back…" : "Pull back to this machine…"}
             </PullBackAction>
             {/* Also while a run hangs there: it can, for up to its grace period, on a machine that can't be reached. */}
             {placement.offline ? (
@@ -698,7 +705,7 @@ export function MoveStripControl({
     machines.filter(machineUsable).map((m) => m.id),
     warm,
   );
-  const options = moveOptions(task, taskLabel(task), project, machines, checkoutOf, loading);
+  const options = moveOptions(task, taskLabel(task), project, machines, checkoutOf, loading, useInCloud());
   const chip = cn(
     "border-border bg-background/60 text-foreground/85",
     tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",

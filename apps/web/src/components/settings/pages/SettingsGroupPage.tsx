@@ -6,7 +6,7 @@ import { DesktopAppSection } from "~/components/desktop/DesktopAppSection";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
-import { useIntegrationsStatus, useSettings } from "~/state/queries";
+import { useInCloud, useIntegrationsStatus, useSettings } from "~/state/queries";
 import { AgentsPage } from "../agents/AgentsPage";
 import { AppearanceSection } from "../AppearanceSection";
 import { ArchivedProjectsSection } from "../ArchivedProjectsSection";
@@ -17,6 +17,7 @@ import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
 import { FleetSection } from "../fleet/FleetSection";
+import { NeedsRunnerSection } from "../NeedsRunnerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
@@ -88,6 +89,7 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> })
 }
 
 function TasksContent() {
+  const inCloud = useInCloud();
   return (
     <>
       <SettingsSubsection id="tasks.new-tasks">
@@ -98,7 +100,14 @@ function TasksContent() {
         <WithSettings>{(settings) => <PlanSkillSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.review">
-        <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
+        {inCloud ? (
+          <NeedsRunnerSection title="Local review">
+            Needs a runner. A local review reads the changes in the project&apos;s folder, so a board in the cloud opens
+            none. Pull requests are reviewed on their host.
+          </NeedsRunnerSection>
+        ) : (
+          <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
+        )}
       </SettingsSubsection>
       <SettingsSubsection id="tasks.suggestions">
         <SuggestionsSection />
@@ -112,6 +121,7 @@ function AgentsContent() {
 }
 
 function IntegrationsContent() {
+  const inCloud = useInCloud();
   const integrations = useIntegrationsStatus();
   return (
     <>
@@ -124,11 +134,18 @@ function IntegrationsContent() {
         <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="integrations.terminal">
-        <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
+        {inCloud ? (
+          <NeedsRunnerSection title="Terminal">
+            Needs a computer of yours. A session opens in a terminal, which a board in the cloud hasn&apos;t got: copy
+            its prompt or its resume command instead.
+          </NeedsRunnerSection>
+        ) : (
+          <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
+        )}
       </SettingsSubsection>
       <SettingsSubsection id="integrations.fleet">
         <FleetSection />
-        <HostedRunnerSection />
+        {inCloud ? null : <HostedRunnerSection />}
       </SettingsSubsection>
       <SettingsSubsection id="integrations.model-prices">
         <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>
