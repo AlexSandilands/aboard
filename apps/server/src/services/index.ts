@@ -30,6 +30,8 @@ import { createApprovalsService } from "./approvals.ts";
 import { createAttentionService } from "./attention.ts";
 import { createSailService } from "./sail.ts";
 import { createAttachmentsService } from "./attachments.ts";
+import { createImageCopiesService } from "./imageCopies.ts";
+import { createSecretsService } from "./secrets.ts";
 import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
 import { createCore } from "./core.ts";
@@ -100,6 +102,8 @@ export interface ServiceDeps {
   userHome: string;
   /** Each harness's folder for the board skill; defaults under `userHome`. */
   harnessHomes?: HarnessHomes;
+  /** What a cloud server encrypts its own credentials with (services/secrets.ts); null anywhere else. */
+  cookieSecret?: string | null;
   /** This board's id (instance.ts), which tasks moved away from it name; a fresh one when unset (tests). */
   instanceId?: string;
   /** Where Claude Code and Codex keep their transcripts, for token usage; tests use temp folders. */
@@ -311,6 +315,8 @@ export function createServices(deps: ServiceDeps): Services {
     labels: labels.service,
     imports: imports.service,
     attachments,
+    imageCopies: createImageCopiesService(core),
+    secrets: createSecretsService(core, deps.cookieSecret ?? null),
     backup: createBackupService(core, deps.attachmentsDir, {
       instanceId: deps.instanceId ?? randomUUID(),
       notifications: () => notifications,

@@ -1,6 +1,6 @@
 # Cortex
 
-Board tasks: #339, #341, #342, #343, #344, #346 (epic #357).
+Board tasks: #339, #341, #342, #343, #344, #346, #388 (epic #357).
 
 Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
 folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same web board,
@@ -169,7 +169,8 @@ docker buildx build -f apps/cortex/Dockerfile -t cortex .
 ```
 
 The second line runs it the way a host does, with throwaway volumes and an S3 server beside it: starting without a bucket,
-taking over root's volume, copying to the bucket, coming back on an empty volume, and going back to an earlier time.
+taking over root's volume, copying to the bucket, coming back on an empty volume with a pasted image, going back to an
+earlier time, and backing up over SSH to a git server that stands in for GitHub.
 `.github/workflows/cortex-image.yml` does both on a PR that touches the image.
 
 The container starts `src/entrypoint.ts`, which
@@ -197,8 +198,11 @@ credential. `litestream <arguments>` as the container's command runs Litestream 
 | `ABOARD_BUCKET_PATH` | The folder in it, `cortex` by default |
 | `ABOARD_BUCKET_PATH_STYLE` | Whether the bucket goes in the path. By default with any endpoint but Railway's |
 
-Litestream copies the database only. Pasted images stay on the volume. The image has no `git` and no `gh`, so the
-[git backup](backup.md) and everything that reads GitHub don't work in it.
+Litestream copies the database only; the server copies [pasted images](attachments.md#in-a-cloud-servers-bucket) itself, to
+the folder `<ABOARD_BUCKET_PATH>-images`. Both read the variables with `apps/server/src/bucketConfig.ts`.
+
+The image has `git` and `ssh` for the [backup to GitHub](#backup-to-a-github-repository), taken from Alpine's packages in a
+build stage of their own. It has no `gh`, so what reads pull requests and issues doesn't work in it.
 
 #### On Railway
 
@@ -211,6 +215,56 @@ Railway account and not in the repo. To make it: apply the file to a project, ge
 works, then **Project Settings → Generate Template from Project**. In the template, the three variables of the owner are
 required and empty, and `ABOARD_COOKIE_SECRET` is `${{secret(48)}}`, never the project's own. Check that the volume, its
 daily backups and the bucket came along: Railway's docs don't say that they do. Publish it, and put its address behind both buttons.
+
+### Backup to a GitHub repository
+
+The [scheduled git backup](backup.md#scheduled-git-backup) runs in the cloud as on a computer, with its own way to sign in:
+a deploy key. The owner makes a private repository, and the server makes a key pair and shows the public half, which the
+owner adds to the repository once with **Allow write access** ticked. The key opens that repository and nothing else, and
+deleting it on GitHub cuts the server off. The clone is in the data dir, so there is no folder to choose. Other boards can
+back up to the same repository, each in [its own folder](backup.md#machine-folders); the cloud board's is `cortex` unless
+it is renamed.
+
+Settings → Board → Data → Backup sets it up (`CloudBackupDialog.tsx`), through `/api/backup/cloud`, which only the owner's
+browser may change:
+
+| Route | What it does |
+| ----- | ------------ |
+| `POST …/key` (`{repository}`) | Makes the next key, or returns the one still waiting for that repository |
+| `POST …/check` | Says whether that key can push: `ready`, `key_missing`, `read_only`, `not_found` or `error`, what the repository holds, and whether it is public |
+| `POST …/connect` (`{machineName}`) | Checks again, uses that key from now on and runs the first backup |
+| `DELETE …` | Stops backing up, and forgets the keys and the clone. The repository keeps its backups |
+
+- **The check** is a `git push --dry-run` to a branch that doesn't exist. GitHub refuses a read-only key before it looks at
+  what is pushed, so nothing is written. GitHub doesn't tell a missing key from a wrong address, and the dialog says so.
+- **Two keys** have room in the store, the one in use and the next one. The next takes over once it is known to work, so
+  replacing a key never leaves the board without a backup.
+- **git runs apart from the host** (`deployKey.ts`): no git config or logins but the key, SSH only, and GitHub's host keys
+  pinned in the code, so another server can't pose as GitHub. The private key is on disk only while a command runs, in the
+  temp folder.
+- **A public repository** works, with a warning. The server asks GitHub as a stranger would when it checks the key and after
+  each backup, so one made public later is noticed too.
+
+On Cortex the board's id is in the database (the `instanceId` setting) and not in a file beside it. A board that comes back
+from the bucket on an empty volume is then still the same board, and goes on in its own folder with its own key.
+
+### Secrets
+
+A credential the server has to keep is in the `secrets` table, encrypted with AES-256-GCM under a key derived from the
+cookie secret (`services/secrets.ts`). The table comes back with the database from the bucket, and a copy of the database
+alone opens nothing. A secret isn't in a [backup](backup.md), an API answer or the log, which masks private keys. After the
+cookie secret changes it can't be read: Settings says so and offers a new key.
+
+### How the backups are doing
+
+`GET /api/backup/cloud` answers for both backups, and Settings warns when there is neither.
+
+- **The database in the bucket.** Litestream runs beside the server and has nothing to ask, so `databaseCopy.ts` compares the
+  files it leaves: the newest change on the volume with the newest in the bucket, once a minute. A change that isn't there
+  after a minute counts as stuck. Litestream's own error is in the server's log.
+- **The images in the bucket:** how many are copied, waiting, or without a file on the server, and the last error.
+- **GitHub:** the last run, the last good one and the last error, from `GET /api/backup/status`. They are held in memory, so a
+  restart forgets them until the next run.
 
 ### Machines
 
@@ -476,6 +530,8 @@ In Cortex the web app shows it in the project's settings, where it can be change
 
 - **An unreadable bucket stops the start.** Starting anyway would make an empty board on a new volume and copy it over the
   one in the bucket. A host that keeps restarting the container is louder than that.
+- **A deploy key signs the backup in, not the GitHub App** planned for pull requests. A leaked app key then can't reach
+  the backup, and the backup works for an owner who never installs the app.
 - **The server runs under Litestream, not beside it.** One stop signal then ends both in the right order, and if either
   dies the container does, so the host starts both again.
 
@@ -510,6 +566,11 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/http/publicGuard.ts` | The guard, `ownerOnly`, `asInternal` |
 | `apps/server/src/http/caller.ts` | `deviceOf`: whose credential a request came with |
 | `apps/server/src/http/routes/fleetConnect.ts` | Where a machine connects |
+| `apps/server/src/bucketConfig.ts` | The bucket's variables, for the image and the server |
+| `apps/server/src/integrations/bucket/` | The S3 client, the images' copies and how far the database's is |
+| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts` | The backup's keys, its git, and setting it up |
+| `apps/server/src/services/secrets.ts` | The encrypted store |
+| `apps/web/src/components/settings/CloudBackupSection.tsx`, `CloudBackupDialog.tsx` | Both backups in Settings; the wording is in `cloudBackup.logic.ts` |
 | `apps/server/src/http/proxy.ts` | Which forwarding headers are believed |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts` | Signing in and out, its pages and the two cookies |
 | `apps/server/src/http/routes/devices.ts` | `/api/session` and `/api/devices` |

@@ -269,6 +269,24 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["backup", "github", "push", "local only", "remote"],
   ),
   draft(
+    "board.data.backup-none",
+    "Backup missing",
+    "Shown when a board in the cloud has neither a bucket nor a GitHub repository.",
+    ["backup", "warning", "none", "lost"],
+  ),
+  draft(
+    "board.data.backup-bucket",
+    "Bucket",
+    "Whether the database and pasted images are copied to the server's bucket.",
+    ["backup", "s3", "litestream", "images", "storage", "railway", "status"],
+  ),
+  draft(
+    "board.data.backup-github",
+    "GitHub backup",
+    "Backs the board up to a private repository of yours: connect it, replace its key, or disconnect it.",
+    ["backup", "deploy key", "ssh", "repository", "connect", "disconnect", "public"],
+  ),
+  draft(
     "board.data.backup-enabled",
     "Back up to git",
     "Writes the board as JSON into a git repo and commits when it changes. Restore with pnpm backup import.",

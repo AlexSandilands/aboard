@@ -1,3 +1,4 @@
+import { parseGitHubRepository, type GitHubRepository } from "./brand.ts";
 import { GitHostKind } from "./gitHosts.ts";
 import { z } from "zod";
 
@@ -181,10 +182,126 @@ export const BackupStatus = z.object({
   lastCommitAt: z.string().nullable(),
   lastCommit: z.string().nullable(),
   lastPushAt: z.string().nullable(),
+  /** When a run last ended with nothing wrong, whether or not there was anything new to push. */
+  lastSuccessAt: z.string().nullable(),
   /** Set when the last run failed or could not push; cleared by the next clean run. */
   lastError: z.string().nullable(),
 });
 export type BackupStatus = z.infer<typeof BackupStatus>;
+
+/** How one of a cloud server's copies in its bucket is doing. Times are ISO strings; null means never. */
+const BucketCopy = z.object({
+  lastCopiedAt: z.string().nullable(),
+  /** Why the latest of it isn't in the bucket; null when all is well. */
+  error: z.string().nullable(),
+});
+
+/** The bucket a cloud server copies itself to as it changes (docs/features/cortex.md#how-the-backups-are-doing). */
+export const BucketStatus = z.object({
+  name: z.string(),
+  /** Litestream's copy. `lastCopiedAt` is when the last change got there, which is long ago on a quiet board. */
+  database: BucketCopy,
+  images: BucketCopy.extend({
+    copied: z.number().int(),
+    /** Not in the bucket yet. */
+    waiting: z.number().int(),
+    /** On the board without a file on the server: still to come from the bucket, or lost. */
+    missing: z.number().int(),
+  }),
+});
+export type BucketStatus = z.infer<typeof BucketStatus>;
+
+// A cloud server's backup to a repository its owner makes on GitHub (docs/features/cortex.md#backup-to-a-github-repository).
+// It signs in with a deploy key it makes itself: the owner pastes the public half into the repository once.
+
+/** The GitHub repository in what someone pastes: any address of it, of a page in it, or `owner/name`. */
+export function githubRepositoryOf(text: string): GitHubRepository | null {
+  const value = text.trim();
+  const page = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)(?:[/?#].*)?$/i.exec(value);
+  const short = /^([\w-]+)\/([\w.-]+)$/.exec(value);
+  const found = page
+    ? { owner: page[1]!, repo: page[2]!.replace(/\.git$/i, "") }
+    : short
+      ? { owner: short[1]!, repo: short[2]!.replace(/\.git$/i, "") }
+      : parseGitHubRepository(value);
+  // Each becomes part of an address, where these mean a folder.
+  return found && ![found.owner, found.repo].some((part) => part === "" || part === "." || part === "..")
+    ? found
+    : null;
+}
+
+const CloudRepository = z
+  .string()
+  .max(300)
+  .refine((text) => githubRepositoryOf(text) !== null, "Paste the address of a repository on GitHub");
+
+/** How a cloud server's backups are doing, and under it what sets up the one to GitHub. DELETE disconnects it. */
+export const CLOUD_BACKUPS_PATH = "/api/backup/cloud";
+
+/** `POST /api/backup/cloud/key`: makes the key for a repository, or gives the one made for it and not used yet. */
+export const DeployKeyInput = z.object({ repository: CloudRepository });
+export type DeployKeyInput = z.infer<typeof DeployKeyInput>;
+
+export const DeployKey = z.object({
+  /** `owner/name`. */
+  repository: z.string(),
+  /** The line to paste into the repository's deploy keys. */
+  publicKey: z.string(),
+  /** Where it is pasted. */
+  keysUrl: z.string(),
+  /** What the repository's folder for this board is called unless the owner says otherwise. */
+  machineName: z.string(),
+});
+export type DeployKey = z.infer<typeof DeployKey>;
+
+/** `POST /api/backup/cloud/check`: whether the key made last opens its repository, and what that holds. */
+export const DeployKeyCheck = z.object({
+  /**
+   * ready: the server can push. key_missing: GitHub doesn't know the key. read_only: it was added without write access.
+   * not_found: GitHub knows the key, but not for this repository. error: anything else, such as being offline.
+   */
+  status: z.enum(["ready", "key_missing", "read_only", "not_found", "error"]),
+  /** git's own message when it isn't ready. */
+  message: z.string().nullable(),
+  /** What the repository holds: nothing yet, a backup of ours, or something else the board won't write into. */
+  content: z.enum(["empty", "backup", "other"]).nullable(),
+  /** The machine folders already in it. */
+  machines: z.array(z.lazy(() => BackupMachine)),
+  /** Whether anybody can read the repository; null when GitHub couldn't be asked. */
+  public: z.boolean().nullable(),
+});
+export type DeployKeyCheck = z.infer<typeof DeployKeyCheck>;
+
+/** Sorts what GitHub says to a key that can't push into what its owner has to do. */
+export function deployKeyFailure(message: string): Exclude<DeployKeyCheck["status"], "ready"> {
+  if (/marked as read.only/i.test(message)) return "read_only";
+  if (/repository not found/i.test(message)) return "not_found";
+  if (/permission denied \(publickey/i.test(message)) return "key_missing";
+  return "error";
+}
+
+/** `POST /api/backup/cloud/connect`: backs up to the checked repository from now on, starting with one backup. */
+export const ConnectCloudBackupInput = z.object({ machineName: MachineName });
+export type ConnectCloudBackupInput = z.infer<typeof ConnectCloudBackupInput>;
+
+/** Both of a cloud server's backups (`GET /api/backup/cloud`). */
+export const CloudBackups = z.object({
+  /** Null without a bucket, which is set where the server is hosted. */
+  bucket: BucketStatus.nullable(),
+  /** Null until a repository is connected. How the last backup went is in `GET /api/backup/status`. */
+  repository: z
+    .object({
+      /** `owner/name`. */
+      name: z.string(),
+      url: z.string(),
+      keysUrl: z.string(),
+      /** False when the key was sealed with another cookie secret: the backup stops until it is replaced. */
+      keyReadable: z.boolean(),
+      public: z.boolean().nullable(),
+    })
+    .nullable(),
+});
+export type CloudBackups = z.infer<typeof CloudBackups>;
 
 /** A machine folder in the backup repo (`GET /api/backup/machines`). */
 export const BackupMachine = z.object({

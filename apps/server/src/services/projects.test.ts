@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { mainCheckoutOf, repositoryRootOf } from "./projects.ts";
 import { defaultSettings, TEST_JIRA } from "../test/fixtures.ts";
 
@@ -312,7 +313,7 @@ describe("repositoryRootOf", () => {
   });
 });
 
-describe("git worktrees", () => {
+describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   /** A checkout with `apps/web` and a linked worktree of it, both by their real paths (git writes those). */
   const withWorktree = (
     fn: (paths: { main: string; worktree: string }) => void,
@@ -418,7 +419,7 @@ describe("git worktrees", () => {
   });
 });
 
-describe("git worktrees on another branch", () => {
+describe("git worktrees on another branch", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("creates the project at the main checkout's root for a folder only the worktree's branch has", () => {
     const fx = createGitFixture();
     try {

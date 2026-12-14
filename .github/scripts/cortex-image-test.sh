@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the cloud server's image as a host would, with a throwaway volume and an S3 server beside it: what it refuses,
-# a start without backups, a copy in the bucket, the board back on an empty volume, and one restored to an earlier time
-# (the Cortex image workflow). It needs Docker and takes an image already built:
+# a start without a bucket, a copy in the bucket, the board back on an empty volume with its pasted images, one restored
+# to an earlier time, and a backup pushed over SSH to a git server that stands in for GitHub (the Cortex image workflow). It needs Docker and takes an image already built:
 #
 #   .github/scripts/cortex-image-test.sh <image>
 set -euo pipefail
@@ -11,10 +11,11 @@ prefix=$(node -p 'require("./package.json").name.toUpperCase().replace(/[^A-Z0-9
 run=cortex-image-test-$$
 bucket_server=$run-s3
 server=$run-server
+git_server=$run-git
 volumes=()
 
 cleanup() {
-  docker rm -f "$server" "$bucket_server" > /dev/null 2>&1 || true
+  docker rm -f "$server" "$bucket_server" "$git_server" > /dev/null 2>&1 || true
   docker volume rm -f "${volumes[@]}" > /dev/null 2>&1 || true
   docker network rm "$run" > /dev/null 2>&1 || true
 }
@@ -47,6 +48,9 @@ bucket=(
   -e "${prefix}_BUCKET=boards" -e "${prefix}_BUCKET_ENDPOINT=http://$bucket_server:8080"
   -e "${prefix}_BUCKET_ACCESS_KEY_ID=key" -e "${prefix}_BUCKET_SECRET_ACCESS_KEY=se\$cret"
 )
+
+# Answers only inside its own container, which is what lets the stand-in sign-in be used: see api below.
+inside=(-e "${prefix}_SIGN_IN=stand-in" -e "${prefix}_BIND=loopback" -e "${prefix}_PROXY=")
 
 # start <more docker arguments...>
 start() {
@@ -89,6 +93,45 @@ holds() {
   grep -qF "$1" <<< "$found" || fail "the board should hold \"$1\", and has $found"
 }
 
+# api <method> <path> [JSON]: the answer to the owner, signed in from inside the container. A path of /api/attachments
+# is sent the smallest PNG instead of JSON. Needs a server started with "${inside[@]}".
+api() {
+  docker exec -u node "$server" node -e '
+    const [method, path, json] = process.argv.slice(1);
+    const origin = "http://127.0.0.1:4319";
+    const cookies = new Map();
+    const ask = async (path, init = {}) => {
+      const cookie = [...cookies].map((pair) => pair.join("=")).join("; ");
+      const res = await fetch(new URL(path, origin), { redirect: "manual", ...init, headers: { cookie, ...init.headers } });
+      for (const set of res.headers.getSetCookie()) {
+        const [, name, value] = /^([^=]+)=([^;]*)/.exec(set);
+        cookies.set(name, value);
+      }
+      return res;
+    };
+    (async () => {
+      const page = (await ask("/auth/sign-in")).headers.get("location");
+      const owner = /href="([^"]+code=owner[^"]+)"/.exec(await (await ask(page)).text())[1];
+      await ask(owner.replaceAll("&#38;", "&"));
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+      const image = method === "POST" && path === "/api/attachments";
+      const res = await ask(path, {
+        method,
+        headers: { origin, "content-type": image ? "image/png" : "application/json" },
+        body: image ? png : json,
+      });
+      const body = Buffer.from(await res.arrayBuffer());
+      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${body}`);
+      const same = body.equals(png);
+      console.log(same ? "the image" : String(body));
+    })().catch((error) => { console.error(error.message); process.exit(1); });' "$@"
+}
+
+# field <name>: that field of the JSON on stdin
+field() {
+  node -p 'String(JSON.parse(require("node:fs").readFileSync(0, "utf8"))[process.argv[1]])' "$1"
+}
+
 logged() {
   # Not through a pipe to grep -q, which would end docker logs early.
   grep -qF -- "$1" <<< "$(docker logs "$server" 2>&1)" || fail "it didn't log: $1"
@@ -114,7 +157,7 @@ step "Starts without a bucket, with a warning, and keeps its data on the volume"
 new_volume plain
 start
 healthy
-logged "WARNING: running without backups"
+logged "WARNING: running without a bucket"
 docker exec "$server" test -f /app/web/index.html || fail "it has no web app"
 [ "$(docker exec "$server" sh -c 'stat -c %U /proc/1 /data/data.sqlite | sort -u')" = node ] || fail "it runs as root"
 write kept
@@ -172,6 +215,66 @@ new_volume fourth
 start "${bucket[@]}"
 healthy
 holds again
+stop
+
+step "Copies a pasted image to the bucket, and brings it back on an empty volume"
+start "${bucket[@]}" "${inside[@]}"
+healthy
+image_id=$(api POST /api/attachments | field id)
+for _ in $(seq 60); do
+  copy=$(docker exec "$bucket_server" find /buckets/boards/cortex-images -name "$image_id.*" 2> /dev/null) || true
+  [ -n "$copy" ] && break
+  sleep 0.5
+done
+[ -n "$copy" ] || fail "the image isn't in the bucket"
+for _ in $(seq 60); do
+  database=$(api GET /api/backup/cloud | node -p 'JSON.stringify(JSON.parse(require("node:fs").readFileSync(0, "utf8")).bucket.database)')
+  grep -qF '"lastCopiedAt":"' <<< "$database" && break
+  sleep 0.5
+done
+grep -qF '"lastCopiedAt":"' <<< "$database" || fail "the server doesn't see Litestream's copy of the database: $database"
+grep -qF '"error":null' <<< "$database" || fail "the database's copy has an error: $database"
+stop
+new_volume fifth
+start "${bucket[@]}" "${inside[@]}"
+healthy
+[ "$(api GET "/api/attachments/$image_id")" = "the image" ] || fail "the image didn't come back"
+stop
+
+step "Backs up to a git server over SSH with a deploy key"
+# It answers to github.com on the test's network, with a host key of its own that the server is told to know.
+docker run -d --name "$git_server" --network "$run" --network-alias github.com --entrypoint sh node:24-alpine -c '
+  set -e
+  apk add --no-cache git openssh-server > /dev/null
+  adduser -D -h /repos -s /bin/sh git && passwd -u git > /dev/null 2>&1
+  ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key
+  git init -q --bare -b main /repos/kay/board-backup.git
+  mkdir -p /repos/.ssh && touch /repos/.ssh/authorized_keys
+  chown -R git:git /repos && chmod 700 /repos/.ssh && chmod 600 /repos/.ssh/authorized_keys
+  exec /usr/sbin/sshd -D -e -o PasswordAuthentication=no' > /dev/null
+for _ in $(seq 120); do
+  docker exec "$git_server" sh -c 'nc -z 127.0.0.1 22' 2> /dev/null && break
+  sleep 0.5
+done
+host_key=$(docker exec "$git_server" cat /etc/ssh/ssh_host_ed25519_key.pub) || fail "the git server didn't start"
+new_volume sixth
+start "${inside[@]}"
+healthy
+made=$(api POST /api/backup/cloud/key '{"repository":"kay/board-backup"}')
+found=$(api POST /api/backup/cloud/check '{}')
+# GitHub's keys are pinned, so a server that only says it is GitHub gets nowhere.
+grep -qF "Host key verification failed" <<< "$found" || fail "it talked to a server that isn't GitHub: $found"
+docker exec "$server" sh -c 'mkdir -p /etc/ssh && echo "github.com $1" > /etc/ssh/ssh_known_hosts' sh "$host_key"
+found=$(api POST /api/backup/cloud/check '{}')
+[ "$(field status <<< "$found")" = key_missing ] || fail "a key nobody added should be missing: $found"
+docker exec "$git_server" sh -c 'echo "$1" >> /repos/.ssh/authorized_keys' sh "$(field publicKey <<< "$made")"
+found=$(api POST /api/backup/cloud/check '{}')
+[ "$(field status <<< "$found")" = ready ] || fail "the key should work: $found"
+backed_up=$(api POST /api/backup/cloud/connect '{"machineName":"cortex"}')
+[ "$(field lastError <<< "$backed_up")" = null ] || fail "the backup failed: $backed_up"
+pushed=$(docker exec -u git "$git_server" git -C /repos/kay/board-backup.git ls-tree -r --name-only main)
+grep -q '^cortex/' <<< "$pushed" || fail "the repository has no backup: $pushed"
+[ -z "$(docker exec "$server" sh -c 'ls /tmp')" ] || fail "something is left in the temp folder"
 stop
 
 printf '\nThe image works.\n'

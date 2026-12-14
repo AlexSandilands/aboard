@@ -1,0 +1,22 @@
+import type { Sql } from "./sql.ts";
+
+/** Typed access to secrets: values only services/secrets.ts can open. */
+export function createSecretsRepo(sql: Sql) {
+  return {
+    get(name: string): string | null {
+      return sql.get<{ sealed: string }>("SELECT sealed FROM secrets WHERE name = ?", name)?.sealed ?? null;
+    },
+    set(name: string, sealed: string, createdAt: string): void {
+      sql.run(
+        `INSERT INTO secrets (name, sealed, created_at) VALUES (?, ?, ?)
+         ON CONFLICT (name) DO UPDATE SET sealed = excluded.sealed, created_at = excluded.created_at`,
+        name,
+        sealed,
+        createdAt,
+      );
+    },
+    remove(name: string): void {
+      sql.run("DELETE FROM secrets WHERE name = ?", name);
+    },
+  };
+}

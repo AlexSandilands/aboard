@@ -28,6 +28,21 @@ function readRemote(workspaceRoot: string): { remote: string; remoteUrl: string 
   return remote ? { remote, remoteUrl } : null;
 }
 
+const INSTANCE_ID_KEY = "instanceId";
+
+/**
+ * A cloud server's id, kept in its database: brought back from the bucket on an empty volume it is the same board, whose
+ * folder in the backup repository is its own. The file in the data dir isn't in the bucket.
+ */
+function instanceIdIn(db: Db, make: () => string): string {
+  const { settings } = createRepos(db);
+  const known = settings.get(INSTANCE_ID_KEY);
+  if (typeof known === "string") return known;
+  const id = make();
+  settings.set(INSTANCE_ID_KEY, id);
+  return id;
+}
+
 /** Wires db → bus → integrations → services. Used by main.ts and tests. */
 export function createContext(
   config: Pick<Config, "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs"> &
@@ -46,6 +61,7 @@ export function createContext(
         | "hostedBy"
         | "signIn"
         | "proxy"
+        | "bucket"
       >
     > & {
       /** This board's id (instance.ts); read from the data dir unless set. An in-memory database gets a new one. */
@@ -67,8 +83,9 @@ export function createContext(
   // An in-memory board keeps the fetched price list in memory only.
   const modelPricesPath =
     config.modelPricesPath ?? (config.dbPath === ":memory:" ? null : join(dirname(config.dbPath), "model-prices.json"));
-  const instanceId =
+  const ownId = () =>
     config.instanceId ?? (config.dbPath === ":memory:" ? randomUUID() : instanceIdOf(dirname(config.dbPath)));
+  const instanceId = config.role === "cortex" ? instanceIdIn(db, ownId) : ownId();
   const bus = new EventBus();
   let services: Services | null = null;
   const integrations = createIntegrations(
@@ -103,6 +120,7 @@ export function createContext(
     t3Status: () => integrations.t3Status(),
     attachmentsDir,
     instanceId,
+    cookieSecret: config.signIn?.cookieSecret ?? null,
     userHome: config.userHome,
     ...(config.harnessHomes ? { harnessHomes: config.harnessHomes } : {}),
     usageDirs: {

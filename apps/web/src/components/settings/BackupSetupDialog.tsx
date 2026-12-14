@@ -345,7 +345,7 @@ function ChoiceButton(props: {
   );
 }
 
-function Verdict({ tone, message }: { tone: RemoteVerdict["tone"]; message: string }) {
+export function Verdict({ tone, message }: { tone: RemoteVerdict["tone"]; message: string }) {
   return (
     <Alert variant={tone}>
       <AlertDescription className="break-words">{message}</AlertDescription>

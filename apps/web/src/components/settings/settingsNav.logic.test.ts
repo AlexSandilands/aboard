@@ -260,6 +260,10 @@ describe("rowIsShown", () => {
     expect(rowIsShown("tasks.new-tasks.import-budget", true)).toBe(false);
     expect(rowIsShown("project.overrides.plan-skill", true)).toBe(true);
     expect(rowIsShown("integrations.fleet.list", true)).toBe(true);
+    expect(rowIsShown("board.data.backup-folder", true)).toBe(false);
+    expect(rowIsShown("board.data.backup-github", true)).toBe(true);
+    expect(rowIsShown("board.data.backup-bucket", false)).toBe(false);
+    expect(rowIsShown("board.data.backup-restore", true)).toBe(true);
     expect(rowIsShown("project.checks", true)).toBe(false);
     expect(rowIsShown("project.checks", false)).toBe(true);
   });
