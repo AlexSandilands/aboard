@@ -21,7 +21,7 @@ path out never defaults to it, and work in a repo belongs in the repo's project.
 
 A board can also run in the cloud; its server instructions say so when you connect. It can't see your folders, so
 pass \`repository\` (the output of \`git remote get-url origin\`) wherever this says \`workspacePath\`. What needs the
-user's computer (threads, session transcripts, local review rounds, custom automations, \`update_step\`'s \`images\`) answers \`NEEDS_RUNNER\`
+user's computer (threads, session transcripts, local review rounds, \`update_step\`'s \`images\`) answers \`NEEDS_RUNNER\`
 there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 
 In the cloud nothing starts on a task until the user has approved it. A task they create on the board is approved; any
@@ -162,6 +162,13 @@ that isn't applied to the task; the Logbook has it, so read it and pick up what 
    A refused draft lists every problem with where it is; fix them all and call again. Before you write one, use the
    \`${BRAND.id}-automations\` skill if it is installed: it covers the triggers, actions, variables, inputs, tool slots and script
    contract, and how to test a script and hand the draft over.
+
+   On a board in the cloud there is no draft and no import page. \`draft_automation\` saves a new one switched **off**, and a change
+   beside the one it replaces, and neither runs until the user says yes on its page or to their connector. Pass
+   \`projects\`, and the tools and inputs they named, as there is nowhere to fill them in later. It runs on one of their
+   machines. \`get_automation\` reads one. Only the connector has \`approve_automation\`: it says in plain words what the automation
+   does, when, where, and that it runs a command or script on their machine if it does, and calls the tool, with the version
+   \`get_automation\` gave, only once the user has said yes to that automation.
 
 5. **Keep steps current.** \`update_step\` to \`in_progress\` when you start a step and \`done\` as soon as
    it's finished: one call per step, the moment it changes, never saved up for the end of a phase. The
@@ -441,6 +448,18 @@ To **change** one of the user's custom automations (a better prompt, a fixed che
 diff and applies it: the automation changes in place and keeps its id, its switches (Off, Preview or On), where it runs
 and its run history. Never draft a copy under a new name to change one: that makes a second automation with a history of
 its own. Built-in automations can't be replaced; say which of their settings to change instead.
+
+**On a board in the cloud** (its server instructions say so) there is no draft and no import page. \`draft_automation\` saves a new
+automation switched **off**, not in Preview, so nothing of it runs, a check script included, until the user says yes on its page or
+to their connector. A change waits beside the automation, which goes on as it was. Three things differ when you write one:
+
+- Pass what the import page would ask for: \`projects\`, \`inputs\`, and the tools for each slot in \`slots\`, all as the user said. It
+  can't be switched on with an empty slot or a variable that has no value.
+- It runs on one of the user's machines, by that machine's clock: the project's, or for a schedule the one named in
+  \`machine\`. Pass that only when the user names one.
+- It can't bring a skill of its own. Put what the skill says in the prompt.
+
+Read what is there with \`get_automation\`. To correct one that still waits, call \`draft_automation\` again with \`replaces\`.
 
 ## Before you draft
 
@@ -931,7 +950,7 @@ Track work on the user's local task board via the \`${BRAND.id}\` MCP server (Ba
 - **Planning several tasks:** a session the board starts from a lane's **Plan tasks** plans each task it lists with the user; \`get_handoff_prompt(tasks: ["#3", "#4"])\` gives the same prompt. Approve simple tasks as a set, complex ones one at a time; \`set_plan\` each, then \`move_task\` → \`planned\`.
 - **Labels:** tag tasks with the kind of work (\`labels: ["ui"]\`, \`["backend", "bug"]\`) on \`create_task\` / \`add_to_backlog\` or \`update_task\` (replaces the list). Reuse the labels \`board_overview\` lists. If a task you plan has none (**Missing labels** in the result), suggest 1–3 to the user and apply them once they agree.
 - **Sail** (the board's own automation): when a planning result says **Sail flag not set**, ask the user whether to flag the task, then \`update_task(sail: "on" | "off")\`; never set it unasked. You can flag tasks but never change Sail's own settings.
-- **Custom automations:** when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), \`draft_automation(automation, note)\` keeps it as a draft and returns a link to its import page. Only the user can import it and switch it on: give them the link and never say it is set up. To change one of their custom automations, pass \`replaces\` (its id or name) with the whole new version; they apply it from a diff. A refused draft lists every problem; fix them all and call again. Where the \`${BRAND.id}-automations\` skill is installed, read it first: it covers triggers, variables, inputs, tool slots, the script contract and testing.
+- **Custom automations:** when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), \`draft_automation(automation, note)\` keeps it as a draft and returns a link to its import page. Only the user can import it and switch it on: give them the link and never say it is set up. On a board in the cloud it is saved switched off instead, and waits for their yes. To change one of their custom automations, pass \`replaces\` (its id or name) with the whole new version; they apply it from a diff. A refused draft lists every problem; fix them all and call again. Where the \`${BRAND.id}-automations\` skill is installed, read it first: it covers triggers, variables, inputs, tool slots, the script contract and testing.
 - **Manual tasks:** \`manual: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` makes a to-do for a person (an access request, a sign-off). It needs no plan, and agents and Sail leave it alone: never work on a task marked manual. Block your own task on one with \`blockedBy\` when your work waits on a person.
 - **Due date:** \`update_task(dueDate: "YYYY-MM-DD" | null)\`. Set it only when the user gives a date.
 - **Priority:** \`priority: true | false\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` puts a task in the lane above every project, and Sail starts it first. Set it only when the user asks.

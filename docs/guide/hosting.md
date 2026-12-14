@@ -5,8 +5,8 @@ server you host: on [Railway](#railway), or on [any machine with Docker](#any-ma
 home. It is optional, and one person's: only you can sign in.
 
 It is new, and does less than the board on your computer. You open it in any browser, agents can write tasks and plans to
-it from anywhere over MCP, and your machines can [connect to it](#connecting-a-machine) and run T3 Code threads for it.
-Sail doesn't start agents from it yet, and it doesn't read the state of GitHub pull requests. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
+it from anywhere over MCP, and your machines can [connect to it](#connecting-a-machine) and run T3 Code threads and
+[Sail](#sail-on-your-machines) for it. It doesn't read the state of GitHub pull requests yet. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
 
 The image is `ghcr.io/alexsandilands/aboard-cortex`, for x86 and ARM. Every release of the app has one with its version
 (`:1.4.2`), and `:latest` is the newest. A release candidate has only its own version (`:1.5.0-rc.1`), so you never get one
@@ -233,6 +233,39 @@ Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and
 you have [approved it](#approving-tasks).
 **Tasks at once**, in the Run on menu and on the machine's card in **Settings → Integrations → Fleet**, is how many Sail runs there
 together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
+
+## Sail on your machines
+
+The server runs no agent, command or script itself. [Sail](sail.md) works on your machines:
+
+- **What belongs to a task** runs on the task's machine.
+- **Orchestrate, your custom automations and the review of other people's pull requests** run on the project's machine, the
+  one under **Runs on** in its settings. Each automation's page has a **Runs on** section with the machine for each project. You can pick
+  another there for Orchestrate in a project, and for a custom automation that runs on a schedule.
+- **Choose a machine** means the project has none, and nothing runs until you pick one. A project without a repository,
+  such as General, can't have one.
+- **Waiting for laptop** means the machine is off or can't take the work. It is done once when the machine is back, however many
+  times it was missed, and no other machine does it meanwhile.
+- **After you change the machine**, the old one has to let go of the work first. If it is off, turn it on or remove it from the
+  Fleet.
+- **Schedules and quiet hours go by the machine's clock.** The page names its time zone when it isn't yours.
+- **Other people's pull requests** are reviewed with that machine's GitHub login. The ones that need you show under **Needs
+  you** on the server.
+- **Run it now** on a script and Orchestrate's **Run now** work from the server too, and run on the machine.
+
+A command or script you switch on here runs on your machine as you, with no second question there.
+
+### Automations an agent writes
+
+Ask an agent for an automation and it saves one on the server, switched off. It runs nothing until you say yes:
+
+1. Open **Settings → Sail**. It is under **Needs you**, with who wrote it.
+2. Click **Review** and read all of it: when it runs, its whole script or prompt, and on which machine.
+3. Click **Switch on**. If it was changed while you were reading, you are asked to read it again.
+
+Through an assistant connected as your own connector you can also say yes out loud, after it has told you what the automation
+does. Its page then says so, with the date. An agent's change to an automation you already have waits in the same way, and
+the automation goes on as it was until you accept it.
 
 ## Approving tasks
 

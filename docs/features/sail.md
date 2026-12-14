@@ -194,7 +194,8 @@ so they need no hook of their own. Events published while the engine itself writ
    Before any of that, a candidate another server's engine owns is dropped (`sail/placement.ts`): on a board, a
    task a machine holds that runs Sail itself, or a scheduled automation pinned to a machine; on a runner, anything
    but the tasks it holds and the automations pinned to it ([Fleet](fleet.md#sail-on-the-machine)). A cloud server
-   hands its tasks to their machines and runs no agent itself ([Cortex](cortex.md#sail)).
+   hands its tasks to their machines and runs no agent itself, and its projects' machines do what has no task
+   ([Cortex](cortex.md#work-without-a-task)). Work whose machine can't take it now is held like this, not recorded.
 7. Records a `queued` run, marks it `running`, and calls the action. Agent actions, and automations marked
    `background` (custom shell commands and scripts), go on in the background; other board-only actions are awaited, one
    after another.
@@ -888,8 +889,9 @@ project's config: open pull requests of the project's repository, by the logins 
 no task works on. It replaces the custom "Autopilot PR review" automation the owner ran, and the shipped **Review repo
 PRs** example. The difference that matters: the agent only reads and answers; the **server** finds the PRs, works
 out the mode and the approval gate from the PR's history, and posts. The gate is code, not a line in a prompt.
-`automations/repoPrs.ts` (poll, prompt, posting, board writes), `repoPrAssess.ts` (which PRs and how), contract in
-`packages/contracts/src/repoPrReview.ts`.
+`automations/repoPrs.ts` (poll, prompt, posting), `repoPrAssess.ts` (which PRs and how), `services/repoPrReviews.ts` (the rows,
+the hand-off tasks and the notifications), contract in `packages/contracts/src/repoPrReview.ts`. For a board in the cloud the
+project's machine does it all but the last ([Cortex](cortex.md#other-peoples-pull-requests)).
 
 - **Settings.** In the table (`inWhereTable`, so the settings draw no row): **Others'** (`otherPrs`), **People**
   (`otherAuthors`, comma separated, `parseLogins`: lower-cased, a leading `@` dropped) and **Approve** (`otherApprove`,
@@ -1313,7 +1315,9 @@ design, tools and cap are in [suggestions.md](suggestions.md#the-improve-automat
 the Deep tier.
 
 **Orchestrate** (`orchestrate`, #138; `automations/orchestrate.ts`). Needs an agent and is off until switched on.
-The built-in version of the T3 Code "babysitter" threads: a scheduled agent per project that keeps its work moving.
+The built-in version of the T3 Code "babysitter" threads: a scheduled agent per project that keeps its work moving. A board in
+the cloud decides the looks itself and has the project's machine run the agent, by that machine's clock and limits
+([Cortex](cortex.md#work-without-a-task)).
 
 - **When.** Every `everyMinutes` (default 30, 5 to 1440) from local midnight (`latestMinutesSlot`), per project it's
   on in (`epicScope: false`: it has no task). Only the latest slot counts, so downtime catches up once, and switching it
@@ -1365,8 +1369,8 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   of the blue later.
 - **State.** `GET /api/sail/orchestrate/:projectId` (`orchestrateState`, `OrchestrateState`) gives the switch,
   `everyMinutes`, `nextSlotAt`, `hold` (why that slot won't run, the first that applies: `off`, `paused`,
-  `quiet_hours` at the slot, `daily_cap`, `idle`, `unchanged`: nothing new since the last look, by the fingerprint at
-  the slot), `running`, `requestedAt` and `lastRun` (the latest real run,
+  `machine` in the cloud, with `wait` saying why, `quiet_hours` at the slot, `daily_cap`, `idle`, `unchanged`: nothing new since
+  the last look, by the fingerprint at the slot), `running`, `requestedAt` and `lastRun` (the latest real run,
   retried ones left out). Its section of the lane popover reads it (see
   [board-layout.md](board-layout.md#sail-on-the-board)). The quiet-hours and cap checks are the engine's
   (`agentHold` in `sail/limits.ts`).
@@ -2038,6 +2042,8 @@ file in `AUTOMATION_EXAMPLES` (`automationExamples.ts`). The "Improve prompts an
 PRs' [other people's PRs](#other-peoples-prs) does it as a built-in, and an imported copy keeps working until deleted.
 
 ### Drafts
+
+On a board in the cloud this works [differently](cortex.md#automations-agents-write): what follows is a board on a computer.
 
 Agents can't save a custom automation, but they can write one for the user (#241): `draft_automation` (in
 `mcp/tools/sail.ts`) keeps it as a draft, and only the user's import on the board's page saves it. The Origin guard

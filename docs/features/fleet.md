@@ -1025,6 +1025,7 @@ entry is **the task's whole state after the change**, plus the Logbook entries t
 | `released` | The board took the task back                   | The last state; the runner drops its copy with this entry. For a [hand-back](#handing-a-finished-task-back), also `handBack {reason, kept}` (optional, no new format) |
 | `run`      | A run of the machine's own Sail was written (format 2) | The run as it stands, under the board's id for its project; `taskId` is "" for a run with no task |
 | `notice`   | A notification was raised on the runner (format 2) | Its kind, task, title, body and dedupe key          |
+| `repo_pr`  | Its Sail reviewed [someone else's pull request](cortex.md#other-peoples-pull-requests), or one it had reviewed was dealt with (optional, no new format) | What it did, and what is the owner's to do; no task |
 
 A write that changed nothing logs nothing (the state last logged is kept beside the copy). Entry ids are the
 runner's own counter. `epoch` names the log: a random id made with the runner's database, so a board can tell a
@@ -1293,8 +1294,8 @@ its project's. No machine owns a task there. The pick only says where it will ru
   Nothing ever picks a machine for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another (#362).
 - **Which automations run.** Start planned, Review PRs, Fix PRs and Merge ready PRs act on tasks a machine holds or can be given
-  (`CLOUD_MACHINE_AUTOMATIONS` in `sail/placement.ts`). Anything else that needs an agent answers
-  [`NEEDS_RUNNER`](cortex.md#what-needs-a-runner).
+  (`CLOUD_MACHINE_AUTOMATIONS` in `sail/placement.ts`). Orchestrate, custom automations and other people's pull requests
+  run [on the project's machine](cortex.md#work-without-a-task).
 
 ### Waiting for a machine
 
@@ -1862,6 +1863,12 @@ project's checks (#228). It goes as a job too, of the kind `operation`, behind t
 - Like every job, it is in memory: a runner that restarts has forgotten it, and the board's call fails with "it was
   cut short". There is no record to read it again from, so nothing re-attaches.
 
+**A cloud board's own runs** go as jobs of other kinds: `project-run` (an agent), `project-shell` and `project-script` (a
+custom automation's command and script), behind the `projectWork` capability (`machineProjectJobs.ts` in contracts). They
+name the project rather than a held task, and a machine where it isn't set up refuses them. A `project-run` is named by its run, which
+the runner records, so the board reads it again after a restart like a task's run. A board on a computer never sends one
+([Cortex](cortex.md#work-without-a-task)).
+
 #### After a restart
 
 `recover()` leaves a run that was going on a machine (its task held there, `running`, not a nudge into the board's
@@ -2061,7 +2068,9 @@ PRs, Task sessions (the sessions the board's Orchestrate asked for, passed on as
 (`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned to it. Everything else is
 the board's: Recurring tasks, the digest, Orchestrate's look over a project (but for the machine's own look while the
 board is away, [below](#orchestrate-while-the-board-is-away)), Auto-archive, other people's PRs and the
-reminders. A runner from before this gets no config and the board keeps sending its runs as jobs.
+reminders. A cloud board also gives each machine the work without a task of the projects that run on it
+([one machine at a time](cortex.md#work-without-a-task)): `MachineSailConfig.work` lists it, and the machine's schedules and its
+reviews of other people's PRs go by that list instead of the pins. A runner from before this gets no config and the board keeps sending its runs as jobs.
 
 **What the board sends** (`PUT /fleet/sail`, `MachineSailConfig`): every Sail switch and its config,
 by the board's project ids, which the runner maps to its own and keeps for projects it adopts later (a hand-over
@@ -2146,7 +2155,8 @@ button name such machines.
 `PUT /api/sail/custom/:id/machine`) runs there: the board's engine leaves it out, and the machine's engine runs
 it in its clone of each project it is on in, its agent, command or script with the machine's logins. Only a scheduled
 automation is pinned: one on tasks runs wherever each task is. A machine that doesn't run Sail (a runner from before it) can't be
-picked, and one pinned before that was known runs on the board, as **Runs on** says.
+picked, and one pinned before that was known runs on the board, as **Runs on** says. On a cloud board an automation with no
+pick runs on [each project's machine](cortex.md#work-without-a-task).
 
 #### T3 Code threads from Sail
 
@@ -2402,6 +2412,10 @@ runner asks of its board (`integrations/fleet/bridgeChannel.ts`: a number for a 
 board's next poll of the log, which returns at once when there is a question, and the answer comes back as
 `POST /fleet/replies`. The board counts as reachable while it polled within the last 20 seconds; a question
 unanswered after 15 fails as if the board were away.
+
+An agent of a cloud board's Orchestrate asks this way too. Its run tools on the machine pass each board tool on with the
+run's id, and the board answers only for a run it sent to that machine itself and that is still going
+([Cortex](cortex.md#work-without-a-task)).
 
 ### Numbers given by a machine
 
