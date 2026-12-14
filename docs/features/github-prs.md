@@ -171,7 +171,9 @@ with a `NOT_FOUND` error, and only that error counts as "no workflows", never a 
 
 `readSnapshots` and `readSnapshot` ask with one more query per batch (`RepositoryCi`, 1 rate-limit point), only when the
 batch has an open PR without checks, and not while the GraphQL allowance runs low. A failure never costs the poll its
-snapshots. Nothing is cached, since the gate relies on evidence read after its wait.
+snapshots. Nothing is cached, since the gate relies on evidence read after its wait. For the same reason a snapshot with
+`noCi` copied with a [held task](fleet.md#held-tasks) counts as read when its head was first seen, not at the task's last
+edit, so the side it arrives on reads the PR itself before the short wait can end (`copiedReadAt` in `services/taskState.ts`).
 
 **Known gap:** CI that only posts commit statuses, added since the last PR, isn't seen on its first PR if it takes over a
 minute to report.

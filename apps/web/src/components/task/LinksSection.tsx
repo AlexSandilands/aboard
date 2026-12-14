@@ -444,6 +444,8 @@ const REVIEW_STATUS = {
 /** The wait for checks on a PR that has none: a clock and when it ends, the clock alone in a narrow panel. */
 function ChecksWait({ until }: { until: number }) {
   const text = checksWaitText(until);
+  // The time is what the user needs, so only the words before it give way when the row is short of room.
+  const timeAt = text.lastIndexOf(" ") + 1;
   const label = (
     <span className="flex max-w-72 flex-col gap-0.5">
       <span>{text}</span>
@@ -453,10 +455,16 @@ function ChecksWait({ until }: { until: number }) {
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<span className="flex min-w-3.5 items-center gap-1 text-muted-foreground" aria-label={text} />}
+        render={
+          <span
+            className="flex min-w-16 items-center gap-1 text-muted-foreground @max-[520px]:min-w-3.5"
+            aria-label={text}
+          />
+        }
       >
         <ClockIcon aria-hidden className="size-3.5 shrink-0" />
-        <span className={cn("truncate tabular-nums", COMPACT_PANEL_HIDE)}>{text}</span>
+        <span className={cn("truncate", COMPACT_PANEL_HIDE)}>{text.slice(0, timeAt)}</span>
+        <span className={cn("shrink-0 tabular-nums", COMPACT_PANEL_HIDE)}>{text.slice(timeAt)}</span>
       </TooltipTrigger>
       <TooltipPopup>{label}</TooltipPopup>
     </Tooltip>

@@ -1,14 +1,19 @@
+import { useEffect, useState } from "react";
 import { shownChecksWait, type TaskLink, type TaskSummary } from "@repo/contracts";
-
-import { useNow } from "./useNow";
 
 /**
  * When a PR without checks starts counting as passing (ms since the epoch), while the task waits on it, else null
- * (`shownChecksWait`). Follows the clock only during the wait, so it goes away by itself when the time passes.
+ * (`shownChecksWait`). One timer ends it when the time passes, so a card whose wait is over costs nothing.
  */
 export function useChecksWait(task: TaskSummary, link: Extract<TaskLink, { kind: "pr" }>): number | null {
-  // Any time before the wait ends says whether there is one to follow, so an old reading only starts the clock.
-  const waiting = shownChecksWait(task, link, Date.parse(link.snapshot?.headSeenAt ?? link.createdAt)) !== null;
-  const now = useNow(5_000, waiting);
-  return shownChecksWait(task, link, now.getTime());
+  // Asked as of when the head was first seen, which is before any wait ends, so this doesn't change with the clock.
+  const until = shownChecksWait(task, link, Date.parse(link.snapshot?.headSeenAt ?? link.createdAt));
+  // The latest time known to have passed. The timer stores the end itself, since it may fire a moment early.
+  const [passed, setPassed] = useState(() => Date.now());
+  useEffect(() => {
+    if (until === null) return;
+    const timer = setTimeout(() => setPassed(until), Math.max(0, until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [until]);
+  return until !== null && until > passed ? until : null;
 }
