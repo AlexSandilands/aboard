@@ -19,6 +19,7 @@ export * from "./ticketPresets.ts";
 export * from "./merge.ts";
 export * from "./prFix.ts";
 export * from "./prThreads.ts";
+export * from "./checksWait.ts";
 export * from "./runThreads.ts";
 export * from "./planMarkdown.ts";
 export * from "./desktop.ts";

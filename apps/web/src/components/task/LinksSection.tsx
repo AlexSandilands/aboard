@@ -1,5 +1,6 @@
 import {
   BRAND,
+  checksWaitText,
   classifyLink,
   prMergeAction,
   type AppSettings,
@@ -15,6 +16,7 @@ import {
   CircleDashedIcon,
   CircleDotIcon,
   ChevronDownIcon,
+  ClockIcon,
   CircleXIcon,
   CopyIcon,
   EllipsisIcon,
@@ -54,6 +56,7 @@ import {
 } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useChecksWait } from "~/hooks/useChecksWait";
 import { cn } from "~/lib/utils";
 import { useAddLink, useMergePr, useRefreshLink, useRemoveLink } from "~/state/mutations";
 import { queryKeys, useBoard, useSettings } from "~/state/queries";
@@ -68,6 +71,7 @@ import {
   isClaudeArtifactUrl,
   isWebUrl,
   groupLinks,
+  CHECKS_WAIT_WHY,
   prReviewLine,
   unrecognisedLinkHint,
   ticketLinkHref,
@@ -324,6 +328,7 @@ function PullRequestRow({
   const mergeAction = prMergeAction(task.status, snapshot);
   const slot = usePrSlot(task, link);
   const checkedAgo = checkedAgoLabel(link.syncedAt, useNow(5_000));
+  const checksWait = useChecksWait(task, link);
   const state = snapshot ? PR_STATE[snapshot.state] : null;
   const title = snapshot?.title ?? link.label ?? (link.ref ? link.ref.repo : (hostnameOf(link.url) ?? link.url));
   return (
@@ -416,6 +421,8 @@ function PullRequestRow({
             <Hint label={checksHintLabel("Checks running", snapshot.optionalChecks)}>
               <CircleDashedIcon className="size-3.5 text-warning" />
             </Hint>
+          ) : checksWait !== null ? (
+            <ChecksWait until={checksWait} />
           ) : null}
           {/* The refresh button's tooltip repeats it, so it goes first when the panel is narrow. */}
           {checkedAgo ? (
@@ -429,8 +436,9 @@ function PullRequestRow({
 }
 
 /*
- * The task panel (and window) is the `@container`. Below these widths the PR row drops its least useful text
- * first: "checked … ago", then the review status's words, which become an icon with the text in its tooltip.
+ * The task panel (and the window's side column) is the `@container`. Below these widths the PR row drops its least useful text
+ * first: "checked … ago", then the words of the checks wait and the review status, which become an icon with the
+ * text in its tooltip.
  */
 const NARROW_PANEL_HIDE = "@max-[620px]:hidden";
 const COMPACT_PANEL_HIDE = "@max-[520px]:hidden";
@@ -441,6 +449,36 @@ const REVIEW_STATUS = {
   changes_requested: { text: "Changes requested", tone: "text-warning-foreground", Icon: MessageSquareWarningIcon },
   review_required: { text: "Review required", tone: "text-muted-foreground", Icon: EyeIcon },
 } as const;
+
+/** The wait for checks on a PR that has none: a clock and when it ends, the clock alone in a narrow panel. */
+function ChecksWait({ until }: { until: number }) {
+  const text = checksWaitText(until);
+  // The time is what the user needs, so only the words before it give way when the row is short of room.
+  const timeAt = text.lastIndexOf(" ") + 1;
+  const label = (
+    <span className="flex max-w-72 flex-col gap-0.5">
+      <span>{text}</span>
+      <span className="text-muted-foreground">{CHECKS_WAIT_WHY}</span>
+    </span>
+  );
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            className="flex min-w-16 items-center gap-1 text-muted-foreground @max-[520px]:min-w-3.5"
+            aria-label={text}
+          />
+        }
+      >
+        <ClockIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className={cn("truncate", COMPACT_PANEL_HIDE)}>{text.slice(0, timeAt)}</span>
+        <span className={cn("shrink-0 tabular-nums", COMPACT_PANEL_HIDE)}>{text.slice(timeAt)}</span>
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 /** The PR's review decision: words in a wide panel, an icon with the words in its tooltip in a narrow one. */
 function ReviewStatus({ snapshot }: { snapshot: PrSnapshot }) {

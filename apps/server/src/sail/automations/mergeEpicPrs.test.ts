@@ -1,4 +1,6 @@
 import {
+  NO_CHECKS_WAIT_MS,
+  NO_CI_WAIT_MS,
   SAIL_MERGE_EPIC_PRS,
   SAIL_REVIEW_PRS,
   prReviewDedupeKey,
@@ -13,7 +15,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
 import { NO_RUNNER } from "../types.ts";
-import { NO_CHECKS_WAIT_MS } from "../mergeGate.ts";
+
 import { epicPrBody, epicPrTitle, MERGE_ATTEMPTS, mergeEpicPrs, parseConventionalHeader } from "./mergeEpicPrs.ts";
 import { fakeHeadMoveGit } from "../../test/fakeHeadMoveGit.ts";
 import { reviewPrs } from "./reviewPrs.ts";
@@ -207,6 +209,52 @@ describe("merge into epic branch", () => {
     await pass();
     expect(merges).toHaveLength(0);
     vi.setSystemTime(Date.now() + NO_CHECKS_WAIT_MS);
+    await pass();
+    expect(merges).toHaveLength(1);
+  });
+
+  it("waits 1 minute in a repository with no CI, then for a read made after it, and stops if a check appears", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { setPr, toReview, pass, turnOn, merges } = setup();
+    const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+    turnOn();
+    toReview();
+    const noCi = { checks: "none", noCi: true } as const;
+    setPr(noCi);
+    later(NO_CI_WAIT_MS - 1);
+    setPr(noCi);
+    await pass();
+    expect(merges).toHaveLength(0);
+    // The minute is up, but the last read was made before it was.
+    later(1000);
+    await pass();
+    expect(merges).toHaveLength(0);
+    // A check that appeared holds it, and so does a required one GitHub hasn't heard from.
+    setPr({ checks: "pending" });
+    await pass();
+    setPr({ ...noCi, mergeState: "blocked" });
+    await pass();
+    // A lookup that failed brings the long wait back.
+    setPr({ checks: "none" });
+    await pass();
+    expect(merges).toHaveLength(0);
+    setPr(noCi);
+    await pass();
+    expect(merges).toHaveLength(1);
+  });
+
+  it("waits again on a new head, however old the link is", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { setPr, toReview, pass, turnOn, merges } = setup();
+    turnOn();
+    setPr({ checks: "pending" });
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    toReview();
+    setPr({ checks: "none", noCi: true, headOid: SHA_B });
+    await pass();
+    expect(merges).toHaveLength(0);
+    vi.setSystemTime(Date.now() + NO_CI_WAIT_MS);
+    setPr({ checks: "none", noCi: true, headOid: SHA_B });
     await pass();
     expect(merges).toHaveLength(1);
   });

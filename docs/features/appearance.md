@@ -168,6 +168,7 @@ These are prefs in the `useAppearance` store (`state/ui.ts`, persisted under `ap
 | Panel animations | 0–400 ms    | 150 ms  | `--panel-animation-duration`, `--slide-duration` and `data-panel-animations` (`false` under reduced motion) |
 | Smooth board motion | on / off | on    | `data-board-motion`: `snapshot` or `reflow` ([Snapshot motion](#snapshot-motion))                  |
 | Zoom windows from their source | on / off | on | `data-window-zoom`: the task window grows out of its card or the panel ([Window zoom](#window-zoom)) |
+| Open the task's side nav on hover | on / off | on | Read by `TaskSectionNav` from the store, not painted on `<html>` ([The side nav](board-layout.md#the-side-nav)) |
 | Interface font   | name; 12–20 px | system, 16 px | `--font-sans`; the size is the root font size, so every rem scales                         |
 | Monospace font   | name        | system  | `--font-mono`                                                                                     |
 
@@ -445,7 +446,7 @@ to capture. Judge performance on that production build: React's development buil
 | `apps/web/src/theme/themeState.logic.ts`                    | Resolving the appearance and theme, halves, the paint snapshot       |
 | `apps/web/src/theme/applyTheme.ts`                          | Writing a palette to `<html>`; colour → hex for the shell            |
 | `apps/web/src/hooks/useTheme.ts`                            | The theme store: storage, apply, tabs, OS changes, the shell         |
-| `apps/web/src/theme/appearance.logic.ts`, `appearance.ts`   | Contrast, glass, animation and font prefs and applying them          |
+| `apps/web/src/theme/appearance.logic.ts`, `appearance.ts`   | Contrast, glass, animation, side nav and font prefs and applying them |
 | `apps/web/src/lib/slide.ts`, `slide.logic.ts`               | The sidebar and task panel slide: `startSlide`, its curve and maths  |
 | `apps/web/src/lib/boardMotion.ts`, `boardMotion.logic.ts`   | Snapshot motion: naming, compositor-only animations, the URL hold, `onBoardTransitionEnd` |
 | `apps/web/src/lib/urlHold.logic.ts`                         | Holding the browser's URL writes and making them later, in order     |

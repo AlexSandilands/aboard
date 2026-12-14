@@ -24,3 +24,20 @@ export function activeSectionId(
 export function isScrolledToBottom(area: { scrollTop: number; clientHeight: number; scrollHeight: number }): boolean {
   return area.scrollTop > 0 && area.scrollTop + area.clientHeight >= area.scrollHeight - 2;
 }
+
+/**
+ * The scrollTop that puts an element `clearance` below the area's top, as far as the area can scroll. `offset` is how
+ * far the element is below the area's top now.
+ */
+export function jumpTarget({
+  offset,
+  clearance,
+  area,
+}: {
+  offset: number;
+  clearance: number;
+  area: { scrollTop: number; scrollHeight: number; clientHeight: number };
+}): number {
+  const end = Math.max(0, area.scrollHeight - area.clientHeight);
+  return Math.max(0, Math.min(area.scrollTop + offset - clearance, end));
+}

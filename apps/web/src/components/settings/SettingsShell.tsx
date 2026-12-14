@@ -32,6 +32,7 @@ import {
 } from "~/components/ui/sidebar";
 import { SailIcon } from "~/components/sail/SailIcon";
 import { afterScroll, useScrollSpy } from "~/hooks/useScrollSpy";
+import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
 import { useInCloud, useSettingsSelect } from "~/state/queries";
 import { useSuggestions } from "~/state/suggestions";
@@ -305,24 +306,6 @@ const USER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as 
 const MAX_TRIES = 120;
 const JUMP_TRIES = 20;
 
-/** How long a picked setting stays marked; the animation in `index.css` fades it over this time. */
-const FLASH_MS = 1600;
-
-const flashTimers = new WeakMap<HTMLElement, number>();
-
-/** Marks `element` for a moment so the eye finds it after a jump (`.settings-flash`, see `index.css`). */
-function flashElement(element: HTMLElement) {
-  window.clearTimeout(flashTimers.get(element));
-  element.classList.remove("settings-flash");
-  // Reading a layout property restarts the animation when the same element is picked again.
-  element.getBoundingClientRect();
-  element.classList.add("settings-flash");
-  flashTimers.set(
-    element,
-    window.setTimeout(() => element.classList.remove("settings-flash"), FLASH_MS),
-  );
-}
-
 /**
  * The element for a target id, or when it isn't rendered (a row that only shows in some states: the issue import's
  * model with import off) the nearest one that is, by dropping trailing `.segment`s: the card, then the sub-section.
@@ -401,7 +384,7 @@ export function SettingsScroller({ children, className }: { children: ReactNode;
         // A smooth jump is flashed once it lands, so the mark isn't spent while the row is still travelling.
         // A target that isn't rendered lands on a larger part of the page, which isn't worth marking.
         const flash = () => {
-          if (target?.highlight && !fromHash && element.id === id) flashElement(element);
+          if (target?.highlight && !fromHash && element.id === id) flashElement(element, "settings-flash");
         };
         if (smooth && moves) cancelFlash = afterScroll(area, flash);
         else flash();

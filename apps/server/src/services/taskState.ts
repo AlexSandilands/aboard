@@ -4,10 +4,12 @@ import type {
   CopiedReview,
   CopiedTaskFields,
   LogbookEntry,
+  PrSnapshot,
   TaskIdentity,
   TaskReference,
   TaskState,
 } from "@repo/contracts";
+import { parseJson } from "../db/database.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 
@@ -170,6 +172,16 @@ export function referencedIds(task: Pick<TaskRecord, "id" | "parentId">, state: 
 }
 
 /**
+ * When a copied snapshot counts as read. The state doesn't say, so it is the task's last edit, except for a pull
+ * request in a repository with no CI: its merge needs a read made after its wait (`checksWait`), which an edit doesn't
+ * prove. Only that it was read once its head was seen is known, so it counts from then until this side reads it.
+ */
+function copiedReadAt(link: TaskState["links"][number], updatedAt: string): string {
+  const pr = link.kind === "pr" ? parseJson<PrSnapshot>(link.snapshot) : null;
+  return pr?.noCi ? (pr.headSeenAt ?? link.createdAt) : updatedAt;
+}
+
+/**
  * Writes `state` onto `task`, leaving what the state doesn't carry (its project, epic, place in the lane, archive
  * and trash stamps) as `task` has them. Pointers at tasks this database doesn't have are dropped. With `blocks`,
  * the tasks it blocks are set too: only a runner taking a task does that, since on a board those relations are
@@ -231,7 +243,8 @@ export function writeTaskState(
     if (twin) {
       if (twin.id !== link.id) repos.links.reId(twin.id, link.id);
       repos.links.setCopied(link.id, link.label, link.ref, link.auto, link.createdAt);
-      if (link.snapshot !== undefined) repos.links.setSnapshot(link.id, link.snapshot, state.task.updatedAt);
+      if (link.snapshot !== undefined)
+        repos.links.setSnapshot(link.id, link.snapshot, copiedReadAt(link, state.task.updatedAt));
     } else {
       repos.links.insert({
         id: link.id,
@@ -241,7 +254,7 @@ export function writeTaskState(
         label: link.label,
         ref_json: link.ref,
         snapshot_json: link.snapshot ?? null,
-        synced_at: link.snapshot ? state.task.updatedAt : null,
+        synced_at: link.snapshot ? copiedReadAt(link, state.task.updatedAt) : null,
         created_at: link.createdAt,
         auto: link.auto ? 1 : 0,
       });

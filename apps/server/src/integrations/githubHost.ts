@@ -21,6 +21,7 @@ import {
 } from "./gitHost.ts";
 import { createGhTokens, createGithubApi, GithubApiError, type GithubApi, type GraphqlError } from "./githubApi.ts";
 import { createGithubCi } from "./githubCi.ts";
+import { hasNoCi, noCiQuery } from "./githubNoCi.ts";
 import { createGithubReads } from "./githubReads.ts";
 import { createGithubRepoPrs } from "./githubRepoPrs.ts";
 import {
@@ -372,6 +373,36 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     }
   };
 
+  /**
+   * The snapshots with `noCi` set on the open PRs without checks whose repository has no CI (githubNoCi.ts). One more
+   * request per batch, and only when there is such a PR. It decides only how long the merge gate waits, so a failure
+   * leaves `noCi` unset and never the poll without its snapshots, and it isn't asked while the allowance runs low.
+   * Nothing is kept between reads: the gate counts on evidence read after its wait.
+   */
+  const withNoCi = async <T extends PrSnapshot | { error: string }>(
+    host: string,
+    repo: string,
+    numbers: readonly number[],
+    results: readonly T[],
+  ): Promise<T[]> => {
+    const asked = results.flatMap((r, i) =>
+      "state" in r && r.state === "open" && r.checks === "none"
+        ? [{ index: i, number: numbers[i]!, headOid: r.headOid }]
+        : [],
+    );
+    if (asked.length === 0 || rateLimits.low(host, "graphql")) return [...results];
+    const [owner, name] = splitRepo(repo);
+    const { query, variables } = noCiQuery(asked.map((a) => a.number));
+    let answer: Awaited<ReturnType<GithubApi["graphqlBatch"]>>;
+    try {
+      answer = await api.graphqlBatch(host, query, { owner, name, ...variables });
+    } catch {
+      return [...results];
+    }
+    const noCi = new Set(asked.filter((a, i) => hasNoCi(answer, `pr${i}`, a)).map((a) => a.index));
+    return results.map((r, i) => (noCi.has(i) ? { ...r, noCi: true as const } : r));
+  };
+
   const readSnapshot = async (ref: PrRef): Promise<PrSnapshot> => {
     const [owner, name] = splitRepo(ref.repo);
     const { query, variables } = pollQuery([ref.number]);
@@ -380,7 +411,8 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     const pr = GraphqlPr.safeParse(repository?.pr0);
     const repo = GraphqlRepo.safeParse(repository);
     if (!pr.success || !repo.success) throw new Error("GitHub returned an unexpected PR shape");
-    return mapPrSnapshot(pr.data, repo.data);
+    const [snapshot] = await withNoCi(ref.host, ref.repo, [ref.number], [mapPrSnapshot(pr.data, repo.data)]);
+    return snapshot!;
   };
 
   const actionState = async (ref: PrRef) => {
@@ -478,7 +510,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       const { data, errors } = await api.graphqlBatch(host, query, { owner, name, ...variables });
       const repository = (data as { repository?: Record<string, unknown> | null } | null)?.repository ?? null;
       const repoParsed = repository ? GraphqlRepo.safeParse(repository) : null;
-      return numbers.map((_, i) => {
+      const results = numbers.map((_, i) => {
         const pr = repository?.[`pr${i}`];
         const parsed = pr ? GraphqlPr.safeParse(pr) : null;
         if (parsed?.success && repoParsed?.success) return mapPrSnapshot(parsed.data, repoParsed.data);
@@ -486,6 +518,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
           error: errorFor(errors, `pr${i}`) ?? (pr ? "GitHub returned an unexpected PR shape" : "PR not found"),
         };
       });
+      return withNoCi(host, repo, numbers, results);
     },
     readSnapshot,
 

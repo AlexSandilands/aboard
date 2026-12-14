@@ -1,4 +1,4 @@
-import { SAIL_MERGE_EPIC_PRS, type PrSnapshot, type TaskLink } from "@repo/contracts";
+import { NO_CHECKS_WAIT_MS, NO_CI_WAIT_MS, SAIL_MERGE_EPIC_PRS, type PrSnapshot, type TaskLink } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
 import type { DefaultBranchMergeInput } from "../../integrations/gitHost.ts";
@@ -180,6 +180,27 @@ describe("Merge ready PRs: Into main", () => {
     await pass();
     expect(merged).toEqual([]);
     expect(runs(task.id)).toEqual([]);
+  });
+
+  it("merges a PR without checks after 10 minutes, or 1 where the repository has no CI", async () => {
+    const { flaggedTask, linkOf, setPr, pass, turnOn, merged } = setup();
+    turnOn();
+    const unknown = flaggedTask(4);
+    const noCi = flaggedTask(5);
+    const read = () => {
+      setPr(unknown.id, { checks: "none" });
+      setPr(noCi.id, { checks: "none", noCi: true });
+    };
+    read();
+    await pass();
+    expect(merged).toEqual([]);
+    vi.setSystemTime((clock += NO_CI_WAIT_MS));
+    read();
+    await pass();
+    expect(merged.map((m) => m.linkId)).toEqual([linkOf(noCi.id)]);
+    vi.setSystemTime((clock += NO_CHECKS_WAIT_MS));
+    await pass();
+    expect(merged.map((m) => m.linkId)).toEqual([linkOf(noCi.id), linkOf(unknown.id)]);
   });
 
   it("waits while it isn't reviewed, changes are requested, checks are red, it conflicts or GitHub hasn't said", async () => {

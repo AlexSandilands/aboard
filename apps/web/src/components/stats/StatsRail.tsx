@@ -1,6 +1,5 @@
 import type { StatsResponse } from "@repo/contracts";
 import {
-  BotIcon,
   CoinsIcon,
   GaugeIcon,
   GitMergeIcon,
@@ -15,6 +14,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { SailIcon } from "~/components/sail/SailIcon";
 import {
   SidebarContent,
   SidebarGroup,
@@ -45,7 +45,7 @@ const SECTION_ICONS: Record<StatsSectionId, LucideIcon> = {
   "stats.prs": GitPullRequestIcon,
   "stats.pr-flow": GitMergeIcon,
   "stats.sessions": TerminalIcon,
-  "stats.sail": BotIcon,
+  "stats.sail": SailIcon,
   "stats.fleet": ServerIcon,
   "stats.friction": TriangleAlertIcon,
 };
