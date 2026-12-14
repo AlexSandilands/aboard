@@ -56,5 +56,6 @@ Sail automations *Remind me about stuck tasks* and *Unblock dependents*; they ne
 switch, work in every project, and aren't held back by Pause Sail. Everything is on except **Sail updates**
 (digests) and **A task's last blocker finished**, which are news rather than something that needs you. When you
 upgraded, each reminder started on only if its automation was on somewhere, so nothing new started talking to you. A type that is off isn't recorded at all,
-in the inbox or as a pop-up. **Mute during quiet hours** keeps pop-ups quiet while Sail's quiet hours are on; the
+in the inbox or as a pop-up. **Mute during quiet hours** keeps pop-ups quiet while Sail's quiet hours are on (by the
+board's [time zone](hosting.md#its-time-zone) when it is in the cloud); the
 notifications still wait in the inbox.

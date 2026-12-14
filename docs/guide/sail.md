@@ -584,7 +584,8 @@ In **Settings → Sail → Limits & safety**:
 
 - **Agent runs at once**, a **daily run cap** and a **daily spend cap**.
 - **Quiet hours**: a window (local time, it may cross midnight) in which no agent runs start. Automations that
-  only change the board still run.
+  only change the board still run. With a board in the cloud, each machine goes by its own clock for this and for the daily
+  caps.
 - **Defaults for agent runs**: where agents run (Auto, T3 Code, headless or in a terminal), the **budget** and **timeout** of a
   headless run ($5 and 60 minutes by default) and **T3 Code access**. Every automation that starts an agent uses
   these unless it overrides them. Models are set per kind of run in Settings → Agents → Operations.

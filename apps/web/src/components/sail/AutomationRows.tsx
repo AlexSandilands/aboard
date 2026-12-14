@@ -24,7 +24,8 @@ import {
   UnitInput,
 } from "~/components/settings/settingsLayout";
 import { useSetSailScope } from "~/state/mutations";
-import { useSailOverview, useSailScope, useSettings, useSkills } from "~/state/queries";
+import { clockPhrase, type BoardClock } from "~/lib/boardClock.logic";
+import { useBoardClock, useSailOverview, useSailScope, useSettings, useSkills } from "~/state/queries";
 import { toastManager } from "~/components/ui/toast";
 import { entryFor, fieldText, isClockTime, parseNumberField, stepNumberField, withConfigValue } from "./sail.logic";
 import { fieldValueText } from "./automationList.logic";
@@ -65,6 +66,10 @@ export function useBoardAutomations() {
   }));
   return { message: null, items, pending: set.isPending, rejected };
 }
+
+/** A time of day's help, with the clock it goes by. */
+const timeHelp = (help: string | undefined, clock: BoardClock): string =>
+  `${help ? `${help} ` : ""}In ${clockPhrase(clock)}.`;
 
 /**
  * One config field of an automation as a settings row: its label and help on the left, its control at the right edge
@@ -109,6 +114,7 @@ export function AutomationField({
   /** Shown under the row, e.g. an example. */
   children?: ReactNode;
 }) {
+  const clock = useBoardClock();
   const overridden = field.key in entry.config;
   const value = field.key in entry.effectiveConfig ? entry.effectiveConfig[field.key] : automation.defaults[field.key];
   const isDefault = (next: unknown) =>
@@ -187,7 +193,7 @@ export function AutomationField({
   return (
     <SettingsRow
       title={field.label}
-      description={description ?? field.help}
+      description={description ?? (field.kind === "time" ? timeHelp(field.help, clock) : field.help)}
       info={info ?? field.info}
       status={status}
       className={className}

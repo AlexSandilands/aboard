@@ -218,6 +218,8 @@ describe("settings export", () => {
       "machineName",
       "terminal",
       "terminalOpenIn",
+      // A cloud server's: the next one's comes from the browser that opens it.
+      "timeZone",
       // Goes with its posts, which are never backed up.
       "socialNetwork",
     ];

@@ -29,19 +29,24 @@ import {
   type SavedViews,
   sanitizeKeybindingOverrides,
   TicketSystem,
+  localTimeZone,
+  sameTimeZone,
 } from "@repo/contracts";
 import { PROVIDERS_DETECT_SEED_KEY } from "../db/codeMigrations.ts";
 import type { Repos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { SAIL_ENGINE_KEY } from "./sail.ts";
-import type { Core } from "./core.ts";
+import type { Core, Effects } from "./core.ts";
 import { GENERAL_PROJECT_KEY } from "./projects.ts";
+import { applyTimeZone, keepingClock, storedTimeZone, TIME_ZONE_KEY } from "./timeZone.ts";
 import type { SettingsService } from "./types.ts";
 
 /** Whether this board hosts a runner for another board (hostedRunner.ts). This machine's, so never exported. */
 const HOSTED_RUNNER_KEY = "hostedRunner";
 /** What the stored T3 token allows, known only when it came from a pairing link. This machine's, like the token. */
 const T3_ACCESS_KEY = "t3Access";
+/** When the time zone last moved the clock, an instant. It goes with the zone, so never exported either. */
+const TIME_ZONE_CHANGED_KEY = "timeZoneChangedAt";
 
 type StoredSettings = Omit<AppSettings, "t3TokenSet" | "machineName" | "machineNameIsDefault"> & {
   t3Token: string | null;
@@ -85,12 +90,13 @@ const DEFAULTS: StoredSettings = {
   backupRemote: null,
   backupIntervalMinutes: 60,
   machineName: null,
+  timeZone: null,
 };
 
 /**
  * Settings written to a backup, as an allow-list so a new key (a secret, a machine-specific path) stays out until
  * someone decides otherwise. Left out: the T3 token, and the terminal, backup (with the machine's name) and skill sync (services/skillSync.ts)
- * settings, which describe this machine; and the social network's switch, which goes with its posts (never backed up). A forced restore keeps them
+ * settings, which describe this machine; a cloud server's time zone, which its next browser fills in; and the social network's switch, which goes with its posts (never backed up). A forced restore keeps them
  * from the database it replaces. Sail's engine settings are stored beside
  * these (services/sail.ts) and exported too; its pause is not, so a restore can't lift Pause Sail.
  */
@@ -339,6 +345,7 @@ export function loadSettings(repos: Repos): StoredSettings {
     operationModels: readOperationModels(stored.get("operationModels")),
     // A hand edit that names no provider the board offers follows the only provider switched on, as unset does.
     mcpProvider: storedMcpProvider(stored.get("mcpProvider")),
+    timeZone: storedTimeZone(repos),
     modelProfiles: storedProfileList(stored.get("modelProfiles")),
     providers: storedProviderList(stored.get("providers")),
     customHandoffs: storedHandoffList(stored.get("customHandoffs")),
@@ -366,14 +373,39 @@ const uniqueViews = (views: SavedViews): SavedViews => {
 };
 
 /** App settings stored as key/value JSON. The T3 token never leaves the server. */
-export function createSettingsService(core: Core): SettingsService {
+export function createSettingsService(
+  core: Core,
+  deps: {
+    /** A cloud server, which alone has a time zone of its own. */
+    inCloud: boolean;
+    /** The clock went to another zone, inside the write that moved it. */
+    clockMoved: () => void;
+  },
+): SettingsService {
   const { repos } = core;
   const load = () => loadSettings(repos);
+
+  const setTimeZone = (zone: string, fx: Effects): void => {
+    if (!deps.inCloud) {
+      throw new AppError(
+        "VALIDATION",
+        "A board on a computer goes by that computer's clock: it has no time zone to set",
+      );
+    }
+    const moved = !sameTimeZone(zone, localTimeZone());
+    repos.settings.set(TIME_ZONE_KEY, zone);
+    if (!moved) return;
+    applyTimeZone(zone);
+    repos.settings.set(TIME_ZONE_CHANGED_KEY, core.now().toISOString());
+    deps.clockMoved();
+    fx.sail();
+  };
 
   const get = (): AppSettings => {
     const { t3Token, machineName, ...rest } = load();
     return {
       ...rest,
+      timeZone: deps.inCloud ? rest.timeZone : null,
       t3TokenSet: Boolean(t3Token),
       machineName: machineName ?? machineNameFrom(hostname()),
       machineNameIsDefault: machineName === null,
@@ -383,8 +415,9 @@ export function createSettingsService(core: Core): SettingsService {
   return {
     get,
     update(input) {
-      core.write((fx) => {
+      const save = (fx: Effects) => {
         const blankToNull = (v: string | null) => (v ? v : null);
+        if (input.timeZone !== undefined) setTimeZone(input.timeZone, fx);
         if (input.ticketSystems !== undefined) {
           repos.settings.set("ticketSystems", input.ticketSystems.map(normalizeTicketSystem));
         }
@@ -479,8 +512,23 @@ export function createSettingsService(core: Core): SettingsService {
             kinds: { ...stored?.kinds, ...input.notifications.kinds },
           } satisfies StoredNotificationSettings);
         }
-      });
+      };
+      keepingClock(() => core.write(save));
       return get();
+    },
+    fillTimeZone(zone) {
+      const filled = keepingClock(() =>
+        core.write((fx) => {
+          if (load().timeZone !== null) return false;
+          setTimeZone(zone, fx);
+          return true;
+        }),
+      );
+      return { filled, settings: get() };
+    },
+    timeZoneChangedAt: () => {
+      const at = repos.settings.get(TIME_ZONE_CHANGED_KEY);
+      return deps.inCloud && typeof at === "string" ? at : null;
     },
     t3Token: () => load().t3Token,
     t3Access: () => T3Access.catch(null).parse(repos.settings.get(T3_ACCESS_KEY) ?? null),

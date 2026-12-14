@@ -56,4 +56,5 @@ export const defaultSettings: AppSettings = {
   // The host name's default, as on whatever machine runs the tests.
   machineName: machineNameFrom(hostname()),
   machineNameIsDefault: true,
+  timeZone: null,
 };

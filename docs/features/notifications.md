@@ -111,7 +111,8 @@ REST (`http/routes/notifications.ts`):
 ### Events and delivery
 
 `notification.created` carries the notification, the new `unread` count and `popup`. `popup` is false during
-quiet hours when **Mute during quiet hours** is on (the window is Sail's, `engine.quietHours`): the
+quiet hours when **Mute during quiet hours** is on (the window is Sail's, `engine.quietHours`, on the
+server's clock or a cloud board's [time zone](cortex.md#time-zone)): the
 notification is in the inbox but nothing pops up. `notifications.changed` carries `unread` after notifications
 are read, or removed with their task. See [live sync](live-sync.md).
 
