@@ -1,5 +1,6 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
+import { ApprovingVersion } from "./approvals.ts";
 import { AGENT_HARNESSES, startedSessionLine, type AgentHarness } from "./agentSessions.ts";
 import { BRAND } from "./brand.ts";
 import { taskBoardUrl } from "./handoff.ts";
@@ -192,6 +193,7 @@ export const StartCustomHandoffInput = z.object({
   boardUrl: z.url().optional(),
   /** T3 de-duplicates launches by it, so a retry after a lost response returns the same thread. */
   commandId: z.uuid().optional(),
+  approving: ApprovingVersion.optional(),
 });
 export type StartCustomHandoffInput = z.infer<typeof StartCustomHandoffInput>;
 

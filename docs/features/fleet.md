@@ -916,6 +916,9 @@ task](#archiving-deleting-and-moving-a-held-task)); Auto-archive skips it, and a
 machine hearing of it; its epic does too, and the machine is told (below). Pasted images are sent beside the copy
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
+On a cloud board the copy and each edit also say whether the task is [approved](cortex.md#approval), which its machine
+takes on the board's word. An approval that changes by itself is sent as an edit with nothing else in it.
+
 **Tasks it points at.** A held task's epic, its blockers, the tasks it blocks and the one it was closed against
 come along as **references**: task rows on the runner with the number, title, status and (for an epic) the
 delivery and integration branch, marked `reference` in `working_copies`. They are there so the held task reads
@@ -1210,7 +1213,7 @@ its project's. No machine owns a task there. The pick only says where it will ru
   board, Planned as well as Backlog (`handsOverAtLaunch(task, inCloud)`). Until then the machine can change freely;
   after that it is a [reassign](#reassigning-a-task).
 - **No machine and no default** (`needsMachine`): the panel's chip and the card say "Choose a machine", and Start planned
-  leaves the task in Planned. With Sail on for the task (its effective flag) and a repository on the project, it is also
+  leaves the task in Planned. With Sail on for the task (its effective flag), the task [approved](cortex.md#approval) and a repository on the project, it is also
   in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off it isn't: nothing is waiting.
   Nothing ever picks a machine for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another (#362).
@@ -1413,7 +1416,8 @@ every 8 seconds), a check of its link. It looks every 15 seconds.
 
 `POST /api/tasks/:id/reassign {machineId}` (`fleetSync.reassign`) moves a held task to another machine. In the panel it
 is **Reassign to <machine>…** in the held chip's popover, with one entry per other machine (off with why, as in the
-Run on menu) and a confirmation. Only the user does it: no tool and no automation.
+Run on menu) and a confirmation. Only the user does it: no tool and no automation. On a cloud board the server holds
+everyone else to that, with `NEEDS_APPROVAL` ([Approval](cortex.md#approval)).
 
 ```text
  board                          old machine                    new machine
@@ -1923,6 +1927,7 @@ id and name, set by the runner's run and by `link` on a runner's MCP.
 | ------------------- | ---------------------------------------- | -------------------------------------------------------------- |
 | Status and title    | The runner's session poll, which runs with no browser connected | In the task's state: `links[].snapshot`       |
 | Token usage         | The runner's usage readers and its runs' own output | Beside the state in each entry: `usage`, the task's rows whole |
+| Whether an agent has started on what the owner approved | The machine, which alone can tell | Beside the state in each entry: `begun` ([Cortex](cortex.md#approval)), only with a cloud board |
 | Transcript          | On the runner, by session id and folder  | `POST /fleet/transcript`, when `get_session_transcript` asks |
 
 The board never reads or polls a session whose link names another machine, and opens it there over ssh

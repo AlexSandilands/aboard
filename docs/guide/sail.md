@@ -340,7 +340,8 @@ board, then flag the tasks you want it to take: turn on **start it** under **Sai
 Default or Off is never started.
 
 A task is picked up when it's in **Planned**, flagged On, has a plan and nothing unfinished blocks it, and the
-limits below leave room. [Priority](using-the-board.md#priority) tasks go first, then the rest in the order they sit
+limits below leave room. On a board [in the cloud](hosting.md#approving-tasks), a task you didn't add yourself also needs
+your approval. [Priority](using-the-board.md#priority) tasks go first, then the rest in the order they sit
 in the Planned column, so drag the one you want first to the top.
 
 The agent gets the same prompt as the **Copy prompt** hand-off in work mode, plus a note that nobody is watching:

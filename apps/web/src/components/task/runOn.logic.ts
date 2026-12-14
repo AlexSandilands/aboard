@@ -3,6 +3,7 @@ import {
   machineOptionOf,
   machineWait,
   movesForCode,
+  needsApproval,
   needsMachine,
   RUN_HERE,
   cliSessionsBlocked,
@@ -30,7 +31,7 @@ import {
 // (docs/features/fleet.md#choosing-the-machine).
 
 export type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
-  Partial<Pick<TaskSummary, "ranOn">>;
+  Partial<Pick<TaskSummary, "ranOn" | "gate">>;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository">>;
 
 /**
@@ -140,7 +141,9 @@ export function machineNeed(
     return {
       kind: "waiting",
       title: `Waiting for ${placement.machine.name}`,
-      detail: `${wait.detail}. The task runs there and nowhere else, and starts once it can.`,
+      detail:
+        `${wait.detail}. The task runs there and nowhere else, ` +
+        (needsApproval(task) ? "once you approve it and the machine can take it." : "and starts once it can."),
       wait,
     };
   }

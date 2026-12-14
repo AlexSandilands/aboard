@@ -1,5 +1,6 @@
 import {
   compareTaskNumbers,
+  isGated,
   deriveAttention,
   isBlocked,
   needsMachine,
@@ -13,6 +14,7 @@ import {
   type PlanStep,
   taskLabel,
   type HeldIntent,
+  type TaskGate,
   type TaskHold,
   type WaitingOnHeld,
   type TaskRef,
@@ -26,6 +28,7 @@ import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
+import { isUncovered, versionOf } from "./approvals.ts";
 import { heldIntentOf } from "./heldIntents.ts";
 import { loadSettings } from "./settings.ts";
 
@@ -177,7 +180,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   };
 
   // A cloud server's task that Sail may start, with no machine to start it on (fleet.md#choosing-a-machine-on-cortex).
-  const flagged = repos.inCloud ? records.filter((r) => r.sail === true && needsMachine(r, null)) : [];
+  const flagged = repos.inCloud ? records.filter((r) => r.sail === true && r.approval && needsMachine(r, null)) : [];
   const known = new Set(flagged.length > 0 ? repos.fleet.all().map((m) => m.id) : []);
   const projects = new Map([...new Set(flagged.map((r) => r.projectId))].map((id) => [id, repos.projects.get(id)]));
   const noMachineSince = new Map(
@@ -190,6 +193,20 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     }),
   );
 
+  const gated = repos.gated();
+  const gateOf = (record: TaskRecord, phases: readonly PlanPhase[]): TaskGate | undefined => {
+    if (!gated || record.kind === "epic") return undefined;
+    // On a machine, a task it only refers to: whether that one is approved is the board's to say.
+    if (!repos.inCloud && repos.workingCopies.get(record.id)?.role === "reference") return undefined;
+    const { approval } = record;
+    return {
+      origin: record.origin,
+      approval: approval ? { how: approval.how, by: approval.by, at: approval.at } : null,
+      needed: isUncovered(record) && isGated(record),
+      version: versionOf(repos, record, phases),
+    };
+  };
+
   for (const record of records) {
     const phases: PlanPhase[] = (phasesByTask.get(record.id) ?? []).map((phase) => ({
       id: phase.id,
@@ -197,6 +214,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       position: phase.position,
       steps: (stepsByPhase.get(phase.id) ?? []).map(({ taskId: _taskId, ...step }): PlanStep => step),
     }));
+    const gate = gateOf(record, phases);
     const links = linksByTask.get(record.id) ?? [];
     const note = notes.get(record.id);
     const rounds = roundsByTask.get(record.id) ?? [];
@@ -275,6 +293,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       suggestedModel: record.suggestedModel,
       import: issueImport,
       movedTo: record.movedTo,
+      ...(gate ? { gate } : {}),
     };
     result.set(record.id, { record, summary, phases, reviews: toTaskReviews(rounds, findings) });
   }

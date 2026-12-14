@@ -1,6 +1,6 @@
 # Cortex
 
-Board tasks: #339, #341, #342, #343, #346 (epic #357).
+Board tasks: #339, #341, #342, #343, #344, #346 (epic #357).
 
 Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
 folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same web board,
@@ -74,14 +74,15 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | Kind | Who holds it | How it is sent | What it opens |
 | ---- | ------------ | -------------- | ------------- |
 | `browser` | A browser the owner signed in with | The cookie | The board, and the owner's devices |
-| `client` | An app or an agent | `Authorization: Bearer` | The board: REST, `/events` and `/mcp` |
+| `client` | An app or an agent | `Authorization: Bearer` | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes) |
+| `connector` | The assistant the owner talks to | `Authorization: Bearer` | What a `client` opens, and `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)) |
 | `runner` | A machine | `Authorization: Bearer` | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board |
 
 | Route | What it does |
 | ----- | ------------ |
 | `GET /api/session` | Whose credential this is, and whether it is the owner's browser. Any kind may ask |
 | `GET /api/devices` | The devices, and which is this browser |
-| `POST /api/devices` `{kind, name}` | Adds a `client` or a `runner`. The answer is the only place its token is ever shown |
+| `POST /api/devices` `{kind, name}` | Adds a `client`, a `connector` or a `runner`. The answer is the only place its token is ever shown |
 | `PATCH /api/devices/:id` `{name}` | Renames it |
 | `DELETE /api/devices/:id` | Revokes it: its next request gets a 401, its live updates end before anything more is sent, and a machine's connection is dropped |
 
@@ -112,6 +113,15 @@ A machine's credential is made the same way, with `kind: "runner"`.
 Devices aren't in the board's own [backup file](backup.md): on a server filled from one, the owner signs in and adds them
 again. The [bucket](#the-image) has the whole database, devices included, so a server restored from it takes the same
 tokens, those revoked after that copy was made too.
+
+#### What only the owner changes
+
+An approval is for a task, and a start is made of more than the task: the stored prompt of a custom hand-off, Sail's
+settings, the project's repository and checks, a machine's folders. So only a signed-in browser changes those, and a program's
+credential gets a 403 for a write to `/api/settings`, `/api/sail`, `/api/suggestions`, `/api/skill-sync`, `/api/templates`,
+`/api/fleet`, `/api/projects/:id` and what is under it (recurring tasks apart: what they make waits for approval), and
+`/api/backup/restore-board`, which brings a backup's settings along (`OWNERS_WRITES` in `publicGuard.ts`). Reading them is
+open. A test lists every other route that writes, so a new one has to be put on one side or the other.
 
 #### The guard
 
@@ -286,6 +296,85 @@ on a computer nothing below applies. On a cloud server:
 
 Some warnings that only show for a task moving between machines still say "this machine" for the server.
 
+### Approval
+
+Nothing starts on a task until the owner has approved it. The [Sail flag](sail.md#the-per-task-flag) isn't that: an
+agent can set it. Why is in [ADR 0030](../decisions/0030-the-owner-approves-what-others-add.md). A board on a
+computer has no gate: its tasks have no `gate` in the API, and nothing below applies.
+
+**Where a task came from.** `tasks.origin_json` keeps who made it, from the credential of the request and never from the
+actor's name, which anyone can type. `services/requester.ts` carries that beside the call (`asRequester`,
+`currentRequester`): the guard's device for a request, and by name an automation, an import or a machine whose log is being read.
+Work that a request leaves running stops counting as the owner's when the request is answered. `cameFrom: "email"` is the
+one part the maker says for itself, and it only ever makes a task wait.
+
+**Who approves.** `tasks.approval_json` keeps how, by which credential and when:
+
+| `how` | When |
+| ----- | ---- |
+| `own` | The owner made the task, signed in, and not from an email |
+| `start` | The owner started it from the board: a T3 Code thread, a custom hand-off, or a hand-over to a machine (`POST /api/tasks/:id/hold`). It stands if the start itself then fails |
+| `spoken` | The connector called `approve_task` |
+| `before_gate` | The task is older than the gate (migration 074) |
+
+Choosing a machine approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
+**Up next** has no Start button while a task needs approval, so it isn't taken for one.)
+
+**A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes and its project,
+then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
+the board's starts, and as `version` in `approve_task`. If the task has changed since, the yes is refused with `CONFLICT`.
+The launch dialog keeps the text's half from when it opened and takes the machine's from the task as it is
+(`approvingFrom`), since it shows the machine and the owner can pick another there.
+
+**What asks.** `approvals.start` stands before every start. From the owner it approves. Anyone else is refused with
+`NEEDS_APPROVAL` (HTTP 409), except to hand an approved, unfinished task to the machine it is set to run on: a thread's first
+message is written by whoever starts it, so only the owner starts one. Sail asks `isUnapproved(task)` first and leaves
+the task alone, with no failed run: Start planned, task sessions, Review PRs, Fix PRs, the board's reviewer, and a custom
+automation that runs an agent on the task, whose event waits for the approval.
+
+`isUnapproved` and the service don't look at the status, since anyone can finish a task or mark it manual. `gate.needed`
+does: it is what the board and agents are shown, and a finished, archived or manual task asks for nothing. An epic has no
+gate, and only the owner starts a thread on one.
+
+**What takes it back.** An approval is stored with a fingerprint of what it was for: the title, the description, the
+plan's context, phases and steps, the project and the machine. Before every write commits, the fingerprint of each changed task is taken
+again (`review` in `services/approvals.ts`), so no service has to remember to:
+
+- In Backlog or Planned, a difference made by anyone but the owner cancels the approval, with an `approval_cancelled` Logbook entry. So
+  does a plan written again in the same words. The owner's own edit keeps it.
+- Progress, step notes and their images, task notes, labels, the tier and the flag aren't in the fingerprint.
+- After that nothing cancels it. A started task that was changed is marked `drifted`, so moving it back to Planned
+  doesn't pass off the new text as approved.
+- Being In Progress isn't proof of a start, as any agent can move a task there. The approval is marked `begun` when an agent
+  starts on a machine: it moves the task to In Progress or Review there, or a session or thread is linked to it there while
+  it is in one. A link Sail makes doesn't count, as its reviewers get one too, and neither does an edit the board sent. A
+  task rewritten before that shows as needing approval again, beside the approval it keeps, and no agent starts on it.
+  That includes one waiting on the machine it was handed to. Back in Backlog or Planned, a task hasn't begun.
+- When the owner gives a project another default machine, what they approved for the old one counts for the new one,
+  started and finished tasks included (`approveDefaultMachine`). A held task is where it was sent, so another default
+  changes nothing for it. Only the owner
+  [reassigns](fleet.md#reassigning-a-task) it (`assertMayReassign`), which is then the machine they approved.
+- A move that [waits for a held task](fleet.md#archiving-deleting-and-moving-a-held-task) is made as whoever asked for it
+  (`held_intents.requester_json`), not as whoever takes the task back.
+
+**On a machine.** A held task carries its approval to the machine (`runner_state["approvals"]` says it has a gate), whose own Sail
+checks it too. The machine takes the board's word for it, if its copy still has the text that was approved, and keeps its
+own mark that the task was changed there until the owner says a new yes. When an approval is given, cancelled or marked
+on the board, the machine hears of it in an edit of its own (`approvals.changed`). Only the machine can tell that an agent started: its log
+entries name the approval one has started under (`begun`), which the board takes as it is. A task made
+there by an agent arrives unapproved. Edits still on their way to the machine don't count as changes made there.
+
+**A backup** holds both columns. Restored by anyone but the owner, or brought over from another board, no task keeps an
+approval. A restore takes a whole dump from its caller, so its origin isn't believed either: a task this board has (the
+trash included) keeps the one recorded here, and any other comes from whoever restored it (`broughtBy`), though one the
+dump says came from an email still says so. A task with rows that belong to another is refused (`assertOwnRows`), on every board.
+
+**On the board**, the task panel's Sail section says "Needs approval" and where the task came from, or how and when it
+was approved (`gate.logic.ts`). The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
+attention flag. Agents are told in `get_task` and the lists ([MCP](mcp.md#approval)).
+
+The connector itself is #348. Until then a `connector` device is made like [any other](#devices).
+
 ### Sail
 
 The server starts no agent itself. `sail/placement.ts` sorts the automations in three:
@@ -294,7 +383,7 @@ The server starts no agent itself. `sail/placement.ts` sorts the automations in 
   written by an agent, it comes out plain and its note says why.
 - **Run on the machines** (`CLOUD_MACHINE_AUTOMATIONS`): Start planned tasks, Review PRs, Fix PRs and Merge ready PRs.
   They can be switched on here, and each machine runs them over the tasks it holds
-  ([Fleet](fleet.md#sail-on-the-machine)). Start planned here only hands a task to the machine it is set to run on, or
+  ([Fleet](fleet.md#sail-on-the-machine)). Start planned here only hands an [approved](#approval) task to the machine it is set to run on, or
   leaves it waiting ([Fleet](fleet.md#waiting-for-a-machine)). Review PRs doesn't cover other people's pull requests,
   since no machine holds a task for them.
 - **Blocked**, with the reason on the row, also with a machine connected: Orchestrate, Task sessions and every custom
@@ -397,6 +486,9 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS and the stand-in |
 | `apps/server/src/services/devices.ts`, `services/credentials.ts` | Issuing, checking and revoking credentials |
 | `packages/contracts/src/devices.ts` | Devices, the session and their paths |
+| `apps/server/src/services/approvals.ts`, `services/requester.ts` | The approval gate, and who a change is made for |
+| `packages/contracts/src/approvals.ts` | Origins, approvals and how both are worded |
+| `apps/web/src/components/sail/gate.logic.ts` | What the Sail section says of them |
 | `apps/server/src/integrations/cortex.ts` | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer` |
 | `apps/server/src/http/cortex.ts` | The routes that refuse by themselves |
 | `apps/server/src/mcp/cortexTools.ts` | `CORTEX_INSTRUCTIONS` and the tools that refuse |

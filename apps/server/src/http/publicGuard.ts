@@ -29,6 +29,19 @@ const isProgramPath = (path: string) => /^\/(?:api|mcp|events|fleet|machine|auth
 /** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
 const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;
 
+/**
+ * What only the owner's browser changes, beside the devices: what a start is made of. A hand-off's prompt, Sail's
+ * settings, a machine's folders and checks or a project's repository decide what an approved task runs, and no approval
+ * of a task covers them (docs/features/cortex.md#approval). Reading them is open, and so is what agents are for: tasks,
+ * plans, links, reviews, and adding a project.
+ */
+const OWNERS_WRITES = [
+  /^\/api\/(?:settings|sail|suggestions|skill-sync|templates|fleet)(?:\/|$)/,
+  /^\/api\/projects\/[^/]+(?:\/(?!recurring$).*)?$/,
+  // It brings a backup's settings with it.
+  /^\/api\/backup\/restore-board$/,
+];
+
 /** Requests this process makes to itself. Nothing that arrives over the network can be one. */
 const internal = new WeakSet<Request>();
 
@@ -78,7 +91,8 @@ export interface PublicGuardOptions {
  * - The peer is this computer, or with `bind` public the host's proxy, whose headers have to be right (proxy.ts).
  * - Host is the server's own address, and Origin, when there is one, is too. A browser's write needs one.
  * - A credential: `Authorization: Bearer`, else the browser's cookie. Never in the URL, which proxies log.
- * - A runner's credential opens the machine API only; devices are the owner's browser's alone (`ownerOnly`).
+ * - A runner's credential opens the machine API only; devices are the owner's browser's alone (`ownerOnly`), and so is
+ *   changing what a start is made of (`OWNERS_WRITES`).
  */
 export function publicGuard({ config, signIn, devices }: PublicGuardOptions): MiddlewareHandler {
   const logRefusal = refusalLog();
@@ -142,6 +156,12 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
     }
     if (accepted.kind === "runner" && !isRunnerPath(path)) {
       return forbidden(c, "A machine's credential opens the machine API only");
+    }
+    if (accepted.kind !== "browser" && !reading && OWNERS_WRITES.some((pattern) => pattern.test(path))) {
+      return forbidden(
+        c,
+        "Only the owner changes this, signed in with a browser: it decides what tasks are started with",
+      );
     }
     setCaller(c, { device: accepted, address });
     return withHeaders(c, next, origin);

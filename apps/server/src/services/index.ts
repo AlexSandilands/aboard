@@ -26,6 +26,7 @@ import { createRepoUrls } from "../integrations/gitRemote.ts";
 import { runScript, type RunScript, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
 import { runShellCommand, type RunShell, type ShellRequest, type ShellResult } from "../integrations/shellCommand.ts";
 import { createLogbookService } from "./logbook.ts";
+import { createApprovalsService } from "./approvals.ts";
 import { createAttentionService } from "./attention.ts";
 import { createSailService } from "./sail.ts";
 import { createAttachmentsService } from "./attachments.ts";
@@ -180,6 +181,11 @@ export function createServices(deps: ServiceDeps): Services {
   let relations: RelationsModule | null = null;
   let all: Services | null = null;
   const role = deps.role ?? "board";
+  const approvals = createApprovalsService(core, {
+    role,
+    detail: (id) => all!.tasks.detail(id),
+    onQueued: (machineId) => deps.onHeldEdit?.(machineId),
+  });
   const workingCopies = createWorkingCopiesService(core, {
     projects,
     services: () => all!,
@@ -203,6 +209,7 @@ export function createServices(deps: ServiceDeps): Services {
     relations: () => relations!,
     attachments,
     usage,
+    approvals: () => approvals,
     // A task made on a runner takes a number the board gave out, or the machine's own prefixed one.
     ...(role === "runner" ? { numbering: () => workingCopies.nextNumber() } : {}),
   });
@@ -300,6 +307,7 @@ export function createServices(deps: ServiceDeps): Services {
       instanceId: deps.instanceId ?? randomUUID(),
       notifications: () => notifications,
       byRepository: inCloud,
+      approvals,
     }),
     templates,
     notifications,
@@ -310,6 +318,7 @@ export function createServices(deps: ServiceDeps): Services {
     fleet: createFleetService(core),
     holds: createHoldsService(core, {
       projects,
+      approvals,
       detail: (id) => tasks.service.detail(id),
       keepUsage: (machineId, taskId, rows) => usage.keepFromMachine(machineId, taskId, rows),
       keepRun: (run, machine) => all!.sail.keepFromMachine(run, machine),
@@ -319,6 +328,7 @@ export function createServices(deps: ServiceDeps): Services {
       automationTitle: (key) => automationTitleOf(automations(), key),
       takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
+    approvals,
     disconnects: createDisconnectsService(core, { tasks: () => all!.tasks }),
     heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,

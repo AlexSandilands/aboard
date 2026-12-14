@@ -11,6 +11,7 @@ import {
   TerminalOpenIn,
   TerminalSetting,
 } from "./agentSessions.ts";
+import { CameFrom, TaskGate } from "./approvals.ts";
 import { AutomationVariables } from "./automationVariables.ts";
 import { BackupSettings, MachineName } from "./backup.ts";
 import { ModelChoice } from "./modelProfiles.ts";
@@ -827,6 +828,8 @@ export const TaskSummary = z.object({
   import: TaskImport.nullable(),
   /** Set on the archived copy of a task that was moved to another machine; null otherwise. */
   movedTo: MovedTo.nullable(),
+  /** Where it came from and whether the owner approved it (approvals.ts); absent on a board without the gate. */
+  gate: TaskGate.nullable().optional(),
 });
 export type TaskSummary = z.infer<typeof TaskSummary>;
 
@@ -1017,6 +1020,8 @@ export const CreateTaskInput = z
      * plan is copied into a Backlog task unless "planned" is asked for.
      */
     status: z.enum(["backlog", "planned"]).optional(),
+    /** What it was made from, when others wrote that: kept with its origin, and it then always needs approval. */
+    cameFrom: CameFrom.optional(),
     actor: z.string().optional(),
   })
   .refine((input) => input.title !== undefined || input.sourceUrl !== undefined || input.template !== undefined, {
@@ -1371,13 +1376,17 @@ export const FsBrowseResult = z.object({
 });
 export type FsBrowseResult = z.infer<typeof FsBrowseResult>;
 
-/** `NEEDS_RUNNER`: what was asked needs the user's own computer, and this server is in the cloud (ADR 0025). */
+/**
+ * `NEEDS_RUNNER`: what was asked needs the user's own computer, and this server is in the cloud (ADR 0025).
+ * `NEEDS_APPROVAL`: the owner hasn't approved the task, or only the owner may do this (ADR 0030).
+ */
 export const ApiErrorCode = z.enum([
   "NOT_FOUND",
   "PLAN_REQUIRED",
   "VALIDATION",
   "CONFLICT",
   "NEEDS_RUNNER",
+  "NEEDS_APPROVAL",
   "INTERNAL",
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;

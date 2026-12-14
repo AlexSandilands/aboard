@@ -332,5 +332,7 @@ export function blankTask(
     runOn: null,
     ranOn: null,
     workingBranch: null,
+    origin: null,
+    approval: null,
   };
 }

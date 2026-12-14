@@ -38,6 +38,8 @@ export const BoardFilterParams = z.object({
   q: text,
   /** Only tasks that need attention. */
   attention: flag,
+  /** Only tasks that need approval, on a board in the cloud. */
+  approval: flag,
   /** Only tasks with a pull request. */
   pr: flag,
   /** Only tasks blocked by an open task. */

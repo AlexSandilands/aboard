@@ -13,6 +13,7 @@ import {
   type T3ThreadRef,
 } from "@repo/contracts";
 import type { AppContext } from "../../app.ts";
+import { cameFromFields, needsApprovalNote } from "./approvals.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { harnessOfClient, missingScreenshotsWarning, resolutionText, socialBreakHint, statusLabel } from "../format.ts";
@@ -198,6 +199,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         manual: manualField.optional(),
         machine: machineField.optional(),
         t3Thread: t3ThreadField.optional(),
+        ...cameFromFields(ctx),
         actor: actorField,
       },
     },
@@ -221,6 +223,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
           ...(args.priority ? { priority: true } : {}),
           ...(args.manual ? { manual: true } : {}),
+          ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
           actor: actor(args.actor),
         });
         const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));
@@ -229,7 +232,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         const plan = task.progress.total ? ` with its ${task.progress.total}-step plan` : "";
         const from = template ? ` from template ${template.name}${plan}` : "";
         return textResult(
-          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}${from}.${note}${refused}${hint ? `\n\n${hint}` : ""}`,
+          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}${from}.${needsApprovalNote(task)}${note}${refused}${hint ? `\n\n${hint}` : ""}`,
         );
       }),
   );
@@ -273,6 +276,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         manual: manualField.optional(),
         machine: machineField.optional(),
         t3Thread: t3ThreadField.optional(),
+        ...cameFromFields(ctx),
         actor: actorField,
       },
     },
@@ -299,6 +303,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
           ...(args.priority ? { priority: true } : {}),
           ...(args.manual ? { manual: true } : {}),
+          ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
           actor: actor(args.actor),
         });
         const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));

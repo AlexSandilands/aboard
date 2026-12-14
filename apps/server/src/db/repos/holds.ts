@@ -1,4 +1,4 @@
-import type { HeldEditOp, HeldIntentAction, TaskReference, TaskState } from "@repo/contracts";
+import { Requester, type HeldEditOp, type HeldIntentAction, type TaskReference, type TaskState } from "@repo/contracts";
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
@@ -96,6 +96,8 @@ export interface HeldIntentRecord {
   action: HeldIntentAction;
   args: HeldIntentArgs;
   actor: string;
+  /** Whose credential asked: it is carried out as theirs, not as whoever's request the task came back in. */
+  requester: Requester | null;
   requestedAt: string;
 }
 
@@ -116,6 +118,7 @@ interface IntentRow {
   action: HeldIntentAction;
   args_json: string;
   actor: string;
+  requester_json: string | null;
   requested_at: string;
 }
 
@@ -128,6 +131,7 @@ const toIntent = (r: IntentRow): HeldIntentRecord => ({
   action: r.action,
   args: parseJson<HeldIntentArgs>(r.args_json) ?? {},
   actor: r.actor,
+  requester: Requester.safeParse(parseJson(r.requester_json)).data ?? null,
   requestedAt: r.requested_at,
 });
 
@@ -381,8 +385,8 @@ export function createHoldsRepo(sql: Sql) {
     },
     insertIntent(intent: Omit<HeldIntentRecord, "seq">): void {
       sql.run(
-        `INSERT INTO held_intents (id, group_id, task_id, target_id, action, args_json, actor, requested_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO held_intents (id, group_id, task_id, target_id, action, args_json, actor, requester_json,
+           requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         intent.id,
         intent.groupId,
         intent.taskId,
@@ -390,6 +394,7 @@ export function createHoldsRepo(sql: Sql) {
         intent.action,
         JSON.stringify(intent.args),
         intent.actor,
+        intent.requester ? JSON.stringify(intent.requester) : null,
         intent.requestedAt,
       );
     },

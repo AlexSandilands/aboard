@@ -1,4 +1,4 @@
-import { RUN_HERE, runOnLocked, type Project, type TaskSummary } from "@repo/contracts";
+import { needsApproval, RUN_HERE, runOnLocked, type Project, type TaskSummary } from "@repo/contracts";
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import { AppError } from "../errors.ts";
@@ -96,7 +96,8 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
   if (where.machineId) {
     const wait = waitOf(ctx, where.machineId, project);
     return wait
-      ? `Waiting for ${where.machineName}: ${wait}. The task runs there and nowhere else, and starts once it can.`
+      ? `Waiting for ${where.machineName}: ${wait}. The task runs there and nowhere else, ` +
+          (needsApproval(task) ? "once the user approves it and the machine can take it." : "and starts once it can.")
       : null;
   }
   // With no repository there is no code for a machine to work on.

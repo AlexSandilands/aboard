@@ -19,9 +19,10 @@ export const DEVICES_PATH = "/api/devices";
 /**
  * - `browser`: a browser the owner signed in with. The only kind that may manage devices.
  * - `client`: an app or an agent, which sends its credential as a bearer token. It uses the board, not the devices.
+ * - `connector`: the assistant the owner talks to. A `client` that may also pass on their spoken approval of a task.
  * - `runner`: a machine that runs tasks. It opens the machine API only, never the board's.
  */
-export const DeviceKind = z.enum(["browser", "client", "runner"]);
+export const DeviceKind = z.enum(["browser", "client", "connector", "runner"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
 
 export const DeviceName = z.string().trim().min(1).max(80);

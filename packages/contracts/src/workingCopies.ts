@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApprovingVersion } from "./approvals.ts";
 import { AgentHarness } from "./agentSessions.ts";
 import { renamedChangeLogPayload } from "./legacyNames.ts";
 import { SailRun } from "./sail.ts";
@@ -246,6 +247,11 @@ const StatePayload = z.object({
   events: z.array(CopiedEvent),
   /** What the task's sessions and runs on the machine have used so far; absent when the entry says nothing of it. */
   usage: z.array(CopiedUsage).optional(),
+  /**
+   * The approval (its `at`) an agent on the machine has started under; null for none, and absent without the approval
+   * gate. Only the machine can tell: on the board, a task it holds can be moved to In Progress by anyone.
+   */
+  begun: z.string().nullable().optional(),
 });
 const CreatedPayload = StatePayload.extend({
   identity: TaskIdentity,
@@ -423,6 +429,19 @@ export const HandoverFork = z.object({
 });
 export type HandoverFork = z.infer<typeof HandoverFork>;
 
+/** The owner's approval as a machine gets it (approvals.ts): null for a task that has none. */
+export const CopiedApproval = z.object({
+  /** What the task says on the board: a machine whose agent changed it meanwhile doesn't take this for a yes to that. */
+  content: z.string(),
+  /** When the owner said yes, which tells a new yes from the one the machine knows. */
+  at: z.string(),
+  /** The task changed after it started, so what it says now isn't what was approved. */
+  drifted: z.boolean(),
+  /** An agent started on what was approved, on this machine or the one that had the task before. */
+  begun: z.boolean(),
+});
+export type CopiedApproval = z.infer<typeof CopiedApproval>;
+
 /** `POST /fleet/tasks`: the board handing a task over. */
 export const HandOverRequest = z.object({
   identity: TaskIdentity,
@@ -444,6 +463,8 @@ export const HandOverRequest = z.object({
   checkouts: z.boolean().optional(),
   /** What the board calls the machine, for the sentences the machine answers with; its own name otherwise. */
   machineName: z.string().max(100).optional(),
+  /** Absent from a board without the approval gate. */
+  approval: CopiedApproval.nullable().optional(),
   /** Set when the task is taken over from another machine (the `reassign` capability). */
   fork: HandoverFork.optional(),
 });
@@ -613,6 +634,8 @@ export const HeldEditOp = z.enum([
   "sail.dismiss",
   // A session Orchestrate asked for on the board (start_task_session): the machine's own Task sessions starts it.
   "taskSessions.request",
+  // The owner approved the task, or its approval was cancelled: nothing changes but the `approval` the request carries.
+  "approvals.changed",
 ]);
 export type HeldEditOp = z.infer<typeof HeldEditOp>;
 
@@ -627,6 +650,8 @@ export const HeldEditRequest = z.object({
   ids: z.array(z.string()),
   /** Tasks the edit points at that the runner may not have. */
   references: z.array(TaskReference),
+  /** Whether the task is approved now, with the edit made; absent from a board without the approval gate. */
+  approval: CopiedApproval.nullable().optional(),
 });
 export type HeldEditRequest = z.infer<typeof HeldEditRequest>;
 
@@ -640,7 +665,7 @@ export const HeldEditResult = z.object({
 export type HeldEditResult = z.infer<typeof HeldEditResult>;
 
 /** `POST /api/tasks/:id/hold`. */
-export const HandOverInput = z.object({ machineId: z.string().min(1) });
+export const HandOverInput = z.object({ machineId: z.string().min(1), approving: ApprovingVersion.optional() });
 export type HandOverInput = z.infer<typeof HandOverInput>;
 
 /** `DELETE /api/tasks/:id/hold`. */

@@ -23,6 +23,7 @@ import {
   type TaskReference,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
+import { GATED_STATE } from "../db/repos/index.ts";
 import type { WorkingCopyRole } from "../db/repos/workingCopies.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError } from "../errors.ts";
@@ -234,6 +235,10 @@ export function createWorkingCopiesService(
   const loggedText = (state: TaskState, usage: readonly CopiedUsage[]): string =>
     `${JSON.stringify(state)}\n${JSON.stringify(usage)}`;
 
+  /** The approval an agent here has started under, as the board is told it; undefined without the gate. */
+  const begunOf = ({ approval }: TaskRecord): string | null | undefined =>
+    repos.gated() ? (approval?.begun ? approval.at : null) : undefined;
+
   /** Logs what this write changed on held tasks, and takes a task made here as a held one. */
   const logChanges = (marks: WriteMarks): void => {
     const roles = copies.forTasks(marks.tasks);
@@ -258,7 +263,7 @@ export function createWorkingCopiesService(
           references,
         });
       } else if (json !== copy.loggedState || events.length > 0 || forced.has(id)) {
-        append("state", id, { state, events: events.map(copiedEvent), usage });
+        append("state", id, { state, events: events.map(copiedEvent), usage, begun: begunOf(task) });
       } else continue;
       forced.delete(id);
       copies.upsert({
@@ -369,6 +374,9 @@ export function createWorkingCopiesService(
         return call(sail.retry.bind(sail));
       case "sail.dismiss":
         return call(sail.dismiss.bind(sail));
+      case "approvals.changed":
+        // The request's `approval` says it.
+        return;
       case "taskSessions.request": {
         // The board named its own project; here the task is in this machine's copy of it.
         const [input] = request.args as [RequestTaskSessionInput];
@@ -592,6 +600,10 @@ export function createWorkingCopiesService(
           createdAt: now,
         });
         copies.deleteState(leavingKey(saved.id));
+        if (request.approval !== undefined) {
+          copies.setState(GATED_STATE, "1");
+          deps.services().approvals.fromBoard(saved.id, request.approval, { handedOver: true });
+        }
         fx.task(saved.id);
         return { head: copies.head() };
       });
@@ -607,6 +619,7 @@ export function createWorkingCopiesService(
           state: stateOf(task),
           events: events.map(copiedEvent),
           usage: deps.usageOf(taskId),
+          begun: begunOf(task),
           ...(handBack ? { handBack } : {}),
         });
         // Another held task may still point at it (its blocker, say): then it stays, as a reference.
@@ -713,6 +726,7 @@ export function createWorkingCopiesService(
           } finally {
             applying -= 1;
           }
+          if (request.approval !== undefined) deps.services().approvals.fromBoard(request.taskId, request.approval);
           fx.detail(request.taskId);
           return record(true, null);
         });

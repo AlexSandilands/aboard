@@ -90,6 +90,8 @@ export const MachineSailConfig = z.object({
    * retried through its edits instead.
    */
   retried: z.array(z.string()).default([]),
+  /** The board has the approval gate (approvals.ts): the machine starts no task the owner hasn't approved. */
+  approvals: z.boolean().default(false),
 });
 export type MachineSailConfig = z.infer<typeof MachineSailConfig>;
 

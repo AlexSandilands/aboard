@@ -28,6 +28,7 @@ import {
   type TaskSummary,
   unmergedEpicBranch,
 } from "@repo/contracts";
+import { currentRequester } from "../services/requester.ts";
 import { machineLine } from "./machines.ts";
 import { deliveryHint, renderTaskShort, type ChildLogbook, type SelfLinkAsk } from "./format.ts";
 import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
@@ -446,6 +447,9 @@ export function childLogbook(services: Services, epic: TaskDetail): ChildLogbook
 /** Whether this is a cloud server: nothing on the agent's computer can be opened or read from it. */
 export const inCloud = (ctx: AppContext): boolean => ctx.config.role === "cortex";
 
+/** Whether the caller's credential is the user's connector: the one that may pass on their approval. */
+export const isConnector = (): boolean => currentRequester()?.kind === "connector";
+
 /** Where the user opens the board: this server when it serves the built web app, else the Vite dev server. */
 export function boardUrl(ctx: AppContext): string {
   return boardUrlOf(ctx.config);
@@ -528,7 +532,7 @@ export function taskResult(
     opts.deliveryHint || opts.planningHints
       ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
-  const machine = { machineLine: machineLine(ctx, task) };
+  const machine = { machineLine: machineLine(ctx, task), canApprove: isConnector() };
   const selfLink = inCloud(ctx) ? { selfLinkHints: false } : opts.selfLink ? { selfLink: opts.selfLink } : {};
   const body = opts.planningHints
     ? renderTaskShort(task, project, {

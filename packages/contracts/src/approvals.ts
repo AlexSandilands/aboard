@@ -1,0 +1,136 @@
+import { z } from "zod";
+import type { TaskKind, TaskStatus } from "./schemas.ts";
+
+// The approval gate of a board in the cloud (docs/features/cortex.md#approval, ADR 0030): which credential a task came
+// from, and the owner's recorded yes that it may be started. A board at home has neither.
+
+/** What can't be told from a credential, and is said by whoever creates the task. It never helps a task: it only asks for care. */
+export const CameFrom = z.enum(["email"]);
+export type CameFrom = z.infer<typeof CameFrom>;
+
+/**
+ * Who made a request, as the server knows it: from the credential that came with it, or from its own work (an
+ * automation, an import). Never from an actor's name, which anyone can type.
+ *
+ * - `owner`: the owner's signed-in browser.
+ * - `client`: an agent or app with a credential.
+ * - `connector`: the assistant the owner talks to, which passes on a spoken yes.
+ * - `runner`: one of the owner's machines, and the agents on it.
+ * - `automation`: one of Sail's.
+ * - `import`: text read from an issue or a ticket, which others wrote.
+ * - `board`: the server itself, for nobody in particular.
+ */
+export const RequesterKind = z.enum(["owner", "client", "connector", "runner", "automation", "import", "board"]);
+export type RequesterKind = z.infer<typeof RequesterKind>;
+
+export const Requester = z.object({
+  kind: RequesterKind,
+  /** The device, machine or automation it was. */
+  id: z.string().nullable(),
+  name: z.string().nullable(),
+});
+export type Requester = z.infer<typeof Requester>;
+
+/** Where a task came from: who made it, and what they say it was made from. */
+export const TaskOrigin = Requester.extend({ cameFrom: CameFrom.nullable().default(null) });
+export type TaskOrigin = z.infer<typeof TaskOrigin>;
+
+/**
+ * - `own`: the owner made the task, signed in.
+ * - `start`: the owner started a thread on it from the board.
+ * - `spoken`: the owner said yes to the connector, which called approve_task.
+ * - `before_gate`: the task is older than the gate.
+ */
+export const ApprovalHow = z.enum(["own", "start", "spoken", "before_gate"]);
+export type ApprovalHow = z.infer<typeof ApprovalHow>;
+
+export const TaskApproval = z.object({
+  how: ApprovalHow,
+  /** The credential it came with; null for a task from before the gate. */
+  by: Requester.nullable(),
+  at: z.string(),
+});
+export type TaskApproval = z.infer<typeof TaskApproval>;
+
+/** The gate as a card and the task panel show it. */
+export const TaskGate = z.object({
+  /** Null for a task from before origins were recorded. */
+  origin: TaskOrigin.nullable(),
+  approval: TaskApproval.nullable(),
+  /** Nothing starts the task until the owner approves it. */
+  needed: z.boolean(),
+  /**
+   * Names what a yes would approve, as it is now: `<the text, the plan and the project>.<the machine>`. It goes back
+   * with the yes, so one given to a text that has changed since is refused. Null for a task that is approved.
+   */
+  version: z.string().nullable(),
+});
+export type TaskGate = z.infer<typeof TaskGate>;
+
+/** With a start: the `TaskGate.version` the owner was looking at, which the start approves. */
+export const ApprovingVersion = z.string().max(100);
+
+/**
+ * The version a start from an open dialog approves: the text as it was when the dialog opened (`read`), on the machine the
+ * dialog shows now, which the owner can pick there. Undefined when nothing was to be approved then, so a task that has
+ * come to need it since is refused.
+ */
+export function approvingFrom(read: string | null | undefined, now: string | null | undefined): string | undefined {
+  if (!read) return undefined;
+  const machine = now?.split(".")[1];
+  return machine === undefined ? read : `${read.split(".")[0]}.${machine}`;
+}
+
+/**
+ * Whether a task is one that asks for approval: an epic and a manual task are never started, and a finished one is over.
+ * It says what to show, not what may start: anyone can finish a task or mark it manual (`isUnapproved`).
+ */
+export const isGated = (task: {
+  kind: TaskKind;
+  manual: boolean;
+  status: TaskStatus;
+  archivedAt: string | null;
+}): boolean => task.kind !== "epic" && !task.manual && task.status !== "done" && task.archivedAt === null;
+
+/** A task nothing has started on: until then a change by anyone but the owner takes the approval back. */
+export const notStartedYet = (status: TaskStatus): boolean => status === "backlog" || status === "planned";
+
+/**
+ * Whether no agent may be started on the task, whatever its status: the owner hasn't approved what it says. Always false
+ * on a board without the gate, and for an epic, which has none.
+ */
+export const isUnapproved = (task: { gate?: TaskGate | null | undefined }): boolean =>
+  task.gate != null && (task.gate.approval === null || task.gate.version !== null);
+
+/** Whether the task shows as waiting for the owner's approval. Always false on a board without the gate. */
+export const needsApproval = (task: { gate?: TaskGate | null | undefined }): boolean => task.gate?.needed === true;
+
+const named = (what: string, name: string | null): string => (name ? `${what} ${name}` : what);
+
+/** Where a task came from, to follow "from". `owner` is how the reader knows the owner: agents are told "the user". */
+export function originText(origin: TaskOrigin, owner = "you"): string {
+  const who = {
+    owner,
+    client: origin.name ? `the agent or app ${origin.name}` : "an agent or app",
+    connector: origin.name ? `the connector ${origin.name}` : "the connector",
+    runner: named("an agent on", origin.name ?? "a machine"),
+    automation: origin.name ? `the automation ${origin.name}` : "an automation",
+    import: origin.name ? `an import of ${origin.name}` : "an import",
+    board: "the board itself",
+  }[origin.kind];
+  return origin.cameFrom === "email" ? `${who}, from an email` : who;
+}
+
+/** How a task was approved, to follow "approved". `owner` as in `originText`. */
+export function approvalText(approval: Pick<TaskApproval, "how" | "by">, owner = "you"): string {
+  switch (approval.how) {
+    case "own":
+      return `when ${owner} created it`;
+    case "start":
+      return `by ${owner}, starting a thread on the board`;
+    case "spoken":
+      return `by ${owner}, with a spoken yes to ${approval.by?.name ?? "the connector"}`;
+    case "before_gate":
+      return "before the approval gate";
+  }
+}
