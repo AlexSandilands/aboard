@@ -184,12 +184,24 @@ pop-ups, the board's own daily limits and the days in Stats go by it. Change it 
 
 ## Connecting an agent
 
-Each agent or app gets a token of its own, which you can take back.
-[How to make one](../features/cortex.md#devices) until there is a page for it. Then:
+Each agent app gets a credential of its own, which you can take back.
 
-```sh
-claude mcp add --transport http aboard https://<address>/mcp --header "Authorization: Bearer <token>"
-```
+1. In **Settings → Integrations → Devices**, click **Add → Agent…** and give it a name, such as "Claude Code on my laptop".
+2. Pick the agent app and copy what the window shows: a command to run, or lines for Codex's config file. It is shown this once.
+3. Start the agent right away. The window says **Connected** once it has reached the server. A credential nobody uses within
+   10 minutes stops working; after its first use it lasts until you revoke it.
+
+T3 Code runs the same agent apps, so set up the one it runs.
+
+## Your devices
+
+**Settings → Integrations → Devices** lists every browser, agent and machine that can use the server, and when each was last
+there.
+
+- **Revoke** takes one's access away at once. Agents at work on a machine you revoke carry on, and the machine and its tasks
+  stay in the Fleet; to take it off the board, **Remove** it there.
+- **Sign out all other browsers** is for a lost phone or a borrowed computer. Your agents and machines stay connected.
+- Look through the list after [going back to an earlier backup](#going-back-to-an-earlier-time): what you revoked since then is let in again.
 
 ## Connecting a machine
 
@@ -284,7 +296,7 @@ On Railway, go back to a day instead: pick a backup in the service's **Backups**
 change. There are only backups to pick from if the **Daily** schedule was on.
 
 Either way, the devices are those of that time too: one you revoked since then is let in again. Look through
-[the list](../features/cortex.md#devices) and revoke it once more.
+the list under **Settings → Integrations → Devices** and revoke it once more.
 
 ## Upgrading
 
