@@ -9,6 +9,7 @@ import {
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { ArrowUpIcon } from "lucide-react";
 import { useState } from "react";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
@@ -48,7 +49,7 @@ export function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
       project,
       tasks,
       skill: planSkillOf(project, settings),
-      boardUrl: window.location.origin,
+      boardUrl: boardUrl(),
       linked,
       ...(harness ? { harness } : {}),
     });

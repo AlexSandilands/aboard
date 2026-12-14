@@ -27,6 +27,8 @@ const addTask = async (s: BoardsServer, board: string, title: string) => {
 const tasksOf = async (s: BoardsServer, board: string) =>
   (await s.json<BoardSnapshot>(`${board}/api/board`)).tasks.map((t) => `#${t.number} ${t.title}`);
 
+const archive = (s: BoardsServer, id: string) => s.request(`${BOARDS_PATH}/${id}/archive`, { method: "POST" });
+
 /** Reads a board's live updates until `done`, and returns what came. */
 async function follow(s: BoardsServer, board: string) {
   const abort = new AbortController();
@@ -228,6 +230,32 @@ describe("the boards of a server", TIMEOUT, () => {
     expect((await s.request("/b/zzzzzzzz/mcp", { method: "POST", json: {} })).status).toBe(404);
   });
 
+  it("opens the right board for links with no board in them", async () => {
+    const s = await boardsServer();
+    const [main] = await s.list();
+    const { id } = await s.add("Personal");
+    const work = await addTask(s, "", "Work");
+    const home = await addTask(s, `/b/${id}`, "Home");
+    const leadsTo = async (path: string) => {
+      const res = await s.request(path, { headers: { accept: "text/html" } });
+      return res.status === 302 ? res.headers.get("location") : null;
+    };
+    expect(await leadsTo("/")).toBeNull();
+    expect(await leadsTo(`/b/${main!.id}/settings?task=1`)).toBe("/settings?task=1");
+    expect(await leadsTo(`/b/${id}/settings`)).toBeNull();
+    expect(await leadsTo(`/?task=${work.id}`)).toBeNull();
+    expect(await leadsTo(`/?task=${home.id}`)).toBe(`/b/${id}/?task=${home.id}`);
+    expect(await leadsTo("/?task=1")).toBeNull();
+
+    // With the first board put away, a bare address is the other's, but for links that were the first one's.
+    await archive(s, main!.id);
+    expect(await leadsTo("/")).toBe(`/b/${id}/`);
+    expect(await leadsTo("/stats")).toBe(`/b/${id}/stats`);
+    expect(await leadsTo("/?task=1")).toBe(`/b/${main!.id}/?task=1`);
+    expect(await leadsTo(`/b/${main!.id}/`)).toBeNull();
+    expect(await tasksOf(s, "")).toEqual(["#1 Home"]);
+  });
+
   it("renames a board, and refuses a name another has", async () => {
     const s = await boardsServer();
     const { id } = await s.add("Personal");
@@ -255,7 +283,6 @@ describe("the boards of a server", TIMEOUT, () => {
 describe("archiving, restoring and deleting", TIMEOUT, () => {
   afterEach(stopServers);
 
-  const archive = (s: BoardsServer, id: string) => s.request(`${BOARDS_PATH}/${id}/archive`, { method: "POST" });
   const remove = (s: BoardsServer, id: string, name: string) =>
     s.request(`${BOARDS_PATH}/${id}`, { method: "DELETE", json: { name } });
 

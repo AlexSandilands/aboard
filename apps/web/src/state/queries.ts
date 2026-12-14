@@ -117,6 +117,7 @@ export const queryKeys = {
   suggestions: ["suggestions"] as const,
   fleet: ["fleet"] as const,
   hostedRunner: ["hostedRunner"] as const,
+  boards: ["boards"] as const,
 };
 
 /** Marks a Where it runs save in flight, so the event stream doesn't refetch the switches between its writes. */
@@ -897,6 +898,10 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
         // A machine connecting or dropping changes what Sail settings say of it.
         void queryClient.invalidateQueries({ queryKey: [...queryKeys.sail, "fleet"] });
+      }
+      // A board was made, renamed, archived, restored or deleted.
+      if (event.type === "boards.changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.boards });
       }
       if (event.type === "runner.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.hostedRunner });

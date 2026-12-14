@@ -28,6 +28,7 @@ import {
   type SailScopeEntry,
   type CustomAutomation,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArchiveIcon,
@@ -350,7 +351,7 @@ export function AutomationsSplit({
               <AskAgentMenu
                 label="Ask an agent to write an automation"
                 threadLabel="Write an automation"
-                prompt={() => createAutomationPrompt({ boardUrl: window.location.origin })}
+                prompt={() => createAutomationPrompt({ boardUrl: boardUrl() })}
               />
             </div>
           </SplitList>

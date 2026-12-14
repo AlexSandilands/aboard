@@ -1,6 +1,7 @@
 import { attachmentUrl, storageKey, type ApiErrorBody, type ApiErrorCode, type TaskAttachment } from "@repo/contracts";
 import { OFFLINE_MESSAGE } from "~/state/connection.logic";
 import { isReadOnly } from "~/state/connection";
+import { onBoard } from "./boardAddress";
 import { loadServerRole } from "./serverRole";
 import { needsSignIn, signInUrl } from "./signIn.logic";
 
@@ -37,13 +38,13 @@ function authToken(): string | null {
 /** The SSE stream URL; EventSource can't send headers, so the token rides in the query. */
 export function eventsUrl(): string {
   const token = authToken();
-  return token ? `/events?token=${encodeURIComponent(token)}` : "/events";
+  return onBoard(token ? `/events?token=${encodeURIComponent(token)}` : "/events");
 }
 
 /** Where an `<img>` loads an attachment from; it can't send a header, so the token rides in the query. */
 export function attachmentSrc(id: string): string {
   const token = authToken();
-  return token ? `${attachmentUrl(id)}?token=${encodeURIComponent(token)}` : attachmentUrl(id);
+  return onBoard(token ? `${attachmentUrl(id)}?token=${encodeURIComponent(token)}` : attachmentUrl(id));
 }
 
 /** Where an image found in a project's folder loads from, for an `<img>` or a fetch; the token rides in the query. */
@@ -51,7 +52,7 @@ export function iconCandidateSrc(projectId: string, path: string): string {
   const query = new URLSearchParams({ path });
   const token = authToken();
   if (token) query.set("token", token);
-  return `/api/projects/${encodeURIComponent(projectId)}/icon-candidates/file?${query}`;
+  return onBoard(`/api/projects/${encodeURIComponent(projectId)}/icon-candidates/file?${query}`);
 }
 
 /** Refuses an edit while a cloud board is offline, rather than leave it to a request that can't arrive. */
@@ -71,7 +72,7 @@ export async function uploadAttachment(file: Blob, filename: string, taskId: str
   assertOnline();
   const token = authToken();
   const query = new URLSearchParams({ filename, ...(taskId ? { taskId } : {}) });
-  const res = await fetch(`/api/attachments?${query}`, {
+  const res = await fetch(onBoard(`/api/attachments?${query}`), {
     method: "POST",
     headers: { "content-type": file.type, ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: file,
@@ -90,7 +91,7 @@ export async function uploadAttachment(file: Blob, filename: string, taskId: str
   return json as TaskAttachment;
 }
 
-/** JSON fetch against the server. Throws ApiError with the server's error code. */
+/** JSON fetch against this board. Throws ApiError with the server's error code. */
 export async function api<T>(
   path: string,
   init?: { method?: string; body?: unknown; signal?: AbortSignal },
@@ -101,7 +102,7 @@ export async function api<T>(
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(path, {
+  const res = await fetch(onBoard(path), {
     method,
     headers,
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),

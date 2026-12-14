@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
+import { joinBoard } from "../integrations/fleet/join.ts";
 import { agentHold } from "../sail/limits.ts";
 import { openServerStore } from "./store.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
@@ -172,6 +173,18 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     const personal = s.host.readable().find((b) => b.id === id)!.ctx;
     expect(joined.board.instanceId).toBe(personal.instanceId);
     expect(joined.board.name).toContain("(Personal)");
+
+    // The address its page shows names the board, so the machine checks the right one before it sends the code.
+    const second = await read<{ code: string }>(
+      browser.request(`/b/${id}/api/fleet/join-codes`, { method: "POST", json: {} }),
+    );
+    const admitted: string[] = [];
+    await joinBoard(`${s.server.url}/b/${id}/settings`, {
+      code: second.code,
+      machine: { instanceId: crypto.randomUUID(), name: "laptop" },
+      admit: (instanceId) => admitted.push(instanceId),
+    });
+    expect(admitted).toEqual([personal.instanceId]);
 
     const connect = (path: string) =>
       fetch(`${s.server.url}${path}`, { headers: { authorization: `Bearer ${joined.token}` } });

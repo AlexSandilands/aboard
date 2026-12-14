@@ -16,7 +16,7 @@ import {
   type PairedBoard,
 } from "@repo/contracts";
 import type { MachinePairing } from "../../services/fleetAuth.ts";
-import { safeOrigins } from "../fleetClient.ts";
+import { safeBoardAddresses } from "../fleetClient.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
 import { retryDelayMs } from "./link.ts";
@@ -266,7 +266,7 @@ export function createOutward(deps: OutwardDeps): Outward {
     try {
       const why = deps.refuse(to.board);
       if (why !== null) throw new RefusedError(why);
-      const origins = await safeOrigins(to.url, deps.resolve);
+      const origins = await safeBoardAddresses(to.url, deps.resolve);
       for (const [i, origin] of origins.entries()) {
         if (mine !== generation) return;
         try {

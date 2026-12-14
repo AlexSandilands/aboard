@@ -12,6 +12,7 @@ import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
+import { boardBase } from "./lib/boardAddress.ts";
 import {
   boardSnapshotMotion,
   holdUrlWrites,
@@ -241,6 +242,8 @@ function boardPanelTransition(fromLocation: ParsedLocation | undefined, toLocati
 if (snapshotMotionSupported()) installUrlHold();
 
 export const router = createRouter({
+  // A board other than the server's first one is at `/b/<id>/`; routes and links are written without it.
+  basepath: boardBase || "/",
   routeTree: rootRoute.addChildren([
     appRoute.addChildren([
       boardRoute,

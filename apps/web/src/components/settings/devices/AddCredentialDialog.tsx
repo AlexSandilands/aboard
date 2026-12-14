@@ -18,6 +18,7 @@ import { useDevices, useNewCredential } from "~/state/devices";
 import { Hint } from "../fleet/parts";
 import { countdown } from "../fleet/joinMachine.logic";
 import { CommandSnippet, StatusDot } from "../settingsLayout";
+import { boardUrl } from "~/lib/boardAddress";
 import { CREDENTIAL_FILE, agentSetups, credentialStep, pipedConnectCommand } from "./devices.logic";
 
 type Kind = Extract<AddDeviceInput["kind"], "client" | "runner">;
@@ -106,7 +107,7 @@ function MachineSetupPart({ token }: { token: string }) {
       </p>
       <CommandSnippet wrap command={token} />
       <p>Then connect with it, and delete the file:</p>
-      <CommandSnippet wrap command={pipedConnectCommand(window.location.origin)} />
+      <CommandSnippet wrap command={pipedConnectCommand(boardUrl())} />
     </div>
   );
 }

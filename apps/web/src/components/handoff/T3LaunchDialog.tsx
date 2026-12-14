@@ -24,6 +24,7 @@ import {
   type T3ThreadRef,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { AlertCircleIcon, ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { copyToClipboard } from "~/components/task/InlineInput";
@@ -277,11 +278,11 @@ function TaskLaunchContent({
       ? {
           label: `${taskLabel(task)} ${task.title}`,
           // The hand-off's own text: it has no planning variant, so there is no Plan with me.
-          promptFor: () => renderCustomHandoffPrompt(preset, task, window.location.origin),
+          promptFor: () => renderCustomHandoffPrompt(preset, task, boardUrl()),
           planToggle: false,
           initialPlan: false,
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
-          copyPrompt: () => copyToClipboard(renderCustomHandoffPrompt(preset, task, window.location.origin), "prompt"),
+          copyPrompt: () => copyToClipboard(renderCustomHandoffPrompt(preset, task, boardUrl()), "prompt"),
           offerOpen: false,
           integrationBranch: task.integrationBranch,
           workspace: preset.workspace,
@@ -292,7 +293,7 @@ function TaskLaunchContent({
           promptFor: (plan) =>
             taskHandoffPrompt({
               task,
-              boardUrl: window.location.origin,
+              boardUrl: boardUrl(),
               mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
               linkedThread: true,
               epicBranch,
@@ -332,7 +333,7 @@ function ProjectLaunch({ project, onDone }: { project: Project; onDone: () => vo
   const mutation = useStartProjectT3Thread({ silent: true });
   const subject: LaunchSubject = {
     label: `Suggest epics for ${project.title}`,
-    promptFor: () => suggestEpicsPrompt({ project, boardUrl: window.location.origin }),
+    promptFor: () => suggestEpicsPrompt({ project, boardUrl: boardUrl() }),
     planToggle: false,
     initialPlan: false,
     successDescription: `The new thread will propose epics for ${project.title}.`,

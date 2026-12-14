@@ -10,6 +10,7 @@ import {
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import {
   ChevronDownIcon,
   ClipboardCopyIcon,
@@ -75,7 +76,7 @@ export function copyHandoffPrompt(
 ) {
   const prompt = taskHandoffPrompt({
     task,
-    boardUrl: window.location.origin,
+    boardUrl: boardUrl(),
     mode,
     epicBranch,
     ...(modelSettings ? { modelTiers: modelSettings.modelTiers, modelProfiles: modelSettings.modelProfiles } : {}),
@@ -94,7 +95,7 @@ export function copyHandoffPrompt(
 
 /** Copies the project's "Suggest epics" prompt (see suggestEpicsPrompt). */
 export function copySuggestEpicsPrompt(project: Pick<Project, "id" | "title">) {
-  copyToClipboard(suggestEpicsPrompt({ project, boardUrl: window.location.origin }), "prompt");
+  copyToClipboard(suggestEpicsPrompt({ project, boardUrl: boardUrl() }), "prompt");
 }
 
 /**
@@ -235,7 +236,7 @@ function HintedItem({ icon, label, hint }: { icon: ReactNode; label: string; hin
 
 /** Copies a short pointer to the task (see taskReferenceLine), for a new session on any task status. */
 export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "title">) {
-  copyToClipboard(taskReferenceLine({ task, boardUrl: window.location.origin }), `${BRAND.id} link`);
+  copyToClipboard(taskReferenceLine({ task, boardUrl: boardUrl() }), `${BRAND.id} link`);
 }
 
 /**

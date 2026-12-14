@@ -18,6 +18,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import { pagePath } from "~/lib/boardAddress";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
   taskLabel,
@@ -222,7 +223,7 @@ export function Board() {
     if (!hasPick) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || anyDialogOpen(useDialogs.getState())) return;
-      if (isAppModalPath(window.location.pathname)) return;
+      if (isAppModalPath(pagePath())) return;
       useBoardPick.getState().clearPicked();
     };
     window.addEventListener("keydown", onKeyDown);

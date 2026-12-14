@@ -19,6 +19,7 @@ import {
   type TaskSummary,
   type SessionWorkspace,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
@@ -233,10 +234,10 @@ function Composer({
     fix
       ? fix.prompt
       : preset
-        ? renderCustomHandoffPrompt(preset, task, window.location.origin)
+        ? renderCustomHandoffPrompt(preset, task, boardUrl())
         : taskHandoffPrompt({
             task,
-            boardUrl: window.location.origin,
+            boardUrl: boardUrl(),
             mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
             linkedSession: true,
             // Codex picks its own session id, so its prompt asks it to link itself.

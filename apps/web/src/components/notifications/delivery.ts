@@ -1,4 +1,5 @@
-import { storageKey, type InboxNotification } from "@repo/contracts";
+import type { InboxNotification } from "@repo/contracts";
+import { boardStorageKey } from "~/lib/boardAddress";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { deliveryTarget, isDeliveringTab, reduceTabs, type TabMessage, type TabState } from "./notifications.logic";
 
@@ -25,7 +26,7 @@ const permission = (): NotificationPermission | "unsupported" =>
  */
 export function startTabCoordination(): () => void {
   const channel =
-    typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(storageKey("notification-tabs"));
+    typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(boardStorageKey("notification-tabs"));
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel.postMessage takes no target origin
   const post = (type: TabMessage["type"]) => channel?.postMessage({ type, tab: TAB_ID } satisfies TabMessage);
   const claim = () => {
@@ -37,7 +38,7 @@ export function startTabCoordination(): () => void {
   holdsLock = !navigator.locks;
   let releaseLock: (() => void) | null = null;
   void navigator.locks?.request(
-    storageKey("notification-tab-lock"),
+    boardStorageKey("notification-tab-lock"),
     () =>
       new Promise<void>((resolve) => {
         holdsLock = true;
