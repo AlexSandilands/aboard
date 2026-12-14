@@ -11,6 +11,7 @@ import {
   type QuickSetupLevel,
 } from "@repo/contracts";
 import { CheckIcon, MinusIcon } from "lucide-react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -104,9 +105,11 @@ export function QuickSetup({
               <Button size="sm" variant="ghost-muted" onClick={() => setLevel(null)}>
                 Cancel
               </Button>
-              <Button size="sm" disabled={apply.isPending || writes.length === 0} onClick={onApply}>
-                {writes.length === 0 ? "Nothing to switch on" : `Apply ${QUICK_SETUP_PRESETS[level].label}`}
-              </Button>
+              <EditingControls>
+                <Button size="sm" disabled={apply.isPending || writes.length === 0} onClick={onApply}>
+                  {writes.length === 0 ? "Nothing to switch on" : `Apply ${QUICK_SETUP_PRESETS[level].label}`}
+                </Button>
+              </EditingControls>
             </div>
           </div>
         </>

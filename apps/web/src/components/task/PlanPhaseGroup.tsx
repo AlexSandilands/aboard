@@ -14,6 +14,8 @@ import { PHASE_DROP_PREFIX } from "./plan.logic";
 import { PlanStepRow } from "./PlanStepRow";
 import { StepSegments } from "./StepVisuals";
 import type { PlanActions } from "./usePlanActions";
+import { EditingControls } from "~/components/layout/OfflineBanner";
+import { useReadOnly } from "~/state/connection";
 
 const HOVER_SURFACE = "hover:bg-black/[0.035] dark:hover:bg-white/[0.04]";
 
@@ -38,6 +40,7 @@ export function PlanPhaseGroup({
   dropHighlight: boolean;
   actions: PlanActions;
 }) {
+  const readOnly = useReadOnly();
   const [renaming, setRenaming] = useState(false);
   const [addingStep, setAddingStep] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -64,20 +67,22 @@ export function PlanPhaseGroup({
         {renaming ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1">
             <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground", open && "rotate-90")} />
-            <InlineInput
-              ariaLabel="Phase title"
-              size="sm"
-              value={phase.title}
-              onCommit={(title) => {
-                setRenaming(false);
-                actions.renamePhase(phase.id, title);
-              }}
-              onCancel={() => setRenaming(false)}
-            />
+            <EditingControls>
+              <InlineInput
+                ariaLabel="Phase title"
+                size="sm"
+                value={phase.title}
+                onCommit={(title) => {
+                  setRenaming(false);
+                  actions.renamePhase(phase.id, title);
+                }}
+                onCancel={() => setRenaming(false)}
+              />
+            </EditingControls>
           </div>
         ) : (
           <CollapsibleTrigger
-            onDoubleClick={() => setRenaming(true)}
+            onDoubleClick={() => !readOnly && setRenaming(true)}
             className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <ChevronRightIcon
@@ -103,37 +108,39 @@ export function PlanPhaseGroup({
           {done}/{steps.length}
         </span>
         <StepSegments statuses={statuses} />
-        <Menu>
-          <MenuTrigger
-            aria-label={`Actions for phase ${phase.title}`}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:opacity-100"
-          >
-            <EllipsisIcon className="size-3.5" />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem onClick={() => setRenaming(true)}>
-              <PencilIcon />
-              Rename phase
-            </MenuItem>
-            <MenuItem
-              onClick={() => {
-                onOpenChange(true);
-                setAddingStep(true);
-              }}
+        <EditingControls>
+          <Menu>
+            <MenuTrigger
+              aria-label={`Actions for phase ${phase.title}`}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:opacity-100"
             >
-              <PlusIcon />
-              Add step
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem
-              variant="destructive"
-              onClick={() => (steps.length > 0 ? setConfirmDelete(true) : actions.deletePhase(phase.id))}
-            >
-              <Trash2Icon />
-              Delete phase
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
+              <EllipsisIcon className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={() => setRenaming(true)}>
+                <PencilIcon />
+                Rename phase
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  onOpenChange(true);
+                  setAddingStep(true);
+                }}
+              >
+                <PlusIcon />
+                Add step
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                variant="destructive"
+                onClick={() => (steps.length > 0 ? setConfirmDelete(true) : actions.deletePhase(phase.id))}
+              >
+                <Trash2Icon />
+                Delete phase
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        </EditingControls>
       </div>
 
       <CollapsiblePanel>
@@ -153,11 +160,13 @@ export function PlanPhaseGroup({
             ))}
           </ol>
         </SortableContext>
-        <AddStepRow
-          adding={addingStep}
-          onAddingChange={setAddingStep}
-          onAdd={(title) => actions.addStep(phase.id, title)}
-        />
+        <EditingControls>
+          <AddStepRow
+            adding={addingStep}
+            onAddingChange={setAddingStep}
+            onAdd={(title) => actions.addStep(phase.id, title)}
+          />
+        </EditingControls>
       </CollapsiblePanel>
 
       <ConfirmDialog

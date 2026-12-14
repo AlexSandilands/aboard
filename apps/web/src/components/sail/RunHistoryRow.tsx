@@ -1,5 +1,6 @@
 import { canRetryRun, type SailRun } from "@repo/contracts";
 import { ChevronRightIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import type { ReactNode } from "react";
 import { MachineLabel } from "~/components/sessions/MachineLabel";
 import { isWebUrl } from "~/components/task/links.logic";
@@ -13,6 +14,7 @@ import { useBoard } from "~/state/queries";
 import { formatCost, runStatusLabel, runStatusVariant, scheduledAnswerOf } from "./sail.logic";
 import { runSessionLink, shortSessionId, threadLinkLabel } from "./runHistory.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
+import { useInCloud } from "~/state/queries";
 
 /** Where a run a connected machine's Sail made ran, beside its automation. */
 export function RunMachineBadge({ name, folder }: { name: string; folder?: string | null | undefined }) {
@@ -226,12 +228,14 @@ export function DetailLink({ href, external, label }: { href: string; external: 
  */
 export function SessionValue({ run, sessionId }: { run: SailRun; sessionId: string }) {
   const link = runSessionLink(useBoard().data?.tasks, run);
+  const inCloud = useInCloud();
   const short = (
     <span className="font-mono text-muted-foreground" title={`Session ${sessionId}`}>
       {shortSessionId(sessionId)}
     </span>
   );
-  return link && run.taskId ? (
+  // A cloud board has no terminal to open it in.
+  return link && run.taskId && !inCloud ? (
     <span className="inline-flex flex-wrap items-center gap-x-2">
       <OpenSessionLink taskId={run.taskId} link={link} />
       {short}
@@ -266,16 +270,18 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 function RetryButton({ runId }: { runId: string }) {
   const retry = useRetrySailRun();
   return (
-    <Button
-      size="xs"
-      variant="outline"
-      className="shrink-0"
-      disabled={retry.isPending}
-      title="Let Sail try this again on its next pass"
-      onClick={() => retry.mutate(runId)}
-    >
-      <RotateCwIcon />
-      Retry
-    </Button>
+    <EditingControls>
+      <Button
+        size="xs"
+        variant="outline"
+        className="shrink-0"
+        disabled={retry.isPending}
+        title="Let Sail try this again on its next pass"
+        onClick={() => retry.mutate(runId)}
+      >
+        <RotateCwIcon />
+        Retry
+      </Button>
+    </EditingControls>
   );
 }

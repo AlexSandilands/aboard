@@ -11,6 +11,7 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import { usePalette } from "~/state/ui";
 import { epicChildGroups, showOnBoardToggle } from "./epic.logic";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 
 /**
  * An epic's panel shows this where a task shows where it's up to: the roll-up, then each child grouped by
@@ -51,16 +52,18 @@ export function EpicChildren({
               {showOnBoard.label}
             </Button>
           ) : null}
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            onClick={() =>
-              usePalette.getState().openPalette({ kind: "new-task", projectId: task.projectId, epicId: task.id })
-            }
-          >
-            <PlusIcon />
-            Add task
-          </Button>
+          <EditingControls>
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              onClick={() =>
+                usePalette.getState().openPalette({ kind: "new-task", projectId: task.projectId, epicId: task.id })
+              }
+            >
+              <PlusIcon />
+              Add task
+            </Button>
+          </EditingControls>
         </div>
       </div>
       {groups.length === 0 ? (

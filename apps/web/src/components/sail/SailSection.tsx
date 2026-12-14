@@ -28,6 +28,8 @@ import {
   visibleRuns,
 } from "./sail.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
+import { EditingControls } from "~/components/layout/OfflineBanner";
+import { useReadOnly } from "~/state/connection";
 
 /**
  * The task's one Sail section: what Sail may do with it (SailFlags), the flag it put on the task, and
@@ -59,7 +61,11 @@ export function SailSection({ task }: { task: TaskDetail }) {
         ) : undefined
       }
     >
-      {epic || task.manual ? null : <SailFlags task={task} />}
+      {epic || task.manual ? null : (
+        <EditingControls>
+          <SailFlags task={task} />
+        </EditingControls>
+      )}
       {flag && flagged ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
       {runs.length === 0 ? (
         <p className="px-1.5 text-xs text-muted-foreground">Sail hasn&apos;t run on this task.</p>
@@ -142,6 +148,7 @@ function RunList({
  */
 function FlagNotice({ task, runId, reason }: { task: TaskDetail; runId: string; reason: AttentionReason }) {
   const { mutate: dismiss, isPending } = useDismissSailRun();
+  const readOnly = useReadOnly();
   return (
     <div className="mx-1.5 mb-1.5 flex min-w-0 items-start gap-2 rounded-md border border-border/60 bg-card/40 p-2 text-xs">
       <AttentionIcon severity={reason.severity} className="mt-0.5" />
@@ -150,7 +157,7 @@ function FlagNotice({ task, runId, reason }: { task: TaskDetail; runId: string; 
       <Button
         size="xs"
         variant="outline"
-        disabled={isPending}
+        disabled={isPending || readOnly}
         title="Clear this flag without retrying: nothing is redone"
         onClick={() => dismiss(runId)}
       >
@@ -210,12 +217,13 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
 /** Frees the run's work for the engine's next pass, which acts again if there is still work to do. */
 function RetryButton({ runId, title }: { runId: string; title: string }) {
   const retry = useRetrySailRun();
+  const readOnly = useReadOnly();
   return (
     <Button
       size="xs"
       variant="ghost"
       className="-my-0.5 shrink-0"
-      disabled={retry.isPending}
+      disabled={retry.isPending || readOnly}
       title={title}
       onClick={() => retry.mutate(runId)}
     >

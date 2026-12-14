@@ -6,6 +6,7 @@ import {
   isPathQuery,
   issueImportRow,
   normalizeDescription,
+  pathlessProject,
   queryForEntry,
   queryForParent,
   resolveSubmitPath,
@@ -204,5 +205,19 @@ describe("issueImportRow", () => {
     expect(issueImportRow("PROJ-123", "backlog")).toBeNull();
     expect(issueImportRow("UTF-8", "backlog", systems)).toBeNull();
     expect(issueImportRow("PROJ-123", "planned", systems)).toBeNull();
+  });
+});
+
+describe("pathlessProject", () => {
+  it("takes a repository's address in the cloud, in any form, and else a name", () => {
+    for (const address of ["github.com/Acme/App", "git@github.com:Acme/App.git", "https://github.com/acme/app"]) {
+      expect(pathlessProject(address, true)).toEqual({ repository: "github.com/acme/app" });
+    }
+    expect(pathlessProject(" Garden ", true)).toEqual({ title: "Garden" });
+    expect(pathlessProject("  ", true)).toBeNull();
+  });
+
+  it("is always a name on a board of this computer's own", () => {
+    expect(pathlessProject("github.com/acme/app", false)).toEqual({ title: "github.com/acme/app" });
   });
 });

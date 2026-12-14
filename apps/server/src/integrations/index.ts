@@ -465,6 +465,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     taskBranches: (taskId) => sessionLaunch.taskBranches(taskId),
     sessionOptions: (taskId) => sessionLaunch.options(taskId),
     startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
+    inCloud: isCortex,
   });
   // A provider or models check that ran behind a served answer found something new: open pages read it again.
   const providersRechecked = () => {
@@ -760,6 +761,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         sync: () => fleetSync,
         remote: () => remoteWork,
         runGit: overrides.sailGit ?? defaultRunGit,
+        inCloud: isCortex,
         ...(overrides.log ? { log: overrides.log } : {}),
       });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.
@@ -1149,5 +1151,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     createBackupRepo: (name) => backupSetup.createRepo(name),
     checkBackupRemote: (remote) => backupSetup.checkRemote(remote),
   };
-  return isCortex ? inTheCloud(integrations, (id) => deps.services().links.get(id).kind) : integrations;
+  if (!isCortex) return integrations;
+  return inTheCloud(integrations, {
+    link: (id) => deps.services().links.get(id),
+    threadOnMachine(taskId, moveTo) {
+      const moving = launchOn.move(taskId, moveTo);
+      return (moving ? moving.to : (remoteWork.holder(taskId) ?? launchOn.target(taskId))) !== null;
+    },
+    isFollowUp: (taskId, followUp) => isFollowUpThread(deps.services().tasks.summary(taskId).status, followUp),
+    handoffTarget: (handoffId) => customHandoffs.get(handoffId).target,
+  });
 }

@@ -15,6 +15,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMarkEpicMerged, useSetEpicDelivery } from "~/state/mutations";
 import { useBoard, useFollowupEpicBranch } from "~/state/queries";
+import { useInCloud } from "~/state/queries";
 
 type EpicLike = Pick<
   TaskSummary,
@@ -41,6 +42,7 @@ export function deliveryDescription(epic: EpicLike): string {
 export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
   const set = useSetEpicDelivery(epic.id);
   const board = useBoard();
+  const inCloud = useInCloud();
   const started = startedEpicTasks((board.data?.tasks ?? []).filter((t) => t.parent?.id === epic.id));
   // Nothing is pressed until someone chooses, so choosing main is saved too (and agents stop asking).
   const value: EpicDelivery | null = epic.integrationBranch ? "integration" : epic.delivery;
@@ -58,7 +60,11 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
         }}
       >
         {OPTIONS.map((option) => (
-          <Toggle key={option.value} value={option.value}>
+          <Toggle
+            key={option.value}
+            value={option.value}
+            disabled={inCloud && option.value === "integration" && value !== "integration"}
+          >
             {option.label}
           </Toggle>
         ))}
@@ -68,6 +74,12 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
           ? `Making ${epicBranchName(epic)} on origin…`
           : deliveryDescription(epic)}
       </p>
+      {inCloud && value !== "integration" ? (
+        <p className="text-2xs text-muted-foreground">
+          An integration branch needs a runner: it is made with git in the project&apos;s folder, which a board in the
+          cloud hasn&apos;t got.
+        </p>
+      ) : null}
       {locked ? (
         <p className="text-2xs text-muted-foreground">
           {started.map((t) => taskLabel(t)).join(", ")} already started from the branch, so the epic finishes through

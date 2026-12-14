@@ -50,7 +50,12 @@ const taskWorktree = (branches: readonly TaskBranch[]): { worktreePath: string; 
 };
 
 /** Why a hand-off isn't offered on a task, as its menu decides (customHandoffsFor), or null when it is. */
-function unavailable(handoff: CustomHandoff, task: TaskSummary, settings: AppSettings): string | null {
+function unavailable(
+  handoff: CustomHandoff,
+  task: TaskSummary,
+  settings: AppSettings,
+  inCloud: boolean,
+): string | null {
   if (task.kind === "epic") return `${taskLabel(task)} is an epic: custom hand-offs start on its tasks`;
   if (task.manual)
     return `${taskLabel(task)} is a manual task: it is for people to do, so no agent session is started on it`;
@@ -60,7 +65,9 @@ function unavailable(handoff: CustomHandoff, task: TaskSummary, settings: AppSet
   }
   const harness = handoffTargetHarness(handoff.target);
   const label = harness ? AGENT_HARNESSES[harness].label : "T3 Code";
-  if (!providerActive(settings, harness ? providerOfHarness(harness) : "t3-code")) {
+  // A cloud server has no T3 Code to add: the thread starts in that of the machine with the task (inTheCloud checks it).
+  const onMachine = inCloud && !harness;
+  if (!onMachine && !providerActive(settings, harness ? providerOfHarness(harness) : "t3-code")) {
     return `${label} isn't added and switched on in Settings → Agents → Providers`;
   }
   if (!settings.handoffMenus[handoff.target]) {
@@ -78,6 +85,8 @@ export function createCustomHandoffLauncher(deps: {
   taskBranches: (taskId: string) => Promise<TaskBranch[]>;
   sessionOptions: (taskId: string) => Promise<SessionLaunchOptions>;
   startSession: (taskId: string, input: StartSessionInput, actor: string) => Promise<StartSessionResult>;
+  /** The cortex role, where T3 Code is a connected machine's. */
+  inCloud?: boolean;
 }): CustomHandoffLauncher {
   const get = (handoffId: string): CustomHandoff => {
     const handoff = deps
@@ -189,7 +198,7 @@ export function createCustomHandoffLauncher(deps: {
       const handoff = get(handoffId);
       const settings = deps.services().settings.get();
       const task = deps.services().tasks.summary(taskId);
-      const reason = unavailable(handoff, task, settings);
+      const reason = unavailable(handoff, task, settings, deps.inCloud ?? false);
       if (reason) throw new AppError("VALIDATION", reason);
       const prompt = renderCustomHandoffPrompt(handoff, task, input.boardUrl ?? deps.boardUrl());
       const harness = handoffTargetHarness(handoff.target);

@@ -19,7 +19,8 @@ import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth, type ResizableWidthHandler
 import { ApiError } from "~/lib/api";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
-import { useBoard, useSailRuns, useTaskDetail } from "~/state/queries";
+import { useReadOnly } from "~/state/connection";
+import { useBoard, useInCloud, useSailRuns, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
 import { usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
@@ -252,8 +253,11 @@ export function TaskPanelContent({
     handledPlanEditorRequest = Math.max(handledPlanEditorRequest, seenPlanEditorRequest);
   }, [seenPlanEditorRequest]);
 
-  if (detail.isPending) return <PanelSkeleton layout={layout} onClose={onClose} />;
-  if (detail.isError && !detail.data) {
+  const readOnly = useReadOnly();
+  // Offline it may never ask at all: a query waits for the browser's network.
+  const neverOpened = readOnly && !detail.data;
+  if (detail.isPending && !neverOpened) return <PanelSkeleton layout={layout} onClose={onClose} />;
+  if (!detail.data) {
     const notFound = detail.error instanceof ApiError && detail.error.code === "NOT_FOUND";
     return (
       <Empty>
@@ -263,12 +267,16 @@ export function TaskPanelContent({
           </EmptyMedia>
           <EmptyTitle>{notFound ? "Task not found" : "Couldn't load task"}</EmptyTitle>
           <EmptyDescription>
-            {notFound ? "It may have been deleted or the link is out of date." : detail.error.message}
+            {notFound
+              ? "It may have been deleted or the link is out of date."
+              : readOnly
+                ? "It wasn't opened before the board went offline. It loads once the board has reconnected."
+                : detail.error?.message}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <div className="flex gap-2">
-            {notFound ? null : (
+            {notFound || readOnly ? null : (
               <Button size="sm" variant="outline" onClick={() => void detail.refetch()}>
                 Retry
               </Button>
@@ -375,7 +383,8 @@ function TaskPanelBody({
   // is always in view. Narrower, one column in the panel's saved order, as the docked panel has it.
   const wide = useWiderThan(rootRef, TWO_COLUMNS_FROM, inWindow);
   const hasSailRuns = (useSailRuns({ taskId: task.id }).data?.length ?? 0) > 0;
-  const exclude = SECTION_IDS.filter((id) => !sectionApplies(id, task, { hasSailRuns }));
+  const inCloud = useInCloud();
+  const exclude = SECTION_IDS.filter((id) => !sectionApplies(id, task, { hasSailRuns, inCloud }));
   const showSideNav = useTaskPanelPrefs((s) => s.showSideNav);
   const mainRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);

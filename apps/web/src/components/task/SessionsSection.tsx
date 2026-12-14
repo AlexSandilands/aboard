@@ -37,7 +37,8 @@ import { openHref, t3LinkTargets } from "~/lib/t3Links";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
-import { useBoard, useSettings } from "~/state/queries";
+import { CLOUD_RESUME_HINT } from "~/components/handoff/cloudRunner.logic";
+import { useBoard, useInCloud, useSettings } from "~/state/queries";
 import { copyToClipboard } from "./InlineInput";
 import { linkProps, RemoveItem, T3_UNDETECTED, useRemoveTaskLink } from "./LinksSection";
 import {
@@ -53,6 +54,7 @@ import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, PanelSplitSeparator } 
 import { PanelLabel } from "./PanelLabel";
 import { SessionsSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
+import { useReadOnly } from "~/state/connection";
 
 /** The task's T3 threads and agent sessions, in a section of their own so Links stays PRs, issues, tickets and URLs. */
 export function SessionsSection({ task }: { task: TaskDetail }) {
@@ -303,6 +305,8 @@ function SessionRow({
   const status = sessionStatusPresentation(link.snapshot);
   const harness = AGENT_HARNESSES[link.ref.harness].label;
   const name = sessionName(link);
+  const inCloud = useInCloud();
+  const readOnly = useReadOnly();
   const available = useHarnessAvailable(link.ref.harness) && !movedFrom;
   return (
     <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
@@ -311,11 +315,13 @@ function SessionRow({
         title={
           movedFrom
             ? movedFrom
-            : available
-              ? `Open in a terminal: ${harness} session ${link.ref.sessionId} in ${link.ref.cwd}`
-              : `The ${harness} CLI isn't available here: set it up in Settings → Integrations, or copy the resume command`
+            : inCloud
+              ? `${CLOUD_RESUME_HINT}.`
+              : available
+                ? `Open in a terminal: ${harness} session ${link.ref.sessionId} in ${link.ref.cwd}`
+                : `The ${harness} CLI isn't available here: set it up in Settings → Integrations, or copy the resume command`
         }
-        disabled={pending || !available}
+        disabled={pending || !available || readOnly}
         onClick={() => open(link)}
       >
         <HarnessIcon harness={link.ref.harness} className="size-4" />

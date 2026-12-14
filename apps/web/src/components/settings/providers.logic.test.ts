@@ -1,3 +1,4 @@
+import { harnessAvailable } from "~/components/sessions/sessions.logic";
 import {
   EMPTY_MODEL_TIERS,
   type ProviderSetting,
@@ -187,6 +188,11 @@ describe("a custom hand-off's targets", () => {
       "antigravity",
     ]);
   });
+
+  it("offers only T3 Code in the cloud, beside a saved target from elsewhere", () => {
+    expect(offeredHandoffTargets("t3-code", true)).toEqual(["t3-code"]);
+    expect(offeredHandoffTargets("codex", true)).toEqual(["t3-code", "codex"]);
+  });
 });
 
 describe("agentClisOf", () => {
@@ -203,6 +209,10 @@ describe("agentClisOf", () => {
       { harness: "antigravity", available: false, path: null },
     ]);
     expect(agentClisOf(undefined)).toBeUndefined();
+  });
+
+  it("has none on a cloud board, so no session link offers to open a terminal", () => {
+    expect(harnessAvailable(agentClisOf(undefined, true), "claude-code")).toBe(false);
   });
 });
 
@@ -224,6 +234,12 @@ describe("askStatus", () => {
       warning: null,
       setUp: PROVIDERS_LIST,
     });
+  });
+
+  it("can't run in the cloud, whatever is added, and offers nothing to set up", () => {
+    const status = askStatus(settings([on("claude-code")]), [agent()], true);
+    expect(status.unavailable).toContain("needs a coding agent");
+    expect(status.setUp).toBeNull();
   });
 
   it("names Claude Code when it is the only provider, with no note", () => {

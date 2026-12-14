@@ -14,10 +14,12 @@ import { copyToClipboard } from "~/components/task/InlineInput";
 import { MenuItem } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { useSailEpicScope, useSailRuns, useSailScope, useBoard, useSettings } from "~/state/queries";
+import { useSailEpicScope, useSailRuns, useSailScope, useBoard, useInCloud, useSettings } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { canStartT3Thread } from "./handoff.logic";
 import { prSailState } from "./fixPr.logic";
+import { t3InMenus } from "./machineT3.logic";
+import { useHeldT3Entry } from "./useHeldT3Entry";
 import { PrefetchSessionLaunchOptions, PrefetchT3LaunchOptions } from "./LaunchPrefetch";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 
@@ -57,10 +59,16 @@ export function usePrSlot(task: SlotTask, link: PrLink): PrRowSlot {
 function useFixInTargets(task: Pick<TaskSummary, "status" | "archivedAt" | "projectId" | "hold">) {
   const board = useBoard().data;
   const settings = useSettings().data;
-  const { clis, machine } = useTaskHandoffClis(task);
+  // A cloud board has no terminal to open a CLI session in, and no T3 Code but that of the machine holding the task.
+  const inCloud = useInCloud();
+  const { clis, machine } = useTaskHandoffClis(inCloud ? { hold: null } : task);
+  const onMachine = useHeldT3Entry({
+    hold: inCloud && t3InMenus(settings, true) ? task.hold : null,
+    projectId: task.projectId,
+  });
   const project = board?.projects.find((p) => p.id === task.projectId);
   return {
-    t3: !!board && canStartT3Thread(task, project, board.integrations.t3, settings),
+    t3: !!onMachine?.enabled || (!!board && canStartT3Thread(task, project, board.integrations.t3, settings)),
     clis,
     machine,
   };

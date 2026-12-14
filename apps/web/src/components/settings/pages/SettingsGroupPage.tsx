@@ -3,10 +3,11 @@ import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { SailAutomationsTab } from "~/components/sail/SailPage";
 import { DesktopAppSection } from "~/components/desktop/DesktopAppSection";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
-import { useIntegrationsStatus, useSettings } from "~/state/queries";
+import { useInCloud, useIntegrationsStatus, useSettings } from "~/state/queries";
 import { AgentsPage } from "../agents/AgentsPage";
 import { AppearanceSection } from "../AppearanceSection";
 import { ArchivedProjectsSection } from "../ArchivedProjectsSection";
@@ -17,6 +18,7 @@ import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
 import { FleetSection } from "../fleet/FleetSection";
+import { NeedsRunnerSection } from "../NeedsRunnerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
@@ -44,13 +46,20 @@ function GroupPage({ group }: { group: SettingsGroupId }) {
     <>
       <SettingsTopBar group={group} />
       <SettingsScroller>
-        <GroupContent group={group} />
+        {group === "sail" ? (
+          // Mostly for reading: its parts switch off their own controls.
+          <SailAutomationsTab />
+        ) : (
+          <EditingControls className="space-y-8">
+            <GroupContent group={group} />
+          </EditingControls>
+        )}
       </SettingsScroller>
     </>
   );
 }
 
-function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> }) {
+function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail"> }) {
   switch (group) {
     case "board":
       return (
@@ -80,25 +89,38 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> })
       return <TasksContent />;
     case "agents":
       return <AgentsContent />;
-    case "sail":
-      return <SailAutomationsTab />;
     case "integrations":
       return <IntegrationsContent />;
   }
 }
 
 function TasksContent() {
+  const inCloud = useInCloud();
   return (
     <>
       <SettingsSubsection id="tasks.new-tasks">
         <TemplatesSection />
-        <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
+        {inCloud ? (
+          <NeedsRunnerSection id="tasks.new-tasks.issue-import" title="Issue import">
+            Paste a GitHub issue or milestone URL as a new task&apos;s title and it is imported as it is written, with
+            no agent. A ticket needs a runner: an agent reads it through your own MCP server.
+          </NeedsRunnerSection>
+        ) : (
+          <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
+        )}
       </SettingsSubsection>
       <SettingsSubsection id="tasks.planning">
         <WithSettings>{(settings) => <PlanSkillSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.review">
-        <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
+        {inCloud ? (
+          <NeedsRunnerSection title="Local review">
+            Needs a runner. A local review reads the changes in the project&apos;s folder, so a board in the cloud opens
+            none. Pull requests are reviewed on their host.
+          </NeedsRunnerSection>
+        ) : (
+          <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
+        )}
       </SettingsSubsection>
       <SettingsSubsection id="tasks.suggestions">
         <SuggestionsSection />
@@ -112,6 +134,7 @@ function AgentsContent() {
 }
 
 function IntegrationsContent() {
+  const inCloud = useInCloud();
   const integrations = useIntegrationsStatus();
   return (
     <>
@@ -124,11 +147,18 @@ function IntegrationsContent() {
         <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="integrations.terminal">
-        <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
+        {inCloud ? (
+          <NeedsRunnerSection title="Terminal">
+            Needs a computer of yours. A session opens in a terminal, which a board in the cloud hasn&apos;t got: copy
+            its prompt or its resume command instead.
+          </NeedsRunnerSection>
+        ) : (
+          <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
+        )}
       </SettingsSubsection>
       <SettingsSubsection id="integrations.fleet">
         <FleetSection />
-        <HostedRunnerSection />
+        {inCloud ? null : <HostedRunnerSection />}
       </SettingsSubsection>
       <SettingsSubsection id="integrations.model-prices">
         <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>

@@ -9,8 +9,8 @@ FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /src
 COPY . .
 # The pnpm that package.json names.
-RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts --filter "@repo/cortex..."
-RUN pnpm --filter @repo/cortex bundle && mkdir /data
+RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts --filter "@repo/cortex..." --filter "@repo/web..."
+RUN pnpm --filter @repo/cortex bundle && pnpm --filter @repo/web build && mkdir /data
 
 FROM --platform=$BUILDPLATFORM node:24-alpine AS litestream
 ARG TARGETARCH
@@ -36,6 +36,8 @@ COPY --from=litestream /litestream/litestream /usr/local/bin/litestream
 COPY --from=litestream /litestream/LICENSE /usr/share/licenses/litestream/LICENSE
 COPY LICENSE NOTICE /app/
 COPY --from=build /src/apps/cortex/dist /app
+# Where the server looks for the web app (builtWeb in apps/server/src/config.ts).
+COPY --from=build /src/apps/web/dist /app/web
 # Where the volume goes (DATA_DIR in src/hosting.ts). No VOLUME: Railway doesn't build a Dockerfile that has one, and
 # the data of an unnamed volume is as good as lost.
 COPY --from=build --chown=node:node /data /data

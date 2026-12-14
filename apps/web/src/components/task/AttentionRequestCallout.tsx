@@ -6,6 +6,7 @@ import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useDismissAttentionRequest } from "~/state/mutations";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 
 /** What an agent asked the user to look at, with a Dismiss. Renders nothing when no agent has asked. */
 export function AttentionRequestCallout({ task }: { task: TaskDetail }) {
@@ -24,10 +25,12 @@ export function AttentionRequestCallout({ task }: { task: TaskDetail }) {
         </span>
         <span className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{request.message}</span>
       </div>
-      <Button size="xs" variant="outline" disabled={isPending} onClick={() => dismiss(task.id)}>
-        {isPending ? <Spinner /> : <XIcon />}
-        Dismiss
-      </Button>
+      <EditingControls>
+        <Button size="xs" variant="outline" disabled={isPending} onClick={() => dismiss(task.id)}>
+          {isPending ? <Spinner /> : <XIcon />}
+          Dismiss
+        </Button>
+      </EditingControls>
     </div>
   );
 }

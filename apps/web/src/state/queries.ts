@@ -1,43 +1,44 @@
-import type {
-  ModelPricesStatus,
-  AgentHarness,
-  AgentCliStatus,
-  AgentModels,
-  AppSettings,
-  OperationId,
-  OperationSettings,
-  SailModeRow,
-  SailOverview,
-  SailActiveRun,
-  SailRun,
-  SailScopeEntry,
-  SailStatus,
-  OrchestrateState,
-  BackupStatus,
-  BoardEvent,
-  BoardSnapshot,
-  FsBrowseResult,
-  IconCandidate,
-  IntegrationsStatus,
-  PrFixInfo,
-  NotificationList,
-  SkillInfo,
-  SkillSyncStatus,
-  SocialFeed,
-  StatsPeriod,
-  StatsResponse,
-  ProviderLimitsResponse,
-  SessionLaunchOptions,
-  MoveCheck,
-  T3LaunchOptions,
-  T3ModelCatalog,
-  T3ProjectCandidate,
-  TaskDetail,
-  TaskSummary,
-  TrashedTask,
-  TerminalInfo,
-  TaskTemplate,
-  ProvidersStatus,
+import {
+  SESSION_PATH,
+  type ModelPricesStatus,
+  type AgentHarness,
+  type AgentCliStatus,
+  type AgentModels,
+  type AppSettings,
+  type OperationId,
+  type OperationSettings,
+  type SailModeRow,
+  type SailOverview,
+  type SailActiveRun,
+  type SailRun,
+  type SailScopeEntry,
+  type SailStatus,
+  type OrchestrateState,
+  type BackupStatus,
+  type BoardEvent,
+  type BoardSnapshot,
+  type FsBrowseResult,
+  type IconCandidate,
+  type IntegrationsStatus,
+  type PrFixInfo,
+  type NotificationList,
+  type SkillInfo,
+  type SkillSyncStatus,
+  type SocialFeed,
+  type StatsPeriod,
+  type StatsResponse,
+  type ProviderLimitsResponse,
+  type SessionLaunchOptions,
+  type MoveCheck,
+  type T3LaunchOptions,
+  type T3ModelCatalog,
+  type T3ProjectCandidate,
+  type TaskDetail,
+  type TaskSummary,
+  type TrashedTask,
+  type TerminalInfo,
+  type TaskTemplate,
+  type ProvidersStatus,
 } from "@repo/contracts";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
@@ -49,8 +50,11 @@ import { withCreated } from "~/components/notifications/notifications.logic";
 import { agentClisOf, withT3Status } from "~/components/settings/providers.logic";
 import { overridingProjects, type ProjectOverrideField } from "~/components/settings/settingsScope.logic";
 import { ApiError, api, eventsUrl } from "~/lib/api";
+import { loadServerRole, servedFromCloud } from "~/lib/serverRole";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
+import { isReadOnly, useConnection } from "./connection";
+import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
 import { SETTINGS_QUERY_KEY, withPendingSettingsWrites } from "./settingsWrites";
 
 export const queryKeys = {
@@ -212,6 +216,25 @@ export function useSkills(projectId: string | null, enabled = true) {
     enabled,
     staleTime: 0,
   });
+}
+
+/**
+ * Whether a cloud server serves this board, so nothing runs where the server is (docs/features/cortex.md). False until
+ * it has answered, which `main.tsx` asks for before the first render.
+ */
+export function useInCloud(): boolean {
+  return useQuery(serverRoleQuery).data === "cortex";
+}
+
+const serverRoleQuery = { queryKey: ["server-role"], queryFn: loadServerRole, networkMode: "always" } as const;
+
+/**
+ * Whether to ask the server about the computer it is on: not in the cloud, which has nothing to tell, and not before
+ * the role is known. A server that can't say its role is asked anyway.
+ */
+function useOnComputer(): boolean {
+  const { data, isError } = useQuery(serverRoleQuery);
+  return data ? data !== "cortex" : isError;
 }
 
 /** The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. */
@@ -432,11 +455,12 @@ export function useTerminalInfo(enabled = true) {
  * T3 Code's part follows integrations.changed without a refetch.
  */
 export function useProviders(enabled = true) {
+  const onComputer = useOnComputer();
   return useQuery({
     queryKey: queryKeys.providers,
     queryFn: ({ signal }) => api<ProvidersStatus>("/api/providers", { signal }),
     staleTime: 60_000,
-    enabled,
+    enabled: onComputer && enabled,
   });
 }
 
@@ -445,13 +469,16 @@ export function useProviders(enabled = true) {
  * the user didn't add (handoffClis). Shared by every card.
  */
 export function useAgentClis(): { data: AgentCliStatus[] | undefined } {
+  const inCloud = useInCloud();
+  const onComputer = useOnComputer();
   const clis = useQuery({
     queryKey: queryKeys.providerClis,
     // Only the CLI checks: the menus mustn't wait on `claude mcp list` or the model scans.
     queryFn: ({ signal }) => api<ProvidersStatus>("/api/providers?parts=cli", { signal }),
     staleTime: 60_000,
+    enabled: onComputer,
   });
-  return { data: agentClisOf(clis.data) };
+  return { data: agentClisOf(clis.data, inCloud) };
 }
 
 /**
@@ -468,7 +495,8 @@ const agentModelsQuery = {
 };
 
 export function useAgentModels(enabled: boolean) {
-  return useQuery({ ...agentModelsQuery, enabled });
+  const onComputer = useOnComputer();
+  return useQuery({ ...agentModelsQuery, enabled: onComputer && enabled });
 }
 
 /**
@@ -476,10 +504,11 @@ export function useAgentModels(enabled: boolean) {
  * warnings that a server a ticket system or automation names isn't there. Off with no provider.
  */
 export function useUserMcpServers(provider: AgentHarness | null) {
+  const onComputer = useOnComputer();
   return useQuery({
     queryKey: queryKeys.userMcpServers(provider ?? ""),
     queryFn: ({ signal }) => api<{ servers: string[] | null }>(`/api/providers/${provider}/mcp-servers`, { signal }),
-    enabled: provider !== null,
+    enabled: onComputer && provider !== null,
     staleTime: 60_000,
   });
 }
@@ -723,13 +752,10 @@ export function useFsBrowse(path: string, enabled: boolean) {
   });
 }
 
-/** Delay before reopening a stream the browser gave up on; doubles per failure up to the cap. */
-const RECONNECT_BASE_MS = 500;
-const RECONNECT_MAX_MS = 5000;
-
 /**
  * Subscribes to /events and patches the query cache. Mount once at the app root.
  * On (re)connect the board is refetched, so missed events are never a problem.
+ * A cloud board also says when it has lost its server (`state/connection.ts`): see docs/features/live-sync.md#offline.
  */
 export function useBoardEvents() {
   const queryClient = useQueryClient();
@@ -738,10 +764,31 @@ export function useBoardEvents() {
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     let connectedOnce = false;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+    const connection = useConnection.getState();
 
+    const lost = () => {
+      if (!servedFromCloud()) return;
+      connection.send("lost");
+      graceTimer ??= setTimeout(() => connection.send("grace-over"), OFFLINE_GRACE_MS);
+    };
+    /** Every event, pings included, puts off the moment the stream counts as dead. */
+    const heard = () => {
+      clearTimeout(silenceTimer);
+      if (servedFromCloud()) silenceTimer = setTimeout(reopen, SILENCE_MS);
+    };
     const onReady = () => {
       failures = 0;
-      if (connectedOnce) {
+      clearTimeout(graceTimer);
+      graceTimer = undefined;
+      const wasOffline = isReadOnly();
+      if (servedFromCloud()) connection.send("ready");
+      heard();
+      if (wasOffline) {
+        // Away for longer than a blink: anything may have changed, the lists no event covers included.
+        void queryClient.invalidateQueries();
+      } else if (connectedOnce) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.board });
         void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
         void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
@@ -756,6 +803,7 @@ export function useBoardEvents() {
       connectedOnce = true;
     };
     const onMessage = (message: MessageEvent) => {
+      heard();
       const event = JSON.parse(message.data as string) as BoardEvent;
       const current = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
       if (current && eventMovesCards(current, event)) snapshotCardRects();
@@ -844,21 +892,53 @@ export function useBoardEvents() {
     // EventSource retries a dropped connection itself, but an error response (e.g. Vite's proxy while
     // the dev server restarts) closes it for good, leaving the board silently stale. Reopen it then.
     const onError = () => {
+      lost();
       if (source?.readyState !== EventSource.CLOSED) return;
-      const delay = Math.min(RECONNECT_BASE_MS * 2 ** failures, RECONNECT_MAX_MS);
+      // An error response doesn't say which: a request does, and goes to sign in when the session is over.
+      if (servedFromCloud()) void api(SESSION_PATH).catch(() => {});
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => void connect(), reconnectDelay(failures));
       failures += 1;
-      retryTimer = setTimeout(connect, delay);
     };
-    const connect = () => {
+    const reopen = () => {
+      lost();
+      clearTimeout(retryTimer);
+      void connect();
+    };
+    const onOffline = () => {
+      if (servedFromCloud()) connection.send("network-lost");
+    };
+    // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
+    // costs nothing.
+    const onOnline = () => {
+      if (servedFromCloud()) reopen();
+    };
+    let closed = false;
+    const connect = async () => {
+      // Known before the first event, which is what starts the watch on a cloud board's connection. A server that
+      // doesn't answer is asked again by the next try.
+      const role = await loadServerRole().catch(() => null);
+      // The first question may have failed while the page loaded; what reads the role must learn this answer too.
+      if (role) queryClient.setQueryData(serverRoleQuery.queryKey, role);
+      if (closed) return;
+      source?.close();
       source = new EventSource(eventsUrl());
+      source.addEventListener("ping", heard);
       source.addEventListener("ready", onReady);
       source.addEventListener("message", onMessage);
       source.addEventListener("error", onError);
     };
 
-    connect();
+    void connect();
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
     return () => {
+      closed = true;
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);
+      clearTimeout(graceTimer);
+      clearTimeout(silenceTimer);
       source?.close();
     };
   }, [queryClient]);

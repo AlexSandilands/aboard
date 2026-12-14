@@ -57,6 +57,7 @@ import { StatsRail } from "./StatsRail";
 import { TrendLine } from "./TrendLine";
 import { ChartPrefsContext, useChartPrefs } from "./useChartPrefs";
 import { WeeklyBars } from "./WeeklyBars";
+import { useInCloud } from "~/state/queries";
 
 /** Frames (about 60 a second) to wait for a URL hash's target to render. */
 const HASH_TRIES = 120;
@@ -81,7 +82,9 @@ export function StatsPage() {
   // As written in the URL: an id of a project that is gone stays, so the API answers 404 and the page says so.
   const projectIds = useMemo(() => parseProjectScope(search.project), [search.project]);
   const stats = useStats(weeks, projectIds);
-  const limitHarnesses = useSettingsSelect(selectLimitProviders) ?? NO_PROVIDERS;
+  const enabledProviders = useSettingsSelect(selectLimitProviders) ?? NO_PROVIDERS;
+  // They are read from the CLIs' logins, which are on the user's computer.
+  const limitHarnesses = useInCloud() ? NO_PROVIDERS : enabledProviders;
   const projects = useBoard().data?.projects ?? [];
   const chosen = projects.filter((project) => projectIds.includes(project.id));
   // A project that was deleted or archived since the link was made: the API says 404, so say so and offer the whole board.

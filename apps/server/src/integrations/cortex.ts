@@ -1,8 +1,17 @@
-import { SERVER_LAUNCHER_NAME, isT3ThreadId, type TaskLink } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  SERVER_LAUNCHER_NAME,
+  canFork,
+  isT3ThreadId,
+  resumeArgv,
+  type CustomHandoff,
+  type TaskLink,
+} from "@repo/contracts";
 import { AppError, needsRunner } from "../errors.ts";
 import { defaultRunGit } from "./backup.ts";
 import { headlessDriverFor } from "./headlessDrivers.ts";
 import type { IntegrationOverrides } from "./index.ts";
+import { copyCommand } from "./terminal.ts";
 import type { Integrations } from "./types.ts";
 
 // The cortex role: the server in the cloud, where nothing runs on the user's computer (docs/features/cortex.md,
@@ -66,20 +75,20 @@ export const CLOUD_STANDS = {
   mergePr: HERE,
   mergeTaskPr: HERE,
   setEpicDelivery: PARTLY,
-  t3LaunchOptions: { rejects: THREAD },
-  moveCheck: { rejects: "Moving a task for an agent session" },
+  t3LaunchOptions: PARTLY,
+  moveCheck: PARTLY,
   chooseRunOn: HERE,
   t3ProjectLaunchOptions: { rejects: THREAD },
   t3ModelCatalog: { rejects: T3 },
   resolveLinkInput: PARTLY,
-  startT3Thread: { rejects: THREAD },
+  startT3Thread: PARTLY,
   startT3ProjectThread: { rejects: THREAD },
   startT3PlanningThread: { rejects: THREAD },
   launchT3TaskThread: { rejects: THREAD },
   messageT3Thread: { rejects: "Messaging a T3 Code thread" },
   testT3: { rejects: T3 },
   connectT3: { rejects: T3 },
-  resumeCommand: { throws: REOPEN },
+  resumeCommand: PARTLY,
   resumeSession: { rejects: REOPEN },
   terminalInfo: { throws: "Opening a terminal" },
   providers: { rejects: "Checking for agent apps" },
@@ -89,7 +98,7 @@ export const CLOUD_STANDS = {
   demoProviderLimits: HERE,
   userMcpServers: { rejects: "Reading an agent app's MCP servers" },
   sessionLaunchOptions: { rejects: SESSION },
-  startCustomHandoff: { rejects: "Starting a hand-off" },
+  startCustomHandoff: PARTLY,
   startSession: { rejects: SESSION },
   startPlanningSession: { rejects: SESSION },
   modelPrices: HERE,
@@ -131,8 +140,25 @@ const machinesConnect = () =>
     ),
   );
 
-/** `all` as the cortex role has it: what needs a computer answers NEEDS_RUNNER. */
-export function inTheCloud(all: Integrations, linkKind: (linkId: string) => TaskLink["kind"]): Integrations {
+const USE_A_THREAD =
+  "Sessions open in a terminal on your computer; start a T3 Code thread on a connected machine instead.";
+const CHOOSE_MACHINE = "Choose a connected machine under Run on first, and it starts there.";
+
+/** What `inTheCloud` asks about a task to tell what a connected machine would do from what the server would. */
+export interface CloudLookups {
+  link: (linkId: string) => TaskLink;
+  /** Whether a thread started on the task now would run in a connected machine's T3 Code (`moveTo` as at a launch). */
+  threadOnMachine: (taskId: string, moveTo?: string | null) => boolean;
+  /** Whether the thread only asks about finished work, which never moves the task. */
+  isFollowUp: (taskId: string, followUp: boolean | undefined) => boolean;
+  handoffTarget: (handoffId: string) => CustomHandoff["target"];
+}
+
+/** `all` as the cortex role has it: what needs a computer goes to a connected machine, or answers NEEDS_RUNNER. */
+export function inTheCloud(all: Integrations, look: CloudLookups): Integrations {
+  const assertThreadOnMachine = (taskId: string, moveTo?: string | null) => {
+    if (!look.threadOnMachine(taskId, moveTo)) throw needsRunner(THREAD, CHOOSE_MACHINE);
+  };
   const partly: Pick<Integrations, PartlyKey> = {
     // The server can't reach a computer at home, nor log in to one over SSH: a machine opens the connection (ADR 0027).
     fleet: {
@@ -144,7 +170,7 @@ export function inTheCloud(all: Integrations, linkKind: (linkId: string) => Task
     projectChecks: { ...all.projectChecks, generate: throwing("Proposing a checklist") },
     // A PR's state comes from its host. A session's or a thread's is on the computer it runs on.
     async refreshLink(linkId) {
-      const kind = linkKind(linkId);
+      const { kind } = look.link(linkId);
       if (kind === "agent_session") throw needsRunner("Reading an agent session's state");
       if (kind === "t3_thread") throw needsRunner("Reading a T3 Code thread's state");
       await all.refreshLink(linkId);
@@ -159,6 +185,36 @@ export function inTheCloud(all: Integrations, linkKind: (linkId: string) => Task
       const bareThread = input.value && (!input.kind || input.kind === "t3_thread") && isT3ThreadId(input.value.trim());
       if (bareThread) throw needsRunner("Linking a T3 Code thread by its ID alone");
       return { input };
+    },
+    // A thread runs in the T3 Code of the machine that has the task, which the connection reaches like any Fleet call.
+    async t3LaunchOptions(taskId, handoffId, moveTo) {
+      assertThreadOnMachine(taskId, moveTo);
+      return all.t3LaunchOptions(taskId, handoffId, moveTo);
+    },
+    async startT3Thread(taskId, input, actor) {
+      assertThreadOnMachine(taskId, look.isFollowUp(taskId, input.followUp) ? null : input.moveTo);
+      return all.startT3Thread(taskId, input, actor);
+    },
+    async startCustomHandoff(taskId, handoffId, input, actor) {
+      if (look.handoffTarget(handoffId) !== "t3-code") throw needsRunner(SESSION, USE_A_THREAD);
+      assertThreadOnMachine(taskId);
+      return all.startCustomHandoff(taskId, handoffId, input, actor);
+    },
+    // Only a thread can move a task to another machine: a session opens in a terminal, which the server hasn't got.
+    async moveCheck(taskId, to, kind) {
+      if (kind === "session") throw needsRunner(SESSION, USE_A_THREAD);
+      if (!look.threadOnMachine(taskId, to)) throw needsRunner(THREAD, CHOOSE_MACHINE);
+      return all.moveCheck(taskId, to, kind);
+    },
+    // To paste on the computer the session ran on, which is where its folder and its history are.
+    resumeCommand(linkId, mode) {
+      const link = look.link(linkId);
+      if (link.kind !== "agent_session") throw new AppError("VALIDATION", "Not an agent session link");
+      const { ref } = link;
+      if (mode === "fork" && !canFork(ref.harness)) {
+        throw new AppError("VALIDATION", `${AGENT_HARNESSES[ref.harness].label} sessions can't be forked`);
+      }
+      return { command: copyCommand("sh", resumeArgv(ref, mode), ref.cwd), cwd: ref.cwd };
     },
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.
     t3ThreadUsage: () => Promise.resolve(null),

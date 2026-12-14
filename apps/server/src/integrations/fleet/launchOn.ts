@@ -87,6 +87,8 @@ export function createLaunchHandOver(deps: {
   remote: () => Pick<RemoteWork, "t3Before">;
   /** Reads the board's checkout when the task's code is here. */
   runGit: RunGit;
+  /** The cortex role, where no project has a folder and a machine has one by its repository. */
+  inCloud?: boolean;
   log?: Logger;
 }): LaunchHandOver {
   const log = deps.log ?? console;
@@ -148,9 +150,10 @@ export function createLaunchHandOver(deps: {
     const fleet = deps.fleet();
     const project = deps.services().projects.get(task.projectId);
     // Only what the machine reported: one not heard from yet is left to refuse the hand-over itself.
-    const checkout = project.workspaceRoot
-      ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
-      : undefined;
+    const checkout =
+      project.workspaceRoot || (deps.inCloud && project.repository)
+        ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
+        : undefined;
     const projects = `Settings › Fleet › ${machine.name} › Projects`;
     if (checkout?.state === "not-set-up") {
       throw new AppError(

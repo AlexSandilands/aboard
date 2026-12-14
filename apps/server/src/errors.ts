@@ -27,12 +27,12 @@ export const planRequired = (taskNumber: number | string) =>
 
 /**
  * What a cloud server answers for anything that needs the user's own computer (ADR 0025). `feature` starts the sentence:
- * "Starting an agent session".
+ * "Starting an agent session". `hint` says what to do where a connected machine can do it.
  */
-export const needsRunner = (feature: string) =>
+export const needsRunner = (feature: string, hint = "") =>
   new AppError(
     "NEEDS_RUNNER",
-    `${feature} needs a runner. This board runs in the cloud, with no project folders, terminals or agents of its own.`,
+    `${feature} needs a runner. This board runs in the cloud, with no project folders, terminals or agents of its own.${hint && ` ${hint}`}`,
   );
 
 export function httpStatusFor(code: ApiErrorCode): 400 | 404 | 409 | 422 | 500 {

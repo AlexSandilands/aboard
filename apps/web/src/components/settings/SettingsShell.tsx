@@ -19,6 +19,7 @@ import {
   AppRouteModalClose,
   closeAppWindow,
 } from "~/components/layout/AppRouteModal";
+import { OfflineBanner } from "~/components/layout/OfflineBanner";
 import {
   SidebarContent,
   SidebarGroup,
@@ -33,7 +34,7 @@ import { SailIcon } from "~/components/sail/SailIcon";
 import { afterScroll, useScrollSpy } from "~/hooks/useScrollSpy";
 import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
-import { useSettingsSelect } from "~/state/queries";
+import { useInCloud, useSettingsSelect } from "~/state/queries";
 import { useSuggestions } from "~/state/suggestions";
 import { useSettingsNav } from "~/state/ui";
 import { SettingsScopeSentence } from "./SettingsScope";
@@ -82,6 +83,7 @@ export function SettingsShell() {
       <div className="relative flex min-h-0 flex-1">
         <SettingsRail />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <OfflineBanner />
           <Outlet />
         </div>
       </div>
@@ -115,6 +117,7 @@ function SettingsRail() {
   // Open suggestions wait on the user, so their section shows how many.
   const openSuggestions = useSuggestions().data?.open ?? 0;
   const providers = useSettingsSelect(selectProviders);
+  const inCloud = useInCloud();
   const countOf = (sectionId: string) => (sectionId === "tasks.suggestions" ? openSuggestions : 0);
   // The list is taller than a short window: keep the page being shown in view.
   const listRef = useRef<HTMLUListElement>(null);
@@ -169,30 +172,33 @@ function SettingsRail() {
                       <span className={cn("truncate", !expanded && "max-md:sr-only")}>{group.label}</span>
                     </SidebarMenuButton>
                     <SidebarMenuSub className={cn("mt-0.5 mb-1.5", !expanded && "max-md:hidden")}>
-                      {visibleSections(group, providers && shownProviders(providers), desktopBridge() !== null).map(
-                        (section) => (
-                          <SidebarMenuSubItem key={section.id}>
-                            <SidebarMenuSubButton
-                              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the label is the children useRender merges in
-                              render={<button type="button" />}
-                              size="sm"
-                              className="w-full text-sidebar-muted-foreground data-[active=true]:text-sidebar-foreground"
-                              isActive={here && !inEditor && active === section.id}
-                              onClick={() => go(section.id, group.id)}
-                            >
-                              <span>{section.label}</span>
-                              {countOf(section.id) > 0 ? (
-                                <span
-                                  aria-label={`${countOf(section.id)} open`}
-                                  className="ms-auto rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums"
-                                >
-                                  {countOf(section.id)}
-                                </span>
-                              ) : null}
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        ),
-                      )}
+                      {visibleSections(
+                        group,
+                        providers && shownProviders(providers),
+                        desktopBridge() !== null,
+                        inCloud,
+                      ).map((section) => (
+                        <SidebarMenuSubItem key={section.id}>
+                          <SidebarMenuSubButton
+                            // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the label is the children useRender merges in
+                            render={<button type="button" />}
+                            size="sm"
+                            className="w-full text-sidebar-muted-foreground data-[active=true]:text-sidebar-foreground"
+                            isActive={here && !inEditor && active === section.id}
+                            onClick={() => go(section.id, group.id)}
+                          >
+                            <span>{section.label}</span>
+                            {countOf(section.id) > 0 ? (
+                              <span
+                                aria-label={`${countOf(section.id)} open`}
+                                className="ms-auto rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums"
+                              >
+                                {countOf(section.id)}
+                              </span>
+                            ) : null}
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      ))}
                     </SidebarMenuSub>
                   </SidebarMenuItem>
                 );

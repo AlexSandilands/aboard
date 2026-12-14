@@ -27,6 +27,7 @@ import { describeEvent, type LogbookIcon } from "./logbook.logic";
 import { stepIndexLabels } from "./plan.logic";
 import { TaskSection } from "./TaskSection";
 import { EventWaitingMark } from "./RunOn";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 
 const ICON_CLASS = "size-3.5 text-muted-foreground/70";
 
@@ -70,7 +71,9 @@ export function Logbook({ task, projects }: { task: TaskDetail; projects: Readon
       actions={<span className="text-2xs text-muted-foreground tabular-nums">{task.events.length}</span>}
     >
       <div className="px-1.5">
-        <AddNoteInput taskId={task.id} draft={draft} onDraftChange={setDraft} />
+        <EditingControls>
+          <AddNoteInput taskId={task.id} draft={draft} onDraftChange={setDraft} />
+        </EditingControls>
       </div>
       <ol className="mt-2 flex flex-col px-1.5">
         {lines.map(({ event, line }) => (

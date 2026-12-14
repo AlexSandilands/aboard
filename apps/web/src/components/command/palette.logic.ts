@@ -1,6 +1,12 @@
 // Pure helpers for the command palette. Path handling adapted from T3 Code's
 // client-runtime browse helpers (MIT) — see NOTICE.
-import { taskLabel, parseImportSource, type FsBrowseResult, type TicketSystem } from "@repo/contracts";
+import {
+  taskLabel,
+  parseImportSource,
+  repositoryAddressOf,
+  type FsBrowseResult,
+  type TicketSystem,
+} from "@repo/contracts";
 
 // ── Item filtering ───────────────────────────────────────────────────────
 
@@ -194,4 +200,15 @@ export function issueImportRow(
         ? "Imports it as an epic of its open issues in the background"
         : "Fills in the title, description and labels from the issue in the background",
   };
+}
+
+/**
+ * What typing in the "without a folder" form adds: a project of that name, or on a board in the cloud, which knows
+ * projects by their repository, the one at that address. Null while nothing is typed.
+ */
+export function pathlessProject(query: string, inCloud: boolean): { title?: string; repository?: string } | null {
+  const text = query.trim();
+  if (!text) return null;
+  const repository = inCloud ? repositoryAddressOf(text) : null;
+  return repository ? { repository } : { title: text };
 }

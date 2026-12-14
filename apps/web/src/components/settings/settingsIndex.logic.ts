@@ -762,6 +762,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["workspace", "path", "directory", "repo", "root"],
   ),
   draft(
+    "project.general.repository",
+    "Repository",
+    "The address agents match the project by and machines clone, on a board in the cloud.",
+    ["git", "remote", "github", "clone", "address", "url"],
+  ),
+  draft(
     "project.general.run-on",
     "Runs on",
     "Where this project's tasks run unless a task picks another machine. Tasks that have started stay where they are.",
