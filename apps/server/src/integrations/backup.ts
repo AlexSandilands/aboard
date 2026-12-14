@@ -66,13 +66,14 @@ export interface GitResult {
   stdout: string;
   stderr: string;
 }
-export type RunGit = (args: string[], cwd: string) => Promise<GitResult>;
+/** `env` is set on top of the environment git otherwise gets. */
+export type RunGit = (args: string[], cwd: string, env?: Record<string, string>) => Promise<GitResult>;
 
 // The machine's own git does the work, so pushing uses whatever credentials it already has (Git Credential
 // Manager, SSH keys) and the board never stores a token. GIT_TERMINAL_PROMPT=0 makes a missing credential fail
 // instead of waiting for input nobody will type. A parent's git config by environment (a Sail push guard, when
 // the board runs inside an agent's run) stays out of it, as it does for agents (childEnvironment).
-export const defaultRunGit: RunGit = (args, cwd) =>
+export const defaultRunGit: RunGit = (args, cwd, env) =>
   new Promise((resolve, reject) => {
     execFile(
       "git",
@@ -83,7 +84,7 @@ export const defaultRunGit: RunGit = (args, cwd) =>
         maxBuffer: 16 * 1024 * 1024,
         windowsHide: true,
         encoding: "utf8",
-        env: childEnvironment({ GIT_TERMINAL_PROMPT: "0" }),
+        env: childEnvironment({ GIT_TERMINAL_PROMPT: "0", ...env }),
       },
       (error, stdout, stderr) => {
         if (!error) return resolve({ code: 0, stdout, stderr });
@@ -118,6 +119,10 @@ export interface BackupIntegration {
   machines(): Promise<BackupMachine[]>;
   /** Backs up now (joining a run in progress). Failures are recorded in the status, not thrown. */
   run(): Promise<BackupStatus>;
+  /** Resolves when no run is going. */
+  idle(): Promise<void>;
+  /** Forgets how the runs went: the backup goes somewhere else from now on, or nowhere. */
+  reset(): void;
   /** The latest commits that touched a machine's folder (this machine's by default), newest first. */
   history(machine?: string): Promise<BackupCommit[]>;
   /** How the backup at a commit differs from the board. */
@@ -144,23 +149,38 @@ export function createBackupIntegration(deps: {
   attachmentsDir: string;
   /** This board's id, which owns its machine folder in the repo. */
   instanceId: string;
+  /**
+   * Where the clone is when that isn't the user's to choose (a cloud server), from the moment there is a remote.
+   * Unset, it is the `backupDir` setting.
+   */
+  cloneDir?: string;
   runGit?: RunGit;
   /** Reads `origin` in a project's folder; `runGit` unless set. */
   projectGit?: RunGit;
   log?: Logger;
   now?: () => Date;
+  /** Called after each run. */
+  onRun?: () => void;
 }): BackupIntegration {
   const runGit = deps.runGit ?? defaultRunGit;
   const projectGit = deps.projectGit ?? runGit;
   const log = deps.log ?? console;
   const now = deps.now ?? (() => new Date());
-  const status: BackupStatus = {
+  const NEVER: BackupStatus = {
     running: false,
     lastRunAt: null,
     lastCommitAt: null,
     lastCommit: null,
     lastPushAt: null,
+    lastSuccessAt: null,
     lastError: null,
+  };
+  const status: BackupStatus = { ...NEVER };
+  /** The folder of the backup clone, or null before one is chosen. */
+  const cloneDir = (): string | null => {
+    const { backupDir, backupRemote } = deps.services().settings.get();
+    if (deps.cloneDir === undefined) return backupDir;
+    return backupRemote ? deps.cloneDir : null;
   };
   let inFlight: Promise<BackupStatus> | null = null;
   const timers: NodeJS.Timeout[] = [];
@@ -447,7 +467,7 @@ export function createBackupIntegration(deps: {
 
   /** Each machine folder in the repo, with when a commit last touched it. */
   const machines = async (): Promise<BackupMachine[]> => {
-    const dir = deps.services().settings.get().backupDir;
+    const dir = cloneDir();
     if (!dir || !existsSync(join(dir, ".git"))) return [];
     const folders = machineFolders(dir);
     const own = ownFolder(dir, folders);
@@ -481,7 +501,7 @@ export function createBackupIntegration(deps: {
 
   /** The backup clone, which must exist: restoring reads its commits. */
   const backupClone = (): string => {
-    const dir = deps.services().settings.get().backupDir;
+    const dir = cloneDir();
     if (!dir || !existsSync(join(dir, ".git"))) {
       throw new AppError("VALIDATION", "Set up the git backup first: there is no backup repo to restore from");
     }
@@ -758,12 +778,26 @@ export function createBackupIntegration(deps: {
       return { mode: input.mode, results };
     });
 
+  /** When the newest backup the remote has was made, for a server that has had no good run since it started. */
+  const lastPushed = async (dir: string): Promise<string | null> => {
+    if (!existsSync(join(dir, ".git"))) return null;
+    const name = deps.services().settings.get().machineName;
+    const last = await runGit(["log", "-1", "--format=%cI", "@{u}", "--", name], dir).catch(() => null);
+    const at = last?.code === 0 ? last.stdout.trim() : "";
+    return at ? new Date(at).toISOString() : null;
+  };
+
   const runOnce = async (): Promise<BackupStatus> => {
     const settings = deps.services().settings.get();
-    const dir = settings.backupDir;
+    const dir = cloneDir();
     let pullError: string | null = null;
     try {
-      if (!dir) throw new AppError("VALIDATION", "Choose a backup folder first");
+      if (!dir) {
+        throw new AppError(
+          "VALIDATION",
+          deps.cloneDir === undefined ? "Choose a backup folder first" : "Connect a backup repository first",
+        );
+      }
       await prepareRepo(dir, settings.backupRemote);
       const name = settings.machineName;
       pullError = settings.backupRemote ? await pull(dir, name) : null;
@@ -794,6 +828,9 @@ export function createBackupIntegration(deps: {
     } finally {
       status.lastRunAt = now().toISOString();
     }
+    if (status.lastError === null) status.lastSuccessAt = status.lastRunAt;
+    else if (dir) status.lastSuccessAt ??= await lastPushed(dir);
+    deps.onRun?.();
     return { ...status };
   };
 
@@ -806,7 +843,7 @@ export function createBackupIntegration(deps: {
 
   const tick = () => {
     const settings = deps.services().settings.get();
-    if (!settings.backupEnabled || !settings.backupDir || inFlight) return;
+    if (!settings.backupEnabled || !cloneDir() || inFlight) return;
     const last = status.lastRunAt ? Date.parse(status.lastRunAt) : 0;
     if (now().getTime() - last >= settings.backupIntervalMinutes * 60_000) void run();
   };
@@ -815,6 +852,12 @@ export function createBackupIntegration(deps: {
     status: () => ({ ...status, running: inFlight !== null }),
     machines,
     run,
+    async idle() {
+      await inFlight;
+    },
+    reset() {
+      Object.assign(status, NEVER);
+    },
     history,
     diff,
     restoreTasks,

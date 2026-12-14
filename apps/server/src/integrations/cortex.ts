@@ -110,6 +110,7 @@ export const CLOUD_STANDS = {
   sailPass: HERE,
   generateDigest: HERE,
   digestsIdle: HERE,
+  bringImage: HERE,
   backupStatus: HERE,
   runBackup: HERE,
   backupMachines: HERE,
@@ -120,8 +121,14 @@ export const CLOUD_STANDS = {
   backupMachineTasks: HERE,
   importBackupTasks: HERE,
   backupSetupInfo: HERE,
-  createBackupRepo: HERE,
-  checkBackupRemote: HERE,
+  // These lean on the computer's own sign-in to GitHub. The server has a deploy key instead.
+  createBackupRepo: PARTLY,
+  checkBackupRemote: PARTLY,
+  cloudBackups: HERE,
+  backupDeployKey: HERE,
+  checkBackupDeployKey: HERE,
+  connectCloudBackup: HERE,
+  disconnectCloudBackup: HERE,
 } as const satisfies Stands;
 
 type PartlyKey = {
@@ -139,6 +146,14 @@ const machinesConnect = () =>
       "CONFLICT",
       "A board in the cloud can't reach your machines, so they connect to it: make a code under Add machine, then run " +
         `\`${SERVER_LAUNCHER_NAME} connect <this board's address> <code>\` on the machine.`,
+    ),
+  );
+
+const usesDeployKey = () =>
+  Promise.reject(
+    new AppError(
+      "VALIDATION",
+      "A board in the cloud backs up with a deploy key: connect a repository under Settings → Board → Data",
     ),
   );
 
@@ -224,6 +239,8 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       }
       return { command: copyCommand("sh", resumeArgv(ref, mode), ref.cwd), cwd: ref.cwd };
     },
+    createBackupRepo: usesDeployKey,
+    checkBackupRemote: usesDeployKey,
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.
     t3ThreadUsage: () => Promise.resolve(null),
   };
@@ -250,7 +267,7 @@ export function withoutComputer(overrides: IntegrationOverrides): IntegrationOve
     sailRunner: { start: agent },
     runGit: projectGit,
     sailGit: projectGit,
-    // Its clone of the backup repository is the server's own, in the data dir.
+    // Its clone of the backup repository is the server's own, in the data dir (cloudBackup.ts).
     backupGit: overrides.runGit ?? defaultRunGit,
     runShell: rejecting("Running a shell command"),
     runScript: rejecting("Running a script"),

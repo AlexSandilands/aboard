@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -26,7 +27,7 @@ async function connect(h: Harness) {
 const NOTICE = "Created a NEW project";
 const markdown = "## Build\n- [ ] route";
 
-describe("results that create a project", () => {
+describe("results that create a project", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   let h: Harness;
   let agent: Client;
 

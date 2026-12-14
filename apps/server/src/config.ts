@@ -10,6 +10,7 @@ import {
   ServerRole,
   brandEnv,
 } from "@repo/contracts";
+import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
 import { PROXIES, loadProxy, loadSignIn, publicOrigin, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
@@ -80,6 +81,8 @@ export interface Config {
   signIn?: SignInConfig;
   /** A cloud server's: the proxy whose headers it believes; none unless set. */
   proxy?: TrustedProxy;
+  /** A cloud server's: the bucket its images are copied to, beside the database, which Litestream copies. */
+  bucket?: BucketConfig | null;
 }
 
 /**
@@ -168,8 +171,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   };
 }
 
-/** What only a cloud server reads: its sign-in and its proxy. */
-function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "signIn" | "proxy"> {
+/** What only a cloud server reads: its sign-in, its proxy and its bucket. */
+function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "signIn" | "proxy" | "bucket"> {
   // One token for everything, which no one could revoke for one device; the guard would have to let it past sign-in.
   if (env[brandEnv("TOKEN")]) {
     throw new Error(`${brandEnv("TOKEN")} isn't for a cloud server, where each device has a credential of its own`);
@@ -181,7 +184,11 @@ function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "sign
       `${brandEnv("BIND")}=public needs ${brandEnv("PROXY")}: the proxy that serves it over https (${PROXIES.join(", ")})`,
     );
   }
-  return { signIn: loadSignIn(env, { exposed: bind === "public" || proxy !== null }), proxy };
+  return {
+    signIn: loadSignIn(env, { exposed: bind === "public" || proxy !== null }),
+    proxy,
+    bucket: loadBucket(env),
+  };
 }
 
 type LocalHomes = Pick<Config, "userHome" | "harnessHomes" | "t3Home" | "sessionDirs">;
