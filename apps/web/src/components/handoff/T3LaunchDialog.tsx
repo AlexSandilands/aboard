@@ -11,6 +11,7 @@ import {
   renderCustomHandoffPrompt,
   suggestEpicsPrompt,
   taskNumberList,
+  approvingFrom,
   taskHandoffPrompt,
   type CustomHandoff,
   type CustomHandoffWorkspace,
@@ -248,10 +249,9 @@ function TaskLaunchContent({
   const epicBranch = useFollowupEpicBranch(task);
   const { placement } = useRunOn(task);
   // The start approves the task as it was when the dialog opened (cortex.md#approval): one an agent changed meanwhile is
-  // refused. The strip's own machine pick changes it too, and is the user's.
-  const now = { version: task.gate?.version ?? undefined, runOn: task.runOn };
-  const [seen, setSeen] = useState(now);
-  if (now.runOn !== seen.runOn) setSeen(now);
+  // refused.
+  const [read] = useState(task.gate?.version);
+  const approving = approvingFrom(read, task.gate?.version);
   const where = epic
     ? {}
     : {
@@ -317,7 +317,7 @@ function TaskLaunchContent({
           ...input,
           ...(fix || epic ? {} : { followUp: true }),
           ...(move.moveTo ? { moveTo: move.moveTo } : {}),
-          ...(seen.version ? { approving: seen.version } : {}),
+          ...(approving ? { approving } : {}),
           // Named after the hand-off, as a thread it starts without the dialog is.
           ...(preset && !fix ? { title: customHandoffThreadTitle(preset, task) } : {}),
         },
@@ -663,7 +663,8 @@ function Composer({
           className="field-sizing-content mx-2 mt-2 block max-h-72 min-h-26 w-[calc(100%-1rem)] resize-none bg-transparent px-3 pt-2 pb-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
         />
         <LaunchImageThumbs state={images} />
-        <div className="flex min-w-0 items-center gap-1 px-3 pb-3">
+        {/* Wraps on a phone, where not even the shortest model name leaves room for the rest. */}
+        <div className="flex min-w-0 items-center gap-1 px-3 pb-3 max-sm:flex-wrap">
           {ready ? (
             <>
               {/* The one toolbar control that may shrink, so the submit arrow is never pushed past the composer's edge. */}

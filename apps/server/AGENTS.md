@@ -25,7 +25,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)). A cloud server has a guard of its own instead,
   `http/publicGuard.ts`, where every path needs a credential unless its list names it
   ([ADR 0026](../../docs/decisions/0026-cortex-sign-in-and-devices.md)). Who is asking is `deviceOf(c)`; what only the
-  owner may do goes behind `ownerOnly`; and a connection that outlives its request asks `services.devices.active`
+  owner may do goes behind `ownerOnly`, or in `OWNERS_WRITES` when it decides what a task is started with; and a connection that outlives its request asks `services.devices.active`
   again before it sends.
 - A board answers other computers one path, `GET /fleet/connect`, where a machine opens its connection with a `runner`
   device's credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)). The board's calls go back

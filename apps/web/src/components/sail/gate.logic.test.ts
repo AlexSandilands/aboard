@@ -27,6 +27,10 @@ describe("gateNotice", () => {
     expect(text(owner)).toContain("You added this, and someone else changed it since you approved it.");
     expect(text({ ...owner, cameFrom: "email" })).toContain("Added by you, from an email.");
     expect(text(null)).toContain("Not approved yet.");
+    // It keeps the approval it had, which is for another text.
+    expect(notice({ origin: owner, approval: approval("own"), needed: true, version: "v1" })?.text).toContain(
+      "Someone else changed it since you approved it. Nothing starts on it",
+    );
   });
 
   it("says how and when an approved one was approved", () => {

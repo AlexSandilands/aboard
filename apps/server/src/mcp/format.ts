@@ -1229,8 +1229,12 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   if (!gate || (!gate.needed && !isGated(task))) return null;
   const from = gate.origin ? `It came from ${originText(gate.origin, "the user")}` : null;
   if (gate.needed) {
+    // Rewritten once it was In Progress, with no machine having had it: the yes it has was for another text.
+    const before = gate.approval
+      ? `It was approved ${approvalText(gate.approval, "the user")}, and rewritten since. `
+      : "";
     return (
-      `Approval: needed. ${from ? `${from}. ` : ""}Nothing starts on it until the user approves it. ` +
+      `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it until the user approves it. ` +
       (canApprove
         ? `Tell them what it is and where it came from, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
         : "They do that by starting a thread from its hand-off menu on the board, or by telling their connector; there is no tool for you to do it, so don't start it another way")
@@ -1241,12 +1245,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   const cancels = notStartedYet(task.status)
     ? " Until it starts, a change to its title, description, plan, project or machine by anyone but the user cancels that"
     : "";
-  // Rewritten once it was In Progress, with no machine having had it: no machine takes it on the yes it has.
-  const again = gate.version
-    ? " It was rewritten since, before any machine had it, so a machine starts on it only once the user approves it again" +
-      (canApprove ? ` (approve_task, version "${gate.version}")` : "")
-    : "";
-  return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${cancels}${again}`;
+  return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${cancels}`;
 }
 
 /** Short post-mutation rendering: header, current step and the plan. */

@@ -60,8 +60,8 @@ export const TaskGate = z.object({
   /** Nothing starts the task until the owner approves it. */
   needed: z.boolean(),
   /**
-   * Names what a yes would approve: the text, the plan, the project and the machine as they are now. It goes back with
-   * the yes, so one given to a text that has changed since is refused. Null for a task that is approved, and on a
+   * Names what a yes would approve, as it is now: `<the text, the plan and the project>.<the machine>`. It goes back
+   * with the yes, so one given to a text that has changed since is refused. Null for a task that is approved, and on a
    * machine, where nobody approves.
    */
   version: z.string().nullable(),
@@ -70,6 +70,17 @@ export type TaskGate = z.infer<typeof TaskGate>;
 
 /** With a start: the `TaskGate.version` the owner was looking at, which the start approves. */
 export const ApprovingVersion = z.string().max(100);
+
+/**
+ * The version a start from an open dialog approves: the text as it was when the dialog opened (`read`), on the machine the
+ * dialog shows now, which the owner can pick there. Undefined when nothing was to be approved then, so a task that has
+ * come to need it since is refused.
+ */
+export function approvingFrom(read: string | null | undefined, now: string | null | undefined): string | undefined {
+  if (!read) return undefined;
+  const machine = now?.split(".")[1];
+  return machine === undefined ? read : `${read.split(".")[0]}.${machine}`;
+}
 
 /**
  * Whether a task is one that asks for approval: an epic and a manual task are never started, and a finished one is over.

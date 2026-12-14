@@ -25,6 +25,8 @@ the same agent that read it. The actor name an agent gives is free text, so it p
   takes it back.
 - **Only the owner starts a thread.** Whoever starts one writes its first message, which no approval of the task covers.
   Others can only have an approved task go to the machine it is set to run on, as Sail does.
+- **Only the owner changes what a start is made of**: the settings with the hand-offs' prompts, Sail, the machines, a
+  project's repository and checks. An approval covers none of them, so a program's credential can only read them.
 - **The check is in the services**, below REST, MCP and Sail, and a machine makes it again for the tasks it holds.
 - **Tasks from before the gate count as approved.**
 
@@ -34,6 +36,7 @@ the same agent that read it. The actor name an agent gives is free text, so it p
   there is no alert for each.
 - An agent that improves an approved plan before the start sends the task back for approval.
 - The connector is trusted to have heard the yes. Its credential can approve anything, so it is a device kind of its own.
+- An app signed in as a `client` can't be a full front end for the board: it can't change its settings.
 - A new way to start work has to ask `approvals.start`, and one that changes tasks for someone has to say who that is.
 
 ## Alternatives considered

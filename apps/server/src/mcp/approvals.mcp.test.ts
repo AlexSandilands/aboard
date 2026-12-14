@@ -105,6 +105,18 @@ describe("the approval gate over MCP", () => {
     );
   });
 
+  it("asks again for one rewritten in progress before any machine had it", async () => {
+    await agent.call("create_task", { repository, title: "Task", phases });
+    await connector.call("approve_task", { task: "#1", version: await version() });
+    await agent.call("move_task", { task: "#1", status: "in_progress" });
+    const rewritten = await agent.call("update_task", { task: "#1", title: "Another" });
+    expect(rewritten.text).toContain("Approval: needed.");
+    expect(rewritten.text).toContain("approved by the user, with a spoken yes to Claude, and rewritten since.");
+    expect((await connector.call("approve_task", { task: "#1", version: await version() })).text).toContain(
+      "Approval: approved",
+    );
+  });
+
   it("says nothing on a task the gate doesn't hold, and that the user's own is approved", async () => {
     const note = await agent.call("add_to_backlog", { repository, title: "Later" });
     expect(note.text).toContain("It needs the user's approval before anything starts on it.");

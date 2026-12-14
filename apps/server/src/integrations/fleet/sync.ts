@@ -1004,6 +1004,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const label = taskLabel(task);
     const hold = services().holds.get(taskId);
     if (!hold) throw new AppError("VALIDATION", `${label} isn't held by a machine; hand it over instead`);
+    services().approvals.assertMayReassign(taskId);
     const from = services().fleet.get(hold.machineId);
     const to = services().fleet.get(machineId);
     if (from.id === to.id) throw new AppError("VALIDATION", `${to.name} already has ${label}`);

@@ -74,7 +74,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | Kind | Who holds it | How it is sent | What it opens |
 | ---- | ------------ | -------------- | ------------- |
 | `browser` | A browser the owner signed in with | The cookie | The board, and the owner's devices |
-| `client` | An app or an agent | `Authorization: Bearer` | The board: REST, `/events` and `/mcp` |
+| `client` | An app or an agent | `Authorization: Bearer` | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes) |
 | `connector` | The assistant the owner talks to | `Authorization: Bearer` | What a `client` opens, and `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)) |
 | `runner` | A machine | `Authorization: Bearer` | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board |
 
@@ -113,6 +113,15 @@ A machine's credential is made the same way, with `kind: "runner"`.
 Devices aren't in the board's own [backup file](backup.md): on a server filled from one, the owner signs in and adds them
 again. The [bucket](#the-image) has the whole database, devices included, so a server restored from it takes the same
 tokens, those revoked after that copy was made too.
+
+#### What only the owner changes
+
+An approval is for a task, and a start is made of more than the task: the stored prompt of a custom hand-off, Sail's
+settings, the project's repository and checks, a machine's folders. So only a signed-in browser changes those, and a program's
+credential gets a 403 for a write to `/api/settings`, `/api/sail`, `/api/suggestions`, `/api/skill-sync`, `/api/templates`,
+`/api/fleet`, `/api/projects/:id` and what is under it (recurring tasks apart: what they make waits for approval), and
+`/api/backup/restore-board`, which brings a backup's settings along (`OWNERS_WRITES` in `publicGuard.ts`). Reading them is
+open. A test lists every other route that writes, so a new one has to be put on one side or the other.
 
 #### The guard
 
@@ -311,9 +320,11 @@ one part the maker says for itself, and it only ever makes a task wait.
 Choosing a machine approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
 **Up next** has no Start button while a task needs approval, so it isn't taken for one.)
 
-**A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes, its project
-and its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
+**A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes and its project,
+then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
 the board's starts, and as `version` in `approve_task`. If the task has changed since, the yes is refused with `CONFLICT`.
+The launch dialog keeps the text's half from when it opened and takes the machine's from the task as it is
+(`approvingFrom`), since it shows the machine and the owner can pick another there.
 
 **What asks.** `approvals.start` stands before every start. From the owner it approves. Anyone else is refused with
 `NEEDS_APPROVAL` (HTTP 409), except to hand an approved, unfinished task to the machine it is set to run on: a thread's first
@@ -333,8 +344,10 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
   does a plan written again in the same words. The owner's own edit keeps it.
 - Progress, step notes and their images, task notes, labels, the tier and the flag aren't in the fingerprint.
 - After that nothing cancels it. A started task that was changed is marked `drifted`, so moving it back to Planned
-  doesn't pass off the new text as approved. No machine takes one that was changed before any machine had it.
-- A held task is where it was sent, so another default machine for its project changes nothing for it.
+  doesn't pass off the new text as approved. One that was changed before any machine had it shows as needing approval
+  again, beside the approval it keeps, as no machine takes it.
+- A held task is where it was sent, so another default machine for its project changes nothing for it. Only the owner
+  [reassigns](fleet.md#reassigning-a-task) it (`assertMayReassign`), which is then the machine they approved.
 - A move that [waits for a held task](fleet.md#archiving-deleting-and-moving-a-held-task) is made as whoever asked for it
   (`held_intents.requester_json`), not as whoever takes the task back.
 

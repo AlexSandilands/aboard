@@ -232,6 +232,7 @@ approval, however it is flagged, so nothing that came in by itself runs on your 
 - To approve one, start it: **New T3 Code thread** in its hand-off menu approves and starts it in one go. If an agent
   changes the task while you have it open, the start is refused, so you can read the change first.
 - Only you start a thread on a task. An agent with a credential can't, even on a task you approved.
+- Only you change the board's settings, Sail, the machines and a project's settings. An agent can read them.
 - If an agent changes the title, description, plan, project or machine before the task starts, it needs your approval again.
   Your own changes keep it, and once work has started nothing takes it back.
 

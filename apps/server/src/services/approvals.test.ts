@@ -243,10 +243,15 @@ describe("what cancels an approval before the task starts", () => {
     const task = await ownerMakes();
     asAgent(() => {
       services.tasks.move(task.id, { status: "in_progress" }, "agent");
+      services.plans.updateStep(stepOf(task), { status: "done", notes: "Went well" }, "agent");
+    });
+    expect(gate(task.id)).toMatchObject({ needed: false, version: null });
+    asAgent(() => {
       rewrite(services, task, "As it turned out");
       services.tasks.update(task.id, { title: "As it turned out" }, "agent");
     });
-    expect(gate(task.id).needed).toBe(false);
+    // Not cancelled, but no machine has had it, so one that took it now would start on what the agent wrote.
+    expect(gate(task.id)).toMatchObject({ needed: true, approval: { how: "own" } });
     // The owner's own edit doesn't vouch for what the agent wrote.
     asOwner(() => services.tasks.update(task.id, { description: "Mine" }, "user"));
     asAgent(() => services.tasks.move(task.id, { status: "planned" }, "agent"));

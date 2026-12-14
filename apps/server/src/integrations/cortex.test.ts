@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 import { createRepos } from "../db/repos/index.ts";
 import { CLOUD_STANDS, withoutComputer } from "./cortex.ts";
 
@@ -244,13 +245,18 @@ describe("a cloud server's routes", () => {
   it.each([
     ["GET", "/api/fs/browse?path=/"],
     ["GET", "/api/skill-sync"],
-    ["POST", "/api/sail/custom/test-script"],
     ["GET", "/api/integrations/t3/projects"],
     ["GET", "/api/providers"],
   ])("%s %s answers 409 NEEDS_RUNNER", async (method, path) => {
-    const response = await cloud().request(path, { method, ...(method === "POST" ? { json: {} } : {}) });
+    const response = await cloud().request(path, { method });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: "NEEDS_RUNNER" } });
+  });
+
+  it("won't test an automation's script, for the owner either", async () => {
+    const browser = await signInBrowser(cloud());
+    const response = await browser.request("/api/sail/custom/test-script", { method: "POST", json: {} });
+    expect([response.status, await response.json()]).toMatchObject([409, { error: { code: "NEEDS_RUNNER" } }]);
   });
 
   it("serves the board, its health and its role", async () => {

@@ -1416,7 +1416,8 @@ every 8 seconds), a check of its link. It looks every 15 seconds.
 
 `POST /api/tasks/:id/reassign {machineId}` (`fleetSync.reassign`) moves a held task to another machine. In the panel it
 is **Reassign to <machine>…** in the held chip's popover, with one entry per other machine (off with why, as in the
-Run on menu) and a confirmation. Only the user does it: no tool and no automation.
+Run on menu) and a confirmation. Only the user does it: no tool and no automation. On a cloud board the server holds
+everyone else to that, with `NEEDS_APPROVAL` ([Approval](cortex.md#approval)).
 
 ```text
  board                          old machine                    new machine

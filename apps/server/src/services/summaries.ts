@@ -28,7 +28,7 @@ import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
-import { versionOf } from "./approvals.ts";
+import { isUncovered, versionOf } from "./approvals.ts";
 import { heldIntentOf } from "./heldIntents.ts";
 import { loadSettings } from "./settings.ts";
 
@@ -202,7 +202,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     return {
       origin: record.origin,
       approval: approval ? { how: approval.how, by: approval.by, at: approval.at } : null,
-      needed: approval === null && isGated(record),
+      needed: isUncovered(repos, record) && isGated(record),
       version: versionOf(repos, record, phases),
     };
   };

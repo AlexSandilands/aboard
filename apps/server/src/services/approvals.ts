@@ -30,9 +30,12 @@ export function contentOf(repos: Repos, task: TaskRecord): string {
   return fingerprint([task.title, task.description ?? "", task.planContext ?? "", phases]);
 }
 
-/** Where the task goes when it starts: its project, and the machine chosen for it or for the project. */
-const placeOn = (repos: Repos, task: TaskRecord): string =>
-  `${task.projectId}\n${task.runOn ?? repos.projects.get(task.projectId)?.runOn ?? ""}`;
+/** The machine chosen for the task, or for its project; empty for none. */
+const machineFor = (repos: Repos, task: TaskRecord): string =>
+  task.runOn ?? repos.projects.get(task.projectId)?.runOn ?? "";
+
+/** Where the task goes when it starts: its project, and its machine. */
+const placeOn = (repos: Repos, task: TaskRecord): string => `${task.projectId}\n${machineFor(repos, task)}`;
 
 /**
  * Whether the owner's yes covers nothing a start would use: there is none, or an agent moved the task out of Planned
@@ -52,11 +55,14 @@ export function versionOf(
 ): string | null {
   if (!repos.inCloud || !isUncovered(repos, task)) return null;
   const plan = phases.map((phase) => [phase.title, phase.steps.map((s) => [s.title, s.notes ?? ""])]);
-  const text = [task.title, task.description ?? "", task.planContext ?? "", plan, placeOn(repos, task)];
-  return fingerprint(text).slice(0, VERSION_LENGTH);
+  const text = [task.title, task.description ?? "", task.planContext ?? "", plan, task.projectId];
+  // Apart, so that picking a machine while reading a task doesn't take over a text changed meanwhile (approvingFrom).
+  return `${fingerprint(text).slice(0, TEXT_LENGTH)}.${fingerprint(machineFor(repos, task)).slice(0, MACHINE_LENGTH)}`;
 }
 /** Long enough that nobody writes another text with the same one, short enough for an agent to copy. */
-const VERSION_LENGTH = 16;
+const TEXT_LENGTH = 16;
+/** Nobody picks a machine's id, so this only has to tell the owner's few apart. */
+const MACHINE_LENGTH = 6;
 
 /** A machine's: the yes whose task was changed there since, so the board's older word on it doesn't bring it back. */
 const overruledKey = (taskId: string): string => `overruled:${taskId}`;
@@ -79,6 +85,8 @@ export interface ApprovalsService {
    * a thread's first message is written by whoever starts it, so nobody else starts one.
    */
   start(taskId: string, opts: { seen?: string | undefined; machineId?: string }): void;
+  /** Throws NEEDS_APPROVAL on a cloud board for anyone but the owner, who alone moves a held task to another machine. */
+  assertMayReassign(taskId: string): void;
   /** Throws NEEDS_APPROVAL for a task the owner hasn't approved, whatever its status. Changes nothing. */
   assertApproved(taskId: string): void;
   /** The approval as a held task's machine is told it; undefined on a server without the gate. */
@@ -158,6 +166,9 @@ export function createApprovalsService(
         "a thread from its hand-off menu on the board or by telling their connector. Don't start it another way.",
     );
 
+  const ownersOnly = (what: string): AppError =>
+    new AppError("NEEDS_APPROVAL", `Only the user ${what}, signed in on the board`);
+
   const assertSeen = (task: TaskRecord, seen: string | undefined): void => {
     if (seen === deps.detail(task.id).gate?.version) return;
     throw new AppError(
@@ -181,8 +192,9 @@ export function createApprovalsService(
       if (!approval || task.kind === "epic" || (behind.has(task.id) && !rewritten.has(task.id))) continue;
       const started = !notStartedYet(task.status);
       const next = sealed(task, approval);
-      // A held task is where it was sent: its project's choice of machine is for those that haven't gone yet.
-      if (inCloud && approval.place !== null && repos.holds.get(task.id)) next.place = approval.place;
+      // A held task is where it was sent: its project's choice of machine is for those that haven't gone yet. Only the
+      // owner moves it from there (`assertMayReassign`), which is then where they want it.
+      if (inCloud && !owner && approval.place !== null && repos.holds.get(task.id)) next.place = approval.place;
       const changed =
         approval.content !== next.content ||
         approval.place !== next.place ||
@@ -290,12 +302,15 @@ export function createApprovalsService(
         return;
       }
       service.assertApproved(taskId);
-      const only = (what: string) => new AppError("NEEDS_APPROVAL", `Only the user ${what}, signed in on the board`);
-      if (machineId === undefined) throw only(`starts a thread on ${taskLabel(task)}`);
+      if (machineId === undefined) throw ownersOnly(`starts a thread on ${taskLabel(task)}`);
       // Not asked of the status: anyone can finish a task, or mark it manual, and nobody read it for that.
-      if (!isGated(task)) throw only(`hands ${taskLabel(task)} over as it is`);
-      const chosen = task.runOn ?? repos.projects.get(task.projectId)?.runOn ?? null;
-      if (machineId !== chosen) throw only(`chooses the machine ${taskLabel(task)} runs on`);
+      if (!isGated(task)) throw ownersOnly(`hands ${taskLabel(task)} over as it is`);
+      if (machineId !== machineFor(repos, task)) throw ownersOnly(`chooses the machine ${taskLabel(task)} runs on`);
+    },
+
+    assertMayReassign(taskId) {
+      if (!inCloud || isOwner()) return;
+      throw ownersOnly(`moves ${taskLabel(taskOf(taskId))} to another machine`);
     },
 
     assertApproved(taskId) {

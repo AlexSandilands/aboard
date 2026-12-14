@@ -801,6 +801,28 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await until(() => expect([waits(), services.tasks.summary(id).gate?.needed]).toEqual([true, true]));
   });
 
+  it("goes to another machine on the owner's word alone, and stays approved there", async () => {
+    const { services, machines, planned, integrations, holder } = await cloudWith(["engine", "bridge"]);
+    const { engine, bridge } = machines as Record<"engine" | "bridge", (typeof machines)[string]>;
+    const agent = <T>(fn: () => T): T => asRequester({ kind: "client", id: "agent", name: "laptop" }, fn);
+    services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "off" });
+    const id = planned("Held", engine.id);
+    await integrations.fleetSync.handOver(id, engine.id, "user");
+    await engine.leave();
+    await expect(agent(() => integrations.fleetSync.reassign(id, bridge.id, "user"))).rejects.toMatchObject({
+      code: "NEEDS_APPROVAL",
+      message: "Only the user moves #1 to another machine, signed in on the board",
+    });
+    expect(holder(id)).toBe("engine");
+
+    await asOwner(() => integrations.fleetSync.reassign(id, bridge.id, "user"));
+    expect([holder(id), services.tasks.summary(id).gate?.needed]).toEqual(["bridge", false]);
+    // Back from there it is where the owner put it, which is no change of machine.
+    await agent(() => integrations.fleetSync.release(id, {}, "agent"));
+    agent(() => services.tasks.update(id, { labels: ["ui"] }, "agent"));
+    expect([holder(id), services.tasks.summary(id).gate?.needed]).toEqual([null, false]);
+  });
+
   it("is no more approved on its machine than on the board, whatever changes it there or here", async () => {
     const { services, machines, project, holder, integrations } = await cloudWith(["engine", "bridge"]);
     const engine = machines.engine!;
