@@ -51,6 +51,7 @@ import type {
 } from "@repo/contracts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
+import type { ApprovalsService } from "./approvals.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { SailService } from "./sail.ts";
 import type { BackupService } from "./backup/index.ts";
@@ -125,6 +126,8 @@ export interface Services {
   workingCopies: WorkingCopiesService;
   /** A runner's Sail, as its board sends it (fleet.md#sail-on-the-machine). */
   runnerSail: RunnerSailService;
+  /** The approval gate of a cloud board and its machines (cortex.md#approval). */
+  approvals: ApprovalsService;
 }
 
 export interface ProjectRef {

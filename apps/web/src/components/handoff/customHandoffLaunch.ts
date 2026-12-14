@@ -27,7 +27,7 @@ export function openCustomHandoffDialog(task: Pick<TaskSummary, "id">, handoff: 
  * hook: the menu that starts it has unmounted by the time the launch answers.
  */
 export function runCustomHandoff(
-  task: Pick<TaskSummary, "id" | "number">,
+  task: Pick<TaskSummary, "id" | "number" | "gate">,
   handoff: CustomHandoff,
   context: LaunchContext,
 ): void {
@@ -41,9 +41,18 @@ interface LaunchContext {
   settings: Pick<AppSettings, "t3LinkTarget"> | undefined;
 }
 
-async function startNow(task: Pick<TaskSummary, "id" | "number">, handoff: CustomHandoff, context: LaunchContext) {
+async function startNow(
+  task: Pick<TaskSummary, "id" | "number" | "gate">,
+  handoff: CustomHandoff,
+  context: LaunchContext,
+) {
   const pending = toastManager.add({ type: "loading", title: `Starting “${handoff.name}”…`, timeout: 0 });
-  const body: StartCustomHandoffInput = { boardUrl: window.location.origin, commandId: crypto.randomUUID() };
+  const body: StartCustomHandoffInput = {
+    boardUrl: window.location.origin,
+    commandId: crypto.randomUUID(),
+    // The start approves the task as the user has it here (cortex.md#approval).
+    ...(task.gate?.version ? { approving: task.gate.version } : {}),
+  };
   let result: StartCustomHandoffResult;
   try {
     result = await api<StartCustomHandoffResult>(

@@ -13,6 +13,7 @@ import type { ImportRecord } from "../db/repos/imports.ts";
 import { toLink } from "../db/repos/links.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
+import { asRequester } from "./requester.ts";
 import type { ImportCompletion, ImportResult, ImportsService, SettingsService, TasksService } from "./types.ts";
 
 /** Actor recorded for what the background import changes. */
@@ -220,7 +221,10 @@ export function createImportsService(
     },
 
     complete(taskId, result: ImportResult): ImportCompletion {
-      return core.write((fx) => {
+      const read = recordOf(taskId);
+      // What comes in is others' text, whoever pasted the issue.
+      const requester = { kind: "import" as const, id: null, name: read.sourceUrl };
+      const work = (fx: Effects): ImportCompletion => {
         const record = recordOf(taskId);
         const task = deps.tasks().detail(taskId);
         const source = parseImportSource(record.sourceUrl, deps.settings.get().ticketSystems);
@@ -251,7 +255,8 @@ export function createImportsService(
         repos.imports.update({ ...record, status: "done", error: null, updatedAt: nowIso() });
         fx.log(taskId, IMPORT_ACTOR, "imported", { source: record.sourceUrl });
         return { childImports };
-      });
+      };
+      return asRequester(requester, () => core.write(work));
     },
 
     fail(taskId, message) {

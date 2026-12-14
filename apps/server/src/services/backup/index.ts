@@ -9,12 +9,22 @@ import {
   type TaskNumberValue,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import type { ApprovalsService } from "../approvals.ts";
 import type { Core } from "../core.ts";
+import { isOwner } from "../requester.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import type { NotificationsService } from "../notifications.ts";
-import { assertCloudDump, insertRows, restoreBoardLive, upgradeDump, type LiveRestoreResult } from "./restore.ts";
+import {
+  assertCloudDump,
+  assertOwnRows,
+  broughtBy,
+  insertRows,
+  restoreBoardLive,
+  upgradeDump,
+  type LiveRestoreResult,
+} from "./restore.ts";
 import { createTransferService, type TransferService } from "./transfers.ts";
 
 export interface RestoreTaskResult {
@@ -31,8 +41,14 @@ export interface BackupDiffResult {
 /** A row's JSON with its keys sorted, so the same row compares equal whatever order its columns came in. */
 const sortedRow = (row: BackupRow) =>
   JSON.stringify(Object.fromEntries(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1))));
+/** Who made and approved a task is about this board's gate: a backup from before it differs in nothing else. */
+const withoutGate = ({ origin_json: _origin, approval_json: _approval, ...row }: BackupRow): BackupRow => row;
+
 const bundleKey = (bundle: TaskBundle) =>
-  [sortedRow(bundle.task), ...TASK_BUNDLE_TABLES.map((table) => bundle[table].map(sortedRow).join("\n"))].join("\n\n");
+  [
+    sortedRow(withoutGate(bundle.task)),
+    ...TASK_BUNDLE_TABLES.map((table) => bundle[table].map(sortedRow).join("\n")),
+  ].join("\n\n");
 
 export interface BackupService extends TransferService {
   /** The whole board as a dump (see files.ts for writing it out). */
@@ -68,6 +84,7 @@ export function createBackupService(
     notifications: () => NotificationsService;
     /** In the cloud, where a project is named by its repository and has no folder. */
     byRepository?: boolean;
+    approvals: Pick<ApprovalsService, "restored">;
   },
 ): BackupService {
   const { db, repos } = core;
@@ -116,6 +133,7 @@ export function createBackupService(
     restoreBoard(dump, { attachmentsFrom }) {
       if (deps.byRepository) assertCloudDump(dump);
       const result = restoreBoardLive(db, dump, core.now());
+      deps.approvals.restored();
       copyAttachmentFiles(
         dump.tasks.flatMap((b) => b.task_attachments),
         attachmentsFrom,
@@ -135,10 +153,13 @@ export function createBackupService(
           )
         : undefined;
       if (!bundle || !wanted) throw new AppError("NOT_FOUND", `Task #${number} is not in this backup`);
+      assertOwnRows(bundle);
       const taskId = String(bundle.task.id);
       const events = current.logbook_entries.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event);
 
       return core.write((fx) => {
+        // Before it is deleted: where the task came from is what this board recorded, in the trash too.
+        const replaced = repos.tasks.getAny(taskId);
         // Tasks closed against the one being replaced; deleting it nulls their pointer, so it's put back after.
         let closedAgainst: string[] = [];
         // Likewise an epic's tasks, whose parent_id deleting it nulls.
@@ -167,7 +188,19 @@ export function createBackupService(
           throw new AppError("NOT_FOUND", `Task #${number}'s project (${projectId}) is not on the board`);
         }
         // Restoring a task brings it back to the board, even one that was in the backup's trash.
-        const task: BackupRow = { ...bundle.task, deleted_at: null };
+        const task: BackupRow = {
+          ...bundle.task,
+          deleted_at: null,
+          // A backup's word on who made and approved a task counts when the owner is the one restoring it.
+          ...(deps.byRepository && !isOwner()
+            ? {
+                origin_json: replaced
+                  ? replaced.origin && JSON.stringify(replaced.origin)
+                  : JSON.stringify(broughtBy(bundle)),
+                approval_json: null,
+              }
+            : {}),
+        };
         // Another task took its number since: it gets the next one, of the board's counter or of its machine's.
         if (repos.tasks.byNumberAny(wanted.number, wanted.prefix)) {
           task.number = wanted.prefix ? repos.tasks.nextMachineNumber(wanted.prefix) : repos.tasks.nextNumber();

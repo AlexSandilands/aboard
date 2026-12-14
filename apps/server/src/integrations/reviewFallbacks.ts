@@ -5,6 +5,7 @@ import {
   taskLabel,
   BOARD_REVIEWER,
   implementingThread,
+  isUnapproved,
   REVIEW_DONE_NEXT,
   reviewFixInstructions,
   reviewIsDone,
@@ -227,6 +228,8 @@ export function createReviewFallbacks(deps: {
     const task = s.tasks.summary(round.taskId);
     // A task turned manual while a round was pending has no change, and no agent, to chase.
     if (task.status !== "review" || task.archivedAt || task.manual) return;
+    // No agent is started on it, or sent back to it, before the owner has approved it: the round waits for that.
+    if (isUnapproved(task)) return;
     // A task a machine holds is reviewed there, where its change is: its rounds arrive with the machine's log.
     if (task.hold && (deps.reviewsThere?.(task.hold.machineId) ?? true)) return;
     const thread = implementingThread(task);

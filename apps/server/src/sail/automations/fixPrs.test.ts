@@ -24,6 +24,7 @@ import type { PrThreadState, ReviewThreadDetail } from "../../integrations/gitHo
 import { afterEach, describe, expect, it } from "vitest";
 import { GithubApiError } from "../../integrations/githubApi.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { underGate } from "../../test/signIn.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { githubAgentHints } from "../../integrations/githubHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
@@ -480,6 +481,19 @@ describe("fix PRs: tasks that haven't started", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.prompt).toContain("**Failing checks.**");
     expect(requests[0]!.prompt).toContain("**Merge conflicts**");
+  });
+
+  it("leaves the PR of a task that waits for approval alone", async () => {
+    const h = setup();
+    const { requests, setPr, pass, turnOn } = h;
+    underGate(h);
+    turnOn();
+    setPr({ checks: "failing" });
+    await pass();
+    expect(requests).toHaveLength(0);
+    underGate(h, false);
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 
   it("skips a run whose task went back to Backlog while it waited, and fixes the PR once the task starts again", async () => {

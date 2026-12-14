@@ -137,6 +137,7 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx, acto
         const mode: HandoffMode = args.mode ?? defaultHandoffMode(task);
         const problem = handoffModeError(task, mode);
         if (problem) throw new AppError("VALIDATION", problem);
+        services.approvals.assertApproved(task.id);
         // Like Start planned: a task waiting on unfinished blockers would build on work that isn't there yet.
         if (task.blocked && mode === "work") {
           const by = task.blockedBy

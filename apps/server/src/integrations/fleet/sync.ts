@@ -31,6 +31,7 @@ import {
   type ReleaseQuery,
   type TaskDetail,
   type TaskSummary,
+  isUnapproved,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import { defaultBranchOf, mergedHeadsOf } from "../../sail/worktrees.ts";
@@ -247,6 +248,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
   async function sendEdits(machineId: string): Promise<void> {
     for (const edit of services().holds.pendingEdits(machineId)) {
+      const approval = services().approvals.toMachine(edit.taskId);
       const request: HeldEditRequest = {
         id: edit.id,
         taskId: edit.taskId,
@@ -254,6 +256,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         args: edit.args,
         ids: edit.ids,
         references: edit.references,
+        // As it stands now: a later edit may have cancelled it already.
+        ...(approval !== undefined ? { approval } : {}),
       };
       const res = await deps.fleet.request(machineId, FLEET_EDITS_PATH, json(request));
       const parsed = res.ok ? HeldEditResult.safeParse(await res.json().catch(() => null)) : null;
@@ -665,6 +669,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           continue;
         }
         if ((deps.machineFor?.(dep.id) ?? null) !== machineId) continue;
+        // It stays here until the user approves it, as it would without the task that blocks it.
+        if (isUnapproved(dep)) continue;
         try {
           await handOverOne(dep.id, machineId, actor);
           queue.push(dep.id);
@@ -998,6 +1004,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const label = taskLabel(task);
     const hold = services().holds.get(taskId);
     if (!hold) throw new AppError("VALIDATION", `${label} isn't held by a machine; hand it over instead`);
+    services().approvals.assertMayReassign(taskId);
     const from = services().fleet.get(hold.machineId);
     const to = services().fleet.get(machineId);
     if (from.id === to.id) throw new AppError("VALIDATION", `${to.name} already has ${label}`);

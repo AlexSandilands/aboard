@@ -666,7 +666,7 @@ describe("buildLanes: in progress only", () => {
 describe("buildLanes: task filters", () => {
   const ids = (lanes: ReturnType<typeof buildLanes>) =>
     lanes.flatMap((l) => STATUS_ALL.flatMap((s) => l.cells[s].map((t) => t.id)));
-  const own: TaskOwnFilters = { statuses: [], tiers: [], sail: [], blocked: false, priority: false };
+  const own: TaskOwnFilters = { statuses: [], tiers: [], sail: [], approval: false, blocked: false, priority: false };
 
   it("filters by status, tier, Sail flag and blocked", () => {
     const tasks = [
@@ -682,6 +682,23 @@ describe("buildLanes: task filters", () => {
     expect(run({ tiers: ["none"] })).toEqual(["c", "b"]);
     expect(run({ sail: ["on"] })).toEqual(["a"]);
     expect(run({ statuses: ["review"], blocked: true })).toEqual(["a"]);
+  });
+
+  it("filters to tasks that need approval, and leaves no epic band without one", () => {
+    const origin = { kind: "client", id: "d1", name: "laptop", cameFrom: null } as const;
+    const approved = { how: "start", by: null, at: "2026-01-01T00:00:00.000Z" } as const;
+    const lanes = buildLanes(
+      board([
+        task("e", { kind: "epic" }),
+        task("a", { gate: { origin, approval: null, needed: true, version: "v1" } }),
+        task("b", { gate: { origin, approval: approved, needed: false, version: null } }),
+        // A board at home sends no gate at all.
+        task("c"),
+      ]),
+      { ...noFilters, taskFilters: { ...own, approval: true } },
+    );
+    expect(ids(lanes)).toEqual(["a"]);
+    expect(lanes.flatMap((l) => l.bands)).toEqual([]);
   });
 
   it("filters to priority tasks, which stay in the priority lane", () => {

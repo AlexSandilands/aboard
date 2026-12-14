@@ -6,11 +6,14 @@ import {
   LEGACY_TABLES,
   renamedSettingKey,
   TASK_BUNDLE_TABLES,
+  TaskOrigin,
   type BackupRow,
   type BoardDump,
+  type TaskBundle,
 } from "@repo/contracts";
 import { migrate, migrationNames, openDatabase, transaction, type Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
+import { currentRequester } from "../requester.ts";
 import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS } from "../settings.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
@@ -89,6 +92,37 @@ export function checkManifest(dump: BoardDump): void {
       `This backup is at schema ${manifest.schemaVersion}, which this version doesn't know. Update ${BRAND.name} (backup taken by ${manifest.appVersion}).`,
     );
   }
+}
+
+/**
+ * Refuses a task whose rows aren't all its own. A dump can come from whoever calls the restore, and a step filed under
+ * another task would change that one's plan with nothing said of it, an approved one's included.
+ */
+export function assertOwnRows(bundle: TaskBundle): void {
+  const phases = new Set(bundle.plan_phases.map((p) => p.id));
+  const reviews = new Set(bundle.task_reviews.map((r) => r.id));
+  const stray =
+    TASK_BUNDLE_TABLES.find((table) => bundle[table].some((row) => row.task_id !== bundle.task.id)) ??
+    (bundle.plan_steps.some((s) => !phases.has(s.phase_id)) ? "plan_steps" : undefined) ??
+    (bundle.review_findings.some((f) => !reviews.has(f.review_id)) ? "review_findings" : undefined);
+  if (stray) {
+    throw new AppError("VALIDATION", `The backup of "${bundle.task.title}" has ${stray} that belong to another task`);
+  }
+}
+
+/**
+ * The origin of a task this board didn't have: whoever brings it, as any other they make. The dump's own word only counts
+ * for what it says the task was made from, which can make it wait and never let it start.
+ */
+export function broughtBy(bundle: TaskBundle): TaskOrigin {
+  let said: unknown = null;
+  try {
+    said = JSON.parse(String(bundle.task.origin_json ?? "null"));
+  } catch {
+    // Not a board's own dump: it says nothing.
+  }
+  const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
+  return { ...by, cameFrom: TaskOrigin.safeParse(said).data?.cameFrom ?? null };
 }
 
 /** Inserts `row` into `table`, checking its keys against the table's columns (they go into the SQL). */

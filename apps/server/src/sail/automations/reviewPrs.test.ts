@@ -20,6 +20,7 @@ import { GithubApiError } from "../../integrations/githubApi.ts";
 import { githubAgentHints } from "../../integrations/githubHost.ts";
 import { fakeHeadMoveGit } from "../../test/fakeHeadMoveGit.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { underGate } from "../../test/signIn.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
 import { WorktreeHeadError, type Runner, type RunnerRequest, type RunnerResult } from "../types.ts";
@@ -315,6 +316,19 @@ describe("review PRs: triggers", () => {
     s.tasks.move(task.id, { status: "done" }, "agent");
     await pass();
     expect(requests).toHaveLength(0);
+  });
+
+  it("leaves the PR of a task that waits for approval alone, until it has it", async () => {
+    const h = setup();
+    const { requests, setPr, pass, turnOn } = h;
+    underGate(h);
+    turnOn();
+    setPr();
+    await pass();
+    expect(requests).toHaveLength(0);
+    underGate(h, false);
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 
   it("leaves a Backlog or Planned task's PR alone until the task starts, with auto-review off", async () => {

@@ -1,4 +1,4 @@
-import type { TaskDetail } from "@repo/contracts";
+import { needsApproval, type TaskDetail } from "@repo/contracts";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -88,7 +88,8 @@ export function WhereItsUpTo({
             {step?.notes?.trim() ? <ClampedMarkdown key={step.id} text={step.notes} /> : null}
           </div>
           <EditingControls>
-            {current.status === "todo" ? (
+            {/* It would mark the step and start nothing, which reads as the start that approves the task. */}
+            {needsApproval(task) ? null : current.status === "todo" ? (
               <Button size="xs" variant="outline" onClick={() => actions.setStepStatus(current.id, "in_progress")}>
                 <PlayIcon />
                 Start

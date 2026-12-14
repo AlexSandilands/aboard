@@ -1556,6 +1556,7 @@ export function createSailService(
               .map((p) => [p.id, p.variables]),
           ),
         },
+        approvals: repos.gated(),
         pinnedProjects,
         // What the pinned automations did here, so the machine doesn't do a slot or a check item again.
         history: pinnedHere.flatMap((key) =>

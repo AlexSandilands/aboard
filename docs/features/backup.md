@@ -73,6 +73,8 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   it is a task the board holds itself: restoring the whole board from Settings drops every hold and every edit
   waiting for a machine, and a machine that still has one of the tasks is told to drop it. The counters are in the dump, so the highest number each machine's prefix
   reached (`machine_task_number:<prefix>`) survives a restore.
+- **Approvals** on a [cloud board](cortex.md#approval) are in the dump, and count only when the owner restores it, signed
+  in. Restored by anyone else, or moved from another board, every task needs approval again.
 - **A link's `snapshot_json`, `synced_at` and `pr_changes_json`** are the GitHub and T3 pollers' cache, rewritten on
   every poll (`pr_changes_json` is when each PR state began, for Sail's custom PR triggers).
   Dumping them would make every scheduled run a commit; the pollers refill them after a restore.

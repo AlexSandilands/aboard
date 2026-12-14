@@ -32,14 +32,23 @@ import { createTasksRepo } from "./tasks.ts";
 import { createTaskSessionRequestsRepo } from "./taskSessionRequests.ts";
 import { createWorkingCopiesRepo } from "./workingCopies.ts";
 
+/** Whether this runner's board has the approval gate, in `runner_state`. */
+export const GATED_STATE = "approvals";
+
 /**
  * All table repositories over one database. `inCloud` is the cortex role's: tasks run only on machines, so a summary
  * says when one has none to start on.
  */
 export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } = {}) {
   const sql = createSql(db);
+  const workingCopies = createWorkingCopiesRepo(sql);
   return {
     inCloud,
+    /**
+     * Whether nothing starts without the owner's approval (services/approvals.ts): a cloud board, and a machine whose
+     * board says it has the gate.
+     */
+    gated: (): boolean => inCloud || workingCopies.state(GATED_STATE) === "1",
     projects: createProjectsRepo(sql),
     tasks: createTasksRepo(sql),
     plans: createPlansRepo(sql),
@@ -70,7 +79,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     devices: createDevicesRepo(sql),
     fleet: createFleetRepo(sql),
     holds: createHoldsRepo(sql),
-    workingCopies: createWorkingCopiesRepo(sql),
+    workingCopies,
   };
 }
 export type Repos = ReturnType<typeof createRepos>;

@@ -791,6 +791,9 @@ describe("the machine a cloud board's task needs", () => {
     expect(need({ runOn: "engine" })).toMatchObject({ kind: "waiting", title: "Waiting for engine" });
     expect(need({ runOn: "engine" })?.detail).toContain("engine is offline");
     expect(need({}, { ...cloudProject, runOn: "engine" })).toMatchObject({ kind: "waiting" });
+    expect(need({ runOn: "engine" })?.detail).toContain("and starts once it can.");
+    const gate = { origin: null, approval: null, needed: true, version: "a.b" };
+    expect(need({ runOn: "engine", gate })?.detail).toContain("once you approve it and the machine can take it.");
     const bare = full({ projectsSetUp: [] });
     expect(need({ runOn: "bridge" }, cloudProject, [bare])?.detail).toContain("App isn't set up on bridge");
   });

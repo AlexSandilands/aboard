@@ -16,7 +16,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
+import { approveDefaultMachine } from "./approvals.ts";
 import type { Core } from "./core.ts";
+import { isOwner } from "./requester.ts";
 import type { ProjectRef, ProjectsService } from "./types.ts";
 
 /** True when `key` is `root` or lies inside it (segment-boundary aware). */
@@ -393,9 +395,13 @@ export function createProjectsService(
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
         fx.project(id);
-        // Its planned tasks follow the default, and their cards say when they have no machine to start on.
+        // Its tasks not started yet follow the default: their cards say when they have no machine to start on, and the
+        // machine is part of what the owner approved (approvals.ts).
         if (repos.inCloud && next.runOn !== current.runOn) {
-          for (const task of repos.tasks.list({ projectId: id, status: "planned" })) fx.task(task.id);
+          for (const status of ["backlog", "planned"] as const) {
+            for (const task of repos.tasks.list({ projectId: id, status, includeArchived: true })) fx.task(task.id);
+          }
+          if (isOwner()) approveDefaultMachine(repos, id, current.runOn ?? null);
         }
         // Clients drop an archived lane's tasks; unarchiving must send them back.
         if (current.archivedAt && !next.archivedAt) {
