@@ -40,6 +40,7 @@ function setup(opts: { runGh?: RunGh; fetch?: FetchFn; githubFetch?: FetchFn; wi
   const integrations = createIntegrations(
     {
       config: {
+        dbPath: ":memory:",
         t3Home,
         pollers: false,
         reposDir: "/nonexistent/repos",

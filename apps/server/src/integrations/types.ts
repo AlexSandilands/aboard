@@ -14,6 +14,9 @@ import type {
   BackupRemoteCheck,
   BackupSetupInfo,
   BackupStatus,
+  CloudBackups,
+  DeployKey,
+  DeployKeyCheck,
   EpicDelivery,
   ConnectT3Result,
   CreateBackupRepoResult,
@@ -292,6 +295,11 @@ export interface Integrations {
   generateDigest(): Promise<DigestStart>;
   /** Resolves when no digest is being written. */
   digestsIdle(): Promise<void>;
+  /**
+   * Fetches an image's file from a cloud server's bucket when it isn't on disk; does nothing anywhere else. Before
+   * anything that reads the file, such as the page that shows it.
+   */
+  bringImage(id: string): Promise<void>;
   /** The last scheduled or manual git backup. */
   backupStatus(): BackupStatus;
   /** Backs the board up to its git repo now; failures land in the returned status. */
@@ -316,4 +324,14 @@ export interface Integrations {
   createBackupRepo(name: string): Promise<CreateBackupRepoResult>;
   /** Whether this machine's git can read a remote, and the machine folders already in it. */
   checkBackupRemote(remote: string): Promise<BackupRemoteCheck>;
+  /** How a cloud server's copies in its bucket and its GitHub backup are doing. The rest throw VALIDATION at home too. */
+  cloudBackups(): CloudBackups;
+  /** Makes a deploy key for a repository, or gives the one that waits to be used there. */
+  backupDeployKey(repository: string): DeployKey;
+  /** Whether the key made last can push to its repository. */
+  checkBackupDeployKey(): Promise<DeployKeyCheck>;
+  /** Backs up with that key from now on, starting with one backup; failures of it land in the returned status. */
+  connectCloudBackup(machineName: string): Promise<BackupStatus>;
+  /** Stops the GitHub backup and forgets its key. */
+  disconnectCloudBackup(): Promise<void>;
 }

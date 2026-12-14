@@ -1,4 +1,5 @@
 import { brandEnv } from "@repo/contracts";
+import { loadBucket } from "@repo/server/bucket";
 import { describe, expect, it } from "vitest";
 import { litestreamConfig, serverEnv, type Env } from "./hosting.ts";
 
@@ -43,37 +44,25 @@ describe("serverEnv", () => {
 
 describe("litestreamConfig", () => {
   const keys = { BUCKET: "boards", BUCKET_ACCESS_KEY_ID: "key", BUCKET_SECRET_ACCESS_KEY: "secret" };
+  const config = (values: Env) => litestreamConfig(loadBucket(branded({ ...keys, ...values }))!, "/data/data.sqlite");
   const replica = (values: Env) =>
-    (JSON.parse(litestreamConfig(branded(values), "/data/data.sqlite")!) as { dbs: Array<{ replica: object }> }).dbs[0]!
-      .replica;
+    (JSON.parse(config(values)) as { dbs: Array<{ replica: Record<string, unknown> }> }).dbs[0]!.replica;
 
-  it("is null without a bucket", () => {
-    expect(litestreamConfig({}, "/data/data.sqlite")).toBeNull();
-    // As Railway fills in a reference to a bucket that isn't there.
-    expect(litestreamConfig(branded({ BUCKET: "", BUCKET_ENDPOINT: "" }), "/data/data.sqlite")).toBeNull();
+  it("copies to the folder the images go beside, and leaves out what isn't set", () => {
+    expect(replica({})).toMatchObject({ bucket: "boards", path: "cortex", "access-key-id": "key" });
+    expect(replica({})).not.toHaveProperty("endpoint");
+    expect(replica({ BUCKET_PATH: "mine" })).toMatchObject({ path: "mine" });
   });
 
-  it("refuses half a bucket, naming what is missing", () => {
-    const config = (values: Env) => () => litestreamConfig(branded(values), "/data/data.sqlite");
-    expect(config({ BUCKET: "boards" })).toThrow(
-      `${brandEnv("BUCKET_ACCESS_KEY_ID")}, ${brandEnv("BUCKET_SECRET_ACCESS_KEY")}`,
-    );
-    expect(config({ ...keys, BUCKET: undefined })).toThrow(`needs ${brandEnv("BUCKET")} too`);
-    expect(config({ ...keys, BUCKET_PATH_STYLE: "yes" })).toThrow(/true or false/);
-  });
-
-  it("puts the bucket in the host name on AWS and Railway, and in the path elsewhere unless told", () => {
-    const style = (values: Env) => (replica({ ...keys, ...values }) as Record<string, unknown>)["force-path-style"];
-    expect(style({})).toBe(false);
-    expect(style({ BUCKET_ENDPOINT: "https://t3.storageapi.dev" })).toBe(false);
-    expect(style({ BUCKET_ENDPOINT: "http://minio:9000" })).toBe(true);
-    expect(style({ BUCKET_ENDPOINT: "http://minio:9000", BUCKET_PATH_STYLE: "false" })).toBe(false);
-    expect(style({ BUCKET_ENDPOINT: "https://t3.storageapi.dev", BUCKET_PATH_STYLE: "true" })).toBe(true);
+  it("is told about Railway's buckets", () => {
+    const railway = replica({ BUCKET_ENDPOINT: "https://t3.storageapi.dev" });
+    expect(railway).toMatchObject({ "force-path-style": false, "require-content-md5": false });
+    expect(replica({ BUCKET_ENDPOINT: "http://minio:9000" })).not.toHaveProperty("require-content-md5");
   });
 
   it("hides a $ from Litestream, which would read a variable's name after it", () => {
-    const config = litestreamConfig(branded({ ...keys, BUCKET_SECRET_ACCESS_KEY: "se$cret" }), "/data/data.sqlite");
-    expect(config).not.toContain("$");
-    expect(config).toContain(String.raw`se\x24cret`);
+    const text = config({ BUCKET_SECRET_ACCESS_KEY: "se$cret" });
+    expect(text).not.toContain("$");
+    expect(text).toContain(String.raw`se\x24cret`);
   });
 });

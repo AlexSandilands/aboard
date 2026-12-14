@@ -17,7 +17,8 @@ You need three things:
 1. **An address with https**, which Railway gives you and [Tailscale](#over-tailscale) or [Caddy](#public-https-with-caddy)
    can give a machine of yours.
 2. **A [WorkOS](https://workos.com) account**, which is what signs you in, with a passkey.
-3. **A bucket for backups**, if you can: any S3-compatible storage. Without one, a lost disk is a lost board.
+3. **A backup**: a bucket in any S3-compatible storage, a [private GitHub repository](#backing-up-to-github), or both.
+   Without one, a lost disk is a lost board.
 
 ## Sign-in
 
@@ -239,8 +240,14 @@ Tasks that were on the server before it had approvals count as approved.
 
 ## Backups
 
+There are two, and you can have both. A **bucket** has the whole server, to within seconds, and an empty server starts again
+from it. A **GitHub repository** has the board as files with a history, every hour, to bring back one task or all of them.
+**Settings → Board → Data** shows how both are doing, and warns when you have neither.
+
+### The bucket
+
 With a bucket set, the server copies every change to it within seconds, using [Litestream](https://litestream.io), which is
-in the image. Railway's template does this already. Elsewhere add the bucket to `cortex.env`:
+in the image, and the images pasted into tasks beside it. Railway's template does this already. Elsewhere add the bucket to `cortex.env`:
 
 | Variable | Value |
 | -------- | ----- |
@@ -248,23 +255,46 @@ in the image. Railway's template does this already. Elsewhere add the bucket to 
 | `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | A key that may read, write and delete in it |
 | `ABOARD_BUCKET_ENDPOINT` | The storage's address, such as `https://<account>.r2.cloudflarestorage.com`. Leave it out on AWS |
 | `ABOARD_BUCKET_REGION` | Its region, where it has one |
-| `ABOARD_BUCKET_PATH` | The folder in the bucket: `cortex` unless set |
+| `ABOARD_BUCKET_PATH` | The folder in the bucket: `cortex` unless set. Images go in one beside it, `cortex-images` |
 | `ABOARD_BUCKET_PATH_STYLE` | `true` or `false`: whether the bucket's name goes in the address's path. Set it only if the storage's own guide says so |
 
-With none set the server runs without backups and says so in its log each time it starts.
+With none set the server runs without a bucket and says so in its log each time it starts.
 
-The bucket holds the whole board, the credentials of your devices (as hashes) included, so keep it private. Two things
-aren't in it: your variables, and images pasted into tasks, which are only on the volume.
+The bucket holds the whole board, the credentials of your devices (as hashes) included, so keep it private. Your variables
+aren't in it: keep the cookie secret somewhere safe too.
+
+### Backing up to GitHub
+
+1. Open **Settings → Board → Data** and click **Connect…** beside GitHub.
+2. Click **New repository on GitHub** and make a **private** one, then paste its address. The repository your desktop app
+   backs up to works too: each board has its own folder in it.
+3. Copy the key the dialog shows, click **Add a deploy key on GitHub**, paste it and tick **Allow write access**.
+4. Click **Check the key**, then **Next** and **Back up now**.
+
+The server then backs up every hour if something changed. The key opens that repository only, and deleting it on GitHub cuts
+the server off. **Restore…** in the same place brings back tasks or the whole board from any backup. Devices aren't in this
+backup, so add them again on a new server.
+
+**Replace key…** makes a new key. You need it if you change the cookie secret, which the key is encrypted with.
 
 ### Bringing the board back
 
 Start the server with the same variables and an **empty volume**. It finds no board there, takes the one from the bucket
-and goes on copying to it. Images pasted into tasks don't come back this way.
+and goes on copying to it. Pasted images follow in
+the background.
 
 You can move to another machine like this too. Stop the old server first, since two that write to one folder of a bucket
-spoil the backup, and copy the `attachments` folder from the old volume to the new one to keep the images.
+spoil the backup.
 
 If the bucket can't be read, the server doesn't start. It would otherwise begin an empty board in its place.
+
+**From GitHub, without a bucket:**
+
+1. Start a new server and [connect the same repository](#backing-up-to-github), with the new key it shows. Give it a folder
+   name that isn't there yet, such as `cortex-new`: the old board still has `cortex`.
+2. Click **Restore…**, pick the old folder under **Machine**, then **Whole board**, and answer **Yes: take over cortex/**.
+   The new server then backs up to the old folder.
+3. Add your devices again. `cortex-new` stays in the repository, and you can delete it there.
 
 ### Going back to an earlier time
 

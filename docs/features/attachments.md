@@ -78,6 +78,18 @@ shows as a dashed pill reading "On <machine>, not here yet" for a held task and 
 (`missingImage.logic.ts`), an inline image falls back to that pill, thumbnails leave it out, and the preview (which reads the task's detail for its revision) shows the same words
 instead of a broken image until it loads.
 
+## In a cloud server's bucket
+
+[Cortex](cortex.md#the-image) with a bucket copies each image there as well, since Litestream copies only the database.
+`integrations/bucket/index.ts` looks every five seconds for images that aren't copied, and tries again a minute after a
+failure. They are in a folder beside the database's, `<ABOARD_BUCKET_PATH>-images/<id>.<ext>`, so neither program touches
+the other's files. The `image_copies` table records what is there, and is compared with the bucket at startup and daily.
+
+- **Back on an empty volume**, the database comes first and its images after it, in the background. One that a page or a
+  machine asks for before then is fetched at once (`bringImage`).
+- **A deleted image** stays in the bucket for seven days, as far back as the database there can be taken, so a board from
+  before the deletion finds it.
+
 ## Backup
 
 The rows go in the task's JSON (`task_attachments`); the files are copied next to the JSON as
@@ -107,6 +119,7 @@ A row whose ids aren't ids is never turned into a path. See [backup.md](backup.m
 | `apps/server/src/services/attachments.ts`            | Upload (also from file paths), read, claim, resolve and claim a launch's images, delete files, sweep |
 | `apps/server/src/http/routes/attachments.ts`         | `POST /api/attachments`, `GET /api/attachments/:id`           |
 | `apps/server/src/db/migrations/024_task_attachments.sql` | The table                                                 |
+| `apps/server/src/services/imageCopies.ts`, `integrations/bucket/` | The copies in a cloud server's bucket            |
 | `apps/server/src/services/backup/files.ts`           | Copying images into and out of a backup folder                |
 | `apps/web/src/lib/attachments.ts`, `.logic.ts`       | Shrinking before upload                                       |
 | `apps/web/src/components/attachments/`               | Paste hook, pill, thumbnails, inline image, preview dialog    |

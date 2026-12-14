@@ -54,6 +54,12 @@ export interface AttachmentsService {
    * resolve here. Sent again, it changes nothing.
    */
   adopt(input: UploadInput & { id: string; taskId: string }): TaskAttachment;
+  /** The images whose files aren't on this server's disk: a board brought back from its bucket starts with none. */
+  withoutFiles(): TaskAttachment[];
+  /** Whether the image is on the board and its file isn't on disk. */
+  lacksFile(id: string): boolean;
+  /** Puts back the file of an image that has none. Refuses bytes that aren't that image's. */
+  putFile(id: string, bytes: Uint8Array): void;
   /** Deletes images and their files, for undoing an upload whose follow-up failed. */
   discard(ids: readonly string[]): void;
   /** The task's images with their absolute paths on disk, for agents that can open files. */
@@ -155,6 +161,11 @@ export function createAttachmentsService(
     return attachment;
   };
 
+  const lacksFile = (attachment: TaskAttachment): boolean => {
+    const path = pathOf(attachment);
+    return path !== null && !existsSync(path);
+  };
+
   /** Moves an unclaimed image's file and row to the task; one already claimed (or gone) is left alone. */
   const moveToTask = (id: string, taskId: string) => {
     const attachment = repos.attachments.get(id);
@@ -247,6 +258,26 @@ export function createAttachmentsService(
         throw error;
       }
       return stored;
+    },
+
+    withoutFiles: () => repos.attachments.all().filter(lacksFile),
+
+    lacksFile(id) {
+      const attachment = repos.attachments.get(id);
+      return attachment !== null && lacksFile(attachment);
+    },
+
+    putFile(id, bytes) {
+      // Read now: an unclaimed image may have got a task, and with it another folder, while its bytes were on the way.
+      const attachment = get(id);
+      const path = pathOf(attachment);
+      if (!path || bytes.length !== attachment.size || !matchesMime(attachment.mime, bytes)) {
+        throw new AppError("VALIDATION", `Those aren't the bytes of the image ${attachment.filename}`);
+      }
+      mkdirSync(join(path, ".."), { recursive: true });
+      // Moved into place, so nobody is served half of it.
+      writeFileSync(`${path}.part`, bytes);
+      renameSync(`${path}.part`, path);
     },
 
     discard(ids) {
