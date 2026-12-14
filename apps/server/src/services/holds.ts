@@ -1,4 +1,5 @@
 import {
+  type AttentionRequest,
   SAIL_ACTIVE_STATUSES,
   ChangeLogFormatError,
   isRetried,
@@ -26,7 +27,7 @@ import {
   type Requester,
   type TaskState,
 } from "@repo/contracts";
-import type { HeldEditRecord, HoldRecord, LostHoldRecord } from "../db/repos/holds.ts";
+import type { HeldEditRecord, HoldRecord, LostHoldRecord, ReplacedHoldRecord } from "../db/repos/holds.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import type { RanOnRecord, TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
@@ -69,6 +70,23 @@ const ranOnOf = (machine: MachineRecord): RanOnRecord => ({
   machineId: machine.id,
   name: machine.name,
   prefix: machine.prefix,
+});
+
+/** The flag on a started task whose machine was replaced. A question an agent had asked stays readable under it. */
+const lostWork = (
+  machine: string,
+  branch: string | null,
+  standing: AttentionRequest | null,
+  requestedAt: string,
+): AttentionRequest => ({
+  actor: BOARD_ACTOR,
+  requestedAt,
+  message:
+    `${machine} was replaced by a new install, so work on this that was never pushed is gone. It goes on there from ` +
+    `${branch ? `what was last pushed to ${branch}` : "what was last pushed, if anything was"}, ` +
+    "on a new branch, once its project is set up there. Sail is off for it and nothing starts by itself: look at what " +
+    "is there, then start it again." +
+    (standing ? `\n\n${standing.actor} had asked: ${standing.message}` : ""),
 });
 
 /** Where the board is in a machine's log, and what the machine numbers tasks with. */
@@ -130,6 +148,16 @@ export interface HoldsService {
    * fresh one, or they have given it up.
    */
   unforked(taskId: string): LostHoldRecord[];
+  /**
+   * The machine's install is being replaced: what the old one held comes back as the board last knew it, still set to
+   * run there. A started task has Sail turned off, is flagged for what the old install never pushed, and waits to go to
+   * the new one on a fork (`replacedOn`). The rest is as it was before the machine had it.
+   */
+  comeBackReplaced(machineId: string, actor: string): void;
+  /** The task was with an install that was replaced, and hasn't gone on on a fresh branch since; null otherwise. */
+  replaced(taskId: string): ReplacedHoldRecord | null;
+  /** Those that go to the machine's new install by themselves. */
+  replacedOn(machineId: string): ReplacedHoldRecord[];
   /** The machine's loss of the task, until it has given its copy up; null when it didn't lose it. */
   lost(taskId: string, machineId: string): LostHoldRecord | null;
   /**
@@ -547,6 +575,40 @@ export function createHoldsService(
         dropHold(taskId, machine, actor, { forced: true }, fx);
       });
     },
+
+    comeBackReplaced(machineId, actor) {
+      core.write((fx) => {
+        const machine = machineOf(machineId);
+        const replacedAt = core.now().toISOString();
+        for (const { taskId, branch } of holds.forMachine(machineId)) {
+          const task = repos.tasks.getAny(taskId);
+          const started = task?.archivedAt === null && (task.status === "in_progress" || task.status === "review");
+          if (started) {
+            deps.endMachineRuns?.(machineId, `${machine.name} was replaced by a new install`, taskId);
+            holds.setReplaced({ taskId, machineId, replacedAt, branch, handOver: true });
+          }
+          endHold(taskId, machine, true);
+          if (!task) continue;
+          const sailOff = started && task.sail === true;
+          const runsOn = task.runOn ?? repos.projects.get(task.projectId)?.runOn;
+          repos.tasks.update({
+            ...task,
+            ...(runsOn === machineId || task.status === "done" ? {} : { runOn: machineId }),
+            ...(started ? { attentionRequest: lostWork(machine.name, branch, task.attentionRequest, replacedAt) } : {}),
+            ...(sailOff ? { sail: false } : {}),
+          });
+          fx.log(taskId, actor, "machine_replaced", { machine: machine.name, started, branch, sailOff });
+          fx.task(taskId);
+        }
+        // What it had lost before and not let go of: it never will, and may still push there all the same.
+        for (const lost of holds.unforkedBy(machineId)) {
+          holds.setReplaced({ taskId: lost.taskId, machineId, replacedAt, branch: lost.branch, handOver: false });
+        }
+        for (const taskId of holds.lostBy(machineId)) holds.deleteLost(taskId, machineId);
+      });
+    },
+    replaced: (taskId) => holds.replaced(taskId),
+    replacedOn: (machineId) => holds.replacedOn(machineId).filter((hold) => hold.handOver),
 
     lost: (taskId, machineId) => holds.lost(taskId, machineId),
     unforked: (taskId) => holds.unforked(taskId),

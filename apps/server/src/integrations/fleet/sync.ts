@@ -93,7 +93,7 @@ export type CallTool = (params: CallToolParams) => Promise<CallToolReply>;
 
 export interface FleetSyncDeps {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "list" | "can" | "updatesWithApp" | "refresh" | "check">;
+  fleet: Pick<FleetIntegration, "request" | "list" | "can" | "updatesWithApp" | "refresh" | "check" | "checkouts">;
   /** What a machine needs before it works on a task: the board's settings, and the task's images. */
   work?: Pick<RemoteWork, "syncSettings" | "observeSettings" | "sendImages" | "fetchImages" | "unpushed">;
   /** Sends a machine the board's Sail when it changed, so it runs the tasks it holds by it. */
@@ -173,6 +173,12 @@ export interface FleetSync {
    * holds. The task stays there. Throws CONFLICT for a machine that can't be reached, or is too old for it.
    */
   stopHeld(taskId: string): Promise<StoppedWork | null>;
+  /**
+   * Hands a machine the started tasks its old install had, now that another has its place
+   * (fleet.md#replacing-a-machine): each on a fork, once its project is set up there. Nothing starts on one by itself.
+   * Asked whenever the machine is reached, so one that can't go yet goes later, after a restart too. Never throws.
+   */
+  handOverReplaced(machineId: string): Promise<void>;
   /** Asks a machine which branch each unfinished task it holds is on, for a reassign while it is away. Never throws. */
   readBranches(machineId: string): Promise<void>;
   /**
@@ -309,7 +315,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    */
   async function syncReferences(machineId: string): Promise<void> {
     const body = JSON.stringify(services().holds.referencesFor(machineId));
-    const text = `${services().fleet.get(machineId).version ?? ""}\n${body}`;
+    const { version, instanceId } = services().fleet.get(machineId);
+    const text = `${instanceId}\n${version ?? ""}\n${body}`;
     if (sentReferences.get(machineId) === text) return;
     const res = await deps.fleet.request(machineId, FLEET_REFERENCES_PATH, {
       method: "PUT",
@@ -343,6 +350,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     await sendInOrder(machineId);
     await syncReferences(machineId).catch(() => {});
     const position = services().holds.position(machineId);
+    const { instanceId } = services().fleet.get(machineId);
     const wait = opts.wait ?? 0;
     const query = new URLSearchParams({
       after: String(position.appliedLogId),
@@ -364,6 +372,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     // Last before they are applied, and looked at again after each wait: another may have started meanwhile.
     const onItsWay = () => changes.entries.map(({ taskId }) => arriving.get(taskId)).find(Boolean);
     for (let on = onItsWay(); on; on = onItsWay()) await on;
+    // Another install has the machine's place since this was asked: the answer is the old one's.
+    if (services().fleet.get(machineId).instanceId !== instanceId) {
+      throw new AppError("CONFLICT", "The machine was replaced while its log was read");
+    }
     const result = services().holds.apply(machineId, changes, byRemote);
     // Said once per entry: the loop comes back to it until the board can read it.
     if (result.error && unreadable.get(machineId) !== result.appliedLogId) {
@@ -493,9 +505,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const active = linked.filter((b) => !b.inactive);
     const over = new Set(linked.filter((b) => b.inactive).map((b) => b.name));
     // As the board last saw them, which may be from before their pull request merged.
-    const seen = [holds.get(task.id)?.branch, ...holds.unforked(task.id).map((lost) => lost.branch)].filter(
-      (name): name is string => !!name,
-    );
+    const seen = [
+      holds.get(task.id)?.branch,
+      ...holds.unforked(task.id).map((lost) => lost.branch),
+      holds.replaced(task.id)?.branch,
+    ].filter((name): name is string => !!name);
     const worked = [...(report?.branches ?? []), ...seen.filter((name) => !over.has(name))];
     const named = active.map((b) => b.name);
     // An open pull request's, or the fresh branch of an earlier hand-over: what the task's work is meant to go to.
@@ -537,17 +551,22 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   }
 
   /**
-   * The fork for a task the board holds that a machine lost and hasn't given up yet (it was taken back without it): that
-   * one may still push to the branch. Null when none is left once those that can be asked have let go.
+   * The fork for a task the board holds that a machine lost and hasn't given up yet (it was taken back without it, or the
+   * machine's install was replaced): that one may still push to the branch. Null when none is left once those that can be
+   * asked have let go.
    */
   async function forkFromLost(task: TaskSummary, machine: { id: string; name: string }): Promise<HandoverFork | null> {
     for (const { machineId } of services().holds.unforked(task.id)) await settleLoss(task.id, machineId);
-    const [latest] = services().holds.unforked(task.id);
+    const [lost] = services().holds.unforked(task.id);
+    const replaced = services().holds.replaced(task.id);
+    const losses = [
+      ...(lost ? [{ machineId: lost.machineId, at: lost.lostAt }] : []),
+      ...(replaced ? [{ machineId: replaced.machineId, at: replaced.replacedAt }] : []),
+    ];
+    const latest = losses.toSorted((a, b) => b.at.localeCompare(a.at))[0];
     if (!latest) return null;
     await assertTakesForks(machine);
-    return forkOf(services().tasks.summary(task.id), services().fleet.get(latest.machineId).name, {
-      since: latest.lostAt,
-    });
+    return forkOf(services().tasks.summary(task.id), services().fleet.get(latest.machineId).name, { since: latest.at });
   }
 
   /** What follows a hand-over and must not undo it: the task's images, and a word on work the machine can't see. */
@@ -904,6 +923,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (fetched.code !== 0) log.warn(`Couldn't fetch ${root} after taking ${taskLabel(task)} back: ${fetched.stderr}`);
   }
 
+  /** Machines whose replaced install's tasks are being handed over now. */
+  const resuming = new Set<string>();
+  /** Per task of those, when its hand-over last failed. */
+  const resumeFailedAt = new Map<string, number>();
   /** Machines a hand-back pass is going for: one at a time, since a release reads the log itself. */
   const handingBack = new Set<string>();
   /** Per task, when the machine last refused to give it back, so a busy task isn't asked after every read. */
@@ -976,6 +999,37 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       log.warn(`[fleet] couldn't hand finished tasks back: ${messageOf(error)}`);
     } finally {
       handingBack.delete(machineId);
+    }
+  }
+
+  async function handOverReplaced(machineId: string): Promise<void> {
+    if (resuming.has(machineId)) return;
+    resuming.add(machineId);
+    try {
+      for (const { taskId } of services().holds.replacedOn(machineId)) {
+        const task = services().tasks.summary(taskId);
+        // Taken elsewhere, finished or put back since: whoever goes on with it starts from the fork all the same.
+        const goesOn = task.status === "in_progress" || task.status === "review";
+        if (!goesOn || task.hold || task.archivedAt !== null || task.manual || isUnapproved(task)) continue;
+        const project = services().projects.get(task.projectId);
+        if ((task.runOn ?? project.runOn) !== machineId || !connectedTo(machineId)) continue;
+        const failed = resumeFailedAt.get(taskId);
+        if (failed !== undefined && now().getTime() - failed < HAND_BACK_RETRY_MS) continue;
+        // Until the user has chosen its folder there, it waits here.
+        const setUp = deps.fleet.checkouts(machineId)?.some((c) => c.projectId === project.id && c.state === "ready");
+        if (!setUp && !deps.fleet.updatesWithApp(machineId) && (await repositoryOf(project, deps.runGit))) continue;
+        try {
+          await handOverOne(taskId, machineId, HAND_BACK_ACTOR);
+          resumeFailedAt.delete(taskId);
+        } catch {
+          // Said in the log by the hand-over itself.
+          resumeFailedAt.set(taskId, now().getTime());
+        }
+      }
+    } catch (error) {
+      log.warn(`[fleet] couldn't hand over what a replaced machine had: ${messageOf(error)}`);
+    } finally {
+      resuming.delete(machineId);
     }
   }
 
@@ -1104,6 +1158,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     reassign,
     stopHeld,
     readBranches,
+    handOverReplaced,
     handingOver: (taskId) => handing.has(taskId),
 
     async handOver(taskId, machineId, actor, opts = {}) {

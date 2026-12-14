@@ -31,6 +31,8 @@ export interface JoinCodesService {
   take(input: JoinInput, peer: string | null): { device: Device; token: string };
   /** The machine connected with the credential a code was swapped for. Nothing happens for any other credential. */
   joined(deviceId: string, machine: { id: string; name: string }): void;
+  /** The install that joined as the machine `id` has another machine's place now. */
+  replaced(id: string, machine: { id: string; name: string }): void;
 }
 
 interface Entry {
@@ -117,6 +119,10 @@ export function createJoinCodesService(
       if (!entry?.machine) return;
       entry.state = "joined";
       entry.machine = { ...entry.machine, id, name };
+    },
+
+    replaced(gone, { id, name }) {
+      for (const entry of entries) if (entry.machine?.id === gone) entry.machine = { ...entry.machine, id, name };
     },
   };
 }

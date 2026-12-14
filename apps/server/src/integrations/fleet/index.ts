@@ -100,6 +100,11 @@ export interface FleetIntegration {
   update(id: string, input: UpdateMachineInput): Machine;
   /** Unpairs (telling the runner when it can be reached) and forgets the machine. The runner stays installed there. */
   remove(id: string): Promise<void>;
+  /**
+   * Puts the install of `fresh`, a machine that joined as another, in the place of the machine `id`, whose old install is
+   * gone (fleet.md#replacing-a-machine). Throws CONFLICT, with what to do, when it can't.
+   */
+  replace(id: string, fresh: { id: string; instanceId: string }, actor: string): Machine;
   /** Tries every route now, whatever their waits. */
   check(id: string): Promise<Machine>;
   /**
@@ -264,6 +269,17 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
   const targetOf = (machine: MachineRecord, url: string): MachineTarget => ({ instanceId: machine.instanceId, url });
 
+  /** Runs the machine itself says are going count too: the board may not have heard of one yet. */
+  const replaceRefusal = (old: MachineRecord, fresh: MachineRecord): string | null =>
+    deps.services().replacements.refusal(old, fresh) ??
+    ((live.get(fresh.id)?.status?.runsInFlight ?? 0) > 0
+      ? `${fresh.name} has a run going. Wait until it has finished.`
+      : null);
+  const replacesOf = (record: MachineRecord): Machine["replaces"] => {
+    const old = deps.services().replacements.candidate(record);
+    return old && { id: old.id, name: old.name, refusal: replaceRefusal(old, record) };
+  };
+
   const compose = (record: MachineRecord): Machine => {
     const entry = live.get(record.id);
     const state: LinkState = entry?.link.state() ?? {
@@ -308,6 +324,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
+      replaces: replacesOf(record),
       ...demoReports.get(record.id),
     };
   };
@@ -868,6 +885,32 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
       fleet().remove(id);
       changed();
+    },
+
+    replace(id, fresh, actor) {
+      const old = fleet().get(id);
+      const joining = fleet()
+        .list()
+        .find((m) => m.id === fresh.id);
+      const busy = joining && replaceRefusal(old, joining);
+      if (busy) throw new AppError("CONFLICT", busy);
+      const { machine, revoked } = deps.services().replacements.replace(id, fresh, actor);
+      // Done already, by the click before this one.
+      if (!joining) return compose(machine);
+      for (const deviceId of revoked) deps.connections.drop(deviceId, "Another install has this machine's place.");
+      deps.secrets.remove(old.instanceId);
+      // Nothing of what either said of itself holds for the record as it is now.
+      for (const gone of [joining.id, id]) {
+        closeLink(live.get(gone));
+        live.delete(gone);
+      }
+      if (!machine.disconnectedAt) deps.onHeard?.(id);
+      startLink(machine);
+      logInfo(log, "fleet", `${machine.name} was replaced by the install that had joined as ${joining.name}`);
+      // What waited for a task the old install held (an archive, a delete, a move) is due now.
+      deps.services().heldIntents.applyDue();
+      changed();
+      return compose(machine);
     },
 
     async check(id) {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -31,7 +31,8 @@ import { runConnectCommand } from "../../connectCli.ts";
 import { openDatabase } from "../../db/database.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { STAND_IN_OWNER } from "../../signInConfig.ts";
-import { git } from "../../test/gitRepo.ts";
+import { createGitFixture, git } from "../../test/gitRepo.ts";
+import { defaultRunGit } from "../backup.ts";
 import { withoutProcesses } from "../../test/harness.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
 import { asRequester } from "../../services/requester.ts";
@@ -1182,6 +1183,108 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await until(() => expect([limitOn("bridge"), limitOn("engine")]).toEqual([10, 2]));
     services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 3 });
     await until(() => expect([limitOn("bridge"), limitOn("engine")]).toEqual([10, 3]));
+  });
+});
+
+describe("a wiped machine of a board in the cloud", { timeout: 60_000 }, () => {
+  it("gets its place back: approvals, what it had started, and no way in for the old install, across a restart", async () => {
+    const config = serverConfig({
+      role: "cortex",
+      signIn: {
+        provider: { kind: "stand-in" },
+        ownerEmail: STAND_IN_OWNER,
+        redirectUrl: null,
+        cookieSecret: "a cookie secret that only tests use",
+      },
+    });
+    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    const first = await startServer(config, withoutProcesses({ log: quiet }));
+    const { services, integrations } = first.ctx;
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const repo = createGitFixture();
+    cleanups.push(() => repo.cleanup());
+    // Its origin goes by the project's address, and git fetches and pushes to the folder.
+    const folder = join(repo.root, "fresh-app");
+    git(repo.root, "clone", "--quiet", repo.origin, folder);
+    git(folder, "config", `url.${repo.origin}.insteadOf`, "git@github.com:acme/app.git");
+    git(folder, "remote", "set-url", "origin", "git@github.com:acme/app.git");
+
+    const joins = async (board: RunningServer) => {
+      const runner = await start({ role: "runner", userHome: repo.root }, { sailGit: defaultRunGit });
+      runner.ctx.services.settings.update({ machineName: "engine" });
+      const { code, id } = board.ctx.services.joinCodes.create();
+      const out = { out: () => {}, readSecret: () => Promise.reject(new Error("Nothing should be read")) };
+      expect(await runConnectCommand([board.url, code], { config: runner.ctx.config as Config, ...out })).toBe(0);
+      await until(() => expect(board.ctx.services.joinCodes.get(id).state).toBe("joined"));
+      return { runner, id: board.ctx.services.joinCodes.get(id).machine!.id!, code: id };
+    };
+    const copied = {
+      id: project.id,
+      title: "App",
+      remote: "github.com/acme/app",
+      remoteUrl: "git@github.com:acme/app.git",
+    };
+    /** The project's folder on the machine, and the board knowing of it. */
+    const setUp = async (board: RunningServer, machine: { runner: RunningServer; id: string }) => {
+      machine.runner.ctx.services.workingCopies.setCheckout(copied, folder);
+      await board.ctx.integrations.fleet.check(machine.id);
+      await until(() => expect(board.ctx.integrations.machineProjects.state(machine.id, project.id)).toBe("ready"));
+    };
+    const old = await joins(first);
+    await setUp(first, old);
+    const oldToken = createConnectionFile(homeOf(old.runner)).read()!.token;
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const planned = (title: string, runOn: string) =>
+      asOwner(() => {
+        const { id } = services.tasks.create({ projectId: project.id, title, plan });
+        services.tasks.setRunOn(id, runOn, "user");
+        return id;
+      });
+    const waiting = planned("Not started", old.id);
+    const begun = planned("Started", old.id);
+    await integrations.fleetSync.handOver(begun, old.id, "user");
+    old.runner.ctx.services.tasks.move(begun, { status: "in_progress" }, "claude");
+    await until(() => expect(services.tasks.summary(begun).status).toBe("in_progress"));
+    await old.runner.close();
+    await until(() => expect(machinesOf(first)[0]?.connection).not.toBe("connected"));
+
+    const fresh = await joins(first);
+    await setUp(first, fresh);
+    const forFresh = planned("Set to the new one", fresh.id);
+    // Its folder is gone again by the time it takes the old one's place.
+    const moved = join(repo.root, "elsewhere");
+    renameSync(folder, moved);
+    await first.ctx.integrations.fleet.check(fresh.id);
+    await until(() => expect(integrations.machineProjects.state(fresh.id, project.id)).not.toBe("ready"));
+    const offered = () => machinesOf(first).find((m) => m.id === fresh.id)!;
+    expect(offered()).toMatchObject({ name: "engine 2", replaces: { id: old.id, name: "engine" } });
+    services.disconnects.disconnected(old.id);
+    expect(offered().replaces?.refusal).toBeNull();
+    const { instanceId } = fresh.runner.ctx;
+    asOwner(() => integrations.fleet.replace(old.id, { id: fresh.id, instanceId }, "user"));
+
+    expect(services.joinCodes.get(fresh.code).machine).toMatchObject({ id: old.id, name: "engine" });
+    for (const id of [waiting, begun, forFresh]) {
+      expect(services.tasks.summary(id)).toMatchObject({ runOn: old.id, gate: { needed: false } });
+    }
+    // An agent's next touch doesn't pass for a change of machine either.
+    const agent = { kind: "client" as const, id: "agent", name: "laptop" };
+    asRequester(agent, () => services.tasks.update(forFresh, { labels: ["ui"] }, "agent"));
+    expect(services.tasks.summary(forFresh).gate?.needed).toBe(false);
+    expect(await upgradeStatus(`${first.url}${FLEET_CONNECT_PATH}`, oldToken)).toBe(401);
+    await until(() => expect(machinesOf(first)).toMatchObject([{ id: old.id, connection: "connected" }]));
+    expect(services.tasks.summary(begun).hold).toBeNull();
+
+    // The board restarts before the project's folder is chosen there.
+    await first.close();
+    const second = await start({ ...config, port: first.port });
+    expect(await connected(second)).toMatchObject({ id: old.id, name: "engine", instanceId });
+    renameSync(moved, folder);
+    await setUp(second, { runner: fresh.runner, id: old.id });
+    await until(() => expect(second.ctx.services.tasks.summary(begun).hold?.machineId).toBe(old.id));
+    expect(second.ctx.services.tasks.summary(begun)).toMatchObject({ status: "in_progress", gate: { needed: false } });
+    expect(second.ctx.services.holds.replaced(begun)).toBeNull();
+    expect(fresh.runner.ctx.services.tasks.summary(begun).status).toBe("in_progress");
   });
 });
 

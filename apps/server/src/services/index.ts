@@ -46,6 +46,7 @@ import { createDevicesService } from "./devices.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
 import { createFleetService } from "./fleet.ts";
+import { createReplacementsService } from "./replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
 import { createPlans, type PlansModule } from "./plans.ts";
 import { createProjectsService } from "./projects.ts";
@@ -295,6 +296,7 @@ export function createServices(deps: ServiceDeps): Services {
 
   const devices = createDevicesService(core);
   const fleet = createFleetService(core);
+  const joinCodes = createJoinCodesService(core, { devices, fleet });
   all = {
     projects,
     tasks: tasks.service,
@@ -319,7 +321,7 @@ export function createServices(deps: ServiceDeps): Services {
     fleetAuth: createFleetAuthService(core),
     devices,
     fleet,
-    joinCodes: createJoinCodesService(core, { devices, fleet }),
+    joinCodes,
     holds: createHoldsService(core, {
       projects,
       approvals,
@@ -334,6 +336,12 @@ export function createServices(deps: ServiceDeps): Services {
     }),
     approvals,
     disconnects: createDisconnectsService(core, { tasks: () => all!.tasks }),
+    replacements: createReplacementsService(core, {
+      devices,
+      joinCodes,
+      holds: () => all!.holds,
+      sail: () => all!.sail,
+    }),
     heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,
     runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),

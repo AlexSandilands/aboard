@@ -174,7 +174,8 @@ describe("the path a machine joins at", () => {
     const { join } = setup();
     expect((await join("x".repeat(5_000))).status).toBe(413);
     expect((await join(12345678)).status).toBe(400);
-    expect((await join("K7P4-9QXM", { instanceId: "not an id" })).status).toBe(400);
+    const noId = "not-an-id-at-all" satisfies `${string}-${string}-${string}-${string}-${string}`;
+    expect((await join("K7P4-9QXM", { instanceId: noId })).status).toBe(400);
   });
 
   it("isn't a runner's", async () => {
@@ -199,6 +200,13 @@ describe("who may make a join code", () => {
       expect([kind, (await as("GET", `${JOIN_CODES_PATH}/${id}`)).status]).toEqual([kind, 403]);
       expect([kind, (await as("DELETE", `${JOIN_CODES_PATH}/${id}`)).status]).toEqual([kind, 403]);
     }
+    const body = JSON.stringify({ machineId: "b", instanceId: h.instanceId });
+    const { token } = h.services.devices.add({ kind: "client", name: "agent" });
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    expect((await h.request("/api/fleet/a/replace", { method: "POST", headers, body })).status).toBe(403);
+    expect((await browser.request("/api/fleet/a/replace", { method: "POST", json: JSON.parse(body) })).status).toBe(
+      404,
+    );
     expect(h.services.joinCodes.get(id).state).toBe("waiting");
     expect((await browser.request(`${JOIN_CODES_PATH}/${id}`)).status).toBe(200);
     expect((await browser.request(`${JOIN_CODES_PATH}/${id}`, { method: "DELETE" })).status).toBe(204);

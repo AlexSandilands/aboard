@@ -335,6 +335,10 @@ export function createSailRunsRepo(sql: Sql) {
     clearUnreachable(id: string): void {
       sql.run("UPDATE sail_runs SET unreachable_machine_id = NULL WHERE id = ?", id);
     },
+    /** None of the runs given up on because `machineId` couldn't be reached can be read there any more. */
+    forgetUnreachable(machineId: string): void {
+      sql.run("UPDATE sail_runs SET unreachable_machine_id = NULL WHERE unreachable_machine_id = ?", machineId);
+    },
     /** The failed runs given up on because `machineId` couldn't be reached, oldest first. */
     unreachableOn(machineId: string): SailRun[] {
       return sql

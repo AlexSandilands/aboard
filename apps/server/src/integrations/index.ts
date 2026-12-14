@@ -716,7 +716,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     releaseUrl: deps.config.releaseUrl ?? null,
     // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs
     // ended.
-    onConnected: (machineId) => void reattacher.correct(machineId),
+    onConnected: (machineId) => {
+      void reattacher.correct(machineId);
+      void fleetSync.handOverReplaced(machineId);
+    },
     onHeard: (machineId) => contact.heard(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
