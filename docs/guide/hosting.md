@@ -299,6 +299,14 @@ spoil the backup.
 
 If the bucket can't be read, the server doesn't start. It would otherwise begin an empty board in its place.
 
+**From GitHub, without a bucket:**
+
+1. Start a new server and [connect the same repository](#backing-up-to-github), with the new key it shows. Give it a folder
+   name that isn't there yet, such as `cortex-new`: the old board still has `cortex`.
+2. Click **Restore…**, pick the old folder under **Machine**, then **Whole board**, and answer **Yes: take over cortex/**.
+   The new server then backs up to the old folder.
+3. Add your devices again. `cortex-new` stays in the repository, and you can delete it there.
+
 ### Going back to an earlier time
 
 The bucket keeps the last seven days, to within about half a minute. With Docker Compose, in the

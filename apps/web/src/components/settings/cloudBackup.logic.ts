@@ -1,4 +1,11 @@
-import { BRAND, deployKeyFailure, type BucketStatus, type CloudBackups, type DeployKeyCheck } from "@repo/contracts";
+import {
+  BRAND,
+  deployKeyFailure,
+  type BackupStatus,
+  type BucketStatus,
+  type CloudBackups,
+  type DeployKeyCheck,
+} from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import type { RemoteVerdict } from "./backupSetup.logic";
 
@@ -69,6 +76,20 @@ export function backupProblem(error: string): string {
     case "error":
       return error;
   }
+}
+
+/**
+ * How connecting a repository, or giving it a new key, ended. A run without an error leaves the repository up to date,
+ * whether or not it had anything to push: one connected again often has it all.
+ */
+export function connectOutcome(status: BackupStatus, repository: string): RemoteVerdict {
+  return status.lastError
+    ? {
+        ok: false,
+        tone: "error",
+        message: `The backup failed, and is tried again by itself. ${backupProblem(status.lastError)}`,
+      }
+    : { ok: true, tone: "success", message: `The board is backed up to ${repository}.` };
 }
 
 /** What the folder's name leads to: what is already in the repository, and a name another board has. */

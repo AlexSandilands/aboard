@@ -16,9 +16,9 @@ import { Spinner } from "~/components/ui/spinner";
 import { useCopy } from "~/hooks/useCopy";
 import { api } from "~/lib/api";
 import { queryKeys } from "~/state/queries";
-import { firstBackupOutcome, type RemoteVerdict } from "./backupSetup.logic";
+import type { RemoteVerdict } from "./backupSetup.logic";
 import { Verdict } from "./BackupSetupDialog";
-import { folderVerdict, keyVerdict, NEW_REPOSITORY_URL, PUBLIC_REPOSITORY } from "./cloudBackup.logic";
+import { connectOutcome, folderVerdict, keyVerdict, NEW_REPOSITORY_URL, PUBLIC_REPOSITORY } from "./cloudBackup.logic";
 
 const post = <T,>(path: string, body: unknown) => api<T>(`${CLOUD_BACKUPS_PATH}/${path}`, { method: "POST", body });
 
@@ -48,7 +48,7 @@ export function CloudBackupDialog({ replacing, onClose }: { replacing: string | 
     mutationFn: (machineName: string) => post<BackupStatus>("connect", { machineName }),
     onSuccess: (status) => {
       queryClient.setQueryData(queryKeys.backupStatus, status);
-      setOutcome(firstBackupOutcome(status, "github"));
+      setOutcome(connectOutcome(status, makeKey.data?.repository ?? "GitHub"));
     },
     onSettled: () => {
       for (const queryKey of [queryKeys.cloudBackups, queryKeys.settings]) {
@@ -231,6 +231,8 @@ export function CloudBackupDialog({ replacing, onClose }: { replacing: string | 
           ) : (
             <Button
               variant="ghost"
+              // The answer would be shown for the repository chosen next.
+              disabled={checkKey.isPending}
               onClick={() => {
                 makeKey.reset();
                 checkKey.reset();

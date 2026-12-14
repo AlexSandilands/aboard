@@ -9,7 +9,10 @@ import type { BucketStore } from "./s3.ts";
 
 /** Litestream's files for single syncs, the newest of which are always kept: `0` on disk, `0000` in the bucket. */
 const CHANGE = /^[0-9a-f]{16}-([0-9a-f]{16})\.ltx$/;
-/** How long a change may take to get there before it counts as stuck. Litestream sends them every second. */
+/**
+ * How long a change may take to get there before it counts as stuck, and Litestream to make its folder after a start.
+ * It sends changes every second.
+ */
 const STUCK_MS = 60_000;
 
 const lastChange = (names: readonly string[]): { name: string; change: string } | null => {
@@ -31,6 +34,8 @@ export async function readDatabaseCopy(deps: {
   dbPath: string;
   bucket: Pick<BucketConfig, "path">;
   store: Pick<BucketStore, "list">;
+  /** When this server started. */
+  startedAt: Date;
   now: Date;
 }): Promise<DatabaseCopy> {
   const local = join(dirname(deps.dbPath), `.${basename(deps.dbPath)}-litestream`, "ltx", "0");
@@ -48,9 +53,12 @@ export async function readDatabaseCopy(deps: {
   const newest = lastChange(files.map((file) => file.key));
   const lastCopiedAt = files.find((file) => file.key === newest?.name)?.lastModified || null;
   if (!running) {
+    const starting = deps.now.getTime() - deps.startedAt.getTime() < STUCK_MS;
     return {
       lastCopiedAt,
-      problem: "Litestream isn't running beside this server, so the database isn't copied. The Docker image runs it.",
+      problem: starting
+        ? null
+        : "Litestream isn't running beside this server, so the database isn't copied. The Docker image runs it.",
     };
   }
   const behind = here !== null && here.change > (newest?.change ?? "");

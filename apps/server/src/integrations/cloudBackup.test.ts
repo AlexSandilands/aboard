@@ -227,6 +227,18 @@ describe("a cloud server's GitHub backup", { timeout: PROCESS_TEST_TIMEOUT }, ()
     expect(filesOn(github, "kay/new")).toContain("cortex/manifest.json");
   });
 
+  it("has nothing to push, and no error, when an unchanged board is connected again", async () => {
+    const { github, integrations, connect } = setup();
+    github.createRepository(REPO);
+    await connect();
+    const before = git(github.folderOf(REPO), "rev-parse", "main");
+    await integrations.disconnectCloudBackup();
+    const status = await connect();
+    expect(status).toMatchObject({ lastError: null, lastPushAt: null });
+    expect(status.lastSuccessAt).toBe(status.lastRunAt);
+    expect(git(github.folderOf(REPO), "rev-parse", "main")).toBe(before);
+  });
+
   it("never gives the private key away", async () => {
     const { github, db, request, connect, warnings, services, dataDir, ...h } = setup();
     github.createRepository(REPO);

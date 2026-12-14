@@ -210,6 +210,24 @@ describe("images in the bucket", () => {
     expect(images()).toEqual([`cortex-images/${kept.id}.png`]);
   });
 
+  it("goes on copying beside images whose copies are damaged", async () => {
+    const { bucket, paste, images, fake, emptyVolume, warnings, wait } = setup();
+    const damaged = [paste(), paste(), paste()];
+    await bucket.pass();
+    emptyVolume();
+    for (const { id } of damaged) fake.files.get(`cortex-images/${id}.png`)!.bytes = png(10);
+    const fresh = paste();
+    wait(MINUTE);
+    await bucket.pass();
+    expect(images()).toContain(`cortex-images/${fresh.id}.png`);
+    expect(bucket.status().images).toMatchObject({ copied: 4, missing: 3, error: null });
+    expect(warnings).toHaveLength(3);
+    // They aren't asked for again each minute.
+    wait(MINUTE);
+    await bucket.pass();
+    expect(warnings).toHaveLength(3);
+  });
+
   it("doesn't delete an image that came back in the meantime", async () => {
     const { bucket, paste, images, services, task, wait } = setup();
     const image = paste();
@@ -248,6 +266,10 @@ describe("the copy of the database", () => {
   it("is as new as the last change in the bucket, and stuck once one doesn't get there", async () => {
     const { bucket, dataDir, fake, wait } = setup();
     const local = join(dataDir, ".data.sqlite-litestream", "ltx", "0");
+    // Litestream makes its folder a moment after the server starts.
+    await bucket.pass();
+    expect(bucket.status().database).toEqual({ lastCopiedAt: null, error: null });
+    wait(MINUTE);
     await bucket.pass();
     expect(bucket.status().database).toMatchObject({ lastCopiedAt: null });
     expect(bucket.status().database.error).toContain("Litestream isn't running");
@@ -268,7 +290,7 @@ describe("the copy of the database", () => {
     await bucket.pass();
     expect(bucket.status().database).toEqual({ lastCopiedAt: "2026-12-14T10:00:10.000Z", error: null });
 
-    write(11, "2026-12-14T10:01:50Z");
+    write(11, "2026-12-14T10:02:50Z");
     wait(MINUTE);
     await bucket.pass();
     expect(bucket.status().database.error).toBeNull();

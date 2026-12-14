@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   backupProblem,
   bucketLines,
+  connectOutcome,
   folderVerdict,
   hasBackup,
   keyVerdict,
@@ -85,6 +86,27 @@ it("says what to do when GitHub turns the key away, and passes on anything else"
     "Allow write access",
   );
   expect(backupProblem("git pull timed out")).toBe("git pull timed out");
+});
+
+describe("connectOutcome", () => {
+  const status = { running: false, lastRunAt: "2026-12-14T10:00:00Z", lastCommitAt: null, lastCommit: null };
+
+  it("is good without an error, also when there was nothing to push", () => {
+    const run = { ...status, lastPushAt: null, lastSuccessAt: status.lastRunAt, lastError: null };
+    expect(connectOutcome(run, "kay/b")).toEqual({
+      ok: true,
+      tone: "success",
+      message: "The board is backed up to kay/b.",
+    });
+  });
+
+  it("says what went wrong", () => {
+    const run = { ...status, lastPushAt: null, lastSuccessAt: null, lastError: "git push timed out" };
+    expect(connectOutcome(run, "kay/b")).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("git push timed out"),
+    });
+  });
 });
 
 it("warns only with neither backup", () => {

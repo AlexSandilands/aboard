@@ -227,6 +227,13 @@ for _ in $(seq 60); do
   sleep 0.5
 done
 [ -n "$copy" ] || fail "the image isn't in the bucket"
+for _ in $(seq 60); do
+  database=$(api GET /api/backup/cloud | node -p 'JSON.stringify(JSON.parse(require("node:fs").readFileSync(0, "utf8")).bucket.database)')
+  grep -qF '"lastCopiedAt":"' <<< "$database" && break
+  sleep 0.5
+done
+grep -qF '"lastCopiedAt":"' <<< "$database" || fail "the server doesn't see Litestream's copy of the database: $database"
+grep -qF '"error":null' <<< "$database" || fail "the database's copy has an error: $database"
 stop
 new_volume fifth
 start "${bucket[@]}" "${inside[@]}"

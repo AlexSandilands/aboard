@@ -1,5 +1,6 @@
 import type { BucketStatus, TaskAttachment } from "@repo/contracts";
 import { imagesFolder, type BucketConfig } from "../../bucketConfig.ts";
+import { AppError } from "../../errors.ts";
 import { scrub } from "../../logging.ts";
 import { imageFile } from "../../services/imageCopies.ts";
 import type { Services } from "../../services/types.ts";
@@ -15,7 +16,7 @@ const RETRY_MS = 60_000;
 const COMPARE_EVERY_MS = 24 * 60 * 60 * 1000;
 /** How often the images on the board are checked for a file on disk, which takes a look at each. */
 const MISSING_EVERY_MS = 60_000;
-/** How often the database's copy is looked at. */
+/** How often the database's copy is looked at, once there is one. */
 const DATABASE_EVERY_MS = 60_000;
 /** Failures after which a pass gives up: then it is the bucket, not one image. */
 const MAX_FAILURES = 3;
@@ -47,9 +48,10 @@ export function createBucketIntegration(deps: {
   const folder = imagesFolder(deps.bucket);
   const keyOf = (file: string) => `${folder}/${file}`;
 
+  const startedAt = now();
   let database: DatabaseCopy = { lastCopiedAt: null, problem: null };
   let imagesError: string | null = null;
-  /** Images without a file here that the bucket doesn't have either. Asked for again after each comparison. */
+  /** Images without a file here that the bucket doesn't have either, or only damaged. Asked for again after each comparison. */
   const notThere = new Set<string>();
   const fetching = new Map<string, Promise<void>>();
   let nextLook = 0;
@@ -69,7 +71,15 @@ export function createBucketIntegration(deps: {
     }
     const { attachments } = deps.services();
     // Deleted, or put back by a restore, while its bytes were on the way.
-    if (attachments.lacksFile(image.id)) attachments.putFile(image.id, bytes);
+    if (!attachments.lacksFile(image.id)) return;
+    try {
+      attachments.putFile(image.id, bytes);
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      // A damaged copy is that image's trouble, not the bucket's: as good as one that isn't there.
+      log.warn(scrub(`[bucket] couldn't bring back an image: ${error.message}`));
+      notThere.add(image.id);
+    }
   };
   /** A page asks for one while the pass is bringing it: one request does for both. */
   const fetchOnce = (image: TaskAttachment): Promise<void> => {
@@ -96,7 +106,7 @@ export function createBucketIntegration(deps: {
     const { attachments, imageCopies } = deps.services();
     let failures = 0;
     let lastFailure: string | null = null;
-    /** Runs `work` for each, one at a time, going on past one that fails unless they all do. */
+    /** Runs `work` for each, one at a time, going on past a failure until the pass has had too many. */
     const each = async <T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<number> => {
       let done = 0;
       for (const item of items) {
@@ -152,7 +162,9 @@ export function createBucketIntegration(deps: {
     if (at.getTime() < nextDatabase) return;
     nextDatabase = at.getTime() + DATABASE_EVERY_MS;
     try {
-      database = await readDatabaseCopy({ dbPath: deps.dbPath, bucket: deps.bucket, store, now: at });
+      database = await readDatabaseCopy({ dbPath: deps.dbPath, bucket: deps.bucket, store, startedAt, now: at });
+      // Litestream is starting: the first copy is seconds away.
+      if (database.lastCopiedAt === null && database.problem === null) nextDatabase = 0;
     } catch (error) {
       database = { ...database, problem: messageOf(error) };
     }
