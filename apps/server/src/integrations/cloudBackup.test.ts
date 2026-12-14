@@ -227,6 +227,16 @@ describe("a cloud server's GitHub backup", { timeout: PROCESS_TEST_TIMEOUT }, ()
     expect(filesOn(github, "kay/new")).toContain("cortex/manifest.json");
   });
 
+  it("fills a repository that was deleted and made again under the same name", async () => {
+    const { github, connect } = setup();
+    github.createRepository(REPO);
+    await connect();
+    rmSync(github.folderOf(REPO), { recursive: true, force: true });
+    github.createRepository(REPO);
+    expect((await connect()).lastError).toBeNull();
+    expect(filesOn(github)).toContain("cortex/manifest.json");
+  });
+
   it("has nothing to push, and no error, when an unchanged board is connected again", async () => {
     const { github, integrations, connect } = setup();
     github.createRepository(REPO);

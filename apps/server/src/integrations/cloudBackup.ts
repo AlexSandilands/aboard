@@ -239,8 +239,9 @@ export function createCloudBackup(deps: {
         throw new AppError("CONFLICT", `${key.repository} already has a folder ${taken.folder}: choose another name`);
       }
       await backup.idle();
-      // The clone is of the repository before. The first backup writes the whole board into one of the new repository.
-      if (connected() !== key.repository) {
+      // The clone is of the repository before, or of one deleted and made again under the same name, which then lacks
+      // this board's folder. The first backup writes the whole board into a new clone.
+      if (connected() !== key.repository || !found.machines.some((m) => m.current)) {
         rmSync(deps.cloneDir, { recursive: true, force: true });
         backup.reset();
       }
