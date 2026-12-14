@@ -7,7 +7,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useCreateRecurringRule, useUpdateRecurringRule } from "~/state/recurring";
-import { useTemplates } from "~/state/queries";
+import { clockName } from "~/lib/boardClock.logic";
+import { useBoardClock, useTemplates } from "~/state/queries";
 import { formToInput, usableTemplates, WEEKDAYS, type RuleForm } from "./recurring.logic";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -40,6 +41,7 @@ export function RuleEditorForm({
   const [form, setForm] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const templates = useTemplates();
+  const clock = useBoardClock();
   const create = useCreateRecurringRule(projectId);
   const update = useUpdateRecurringRule();
   const pending = create.isPending || update.isPending;
@@ -68,8 +70,8 @@ export function RuleEditorForm({
       <EditorHeader>
         <EditorTitle>{ruleId ? "Edit recurring task" : "New recurring task"}</EditorTitle>
         <p className="text-sm text-muted-foreground">
-          Creates a task from a template on a schedule, in local time. It waits while the task it made last time is
-          still open, so a chore nobody has done doesn&apos;t pile up.
+          Creates a task from a template on a schedule. It waits while the task it made last time is still open, so a
+          chore nobody has done doesn&apos;t pile up.
         </p>
       </EditorHeader>
       <EditorPanel className="space-y-4">
@@ -166,7 +168,10 @@ export function RuleEditorForm({
           </div>
         )}
 
-        <Field label="At" hint="Local time. If the board was off at that time, one task is made when it is back.">
+        <Field
+          label="At"
+          hint={`${clockName(clock)}. If the board was off at that time, one task is made when it is back.`}
+        >
           <Input
             size="sm"
             type="time"

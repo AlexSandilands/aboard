@@ -27,6 +27,7 @@ import { TaskPrReviewers } from "./prReview.ts";
 import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews.ts";
 import { SavedViews } from "./savedViews.ts";
 import { TicketRef, TicketSystem, TicketSystems } from "./ticketSystems.ts";
+import { TimeZone } from "./timeZone.ts";
 
 // ── Enums ────────────────────────────────────────────────────────────────
 
@@ -901,6 +902,8 @@ export const BoardEvent = z.discriminatedUnion("type", [
    * something new. Sent whole: the list is short.
    */
   z.object({ type: z.literal("providers.changed"), providers: ProviderSettings }),
+  /** A cloud board's time zone was set: its times show in it, in every window. */
+  z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
   z.object({ type: z.literal("board.reset") }),
   /** A connected machine was added, changed or removed, or its connection changed; Settings refetches the list. */
@@ -1279,6 +1282,11 @@ export const AppSettings = z
     modelPriceOverrides: ModelPriceOverrides,
     /** Fetch model prices from LiteLLM once a day; off uses the overrides and the built-in table only. */
     modelPriceFetch: z.boolean(),
+    /**
+     * The zone a cloud server's clock runs in. Null until a browser fills it in, when the server goes by its host's
+     * clock, and always on a board on a computer, which goes by that computer's.
+     */
+    timeZone: TimeZone.nullable(),
   })
   .extend(BackupSettings.shape);
 
@@ -1327,6 +1335,8 @@ export const UpdateSettingsInput = z.object({
   /** Replaces the whole set of price overrides. */
   modelPriceOverrides: ModelPriceOverrides.optional(),
   modelPriceFetch: z.boolean().optional(),
+  /** A cloud server's only. */
+  timeZone: TimeZone.optional(),
   backupEnabled: z.boolean().optional(),
   backupDir: z.string().trim().nullable().optional(),
   backupRemote: z.string().trim().nullable().optional(),
@@ -1337,6 +1347,10 @@ export const UpdateSettingsInput = z.object({
   t3Token: z.string().trim().nullable().optional(),
 });
 export type UpdateSettingsInput = z.infer<typeof UpdateSettingsInput>;
+
+/** Whether `POST /api/settings/time-zone` set the zone, or left the one that was there. */
+export const FillTimeZoneResult = z.object({ filled: z.boolean(), settings: AppSettings });
+export type FillTimeZoneResult = z.infer<typeof FillTimeZoneResult>;
 
 /** A T3 pairing link or code (exchanged for a token by the server) or a raw bearer token. */
 export const ConnectT3Input = z.object({ value: z.string().trim().min(1) });

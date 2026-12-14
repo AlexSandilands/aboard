@@ -2,6 +2,7 @@ import {
   AgentHarness,
   AskSettingsInput,
   ConnectT3Input,
+  FillTimeZoneInput,
   RepairT3AntigravityLinkInput,
   MergePrInput,
   ResumeMode,
@@ -144,6 +145,12 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
       if (input.modelPriceFetch === true) void integrations.modelPrices.refresh().catch(() => undefined);
       return c.json(settings);
     }),
+  );
+
+  // A signed-in browser offers its time zone while the cloud server has none; the server decides whether to take it.
+  app.post(
+    "/api/settings/time-zone",
+    handle(async (c) => c.json(services.settings.fillTimeZone((await parseBody(c, FillTimeZoneInput)).timeZone))),
   );
 
   // LiteLLM's model prices: where usage estimates' prices come from, and Refresh now (at most once a minute).

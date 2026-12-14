@@ -36,7 +36,12 @@ export const digest = defineAutomation({
   check: ({ services, engine, now, board }) => {
     // One at a time: a digest being written (here or by hand) would overlap a second one's period.
     if (!board || services.sail.status().active.some((r) => r.automation === SAIL_DIGEST)) return [];
-    const since = [services.digests.latest()?.createdAt, services.sail.settingChangedAt(SAIL_DIGEST)]
+    const since = [
+      services.digests.latest()?.createdAt,
+      services.sail.settingChangedAt(SAIL_DIGEST),
+      // A slot that the clock jumped over when its time zone changed isn't caught up.
+      services.settings.timeZoneChangedAt(),
+    ]
       .filter((t) => t !== undefined && t !== null)
       .sort()
       .at(-1);

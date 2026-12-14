@@ -22,7 +22,7 @@ import {
 import { cn } from "~/lib/utils";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { useUpdateSailEngine } from "~/state/mutations";
-import { useSailOverview } from "~/state/queries";
+import { useInCloud, useSailOverview } from "~/state/queries";
 import { parseLimit } from "./sail.logic";
 import {
   limitMachines,
@@ -184,6 +184,7 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
  * runs the tasks it holds (fleet.md#sail-on-the-machine). Each machine counts only its own runs.
  */
 function LimitsSection({ engine }: { engine: SailEngineSettings }) {
+  const inCloud = useInCloud();
   const machines = limitMachines(useSailMachines().data ?? []);
   const [target, setTarget] = useState<LimitsTarget>("board");
   const machine = targetMachine(target, machines);
@@ -195,6 +196,16 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
     else updateBoard.mutate(input);
   };
   const note = machine ? machineLimitsNote(machine) : null;
+  // A board in the cloud runs no agents itself: its limits are kept by each machine, on that machine's clock.
+  const ownClocks = inCloud && !machine;
+  const clockNote = machine
+    ? " (that machine's local time)"
+    : inCloud
+      ? " (each machine's local time)"
+      : " (local time)";
+  const capInfo = ownClocks
+    ? "Each machine counts its own runs, from midnight on its own clock. Work this board does itself counts from midnight in its time zone."
+    : undefined;
   const options = [
     { value: "board", label: "This board" },
     ...machines.map((m) => ({
@@ -255,7 +266,8 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
       <SettingsRow
         id="sail.limits.daily-run-cap"
         title="Daily run cap"
-        description="The most agent runs to start per day (local time). Empty is no cap."
+        description={`The most agent runs to start per day${clockNote}. Empty is no cap.`}
+        info={capInfo}
         control={
           <LimitInput
             label="Daily run cap"
@@ -272,6 +284,7 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
         id="sail.limits.daily-spend-cap"
         title="Daily spend cap"
         description="No more runs start once today's cost this much. Empty is no cap."
+        info={capInfo}
         control={
           <LimitInput
             label="Daily spend cap"
@@ -287,8 +300,12 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
       <SettingsRow
         id="sail.limits.quiet-hours"
         title="Quiet hours"
-        description="No agent runs start in this window (local time)."
-        info="The window may cross midnight. Automations that only change the board still run."
+        description={`No agent runs start in this window${clockNote}.`}
+        info={
+          ownClocks
+            ? "Agents on a machine follow that machine's clock. Pop-ups you mute in quiet hours follow this board's time zone. The window may cross midnight, and automations that only change the board still run."
+            : "The window may cross midnight. Automations that only change the board still run."
+        }
         control={
           <>
             <TimeInput
