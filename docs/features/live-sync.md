@@ -59,7 +59,7 @@ and shows what it always did.
 seconds counts as broken (the server pings every 25), and so does the browser's `offline` event. A page that never got
 its first `ready` shows its ordinary errors instead: there is no last board to keep.
 
-While offline:
+While offline (an [archived board](boards.md#the-web-app) is read-only in the same way, with a banner of its own):
 
 - `OfflineBanner` shows above the board and the settings.
 - The board is read-only. `EditingControls`, a disabled fieldset, goes around the controls that change something, not
@@ -134,7 +134,7 @@ filters live in the URL (`?labels=`, `?project=`). See [board-layout.md](board-l
 | `apps/server/src/sse.ts`                 | `GET /events`                                                   |
 | `packages/contracts/src/schemas.ts`      | `BoardEvent`, `TaskSummary`                                     |
 | `apps/web/src/state/queries.ts`          | Queries and `useBoardEvents`                                    |
-| `apps/web/src/state/connection.logic.ts`, `connection.ts` | The connection's phases (tested), `useReadOnly`                 |
+| `apps/web/src/state/connection.logic.ts`, `connection.ts` | The connection's phases (tested), `useReadOnly`, `useOffline`   |
 | `apps/web/src/components/layout/OfflineBanner.tsx` | The banner and `EditingControls`                      |
 | `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, optimistic moves and rollback (tested)       |
 | `apps/web/src/state/mutations.ts`        | Mutations, `useMoveTask`, `useSetLabelColor`                    |

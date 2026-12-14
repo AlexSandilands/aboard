@@ -173,6 +173,8 @@ Open the address and sign in. It is the board you know, with a few differences:
 - When the connection drops, the board stays on screen and can be read but not changed. It reconnects by itself.
 - **Sign out** is at the bottom of the sidebar.
 
+A server can hold [several boards](boards.md), all opened with the same sign-in.
+
 ### Its time zone
 
 The first time you open the board, it takes your browser's time zone and says so once. Digests, recurring tasks, muted

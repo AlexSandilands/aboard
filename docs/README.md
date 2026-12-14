@@ -40,6 +40,7 @@ files under each app.
 
 - [Installing on Arch Linux](guide/arch-linux.md): the install script, what it does, doing it by hand
 - [Using the board](guide/using-the-board.md): plans, closing, links, labels, layout, shortcuts
+- [Several boards](guide/boards.md): making, switching, archiving and deleting boards, and how agents find the right one
 - [Settings](guide/settings.md): the settings page, its groups and how to get to them
 - [Templates](guide/templates.md): Bug, Spike, Feature and your own starting points for tasks
 - [Recurring tasks](guide/recurring-tasks.md): tasks made from a template on a schedule

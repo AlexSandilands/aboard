@@ -713,8 +713,9 @@ split card takes `detailOpen` there: under 48rem it shows the list or the detail
 Targets and URLs from when it was called Autopilot (`autopilot.…`, `/settings/autopilot`) don't redirect
 ([ADR 0024](../decisions/0024-sail-fleet-logbook.md)).
 
-`integrations` keeps GitHub, Ticket systems, Terminal, Fleet, Model prices and, only on a board in the cloud
-(`CLOUD_ONLY_SECTIONS`), [Devices](cortex.md#the-devices-page).
+`integrations` keeps GitHub, Ticket systems, Terminal, Fleet, [Boards](boards.md#the-boards-page), Model prices and, only on a board in the cloud
+(`CLOUD_ONLY_SECTIONS`), [Devices](cortex.md#the-devices-page). Boards and Devices are the server's, so they work on an
+archived board.
 Old targets and URLs are read as they are now (`redirectSettingsTarget`, applied by `parseSettingsTarget` and the
 route's `beforeLoad`): `integrations.<provider>…` and `providers.…` go to `agents.providers.…`, and `models.tiers…`,
 `models.custom…` and `models.operations…` to their place on Agents (`MOVED_TO_AGENTS`).

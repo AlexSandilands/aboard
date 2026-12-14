@@ -62,6 +62,27 @@ The address says which board a page is on, so two tabs can be on two boards (`ap
 the router's base path and goes in front of every request (`onBoard`), and what the browser remembers about a board
 has its id in the key (`boardStorageKey`). Going to another board loads the page anew.
 
+The server's list decides what a page shows (`components/boards/boards.logic.ts`, read by `useThisBoard` in
+`state/boards.ts`). A page stays with the board it was opened on: when the address without a board comes to mean another
+one, as after archiving the first, it moves itself to `/b/<id>/`.
+
+- **The switcher** (`BoardSwitcher`) is at the top of the sidebar while there is another board to go to. Archived
+  boards aren't in it, apart from the one that is open. It has no unread count: notifications, pop-ups and badges are
+  delivered by a board's own open page.
+- **An archived board** shows a banner with **Restore** and is read-only the way an offline one is
+  ([Live sync](live-sync.md#offline)). What is the server's still works (`EditingControls ofServer`).
+- **A board that was deleted or couldn't be opened** shows `ClosedBoard` in place of the app, with the other boards. It
+  hears no events, so the page asks for the list every five seconds and opens once the board does.
+
+### The Boards page
+
+**Settings → Integrations → Boards** (`components/settings/boards/`), below Devices in the cloud. Each row says where the
+board is stored, how many tasks it has, and when it was made, last used and archived. `boardActions` decides which
+buttons a row has and the server checks again, so a refusal (agents at work, the last active board) shows in the
+row that asked. A delete is typed, and the question says what goes and which copies stay.
+
+**New board** suggests the first colour no board has (`nextBoardColor`), and opens the board it made.
+
 ### The list's API
 
 | Route                            |                                                                                              |
@@ -94,4 +115,6 @@ board that was archived meanwhile catches up when it is restored.
 
 ## Tests
 
-`boards/boards.test.ts` and `boards/shared.test.ts` start whole servers on temp data dirs (`test/boards.ts`).
+`boards/boards.test.ts` and `boards/shared.test.ts` start whole servers on temp data dirs (`test/boards.ts`), and
+`boards.logic.test.ts` covers what the web app makes of the list. `pnpm sandbox --boards` starts a server with a board to
+switch to, an archived one and one that can't be opened; with `--cortex` the cloud server has them too.

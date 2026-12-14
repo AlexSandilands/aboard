@@ -136,6 +136,7 @@ per repo.
 | Guide                                                  | What's in it                                                           |
 | ------------------------------------------------------ | ---------------------------------------------------------------------- |
 | [Using the board](docs/guide/using-the-board.md)       | Plans, closing and deleting tasks, links, labels, layout, shortcuts    |
+| [Several boards](docs/guide/boards.md)                 | A board of its own for personal things or another job                  |
 | [Settings](docs/guide/settings.md)                     | The settings page: its groups, sections and shortcuts                  |
 | [Templates](docs/guide/templates.md)                   | Bug, Spike, Feature and your own starting points for new tasks         |
 | [Recurring tasks](docs/guide/recurring-tasks.md)       | Tasks made from a template on a schedule                               |
