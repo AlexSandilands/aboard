@@ -74,6 +74,8 @@ const homes = new Set<string>();
 
 export async function stopServers(): Promise<void> {
   await Promise.all([...running].map((s) => s.stop()));
-  for (const home of homes) rmSync(home, { recursive: true, force: true });
+  const ended = [...homes];
+  // First, so a folder that can't be removed fails the test that left it and none after it.
   homes.clear();
+  for (const home of ended) rmSync(home, { recursive: true, force: true });
 }

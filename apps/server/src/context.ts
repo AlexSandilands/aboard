@@ -45,36 +45,54 @@ function instanceIdIn(db: Db, make: () => string): string {
   return id;
 }
 
+type ContextConfig = Pick<
+  Config,
+  "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs"
+> &
+  Partial<
+    Pick<
+      Config,
+      | "webDist"
+      | "worktreesDir"
+      | "attachmentsDir"
+      | "harnessHomes"
+      | "demo"
+      | "modelPricesPath"
+      | "role"
+      | "bind"
+      | "releaseUrl"
+      | "hostedBy"
+      | "signIn"
+      | "proxy"
+      | "bucket"
+    >
+  > & {
+    /** This board's id (instance.ts); read from the data dir unless set. An in-memory database gets a new one. */
+    instanceId?: string;
+  };
+
 /** Wires db → bus → integrations → services. Used by main.ts and tests. */
 export function createContext(
-  config: Pick<Config, "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs"> &
-    Partial<
-      Pick<
-        Config,
-        | "webDist"
-        | "worktreesDir"
-        | "attachmentsDir"
-        | "harnessHomes"
-        | "demo"
-        | "modelPricesPath"
-        | "role"
-        | "bind"
-        | "releaseUrl"
-        | "hostedBy"
-        | "signIn"
-        | "proxy"
-        | "bucket"
-      >
-    > & {
-      /** This board's id (instance.ts); read from the data dir unless set. An in-memory database gets a new one. */
-      instanceId?: string;
-    },
+  config: ContextConfig,
   given: IntegrationOverrides = {},
   /** The board's view of the server it shares with others (boards/host.ts); none for a runner, or a test of one board. */
   server?: BoardScope,
 ): AppContext & { db: Db } {
-  const overrides = config.role === "cortex" ? withoutComputer(given) : given;
   const db = openDatabase(config.dbPath);
+  try {
+    return wire(db, config, config.role === "cortex" ? withoutComputer(given) : given, server);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function wire(
+  db: Db,
+  config: ContextConfig,
+  overrides: IntegrationOverrides,
+  server?: BoardScope,
+): AppContext & { db: Db } {
   // Before anything reads the local time of a date. A server with a list of boards did it before it opened any.
   if (config.role === "cortex" && !server) {
     const zone = storedTimeZone(createRepos(db));

@@ -9,11 +9,22 @@ const MIGRATIONS_DIR = fileURLToPath(new URL("./migrations/", import.meta.url));
 
 /**
  * Opens (or creates) the database at `path` (":memory:" for tests) and applies pending migrations, or only those
- * up to and including `migrateTo` (a restore loads a backup at the schema it was taken at).
+ * up to and including `migrateTo` (a restore loads a backup at the schema it was taken at). One that can't be read is
+ * closed again: left open, Windows wouldn't let its file be replaced or removed.
  */
 export function openDatabase(path: string, options: { migrateTo?: string } = {}): Db {
   const db = new DatabaseSync(path);
-  if (path === ":memory:" && options.migrateTo === undefined && canSnapshot(db)) {
+  try {
+    prepare(db, path, options.migrateTo);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function prepare(db: Db, path: string, migrateTo?: string): void {
+  if (path === ":memory:" && migrateTo === undefined && canSnapshot(db)) {
     // Tests open thousands of these, and running every migration costs ~40 ms each (several times that on
     // Windows CI), so the first one is migrated and later ones start from a copy of it.
     if (migratedSnapshot) db.deserialize(migratedSnapshot);
@@ -22,11 +33,10 @@ export function openDatabase(path: string, options: { migrateTo?: string } = {})
       migrate(db);
       migratedSnapshot = db.serialize();
     }
-    return db;
+    return;
   }
   configure(db);
-  migrate(db, options.migrateTo);
-  return db;
+  migrate(db, migrateTo);
 }
 
 /** A fully migrated empty in-memory database, copied into each later `openDatabase(":memory:")`. */

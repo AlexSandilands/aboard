@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   BOARDS_PATH,
   type AppSettings,
@@ -9,7 +10,8 @@ import {
   type NotificationList,
   type TaskDetail,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createContext } from "../context.ts";
 import { openDatabase } from "../db/database.ts";
 import { openServerDatabase } from "../db/serverDatabase.ts";
 import { startServer } from "../server.ts";
@@ -221,7 +223,6 @@ describe("the boards of a server", TIMEOUT, () => {
     const first = await boardsServer();
     const personal = await first.add("Personal");
     await first.stop();
-    const { rmSync } = await import("node:fs");
     rmSync(personal.folder, { recursive: true });
     const s = await boardsServer(first.config, quiet);
     expect((await s.list())[1]).toMatchObject({ state: "failed", error: expect.stringContaining("isn't there") });
@@ -252,6 +253,20 @@ describe("the boards of a server", TIMEOUT, () => {
     const config = serverConfig();
     writeFileSync(config.dbPath, "this is no database, whatever it is named");
     await expect(startServer(config, withoutProcesses(quiet))).rejects.toThrow(/not a database/);
+  });
+
+  it("closes the database of a board that can't be opened for another reason", () => {
+    const config = serverConfig();
+    // The file its id would be in.
+    mkdirSync(join(config.homeDir, "instance-id"));
+    const close = vi.spyOn(DatabaseSync.prototype, "close");
+    try {
+      expect(() => createContext(config, withoutProcesses(quiet))).toThrow(/instance-id/);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      close.mockRestore();
+      rmSync(config.homeDir, { recursive: true });
+    }
   });
 
   it("refuses a list a newer version wrote, and leaves it as it is", async () => {
