@@ -33,6 +33,7 @@ import type { RunShell, ShellRequest } from "../shellCommand.ts";
 import { redact } from "../claudeTranscript.ts";
 import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
+import type { Checkouts } from "./checkouts.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 
@@ -286,6 +287,8 @@ export function createRunnerWork(deps: {
   operations: readonly MachineOperation[];
   /** Where a machine-wide operation runs: the user's home folder. */
   home?: () => string;
+  /** A board's own runner, which clones projects itself; left out where the user chooses each folder (ADR 0019). */
+  clones?: Checkouts;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -456,17 +459,36 @@ export function createRunnerWork(deps: {
 
   /**
    * This machine's project for work a cloud server sent it with no held task (ADR 0032). One with a repository must be
-   * set up here first; one without gets a project of its own, as a task of it would.
+   * set up here first, or is null where this machine clones it itself; one without gets a project of its own, as a task
+   * of it would.
    */
-  const sentProject = (copied: MachineProjectJobRequest["project"]): Project => {
+  const sentProject = (copied: MachineProjectJobRequest["project"]): Project | null => {
     const { workingCopies } = deps.services();
     const known = workingCopies.projectFor(copied);
     if (known?.workspaceRoot || (known && copied.remote === null)) return known;
     if (copied.remote === null) return workingCopies.adoptProject(copied, null);
+    if (deps.clones) return null;
     throw new AppError(
       "CONFLICT",
       `${copied.title} isn't set up on ${machineName()}, so nothing runs for it here: choose its folder under Settings › Fleet`,
     );
+  };
+
+  /** The project cloned here for the work, as a hand-over of one of its tasks would. */
+  const cloneOf = async (clones: Checkouts, copied: MachineProjectJobRequest["project"]): Promise<Project> => {
+    const startedAt = Date.now();
+    const folder = await clones.ensure(copied);
+    const { workingCopies, projects, runnerSail } = deps.services();
+    // Looked up after the clone: other work that waited for the same one may have made the project.
+    const known = workingCopies.projectFor(copied);
+    if (known?.workspaceRoot) return known;
+    const project = known
+      ? projects.update(known.id, { workspaceRoot: folder })
+      : workingCopies.adoptProject(copied, folder);
+    // New here, so it gets the board's Sail switches for it now.
+    runnerSail.reapply();
+    logInfo(log, "fleet", `${copied.title} is new here, at ${folder} (${elapsed(Date.now() - startedAt)})`);
+    return project;
   };
 
   const projectHandlers = (project: Project): Record<MachineProjectJobKind, JobHandler<MachineProjectJobRequest>> => {
@@ -525,8 +547,13 @@ export function createRunnerWork(deps: {
   const startInProject = (raw: unknown): MachineJobState => {
     const request = MachineProjectJobRequest.parse(raw);
     const project = sentProject(request.project);
-    const handler = projectHandlers(project)[request.kind];
-    return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${project.title}`, handler));
+    // Cloned inside the job: it can take minutes, and the server waits only seconds for a job to start.
+    const handler: JobHandler<MachineProjectJobRequest> = async (job, update, signal) => {
+      const here = project ?? (await cloneOf(deps.clones!, request.project));
+      return projectHandlers(here)[request.kind](job, update, signal);
+    };
+    const { title } = project ?? request.project;
+    return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${title}`, handler));
   };
 
   /** A run's job as its record here tells it, for one no longer in memory. */

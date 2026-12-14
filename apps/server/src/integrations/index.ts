@@ -923,6 +923,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     overrides.runnerHost?.readiness,
   );
+  const checkouts = createCheckouts({
+    dir: deps.config.reposDir,
+    machineName: () => deps.services().settings.get().machineName,
+    ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
+  });
   let localBoard: () => LocalBoard | null = () => null;
   const runnerHost: RunnerHost = {
     localBoard: () => localBoard(),
@@ -969,15 +974,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         }),
         ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
       ],
+      ...(deps.config.hostedBy ? { clones: checkouts } : {}),
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bridge,
-    checkouts: createCheckouts({
-      dir: deps.config.reposDir,
-      machineName: () => deps.services().settings.get().machineName,
-      ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
-    }),
+    checkouts,
     logins: runnerLogins,
     readiness: runnerReadiness,
     updater: createSelfUpdater({

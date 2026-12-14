@@ -12,7 +12,8 @@ export type MachineProjectJobKind = z.infer<typeof MachineProjectJobKind>;
 
 /**
  * `POST /fleet/jobs` for such work. It runs in the machine's folder for the project, or in a worktree or an empty folder
- * of its own for an agent; the machine refuses a project that isn't set up there. An agent's job has its run's id.
+ * of its own for an agent; the machine refuses a project that isn't set up there, but
+ * a board's own runner clones it first. An agent's job has its run's id.
  */
 export const MachineProjectJobRequest = z.object({
   id: z.string().min(1),

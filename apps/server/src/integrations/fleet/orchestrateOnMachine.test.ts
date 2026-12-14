@@ -60,7 +60,7 @@ function fakeHost(asked: PrRef[]): RunHost {
   };
 }
 
-async function setup(own: IntegrationOverrides = {}) {
+async function setup(own: IntegrationOverrides = {}, hosted = false) {
   const started: RunnerRequest[] = [];
   const asked: PrRef[] = [];
   /** What the agent of a look does on the machine before it answers. */
@@ -75,6 +75,7 @@ async function setup(own: IntegrationOverrides = {}) {
   };
   const pair = await createBoardAndRunner({
     boardRole: "cortex",
+    ...(hosted ? { runnerHostedBy: "its-own-board" } : {}),
     runner: {
       ...(own.headlessExecutor ? {} : { sailRunner }),
       gitHost: fakeHost(asked),
@@ -97,7 +98,7 @@ async function setup(own: IntegrationOverrides = {}) {
   setTime(new Date("2026-01-05T12:05:00.000Z"));
   const later = (minutes: number) => setTime(new Date(clock.now.getTime() + minutes * MINUTE));
   const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
-  await setUpFor({ id: project.id, ...COPIED });
+  if (!hosted) await setUpFor({ id: project.id, ...COPIED });
   await board.integrations.fleet.check(machine.id);
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
   const inZone = (timeZone: string) =>
@@ -204,6 +205,17 @@ describe("Orchestrate from a cloud server", () => {
     expect(state().hold).toBe("machine");
     runOn(machine.id);
     expect(state().hold).not.toBe("machine");
+  });
+
+  it("looks from a board's own runner that has none of the project yet, which clones it", async () => {
+    const { runner, machine, cloned, runOn, stalled, pass, looks, runs } = await setup({}, true);
+    runOn(machine.id);
+    stalled("Stuck");
+    await pass();
+    expect(runs()).toMatchObject([{ status: "succeeded", sentTo: { id: machine.id } }]);
+    expect(cloned).toHaveLength(1);
+    const here = runner.services.projects.list().find((p) => p.workspaceRoot === cloned[0]!.dir);
+    expect(looks()).toMatchObject([{ runTools: { board: { projectId: here!.id } } }]);
   });
 
   it("waits for a machine that is away, without a failed run, and looks once when it is back", async () => {

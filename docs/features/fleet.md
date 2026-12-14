@@ -1653,8 +1653,8 @@ it ("runs a version that clones projects by itself; update it first"), sending n
 blocked; a runner refuses a hand-over without `checkouts: true` from an older board ("update the board").
 
 **A board's own runner** ([below](#a-board-that-is-also-a-runner)) is unchanged: it doesn't say `checkouts`, refuses
-`/fleet/projects`, and still clones a project the first time into `<data dir>/repos/<host-owner-repo>`
-(`checkouts.ts`): its routing tells its agents apart by its data dir.
+`/fleet/projects`, and still clones a project the first time (a hand-over, a pinned automation, or a cloud board's run without a task) into
+`<data dir>/repos/<host-owner-repo>` (`checkouts.ts`): its routing tells its agents apart by its data dir.
 
 A task made on the runner names its project the same way (the board's id, else its repository), which is how the
 board finds its own.
@@ -1865,7 +1865,8 @@ project's checks (#228). It goes as a job too, of the kind `operation`, behind t
 
 **A cloud board's own runs** go as jobs of other kinds: `project-run` (an agent), `project-shell` and `project-script` (a
 custom automation's command and script), behind the `projectWork` capability (`machineProjectJobs.ts` in contracts). They
-name the project rather than a held task, and a machine where it isn't set up refuses them. A `project-run` is named by its run, which
+name the project rather than a held task, and a machine where it isn't set up refuses them. A board's own
+runner clones it as the job's first step, as for a hand-over. A `project-run` is named by its run, which
 the runner records, so the board reads it again after a restart like a task's run. A board on a computer never sends one
 ([Cortex](cortex.md#work-without-a-task)).
 
