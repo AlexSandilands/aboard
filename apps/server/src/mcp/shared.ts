@@ -28,6 +28,7 @@ import {
   type TaskSummary,
   unmergedEpicBranch,
 } from "@repo/contracts";
+import { machineLine } from "./machines.ts";
 import { deliveryHint, renderTaskShort, type ChildLogbook, type SelfLinkAsk } from "./format.ts";
 import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";
@@ -527,10 +528,12 @@ export function taskResult(
     opts.deliveryHint || opts.planningHints
       ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
+  const machine = { machineLine: machineLine(ctx, task) };
   const selfLink = inCloud(ctx) ? { selfLinkHints: false } : opts.selfLink ? { selfLink: opts.selfLink } : {};
   const body = opts.planningHints
     ? renderTaskShort(task, project, {
         ...selfLink,
+        ...machine,
         labelsInUse: services.labels.usage(),
         modelHint: true,
         captureHint: !inCloud(ctx),
@@ -543,6 +546,7 @@ export function taskResult(
       })
     : renderTaskShort(task, project, {
         ...selfLink,
+        ...machine,
         progress,
         autoReview,
         deliveryHint: delivery,

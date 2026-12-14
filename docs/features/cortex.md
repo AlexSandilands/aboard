@@ -225,7 +225,7 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Where | What it refuses |
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, terminals, transcripts, plan limits, agent apps and their models, an epic's integration branch, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
-| Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, automations that start an agent, a command or a script |
+| Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, the automations [no machine can run for it](#sail) |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, testing a script, the local review prompt, running Orchestrate |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript`, `start_review` and `draft_automation`, before their own checks, which would blame T3 Code or the task, or promise a Preview that never runs |
 
@@ -261,7 +261,7 @@ on a computer nothing below applies. On a cloud server:
   (`lib/signIn.logic.ts`). The live updates of a revoked browser end at the server's next message, and the page then asks
   `/api/session` why. **Sign out** is at the foot of the sidebar.
 - **A T3 Code thread** starts on the machine that holds the task, as it does [on a board](agent-handoff.md), or on the one
-  a Backlog task is set to run on. With neither, the hand-off menu's entry is off and says what is missing: a machine, the
+  a task that hasn't started is set to run on. With neither, the hand-off menu's entry is off and says what is missing: a machine, the
   project's repository, or a choice under **Run on** (`cloudRunner.logic.ts`).
 - **Custom hand-offs** that start a T3 Code thread are offered on a task whose machine can start one, with the dialog or
   without. Their settings show with no provider added, offer T3 Code as the only target, and leave the model out, since
@@ -271,8 +271,13 @@ on a computer nothing below applies. On a cloud server:
 - **Local review** shows only the rounds a task already has, with no way to start another.
 - **An epic's delivery** can't be switched to an integration branch, **Plan limits** is left out of Stats, a Sail run's
   session has no **Open session**, and a suggested change to a skill can be rejected but not accepted.
-- **Run on** has **No machine** where a board has This machine.
-- **Settings** replaces what sets up the user's computer (providers, issue import's agent, local review, the terminal) with a note, shows a
+- **Run on** has **No machine** where a board has This machine. A task with no machine says **Choose a machine**, one whose
+  machine can't take it now **Waiting for <machine>**. The picker offers machines that are offline too, and shows each
+  one's note and how many tasks it runs at once ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
+- **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
+  board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
+  no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
+- **Settings** replaces what sets up the user's computer (issue import's agent, local review, the terminal) with a note, shows a
   project's repository in place of its folder, and gives the command a machine connects with in place of **Add machine**.
   The settings search leaves the same rows out (`rowIsShown`).
 - **Add project** takes a repository address or a name.
@@ -283,12 +288,19 @@ Some warnings that only show for a task moving between machines still say "this 
 
 ### Sail
 
-An automation that starts an agent, a command or a script is blocked, with the reason on its row, also with a machine
-connected: giving it to that machine is #351. It can't be switched
-on, and it isn't listed under **Needs you**, since nothing the user can set up unblocks it. `runsWithoutComputer`
-(`sail/placement.ts`) tells the two kinds apart. A custom automation
-can still be imported over REST and comes in in Preview as on a board, but it records nothing. The digest works without an agent, so it can be switched on; set to be
-written by one, it comes out plain and its note says why.
+The server starts no agent itself. `sail/placement.ts` sorts the automations in three:
+
+- **Run here** (`runsWithoutComputer`): those that only change the board or ask a git host. The digest is one; set to be
+  written by an agent, it comes out plain and its note says why.
+- **Run on the machines** (`CLOUD_MACHINE_AUTOMATIONS`): Start planned tasks, Review PRs, Fix PRs and Merge ready PRs.
+  They can be switched on here, and each machine runs them over the tasks it holds
+  ([Fleet](fleet.md#sail-on-the-machine)). Start planned here only hands a task to the machine it is set to run on, or
+  leaves it waiting ([Fleet](fleet.md#waiting-for-a-machine)). Review PRs doesn't cover other people's pull requests,
+  since no machine holds a task for them.
+- **Blocked**, with the reason on the row, also with a machine connected: Orchestrate, Task sessions and every custom
+  automation. They can't be switched on, and aren't listed under **Needs you**, since nothing the user can set up
+  unblocks them. A custom automation can still be imported over REST and comes in in Preview as on a board, but it
+  records nothing.
 
 ### After a restart
 

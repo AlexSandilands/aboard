@@ -125,7 +125,7 @@ export function createLaunchHandOver(deps: {
     if (moving) return moving.to;
     const s = deps.services();
     const task = s.tasks.summary(taskId);
-    if (!handsOverAtLaunch(task)) return null;
+    if (!handsOverAtLaunch(task, deps.inCloud)) return null;
     const where = taskRunsOn(s, taskId);
     if (!where.machineId) return null;
     return { id: where.machineId, name: where.machineName ?? s.fleet.get(where.machineId).name };
@@ -177,7 +177,7 @@ export function createLaunchHandOver(deps: {
     if (live?.connection !== "connected") {
       throw new AppError(
         "CONFLICT",
-        `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose This machine, or try again once it's connected.`,
+        `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose ${deps.inCloud ? "another machine" : "This machine"}, or try again once it's connected.`,
       );
     }
     checkFolder(task, machine);
@@ -364,6 +364,9 @@ export function createLaunchHandOver(deps: {
       assertFree(taskId);
       const s = deps.services();
       const saved = s.tasks.setRunOn(taskId, runOn, actor);
+      // A cloud server keeps the task until it starts, so the pick can change until then and no edit waits for the
+      // machine (fleet.md#choosing-a-machine-on-cortex).
+      if (deps.inCloud) return saved;
       const where = taskRunsOn(s, taskId);
       if (!where.machineId) return saved;
       const machine = { id: where.machineId, name: where.machineName ?? s.fleet.get(where.machineId).name };

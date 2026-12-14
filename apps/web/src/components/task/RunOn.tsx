@@ -1,4 +1,12 @@
-import { RUN_HERE, taskLabel, type Machine, type Project, type TaskSummary } from "@repo/contracts";
+import {
+  machineWait,
+  RUN_HERE,
+  taskLabel,
+  type Machine,
+  type Project,
+  type SailMachine,
+  type TaskSummary,
+} from "@repo/contracts";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -7,6 +15,8 @@ import {
   HistoryIcon,
   LaptopIcon,
   LockIcon,
+  MinusIcon,
+  PlusIcon,
   ServerIcon,
   SparklesIcon,
   Undo2Icon,
@@ -22,6 +32,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
+import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { useCancelHeldIntent, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
 import { useBoard, useInCloud, useTaskActiveRun } from "~/state/queries";
 import {
@@ -33,7 +44,9 @@ import {
   intentText,
   handOverTo,
   heldSinceText,
+  machineNeed,
   machineUsable,
+  MACHINE_LIMIT_MAX,
   placementOf,
   ranLabel,
   reassignOptions,
@@ -44,6 +57,7 @@ import {
   runOnMenuLabel,
   runOnOptions,
   sinceText,
+  stepLimit,
   stripShowsMachine,
   machineNumberParts,
   withFolder,
@@ -89,7 +103,7 @@ export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "works
   return {
     machines,
     project,
-    placement: placementOf(task, project, machines),
+    placement: placementOf(task, project, machines, inCloud),
     choosable: canChooseRunOn(task, project, machines, inCloud),
   };
 }
@@ -142,7 +156,14 @@ export function RunOnItems({
                   {option.machine ? (
                     <span
                       aria-hidden
-                      className={cn("size-1.5 rounded-full", option.disabled ? "bg-muted-foreground/50" : "bg-success")}
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        option.disabled || option.group === "offline"
+                          ? "bg-muted-foreground/50"
+                          : option.group === "waiting"
+                            ? "bg-warning"
+                            : "bg-success",
+                      )}
                     />
                   ) : null}
                 </span>
@@ -150,17 +171,124 @@ export function RunOnItems({
                   className={cn(
                     "text-xs break-all",
                     option.needsSetUp ? "text-warning-foreground" : "text-muted-foreground",
-                    option.state?.state === "ready" && option.state.folder && "font-mono text-[11px]",
+                    option.group === "ready" &&
+                      option.state?.state === "ready" &&
+                      option.state.folder &&
+                      "font-mono text-[11px]",
                   )}
                 >
                   {option.detail}
                 </span>
+                {option.note ? <span className="text-xs text-foreground/75">{option.note}</span> : null}
               </span>
             </MenuItem>
           ))}
         </MenuGroup>
       ))}
     </>
+  );
+}
+
+/** Why each machine can't take the project's tasks now, from the fleet's last word of it. */
+export function useMachineWaits(projectId: string | undefined) {
+  const fleet = useFleet().data;
+  const project = useBoard().data?.projects.find((p) => p.id === projectId);
+  return (machineId: string) => {
+    const machine = fleet?.machines.find((m) => m.id === machineId);
+    return machine ? machineWait(machine, project ?? null, fleet?.providersInUse) : null;
+  };
+}
+
+/** What a cloud board's Planned task needs of a machine before it can start (machineNeed); null for nothing. */
+export function useMachineNeed(task: RunOnTask) {
+  const fleet = useFleet().data;
+  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const inCloud = useInCloud();
+  return fleet ? machineNeed(task, project, fleet.machines, inCloud, fleet.providersInUse) : null;
+}
+
+/**
+ * Under the machines of a cloud board's menu: how many of its tasks each runs at once, changed in place. The same
+ * limit as the machine's card in Settings, Fleet. The menu stays open, so − and + can be pressed again.
+ */
+function MachineLimitItems() {
+  const machines = useSailMachines().data;
+  if (!machines?.length) return null;
+  return (
+    <MenuGroup>
+      <MenuSeparator />
+      <MenuGroupLabel>Tasks at once</MenuGroupLabel>
+      {machines.map((machine) => (
+        <MachineLimitItem key={machine.id} machine={machine} />
+      ))}
+    </MenuGroup>
+  );
+}
+
+function MachineLimitItem({ machine }: { machine: SailMachine }) {
+  const save = useUpdateMachineLimits(machine.id);
+  const value = machine.limits.maxConcurrent;
+  const step = (by: 1 | -1) => save.mutate({ maxConcurrent: stepLimit(value, by) });
+  const button = "size-8 min-h-0 shrink-0 justify-center p-0 sm:size-6 sm:min-h-0";
+  return (
+    <div className="flex items-center gap-1 py-0.5 ps-2 pe-1 text-sm">
+      <span className="min-w-0 flex-1 truncate">{machine.name}</span>
+      <MenuItem
+        closeOnClick={false}
+        disabled={save.isPending || value <= 1}
+        aria-label={`Fewer tasks at once on ${machine.name}`}
+        className={button}
+        onClick={() => step(-1)}
+      >
+        <MinusIcon className="size-3.5" />
+      </MenuItem>
+      <span className="w-5 text-center tabular-nums" aria-label={`${machine.name} runs ${value} at once`}>
+        {value}
+      </span>
+      <MenuItem
+        closeOnClick={false}
+        disabled={save.isPending || value >= MACHINE_LIMIT_MAX}
+        aria-label={`More tasks at once on ${machine.name}`}
+        className={button}
+        onClick={() => step(1)}
+      >
+        <PlusIcon className="size-3.5" />
+      </MenuItem>
+    </div>
+  );
+}
+
+/** In the panel of a cloud board's Planned task: it needs a machine chosen, or waits for the one it runs on. */
+export function MachineNeedCallout({ task }: { task: RunOnTask & Pick<TaskSummary, "attention"> }) {
+  const need = useMachineNeed(task);
+  // With Sail on for the task, its Needs attention flag says it already.
+  if (!need || (need.kind === "choose" && task.attention.some((a) => a.kind === "choose_machine"))) return null;
+  const Icon = need.kind === "choose" ? ServerIcon : ClockIcon;
+  return (
+    <div className="shrink-0 px-3 pt-2">
+      <div
+        role="status"
+        className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-foreground/85"
+      >
+        <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        <p>
+          <span className="font-medium text-foreground">{need.title}.</span> {need.detail}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** A card's line for the same: "Choose a machine", or "Waiting for engine". */
+export function MachineNeedLine({ task }: { task: RunOnTask }) {
+  const need = useMachineNeed(task);
+  if (!need) return null;
+  const Icon = need.kind === "choose" ? ServerIcon : ClockIcon;
+  return (
+    <p title={need.detail} className="flex min-w-0 items-center gap-1 text-2xs text-muted-foreground">
+      <Icon aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{need.title}</span>
+    </p>
   );
 }
 
@@ -174,9 +302,10 @@ function useTaskRunOnMenu(
   handOver: boolean,
 ) {
   const label = taskLabel(task);
+  const inCloud = useInCloud();
   const setRunOn = useSetRunOn(task.id, {
     handOver,
-    ...(handOver ? { errorTitle: `${label} wasn't handed over` } : {}),
+    ...(handOver ? { errorTitle: inCloud ? `${label}'s machine wasn't changed` : `${label} wasn't handed over` } : {}),
   });
   // Each machine's Projects view is read once the pointer or focus reaches the chip, not by every open panel: it
   // refetches on each fleet.changed, and the server reads every project's remote for it.
@@ -186,12 +315,13 @@ function useTaskRunOnMenu(
     machines.filter(machineUsable).map((m) => m.id),
     choosable && warm,
   );
-  const options = runOnOptions(project, machines, checkoutOf, loading, useInCloud());
+  const waitOf = useMachineWaits(task.projectId);
+  const options = runOnOptions(project, machines, checkoutOf, loading, inCloud, waitOf);
   const value = task.runOn ?? null;
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
     projectId: task.projectId,
-    target: { kind: "task", taskId: task.id, label, handOver },
+    target: { kind: "task", taskId: task.id, label, handOver: handOver && !inCloud },
     current,
     apply: (machineId) => setRunOn.mutate(machineId),
   });
@@ -208,7 +338,8 @@ function useTaskRunOnMenu(
     dialog: setUp.dialog,
     pending: setRunOn.isPending,
     /** The machine a pick is handing the task to right now. */
-    handingTo: handOver && setRunOn.isPending ? handOverTo(setRunOn.variables ?? null, project, machines) : null,
+    handingTo:
+      handOver && !inCloud && setRunOn.isPending ? handOverTo(setRunOn.variables ?? null, project, machines) : null,
     triggerProps: { onPointerEnter: warmUp, onFocus: warmUp },
     onOpenChange: (open: boolean) => open && warmUp(),
   };
@@ -224,6 +355,7 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
   const menu = useTaskRunOnMenu(task, project, machines, choosable, true);
   const folder = useRunFolder(placement, task.projectId, project);
   const inCloud = useInCloud();
+  const need = useMachineNeed(task);
   if (placement.state === "held") return <HeldChip task={task} placement={placement} folder={folder} />;
   if (placement.state === "ran" && !choosable) {
     // History, not a control: nothing goes on there any more, so nothing to click.
@@ -238,8 +370,8 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
     );
   }
   if (!choosable) return null;
-  const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
-  const chip = runOnChipText(placement, menu.handingTo, inCloud);
+  const Icon = need?.kind === "waiting" ? ClockIcon : placement.state === "will" || inCloud ? ServerIcon : LaptopIcon;
+  const chip = runOnChipText(placement, menu.handingTo, inCloud, need?.kind === "waiting");
   return (
     <>
       <Menu onOpenChange={menu.onOpenChange}>
@@ -252,7 +384,9 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
               disabled={menu.pending}
               title={withFolder(
                 placementTitle(placement) ??
-                  `${inCloud ? "Runs nowhere yet." : "Runs on this machine."} Choose a connected machine to hand it over.`,
+                  (inCloud
+                    ? "Runs nowhere yet. Choose the machine it should run on."
+                    : "Runs on this machine. Choose a connected machine to hand it over."),
                 placement,
                 folder,
               )}
@@ -269,6 +403,7 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
           <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
+          {inCloud ? <MachineLimitItems /> : null}
         </MenuPopup>
       </Menu>
       {menu.dialog}
@@ -523,7 +658,10 @@ export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
   const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
   const inCloud = useInCloud();
   if (!task) return false;
-  return stripShowsMachine(placementOf(task, project, machines), canChooseRunOn(task, project, machines, inCloud));
+  return stripShowsMachine(
+    placementOf(task, project, machines, inCloud),
+    canChooseRunOn(task, project, machines, inCloud),
+  );
 }
 
 /**
@@ -534,6 +672,7 @@ export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
 export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "warning" | "error" | undefined }) {
   const { machines, project, placement, choosable } = useRunOn(task);
   const menu = useTaskRunOnMenu(task, project, machines, choosable, false);
+  const inCloud = useInCloud();
   const chip = cn(
     "border-border bg-background/60 text-foreground/85",
     tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",
@@ -554,7 +693,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
     );
   }
   if (!stripShowsMachine(placement, choosable)) return null;
-  const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
+  const Icon = placement.state === "will" || inCloud ? ServerIcon : LaptopIcon;
   return (
     <>
       <Menu onOpenChange={menu.onOpenChange}>
@@ -563,11 +702,12 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
           render={<ComposerControl size="xs" aria-label="Where it runs" className={chip} />}
         >
           {menu.pending ? <Spinner size="xs" /> : <Icon />}
-          {placement.state === "will" ? placement.machine.name : "This machine"}
+          {placement.state === "will" ? placement.machine.name : inCloud ? "Choose a machine" : "This machine"}
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
           <RunOnItems label={runOnMenuLabel(task)} options={menu.options} value={menu.value} onPick={menu.onPick} />
+          {inCloud ? <MachineLimitItems /> : null}
         </MenuPopup>
       </Menu>
       {menu.dialog}

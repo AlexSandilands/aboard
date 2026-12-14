@@ -16,7 +16,7 @@ import { importPendingLabel } from "~/components/task/import.logic";
 import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "~/components/task/dueDate.logic";
 import { resolutionLabel } from "~/components/task/resolution.logic";
 import { OnEpicBranchChip } from "~/components/task/EpicDelivery";
-import { MachineNumber } from "~/components/task/RunOn";
+import { MachineNeedLine, MachineNumber } from "~/components/task/RunOn";
 import { intentBadge, placementOf, type Placement } from "~/components/task/runOn.logic";
 import { useFleet } from "~/state/fleet";
 import { Spinner } from "~/components/ui/spinner";
@@ -35,7 +35,7 @@ import { HandoffMenu } from "~/components/handoff/HandoffActions";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
-import { usePrefetchTaskDetail } from "~/state/queries";
+import { useInCloud, usePrefetchTaskDetail } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
 import { TaskProgressLine } from "./TaskProgress";
 
@@ -87,6 +87,7 @@ export const TaskCardContent = memo(function TaskCardContent({
     task,
     projects.find((p) => p.id === task.projectId),
     machines,
+    useInCloud(),
   );
   // An archive, delete or move waiting for the machine that holds the task: the card stays until it's back.
   const waitingBadge = intentBadge(task);
@@ -170,6 +171,7 @@ export const TaskCardContent = memo(function TaskCardContent({
         {task.title}
       </p>
       {task.labels.length ? <CardLabels labels={task.labels} /> : null}
+      <MachineNeedLine task={task} />
       <TaskProgressLine task={task} />
       {hasCardLinks(task.links) || handoff ? (
         <div className="flex min-w-0 items-center gap-1">

@@ -601,12 +601,20 @@ export const Machine = z.object({
   update: MachineUpdateState.nullable(),
   /** `older`: the board will update it. `newer`: the board is the one behind. Null when not known. */
   versionState: z.enum(["same", "older", "newer"]).nullable(),
+  /** What the user says of the machine, for whoever picks one ("strong GPU"); null without. */
+  note: z.string().nullable(),
+  /** Whether it starts tasks by itself (its own Sail); null until it has answered. */
+  runsSail: z.boolean().nullable(),
+  /** The board's projects it has a folder for (ADR 0019), as it last said; null when it hasn't said, or needs none. */
+  projectsSetUp: z.array(z.string()).nullable(),
   lastSeenAt: z.string().nullable(),
   createdAt: z.string(),
 });
 export type Machine = z.infer<typeof Machine>;
 
 const MachineDisplayName = z.string().trim().min(1).max(100);
+
+export const MACHINE_NOTE_MAX = 120;
 
 /**
  * `POST /api/fleet`: connect a machine. `ssh` installs the runner there over SSH and pairs with it; the answer
@@ -679,6 +687,14 @@ export const UpdateMachineInput = z.object({
   name: MachineDisplayName.optional(),
   prefix: MachinePrefix.optional(),
   routes: z.array(MachineRoute).min(1).max(8).optional(),
+  /** Blank or null takes the note off. */
+  note: z
+    .string()
+    .trim()
+    .max(MACHINE_NOTE_MAX)
+    .nullable()
+    .transform((note) => note || null)
+    .optional(),
 });
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
 

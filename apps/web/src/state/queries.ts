@@ -885,6 +885,8 @@ export function useBoardEvents() {
         );
         void queryClient.invalidateQueries({ queryKey: queryKeys.providers });
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
+        // What a machine is ready for goes by the providers in use.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
       }
       // Restored from a backup: every cached task, setting and list may be another board's now.
       if (event.type === "board.reset") void queryClient.invalidateQueries();

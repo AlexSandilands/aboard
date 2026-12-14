@@ -15,6 +15,7 @@ import {
   MachineUpdateState,
   compareReleaseVersions,
   machineProtocolCompatible,
+  machineWait,
   runnerInstallCommand,
   serverReleaseBaseUrl,
   type ConnectMachineInput,
@@ -29,6 +30,8 @@ import {
   type MachineRoute,
   type MachineSshCheck,
   type FleetResponse,
+  type MachineWait,
+  type Project,
   type SshMachineRoute,
   type UpdateMachineInput,
   type UpdateMachineRequest,
@@ -128,6 +131,11 @@ export interface FleetIntegration {
    * in no backup. Null when not known: not reached since the board started, or a runner without `checkouts`.
    */
   checkouts(id: string): MachineCheckout[] | null;
+  /**
+   * Why the machine can't start a task of `project` now, from what it last said (contracts' machineWait); null when
+   * it can. Throws NOT_FOUND.
+   */
+  waitFor(id: string, project: Pick<Project, "id" | "title" | "repository"> | null): MachineWait | null;
   /** Whether the machine said it is part of a board's own install, which keeps cloning projects by itself. */
   updatesWithApp(id: string): boolean;
   /** Reads the machine's status again now, so what it reports follows a change just made there. Never throws. */
@@ -292,6 +300,12 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       updatesWithApp: entry?.updatesWithApp ?? false,
       update: update && update.state !== "idle" ? update : null,
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",
+      note: record.note,
+      runsSail: entry?.capabilities?.includes("sail") ?? null,
+      // A project it never had isn't in its report, and isn't set up there either. A board's own runner clones instead.
+      projectsSetUp: entry?.updatesWithApp
+        ? null
+        : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
       ...demoReports.get(record.id),
@@ -911,6 +925,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       changed();
       return compose(fleet().get(id));
     },
+
+    waitFor: (id, project) => machineWait(compose(fleet().get(id)), project, providersInUse(deps.services())),
 
     can: (id, capability) => live.get(id)?.capabilities?.includes(capability) ?? null,
     // A machine with no link yet gets one with its first request.

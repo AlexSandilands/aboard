@@ -32,8 +32,12 @@ can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\
 <name>\` once it has (when the user picks the machine under Run on in the task's panel, when Sail starts it, or
 for a Backlog task with the first session the user starts on it). Until then the board holds it, so an agent on that
 machine can read it but not change it; if that stops you, ask the user to pick the machine there.
-Only the user chooses or changes that, pulls a task back, or moves a started task to another machine (by
-starting a session that writes code on it there, once its work is pushed); there is no tool for it. A finished task (Done, Won't
+The choice is the user's: set or change it with \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` (\`null\`
+there follows the project's default) only when they name the machine, and never pick one yourself. That only says
+where the task will run, and only until it starts. \`list_machines\` shows each machine with whether it is online and
+ready, for when they ask or you ask them. A board in the cloud runs nothing itself, so there a task needs a machine:
+when a result says it has none, ask the user which one. Only the user pulls a task back or moves a started one to
+another machine (by starting a session that writes code on it there, once its work is pushed); no tool does. A finished task (Done, Won't
 do or archived) comes back to the board by itself once nothing works on it there, and \`get_task\` then says
 \`Ran on: <name>\`. The user can also give a task to another machine when its own is lost. \`get_task\` then has a
 \`Branch:\` line: go on on the branch it names and never push to the old ones it lists. What the lost machine did after

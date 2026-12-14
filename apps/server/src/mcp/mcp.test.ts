@@ -25,6 +25,8 @@ const RUN_BOARD_SETS: Record<string, readonly string[]> = {
  * agents outside Sail's limits. A tool the board adds is placed here or in a set above on purpose.
  */
 const NEVER_IN_A_RUN = new Set([
+  // Where a task runs is the user's choice, and a run can't ask them.
+  "list_machines",
   "add_to_backlog",
   "create_task",
   "create_epic",
