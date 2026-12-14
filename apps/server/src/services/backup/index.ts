@@ -16,7 +16,15 @@ import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import type { NotificationsService } from "../notifications.ts";
-import { assertCloudDump, insertRows, restoreBoardLive, upgradeDump, type LiveRestoreResult } from "./restore.ts";
+import {
+  assertCloudDump,
+  assertOwnRows,
+  broughtBy,
+  insertRows,
+  restoreBoardLive,
+  upgradeDump,
+  type LiveRestoreResult,
+} from "./restore.ts";
 import { createTransferService, type TransferService } from "./transfers.ts";
 
 export interface RestoreTaskResult {
@@ -145,10 +153,13 @@ export function createBackupService(
           )
         : undefined;
       if (!bundle || !wanted) throw new AppError("NOT_FOUND", `Task #${number} is not in this backup`);
+      assertOwnRows(bundle);
       const taskId = String(bundle.task.id);
       const events = current.logbook_entries.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event);
 
       return core.write((fx) => {
+        // Before it is deleted: where the task came from is what this board recorded, in the trash too.
+        const replaced = repos.tasks.getAny(taskId);
         // Tasks closed against the one being replaced; deleting it nulls their pointer, so it's put back after.
         let closedAgainst: string[] = [];
         // Likewise an epic's tasks, whose parent_id deleting it nulls.
@@ -180,8 +191,15 @@ export function createBackupService(
         const task: BackupRow = {
           ...bundle.task,
           deleted_at: null,
-          // A backup's word that a task is approved counts when the owner is the one restoring it.
-          ...(deps.byRepository && !isOwner() ? { approval_json: null } : {}),
+          // A backup's word on who made and approved a task counts when the owner is the one restoring it.
+          ...(deps.byRepository && !isOwner()
+            ? {
+                origin_json: replaced
+                  ? replaced.origin && JSON.stringify(replaced.origin)
+                  : JSON.stringify(broughtBy(bundle)),
+                approval_json: null,
+              }
+            : {}),
         };
         // Another task took its number since: it gets the next one, of the board's counter or of its machine's.
         if (repos.tasks.byNumberAny(wanted.number, wanted.prefix)) {

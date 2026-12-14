@@ -358,7 +358,9 @@ on the board, the machine hears of it in an edit of its own (`approvals.changed`
 there by an agent arrives unapproved. Edits still on their way to the machine don't count as changes made there.
 
 **A backup** holds both columns. Restored by anyone but the owner, or brought over from another board, no task keeps an
-approval.
+approval. A restore takes a whole dump from its caller, so its origin isn't believed either: a task this board has (the
+trash included) keeps the one recorded here, and any other comes from whoever restored it (`broughtBy`), though one the
+dump says came from an email still says so. A task with rows that belong to another is refused (`assertOwnRows`), on every board.
 
 **On the board**, the task panel's Sail section says "Needs approval" and where the task came from, or how and when it
 was approved (`gate.logic.ts`). The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no

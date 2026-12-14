@@ -466,6 +466,75 @@ describe("approving", () => {
     asAgent(() => services.backup.restoreBoard(dump, { attachmentsFrom: null }));
     expect(gate(task.id).needed).toBe(true);
   });
+
+  it("takes a restored task's origin from this board or the credential, not from the backup", async () => {
+    const { services, request, agentMakes, gate } = await cloud();
+    const mail = await agentMakes({ cameFrom: "email" });
+    const dump = services.backup.dump();
+    const bundle = dump.tasks[0]!;
+    const restore = async (task: Record<string, string | number | null>) => {
+      const res = await request("/api/backup/restore-task", {
+        method: "POST",
+        json: { dump: { ...dump, tasks: [{ ...bundle, task: { ...bundle.task, ...task } }] }, number: 1, force: true },
+      });
+      expect(res.status).toBe(200);
+    };
+    const owners = JSON.stringify({ kind: "owner", id: "browser", name: "Browser", cameFrom: null });
+    await restore({ origin_json: owners });
+    expect(gate(mail.id).origin).toMatchObject({ kind: "client", name: "tests", cameFrom: "email" });
+    // In the trash it is still this board's.
+    services.tasks.delete([mail.id], {}, "user");
+    await restore({ origin_json: owners });
+    expect(gate(mail.id).origin).toMatchObject({ kind: "client", name: "tests", cameFrom: "email" });
+  });
+
+  it("brings a task this board never had back as whoever restores it, still from an email", async () => {
+    const from = await cloud();
+    await from.ownerMakes({ cameFrom: "email" });
+    const dump = from.services.backup.dump();
+    const { request, project, gate } = await cloud();
+    const [bundle] = dump.tasks;
+    const res = await request("/api/backup/restore-task", {
+      method: "POST",
+      json: {
+        dump: { ...dump, tasks: [{ ...bundle!, task: { ...bundle!.task, project_id: project.id } }] },
+        number: 1,
+      },
+    });
+    expect(res.status).toBe(200);
+    const { taskId } = (await res.json()) as { taskId: string };
+    expect(gate(taskId)).toMatchObject({
+      origin: { kind: "client", name: "tests", cameFrom: "email" },
+      approval: null,
+      needed: true,
+    });
+  });
+
+  it("lets no restore write into another task", async () => {
+    const { services, request, ownerMakes, agentMakes, gate } = await cloud();
+    const owners = await ownerMakes();
+    const agents = await agentMakes({ title: "Small" });
+    const dump = services.backup.dump();
+    const bundle = dump.tasks.find((b) => b.task.id === agents.id)!;
+    const [phase] = bundle.plan_phases;
+    const [step] = bundle.plan_steps;
+    const strays = [
+      { plan_steps: [{ ...step!, id: randomUUID(), task_id: owners.id, phase_id: owners.phases[0]!.id }] },
+      { plan_steps: [{ ...step!, id: randomUUID(), phase_id: owners.phases[0]!.id }] },
+      { plan_phases: [...bundle.plan_phases, { ...phase!, id: randomUUID(), task_id: owners.id }] },
+      { task_labels: [{ task_id: owners.id, label: "sneaky" }] },
+    ];
+    for (const stray of strays) {
+      const res = await request("/api/backup/restore-task", {
+        method: "POST",
+        json: { dump: { ...dump, tasks: [{ ...bundle, ...stray }] }, number: agents.number, force: true },
+      });
+      expect(res.status).toBe(400);
+      expect(await res.text()).toContain("belong to another task");
+    }
+    expect(services.tasks.detail(owners.id).phases).toEqual(owners.phases);
+    expect(gate(owners.id).needed).toBe(false);
+  });
 });
 
 describe("a board at home", () => {

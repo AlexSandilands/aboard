@@ -16,10 +16,9 @@ import {
 import { AppError } from "../../errors.ts";
 import type { Core } from "../core.ts";
 import type { NotificationsService } from "../notifications.ts";
-import { currentRequester } from "../requester.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { copyAttachmentFiles } from "./files.ts";
-import { insertRows, upgradeDump } from "./restore.ts";
+import { assertOwnRows, broughtBy, insertRows, upgradeDump } from "./restore.ts";
 
 // Moving and copying tasks between boards through the backup repo (docs/features/backup.md#moving-tasks-between-
 // machines). The board taking a task keeps its uuid, gives it a number of its own and, for a move, records a transfer;
@@ -195,6 +194,7 @@ export function createTransferService(
   ): { number: number; dropped: number } => {
     const taskId = String(bundle.task.id);
     const fromNumber = Number(bundle.task.number);
+    assertOwnRows(bundle);
     return core.write((fx) => {
       // An archived copy here (moved away earlier, or archived by hand) or one in the trash is replaced; a live one never is.
       const existing = repos.tasks.getAny(taskId);
@@ -231,7 +231,7 @@ export function createTransferService(
         moved_to_json: null,
         deleted_at: null,
         // Another board's word on it isn't this one's: it waits for the owner here, where there is a gate.
-        origin_json: deps.byRepository ? JSON.stringify(currentRequester()) : null,
+        origin_json: deps.byRepository ? JSON.stringify(broughtBy(bundle)) : null,
         approval_json: null,
       };
       if (task.resolved_by_task_id && !repos.tasks.get(String(task.resolved_by_task_id))) {

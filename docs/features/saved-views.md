@@ -52,7 +52,7 @@ Within one filter, choices are "any of" (`status=review,done` is Review or Done)
 
 The header's filter menu holds the switches (in progress, needs attention, needs approval on a cloud board, has PR, blocked, priority, archived),
 submenus for status, model tier, Sail flag and epic, the label list, and the views (switch, **Save view…**,
-**Reset filters**). While any filter is on, a pill beside the title says how many ("2 filters active") with a reset
+**Reset filters**). While any filter is on, a pill beside the title says how many ("2 filters active", on a phone just the number) with a reset
 button, and the filter button is highlighted. When the filters are exactly a saved view's, the pill shows its name
 instead. The project scope doesn't count: it is set only from the sidebar's project menu, and a reset leaves it.
 
