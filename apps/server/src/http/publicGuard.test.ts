@@ -1,6 +1,8 @@
 import {
   ACTOR_HEADER,
   DEVICES_PATH,
+  FLEET_CONNECT_PATH,
+  JOIN_CODES_PATH,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
   SIGN_IN_PATH,
@@ -148,7 +150,7 @@ describe("a cloud server's guard", () => {
     expect((await h.request("/api/board", { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
   });
 
-  it("counts an agent's credential as in use from the first request it lets through", async () => {
+  it("counts an agent's credential as in use from the first request that isn't refused", async () => {
     let now = new Date("2026-01-01T00:00:00.000Z");
     const h = createTestHarness({ role: "cortex", integrations: { now: () => now } });
     const { device, token } = h.services.devices.add({ kind: "client", name: "agent" });
@@ -158,6 +160,10 @@ describe("a cloud server's guard", () => {
     const refused = await h.request("/api/settings", { method: "PATCH", headers, json: {} });
     expect(refused.status).toBe(403);
     expect((await h.request("/api/board", { headers: { ...headers, host: "evil.example" } })).status).toBe(403);
+    // These the guard lets through, and the route refuses.
+    for (const path of [DEVICES_PATH, JOIN_CODES_PATH, FLEET_CONNECT_PATH]) {
+      expect([path, (await h.request(path, { headers })).status]).toEqual([path, 403]);
+    }
     expect(expiry()).toBe("2026-01-01T00:10:00.000Z");
     now = new Date(now.getTime() + UNUSED_CREDENTIAL_MS - 1);
     expect(await (await h.request(SESSION_PATH, { headers })).json()).toMatchObject({ device: { expiresAt: null } });

@@ -31,7 +31,12 @@ export function registerDeviceRoutes(app: Hono, { services, integrations, config
       SESSION_PATH,
       handle((c) => {
         const device = deviceOf(c)!;
-        return c.json({ device, owner: device.kind === "browser" } satisfies SessionInfo);
+        // This answer is an agent's first use, if it had none: the guard ends its limit right after.
+        const agent = device.kind === "client" || device.kind === "connector";
+        return c.json({
+          device: agent ? { ...device, expiresAt: null } : device,
+          owner: device.kind === "browser",
+        } satisfies SessionInfo);
       }),
     );
     // Covers the path itself too, and whatever is added under it.

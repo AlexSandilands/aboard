@@ -94,8 +94,8 @@ MCP tool reaches it: an agent could otherwise be talked into adding a device by 
 somewhere and forgotten opens nothing. Until then `expires_at` is set; `keep` clears it, and from then on the credential
 lasts until it is revoked. A browser's 90 days are separate and stay.
 
-- A `client` or a `connector` has used it at the first request the guard lets through. One it refuses, such as a write that is the
-  owner's, doesn't count.
+- A `client` or a `connector` has used it at the first request that isn't refused. One that gets a 403 doesn't count, whether the guard
+  refuses it (a write that is the owner's) or the route does (`/api/devices`, or `connect` given an agent's credential).
 - A `runner` has used it once the machine has joined (`joined` in `integrations/fleet/index.ts`), not when the credential was
   checked: the board may still refuse the machine after that. A connection that opens in time but hasn't joined when the time is up is refused.
 - Credentials from before the limit have no `expires_at` and keep working, used or not.
