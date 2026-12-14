@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BRAND } from "./brand.ts";
 import { LabelHue } from "./labels.ts";
 
 // The boards of one server (docs/features/boards.md, ADR 0033). Each is a database and folder of its own, at an address
@@ -31,6 +32,27 @@ export const BoardName = z
   .max(60)
   // It goes into prompts and tool results, as one line.
   .refine((name) => !/\p{Cc}/u.test(name), "A name is one line");
+
+/** A board as a prompt names it. */
+export interface BoardRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * A prompt for an agent that reaches the board over the server's one `/mcp`, with which board it is about: another board
+ * can have a task of the same number. `board` is null while the server has only one, and the prompt stays as it was.
+ * Not for an agent on a connected machine, whose server is the machine's.
+ */
+export function withBoardNote(prompt: string, board: BoardRef | null): string {
+  if (!board) return prompt;
+  const pass = `pass board: "${board.id}"`;
+  if (prompt.includes(pass)) return prompt;
+  return (
+    `${prompt}\n\nThis is about the board "${board.name}". Its server has other boards too, which number their tasks the ` +
+    `same way, so ${pass} on every ${BRAND.id} MCP call.`
+  );
+}
 
 /**
  * - `open`: it runs.

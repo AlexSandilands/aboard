@@ -44,6 +44,7 @@ export interface AppContext {
         | "proxy"
         | "basePath"
         | "pagePath"
+        | "boardRef"
         | "besideBoards"
       >
     >;

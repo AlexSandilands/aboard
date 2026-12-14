@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type BoardRef,
   BRAND,
   DEFAULT_CORTEX_PORT,
   DEFAULT_RUNNER_PORT,
@@ -81,6 +82,8 @@ export interface Config {
   basePath?: string;
   /** With `basePath`: what is in front of its pages, which is nothing for the first board. Asked each time: it is told apart once archived. */
   pagePath?: () => string;
+  /** With `basePath`: how a prompt names this board; null while the server has no other (withBoardNote). */
+  boardRef?: () => BoardRef | null;
   /** A board's: the data dir of this machine's own runner. While one runs there, the board doesn't host another. */
   otherRunnerHome?: string;
   /** A cloud server's, which doesn't start without it: who may sign in, and through what (ADR 0026). */

@@ -1,4 +1,4 @@
-import type { CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
+import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
 import type { ServerData } from "../services/core.ts";
@@ -17,10 +17,15 @@ export interface ReadableBoard {
   fetch(request: Request, env?: unknown): Promise<Response>;
 }
 
+/** A board as a tool names it: cheap to read, whatever state it is in. */
+export interface BoardSummary extends Pick<ListedBoard, "id" | "name" | "state" | "error"> {}
+
 /** The server's boards, for the routes and tools that act on more than their own. */
 export interface Boards {
   /** Every board as the Boards page lists it. */
   list(): ListedBoard[];
+  /** Every board, without what has to be read from its database. Oldest first. */
+  all(): BoardSummary[];
   /** The boards that can be read now, the default one first and the archived ones last. */
   readable(): ReadableBoard[];
   /** The board an address without a board opens. It may have failed to open, and then it isn't in `readable`. */
@@ -49,6 +54,8 @@ export interface BoardScope extends ServerData {
   /** What is in front of its pages: nothing for the first board while it runs, so its links stay as they were. */
   pagePath: () => string;
   name(): string;
+  /** How a prompt names it, for an agent that reaches every board; null while there is no other. */
+  ref: () => BoardRef | null;
   boards: Boards;
   readOnly: () => string | null;
   zoneSet: (zone: string, moved: boolean) => void;

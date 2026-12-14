@@ -155,6 +155,7 @@ export interface IntegrationDeps {
         | "bucket"
         | "basePath"
         | "pagePath"
+        | "boardRef"
       >
     > & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
@@ -317,10 +318,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const isCortex = deps.config.role === "cortex";
   /** This server as a link made on it names it, on a runner. */
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
+  // What this board starts on this computer reaches every board of the server over `/mcp`, so it is told which is its own.
+  const ownBoardRef = () => deps.config.boardRef?.() ?? null;
   const ownT3 = createT3Integration({
     t3Home: deps.config.t3Home,
     bus: deps.bus,
     services: deps.services,
+    boardRef: ownBoardRef,
     ...(overrides.fetch ? { fetch: overrides.fetch } : {}),
     ...(overrides.openSocket ? { openSocket: overrides.openSocket } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -502,6 +506,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     spawn: overrides.spawnTerminal ?? spawnTerminal,
     runGit: overrides.sailGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
+    boardRef: ownBoardRef,
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
     ...(isRunner
       ? {}
@@ -1242,7 +1247,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       return links;
     },
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),
-    messageT3Thread: (link, text) => t3.sendToThread(link, text, randomUUID()),
+    messageT3Thread: (link, text) => t3.sendToThread(link, text, randomUUID(), { asTyped: true }),
     async resolveLinkInput(input) {
       // A thread linked on a runner is in this machine's T3 Code: the link says so, for the board it is shown on.
       const here = (ref: T3ThreadRef): T3ThreadRef => (isRunner ? { ...ref, machine: thisMachine() } : ref);

@@ -48,6 +48,36 @@ export function callNames(args: Args): CallNames {
   };
 }
 
+/** A tool call as it was sent. */
+export interface ToolCall {
+  id?: unknown;
+  name: string;
+  args: Args;
+  /** The whole body, to pass on as it came. */
+  text: string;
+}
+
+/** The tool call `request` is, read from a copy; "batch" for several in one, null for anything else. */
+export async function toolCallOf(request: Request): Promise<ToolCall | "batch" | null> {
+  const text = await request.clone().text();
+  let call: JsonRpcCall | JsonRpcCall[];
+  try {
+    call = JSON.parse(text) as JsonRpcCall | JsonRpcCall[];
+  } catch {
+    return null;
+  }
+  if (Array.isArray(call)) return call.some((one) => one?.method === "tools/call") ? "batch" : null;
+  if (!call || typeof call !== "object" || call.method !== "tools/call") return null;
+  const args = call.params?.arguments;
+  const named = typeof call.params?.name === "string" ? call.params.name : "";
+  return {
+    id: call.id,
+    name: named,
+    args: args && typeof args === "object" && !Array.isArray(args) ? (args as Args) : {},
+    text,
+  };
+}
+
 interface JsonRpcCall {
   jsonrpc?: unknown;
   id?: unknown;
@@ -65,19 +95,11 @@ export async function routeMcpCall(
   request: Request,
 ): Promise<Response | null> {
   if (!hosted.running()) return null;
-  const text = await request.clone().text();
-  let call: JsonRpcCall;
-  try {
-    call = JSON.parse(text) as JsonRpcCall;
-  } catch {
-    return null;
-  }
-  if (!call || typeof call !== "object" || Array.isArray(call) || call.method !== "tools/call") return null;
-  const args = call.params?.arguments;
-  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  const route = hosted.route(callNames(args as Args), boards);
+  const call = await toolCallOf(request);
+  if (!call || call === "batch") return null;
+  const route = hosted.route(callNames(call.args), boards);
   if (route.to === "board") return null;
-  if (route.to === "runner") return forwardToRunner(route.url, request, text);
+  if (route.to === "runner") return forwardToRunner(route.url, request, call.text);
   return Response.json({
     jsonrpc: "2.0",
     id: call.id ?? null,

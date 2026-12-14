@@ -72,6 +72,8 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
       const elsewhere = pageElsewhere(url);
       if (elsewhere) return moved(elsewhere);
     }
+    // Agents reach every board here, so one that is gone must not take the others with it (mcp/boardRouting.ts).
+    if (path === "/mcp") return of(host.readable()[0]?.id ?? host.defaultId())(request, env);
     // A machine works for one board and is told the server's address: what it brings says which board's it is.
     if (path === FLEET_CONNECT_PATH) {
       const token = /^Bearer (.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];

@@ -453,6 +453,14 @@ describe("which board a call belongs to", () => {
       "which a task this machine holds for it refers to",
     );
     expect(to({ tasks: ["b1", "r5"] })).toBe("ambiguous");
+
+    // With several boards here, a task or project of any of them is none of the runner's.
+    const second = stubServices([{ id: "s5", number: 5, title: "Second" }], ["ps"]);
+    const among = (names: Partial<typeof none>) => hosted.route({ ...none, ...names }, [board, second]);
+    expect(among({ tasks: ["s5"] }).to).toBe("board");
+    expect(among({ projectIds: ["ps"] }).to).toBe("board");
+    const onSecond = among({ tasks: ["#5"] });
+    expect(onSecond.to === "ambiguous" && onSecond.message).toContain('"Second" on this board (id s5)');
   });
 
   it("asks before ending runs in flight, and goes ahead when told to", async () => {

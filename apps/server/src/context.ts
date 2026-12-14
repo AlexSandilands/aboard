@@ -97,7 +97,7 @@ export function createContext(
       // Next to the database unless set, so a test's worktrees land in its own temp folder.
       config: configWith(config, {
         // What this board starts calls this board, and the links it gives open it.
-        ...(server ? { basePath: server.basePath, pagePath: server.pagePath } : {}),
+        ...(server ? { basePath: server.basePath, pagePath: server.pagePath, boardRef: server.ref } : {}),
         worktreesDir: config.worktreesDir ?? join(dirname(config.dbPath), "worktrees"),
         attachmentsDir,
         instanceId,
@@ -167,7 +167,9 @@ export function createContext(
     bus,
     services,
     integrations,
-    config: server ? configWith(config, { basePath: server.basePath, pagePath: server.pagePath }) : config,
+    config: server
+      ? configWith(config, { basePath: server.basePath, pagePath: server.pagePath, boardRef: server.ref })
+      : config,
     instanceId,
     ...(server ? { server } : {}),
     ...(signInProvider ? { signInProvider } : {}),

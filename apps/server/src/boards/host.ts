@@ -151,6 +151,11 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     basePath: boardBasePath(id),
     pagePath: () => pagePath(id),
     name: () => store.boards.get(id)?.name ?? id,
+    ref: () => {
+      const all = records();
+      const record = all.length > 1 ? all.find((b) => b.id === id) : undefined;
+      return record ? { id, name: record.name } : null;
+    },
     boards: host,
     devices: store.devices,
     settings: store.settings,
@@ -314,6 +319,11 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     defaultId,
     first: firstRecord,
     list: () => records().map(listed),
+    all: () =>
+      records().map(({ id, name, archivedAt }) => {
+        const error = runtimes.get(id)?.error ?? null;
+        return { id, name, error, state: archivedAt !== null ? "archived" : error === null ? "open" : "failed" };
+      }),
     contexts: () => [...runtimes.values()].flatMap(({ ctx }) => (ctx ? [ctx] : [])),
     readable() {
       const first = defaultId();

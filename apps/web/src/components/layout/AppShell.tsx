@@ -20,6 +20,7 @@ import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { useFillTimeZone } from "~/components/settings/useFillTimeZone";
 import { AppSidebar } from "~/components/sidebar/AppSidebar";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail, useSidebar } from "~/components/ui/sidebar";
+import { useBoardsToldApart } from "~/state/boards";
 import { isReadOnly } from "~/state/connection";
 import { queryKeys, useBoardEvents } from "~/state/queries";
 import { anyDialogOpen, type DeletableTask, useDialogs, usePalette } from "~/state/ui";
@@ -56,6 +57,7 @@ export function AppShell({
   useBoardEvents();
   useNotificationDelivery();
   useFillTimeZone();
+  useBoardsToldApart();
 
   return (
     <SidebarProvider className="h-dvh! min-h-0!">

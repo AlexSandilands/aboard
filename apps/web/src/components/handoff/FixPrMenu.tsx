@@ -10,7 +10,7 @@ import {
 } from "@repo/contracts";
 import { ClipboardCopyIcon } from "lucide-react";
 import { T3Icon, useTaskHandoffClis } from "~/components/sessions/SessionParts";
-import { copyToClipboard } from "~/components/task/InlineInput";
+import { copyPrompt } from "~/components/task/InlineInput";
 import { MenuItem } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
@@ -78,7 +78,7 @@ function useFixInTargets(task: Pick<TaskSummary, "status" | "archivedAt" | "proj
 export async function copyFixPrompt(linkId: string) {
   try {
     const fix = await api<PrFixInfo>(`/api/links/${encodeURIComponent(linkId)}/fix`);
-    copyToClipboard(fix.prompt, "fix prompt");
+    copyPrompt(fix.prompt, "fix prompt");
   } catch (error) {
     toastManager.add({
       type: "error",

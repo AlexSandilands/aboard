@@ -977,6 +977,26 @@ describe("T3 thread launch", () => {
     expect(socket.closed).toBe(true);
   });
 
+  it("says which board a thread and the board's own messages are about, and leaves what somebody wrote", async () => {
+    const { services } = fakeServices({ token: "tok", projects: [acme] });
+    const socket = fakeSocket((frame) => success(frame.id, { threadId: "th-new", resumed: false }));
+    const t3 = createT3Integration({
+      t3Home: makeT3Home(),
+      bus: new EventBus(),
+      services: () => services,
+      boardRef: () => ({ id: "k3f9x2ab", name: "Personal" }),
+      fetch: t3Fetch(),
+      openSocket: socket.open,
+    });
+    await t3.startThread("task-1", LAUNCH, "user");
+    const link = threadLink("l1", "th-wt") as ThreadLink;
+    await t3.sendToThread(link, "Review round 1 is waiting", "cmd-1");
+    await t3.sendToThread(link, "Use the blue one", "cmd-2", { asTyped: true });
+    const [launch, nudge, typed] = socket.sent.map((frame) => JSON.stringify(frame.payload));
+    for (const sent of [launch, nudge]) expect(sent).toContain('pass board: \\"k3f9x2ab\\"');
+    expect(typed).toContain('"text":"Use the blue one"');
+  });
+
   it("launches a thread and links it to the task", async () => {
     const { t3, socket, added } = setup((frame) => success(frame.id, { threadId: "th-new", resumed: false }));
     const commandId = "6f1c7f2e-2d8f-4f0b-9a57-0c7f0e5b1d2a";

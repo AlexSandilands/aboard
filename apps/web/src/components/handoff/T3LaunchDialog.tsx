@@ -27,7 +27,7 @@ import {
 import { boardUrl } from "~/lib/boardAddress";
 import { AlertCircleIcon, ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { copyToClipboard } from "~/components/task/InlineInput";
+import { copyPrompt } from "~/components/task/InlineInput";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -269,7 +269,7 @@ function TaskLaunchContent({
         planToggle: false,
         initialPlan: false,
         successDescription: `${taskLabel(task)} is linked to the new thread, which works on ${fix.branch}.`,
-        copyPrompt: () => copyToClipboard(fix.prompt, "fix prompt"),
+        copyPrompt: () => copyPrompt(fix.prompt, "fix prompt"),
         offerOpen: false,
         integrationBranch: fix.branch,
         fixBranch: fix.branch,
@@ -282,7 +282,7 @@ function TaskLaunchContent({
           planToggle: false,
           initialPlan: false,
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
-          copyPrompt: () => copyToClipboard(renderCustomHandoffPrompt(preset, task, boardUrl()), "prompt"),
+          copyPrompt: () => copyPrompt(renderCustomHandoffPrompt(preset, task, boardUrl()), "prompt"),
           offerOpen: false,
           integrationBranch: task.integrationBranch,
           workspace: preset.workspace,
@@ -372,7 +372,7 @@ function PromptLaunch({
     successDescription: writesCode
       ? "The agent will look into it and tell you what it found."
       : "Anything it drafts waits for your review on the Sail page.",
-    copyPrompt: () => copyToClipboard(prompt, "prompt"),
+    copyPrompt: () => copyPrompt(prompt, "prompt"),
     offerOpen: true,
     // A draft is saved on the board and writes no code, so it needs no worktree.
     checkout: !writesCode,
@@ -397,7 +397,7 @@ function PlanLaunch({ project, taskIds, onDone }: { project: Project; taskIds: s
     planToggle: false,
     initialPlan: true,
     successDescription: `${taskNumberList(tasks)} ${tasks.length === 1 ? "is" : "are"} linked to the new thread.`,
-    copyPrompt: () => copyToClipboard(promptFor(false), "planning prompt"),
+    copyPrompt: () => copyPrompt(promptFor(false), "planning prompt"),
     offerOpen: true,
     checkout: true,
   };
@@ -730,7 +730,7 @@ function Composer({
         <LaunchUnavailable
           message={failure.message}
           onRetry={failure.onRetry}
-          onCopy={() => copyToClipboard(prompt, "prompt")}
+          onCopy={() => copyPrompt(prompt, "prompt")}
         />
       ) : null}
       {subject.fixBranch ? (

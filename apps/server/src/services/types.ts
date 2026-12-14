@@ -164,6 +164,8 @@ export interface ProjectsService {
    * (VALIDATION, naming them) rather than guessed at.
    */
   resolve(ref: ProjectRef, opts?: { autoCreate?: boolean }): Project;
+  /** Whether `ref` names a project here, archived ones included. Never throws: what can't name one here is unknown. */
+  knows(ref: ProjectRef): boolean;
   /**
    * resolve with autoCreate, also saying whether the project was just made, so MCP results can flag it. A path
    * inside a linked git worktree matches (or creates, at its root) the main checkout's project, unless a project
