@@ -1,4 +1,4 @@
-import { taskLabel } from "./taskNumbers.ts";
+import { taskLabel, taskNumberText, type NumberedTask } from "./taskNumbers.ts";
 import { startedSessionLine, type AgentHarness } from "./agentSessions.ts";
 import { BRAND } from "./brand.ts";
 import { describeChoice, resolveTaskModel, type ModelProfile } from "./modelProfiles.ts";
@@ -154,6 +154,14 @@ export function handoffModeError(
 
 export function taskBoardUrl(boardUrl: string, taskId: string): string {
   return `${boardUrl.replace(/\/+$/, "")}/?task=${encodeURIComponent(taskId)}`;
+}
+
+/**
+ * The link people copy and paste: the task by its number (`/?task=378`, `/?task=E7`), which the web app turns into the
+ * uuid when it opens. Numbers belong to one board, so prompts that must hold up elsewhere keep `taskBoardUrl`.
+ */
+export function taskShortUrl(boardUrl: string, task: NumberedTask): string {
+  return taskBoardUrl(boardUrl, taskNumberText(task));
 }
 
 /**

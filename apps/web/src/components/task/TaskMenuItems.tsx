@@ -1,4 +1,4 @@
-import { taskLabel, type Project, type TaskDetail, type TaskSummary } from "@repo/contracts";
+import { taskLabel, taskShortUrl, type Project, type TaskDetail, type TaskSummary } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArchiveIcon,
@@ -85,11 +85,8 @@ export function useTaskMenuActions(task: TaskSummary, onOpenPlanEditor: () => vo
     "copy-link": {
       label: "Copy link",
       icon: LinkIcon,
-      run: () => {
-        const url = new URL(window.location.href);
-        url.searchParams.set("task", task.id);
-        copyToClipboard(url.toString(), "link");
-      },
+      // The task alone, without the board's project scope and filters, which made the link hundreds of characters long.
+      run: () => copyToClipboard(taskShortUrl(window.location.origin, task), "link"),
     },
   };
 }

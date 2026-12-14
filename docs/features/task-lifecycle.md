@@ -189,6 +189,12 @@ number, `parseTaskNumberRef` reads one, and a Logbook entry that names another t
 (`42`, or `"E7"`), all in `packages/contracts/src/taskNumbers.ts`. A prefix may hold a digit, so `#E27` could be
 `E` 27 or `E2` 7: the first that is a task wins, shortest prefix first.
 
+A board link can name its task by number too, `/?task=378` or `/?task=E7`, which is what **Copy link** copies. The web
+app compares `?task=` with uuids, so the board route looks a number up before the board reads it and replaces it in the
+address with the uuid (`resolveTaskNumber` in `apps/web/src/components/board/taskNumberLink.logic.ts`). An unknown number
+stays, and the panel says the task wasn't found. Links with a uuid work as before and need no lookup. Numbers belong to
+one board, so a link by number doesn't follow a task that moves to another board; hand-off prompts keep the uuid.
+
 Archiving, deleting or moving to another project a task a connected machine holds ([held
 tasks](fleet.md#held-tasks)) waits until the machine gives it back, and is then done
 ([archiving, deleting and moving a held task](fleet.md#archiving-deleting-and-moving-a-held-task)). It
