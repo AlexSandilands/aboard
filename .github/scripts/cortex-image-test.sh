@@ -244,7 +244,7 @@ stop
 
 # boards: each board's name and state, one to a line
 boards() {
-  api GET /api/boards | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).boards.map((b) => `${b.name} ${b.state}`).sort().join("\n")'
+  api GET /api/boards | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).boards.map((b) => b.name + " " + b.state).sort().join("\n")'
 }
 
 step "Copies several boards, two of them made while it runs, and brings all but the deleted one back"
