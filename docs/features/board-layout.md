@@ -362,12 +362,17 @@ a Claude Code session; with no label it reads "Claude artifact" rather than the 
 link. Every other URL keeps the globe.
 
 A PR row's status (merge conflicts, checks, "checked … ago", review decision) gives up text as the panel narrows, using
-the panel's own width (it is the `@container`): below 620px "checked … ago" goes (the refresh button's tooltip still
-says it), below 520px the review decision and the "Auto-merge on" badge become icons with their words in a tooltip. The title keeps a minimum width
+the width of the panel, or of the task window's side column (each is a `@container`): below 620px "checked … ago" goes (the refresh button's tooltip still
+says it), below 520px the checks wait, the review decision and the "Auto-merge on" badge become icons with their words in a tooltip. The title keeps a minimum width
 and the status clips instead of spilling under the Merge / Fix in slot, refresh button and menu (the panel's narrowest
 width is 380px).
 
 Row labels in Links and Sessions, and the session name and model in Usage rows (`PanelLabel`), are one line with an ellipsis. They clip on x (`overflow-x-clip`) instead of using `truncate`, whose `overflow: hidden` would turn the `overflow-y-visible` that keeps trimmed text from being cut into a scroll container. While a truncated label is hovered it pans to show its end, pauses, and jumps back (`label-pan` in `index.css`, distance from `labelPan` in `labelPan.logic.ts`); it stays still under `prefers-reduced-motion`.
+
+An open PR with no checks on a task in Review that the board may merge (flagged **Auto-merge**, or in an epic with an
+integration branch) shows a clock and "No checks yet, passes at 16:02" where the checks icon goes, until a check reports
+or the time passes (`useChecksWait`, over `shownChecksWait` in contracts). Its tooltip says why
+[the merge waits](sail.md#merge-ready-prs).
 
 ### The task window
 
@@ -577,7 +582,8 @@ A PR chip's tooltip (`PrStatusChip`) gives the PR's title, its state and checks,
 (`prReviewLine` in `task/links.logic.ts`): "Approved", "Changes requested", or "Needs approval" followed by the
 unresolved review threads that may be holding the approval back (`approvalBlockText` in contracts:
 "Needs approval · 2 unresolved review threads (@coderabbitai) may be holding it back: 1 waiting on a reply, 1 answered
-and waiting on the reviewer"). The chip itself looks the same whatever the review: waiting for an approval is how a PR
+and waiting on the reviewer"). While the merge waits for a first check it also says until when ("No checks yet, passes at
+16:02"). The chip itself looks the same whatever the review: waiting for an approval is how a PR
 normally ends. The panel's PR row puts the same text in a hint on **Review required**.
 
 ### The card menu

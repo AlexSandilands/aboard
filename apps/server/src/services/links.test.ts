@@ -1,5 +1,5 @@
 import type { PrSnapshot, TaskStatus } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { GITHUB_ACTOR } from "./links.ts";
 
@@ -273,5 +273,56 @@ describe("agent session links", () => {
     s.links.setSnapshot(link.id, { status: "busy", inApp: false });
     expect(events.filter((e) => e.type === "task.upserted")).toHaveLength(1);
     expect(s.links.get(link.id)).toMatchObject({ snapshot: { status: "busy", inApp: false } });
+  });
+});
+
+describe("when a PR's head was first seen", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const at = (time: string) => vi.setSystemTime(new Date(`2026-12-14T${time}:00.000Z`));
+  const head = (headOid: string, over: Partial<PrSnapshot> = {}) => ({ ...pr("open"), headOid, ...over });
+
+  it("is the first read, kept from poll to poll without republishing the card, until the head moves", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    at("10:00");
+    const { s, links, events } = setup();
+    const id = links[0]!.id;
+    const seen = () => {
+      const link = s.links.get(id);
+      return link.kind === "pr" ? link.snapshot?.headSeenAt : null;
+    };
+    // The link is an hour old before its first read (a task just handed over, a restored board).
+    at("11:00");
+    s.links.setSnapshot(id, head("a"));
+    expect(seen()).toBe("2026-12-14T11:00:00.000Z");
+    events.length = 0;
+    at("11:05");
+    s.links.setSnapshot(id, head("a"));
+    expect(events).toEqual([]);
+    s.links.setSnapshot(id, head("a", { title: "Renamed" }));
+    expect(seen()).toBe("2026-12-14T11:00:00.000Z");
+    at("11:10");
+    s.links.setSnapshot(id, head("b"));
+    expect(seen()).toBe("2026-12-14T11:10:00.000Z");
+  });
+
+  it("is the head's recorded move, else the link's creation, after a snapshot stored before it was kept", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    at("10:00");
+    const { s, db, links } = setup("review", [1, 2]);
+    at("11:00");
+    const [moved, still] = links.map((l) => l.id) as [string, string];
+    for (const id of [moved, still]) s.links.setSnapshot(id, head("a"));
+    s.links.setSnapshot(moved, head("b"));
+    db.exec("UPDATE task_links SET snapshot_json = json_remove(snapshot_json, '$.headSeenAt')");
+    at("12:00");
+    for (const [id, oid, seen] of [
+      [moved, "b", "2026-12-14T11:00:00.000Z"],
+      [still, "a", "2026-12-14T10:00:00.000Z"],
+    ] as const) {
+      s.links.setSnapshot(id, head(oid));
+      expect(s.links.get(id)).toMatchObject({ snapshot: { headSeenAt: seen } });
+    }
   });
 });

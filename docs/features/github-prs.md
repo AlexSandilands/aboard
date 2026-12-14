@@ -136,6 +136,8 @@ query and mapping are `githubSnapshot.ts`):
 | `unresolvedThreads` | How many of the threads read aren't resolved                                                     |
 | `conversationComments` | The last 10 comments on the PR's conversation (not inline ones), oldest first: `id`, `author`, `createdAt`, `own`, `trusted`, `marked` |
 | `headCommittedAt`  | When the head commit was committed: a conversation comment after it hasn't been answered by a push |
+| `noCi`             | `true` when the repository shows no sign of CI ([below](#a-repository-with-no-ci)); otherwise absent, which means "not known" |
+| `headSeenAt`       | When the board first saw the PR at its current head. The board's own: `links.setSnapshot` stamps the first read and each move of the head, and keeps it in between |
 
 `trusted` means the author is an `OWNER`, `MEMBER` or `COLLABORATOR` of the repository. The poll reads one comments
 connection per thread, and one for the conversation: each connection is a request in GitHub's rate-limit cost, and the
@@ -146,9 +148,35 @@ and 25 cost 9 either way, while the answer for 25 grew from about 43 KB to 141 K
 Sail's marked reply with `parseSailReply`, the PR's newest 100 commits) is read fresh by `reviewThreads(ref)`
 (`ReviewThreadDetail`), only when there is a thread to look at, and never goes into a prompt.
 
-`optionalChecks`, `mergeState` and the last twelve are optional, so snapshots stored by the old `gh pr view` poller still parse (and offer
+`optionalChecks`, `mergeState` and the last fourteen are optional, so snapshots stored by the old `gh pr view` poller still parse (and offer
 no merge until the next poll). `links.setSnapshot` stores the snapshot, and publishes the card only
-when it changed.
+when it changed. `headSeenAt` is in the snapshot, not in `PrChanges`, so it goes with a [held task](fleet.md#held-tasks)
+and the web can show the checks wait. A first read (a new link, a task just handed over, a restored board) counts from
+then. A snapshot stored before the field existed takes `PrChanges.newHead`, else the link's creation.
+
+### A repository with no CI
+
+GitHub reports no checks for a moment after a push, so `checks: none` doesn't say whether any will come. `noCi`
+(`integrations/githubNoCi.ts`) does, and shortens the [merge gate's](sail.md#merge-ready-prs) wait from 10 minutes to 1.
+It is set when all of these hold:
+
+- there is no `.github/workflows` at the PR's head, its base branch's tip or the default branch's tip, so a first
+  workflow counts as soon as it is added, also when the PR itself adds it;
+- the head commit, still the one the poll read, has no check suite and no status;
+- neither do the heads of the last 10 other PRs or the last 10 default-branch commits, and there is at least one other
+  PR to judge by. CI from another app has no workflow file, but leaves these.
+
+Anything unknown leaves it out: a failed or partial answer, a repository's first PR. `file(path:)` answers a missing path
+with a `NOT_FOUND` error, and only that error counts as "no workflows", never a bare null.
+
+`readSnapshots` and `readSnapshot` ask with one more query per batch (`RepositoryCi`, 1 rate-limit point), only when the
+batch has an open PR without checks, and not while the GraphQL allowance runs low. A failure never costs the poll its
+snapshots. Nothing is cached, since the gate relies on evidence read after its wait. For the same reason a snapshot with
+`noCi` copied with a [held task](fleet.md#held-tasks) counts as read when its head was first seen, not at the task's last
+edit, so the side it arrives on reads the PR itself before the short wait can end (`copiedReadAt` in `services/taskState.ts`).
+
+**Known gap:** CI that only posts commit statuses, added since the last PR, isn't seen on its first PR if it takes over a
+minute to report.
 
 ### Reviews by Sail
 
@@ -267,7 +295,7 @@ below are `autoMergeVerdict`, which both share.
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`
   ([Sail's gate](sail.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
-  clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none for 10 minutes), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
+  clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
 - **Merging.** `mergeIntoDefaultBranch` (`integrations/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
   `into: "default"` (the base must be GitHub's default branch, and still the one the snapshot showed), stops with a
@@ -358,6 +386,8 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/squashMessage.ts`          | `squashCommitMessage`: the message a squash the board makes writes |
 | `apps/server/src/integrations/githubCi.ts`               | GitHub's CI for run tools: a head's checks, a workflow run's jobs, a job's log, rerunning failed jobs |
 | `apps/server/src/integrations/githubSnapshot.ts`         | `pollQuery`, `mapPrSnapshot`, each check's newest run           |
+| `apps/server/src/integrations/githubNoCi.ts`             | `noCiQuery`, `hasNoCi`: whether a repository has no CI          |
+| `packages/contracts/src/checksWait.ts`                   | `checksWait`, `shownChecksWait`: how long "no checks" isn't passing yet |
 | `apps/server/src/integrations/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit`, the 30 s re-read while a host is unreachable |
 | `apps/server/src/integrations/githubRateLimits.ts`       | The rate-limit headers per host and resource, the board's share, the low-water mark |
 | `packages/contracts/src/gitHosts.ts`                     | Host kind definitions (`GITHUB_HOST`) and `GitHostStatus`       |

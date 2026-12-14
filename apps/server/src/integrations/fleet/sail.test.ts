@@ -1,4 +1,12 @@
-import { SAIL_MERGE_EPIC_PRS, SAIL_START_PLANNED, prWaitsForAgent, type PrSnapshot } from "@repo/contracts";
+import {
+  NO_CI_WAIT_MS,
+  SAIL_MERGE_EPIC_PRS,
+  SAIL_START_PLANNED,
+  checksWait,
+  prWaitsForAgent,
+  type PrSnapshot,
+  type TaskLink,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workingAgents } from "../../sail/automations/startPlanned.ts";
 import { createSailEngine } from "../../sail/engine.ts";
@@ -634,6 +642,43 @@ describe("A held task of an epic with an integration branch", () => {
     expect(board.services.tasks.summary(epic.id).links.map((l) => l.url)).toContain(
       "https://github.com/acme/app/pull/90",
     );
+  });
+
+  it("brings back when the machine first saw the PR's head, so a wait for checks isn't cut short", async () => {
+    const { board, runner, machine, first, makeEpic, openPr, sync } = await withHosts();
+    makeEpic();
+    await board.integrations.fleetSync.handOver(first.id, machine.id, "user");
+    openPr();
+    const seen = "2026-12-14T10:00:00.000Z";
+    const prOf = (server: typeof board) => {
+      const link = server.services.tasks.summary(first.id).links.find((l) => l.kind === "pr")!;
+      return link.kind === "pr" ? link : null;
+    };
+    runner.services.links.setSnapshot(prOf(runner)!.id, snapshot({ checks: "none", headSeenAt: seen }));
+    await sync();
+    expect(prOf(board)?.snapshot?.headSeenAt).toBe(seen);
+    // And the board's own next read of the same head keeps it.
+    board.services.links.setSnapshot(prOf(board)!.id, snapshot({ checks: "none" }));
+    expect(prOf(board)?.snapshot?.headSeenAt).toBe(seen);
+  });
+
+  it("doesn't take a later edit on the machine for a read made after the wait in a repository with no CI", async () => {
+    const { board, runner, machine, first, makeEpic, openPr, sync } = await withHosts();
+    makeEpic();
+    await board.integrations.fleetSync.handOver(first.id, machine.id, "user");
+    openPr();
+    const prOf = (server: typeof board) =>
+      server.services.tasks.summary(first.id).links.find((l) => l.kind === "pr") as Extract<TaskLink, { kind: "pr" }>;
+    // Read just after the push, and not again before the task was edited, well past the minute.
+    const seen = Date.now() - 2 * NO_CI_WAIT_MS;
+    const headSeenAt = new Date(seen).toISOString();
+    runner.services.links.setSnapshot(prOf(runner).id, snapshot({ checks: "none", noCi: true, headSeenAt }));
+    await sync();
+    expect(prOf(board).snapshot?.noCi).toBe(true);
+    expect(checksWait(prOf(board), Date.now())).toBe(seen + NO_CI_WAIT_MS);
+    // The board's own read settles it.
+    board.services.links.setSnapshot(prOf(board).id, snapshot({ checks: "none", noCi: true }));
+    expect(checksWait(prOf(board), Date.now())).toBeNull();
   });
 
   it("is merged there when the epic was made, and got its branch, after the hand-over", async () => {

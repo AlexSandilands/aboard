@@ -376,6 +376,16 @@ export const PrSnapshot = z.object({
   conversationComments: z.array(PrConversationCommentInfo).optional(),
   /** When the head commit was committed: a conversation comment after it hasn't been answered by a push. */
   headCommittedAt: IsoDate.nullable().optional(),
+  /**
+   * The host shows no sign of CI in the repository or on the head commit, so "no checks" means there are none rather
+   * than none yet. Only ever true or absent: absent is "not known", which keeps the long wait (checksWait.ts).
+   */
+  noCi: z.literal(true).optional(),
+  /**
+   * When the board first saw the PR at its current head. The board's own, not the host's: links.setSnapshot stamps it
+   * and keeps it from poll to poll. In the snapshot so it goes with a held task and the web can show the checks wait.
+   */
+  headSeenAt: IsoDate.optional(),
 });
 export type PrSnapshot = z.infer<typeof PrSnapshot>;
 

@@ -1,4 +1,5 @@
 import {
+  checksWaitText,
   prMergeAction,
   type AppSettings,
   type PrRowSlot,
@@ -31,6 +32,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { t3LinkTargets } from "~/lib/t3Links";
 import { cn } from "~/lib/utils";
+import { useChecksWait } from "~/hooks/useChecksWait";
 import { useDialogs } from "~/state/ui";
 import { useBoardContext } from "./BoardContext";
 import { cardLinks } from "./cardLinks.logic";
@@ -93,7 +95,13 @@ export function CardLinks({ task }: { task: TaskSummary }) {
 
 function PrChip({ task, link }: { task: TaskSummary; link: Extract<TaskLink, { kind: "pr" }> }) {
   const slot = usePrSlot(task, link);
-  const chip = <PrStatusChip link={link} mergeAction={prMergeAction(task.status, link.snapshot)} />;
+  const chip = (
+    <PrStatusChip
+      link={link}
+      mergeAction={prMergeAction(task.status, link.snapshot)}
+      checksWait={useChecksWait(task, link)}
+    />
+  );
   const { primary } = slot;
   if (!primary) return chip;
   return (
@@ -112,9 +120,12 @@ function PrChip({ task, link }: { task: TaskSummary; link: Extract<TaskLink, { k
 export function PrStatusChip({
   link,
   mergeAction,
+  checksWait = null,
 }: {
   link: Extract<TaskLink, { kind: "pr" }>;
   mergeAction?: ReturnType<typeof prMergeAction>;
+  /** When a PR without checks starts counting as passing (`useChecksWait`), while it waits. */
+  checksWait?: number | null;
 }) {
   const snapshot = link.snapshot;
   const state = snapshot ? PR_STATE[snapshot.state] : null;
@@ -137,6 +148,7 @@ export function PrStatusChip({
           {state || checks ? (
             <span className="text-muted-foreground">{[state?.label, checks?.label].filter(Boolean).join(" · ")}</span>
           ) : null}
+          {checksWait !== null ? <span className="text-muted-foreground">{checksWaitText(checksWait)}</span> : null}
           {review ? <span className="text-muted-foreground">{review}</span> : null}
           {mergeAction === "armed" ? <span className="text-muted-foreground">Auto-merge on</span> : null}
         </span>

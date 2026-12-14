@@ -437,7 +437,8 @@ function TaskPanelBody({
             >
               {/* The header's bottom line already tops the rail, so what comes first (a section, or the hidden
                   sections note when every rail section is hidden) drops its own hairline. */}
-              <div className="flex min-w-0 flex-col pb-10 [&>*:first-child]:border-t-0 [&>*:first-child>section]:border-t-0">
+              {/* A container of its own: the rows in it fit themselves to the rail's width, not the window's. */}
+              <div className="@container flex min-w-0 flex-col pb-10 [&>*:first-child]:border-t-0 [&>*:first-child>section]:border-t-0">
                 <TaskLayoutContext value={{ layout, column: "rail" }}>
                   <ManagedSections task={task} column="rail" exclude={exclude} render={render} />
                 </TaskLayoutContext>
