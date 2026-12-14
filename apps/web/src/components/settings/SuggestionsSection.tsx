@@ -11,6 +11,7 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useAcceptSuggestion, useRejectSuggestion, useSuggestions } from "~/state/suggestions";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { foldDiff, lineDiff, parseEvidence, type DiffHunkLine } from "./suggestions.logic";
+import { useInCloud } from "~/state/queries";
 
 const STATUS: Record<
   Exclude<SuggestionStatus, "open">,
@@ -63,6 +64,7 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
   const accept = useAcceptSuggestion();
   const reject = useRejectSuggestion();
   const [full, setFull] = useState(false);
+  const needsComputer = useInCloud() && s.target.kind === "skill";
   const busy = accept.isPending || reject.isPending;
   const onAccept = () =>
     accept.mutate(s.id, {
@@ -82,7 +84,7 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
           <Button size="xs" variant="outline" disabled={busy} onClick={() => reject.mutate(s.id)}>
             Reject
           </Button>
-          <Button size="xs" disabled={busy || s.current !== "same"} onClick={onAccept}>
+          <Button size="xs" disabled={busy || s.current !== "same" || needsComputer} onClick={onAccept}>
             {s.builtin ? "Save as my own skill" : "Accept"}
           </Button>
         </div>
@@ -114,6 +116,7 @@ function OpenSuggestion({ suggestion: s, taskLinks }: { suggestion: SuggestionVi
 
 /** What accepting will do, and why it may not be possible. */
 function Notes({ suggestion: s }: { suggestion: SuggestionView }) {
+  const inCloud = useInCloud();
   const notes: Array<{ tone: "warning" | "info"; text: string }> = [];
   if (s.current === "changed") {
     notes.push({
@@ -123,6 +126,12 @@ function Notes({ suggestion: s }: { suggestion: SuggestionView }) {
   }
   if (s.current === "missing") {
     notes.push({ tone: "warning", text: "This prompt or skill is no longer in use, or its file can't be read." });
+  }
+  if (inCloud && s.target.kind === "skill") {
+    notes.push({
+      tone: "warning",
+      text: "Saving a skill needs a runner: it is a file on your computer, which a board in the cloud hasn't got.",
+    });
   }
   if (s.builtin) {
     notes.push({

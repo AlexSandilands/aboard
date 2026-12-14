@@ -13,8 +13,9 @@ import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { fetchReviewPrompt, useResolveFinding, useStartReview, useUpdateTask } from "~/state/mutations";
-import { useSettings } from "~/state/queries";
+import { useInCloud, useSettings } from "~/state/queries";
 import { findingLocation, reviewBadgeVariant, SEVERITY_VARIANT, sortFindings, visibleFindings } from "./review.logic";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 
 const STATUS_LABEL: Record<ReviewFinding["status"], string> = {
   open: "Open",
@@ -30,8 +31,10 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
   const settings = useSettings().data;
   const { mutate: startReview, isPending: starting } = useStartReview();
   const { mutate: updateTask } = useUpdateTask();
-  // Closed and manual tasks only keep the section when there's a history to show; neither gets a new round.
-  const noRounds = task.resolution !== null || task.manual;
+  const inCloud = useInCloud();
+  // Closed and manual tasks only keep the section when there's a history to show; neither gets a new round. Nor does
+  // any task on a cloud board, which has no working tree to review.
+  const noRounds = task.resolution !== null || task.manual || inCloud;
   if (noRounds && task.reviews.length === 0) return null;
 
   const latest = task.reviews.at(-1);
@@ -45,8 +48,8 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
       title="Local review"
       summary={task.review && <ReviewBadge summary={task.review} />}
       actions={
-        <>
-          {task.manual ? null : (
+        <EditingControls>
+          {task.manual || inCloud ? null : (
             <PanelControl
               part="meta"
               title="Copy the review loop prompt, to run it in any agent session"
@@ -66,7 +69,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
               Copy prompt
             </PanelControl>
           )}
-          {task.manual ? null : (
+          {task.manual || inCloud ? null : (
             <PanelControl
               part="meta"
               title="Open a new review round; an agent or the board's fallbacks pick it up"
@@ -77,29 +80,31 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
               Run review
             </PanelControl>
           )}
-        </>
+        </EditingControls>
       }
     >
       {noRounds ? null : (
-        <div className="flex flex-col gap-1 px-1.5 pb-1">
-          <Row
-            label="Auto-review"
-            hint="Open a review round when the task moves to Review. It follows the board's Auto-review setting until you change it here"
-          >
-            <Switch
-              size="sm"
-              checked={effectiveOn}
-              aria-label="Auto-review"
-              onCheckedChange={(on) => change({ setting: "may", flag: "review", on })}
-            />
-          </Row>
-          <Row
-            label="Reviewer"
-            hint="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
-          >
-            <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
-          </Row>
-        </div>
+        <EditingControls>
+          <div className="flex flex-col gap-1 px-1.5 pb-1">
+            <Row
+              label="Auto-review"
+              hint="Open a review round when the task moves to Review. It follows the board's Auto-review setting until you change it here"
+            >
+              <Switch
+                size="sm"
+                checked={effectiveOn}
+                aria-label="Auto-review"
+                onCheckedChange={(on) => change({ setting: "may", flag: "review", on })}
+              />
+            </Row>
+            <Row
+              label="Reviewer"
+              hint="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
+            >
+              <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
+            </Row>
+          </div>
+        </EditingControls>
       )}
       {latest && task.review ? (
         <div className="flex flex-col gap-1 px-1.5">
@@ -189,36 +194,40 @@ function FindingRow({ taskId, finding }: { taskId: string; finding: ReviewFindin
             {STATUS_LABEL[finding.status]}
           </Badge>
         ) : null}
-        <div className={cn("flex shrink-0 items-center", ROW_HOVER_ACTION_CLASS)}>
-          {open ? (
-            <>
-              <PanelControl part="icon" title="Mark fixed" disabled={isPending} onClick={() => set("fixed")}>
-                <CheckIcon className="size-3.5" />
+        <EditingControls>
+          <div className={cn("flex shrink-0 items-center", ROW_HOVER_ACTION_CLASS)}>
+            {open ? (
+              <>
+                <PanelControl part="icon" title="Mark fixed" disabled={isPending} onClick={() => set("fixed")}>
+                  <CheckIcon className="size-3.5" />
+                </PanelControl>
+                <PanelControl part="icon" title="Won't fix…" disabled={isPending} onClick={() => setDeclining(true)}>
+                  <XIcon className="size-3.5" />
+                </PanelControl>
+              </>
+            ) : (
+              <PanelControl part="icon" title="Reopen" disabled={isPending} onClick={() => set("open")}>
+                <RotateCcwIcon className="size-3.5" />
               </PanelControl>
-              <PanelControl part="icon" title="Won't fix…" disabled={isPending} onClick={() => setDeclining(true)}>
-                <XIcon className="size-3.5" />
-              </PanelControl>
-            </>
-          ) : (
-            <PanelControl part="icon" title="Reopen" disabled={isPending} onClick={() => set("open")}>
-              <RotateCcwIcon className="size-3.5" />
-            </PanelControl>
-          )}
-        </div>
+            )}
+          </div>
+        </EditingControls>
       </div>
       {declining ? (
-        <div className="mt-1 ps-1">
-          <InlineInput
-            value=""
-            placeholder="Why won't this be fixed?"
-            ariaLabel={`Reason for not fixing ${finding.label}`}
-            onCommit={(note) => {
-              setDeclining(false);
-              set("wont_fix", note);
-            }}
-            onCancel={() => setDeclining(false)}
-          />
-        </div>
+        <EditingControls>
+          <div className="mt-1 ps-1">
+            <InlineInput
+              value=""
+              placeholder="Why won't this be fixed?"
+              ariaLabel={`Reason for not fixing ${finding.label}`}
+              onCommit={(note) => {
+                setDeclining(false);
+                set("wont_fix", note);
+              }}
+              onCancel={() => setDeclining(false)}
+            />
+          </div>
+        </EditingControls>
       ) : null}
       {expanded && hasDetail ? (
         <div className="mt-1 flex flex-col gap-1 ps-1 text-muted-foreground">

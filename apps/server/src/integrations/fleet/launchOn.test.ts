@@ -357,10 +357,14 @@ describe("picking a machine in the task's panel (ADR 0023)", () => {
 });
 
 describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can start it", () => {
-  function unit(launchFails: boolean) {
+  function unit(launchFails: boolean, repositoryOnly?: { inCloud: boolean }) {
     const h = createTestHarness();
     const s = h.services;
-    const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
+    const project = s.projects.create(
+      repositoryOnly
+        ? { title: "App", repository: "github.com/acme/app" }
+        : { title: "App", workspaceRoot: "/work/app" },
+    );
     const engine = s.fleet.add({
       instanceId: randomUUID(),
       name: "engine",
@@ -377,9 +381,10 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
             machines: [{ id: engine.id, connection: "connected", t3: { state: "connected", detail: null } }],
           }) as never,
         can: () => true,
-        checkouts: () => null,
+        checkouts: () => (repositoryOnly ? ([{ projectId: project.id, state: "not-set-up" }] as never) : null),
         request: async () => new Response(null, { status: 404 }),
       }),
+      inCloud: repositoryOnly?.inCloud ?? false,
       sync: () => ({
         handingOver: () => false,
         handOver: async (_id, _machine, _actor, opts) => {
@@ -408,6 +413,11 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
     const { launched, calls } = unit(false);
     await expect(launched).resolves.toBe("thread");
     expect(calls).toEqual(["handOver alone", "launch", "dependents"]);
+  });
+
+  it("needs the project's folder there for a project known by its repository, only on a board in the cloud", async () => {
+    await expect(unit(false, { inCloud: true }).launched).rejects.toThrow("App isn't set up on engine");
+    await expect(unit(false, { inCloud: false }).launched).resolves.toBe("thread");
   });
 
   it("refuses a second launch while the first is still starting, even once the task is held", async () => {

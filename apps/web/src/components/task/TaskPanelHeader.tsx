@@ -4,6 +4,7 @@ import { ArchiveIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
 
 import { SailEpicButton } from "~/components/sail/SailEpicButton";
 import { Badge } from "~/components/ui/badge";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { Kbd } from "~/components/ui/kbd";
@@ -135,28 +136,30 @@ export function TaskPanelHeader({
           </TooltipPopup>
         </Tooltip>
       ) : (
-        <Select
-          value={task.status}
-          items={STATUS_ITEMS}
-          onValueChange={(value) => {
-            if (value) setStatus(value);
-          }}
-        >
-          <SelectTrigger variant="ghost" size="xs" aria-label="Status">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup alignItemWithTrigger={false} matchTriggerWidth={false}>
-            {STATUS_ITEMS.map((status) => {
-              const gated = !hasPlan && status.value !== "backlog";
-              return (
-                <SelectItem key={status.value} value={status.value} disabled={gated}>
-                  {status.label}
-                  {gated ? <span className="text-muted-foreground"> · needs a plan</span> : null}
-                </SelectItem>
-              );
-            })}
-          </SelectPopup>
-        </Select>
+        <EditingControls>
+          <Select
+            value={task.status}
+            items={STATUS_ITEMS}
+            onValueChange={(value) => {
+              if (value) setStatus(value);
+            }}
+          >
+            <SelectTrigger variant="ghost" size="xs" aria-label="Status">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false} matchTriggerWidth={false}>
+              {STATUS_ITEMS.map((status) => {
+                const gated = !hasPlan && status.value !== "backlog";
+                return (
+                  <SelectItem key={status.value} value={status.value} disabled={gated}>
+                    {status.label}
+                    {gated ? <span className="text-muted-foreground"> · needs a plan</span> : null}
+                  </SelectItem>
+                );
+              })}
+            </SelectPopup>
+          </Select>
+        </EditingControls>
       )}
       {resolution ? (
         <Badge variant="secondary" size="sm">
@@ -164,7 +167,11 @@ export function TaskPanelHeader({
         </Badge>
       ) : null}
       <OnEpicBranchChip task={task} />
-      {task.kind === "epic" ? null : <RunOnChip task={task} />}
+      {task.kind === "epic" ? null : (
+        <EditingControls>
+          <RunOnChip task={task} />
+        </EditingControls>
+      )}
       {archived ? (
         <Badge variant="warning" size="sm">
           Archived
@@ -177,14 +184,16 @@ export function TaskPanelHeader({
         </span>
       ) : null}
       <div className="ms-auto flex shrink-0 items-center gap-1.5">
-        {task.status === "done" && !archived && task.kind !== "epic" ? (
-          <Button variant="outline" size="xs" onClick={() => updateTask({ id: task.id, archived: true })}>
-            <ArchiveIcon />
-            Archive
-          </Button>
-        ) : null}
-        {task.kind === "epic" ? <EpicDeliveryButton epic={task} /> : null}
-        {task.kind === "epic" ? <SailEpicButton epic={task} /> : null}
+        <EditingControls>
+          {task.status === "done" && !archived && task.kind !== "epic" ? (
+            <Button variant="outline" size="xs" onClick={() => updateTask({ id: task.id, archived: true })}>
+              <ArchiveIcon />
+              Archive
+            </Button>
+          ) : null}
+          {task.kind === "epic" ? <EpicDeliveryButton epic={task} /> : null}
+          {task.kind === "epic" ? <SailEpicButton epic={task} /> : null}
+        </EditingControls>
         <SectionsMenu layout={layout} />
         {inWindow ? (
           <>

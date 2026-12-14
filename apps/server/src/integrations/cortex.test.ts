@@ -62,6 +62,53 @@ describe("a cloud server's integrations", () => {
     expect(await codeOf(() => integrations.refreshLink(thread.id))).toBe("NEEDS_RUNNER");
   });
 
+  it("starts no thread without a machine, and gives a session's command to paste where it ran", async () => {
+    const { integrations, services } = cloud();
+    const { id } = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = services.tasks.create({ title: "Task", projectId: id });
+    const start = {
+      prompt: "Go",
+      modelSelection: { instanceId: "claudeAgent", model: "m", options: [] },
+      runtimeMode: "full-access" as const,
+      workspace: { mode: "current" as const },
+    };
+    expect(await codeOf(() => integrations.startT3Thread(task.id, start, "user"))).toBe("NEEDS_RUNNER");
+    expect(await codeOf(() => integrations.t3LaunchOptions(task.id))).toBe("NEEDS_RUNNER");
+    expect(await codeOf(() => integrations.moveCheck(task.id, "no-machine", "t3"))).toBe("NEEDS_RUNNER");
+
+    const sessionId = "291830e0-c85c-4b9b-be22-95f586487e55";
+    const link = services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId, cwd: "/work/my app" } },
+      "user",
+    );
+    expect(integrations.resumeCommand(link.id, "resume").command).toBe(
+      `cd '/work/my app' && claude --resume ${sessionId}`,
+    );
+  });
+
+  it("says of a custom hand-off what it needs: a thread instead of a session, then a machine", async () => {
+    const { integrations, services } = cloud();
+    const handoff = { name: "Shape it", prompt: "{{task}}", skipDialog: true, model: "inherit" as const };
+    services.settings.update({
+      customHandoffs: [
+        { ...handoff, id: "cli", target: "claude-code", workspace: "current", projectIds: null },
+        { ...handoff, id: "thread", target: "t3-code", workspace: "current", projectIds: null },
+      ],
+    });
+    const { id } = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = services.tasks.create({ title: "Task", projectId: id });
+    const start = (target: string) => integrations.startCustomHandoff(task.id, target, {}, "user");
+    await expect(start("cli")).rejects.toMatchObject({
+      code: "NEEDS_RUNNER",
+      message: expect.stringContaining("start a T3 Code thread on a connected machine instead"),
+    });
+    await expect(start("thread")).rejects.toMatchObject({
+      code: "NEEDS_RUNNER",
+      message: expect.stringContaining("Choose a connected machine under Run on first"),
+    });
+  });
+
   it("can start no process, even by a way its table misses", async () => {
     const ran = vi.fn<() => Promise<never>>(() => Promise.reject(new Error("ran")));
     const given = {

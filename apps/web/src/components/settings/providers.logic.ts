@@ -129,10 +129,13 @@ export const shownProviders = <T extends Pick<ProviderSetting, "id">>(providers:
 
 /**
  * The targets a custom hand-off's Starts picker offers: every one the board offers, plus the saved one when it is a
- * provider the board has since hidden, so the picker still shows what is saved.
+ * provider the board has since hidden, so the picker still shows what is saved. A board in the cloud starts only T3 Code
+ * threads, on its machines.
  */
-export function offeredHandoffTargets(current: HandoffTarget): HandoffTarget[] {
-  return HandoffTarget.options.filter((target) => providerOffered(target) || target === current);
+export function offeredHandoffTargets(current: HandoffTarget, inCloud = false): HandoffTarget[] {
+  return HandoffTarget.options.filter(
+    (target) => target === current || (inCloud ? target === "t3-code" : providerOffered(target)),
+  );
 }
 
 /** The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op. */
@@ -225,11 +228,15 @@ export function withT3Status(
   };
 }
 
+const NO_CLIS: AgentCliStatus[] = [];
+
 /**
  * Each harness's CLI check, for the menus and the session rows. Whether the CLI is found doesn't depend on the
  * provider being added: a linked session still reopens. What the menus offer is filtered by handoffClis.
  */
-export function agentClisOf(status: ProvidersStatus | undefined): AgentCliStatus[] | undefined {
+export function agentClisOf(status: ProvidersStatus | undefined, inCloud = false): AgentCliStatus[] | undefined {
+  // None, rather than not looked up yet, which the session menus read as available.
+  if (inCloud) return NO_CLIS;
   if (!status) return undefined;
   return AgentHarness.options.map((harness) => {
     const cli = status.providers.find((p) => p.id === harness)?.cli;
@@ -251,8 +258,11 @@ export interface AskStatus {
   runsOn: string | null;
   /** The lockdown note the provider carries for Ask (needsNote), else null. */
   warning: string | null;
-  /** Where the setup button goes: the provider's CLI path when its CLI isn't found, else the Providers list. */
-  setUp: { entryId: string; label: string };
+  /**
+   * Where the setup button goes: the provider's CLI path when its CLI isn't found, else the Providers list. Null in
+   * the cloud, where nothing sets it up.
+   */
+  setUp: { entryId: string; label: string } | null;
 }
 
 const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
@@ -265,8 +275,11 @@ const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
 export function askStatus(
   settings: OperationSettings | undefined,
   statuses: readonly ProviderStatus[] | undefined,
+  inCloud = false,
 ): AskStatus {
   const none = { provider: null, runsOn: null, warning: null, setUp: OPEN_PROVIDERS };
+  if (inCloud)
+    return { unavailable: "Ask needs a coding agent, and a board in the cloud has none.", ...none, setUp: null };
   if (!settings) return { unavailable: null, ...none };
   const resolved = resolveOperationModel("ask", { needs: requestNeeds("ask") }, settings);
   if (!resolved.ok) return { unavailable: resolved.reason, ...none };

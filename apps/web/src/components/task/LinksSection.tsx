@@ -77,6 +77,8 @@ import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, ROW_HOVER_ACTION_CLASS
 import { PanelLabel } from "./PanelLabel";
 import { LinksSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
+import { EditingControls } from "~/components/layout/OfflineBanner";
+import { useReadOnly } from "~/state/connection";
 
 export const T3_UNDETECTED: T3IntegrationStatus = {
   detected: false,
@@ -151,7 +153,9 @@ export function LinksSection({ task }: { task: TaskDetail }) {
         {links.map((link) => (
           <LinkRow key={link.id} task={task} link={link} settings={settings} onRemove={() => remove(link.id)} />
         ))}
-        <AddLinkPopover taskId={task.id} ticketSystems={settings?.ticketSystems ?? []} t3={t3} />
+        <EditingControls>
+          <AddLinkPopover taskId={task.id} ticketSystems={settings?.ticketSystems ?? []} t3={t3} />
+        </EditingControls>
       </div>
     </TaskSection>
   );
@@ -272,10 +276,11 @@ function RowMenu({ children }: { children: ReactNode }) {
 }
 
 export function RemoveItem({ onRemove }: { onRemove: () => void }) {
+  const readOnly = useReadOnly();
   return (
     <>
       <MenuSeparator />
-      <MenuItem variant="destructive" onClick={onRemove}>
+      <MenuItem variant="destructive" disabled={readOnly} onClick={onRemove}>
         <Trash2Icon />
         Remove link
       </MenuItem>
@@ -313,6 +318,7 @@ function PullRequestRow({
 }) {
   const { mutate: refresh, isPending: refreshing } = useRefreshLink();
   const { mutate: mergePr, isPending: disabling } = useMergePr();
+  const readOnly = useReadOnly();
   const openMergePr = useDialogs((s) => s.openMergePr);
   const snapshot = link.snapshot;
   const mergeAction = prMergeAction(task.status, snapshot);
@@ -325,7 +331,7 @@ function PullRequestRow({
       href={link.url}
       title={state ? `${state.label} pull request · ${link.url}` : link.url}
       action={
-        <>
+        <EditingControls>
           <PrSlotAction task={task} link={link} slot={slot} />
           {link.ref ? (
             <PanelControl
@@ -338,19 +344,19 @@ function PullRequestRow({
               <RefreshCwIcon className={cn("size-3.5", refreshing && "animate-spin")} />
             </PanelControl>
           ) : null}
-        </>
+        </EditingControls>
       }
       menu={
         <>
           {slot.menu.merge ? (
-            <MenuItem onClick={() => openMergePr(task.id, link.id)}>
+            <MenuItem disabled={readOnly} onClick={() => openMergePr(task.id, link.id)}>
               <GitMergeIcon />
               {mergeButtonLabel(slot.menu.merge)}
             </MenuItem>
           ) : null}
           {slot.menu.fix ? (
             <MenuSub>
-              <MenuSubTrigger>
+              <MenuSubTrigger disabled={readOnly}>
                 <WrenchIcon />
                 Fix in
               </MenuSubTrigger>
@@ -360,7 +366,10 @@ function PullRequestRow({
             </MenuSub>
           ) : null}
           {mergeAction === "armed" ? (
-            <MenuItem disabled={disabling} onClick={() => mergePr({ linkId: link.id, action: "disable_auto" })}>
+            <MenuItem
+              disabled={disabling || readOnly}
+              onClick={() => mergePr({ linkId: link.id, action: "disable_auto" })}
+            >
               <GitMergeIcon />
               Disable auto-merge
             </MenuItem>

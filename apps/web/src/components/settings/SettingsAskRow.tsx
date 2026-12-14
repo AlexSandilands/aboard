@@ -70,17 +70,19 @@ export function SettingsAskRow({
       {unavailable !== null ? (
         <div className="mt-1 space-y-1.5 text-xs text-sidebar-muted-foreground">
           <p>{unavailable}</p>
-          <Button
-            type="button"
-            size="compact"
-            variant="outline"
-            onClick={(event) => {
-              event.stopPropagation();
-              onSetUp();
-            }}
-          >
-            {status.setUp.label}
-          </Button>
+          {status.setUp && (
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSetUp();
+              }}
+            >
+              {status.setUp.label}
+            </Button>
+          )}
         </div>
       ) : state.kind === "idle" ? (
         status.runsOn && (

@@ -367,19 +367,55 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 
+/** Rows a board in the cloud shows in place of those that set up the user's computer. */
+const CLOUD_ONLY_ROWS: ReadonlySet<string> = new Set(["project.general.repository"]);
+
+/** The rows those replace: a section, whose note stays, loses the rows in it. */
+const NOT_IN_CLOUD: ReadonlyArray<string> = [
+  "project.general.folder",
+  "project.general.t3-project",
+  "project.overrides.review-skill",
+  "project.overrides.reviewer",
+  "project.checks",
+  "tasks.new-tasks.import-enabled",
+  "tasks.new-tasks.import-budget",
+  "agents.providers",
+  "tasks.review",
+  "integrations.terminal",
+  "integrations.fleet.runner",
+];
+
+/** Sections a board in the cloud leaves out whole, with no note in their place. */
+const SECTIONS_NOT_IN_CLOUD: ReadonlySet<string> = new Set(["project.checks"]);
+
+/** Whether the page has the row, here or on a board in the cloud, so that search only finds what is there. */
+export function rowIsShown(id: string, inCloud: boolean): boolean {
+  if (!inCloud) return !CLOUD_ONLY_ROWS.has(id);
+  // The sections themselves have a place in the list (two dots make a row).
+  if (id.split(".").length < 3) return !SECTIONS_NOT_IN_CLOUD.has(id);
+  return !NOT_IN_CLOUD.some((gone) => id === gone || id.startsWith(`${gone}.`) || id.startsWith(`${gone}-`));
+}
+
 /**
  * The sub-sections the list shows for a group: on Agents only Providers until the user adds one, since Models and
- * Operations have nothing to set without one; Board's Desktop app only in the desktop shell.
+ * Operations have nothing to set without one (a board in the cloud has Custom hand-offs too, which start on its
+ * machines); Board's Desktop app only in the desktop shell; and
+ * none that a board in the cloud leaves out.
  */
 export function visibleSections(
   group: SettingsGroupDef,
   added: ReadonlyArray<{ id: ProviderId }> | undefined,
   desktop = false,
+  inCloud = false,
 ): ReadonlyArray<SettingsSectionDef> {
+  if (inCloud && group.sections.some((s) => SECTIONS_NOT_IN_CLOUD.has(s.id)))
+    return group.sections.filter((s) => !SECTIONS_NOT_IN_CLOUD.has(s.id));
   if (group.id === "board")
     return desktop ? group.sections : group.sections.filter((s) => !DESKTOP_ONLY_SECTIONS.has(s.id));
   if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;
-  return group.sections.filter((entry) => entry.id === "agents.providers");
+  return group.sections.filter(
+    (entry) => entry.id === "agents.providers" || (inCloud && entry.id === "agents.handoffs"),
+  );
 }
 
 /** The sidebar section that holds an anchor (a section id, or a row id under one). */

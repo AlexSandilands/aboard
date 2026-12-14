@@ -1,0 +1,40 @@
+import type { Project } from "@repo/contracts";
+import { useState } from "react";
+import { Input } from "~/components/ui/input";
+import { useUpdateProject } from "~/state/mutations";
+import { SettingsRow } from "./settingsLayout";
+
+/** On a board in the cloud, what a project has instead of a folder: the repository agents and machines know it by. */
+export function ProjectRepositoryRow({ project }: { project: Project }) {
+  const updateProject = useUpdateProject();
+  const [value, setValue] = useState(project.repository ?? "");
+  const save = () => {
+    const next = value.trim() || null;
+    if (next === project.repository) return;
+    updateProject.mutate({ id: project.id, repository: next }, { onError: () => setValue(project.repository ?? "") });
+  };
+  return (
+    <SettingsRow
+      id="project.general.repository"
+      title="Repository"
+      description="Its address, which agents match the project by and machines clone. Any form of a git remote works."
+      control={
+        <Input
+          aria-label="Repository address"
+          size="sm"
+          className="font-mono sm:w-72"
+          placeholder="github.com/owner/repo"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
+        />
+      }
+    />
+  );
+}
