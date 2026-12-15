@@ -87,6 +87,24 @@ describe("new session dialog", () => {
       "The session links itself to #3 once Codex starts. It runs in a new worktree on aboard/3-abc.",
     );
   });
+
+  it("says where a session a machine started by itself runs, and how to attach to it", () => {
+    const detached = { machine: "engine", tmux: "aboard-0123456789ab" };
+    const command = "tmux attach -t aboard-0123456789ab";
+    expect(
+      startedDescription(
+        { branch: null, shortPrompt: null, linkId: "l1", detached, command },
+        "claude-code",
+        [3],
+        false,
+      ),
+    ).toBe(
+      "#3 is linked to it. It runs in tmux on engine: attach to it there, or over your own SSH, with `tmux attach -t aboard-0123456789ab`.",
+    );
+    expect(
+      startedDescription({ branch: null, shortPrompt: null, linkId: null, detached, command }, "codex", [3], false),
+    ).toMatch(/^It links itself to #3 once Codex starts\. It runs in tmux on engine/);
+  });
 });
 
 const launchOptions = (model: string | null): SessionLaunchOptions => ({

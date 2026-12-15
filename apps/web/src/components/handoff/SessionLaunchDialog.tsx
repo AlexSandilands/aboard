@@ -1,4 +1,5 @@
 import {
+  approvingFrom,
   taskNumberValue,
   taskLabel,
   AGENT_HARNESSES,
@@ -247,6 +248,10 @@ function Composer({
   // A hand-off's own text has no planning variant, so its dialog has no Plan with me.
   const [plan, setPlan] = useState(!fix && !preset && defaultHandoffMode(task) === "plan");
   const [prompt, setPrompt] = useState(() => promptFor(plan));
+  // On a cloud board the start approves the task as it was when the dialog opened (cortex.md#approval): one an agent
+  // changed meanwhile is refused.
+  const [read] = useState(task.gate?.version);
+  const approving = approvingFrom(read, task.gate?.version);
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
   // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
@@ -366,6 +371,7 @@ function Composer({
         workspace,
         permissions,
         ...(move.moveTo ? { moveTo: move.moveTo } : {}),
+        ...(approving ? { approving } : {}),
       },
       {
         onSuccess: (result) => {

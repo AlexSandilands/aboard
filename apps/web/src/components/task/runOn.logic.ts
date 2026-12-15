@@ -212,9 +212,9 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
 export type CheckoutOf = (machineId: string) => Pick<MachineProjectView, "state" | "path"> | undefined;
 
 function machineDetail(machine: MachineLike, state: MachineOption, inCloud: boolean): string {
-  // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice. A cloud board
-  // opens none on any machine, so it has nothing to say of them.
-  const noSessions = !inCloud && cliSessionsBlocked(machine);
+  // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice. A cloud board's
+  // machine starts its sessions by itself, so ssh to it doesn't matter there.
+  const noSessions = cliSessionsBlocked(machine, undefined, { detached: inCloud });
   switch (state.state) {
     case "ready":
       if (!state.folder) break;

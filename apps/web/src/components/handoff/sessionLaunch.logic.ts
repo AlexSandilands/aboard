@@ -161,8 +161,13 @@ export function modelError(model: string): string | null {
  * session links itself), where it runs, and, when the CLI got the short prompt, where the full one is (`copied`: the
  * clipboard took it).
  */
+/** Where a session a machine started by itself is, and how to see it (docs/features/agent-sessions.md). */
+export const detachedLine = (machine: string, command: string): string =>
+  `It runs in tmux on ${machine}: attach to it there, or over your own SSH, with \`${command}\`.`;
+
 export function startedDescription(
-  result: Pick<StartSessionResult, "branch" | "shortPrompt" | "linkId">,
+  result: Pick<StartSessionResult, "branch" | "shortPrompt" | "linkId"> &
+    Partial<Pick<StartSessionResult, "detached" | "command">>,
   harness: AgentHarness,
   /** The tasks the session is linked to: one, or several for a planning session. */
   taskNumbers: readonly number[],
@@ -179,6 +184,12 @@ export function startedDescription(
       ? " The full prompt is on your clipboard: paste it into the session."
       : " Copy the full prompt and paste it into the session.";
   const tasks = taskNumberList(taskNumbers.map((number) => ({ number })));
+  if (result.detached) {
+    const linked = result.linkId
+      ? `${tasks} ${taskNumbers.length === 1 ? "is" : "are"} linked to it.`
+      : `It links itself to ${tasks} once ${harnessLabel(harness)} starts.`;
+    return `${linked}${where} ${detachedLine(result.detached.machine, result.command ?? "tmux attach")}`;
+  }
   if (!result.linkId) {
     // Nothing to link yet: the prompt asks the session to link itself, which shows on the card once it has.
     return `The session links itself to ${tasks} once ${harnessLabel(harness)} starts.${where}${short}`;

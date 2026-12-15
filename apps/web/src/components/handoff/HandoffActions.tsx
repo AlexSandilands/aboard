@@ -30,7 +30,7 @@ import { copyPrompt } from "~/components/task/InlineInput";
 import { useRunOn } from "~/components/task/RunOn";
 import { sessionMachine } from "~/components/task/runOn.logic";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
-import { CLOUD_SESSION_HINT, cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
+import { cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
 import { canStartProjectT3Thread } from "./handoff.logic";
 import { t3InMenus } from "./machineT3.logic";
 import { useHeldT3Entry } from "./useHeldT3Entry";
@@ -260,7 +260,8 @@ export function HandoffMenu({
   const runOn = useRunOn(task);
   const sessionOn = sessionMachine(runOn.placement);
   const inCloud = useInCloud();
-  const { clis: taskClis, machine } = useTaskHandoffClis({ hold: inCloud ? null : sessionOn });
+  // In the cloud a session starts only on that machine, which starts it by itself in tmux there.
+  const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn, inCloud });
   // What custom hand-offs and the prefetch go by: the CLIs a session can start in.
   const sessionClis = taskClis.filter((cli) => !cli.unavailable).map((cli) => cli.harness);
   // A held task's thread starts in its machine's T3 Code, whatever the board's own (HeldT3Item).
@@ -319,11 +320,11 @@ export function HandoffMenu({
             hint={cloudThreadHint(task, runOn.project, runOn.machines)}
           />
         ) : null}
-        {inCloud ? (
+        {inCloud && !sessionOn ? (
           <HintedItem
             icon={<SquareTerminalIcon className="self-start" />}
             label="New CLI session…"
-            hint={CLOUD_SESSION_HINT}
+            hint={cloudThreadHint(task, runOn.project, runOn.machines)}
           />
         ) : null}
         <SessionLaunchItems

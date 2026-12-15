@@ -428,18 +428,21 @@ export type SessionAvailability =
 /** How long a passing or failing ssh check is believed; past that it reads as unknown. */
 export const SSH_CHECK_FRESH_MS = 15 * 60_000;
 
-type SessionMachine = Pick<Machine, "name" | "connection"> & Partial<Pick<Machine, "ssh" | "readiness">>;
+type SessionMachine = Pick<Machine, "name" | "connection"> & Partial<Pick<Machine, "ssh" | "readiness" | "platform">>;
+
+/**
+ * `detached`: for a cloud board, where the machine starts the session by itself in tmux and the user attaches there,
+ * so how the board reaches it with ssh says nothing (docs/features/agent-sessions.md#started-by-a-cloud-board).
+ */
+interface SessionsOn {
+  detached?: boolean;
+}
 
 const freshSsh = (machine: SessionMachine, now: number): boolean =>
   machine.ssh?.checkedAt ? now - Date.parse(machine.ssh.checkedAt) < SSH_CHECK_FRESH_MS : false;
 
-/**
- * Why no CLI session at all can open on the machine (no SSH route, an ssh login that asks for a password, no tmux),
- * or null when nothing known stops them. What isn't known for sure (a machine not connected now, a check gone stale)
- * stops nothing.
- */
-export function cliSessionsBlocked(machine: SessionMachine, now: number = Date.now()): string | null {
-  if (machine.connection !== "connected") return null;
+/** Why the board can't open an ssh session on the machine, as last checked; null when nothing known stops it. */
+function sshBlocked(machine: SessionMachine, now: number): string | null {
   if (machine.ssh?.state === "none") return `There's no SSH route to ${machine.name}`;
   if (machine.ssh?.state === "failing" && freshSsh(machine, now)) {
     // Only a refused key gets ssh-copy-id as its fix; anything else (no answer, a host key) is said plainly.
@@ -447,6 +450,25 @@ export function cliSessionsBlocked(machine: SessionMachine, now: number = Date.n
       ? `The board can't log in to ${machine.name} over SSH without a password`
       : `The board can't open an SSH session on ${machine.name}`;
   }
+  return null;
+}
+
+/**
+ * Why no CLI session at all can open on the machine (no SSH route, an ssh login that asks for a password, no tmux),
+ * or null when nothing known stops them. What isn't known for sure (a machine not connected now, a check gone stale)
+ * stops nothing.
+ */
+export function cliSessionsBlocked(
+  machine: SessionMachine,
+  now: number = Date.now(),
+  { detached = false }: SessionsOn = {},
+): string | null {
+  if (machine.connection !== "connected") return null;
+  // Started there by itself, nothing reaches it over ssh: only tmux there matters.
+  if (detached && machine.platform === "win32")
+    return `tmux, which a session runs in, isn't on ${machine.name} (Windows)`;
+  const ssh = detached ? null : sshBlocked(machine, now);
+  if (ssh) return ssh;
   if (machine.readiness?.find((item) => item.id === "tmux")?.state === "missing") {
     return `tmux isn't installed on ${machine.name}`;
   }
@@ -457,18 +479,19 @@ export function cliSessionAvailability(
   machine: SessionMachine,
   harness: AgentHarness,
   now: number = Date.now(),
+  on: SessionsOn = {},
 ): SessionAvailability {
   const unknown = { state: "unknown", reason: null } as const;
   if (machine.connection !== "connected") return unknown;
-  const blocked = cliSessionsBlocked(machine, now);
+  const blocked = cliSessionsBlocked(machine, now, on);
   if (blocked) return { state: "unavailable", reason: blocked };
   const items = new Map((machine.readiness ?? []).map((item) => [item.id, item]));
   const cli = items.get(`cli:${harness}`);
   if (cli?.state === "missing") {
     return { state: "unavailable", reason: `${AGENT_HARNESSES[harness].cli} isn't installed on ${machine.name}` };
   }
-  const known =
-    machine.ssh?.state === "ok" && freshSsh(machine, now) && items.get("tmux")?.state === "ok" && cli?.state === "ok";
+  const reached = on.detached || (machine.ssh?.state === "ok" && freshSsh(machine, now));
+  const known = reached && items.get("tmux")?.state === "ok" && cli?.state === "ok";
   return known ? { state: "available", reason: null } : unknown;
 }
 
