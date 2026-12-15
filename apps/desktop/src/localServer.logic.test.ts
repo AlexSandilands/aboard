@@ -98,7 +98,11 @@ describe("handing the background service over to the choice", () => {
     expect(serviceHandover("elsewhere", on("runner"))).toEqual([]);
   });
 
-  it("leaves the service alone for the old board", () => {
-    expect(serviceHandover("board", on("cortex", "server"))).toEqual([]);
+  it("switches the service's Cortex off for the old board, which takes the service's runner as before", () => {
+    expect(serviceHandover("board", on("cortex", "server"))).toEqual([
+      ["service", "cortex", "off"],
+      ["service", "runner", "on"],
+    ]);
+    expect(serviceHandover("board", on("runner", "server"))).toEqual([]);
   });
 });

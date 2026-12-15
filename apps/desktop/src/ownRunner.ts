@@ -36,6 +36,11 @@ export interface OwnRunner extends RunnerBackend {
    * wrong, in a sentence, or null.
    */
   leaveCortex(cortexUrl: string): Promise<string | null>;
+  /**
+   * The server it works for, when that is neither this computer's own Cortex nor `leaving` (the Cortex elsewhere the
+   * user is moving off, which the switch ends anyway): this computer's Cortex would start no runner beside it.
+   */
+  worksElsewhere(leaving: string | null): Promise<string | null>;
 }
 
 type Asked = { ok: true; status: OutwardStatus } | { ok: false; error: string };
@@ -147,5 +152,13 @@ export function createOwnRunner(deps: OwnRunnerDeps): OwnRunner {
     return stop.code === 0 ? null : lastLine(stop.output);
   }
 
-  return { read, join, connection, joinCortex, leaveCortex };
+  async function worksElsewhere(leaving: string | null): Promise<string | null> {
+    const url = await connectedTo();
+    const origin = originOf(url);
+    if (!url || origin === originOf(deps.ownCortexUrl) || (leaving !== null && origin === originOf(leaving)))
+      return null;
+    return url;
+  }
+
+  return { read, join, connection, joinCortex, leaveCortex, worksElsewhere };
 }

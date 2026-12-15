@@ -118,7 +118,8 @@ export function serviceHandover(setup: DesktopSetup, runs: (part: ServicePart) =
   const installed = runs("runner") || runs("server") || runs("cortex");
   if (!installed) return [];
   if (setup === "this-computer" && !runs("cortex")) return [["service", "cortex", "on"]];
-  if (setup === "elsewhere" && runs("cortex")) {
+  // Elsewhere, and the old board kept after This computer: this computer's Cortex isn't the choice any more.
+  if (setup !== "this-computer" && runs("cortex")) {
     return [
       ["service", "cortex", "off"],
       ["service", "runner", "on"],

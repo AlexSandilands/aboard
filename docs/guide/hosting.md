@@ -192,21 +192,23 @@ or the one it is set to run on. Only you can start one, and starting it approves
 
 ### In the desktop app
 
-The desktop app can show this server's boards beside the ones on your computer.
+Once the server is up, point the desktop app at it. The app shows one Cortex, and this computer runs its tasks
+([installing](install.md)).
 
-1. In the app, open **Settings → Board → Desktop app**, type the server's address under **Cortex**, click **Connect**,
-   then **Sign in**.
+1. Choose **In the cloud** on the app's first run, or **Where the server runs…** in the tray menu if you chose before.
+   Type the server's address and click **Connect**, then **Sign in**.
 2. Your browser opens at the server, where you sign in as usual and click **Let the app sign in**. The app is signed in
    once the browser says you can close it. If you cancel, or take more than ten minutes, the app says so.
-3. Pick a board in **Board on screen**, or from the tray menu, which lists the boards on this computer and the server's.
+3. The app opens the server's default board, and this computer joins the server as one of its machines by itself. Pick
+   another board from the tray menu.
 
-- The app shows one board at a time. The board on your computer keeps running while the server's is on screen, so your
-  agents can still reach it.
 - The app is a device of its own under **Settings → Integrations → Devices**, named after your computer. Signing out in the
   app, or revoking it there, signs it out.
-- When the server can't be reached, the app says so, with **Try again** and **Switch to this computer**.
-- **Use this computer**, at the top of **Settings → Integrations → Fleet**, makes the computer running the app one of the
-  server's machines in one click, without the commands. The app asks you to confirm first.
+- When the server can't be reached, the app says so, with **Try again** and **Choose where the server runs**.
+- **Kept the board from before Cortex?** With **Keep using this computer's board for now**, the app works as it did:
+  type the server's address in **Settings → Board → Desktop app** under **Cortex**, and it shows the server's boards
+  beside your computer's. **Use this computer**, at the top of **Settings → Integrations → Fleet**, then makes this
+  computer one of the server's machines.
 
 ### Its time zone
 
@@ -246,7 +248,7 @@ there.
 
 A computer of yours can connect to the server and hold tasks for it. The server never has to reach your computer.
 
-On the computer that runs the desktop app, click **Use this computer** in **Settings → Integrations → Fleet** instead
+The computer that runs the desktop app joins by itself once the app signs in to the server
 ([In the desktop app](#in-the-desktop-app)). On any other:
 
 1. Open the server's address, sign in, and click **Add machine** in **Settings → Integrations → Fleet**.

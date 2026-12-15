@@ -37,14 +37,19 @@ the user's side is the [install guide](../guide/install.md)). Each answer is one
   the machine on Cortex.
 - **An old board.** When the old board's data is there (`data.sqlite` in `brandEnv("HOME")` or `~/.<id>`), the first
   run says it stays as it is, and the app keeps running that board until a choice is made, so agents' MCP keeps
-  working. **Keep using this computer's board for now** saves `board`. Nothing here touches its data: moving it into
-  a Cortex is #399.
+  working. **Keep using this computer's board for now** saves `board`, and forgets this computer's own Cortex as the
+  Cortex address if it was that. Nothing here touches its data: moving it into a Cortex is #399.
 - **Windows** has no background service, so the first run says this computer's Cortex runs while the app is open, and to
   put Cortex on an always-on machine for work overnight.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
-  `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
-  `service runner on`. The app then attaches to the service's server.
+  `service cortex on`, and Somewhere else or the old board, when the service runs this computer's Cortex,
+  `service cortex off` and `service runner on`. The app then attaches to the service's server.
+- **A runner that works for another server.** Before This computer starts anything, the app asks where the runner
+  connects (`ownRunner.worksElsewhere`: its API, or `connect status` while it is down). If that is a server other than
+  this computer's own Cortex or the Cortex elsewhere being left (a runner joined with `connect` before this version,
+  say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run Cortex here** runs
+  `connect stop` and goes on; **Cancel** changes nothing, as `setup this-machine` refuses then.
 - **Changing it.** The tray's **Where the server runs…** shows the first run again, with **Back** to leave it as it
   was; so does **Choose where the server runs** on Can't reach Cortex and on the sign-in pages. A new choice first takes
   the runner off the Cortex elsewhere the user leaves (`connect stop`, only when its connection names that Cortex), then

@@ -206,10 +206,17 @@ export function runBundleCommand(
   const capture = (chunk: Buffer) => (output += chunk.toString("utf8"));
   child.stdout?.on("data", capture);
   child.stderr?.on("data", capture);
+  // As for the server: "exit" can come before the last output, which callers read (`connect status`'s address).
+  const streamsClosed = Promise.all(
+    [child.stdout, child.stderr].map(
+      (stream) => new Promise<void>((resolve) => (stream ? stream.once("close", resolve) : resolve())),
+    ),
+  );
   return new Promise((resolve) => {
     const timer = setTimeout(() => child.kill(), COMMAND_TIMEOUT_MS);
-    child.once("exit", (code) => {
+    child.once("exit", async (code) => {
       clearTimeout(timer);
+      await Promise.race([streamsClosed, sleep(1000)]);
       resolve({ code, output: output.trim() });
     });
   });

@@ -31,6 +31,8 @@ Cortex doesn't touch the old board's data in `~/.aboard`: it stays there, and mo
 the app can't reach your Cortex or you cancelled signing in; **Back** leaves things as they are. Choosing another
 place stops the server the app started, signs out of the Cortex you leave, and this computer stops running its tasks.
 Your boards stay on the Cortex they are on. On Linux, a background service you installed switches over with you.
+If this computer already runs tasks for another server, **This computer** asks before it stops doing so, as a
+computer runs tasks for one Cortex; remove it from that server's machines afterwards.
 
 Once you add a second machine, Cortex is the board every machine talks to, so it is worth having it on a machine that
 is always on.

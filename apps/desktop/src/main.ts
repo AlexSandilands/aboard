@@ -656,7 +656,7 @@ function showSignInPage(why: "sign-in" | "signed-out"): void {
   showShellPage({ kind: "sign-in", cortexUrl, status, error: signIn.error, hasLocal: boardMode() });
 }
 
-const firstRunPage = (): ShellPage => {
+const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => {
   const chosen = chosenSetup();
   // With the old board kept, Keep using it is the way back already.
   const back = chosen !== null && !(chosen === "board" && oldBoard !== null);
@@ -813,8 +813,9 @@ async function endCortexSession(cortexUrl: string): Promise<void> {
  * One the app only attached to (the service's, or `pnpm dev`'s) isn't the app's to stop, and stays.
  */
 async function leaveServer(next: DesktopSetup): Promise<void> {
-  if (!server || serverSetup === next) return;
+  // A restart or start-again under way has no `server` yet: let it finish, then leave what it started.
   if (restart) await restart;
+  if (!server || serverSetup === next) return;
   const old = server;
   server = null;
   serverSetup = null;
@@ -855,18 +856,52 @@ async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
       if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't leave ${leaving}: ${problem}`);
     }
     await leaveServer(setup);
-    for (const args of serviceHandover(setup, (part) => serviceRuns(part))) {
-      const { code, output } = await runBundleCommand(bundle, args, runnerEnv());
-      if (code !== 0) console.warn(`[${BRAND.id}] \`${args.join(" ")}\` failed: ${output.trim()}`);
-    }
+    await handOverService(setup);
     await settleOn(setup, cortexUrl);
   } finally {
     switchingSetup = false;
   }
 }
 
+/**
+ * This computer's runner works for another server (joined with `connect`, or Use this computer, before this version):
+ * its Cortex here would start no runner beside that, so the user decides, as `setup this-machine` makes them. False
+ * leaves everything as it was.
+ */
+async function takeRunnerBack(url: string): Promise<boolean> {
+  const options: Electron.MessageBoxOptions = {
+    type: "question",
+    title: productName,
+    message: "This computer runs tasks for another server",
+    detail:
+      `A computer runs tasks for one server. To run Cortex here, this computer stops working for ${url}; ` +
+      "remove it from that server's machines afterwards. Nothing on that server is deleted.",
+    buttons: ["Stop and run Cortex here", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+  if (response !== 0) return false;
+  const problem = await ownRunner.leaveCortex(url);
+  if (!problem) return true;
+  showShellPage({ ...firstRunPage(), refused: `This computer's runner didn't stop working for ${url}: ${problem}` });
+  return false;
+}
+
+/** Runs what the background service, where it is installed, needs for `setup` (serviceHandover). */
+async function handOverService(setup: DesktopSetup): Promise<void> {
+  for (const args of serviceHandover(setup, (part) => serviceRuns(part))) {
+    const { code, output } = await runBundleCommand(bundle, args, runnerEnv());
+    if (code !== 0) console.warn(`[${BRAND.id}] \`${args.join(" ")}\` failed: ${output.trim()}`);
+  }
+}
+
 /** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
 async function chooseThisComputer(): Promise<void> {
+  const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
+  const elsewhere = await ownRunner.worksElsewhere(leaving);
+  if (elsewhere && !(await takeRunnerBack(elsewhere))) return;
   await switchTo("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
@@ -897,8 +932,12 @@ async function chooseElsewhere(address: string): Promise<void> {
 /** Keeps the old board for now, as before the first run, until moving it into Cortex comes (#399). */
 async function keepBoard(): Promise<void> {
   await leaveServer("board");
+  await handOverService("board");
   shown = { server: "local", board: null };
-  savePrefs({ ...prefs, setup: "board", shown }, "choice of where the server runs");
+  // This computer's own Cortex stops with the choice: the old board shows a Cortex elsewhere beside it, never that one.
+  const cortexUrl = prefs.cortexUrl === localCortexUrl(process.env) ? null : prefs.cortexUrl;
+  savePrefs({ ...prefs, setup: "board", cortexUrl, shown }, "choice of where the server runs");
+  if (!cortexUrl) groups = { ...groups, cortex: emptyGroup("cortex", "not-set") };
   shellPage = null;
   if (!server) await startLocal();
   await loadShown();
@@ -1384,10 +1423,16 @@ function restartServer(): void {
   const old = server;
   // The window keeps showing the board, which reconnects by itself; until then nothing is served.
   server = null;
+  const setup = runningSetup();
   restart = (async () => {
     try {
       await old?.stop();
       const next = await connectServer(serverOptions());
+      // Another choice was made meanwhile: what this started isn't wanted any more (as in startLocal).
+      if (runningSetup() !== setup) {
+        if (next.owned) await next.stop();
+        return;
+      }
       // Attaching means something still answers on the port (the old server not gone yet); there is nothing of ours to
       // run. Unless the background service was given the local server meanwhile, which has taken over.
       if (!next.owned && !next.fromService && !quitting) {
@@ -1398,7 +1443,7 @@ function restartServer(): void {
         return;
       }
       server = next;
-      serverSetup = runningSetup();
+      serverSetup = setup;
       ownsServer = next.owned;
       if (shown.server === "local" || runningSetup() === "this-computer") void loadShown();
     } catch (error) {

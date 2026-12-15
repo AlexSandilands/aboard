@@ -90,6 +90,19 @@ describe("this computer's runner beside a Cortex", () => {
     expect(tunnel.ran).toEqual([]);
   });
 
+  it("says when it works for a server other than this computer's own Cortex or the one being left", async () => {
+    const at = (url: string) => setup({ status: status({ state: "connected", board: board("Work"), url }) }).runner;
+    expect(await at("https://work.example.com/").worksElsewhere(null)).toBe("https://work.example.com/");
+    // A tunnel on loopback isn't this computer's own Cortex either.
+    expect(await at("http://127.0.0.1:9000").worksElsewhere(null)).toBe("http://127.0.0.1:9000");
+    expect(await at(LOCAL_CORTEX).worksElsewhere(null)).toBeNull();
+    expect(await at(`${CORTEX}/`).worksElsewhere(CORTEX)).toBeNull();
+    expect(await setup().runner.worksElsewhere(null)).toBeNull();
+    // Not running: its connection file says.
+    const down = setup({ url: null, connect: { code: 1, output: "Board: Work at https://work.example.com/" } });
+    expect(await down.runner.worksElsewhere(null)).toBe("https://work.example.com/");
+  });
+
   it("leaves the Cortex the user moved away from, and only that one", async () => {
     const joined = setup({ status: status({ state: "connected", board: board("Work"), url: `${CORTEX}/` }) });
     expect(await joined.runner.leaveCortex(CORTEX)).toBeNull();

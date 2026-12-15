@@ -73,6 +73,8 @@ export type ShellPage =
       platform: string;
       /** Shown again from the tray once a choice was made: Back returns to it unchanged. */
       back?: boolean;
+      /** Why the last choice changed nothing. */
+      refused?: string | null;
     }
   /** The address of a Cortex elsewhere, as typed, and why it wasn't taken; `cloud` came from In the cloud. */
   | { kind: "cortex-address"; cloud: boolean; address: string; error: string | null; checking: boolean }
@@ -212,9 +214,15 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
     title: "Where should the server run?",
     text: "Cortex is the server that keeps your boards and hands tasks to your machines. Choose where it lives. You can change it later from the tray.",
     detail: null,
-    notice: page.oldBoard
-      ? `This computer has a board from before Cortex, in ${page.oldBoard}. It stays as it is, and the app keeps it running until you choose: moving its tasks into Cortex comes in a later version.`
-      : null,
+    notice:
+      [
+        page.refused ? `${page.refused} Nothing was changed.` : null,
+        page.oldBoard
+          ? `This computer has a board from before Cortex, in ${page.oldBoard}. It stays as it is, and the app keeps it running until you choose: moving its tasks into Cortex comes in a later version.`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" ") || null,
     choices: [
       {
         action: "choose-this-computer",

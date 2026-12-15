@@ -89,6 +89,14 @@ describe("the first run", () => {
     expect(content.buttons.map((b) => b.action)).toEqual(["keep-board"]);
   });
 
+  it("says why a choice changed nothing, beside the board from before", () => {
+    expect(shellPageContent(firstRun()).notice).toBeNull();
+    const notice = shellPageContent(
+      firstRun({ refused: "The runner didn't stop.", oldBoard: "/home/u/.board" }),
+    ).notice;
+    expect(notice).toMatch(/^The runner didn't stop\. Nothing was changed\. This computer has a board/);
+  });
+
   it("goes back unchanged when shown again from the tray after a choice", () => {
     const back = shellPageContent(firstRun({ back: true })).buttons;
     expect(back).toEqual([{ action: "retry", label: "Back" }]);
