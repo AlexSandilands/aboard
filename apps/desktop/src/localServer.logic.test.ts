@@ -1,9 +1,12 @@
+import { join } from "node:path";
 import { BRAND, Health, brandEnv } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { localCortexUrl, managedServer, runnerPlace, serviceHandover, withEnv } from "./localServer.logic.ts";
 import { isOwnHealth } from "./shell.logic.ts";
 
 const HOME = "/home/u";
+// Joined as the app joins it, with the platform's separator.
+const RUNNER_HOME = join(HOME, `.${BRAND.id}-runner`);
 const plan = (setup: Parameters<typeof managedServer>[0], env: Record<string, string> = {}) =>
   managedServer(setup, { env, home: HOME, boardPort: 4317 });
 
@@ -19,7 +22,7 @@ describe("the server the app looks after", () => {
     expect(cortex.env[brandEnv("SIGN_IN")]).toBe("local");
     expect(cortex.env[brandEnv("ROLE")]).toBe("cortex");
     expect(cortex.env[brandEnv("LOCAL_RUNNER")]).toBe("on");
-    expect(cortex.env[brandEnv("RUNNER_HOME")]).toBe(`${HOME}/.${BRAND.id}-runner`);
+    expect(cortex.env[brandEnv("RUNNER_HOME")]).toBe(RUNNER_HOME);
     expect(cortex.env[brandEnv("RUNNER_PORT")]).toBe("4318");
     // The board's data dir and token are the board's: Cortex keeps its own default and takes none.
     const env = withEnv(
@@ -55,7 +58,7 @@ describe("the server the app looks after", () => {
       port: 4318,
       args: ["--runner"],
       servicePart: "runner",
-      env: { [brandEnv("HOME")]: `${HOME}/.${BRAND.id}-runner`, [brandEnv("PORT")]: "4318" },
+      env: { [brandEnv("HOME")]: RUNNER_HOME, [brandEnv("PORT")]: "4318" },
     });
     expect(plan("board")).toMatchObject({ role: "board", port: 4317, args: [], servicePart: "server" });
   });
