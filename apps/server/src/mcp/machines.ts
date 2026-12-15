@@ -1,8 +1,9 @@
-import { needsApproval, RUN_HERE, runOnLocked, type Project, type TaskSummary } from "@repo/contracts";
+import { ANY_MACHINE, needsApproval, RUN_HERE, runOnLocked, type Project, type TaskSummary } from "@repo/contracts";
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import { AppError } from "../errors.ts";
 import { taskRunsOn } from "../services/runOn.ts";
+import { WHOSE_CHOICE } from "./format.ts";
 
 // The machine a task runs on, as agents name it, and what they are told about it (docs/features/mcp.md#machines). Only
 // the user picks one: an agent passes on the machine the user named, and asks when a cloud board's task has none.
@@ -17,7 +18,9 @@ export const machineField = z
     "The connected machine the task runs on, by its name or id (list_machines lists them). Set it only when the user " +
       "has named the machine; ask when it matters and they haven't, and never pick one yourself. Left out, the " +
       "project's default applies. It only says where the task will run: the task moves there when it starts. " +
-      "\"here\" is the board's own computer, which a board in the cloud doesn't have.",
+      '"here" is the board\'s own computer, which a board in the cloud doesn\'t have. "any", on a board in the ' +
+      "cloud, lets the board pick a ready machine with room as the task starts; pass it too only when the user has " +
+      "said so. On an epic it is where the epic's tasks run unless a task names its own.",
   );
 
 const listed = (names: readonly string[]): string =>
@@ -27,11 +30,21 @@ const listed = (names: readonly string[]): string =>
  * The `runOn` value for the machine an agent named, checked before anything is saved. Throws VALIDATION for one the
  * board doesn't have, or a name two machines share.
  */
-export function machineRef(ctx: AppContext, value: string): string {
+export function machineRef(ctx: AppContext, value: string, opts: { any?: boolean } = {}): string {
   if (ctx.config.role === "runner") {
     throw new AppError("VALIDATION", "Where a task runs is set on the board, not on a machine working for it.");
   }
   const machines = ctx.services.fleet.list();
+  // Any machine is where a task starts (ADR 0039); a machine called "any" is still found by its name below.
+  const anyMachine =
+    /^any( machine)?$/i.test(value) && !machines.some((m) => m.name.toLowerCase() === value.toLowerCase());
+  if (anyMachine && opts.any) {
+    if (inCloud(ctx)) return ANY_MACHINE;
+    throw new AppError(
+      "VALIDATION",
+      `Any machine is for a board in the cloud: on this one, name the machine. ${listed(machines.map((m) => m.name))}`,
+    );
+  }
   const byId = machines.find((m) => m.id === value);
   if (byId) return byId.id;
   const named = machines.filter((m) => m.name.toLowerCase() === value.toLowerCase());
@@ -93,6 +106,8 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
   if (!inCloud(ctx) || !unstarted(task)) return null;
   const project = ctx.services.projects.get(task.projectId);
   const where = taskRunsOn(ctx.services, task.id);
+  // On Any machine the board picks one as the task starts; Sail waits, and says why, while none can take it.
+  if (where.any) return null;
   if (where.machineId) {
     const wait = waitOf(ctx, where.machineId, project);
     return wait
@@ -111,7 +126,8 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
   }
   return (
     "No machine: the task has none to run on and its project has no default, so it can't start. Ask the user which " +
-    'machine it should run on, then call update_task(machine: "<name>"); never pick one yourself. Connected: ' +
+    "machine it should run on, or whether the board should pick a ready one each time (Any machine), then call " +
+    'update_task(machine: "<name>" or "any"); never pick one yourself. Connected: ' +
     `${machines.map((m) => choiceText(ctx, m, project)).join(", ")}.`
   );
 }
@@ -120,11 +136,21 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
 export function machineLine(ctx: AppContext, task: TaskSummary): string | null {
   const hint = machineHint(ctx, task);
   if (hint || !inCloud(ctx) || !unstarted(task)) return hint;
-  const { machineName, source } = taskRunsOn(ctx.services, task.id);
+  const { machineName, source, any, picked } = taskRunsOn(ctx.services, task.id);
+  const whose = source === "board" ? "" : `${WHOSE_CHOICE[source]}; `;
+  const change = "Change it with update_task(machine) only when the user says so)";
+  if (any && picked && machineName) {
+    return `Machine: ${machineName}, picked by the board as it started the task on Any machine (${whose}${picked.reason}). ${change}`;
+  }
+  if (any) {
+    return (
+      `Machine: Any machine (${whose}the board picks a ready machine with room when Sail or a session starts the task, ` +
+      `and stays on the board until then. ${change}`
+    );
+  }
   if (!machineName) return null;
   return (
-    `Machine: ${machineName} (${source === "task" ? "the user's choice" : "its project's default"}; the task goes there ` +
-    "when Sail or a session starts it, and stays on the board until then. Change it with update_task(machine) only " +
-    "when the user says so)"
+    `Machine: ${machineName} (${whose}the task goes there ` +
+    `when Sail or a session starts it, and stays on the board until then. ${change}`
   );
 }

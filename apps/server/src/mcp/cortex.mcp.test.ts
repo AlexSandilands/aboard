@@ -133,6 +133,36 @@ describe("MCP on a cloud server", () => {
       );
     });
 
+    it("sets Any machine for a task and an epic's tasks when the user says so, and says how it is picked", async () => {
+      const bridge = addMachine("bridge");
+      const created = await call("create_task", { repository, title: "First", phases, machine: "any" });
+      expect(runOnOf("#1")).toBe("any");
+      expect(created.text).not.toContain("No machine");
+      expect((await call("get_task", { task: "#1" })).text).toContain(
+        "Machine: Any machine (the user's choice; the board picks a ready machine with room",
+      );
+
+      await call("create_epic", { repository, title: "Epic" });
+      await call("create_task", { repository, title: "In it", phases, epic: "#2" });
+      await call("create_task", { repository, title: "Pinned", phases, epic: "#2", machine: "bridge" });
+      expect((await call("update_task", { task: "#2", machine: "Any machine" })).isError).toBe(false);
+      expect(runOnOf("#2")).toBe("any");
+      expect((await call("get_task", { task: "#3" })).text).toContain("Machine: Any machine (its epic's choice;");
+      // Pinned inside it, the task waits for its own machine.
+      expect((await call("get_task", { task: "#4" })).text).toContain("Waiting for bridge: bridge is offline");
+
+      // The board's pick, once made, is the machine it goes to.
+      const id = h.services.tasks.resolveId("#3");
+      h.services.machinePicks.picked(id, { id: bridge.id, name: "bridge" }, "the only machine that can take it now");
+      expect((await call("get_task", { task: "#3" })).text).toContain(
+        "Machine: bridge, picked by the board as it started the task on Any machine (its epic's choice; the only " +
+          "machine that can take it now)",
+      );
+
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: "any" }, "user");
+      expect((await call("list_machines", { repository })).text).toContain("The project's tasks run on Any machine");
+    });
+
     it("refuses to change the machine of a task that started", async () => {
       addMachine("bridge");
       await call("create_task", { repository, title: "First", phases });

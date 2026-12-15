@@ -1,5 +1,5 @@
 import { AppError } from "../../errors.ts";
-import { taskLabel, type Project } from "@repo/contracts";
+import { ANY_MACHINE, taskLabel, type Project } from "@repo/contracts";
 import { statusLabel } from "../format.ts";
 import { waitOf } from "../machines.ts";
 import { findProject, hasProjectRef, inCloud, projectFields, run, textResult, type ToolRegistrar } from "../shared.ts";
@@ -70,7 +70,16 @@ export const registerMachineTools: ToolRegistrar = (server, { services, ctx }) =
         });
         const heading = project ? `Machines for ${project.title}` : "Machines";
         const own = inCloud(ctx) ? [] : ["- here: the board's own computer, where a task with no machine runs"];
-        const none = project && !project.runOn && inCloud(ctx) ? ["The project has no default machine."] : [];
+        const none =
+          !project || !inCloud(ctx)
+            ? []
+            : project.runOn === ANY_MACHINE
+              ? [
+                  "The project's tasks run on Any machine: the board picks a ready machine with room as each one starts.",
+                ]
+              : !project.runOn
+                ? ["The project has no default machine."]
+                : [];
         return textResult([`${heading}:`, ...lines, ...own, ...none].join("\n"));
       }),
   );
