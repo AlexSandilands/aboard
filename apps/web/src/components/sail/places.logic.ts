@@ -1,4 +1,5 @@
 import {
+  ANY_MACHINE_IS_FOR_TASKS,
   CHOOSE_A_MACHINE,
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
@@ -37,7 +38,8 @@ export function placeLine(
   const { machineName, wait, nextAt, timeZone, source } = place;
   if (wait?.reason === "no-repository") return { tone: "info", text: `${wait.detail}.` };
   if (!machineName) {
-    return { tone: "warning", text: `${CHOOSE_A_MACHINE}: ${withoutMachine(place.automation, custom)}.` };
+    const ask = wait?.detail === ANY_MACHINE_IS_FOR_TASKS ? `${ANY_MACHINE_IS_FOR_TASKS}, so` : `${CHOOSE_A_MACHINE}:`;
+    return { tone: "warning", text: `${ask} ${withoutMachine(place.automation, custom)}.` };
   }
   if (wait) {
     // Letting go names the machine it waits for, which isn't this one.

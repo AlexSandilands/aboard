@@ -436,6 +436,8 @@ export function createTransferService(
         repos.holds.deleteIntentsFor(task.id);
         fx.log(task.id, actor, "released", { moved: true });
       }
+      // The machine the board picked for it on Any machine is this board's pick, of no use to the other one.
+      repos.machinePicks.delete(task.id);
       // Its open tasks stay here, loose: an archived epic would hide them while they still claim it.
       if (task.kind === "epic") {
         for (const child of repos.tasks.childrenOf([task.id]).filter((c) => c.archivedAt === null)) {

@@ -365,7 +365,7 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
     // own; a machine that still has one is told to drop it on its next read.
     db.exec(
       "DELETE FROM held_intents; DELETE FROM held_edits; DELETE FROM task_holds; DELETE FROM lost_holds; " +
-        "DELETE FROM replaced_holds",
+        "DELETE FROM replaced_holds; DELETE FROM machine_picks",
     );
   } finally {
     db.exec("PRAGMA foreign_keys = ON");

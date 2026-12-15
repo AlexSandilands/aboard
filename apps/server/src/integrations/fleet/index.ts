@@ -23,6 +23,9 @@ import {
   machineProtocolCompatible,
   machineWait,
   runnerInstallCommand,
+  type MachineLoad,
+  FIRST_STORE,
+  splitBoardPath,
   serverReleaseBaseUrl,
   type ConnectMachineInput,
   type ConnectMachineResult,
@@ -96,6 +99,8 @@ export interface FleetDeps {
   onConnected?: (id: string) => void;
   /** The machine was heard from, over any route: its heartbeat, an answer, a check of its link (contact.ts). */
   onHeard?: (id: string) => void;
+  /** This board's clock, for how old a machine's reading is. */
+  now?: () => number;
   /**
    * What goes in front of this board's calls to the machine (ADR 0038): nothing for the board it knows the server by, which
    * has the store it always had there, and `/b/<board id>` for every other. Nothing for a board alone on its server.
@@ -131,8 +136,13 @@ export interface FleetIntegration {
   admit(device: ConnectingDevice, descriptor: MachineDescriptor): void;
   /** A machine's connection is in place: adds the machine, or gives the one it is its new way in, and uses it. */
   joined(device: ConnectingDevice, descriptor: MachineDescriptor): void;
-  /** The machine connected with the credential of `deviceId` said it is online and ready. */
-  heartbeat(deviceId: string): void;
+  /** The machine connected with the credential of `deviceId` said it is online and ready, and how busy it is. */
+  heartbeat(deviceId: string, load?: MachineLoad | null): void;
+  /**
+   * The machine's last load reading (ADR 0039) and how long ago this board received it: by this board's clock, so two
+   * machines' clocks are never compared. Null when it has sent none since the board started.
+   */
+  reading(id: string): { reading: MachineLoad; ageMs: number } | null;
   /** Ends the connection a credential just revoked had opened, rather than at its next use. */
   credentialRevoked(deviceId: string): void;
   /** Forgets an install that has ended. One still running is left alone. */
@@ -341,6 +351,9 @@ function asAppError(error: unknown): unknown {
 export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const log = deps.log ?? console;
   const live = new Map<string, Live>();
+  const clock = deps.now ?? Date.now;
+  /** Each machine's last load reading, when this board received it: in memory only, like its status. */
+  const readings = new Map<string, { reading: MachineLoad; at: number }>();
   const demoReports = new Map<string, DemoMachineReport>();
   const installs: MachineInstall[] = [];
   let started = false;
@@ -854,11 +867,23 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     changed();
   }
 
-  function heartbeat(deviceId: string): void {
+  /**
+   * The reading with the free slots of this board's own store there (ADR 0039): another board's room is no use to this
+   * one, whose Sail there may be paused or in its quiet hours. A machine from before `byBoard` says only the most of them;
+   * one without a store of this board yet says nothing for it, so the board's own room decides.
+   */
+  function ownReading(machine: MachineRecord, load: MachineLoad): MachineLoad {
+    const { byBoard, freeSlots: most, ...rest } = load;
+    const own = byBoard ? byBoard[splitBoardPath(deps.addressOn?.(machine) ?? "").board ?? FIRST_STORE] : most;
+    return own === undefined ? rest : { ...rest, freeSlots: own };
+  }
+
+  function heartbeat(deviceId: string, load: MachineLoad | null = null): void {
     const machine = fleet()
       .list()
       .find((m) => socketDevices(m.routes).includes(deviceId));
     if (!machine) return;
+    if (load) readings.set(machine.id, { reading: ownReading(machine, load), at: clock() });
     fleet().seen(machine.id);
     deps.onHeard?.(machine.id);
   }
@@ -1287,6 +1312,11 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     },
 
     waitFor: (id, project) => machineWait(compose(fleet().get(id)), project, providersInUse(deps.services())),
+
+    reading(id) {
+      const last = readings.get(id);
+      return last ? { reading: last.reading, ageMs: Math.max(0, clock() - last.at) } : null;
+    },
 
     can(id, capability) {
       const machine = fleet()

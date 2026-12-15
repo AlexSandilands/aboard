@@ -49,11 +49,17 @@ async function startThere(board: Board, taskId: string) {
 describe("where a task runs, on the board", () => {
   it("resolves the task's choice, then its project's, then this machine", async () => {
     const { board, machine, project, task } = await setup();
-    expect(taskRunsOn(board.services, task.id)).toEqual({ machineId: null, machineName: null, source: "board" });
+    expect(taskRunsOn(board.services, task.id)).toEqual({
+      machineId: null,
+      machineName: null,
+      source: "board",
+      any: false,
+      picked: null,
+    });
     board.services.projects.update(project.id, { runOn: machine.id });
     expect(taskRunsOn(board.services, task.id)).toMatchObject({ machineId: machine.id, source: "project" });
     board.services.tasks.setRunOn(task.id, RUN_HERE, "user");
-    expect(taskRunsOn(board.services, task.id)).toEqual({ machineId: null, machineName: null, source: "task" });
+    expect(taskRunsOn(board.services, task.id)).toMatchObject({ machineId: null, machineName: null, source: "task" });
   });
 
   it("hands the task to its machine when Start planned starts it, and only then", async () => {

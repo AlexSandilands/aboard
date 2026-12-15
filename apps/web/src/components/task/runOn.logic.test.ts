@@ -9,6 +9,9 @@ import {
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  anyMachineNeed,
+  anyPreviewText,
+  epicRunOnChipText,
   canChooseRunOn,
   canMoveForSession,
   moveBlocker,
@@ -84,7 +87,7 @@ describe("where a task back from its machine ran", () => {
     expect(placement).toEqual({ state: "ran", machineName: "engine", prefix: "E" });
     expect(ranLabel(placement as Extract<Placement, { state: "ran" }>)).toBe("Ran on engine");
     expect(placementTitle(placement)).toBe("Ran on engine. It's back on this board now.");
-    expect(machineNumberParts({ number: 198 }, placement as Exclude<Placement, { state: "here" }>)).toEqual({
+    expect(machineNumberParts({ number: 198 }, placement as Exclude<Placement, { state: "here" | "any" }>)).toEqual({
       letter: "E",
       rest: "198",
     });
@@ -140,6 +143,172 @@ describe("placementOf", () => {
       offline: false,
     });
     expect(placementOf(task({ hold: hold(0, "studio") }), project, machines)).toMatchObject({ offline: true });
+  });
+});
+
+describe("Any machine (ADR 0039)", () => {
+  const pick = (machineId: string | null) => ({
+    machineId,
+    machineName: machineId ?? "",
+    reason: "the most free slots",
+    at: "2026-12-15T10:00:00.000Z",
+    goAheadAt: null,
+    lost: [],
+  });
+
+  it("follows the task, then its epic, then its project, and waits for the pick on a cloud board", () => {
+    expect(placementOf(task({ runOn: "any" }), project, machines, true)).toEqual({
+      state: "any",
+      source: "task",
+      atLaunch: true,
+    });
+    expect(placementOf(task({ epicRunOn: "any" }), { ...project, runOn: "engine" }, machines, true)).toMatchObject({
+      state: "any",
+      source: "epic",
+    });
+    expect(placementOf(task(), { ...project, runOn: "any" }, machines, true)).toMatchObject({
+      state: "any",
+      source: "project",
+    });
+    // A task's own machine wins over its epic's Any machine.
+    expect(placementOf(task({ runOn: "engine", epicRunOn: "any" }), project, machines, true)).toMatchObject({
+      state: "will",
+      machine: engine,
+    });
+    // An epic's machine wins over the project's.
+    expect(placementOf(task({ epicRunOn: "engine" }), { ...project, runOn: "any" }, machines, true)).toMatchObject({
+      state: "will",
+      machine: engine,
+    });
+  });
+
+  it("shows the picked machine while the task goes there, and waits again once that pick is dropped", () => {
+    const picked = placementOf(task({ runOn: "any", machinePick: pick("engine") }), project, machines, true);
+    expect(picked).toMatchObject({ state: "will", machine: engine, picked: true });
+    expect(runOnChipText(picked, null, true)).toEqual({ full: "Going to engine", short: "engine" });
+    expect(placementOf(task({ runOn: "any", machinePick: pick(null) }), project, machines, true)).toMatchObject({
+      state: "any",
+    });
+  });
+
+  it("says why the board picked the machine that holds it", () => {
+    const held = placementOf(
+      task({ runOn: "any", hold: hold(0), machinePick: pick("engine") }),
+      project,
+      machines,
+      true,
+    );
+    expect(placementTitle(held)).toBe(
+      "engine holds this task and orders its changes; what you change here goes through it. The board picked it on " +
+        "Any machine: the most free slots.",
+    );
+    // Until the machine is told it may start, a disconnect gives the task back to be picked again.
+    expect(held).toMatchObject({ beforeGoAhead: true });
+    const started = { ...pick("engine"), goAheadAt: "2026-01-01T00:00:00.000Z" };
+    expect(
+      placementOf(task({ runOn: "any", hold: hold(0), machinePick: started }), project, machines, true),
+    ).not.toHaveProperty("beforeGoAhead");
+  });
+
+  it("reads as Any machine on the chip, with no letter on the card and no wait of its own", () => {
+    const any = placementOf(task({ runOn: "any" }), project, machines, true);
+    expect(runOnChipText(any, null, true)).toEqual({ full: "Run on any machine", short: "Any" });
+    expect(placementTitle(any)).toMatch(/^Runs on any machine: when Sail or a session starts it/);
+    expect(placementTitle(placementOf(task({ epicRunOn: "any" }), project, machines, true))).toMatch(
+      /^Runs on any machine, as its epic says/,
+    );
+    expect(machineNeed(task({ runOn: "any" }), { ...project, id: "p", title: "App" }, [], true)).toBeNull();
+  });
+
+  it("is a choice only on a cloud board, and an epic's menu has no 'no machine'", () => {
+    expect(runOnOptions(project, machines).some((o) => o.value === "any")).toBe(false);
+    const cloud = runOnOptions({ ...project, runOn: "any" }, machines, undefined, undefined, true);
+    expect(cloud.slice(0, 3)).toMatchObject([
+      { value: null, label: "Project default", detail: "Any machine" },
+      { value: "here", label: "No machine" },
+      { value: "any", label: "Any machine" },
+    ]);
+    const inEpic = runOnOptions(project, machines, undefined, undefined, true, undefined, { epicRunOn: "engine" });
+    expect(inEpic[0]).toMatchObject({ value: null, label: "Epic's choice", detail: "engine" });
+    const forEpic = runOnOptions(project, machines, undefined, undefined, true, undefined, { epic: true });
+    expect(forEpic.map((o) => o.value).slice(0, 2)).toEqual([null, "any"]);
+  });
+
+  it("says why the board picked the machine, which machines dropped out, and whose choice a machine is", () => {
+    const repicked = placementOf(
+      task({ runOn: "any", machinePick: { ...pick("engine"), lost: ["studio"] } }),
+      project,
+      machines,
+      true,
+    );
+    expect(placementTitle(repicked)).toBe(
+      "Going to engine: the board picked it to run this task (the most free slots), and hands it over now. studio " +
+        "dropped out before starting it, so the board picked again.",
+    );
+    // Dropped, and nothing picked yet: it says so on the Any machine chip too.
+    const again = placementOf(
+      task({ runOn: "any", machinePick: { ...pick(null), lost: ["engine"] } }),
+      project,
+      machines,
+      true,
+    );
+    expect(placementTitle(again)).toMatch(/engine dropped out before starting it, so the board picked again\.$/);
+    const fromEpic = placementOf(task({ epicRunOn: "engine" }), project, machines, true);
+    expect(placementTitle(fromEpic)).toMatch(/^Runs on engine, as its epic says: it goes there/);
+    expect(placementTitle(placementOf(task({ runOn: "engine" }), project, machines, true))).toMatch(
+      /^Runs on engine: it goes there/,
+    );
+  });
+
+  it("waits for a machine, saying why, when the board's preview finds none", () => {
+    const none = { machineId: null, reason: "engine is offline; studio has no free slot", skipped: [] };
+    const any = task({ runOn: "any" });
+    expect(anyMachineNeed(any, project, machines, true, none)).toEqual({
+      kind: "no-machine",
+      title: "Waiting for a machine",
+      detail:
+        "engine is offline; studio has no free slot. The board picks a machine with room as soon as one can take it.",
+    });
+    const noProvider = { machineId: null, reason: "no provider is switched on (engine)", skipped: [] };
+    expect(anyMachineNeed(any, project, machines, true, noProvider)?.detail).toMatch(/^No provider is switched on/);
+    // One can take it, it isn't on Any machine, it started, or the board runs tasks itself: nothing to say.
+    const some = { machineId: "engine", name: "engine", reason: "the most free slots (2)", runnersUp: [] };
+    expect(anyMachineNeed(any, project, machines, true, some)).toBeNull();
+    expect(anyMachineNeed(task({ runOn: "engine" }), project, machines, true, none)).toBeNull();
+    expect(anyMachineNeed(task({ runOn: "any", status: "in_progress" }), project, machines, true, none)).toBeNull();
+    expect(anyMachineNeed(any, project, machines, false, none)).toBeNull();
+    const placement = placementOf(any, project, machines, true);
+    expect(runOnChipText(placement, null, true, true)).toEqual({ full: "Waiting for a machine", short: "Any" });
+  });
+
+  it("previews in the hand-off window where a session started now would go", () => {
+    expect(anyPreviewText(undefined)).toEqual({ label: "Any machine", title: null });
+    expect(
+      anyPreviewText({ machineId: "engine", name: "engine", reason: "the most free slots (2)", runnersUp: [] }),
+    ).toEqual({
+      label: "Any machine: engine",
+      title:
+        "Started now, it goes to engine: the most free slots (2). The board picks again as it starts, with the latest " +
+        "word of each machine.",
+    });
+    expect(anyPreviewText({ machineId: null, reason: "engine is offline", skipped: [] })).toEqual({
+      label: "Any machine: none free",
+      title: "No machine can take it now: engine is offline.",
+    });
+  });
+
+  it("names where an epic's tasks run: its own choice, or its project's", () => {
+    expect(epicRunOnChipText("any", project, machines)).toMatchObject({ full: "Tasks on any machine", short: "Any" });
+    expect(epicRunOnChipText("engine", project, machines)).toMatchObject({ full: "Tasks on engine", short: "engine" });
+    const followed = epicRunOnChipText(null, { runOn: "studio" }, machines);
+    expect(followed).toMatchObject({ full: "Tasks: project default", short: "Default" });
+    expect(followed.title).toContain("where its project's do (studio)");
+    expect(epicRunOnChipText(null, project, machines).title).toContain("(no machine yet)");
+  });
+
+  it("hands nothing over at launch to a fixed machine", () => {
+    expect(handOverTo("any", project, machines)).toBeNull();
+    expect(handOverTo(null, project, machines, "engine")).toBe("engine");
   });
 });
 
@@ -550,6 +719,14 @@ describe("sessionMachine", () => {
   it("is null for a Planned task, which starts here until Sail hands it over, and for one that runs here", () => {
     expect(sessionMachine({ state: "will", machine: engine, atLaunch: false })).toBeNull();
     expect(sessionMachine({ state: "here" })).toBeNull();
+  });
+
+  it("is the machine the board would pick now for a task on Any machine, and none when it finds none", () => {
+    const any = { state: "any", source: "project", atLaunch: true } as const;
+    const pick = { machineId: "engine", name: "engine", reason: "the most free slots", runnersUp: [] };
+    expect(sessionMachine(any, pick)).toEqual({ machineId: "engine", machineName: "engine" });
+    expect(sessionMachine(any, { machineId: null, reason: "engine is offline", skipped: [] })).toBeNull();
+    expect(sessionMachine(any, undefined)).toBeNull();
   });
 });
 

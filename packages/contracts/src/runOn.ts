@@ -1,48 +1,65 @@
 import { z } from "zod";
 
 // Where a task runs (docs/features/fleet.md#choosing-the-machine): this machine, or a connected machine
-// that the task is handed to when it starts. The task's own choice wins, then its project's default, then this machine.
+// that the task is handed to when it starts. The task's own choice wins, then its epic's (a cloud board's), then its
+// project's default, then this machine. On a cloud board each of them can also be Any machine: the board picks one when
+// the task goes (machinePick.ts, ADR 0039).
 
 /** `runOn` for this machine, said outright: a task set to it doesn't follow its project's default. */
 export const RUN_HERE = "here";
 
-/** A connected machine's id, or `here`. */
+/** `runOn` for Any machine: a cloud board picks a ready machine with room when the task goes (ADR 0039). */
+export const ANY_MACHINE = "any";
+
+/** A connected machine's id, `here` or `any`. */
 export const RunOn = z.string().trim().min(1).max(200);
 export type RunOn = z.infer<typeof RunOn>;
 
 /**
- * `PUT /api/tasks/:id/run-on`: null follows the project's default again. `handOver` (the task panel's pick) also hands
- * the task to the machine it now runs on, at once (ADR 0023); without it only the choice is saved.
+ * `PUT /api/tasks/:id/run-on`: null follows the epic's or project's default again. `handOver` (the task panel's pick) also
+ * hands the task to the machine it now runs on, at once (ADR 0023); without it only the choice is saved. On a cloud
+ * board an epic takes it too, for its tasks that don't choose themselves.
  */
 export const SetRunOnInput = z.object({ runOn: RunOn.nullable(), handOver: z.boolean().optional() });
 export type SetRunOnInput = z.infer<typeof SetRunOnInput>;
 
+/** Whose choice decides where a task runs: its own, its epic's, its project's, or nobody's (this machine). */
+export type RunOnSource = "task" | "epic" | "project" | "board";
+
 export interface ResolvedRunOn {
-  /** The connected machine the task runs on; null for this machine. */
+  /** The connected machine the task runs on; null for this machine, and for Any machine until one is picked. */
   machineId: string | null;
-  /** Whose choice it is: the task's own, its project's default, or nobody's (this machine). */
-  source: "task" | "project" | "board";
+  /** Whose choice it is. */
+  source: RunOnSource;
+  /** The choice is Any machine: a cloud board picks the machine when the task goes. */
+  any: boolean;
 }
 
 /**
- * Where a task runs: its own choice, else its project's default, else this machine. A machine that is no longer
- * connected to the board (`known` says which are) counts as no choice, so the next one down decides.
+ * Where a task runs: its own choice, else its epic's, else its project's default, else this machine. A machine that is
+ * no longer connected to the board (`known` says which are) counts as no choice, so the next one down decides. Any
+ * machine is a choice: `any` says so, and `machineId` is null until the board picks one.
  */
 export function resolveRunOn(
   taskRunOn: string | null | undefined,
   projectRunOn: string | null | undefined,
   known: (machineId: string) => boolean,
+  epicRunOn?: string | null,
 ): ResolvedRunOn {
-  const pick = (value: string | null | undefined): string | null | undefined => {
+  const pick = (value: string | null | undefined): { machineId: string | null; any: boolean } | undefined => {
     if (!value) return undefined;
-    if (value === RUN_HERE) return null;
-    return known(value) ? value : undefined;
+    if (value === RUN_HERE) return { machineId: null, any: false };
+    if (value === ANY_MACHINE) return { machineId: null, any: true };
+    return known(value) ? { machineId: value, any: false } : undefined;
   };
   const own = pick(taskRunOn);
-  if (own !== undefined) return { machineId: own, source: "task" };
+  if (own) return { ...own, source: "task" };
+  // An epic says nothing of this machine: `here` is a task's alone.
+  const fromEpic = epicRunOn === RUN_HERE ? undefined : pick(epicRunOn);
+  if (fromEpic) return { ...fromEpic, source: "epic" };
   const fromProject = pick(projectRunOn);
-  if (fromProject !== undefined) return { machineId: fromProject, source: "project" };
-  return { machineId: null, source: "board" };
+  if (fromProject) return { ...fromProject, source: "project" };
+  return { machineId: null, source: "board", any: false };
 }
 
 /** A task that has started stays where it started; only one in Backlog or Planned can be pointed elsewhere. */
@@ -71,7 +88,7 @@ export function handsOverAtLaunch(
 
 /**
  * Whether a cloud server's task is one that needs a machine chosen before it can start: a code task in Planned that no
- * machine holds and `machineId` (resolveRunOn) names none for.
+ * machine holds and `machineId` (resolveRunOn) names none for. One on Any machine (`any`) has its choice: the board picks.
  */
 export function needsMachine(
   task: {
@@ -82,9 +99,11 @@ export function needsMachine(
     archivedAt?: string | null;
   },
   machineId: string | null,
+  any = false,
 ): boolean {
   return (
     machineId === null &&
+    !any &&
     task.status === "planned" &&
     !task.hold &&
     task.kind !== "epic" &&

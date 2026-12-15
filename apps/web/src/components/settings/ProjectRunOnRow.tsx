@@ -1,4 +1,4 @@
-import { RUN_HERE, type Machine, type Project } from "@repo/contracts";
+import { ANY_MACHINE, RUN_HERE, type Machine, type Project } from "@repo/contracts";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SelectButton } from "~/components/ui/select";
 import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/settingsLayout";
@@ -27,7 +27,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     machines.filter(machineUsable).map((m) => m.id),
   );
   const known = machines.some((m) => m.id === project.runOn);
-  const value = known && project.runOn ? project.runOn : HERE;
+  const value = inCloud && project.runOn === ANY_MACHINE ? ANY_MACHINE : known && project.runOn ? project.runOn : HERE;
   // The project default is the project's own choice, so it isn't one of them here.
   const options = runOnOptions(project, machines, checkoutOf, loading, inCloud, useMachineWaits(project.id)).filter(
     (o) => o.value !== null,
@@ -53,7 +53,11 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     <SettingsRow
       id="project.general.run-on"
       title="Runs on"
-      description="Where this project's tasks run unless a task picks another machine. Tasks that have started stay where they are."
+      description={
+        inCloud
+          ? "Where this project's tasks run unless an epic or a task picks another. On Any machine, the board picks a ready machine with room as each task starts. Tasks that have started stay where they are."
+          : "Where this project's tasks run unless a task picks another machine. Tasks that have started stay where they are."
+      }
       control={
         <>
           <Menu>

@@ -18,6 +18,8 @@ import {
   fleetTaskGiveUpPath,
   fleetTaskStopPath,
   GaveUp,
+  GoAheadParams,
+  type GoAheadReply,
   linkBranches,
   StoppedWork,
   TaskCodeState,
@@ -131,6 +133,12 @@ export interface HandOverOptions {
   alone?: boolean;
   /** Called once the board holds the task, before anything else is awaited. */
   onHeld?: () => void;
+  /**
+   * Called once this hand-over is the only one of the task going on, before anything is awaited or sent; what it throws
+   * refuses the hand-over. Any machine's pick is recorded here, so a start that loses the race to hand the task over
+   * never writes over the pick of the one that won (ADR 0039).
+   */
+  owned?: () => void;
 }
 
 export interface FleetSync {
@@ -302,6 +310,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     try {
       if (request.method === "allocateNumber") {
         reply = { id: request.id, ok: true, result: { number: services().holds.allocateNumber() } };
+      } else if (request.method === "goAhead") {
+        // Given or refused in one write: never both a go-ahead and a pick of another machine (ADR 0039).
+        const { taskId } = GoAheadParams.parse(request.params);
+        const said = services().machinePicks.goAhead(taskId, machineId);
+        const result: GoAheadReply = said.given ? { given: true } : { given: false, why: said.why };
+        reply = { id: request.id, ok: true, result };
       } else if (request.method === "callTool") {
         if (!callTool) throw new Error("This board can't run tools for a machine yet");
         reply = { id: request.id, ok: true, result: await callTool(CallToolParams.parse(request.params), machineId) };
@@ -725,6 +739,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     }
     handing.add(taskId);
     try {
+      opts.owned?.();
       return await handOverNow(task, machineId, actor, opts);
     } finally {
       handing.delete(taskId);

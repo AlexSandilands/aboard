@@ -57,6 +57,8 @@ const BOARD_ACTOR = "board";
 const SETTINGS_REVISION_KEY = "settings_revision";
 /** Where a runner keeps that a task is leaving it, and what giving it up did once that is known. */
 const leavingKey = (taskId: string): string => `leaving:${taskId}`;
+/** Set while the machine has to ask the board before it first starts the task (ADR 0039). */
+const goAheadKey = (taskId: string): string => `go-ahead:${taskId}`;
 const STILL_GOING = "going";
 
 export interface WorkingCopiesService {
@@ -102,6 +104,13 @@ export interface WorkingCopiesService {
   leaving(taskId: string): boolean;
   /** Marks a held task as leaving; `null` undoes it, when the board keeps it here after all. */
   setLeaving(taskId: string, leaving: true | null): void;
+  /**
+   * Whether this machine has to ask the board for the go-ahead before it first starts the task: the board picked it for
+   * the task on Any machine (ADR 0039).
+   */
+  asksGoAhead(taskId: string): boolean;
+  /** The board gave the go-ahead: the task starts here from now on without asking. */
+  goAheadGiven(taskId: string): void;
   /** What giving the task up did, kept until its release so the board can ask for it again. */
   gaveUp(taskId: string): GaveUp | null;
   setGaveUp(taskId: string, report: GaveUp): void;
@@ -618,6 +627,8 @@ export function createWorkingCopiesService(
           createdAt: now,
         });
         copies.deleteState(leavingKey(saved.id));
+        if (request.goAhead) copies.setState(goAheadKey(saved.id), "ask");
+        else copies.deleteState(goAheadKey(saved.id));
         if (request.approval !== undefined) {
           copies.setState(GATED_STATE, "1");
           deps.services().approvals.fromBoard(saved.id, request.approval, { handedOver: true });
@@ -643,6 +654,7 @@ export function createWorkingCopiesService(
         // Another held task may still point at it (its blocker, say): then it stays, as a reference.
         copies.upsert({ ...copy, role: "reference", loggedState: null });
         copies.deleteState(leavingKey(taskId));
+        copies.deleteState(goAheadKey(taskId));
         // A session asked for here that hasn't run is the board's again (taskSessions.takeBack).
         repos.taskSessionRequests.dropWaiting(taskId, core.now().toISOString(), "the task went back to the board");
         dropLooseReferences(fx);
@@ -654,6 +666,8 @@ export function createWorkingCopiesService(
     },
 
     leaving: (taskId) => copies.state(leavingKey(taskId)) !== null,
+    asksGoAhead: (taskId) => copies.state(goAheadKey(taskId)) !== null,
+    goAheadGiven: (taskId) => core.write(() => copies.deleteState(goAheadKey(taskId))),
     setLeaving(taskId, leaving) {
       core.write(() => {
         if (!leaving) copies.deleteState(leavingKey(taskId));

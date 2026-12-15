@@ -77,6 +77,7 @@ import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import type { RunnerScope } from "../runner/types.ts";
 import { createFleetSecrets, createMemoryFleetSecrets, type FleetSecrets } from "./fleetSecrets.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
+import { askGoAheadFirst } from "./fleet/goAhead.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
 import { createMachineContact } from "./fleet/contact.ts";
 import { createMachineConnections } from "./fleet/connections.ts";
@@ -86,6 +87,7 @@ import { createFleetSync } from "./fleet/sync.ts";
 import { createSailSync } from "./fleet/sailSync.ts";
 import { createRunnerRelease } from "./fleet/runnerRelease.ts";
 import { createStuckStarts } from "./fleet/stuckStarts.ts";
+import { pickFor } from "./fleet/picking.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
 import { machineWorkWait, sailPlace, sailPlaces } from "./fleet/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
@@ -738,11 +740,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   // A board sends the agent work of a task a machine holds to that machine, handing a task set to run on a machine to
   // it as it starts (fleet.md#choosing-the-machine); a runner does its work as a runner does (from origin,
   // in its own T3 Code or headless), whether its board sent it or its own Sail started it.
+  // How this runner asks its board something, and whether the board is away (its standby Orchestrate's cue).
+  const bridge = createBridgeChannel(overrides.now ? { now: overrides.now } : {});
+  // A task the board picked this machine for starts only once the board says so (fleet.md#any-machine).
+  const machineStarts = askGoAheadFirst(
+    { services: deps.services, ask: (taskId) => bridge.request("goAhead", { taskId }) },
+    stopper.runner(machineRunner),
+  );
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
           await ensureEpicBranchHere(request.run.taskId);
-          return stopper.runner(machineRunner).start(request, update);
+          return machineStarts.start(request, update);
         },
       }
     : {
@@ -753,14 +762,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
               sync: fleetSync,
               runsSail: (machineId) => fleet.can(machineId, "sail"),
               ...(isCortex
-                ? { waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId) }
+                ? {
+                    waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId),
+                    pick: (taskId) => pickFor(deps.services(), fleet, taskId, new Date()),
+                  }
                 : {}),
             },
             remoteWork.runner(stopper.runner(localRunner)),
           ).start(request, update),
       };
-  // How this runner asks its board something, and whether the board is away (its standby Orchestrate's cue).
-  const bridge = createBridgeChannel(overrides.now ? { now: overrides.now } : {});
   // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
   const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
@@ -779,6 +789,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const ownPlacement = isCortex
     ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId), {
         services: deps.services,
+        pick: (taskId, roomOf) => pickFor(deps.services(), fleet, taskId, new Date(), roomOf),
         takesWork: (machineId, projectId, needsAgent) =>
           machineWorkWait(deps.services(), fleet, machineId, projectId, needsAgent) === null,
       })
@@ -850,7 +861,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       readDescriptor,
       admit: (device, descriptor) => fleet.admit(device, descriptor),
       joined: (device, descriptor) => fleet.joined(device, descriptor),
-      heartbeat: (deviceId) => fleet.heartbeat(deviceId),
+      heartbeat: (deviceId, load) => fleet.heartbeat(deviceId, load),
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   const contact = createMachineContact({
@@ -987,6 +998,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         remote: () => remoteWork,
         runGit: overrides.sailGit ?? defaultRunGit,
         inCloud: isCortex,
+        ...(isCortex ? { pick: (taskId: string) => pickFor(deps.services(), fleet, taskId, new Date()) } : {}),
         ...(overrides.log ? { log: overrides.log } : {}),
       });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.
@@ -1084,7 +1096,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     work: createRunnerWork({
       services: deps.services,
       jobs,
-      runner: stopper.runner(machineRunner),
+      runner: machineStarts,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
@@ -1384,6 +1396,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       return launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), checkHere, moveTo);
     },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
+    machinePickNow: (taskId) => launchOn.pickNow(taskId),
     chooseRunOn: (taskId, runOn, actor) => launchOn.choose(taskId, runOn, actor),
     startT3ProjectThread: (projectId, input, title) => t3.startProjectThread(projectId, input, title),
     async startT3PlanningThread(projectId, { taskIds, ...input }, actor) {
@@ -1473,6 +1486,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const moving = launchOn.move(taskId, moveTo);
       return (moving ? moving.to : (remoteWork.holder(taskId) ?? launchOn.target(taskId))) !== null;
     },
+    unpicked: (taskId) => (remoteWork.holder(taskId) ? null : launchOn.unpicked(taskId)),
     isFollowUp: (taskId, followUp) => isFollowUpThread(deps.services().tasks.summary(taskId).status, followUp),
     handoffTarget: (handoffId) => customHandoffs.get(handoffId).target,
     approveStart: (taskId, seen) => deps.services().approvals.start(taskId, { seen }),

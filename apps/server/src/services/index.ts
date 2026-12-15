@@ -76,6 +76,7 @@ import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
 import { createDisconnectsService } from "./disconnects.ts";
+import { createMachinePicksService } from "./machinePicks.ts";
 import type { T3ThreadUsage } from "../integrations/t3Usage.ts";
 import { createSuggestionsService } from "./suggestions.ts";
 import { createTemplatesService } from "./templates.ts";
@@ -476,7 +477,12 @@ export function createServices(deps: ServiceDeps): Services {
       takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
     approvals,
-    disconnects: createDisconnectsService(core, { tasks: () => all!.tasks }),
+    disconnects: createDisconnectsService(core, {
+      tasks: () => all!.tasks,
+      holds: () => all!.holds,
+      machinePicks: () => all!.machinePicks,
+    }),
+    machinePicks: createMachinePicksService(core),
     replacements: createReplacementsService(core, {
       devices,
       joinCodes,
