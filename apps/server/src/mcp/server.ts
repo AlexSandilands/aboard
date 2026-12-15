@@ -106,9 +106,11 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   // A caller that sends the actor header is pinned to it, whatever `actor` argument its agent passes (apart from
   // `submit_review`, which keeps its own): Sail's runs use it so what a run writes can be told from the rest.
   const pinnedActor = request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) || undefined;
+  const forMachine = machineCalls.get(request);
   const tc: ToolContext = {
     ctx,
     services: ctx.services,
+    ...(forMachine ? { forMachine } : {}),
     actor: (explicit) =>
       pinnedActor || explicit?.trim() || server.server.getClientVersion()?.name || fallbackActor || "agent",
     client: () => server.server.getClientVersion()?.name || fallbackActor,
@@ -159,6 +161,9 @@ const methodNotAllowed = () =>
  * (fleet.md#tools-on-a-machine). The call goes through the endpoint like any agent's, so the answer is the
  * one an agent here would get. Anything but a read is refused: a machine changes only what it holds.
  */
+/** Requests made for a machine's agent (createMachineToolCaller), by the machine's name: replies are worded for it. */
+const machineCalls = new WeakMap<Request, string>();
+
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
   return async ({ name, arguments: args, actor }, machineId) => {
     const changes = SENT_TASK_TOOLS.has(name);
@@ -178,6 +183,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
+    machineCalls.set(request, ctx.services.fleet.get(machineId).name);
     const res = await app.request(
       asInternal(request, changes ? machineRequester(ctx.services.fleet.get(machineId)) : null),
     );

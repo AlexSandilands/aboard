@@ -46,6 +46,28 @@ export interface ToolContext {
   actor: (explicit?: string) => string;
   /** The MCP client's name (from initialize, else the User-Agent), to tailor hints to the harness. */
   client: () => string | undefined;
+  /** The machine this board answers for, when a runner passed one of its agents' reads on (createMachineToolCaller). */
+  forMachine?: string;
+}
+
+/**
+ * "Board: …" for a reply about a task: which board it is on, seen from the agent reading it
+ * (docs/features/mcp.md#connector-names). Cortex, or the computer the board runs on, with the board's name when the
+ * server has several. A machine holding the task for a board names that board, not itself; a board answering a
+ * machine's agent names its own computer, which isn't the agent's.
+ */
+export function boardWhere(tc: Pick<ToolContext, "ctx" | "services" | "forMachine">): string {
+  const { ctx, services } = tc;
+  const machine = services.settings.get().machineName;
+  if (ctx.config.role === "runner") {
+    const owner = services.fleetAuth.pairings()[0]?.board.name;
+    return `Board: ${owner ? `"${owner}"` : "the board this machine works for"}, which handed the task to this machine (${machine})`;
+  }
+  const named = ctx.server?.boards.several() ? `, "${ctx.server.name()}"` : "";
+  if (ctx.config.role === "cortex") return `Board: Cortex${named}`;
+  return tc.forMachine
+    ? `Board: the user's board on ${machine}${named}, not on this machine (${tc.forMachine})`
+    : `Board: this computer (${machine})${named}`;
 }
 
 export type ToolRegistrar = (server: McpServer, tc: ToolContext) => void;
