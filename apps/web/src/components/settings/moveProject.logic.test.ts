@@ -154,7 +154,7 @@ describe("the preview", () => {
     );
     expect(notes).toEqual([
       {
-        title: "1 task gets a new number: “Personal” has used its number already.",
+        title: "1 of them gets a new number: “Personal” has used its number already.",
         items: ["#1 Fix it → #7"],
       },
       {

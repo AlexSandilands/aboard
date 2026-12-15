@@ -85,6 +85,9 @@ There is no tool to move a project: only the owner does it. An agent finds what 
 - Across boards, `chooseBoard` (`apps/server/src/mcp/boardRouting.ts`) handles an old number:
   - when the number was kept, the call reaches the task on its new board;
   - when it now names a task on each board, the call is refused with both tasks and their ids, and asks for the id;
+  - unless the call's project or folder (or its session's folder) is another project on the board where the number is a
+    task of its own: then it means that task, as it did before the move. A call that names the project that moved is
+    still asked, since its agent may have the old numbers in mind;
   - when the task is found nowhere, the answer says where it went.
 - The server instructions (`boardsInstructions`) and the shipped skill say that tasks keep their uuids but may get new
   numbers.

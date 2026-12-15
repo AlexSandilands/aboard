@@ -98,6 +98,26 @@ const movedFrom = ({ ctx }: ReadableBoard, ref: string): MovedAwayNow | null => 
   }
 };
 
+/** Whether one of `refs` names the project the moved task is in now, on the board that has it. */
+const movedProjectNamed = (readable: readonly ReadableBoard[], moved: MovedAwayNow, refs: ProjectRef[]): boolean => {
+  const now = moved.now;
+  const board = now ? readable.find((b) => b.id === now.boardId) : undefined;
+  if (!now || !board) return false;
+  const { projects, tasks } = board.ctx.services;
+  try {
+    const { projectId } = tasks.summary(now.taskId);
+    return refs.some((ref) => {
+      try {
+        return projects.resolve(ref).id === projectId;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+};
+
 const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(", ");
 
 /** What an archived board is, for an agent: one that moved says where, so its work goes there. */
@@ -198,10 +218,13 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
       return id && id !== moved.pointer.taskId ? [{ board: b, task: b.ctx.services.tasks.summary(id) }] : [];
     });
     if (others.length === 0 && found.some((f) => f.ref === ref)) continue;
-    // The project or folder the call names is on a board where the number is a task of its own, and not on the board
-    // the old number was left on: it means that task, as it did before anything moved.
+    // The project or folder the call names is on a board where the number is a task of its own, and is neither on the
+    // board the old number was left on nor the project the task moved with: it means that task, as it did before
+    // anything moved. An agent of the moved project still has the old numbers in mind, so it is asked which it means.
     const hint = placed.size > 0 ? placed : around;
-    if (!hint.has(from) && others.some(({ board }) => hint.has(board))) continue;
+    const hintRefs = placed.size > 0 ? places : cwd.map((workspacePath) => ({ workspacePath }));
+    const namesMoved = movedProjectNamed(readable, moved, hintRefs);
+    if (!namesMoved && !hint.has(from) && others.some(({ board }) => hint.has(board))) continue;
     const alsoNamed = others.map(({ board, task }) => `"${task.title}" on "${board.name}" (id ${task.id})`).join("; ");
     return {
       refused: others.length

@@ -573,6 +573,10 @@ describe("finding a task that moved", () => {
       const own = await tool(s, "get_task", { task: "#1", projectId: B.services.projects.general().id });
       expect(own).toContain("Buy milk");
       expect(own).not.toContain("CONFLICT");
+      // An agent of the project that moved still means its old #1, so it is asked, never sent to Personal's own #1.
+      const mine = await tool(s, "get_task", { task: "#1", projectId: project.id });
+      expect(mine).toMatch(/^! CONFLICT: #1 names two tasks/);
+      expect(mine).toContain(epic.id);
       // Asked by its uuid, the renumbered epic says what it was.
       expect(await tool(s, "get_task", { task: epic.id })).toMatch(/Was #1 on the board "Main" until it moved here/);
     },

@@ -97,8 +97,8 @@ export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
     {
       title:
         preview.renumbered.length === 1
-          ? `1 task gets a new number: ${board} has used its number already.`
-          : `${preview.renumbered.length} tasks get new numbers: ${board} has used theirs already.`,
+          ? `1 of them gets a new number: ${board} has used its number already.`
+          : `${preview.renumbered.length} of them get new numbers: ${board} has used theirs already.`,
       items: preview.renumbered.map((task) => `${task.from} ${task.title} → ${task.to}`),
     },
     {
