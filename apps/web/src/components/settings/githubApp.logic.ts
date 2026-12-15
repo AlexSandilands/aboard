@@ -15,7 +15,7 @@ export function githubAppDot(status: GithubAppStatus | undefined): IntegrationDo
   if (!status) return { tone: "muted", label: "Checking" };
   if (status.state === "none") return { tone: "warning", label: "Not connected" };
   if (status.state === "unreadable") return { tone: "warning", label: "Connect again" };
-  if (status.error) return { tone: "warning", label: "Couldn't reach GitHub" };
+  if (status.error) return { tone: "warning", label: "Couldn't read the app" };
   if (status.repositories.some((r) => r.state !== "ok")) return { tone: "warning", label: "Not on every repository" };
   return { tone: "success", label: "Connected" };
 }

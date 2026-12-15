@@ -49,7 +49,7 @@ export const GithubAppStatus = z.discriminatedUnion("state", [
     installations: z.array(GithubAppInstallation),
     /** This board's projects' repositories, each as the app reaches it. */
     repositories: z.array(GithubAppRepository),
-    /** Why GitHub couldn't be asked about the app at all, or null. */
+    /** Why the app couldn't be read from GitHub at all, as a sentence to show, or null. */
     error: z.string().nullable(),
   }),
 ]);

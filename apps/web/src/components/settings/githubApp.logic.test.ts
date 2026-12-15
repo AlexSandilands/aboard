@@ -39,7 +39,7 @@ describe("the GitHub App in Settings", () => {
     expect(githubAppDot({ state: "unreadable" }).label).toBe("Connect again");
     expect(githubAppDot(connected([repo("ok")])).tone).toBe("success");
     expect(githubAppDot(connected([repo("ok"), repo("not_installed")])).label).toBe("Not on every repository");
-    expect(githubAppDot({ ...connected([]), error: "timeout" } as GithubAppStatus).label).toBe("Couldn't reach GitHub");
+    expect(githubAppDot({ ...connected([]), error: "timeout" } as GithubAppStatus).label).toBe("Couldn't read the app");
   });
 
   it("says where it is installed", () => {

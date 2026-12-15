@@ -394,7 +394,12 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
           .array(Installation)
           .parse(classifyRestResponse(GITHUB_APP_HOST, answer.status, answer.headers, answer.text));
       } catch (error) {
-        return { ...base, installations: [], repositories: [], error: messageOf(error) };
+        return {
+          ...base,
+          installations: [],
+          repositories: [],
+          error: `Couldn't reach GitHub to read the app: ${messageOf(error)}`,
+        };
       }
       const repositories = [...new Set(deps.repositories().map(repoKey))].sort();
       return {

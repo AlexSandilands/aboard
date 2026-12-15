@@ -215,8 +215,9 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
           <SettingsRow
             id="integrations.github.app"
             title={data.app.name}
-            description={`Owned by ${data.app.owner}. ${installedOnText(data.installations)}`}
-            status={data.error ? `Couldn't reach GitHub: ${data.error}` : undefined}
+            // Unread, its installations aren't known: the error says why instead.
+            description={`Owned by ${data.app.owner}. ${data.error ? "" : installedOnText(data.installations)}`.trim()}
+            status={data.error ?? undefined}
             control={
               <>
                 <GithubLink href={data.app.installUrl} label="Install on more" />
