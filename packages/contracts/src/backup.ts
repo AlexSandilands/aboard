@@ -1,5 +1,6 @@
 import { parseGitHubRepository, type GitHubRepository } from "./brand.ts";
 import { GitHostKind } from "./gitHosts.ts";
+import { MovedAway } from "./projectMoves.ts";
 import { z } from "zod";
 
 // A backup is the board's tables written out as JSON, one file per task, so it diffs well in git. Rows keep the
@@ -158,6 +159,9 @@ export const BoardDump = z.object({
   task_transfers: z.array(BackupRow).default([]),
   /** Other boards' moves of this board's tasks it has acted on. Dumps from before moves have none. */
   applied_transfers: z.array(BackupRow).default([]),
+  /** Projects this board sent to or took from another board of its server, and where each task that left went. Dumps from before project moves have none. */
+  project_moves: z.array(BackupRow).default([]),
+  moved_tasks: z.array(BackupRow).default([]),
   tasks: z.array(TaskBundle),
   logbook_entries: z.array(BackupRow),
   /**
@@ -361,6 +365,11 @@ export const BackupDiffTask = z.object({
   /** A task can only come back into a project that is on the board. */
   projectOnBoard: z.boolean(),
   change: z.enum(["missing", "changed"]),
+  /**
+   * Missing because it moved with its project to another board of this server since the backup: it is restored there,
+   * not here. Absent from servers before project moves.
+   */
+  movedAway: MovedAway.nullable().optional(),
 });
 export type BackupDiffTask = z.infer<typeof BackupDiffTask>;
 

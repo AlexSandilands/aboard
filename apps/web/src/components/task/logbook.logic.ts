@@ -131,6 +131,14 @@ const num = (value: unknown): number | null => (typeof value === "number" ? valu
 const taskNum = storedTaskNumber;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** What a link dropped by a project move was, from the side of the task whose Logbook it is in. */
+const DROPPED_LINK_VERB: Record<string, string> = {
+  blocks: "blocked",
+  "blocked-by": "was blocked by",
+  "closed-by": "was closed by",
+  closes: "closed",
+};
+
 /** Human sentence for one task event. Unknown types fall back to their name. */
 export function describeEvent(event: LogbookEntry, ctx: LogbookContext): LogbookLine {
   const p = event.payload;
@@ -474,6 +482,26 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       return line("other", "changed this, so approve it again");
     case "renumbered":
       return line("other", `gave this a new number: #${taskNum(p.from) ?? "?"} was taken`);
+    case "project_moved": {
+      const from = str(p.from) ?? "another board";
+      const was = taskNum(p.fromNumber);
+      const into = str(p.into);
+      return line(
+        "project",
+        `moved this with its project from the board ${from} to ${str(p.to) ?? "another board"}${into ? `, into project ${into}` : ""}`,
+        was !== null ? `It was #${was} on ${from}, a number taken here.` : null,
+      );
+    }
+    case "link_dropped": {
+      const other = taskNum(p.task);
+      const otherName = [other !== null ? `#${other}` : null, str(p.title)].filter(Boolean).join(" ") || "a task";
+      const verb = DROPPED_LINK_VERB[str(p.kind) ?? ""] ?? "was linked to";
+      return line(
+        "link",
+        `dropped the link to ${otherName} on the board ${str(p.board) ?? "another board"}: this ${verb} it`,
+        p.sailOff ? "Its Sail flag was turned off, since a blocker that isn't done is gone." : null,
+      );
+    }
     default:
       return line("other", event.type.replace(/[_.]+/g, " "));
   }

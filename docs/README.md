@@ -40,7 +40,7 @@ files under each app.
 
 - [Installing on Arch Linux](guide/arch-linux.md): the install script, what it does, doing it by hand
 - [Using the board](guide/using-the-board.md): plans, closing, links, labels, layout, shortcuts
-- [Several boards](guide/boards.md): making, switching, archiving and deleting boards, and how agents find the right one
+- [Several boards](guide/boards.md): making, switching, archiving and deleting boards, moving a project to another, and how agents find the right one
 - [Settings](guide/settings.md): the settings page, its groups and how to get to them
 - [Templates](guide/templates.md): Bug, Spike, Feature and your own starting points for tasks
 - [Recurring tasks](guide/recurring-tasks.md): tasks made from a template on a schedule
@@ -70,6 +70,7 @@ files under each app.
 - [Labels](features/labels.md): task labels, colours, filtering, and asking agents to suggest them
 - [Appearance](features/appearance.md): themes (T3 Code's palettes, custom themes, the editor, import), contrast, glass, panel animations, fonts, the boot paint
 - [Boards](features/boards.md): several boards on one server, their addresses, archiving and deleting, what they share
+- [Moving a project](features/project-moves.md): a project with all of its tasks to another board of the same server, the pointers it leaves, old numbers
 - [Moving a board](features/board-moves.md): copying a board between a computer and Cortex, either way, and turning the old copy off
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
 - [Board filters and saved views](features/saved-views.md): filters as URL params, matching, named views kept on the server
@@ -136,6 +137,7 @@ files under each app.
 - [0037 A board moves between a computer and Cortex as a new board, and the old one goes off before the new one comes on](decisions/0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md)
 - [0038 A machine works for every board of one server, with a store for each, and its owner manages the boards there](decisions/0038-a-machine-works-for-every-board-of-one-server.md)
 - [0039 On a cloud board a task can run on any machine: the board picks one when it starts, and the machine asks before it does](decisions/0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md)
+- [0040 A project moves to another board of its server whole, by a journal, and leaves only pointers](decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md)
 
 ### Reference
 

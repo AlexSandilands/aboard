@@ -60,6 +60,8 @@ export function dumpBoard(db: Db): BoardDump {
     const suggestions = rowsOf(db, "suggestions", "SELECT * FROM suggestions ORDER BY created_at, id");
     const transfers = rowsOf(db, "task_transfers", "SELECT * FROM task_transfers ORDER BY at, transfer_id");
     const applied = rowsOf(db, "applied_transfers", "SELECT * FROM applied_transfers ORDER BY applied_at, transfer_id");
+    const projectMoves = rowsOf(db, "project_moves", "SELECT * FROM project_moves ORDER BY at, id");
+    const movedTasks = rowsOf(db, "moved_tasks", "SELECT * FROM moved_tasks ORDER BY number_prefix, number");
     const tasks = rowsOf(db, "tasks", "SELECT * FROM tasks ORDER BY number");
     const events = rowsOf(db, "logbook_entries", "SELECT * FROM logbook_entries ORDER BY id");
     const usage = rowsOf(
@@ -107,6 +109,8 @@ export function dumpBoard(db: Db): BoardDump {
       suggestions: suggestions.length,
       task_transfers: transfers.length,
       applied_transfers: applied.length,
+      project_moves: projectMoves.length,
+      moved_tasks: movedTasks.length,
       tasks: tasks.length,
       logbook_entries: events.length,
       session_usage: usage.length,
@@ -139,6 +143,8 @@ export function dumpBoard(db: Db): BoardDump {
       suggestions,
       task_transfers: transfers,
       applied_transfers: applied,
+      project_moves: projectMoves,
+      moved_tasks: movedTasks,
       tasks: [...bundles.values()],
       logbook_entries: events,
       session_usage: usage,

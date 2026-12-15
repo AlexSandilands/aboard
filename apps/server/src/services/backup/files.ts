@@ -41,6 +41,8 @@ const ROOT_FILES = {
   suggestions: "suggestions.json",
   task_transfers: "transfers.json",
   applied_transfers: "applied-transfers.json",
+  project_moves: "project-moves.json",
+  moved_tasks: "moved-tasks.json",
   session_usage: "usage.json",
   session_usage_cursor: "usage-cursors.json",
   session_usage_thread: "usage-threads.json",
@@ -109,6 +111,8 @@ export function dumpFiles(dump: BoardDump): Map<string, string> {
   add(ROOT_FILES.suggestions, rowsJson(dump.suggestions));
   add(ROOT_FILES.task_transfers, rowsJson(dump.task_transfers));
   add(ROOT_FILES.applied_transfers, rowsJson(dump.applied_transfers));
+  add(ROOT_FILES.project_moves, rowsJson(dump.project_moves));
+  add(ROOT_FILES.moved_tasks, rowsJson(dump.moved_tasks));
   add(ROOT_FILES.session_usage, rowsJson(dump.session_usage));
   add(ROOT_FILES.session_usage_cursor, rowsJson(dump.session_usage_cursor));
   add(ROOT_FILES.session_usage_thread, rowsJson(dump.session_usage_thread));
@@ -257,9 +261,9 @@ export function readDumpDir(dir: string): BoardDump {
     ...(existsSync(join(dir, ROOT_FILES.applied_transfers))
       ? { applied_transfers: root(ROOT_FILES.applied_transfers) }
       : {}),
-    // Absent before token tracking.
+    // Absent before token tracking, and before project moves.
     ...Object.fromEntries(
-      (["session_usage", "session_usage_cursor", "session_usage_thread"] as const)
+      (["session_usage", "session_usage_cursor", "session_usage_thread", "project_moves", "moved_tasks"] as const)
         .filter((table) => existsSync(join(dir, ROOT_FILES[table])))
         .map((table) => [table, root(ROOT_FILES[table])]),
     ),

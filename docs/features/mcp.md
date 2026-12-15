@@ -271,6 +271,10 @@ of this: no `board` argument, no `list_boards`, the same results.
 - **An archived board** can be read. Nothing new goes there, but a number it has counts as taken for a write: the
   agent may still mean that task.
 - **A refusal lists the boards** and asks for `board`. It never guesses on a write.
+- **An old number of a task that moved with its project** ([Moving a project](project-moves.md)) follows the board's
+  pointer. A number kept on the other board reaches the task there. One that now names a task on each board is refused
+  with both and their ids. One found nowhere answers where the task went. A lookup on one board (`resolveId`) does the
+  same, and `get_task` on a renumbered task says what it was.
 - **The connector names it.** An app the user talks to works in no folder, and the user may say "#12" of the board they
   have in mind, which may not be the one with a #12. Its changes name `board`, or only task ids or a `projectId`, or are
   refused with the boards listed (`chooseBoard(…, {strict})`). Its reads go as above.

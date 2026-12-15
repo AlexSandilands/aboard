@@ -29,6 +29,27 @@ describe("describeEvent", () => {
     });
   });
 
+  it("describes a move with the project to another board, and the links it dropped", () => {
+    expect(describeEvent(event("project_moved", { from: "Main", to: "Personal", fromNumber: 12 }), ctx)).toEqual({
+      icon: "project",
+      text: "moved this with its project from the board Main to Personal",
+      quote: "It was #12 on Main, a number taken here.",
+    });
+    expect(describeEvent(event("project_moved", { from: "Main", to: "Personal", into: "shop" }), ctx).text).toBe(
+      "moved this with its project from the board Main to Personal, into project shop",
+    );
+    expect(
+      describeEvent(
+        event("link_dropped", { kind: "blocked-by", task: 4, title: "Migration", board: "Main", sailOff: true }),
+        ctx,
+      ),
+    ).toEqual({
+      icon: "link",
+      text: "dropped the link to #4 Migration on the board Main: this was blocked by it",
+      quote: "Its Sail flag was turned off, since a blocker that isn't done is gone.",
+    });
+  });
+
   it("describes label changes", () => {
     const text = (payload: Record<string, unknown>) => describeEvent(event("labels_changed", payload), ctx).text;
     expect(text({ added: ["ui", "bug"], removed: ["server"] })).toBe("added 2 labels ui, bug; removed server");

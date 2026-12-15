@@ -61,6 +61,10 @@ export interface WriteMarks {
   replanned: readonly string[];
   /** Those an agent is seen at work on: moved to In Progress or Review, or given a session or thread of their own. */
   workedOn: readonly string[];
+  /** Projects marked changed, deleted ones too. */
+  projects: readonly string[];
+  /** Tasks deleted or purged. */
+  deletedTasks: readonly string[];
 }
 
 /** Log entries that can leave a task Done or archived (`status_changed`, `closed`, `archived`). */
@@ -341,7 +345,16 @@ export function createCore(deps: {
         if (beforeCommitHooks.length > 0) {
           const tasks = [...new Set([...p.tasks, ...p.details])].filter((id) => !p.deletedTasks.has(id));
           for (const hook of beforeCommitHooks)
-            hook({ tasks, replanned: [...p.replanned], workedOn: [...p.workedOn] }, fx);
+            hook(
+              {
+                tasks,
+                replanned: [...p.replanned],
+                workedOn: [...p.workedOn],
+                projects: [...new Set([...p.projects, ...p.deletedProjects])],
+                deletedTasks: [...p.deletedTasks],
+              },
+              fx,
+            );
         }
         readFinished(p);
         dropLapsedDismissals(p);

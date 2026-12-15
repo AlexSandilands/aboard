@@ -69,7 +69,9 @@ name or id). When the user or your first message names the board, pass \`board\`
 user. A board's link has its id in it: for \`http://127.0.0.1:4317/b/k3f9x2ab/?task=12\`, call
 \`get_task("12", board: "k3f9x2ab")\`. An archived board can be read, not changed. \`list_boards\` lists them; only the user
 makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
-change to it is refused with the address it moved to: carry on there, once the user connects you to it.
+change to it is refused with the address it moved to: carry on there, once the user connects you to it. The user can
+also move a project to another board of the same server: its tasks keep their uuids but may get new numbers there, and a
+number from before the move is answered with where the task is now and its uuid. Carry on with the uuid.
 
 ## Workflow
 
