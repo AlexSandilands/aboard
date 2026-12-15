@@ -31,7 +31,8 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
         task: taskField,
         method: MergeMethod.optional().describe("squash, merge or rebase. Omit it to use one the repository allows."),
         self: z
-          .union([z.string(), z.array(z.string()).max(10)])
+          .array(z.string())
+          .max(10)
           .optional()
           .describe(
             "Every id you linked yourself to the task by: your session id and, in T3 Code, your T3 thread id too. " +
@@ -45,7 +46,7 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
       run(async () => {
         const merged = await ctx.integrations.mergeTaskPr(
           services.tasks.resolveId(args.task),
-          { method: args.method, self: typeof args.self === "string" ? [args.self] : args.self },
+          { method: args.method, self: args.self },
           actor(args.actor),
         );
         return taskResult(

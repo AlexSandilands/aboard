@@ -124,7 +124,7 @@ describe("merge_task_pr", () => {
     // The refusal says what kind of agent it is, never its id, so another agent has nothing to copy into self.
     expect(busy.text).not.toContain(sessionId);
     // Somebody else's id doesn't make that session the caller's.
-    const other = await call("merge_task_pr", { task: `#${task.number}`, self: crypto.randomUUID() });
+    const other = await call("merge_task_pr", { task: `#${task.number}`, self: [crypto.randomUUID()] });
     expect(other.isError).toBe(true);
     expect(merges()).toEqual([]);
 
@@ -146,7 +146,7 @@ describe("merge_task_pr", () => {
       "agent",
     );
     h.services.links.setSnapshot(own.id, { status: "busy", inApp: false });
-    const result = await call("merge_task_pr", { task: `#${task.number}`, self: sessionId.toUpperCase() });
+    const result = await call("merge_task_pr", { task: `#${task.number}`, self: [sessionId.toUpperCase()] });
     expect(result.isError).toBe(false);
     expect(merges()).toHaveLength(1);
   });
@@ -168,9 +168,9 @@ describe("merge_task_pr", () => {
     );
     expect(h.services.links.get(thread.id).kind).toBe("t3_thread");
 
-    const sessionOnly = await call("merge_task_pr", { task: `#${task.number}`, self: sessionId });
+    const sessionOnly = await call("merge_task_pr", { task: `#${task.number}`, self: [sessionId] });
     expect(sessionOnly.isError).toBe(true);
-    expect(sessionOnly.text).toContain("(a T3 thread;");
+    expect(sessionOnly.text).toContain("(a T3 thread that isn't one of your ids)");
     const both = await call("merge_task_pr", { task: `#${task.number}`, self: [sessionId, "thread-1"] });
     expect(both.isError).toBe(false);
     expect(merges()).toHaveLength(1);

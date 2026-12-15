@@ -49,6 +49,7 @@ export function mergeBusy(
   if (!agent) return null;
   const where = machine ? ` on ${machine.name}` : "";
   if (!options.forAgent) return `An agent is at work on ${label}${where}`;
+  if (self.size > 0) return `An agent is at work on ${label}${where} (${agentKind(agent)} that isn't one of your ids)`;
   return (
     `An agent is at work on ${label}${where} (${agentKind(agent)}; if that is you, call again with self set to ` +
     `every id you linked yourself by: your session id and, in T3 Code, your thread id)`
