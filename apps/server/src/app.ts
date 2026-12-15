@@ -15,7 +15,7 @@ import { createMachineToolCaller, registerMcp } from "./mcp/server.ts";
 import { registerRunMcp } from "./mcp/runTools.ts";
 import { createRunCaller } from "./mcp/sentRunTools.ts";
 import { guard } from "./http/guard.ts";
-import { deviceOf } from "./http/caller.ts";
+import { deviceOf, isLocalOwner } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
 import { internalRequester, publicGuard } from "./http/publicGuard.ts";
 import { registerAuthRoutes, signInStarter } from "./http/routes/auth.ts";
@@ -201,7 +201,7 @@ export function createApp(ctx: AppContext): Hono {
   // A stream outlives the check at its start, so it asks again before it sends.
   registerSse(app, ctx.bus, (c) => {
     const device = deviceOf(c);
-    return device === null || ctx.services.devices.active(device.id);
+    return device === null || isLocalOwner(device) || ctx.services.devices.active(device.id);
   });
   registerFleetApiRoutes(app, ctx);
   registerApiRoutes(app, ctx);

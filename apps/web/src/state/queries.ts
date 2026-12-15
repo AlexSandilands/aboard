@@ -2,6 +2,7 @@ import {
   MOVED_TASKS_PATH,
   type MovedAwayNow,
   SESSION_PATH,
+  type SessionInfo,
   type ModelPricesStatus,
   type AgentHarness,
   type AgentCliStatus,
@@ -239,6 +240,22 @@ export function useSkills(projectId: string | null, enabled = true) {
  */
 export function useInCloud(): boolean {
   return useQuery(serverRoleQuery).data === "cortex";
+}
+
+/**
+ * Whether a cloud server let this browser in for being on its own computer (`local` sign-in, ADR 0041): there is then no
+ * sign-in to leave. False on a board, and until the server has answered.
+ */
+export function useLetInLocally(): boolean {
+  const inCloud = useInCloud();
+  return (
+    useQuery({
+      queryKey: ["session"],
+      queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
+      enabled: inCloud,
+      staleTime: Infinity,
+    }).data?.local === true
+  );
 }
 
 const serverRoleQuery = { queryKey: ["server-role"], queryFn: loadServerRole, networkMode: "always" } as const;

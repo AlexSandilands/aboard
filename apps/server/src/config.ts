@@ -28,8 +28,9 @@ export interface Config {
   port: number;
   /**
    * Where the server listens. `loopback`: 127.0.0.1 only. `private`: every interface, serving only peers on this
-   * machine, a LAN or the tailnet. It lets a board elsewhere reach a runner's machine API (ADR 0015), and machines
-   * elsewhere connect to a board, which shows them nothing else (ADR 0027). `public`: every interface, behind a host's proxy; a cloud server's option only (ADR 0026).
+   * machine, a LAN or the tailnet. It lets a board elsewhere reach a runner's machine API (ADR 0015), machines
+   * elsewhere connect to a board, which shows them nothing else (ADR 0027), and other computers reach a Cortex with a
+   * credential (ADR 0041). `public`: every interface, behind a host's proxy; a cloud server's option only (ADR 0026).
    */
   bind: ServerBind;
   /** The Vite dev server's port. It proxies browser requests with its own Origin, which the guard allows. */
@@ -167,9 +168,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   if (bindEnv !== "loopback" && bindEnv !== "private" && bindEnv !== "public") {
     throw new Error(`${brandEnv("BIND")} must be loopback, private or public, not "${bindEnv}"`);
   }
-  if (bindEnv === "private" && role === "cortex") {
-    throw new Error(`${brandEnv("BIND")}=private is for a board or a runner; a cloud server listens with public`);
-  }
   if (bindEnv === "public" && role !== "cortex") {
     throw new Error(`${brandEnv("BIND")}=public is for a cloud server; a ${role} has no sign-in to put before it`);
   }
@@ -220,7 +218,10 @@ function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "sign
     );
   }
   return {
-    signIn: loadSignIn(env, { exposed: bind === "public" || proxy !== null }),
+    signIn: loadSignIn(env, {
+      exposed: bind === "public" || proxy !== null,
+      network: bind !== "loopback" || proxy !== null,
+    }),
     proxy,
     bucket: loadBucket(env),
   };

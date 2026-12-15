@@ -9,6 +9,21 @@ export interface Caller {
   address: string | null;
 }
 
+/**
+ * The owner as `local` sign-in lets them in: a caller on this computer with no credential (ADR 0041). A browser to every
+ * check of who is the owner, and no device of the list: no row has this id, so nothing can revoke or keep it.
+ */
+export const LOCAL_OWNER: Device = {
+  id: "this-computer",
+  kind: "browser",
+  name: "This computer",
+  createdAt: new Date(0).toISOString(),
+  lastUsedAt: null,
+  expiresAt: null,
+};
+
+export const isLocalOwner = (device: Device | null): boolean => device?.id === LOCAL_OWNER.id;
+
 /** By context, not by request: a body limit puts another request in its place (hono/body-limit). */
 const callers = new WeakMap<Context, Caller>();
 

@@ -1,4 +1,5 @@
 import {
+  brandEnv,
   APP_SIGN_IN_PATH,
   APP_SIGN_IN_TOKEN_PATH,
   FLEET_JOIN_PATH,
@@ -19,7 +20,7 @@ import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { addressKind } from "./addresses.ts";
 import { readSessionCookie } from "./authCookies.ts";
-import { deviceOf, setCaller } from "./caller.ts";
+import { LOCAL_OWNER, deviceOf, setCaller } from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
 import { readForwarding } from "./proxy.ts";
 import { isConnectPath, resourceMetadataPath, resourceOpens } from "./connectPaths.ts";
@@ -126,14 +127,18 @@ export interface PublicGuardOptions {
  * The guard of a cloud server (ADR 0026), in place of the localhost one (guard.ts). Every route is closed unless it is
  * listed here, so one added later is behind it without doing anything:
  *
- * - The peer is this computer, or with `bind` public the host's proxy, whose headers have to be right (proxy.ts).
+ * - The peer is this computer, or with `bind` public the host's proxy, whose headers have to be right (proxy.ts). With
+ *   `bind` private, a computer on the user's own network.
  * - Host is the server's own address, and Origin, when there is one, is too. A browser's write needs one.
- * - A credential: `Authorization: Bearer`, else the browser's cookie. Never in the URL, which proxies log.
+ * - A credential: `Authorization: Bearer`, else the browser's cookie. Never in the URL, which proxies log. With `local`
+ *   sign-in a caller on this computer needs none: it is the owner, as on a board of its own (ADR 0041). Another computer
+ *   needs a device's, and a browser there is told which sign-in would let it in.
  * - A runner's credential opens the machine API only; devices are the owner's browser's alone (`ownerOnly`), and so is
  *   changing what a start is made of (`OWNERS_WRITES`).
  */
 export function publicGuard({ config, signIn, devices, connections }: PublicGuardOptions): MiddlewareHandler {
   const logRefusal = refusalLog();
+  const local = signIn.provider.kind === "local";
   return async (c, next) => {
     if (internal.has(c.req.raw)) return next();
     const path = c.req.path;
@@ -161,7 +166,16 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
       logRefusal(`proxy: ${forwarding.refused}`, forwarding.refused);
       return forbidden(c, "Forbidden proxy");
     }
-    if (c.req.header("host")?.toLowerCase() !== host) {
+    const bearer = c.req.header("authorization");
+    // With `local`, a peer that isn't this computer is one on the user's network (`bind` private, checked above). It
+    // reaches the server by whatever name that network gives it, so its Host says nothing: what it may do is what its
+    // credential opens. Without one it may only join with a code, and a browser there is told what would let it in.
+    const otherComputer = local && peer !== null && addressKind(peer) !== "loopback";
+    if (otherComputer && bearer === undefined && path !== FLEET_JOIN_PATH) {
+      logRefusal("local", `${peer} has no credential, and only this computer gets in without one`);
+      return forbidden(c, otherComputerRefusal());
+    }
+    if (!otherComputer && c.req.header("host")?.toLowerCase() !== host) {
       logRefusal("host", `it asked for another host than ${host}`);
       return forbidden(c, "Forbidden host");
     }
@@ -169,7 +183,12 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     if (from !== undefined && from !== origin) return forbidden(c, "Forbidden origin");
 
     const address = forwarding.clientAddress ?? peer;
-    const bearer = c.req.header("authorization");
+    // On this computer, with `local`, nobody signs in: a caller without a credential is the owner (ADR 0041). The checks
+    // above are the localhost guard's (ADR 0003): this Host, this Origin or none, and no proxy's headers.
+    if (local && !otherComputer && bearer === undefined) {
+      setCaller(c, { device: LOCAL_OWNER, address });
+      return withHeaders(c, next, origin);
+    }
     // Every browser sends Origin with a write. Without one it isn't a page of ours, whatever cookie came along.
     if (bearer === undefined && !reading && from === undefined && (await readSessionCookie(c, signIn))) {
       return forbidden(c, "Forbidden origin");
@@ -227,6 +246,11 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     if (agent && accepted.expiresAt !== null && c.res.status !== 403) devices.keep(accepted.id);
   };
 }
+
+/** What a browser on another computer is told by a server with `local` sign-in: the providers that would let it in. */
+const otherComputerRefusal = (): string =>
+  "This server lets in its own computer only, and has no sign-in for another. To open it from here, start it " +
+  `with ${brandEnv("SIGN_IN")}=workos. An agent or a machine here needs a credential from it.`;
 
 /** What a browser should hold the pages of a public site to. After the handler, whose response may not be hono's. */
 async function withHeaders(c: Context, next: () => Promise<void>, origin: string): Promise<void> {
