@@ -93,7 +93,9 @@ other. With **Delete the old board** on, it is deleted instead, once the new boa
 GitHub gets one last backup first.
 
 If the connection drops, the move waits and tries again by itself; **Try again now** doesn't wait. **Cancel move** stops it
-and turns the old board back on. If it fails, nothing is moved: the board is where it was, and the screen says why.
+and turns the old board back on. If it fails, nothing is moved: the board is where it was, and the screen says why. In the
+rare case the computer can't tell the server that the move stopped, the board here stays archived; look on the server,
+and if the board isn't there, turn this one back on.
 
 ## Backups
 

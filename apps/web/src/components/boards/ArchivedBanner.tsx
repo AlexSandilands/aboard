@@ -49,10 +49,11 @@ export function ArchivedBanner() {
         </Button>
       ) : null}
       {list.canManage && moved?.state === "moving" ? (
-        <Button size="xs" variant="outline" onClick={() => openSettings("integrations.boards.move")}>
+        <Button size="xs" onClick={() => openSettings("integrations.boards.move")}>
           Follow the move
         </Button>
-      ) : list.canManage ? (
+      ) : null}
+      {list.canManage ? (
         <Button
           size="xs"
           variant="outline"

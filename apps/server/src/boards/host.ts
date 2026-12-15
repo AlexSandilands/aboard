@@ -121,7 +121,12 @@ export interface MovingBoards {
   attachmentsDirOf(id: string): string;
   /** Where a board built for a move goes. It isn't on the list, and nothing reads it, until `listStaged`. */
   stage(): { id: string; dbPath: string; attachmentsDir: string; folder: string };
-  /** Puts a staged board on the list and opens it, under a name no board has. Throws, removing it, if it can't open. */
+  /** Opens a staged board and closes it again, unlisted: throws what `listStaged` would, before anything is let go. */
+  checkStaged(id: string): void;
+  /**
+   * Puts a staged board on the list and opens it, under a name no board has. Throws if it can't open, taking it off the
+   * list again but keeping its files: once the other side let its board go, they are the only copy.
+   */
   listStaged(id: string, board: { name: string; color: number }): Promise<ListedBoard>;
   /** Removes the files of a staged board, unless it is on the list. */
   dropStaged(id: string): void;
@@ -463,13 +468,18 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           store.write(() => store.boards.forget(id));
           shut(runtimes.get(id));
           runtimes.delete(id);
-          moving.dropStaged(id);
           throw new AppError("INTERNAL", `The new board couldn't be opened: ${error}`);
         }
         logInfo(log, "boards", `a move brought the board ${record.name}`);
         changed();
         return listed(record);
       }),
+    checkStaged(id) {
+      if (store.boards.get(id)) return;
+      const runtime = open(stagedRecord(id));
+      shut(runtime);
+      if (runtime.error !== null) throw new AppError("INTERNAL", `The new board couldn't be opened: ${runtime.error}`);
+    },
     dropStaged(id) {
       if (store.boards.get(id) || inMemory) return;
       rmSync(boardFolder(config, stagedRecord(id)), { recursive: true, force: true });

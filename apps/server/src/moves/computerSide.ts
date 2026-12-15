@@ -81,6 +81,13 @@ interface ComputerData {
 /** Cortex couldn't be reached, or failed for a while: the step is tried again later. */
 class Unreachable extends Error {}
 
+/** The owner cancelled the move, or turned the leaving board back on, while a step was under way. */
+class Aborted extends Error {
+  constructor(readonly why: string) {
+    super(why);
+  }
+}
+
 /** How long the owner has to answer in the browser. */
 const ALLOW_MS = 10 * 60_000;
 const CALL_TIMEOUT_MS = 60_000;
@@ -166,6 +173,10 @@ export function createComputerMoves(
       boardName: data.boardName,
       deleteOld: data.deleteOld,
       stage: move.state as MoveStage,
+      archivedHere:
+        move.state === "failed" &&
+        move.direction === "to-cortex" &&
+        store.boards.get(move.boardId ?? "")?.moved?.state === "moving",
       progress: data.progress,
       error: data.error,
       refusals: data.refusals,
@@ -235,6 +246,13 @@ export function createComputerMoves(
 
   // Steps.
 
+  const abortingOf = (id: string): string | undefined => dataOf(recordOf(id)).aborting;
+  /** Checked between parts and before each call that changes something, so a cancel stops the move where it is. */
+  const stopIfAborting = (id: string): void => {
+    const why = abortingOf(id);
+    if (why) throw new Aborted(why);
+  };
+
   const fail = (id: string, error: string, refusals: BoardMoveRefusal[] = []): void => {
     save(id, { stage: "failed", data: { error, refusals, progress: null, key: undefined } });
     logInfo(log, "moves", `a move failed: ${error}`);
@@ -261,6 +279,7 @@ export function createComputerMoves(
     save(move.id, { stage: "copying" });
     const dump = ctx.services.backup.dump();
     const found = await origins(dump);
+    stopIfAborting(move.id);
     const filled: BoardDump = {
       ...dump,
       projects: dump.projects.map((p) => ({ ...p, repository: p.repository ?? found.get(String(p.id)) ?? null })),
@@ -283,6 +302,7 @@ export function createComputerMoves(
     let done = 0;
     save(move.id, { data: { progress: { done, total } } });
     const put = async (path: string, body: Uint8Array) => {
+      stopIfAborting(move.id);
       await tried(() =>
         call(move, path, {
           method: "PUT",
@@ -305,6 +325,7 @@ export function createComputerMoves(
     let done = 0;
     save(move.id, { stage: "copying", data: { progress: { done, total } } });
     const got = async (path: string): Promise<Uint8Array> => {
+      stopIfAborting(move.id);
       const res = await tried(() => call(move, path));
       const bytes = new Uint8Array(await res.arrayBuffer());
       done += 1;
@@ -317,6 +338,7 @@ export function createComputerMoves(
     for (const image of manifest.images) {
       writeImage(dir, image.path, manifest, await got(movePath(move, `/images/${image.path}`)));
     }
+    stopIfAborting(move.id);
     save(move.id, { stage: "building" });
     const dump = upgradeDump(assembledDump(dir, manifest));
     // A project gets the folder another board here has for its repository.
@@ -383,7 +405,13 @@ export function createComputerMoves(
       });
     } else {
       const manifest = data.manifest!;
-      const listed = await host.moving.listStaged(move.newBoardId!, manifest.board);
+      let listed: Awaited<ReturnType<typeof host.moving.listStaged>>;
+      try {
+        listed = await host.moving.listStaged(move.newBoardId!, manifest.board);
+      } catch (error) {
+        // Cortex has let its board go, so the copy here is the one that counts: it is kept and tried again.
+        throw new Unreachable(`The board came over, but couldn't be opened here: ${messageOf(error)}`);
+      }
       const deleted = data.deleteOld && status.why === null;
       save(id, {
         stage: "done",
@@ -461,6 +489,8 @@ export function createComputerMoves(
           );
         }
       }
+      const why = abortingOf(id);
+      if (why) return abort(id, why);
       save(id, { stage: "archiving" });
       try {
         await host.moving.leave(boardId, { to: data.cortexUrl, direction: move.direction });
@@ -491,12 +521,17 @@ export function createComputerMoves(
     try {
       if (move.direction === "to-cortex" && status.state === "allowed") {
         await sendBoard(move);
+        stopIfAborting(id);
         save(id, { stage: "building", data: { progress: null } });
         status = CortexMoveStatus.parse(await json(move, movePath(move, "/build"), { json: {} }));
       }
       if (move.direction === "from-cortex" && !data.built) await fetchBoard(move);
+      // Opened once before Cortex lets its board go, so what fails here fails while the move can still be undone.
+      if (move.direction === "from-cortex") host.moving.checkStaged(recordOf(id).newBoardId!);
+      stopIfAborting(id);
     } catch (error) {
       if (error instanceof Unreachable) throw error;
+      if (error instanceof Aborted) return abort(id, error.why);
       // Whatever went wrong will go wrong again: the move ends, and the board that left comes back on.
       return abort(id, messageOf(error));
     }
@@ -570,8 +605,10 @@ export function createComputerMoves(
       if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
     }
     await checkCortex(parsed.url, input.direction);
-    // Asking again replaces a question the owner never answered.
-    if (going) save(going.id, { stage: "cancelled", data: { secret: undefined, state: undefined } });
+    // Asking again replaces a question the owner never answered, however old.
+    for (const asked of store.moves.all("computer").filter((m) => m.state === "allowing")) {
+      save(asked.id, { stage: "cancelled", data: { secret: undefined, state: undefined } });
+    }
     const secret = randomBytes(32).toString("base64url");
     const state = randomBytes(32).toString("base64url");
     const at = now().toISOString();
@@ -650,6 +687,18 @@ export function createComputerMoves(
         save(move.id, { stage: "cancelled", data: { secret: undefined, state: undefined } });
         return viewOf(recordOf(move.id));
       }
+      // An old tab answered after the owner's ten minutes: that move is over, and another may be under way.
+      if (Date.parse(move.createdAt) + ALLOW_MS <= now().getTime()) {
+        save(move.id, {
+          stage: "failed",
+          data: {
+            error: "The yes came after the ten minutes the move waits for. Start the move again from the board.",
+            secret: undefined,
+            state: undefined,
+          },
+        });
+        return viewOf(recordOf(move.id));
+      }
       const data = dataOf(move);
       const res = await deps
         .fetch(`${data.cortexUrl}${MOVE_KEY_PATH}`, {
@@ -708,8 +757,8 @@ export function createComputerMoves(
         throw new AppError("CONFLICT", "The move is being finished, so it can't be cancelled now");
       }
       save(id, { data: { aborting: "cancelled" } });
-      await driving.get(id);
-      await drive(id);
+      // A step under way stops at its next part; otherwise one starts now. The move screen follows it.
+      if (!driving.has(id)) void drive(id);
       return viewOf(recordOf(id));
     },
 
@@ -723,10 +772,15 @@ export function createComputerMoves(
       const move = store.moves
         .all("computer")
         .find((m) => m.boardId === boardId && !isMoveOver(m.state as MoveStage) && m.state !== "allowing");
-      if (move) {
-        save(move.id, { data: { aborting: "You turned the board back on here" } });
-        void drive(move.id);
+      if (!move) return;
+      if (move.state === "finishing" || move.state === "committing") {
+        throw new AppError(
+          "CONFLICT",
+          "The board is being finished on Cortex, so it can't be turned back on now. Wait for the move to end.",
+        );
       }
+      save(move.id, { data: { aborting: "You turned the board back on here" } });
+      if (!driving.has(move.id)) void drive(move.id);
     },
 
     resume() {

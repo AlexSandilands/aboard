@@ -325,7 +325,9 @@ function MoveProgress({ move, allowUrl }: { move: MoveView; allowUrl: string | n
             <p className="break-words">{move.error}</p>
             {move.stage === "failed" ? (
               <p className="text-xs">
-                Nothing was moved: the board is where it was. Fix what it says and move it again.
+                {move.archivedHere
+                  ? "The board here stays archived, as Cortex may have it. Look on Cortex: if the board isn't there, turn this one back on under Boards."
+                  : "Nothing was moved: the board is where it was. Fix what it says and move it again."}
               </p>
             ) : null}
           </Callout>

@@ -84,8 +84,9 @@ row that asked. A delete is typed, and the question says what goes and which cop
 **New board** suggests the first colour no board has (`nextBoardColor`), and opens the board it made.
 
 A board a move archived ([Moving a board](board-moves.md)) carries `moved` (`{state, to, at}`) on the list: its row says
-**Moving to** or **Moved to** in place of when it was archived, it can't be restored or deleted while it moves, and
-**Turn back on…** warns that the two copies go their own ways. Below the list, **Move board** starts and follows a move.
+**Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it moves, and
+**Turn back on…** warns that the two copies go their own ways. Turned back on while it moves, the move stops; that is
+also the way out of a move that ended without settling with Cortex. Below the list, **Move board** starts and follows a move.
 
 ### The list's API
 

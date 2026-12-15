@@ -73,7 +73,9 @@ export function movedLine(moved: BoardMove, locale?: string): string {
 
 /** Asked before a moved board is turned back on: the two copies go their own ways from then. */
 export function movedRestoreWarning(moved: BoardMove): string {
-  return `This board moved to ${moved.to}. Turned back on, it carries on from where it was when it moved, and changes on either copy don't reach the other. Sail starts paused.`;
+  return moved.state === "moving"
+    ? `This board is being moved to ${moved.to}. Turned back on, the move stops, if it hasn't ended, and the board runs here. If it got there all the same, changes on either copy don't reach the other. Sail starts paused.`
+    : `This board moved to ${moved.to}. Turned back on, it carries on from where it was when it moved, and changes on either copy don't reach the other. Sail starts paused.`;
 }
 
 /** Where its files are: on this computer, or on the cloud server at `host`. */
@@ -94,12 +96,13 @@ export interface BoardActions {
 export function boardActions(board: ListedBoard, { boards, current, canManage }: BoardList): BoardActions {
   const others = boards.some(({ id, state }) => id !== board.id && state !== "archived");
   const archived = board.state === "archived";
-  // One that is leaving is the move's until it ends: Cancel it on the move screen.
+  // One that is leaving isn't deleted while the move may still need it. Turning it back on stops the move (the server
+  // refuses while the move is being finished), and is the way out when a move ended without settling with Cortex.
   const moving = board.moved?.state === "moving";
   return {
     open: board.id !== current && board.error === null,
     archive: canManage && board.state === "open" && others,
-    restore: canManage && archived && !moving,
+    restore: canManage && archived,
     retry: canManage && board.state === "failed",
     delete: canManage && board.state !== "open" && others && !moving,
   };

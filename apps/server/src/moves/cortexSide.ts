@@ -49,6 +49,8 @@ interface CortexData {
   /** Why it was cancelled, or why the old board wasn't deleted. */
   why?: string;
   board?: { name: string; color: number };
+  /** Moving from here: the board is archived for this move, which turns it back on if it doesn't commit. */
+  left?: boolean;
 }
 
 interface PendingCode {
@@ -249,6 +251,8 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       move = save(fresh(move), { newBoardId: staged.id });
       try {
         buildBoard(dump, staged, { imagesFrom: join(dir, "images"), images: manifest.images });
+        // Opened once now, so a board that can't run fails the build rather than the commit.
+        host.moving.checkStaged(staged.id);
       } catch (error) {
         host.moving.dropStaged(staged.id);
         save(fresh(move), { newBoardId: null });
@@ -270,31 +274,47 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       copying(move);
       const ctx = host.moving.contextOf(move.boardId);
       if (!ctx) throw new AppError("NOT_FOUND", "The board to move isn't here any more");
-      const refusals = moveRefusals(ctx, move.direction);
-      if (refusals.length > 0) return { ok: false, refusals };
+      const boardId = move.boardId;
+      // Asked again after a restart or a lost answer, the board this move archived is still archived for it. `left` is
+      // kept before the board goes off, so a stop in between still finds it this move's.
+      const ours = data.left === true && store.boards.get(boardId)?.moved?.state === "moving";
+      if (!ours) {
+        const refusals = moveRefusals(ctx, move.direction);
+        if (refusals.length > 0) return { ok: false, refusals };
+        move = save(fresh(move), { data: { ...data, left: true } });
+        try {
+          await host.moving.leave(boardId, { to: data.computer, direction: move.direction });
+        } catch (error) {
+          save(fresh(move), { data: { ...dataOf(fresh(move)), left: false } });
+          const again = refusalsIn(error);
+          if (again) return { ok: false, refusals: again };
+          throw error;
+        }
+      }
       try {
-        await host.moving.leave(move.boardId, { to: data.computer, direction: move.direction });
+        const left = host.moving.contextOf(boardId)!;
+        const dump = left.services.backup.dump();
+        const { parts: pieces, bytes, sha256 } = dumpParts(dump);
+        const record = store.boards.get(boardId)!;
+        const manifest: MoveManifest = {
+          board: { name: record.name, color: record.color },
+          dumpBytes: bytes,
+          dumpSha256: sha256,
+          parts: pieces.length,
+          images: boardImages(dump, host.moving.attachmentsDirOf(boardId)).images,
+        };
+        const dir = parts(move);
+        pieces.forEach((piece, index) => writeDumpPart(dir, index, manifest, piece));
+        save(fresh(move), { state: "exported", data: { ...dataOf(fresh(move)), manifest } });
+        logInfo(log, "moves", `archived ${record.name} to move it to ${data.computer}`);
+        return { ok: true, manifest };
       } catch (error) {
-        const again = refusalsIn(error);
-        if (again) return { ok: false, refusals: again };
+        // Nothing was sent: the board runs again, and asking again archives it again.
+        await host.moving.stay(boardId);
+        removeParts(parts(move));
+        save(fresh(move), { data: { ...dataOf(fresh(move)), left: false } });
         throw error;
       }
-      const left = host.moving.contextOf(move.boardId)!;
-      const dump = left.services.backup.dump();
-      const { parts: pieces, bytes, sha256 } = dumpParts(dump);
-      const record = store.boards.get(move.boardId)!;
-      const manifest: MoveManifest = {
-        board: { name: record.name, color: record.color },
-        dumpBytes: bytes,
-        dumpSha256: sha256,
-        parts: pieces.length,
-        images: boardImages(dump, host.moving.attachmentsDirOf(move.boardId)).images,
-      };
-      const dir = parts(move);
-      pieces.forEach((piece, index) => writeDumpPart(dir, index, manifest, piece));
-      save(fresh(move), { state: "exported", data: { ...data, manifest } });
-      logInfo(log, "moves", `archived ${record.name} to move it to ${data.computer}`);
-      return { ok: true, manifest };
     },
 
     readPart(move, index) {
@@ -348,7 +368,7 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       const ended = save(move, { state: "cancelled", data: { ...data, why } });
       removeParts(parts(move));
       if (move.direction === "to-cortex" && move.newBoardId) host.moving.dropStaged(move.newBoardId);
-      if (move.direction === "from-cortex" && move.state === "exported" && move.boardId) {
+      if (move.direction === "from-cortex" && (move.state === "exported" || data.left) && move.boardId) {
         await host.moving.stay(move.boardId);
       }
       logInfo(log, "moves", `a move with ${data.computer} was cancelled: ${why}`);
@@ -358,7 +378,12 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
     restoredWhileMoving(boardId) {
       const move = store.moves
         .all("cortex")
-        .find((m) => m.boardId === boardId && m.direction === "from-cortex" && m.state === "exported");
+        .find(
+          (m) =>
+            m.boardId === boardId &&
+            m.direction === "from-cortex" &&
+            (m.state === "exported" || (m.state === "allowed" && dataOf(m).left === true)),
+        );
       if (!move) return;
       save(move, { state: "cancelled", data: { ...dataOf(move), why: "The owner turned the board back on here" } });
       removeParts(parts(move));

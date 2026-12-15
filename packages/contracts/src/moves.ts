@@ -194,6 +194,11 @@ export const MoveView = z.object({
   boardName: z.string().nullable(),
   deleteOld: z.boolean(),
   stage: MoveStage,
+  /**
+   * Moving to Cortex, a move that failed with the board here still archived for it: Cortex couldn't be told, so it may
+   * have the board. The owner turns this one back on under Boards if it doesn't.
+   */
+  archivedHere: z.boolean(),
   /** Parts copied of all there are, while copying. */
   progress: z.object({ done: z.number().int(), total: z.number().int() }).nullable(),
   error: z.string().nullable(),

@@ -21,7 +21,7 @@ it, or try Cortex and want the board back. The decision, and why it is made this
 3. **Continue on Cortex** opens Cortex's question in the browser. Signed in as its owner, the owner says yes there (and,
    moving from Cortex, picks the board). The browser is sent back to the computer, which starts the copy.
 4. The move screen follows it: each step, the parts copied, **Try again now** while Cortex can't be reached, **Cancel
-   move** until the new board is being put on the list, and at the end a link to the new board, what became of the old
+   move** until the new board is being put on the list (the copy stops at its next part), and at the end a link to the new board, what became of the old
    one, **New local board…**, and what wasn't moved.
 
 The old copy stays as an archived, read-only board. Its banner and its row on the Boards page say where it went; it can
@@ -97,7 +97,16 @@ that receives them.
 ### When it fails
 
 - **Before the commit**, a failed or cancelled move turns the old board back on and removes the board being built and its
-  parts. The move screen says what went wrong; the owner fixes it and moves again.
+  parts. The move screen says what went wrong; the owner fixes it and moves again. A cancel is checked between parts
+  and before each call that changes something, so it stops a copy under way.
+- **Every check that can fail runs before the old board is let go.** Cortex opens a board it built once before it says
+  `built`; moving from Cortex, the computer opens its copy once before it sends `commit`. Should listing the copy still
+  fail after Cortex let its board go, the computer keeps its files and tries again, as it does when Cortex can't be
+  reached.
+- **Cortex's export** records that it archived the board (`left`) before it does. If the export then fails, the board
+  runs again; asked again, an export that already archived the board carries on.
+- **When Cortex can't be told** that a move to it ended (`Couldn't settle the move with Cortex`), the board here stays
+  archived as moving, as Cortex may have it; the screen says to look there and to turn this one back on if it isn't.
 - **An answer lost** is asked again: `commit` answers as the first one did, and the computer asks Cortex where the move
   stands whenever it tries again or starts. It turns its own archived board back on only once Cortex says the move was
   cancelled, and lists a board it fetched only once Cortex says it was committed.
@@ -105,7 +114,10 @@ that receives them.
   or the board it archived to send is turned back on.
 - **A restart** on either side picks the move up where it was (`resume`). At start the host clears parts folders no move
   is using and boards being built for moves that ended (`tidyMoves`).
-- **Turning the leaving board back on by hand** mid-move ends the move as failed, "You turned the board back on here".
+- **Turning the leaving board back on by hand** mid-move ends the move as failed, "You turned the board back on here",
+  and stops a copy under way at its next part. It is refused while the move commits or finishes.
+- **A yes after the ten minutes** fails that move, and a new move replaces every question still waiting, however old,
+  so a tab left open can't start a second move.
 - **The last board that runs** can move away: the server then shows it read-only, and the screen offers **New local
   board…**. Deleting the old copy of the last board makes an empty board first (`madeBoard`).
 
