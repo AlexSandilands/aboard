@@ -508,7 +508,11 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     },
 
     async confirm(move, { returnKey, fromMachine, fromStops }) {
-      if (move.state === "on") return receiver.status(move);
+      if (move.state === "on") {
+        // A confirm again: the old Cortex lost the answer and made another return key, which is the one it keeps.
+        host.contexts()[0]?.services.serverSecrets.set(RETURN_KEY_SECRET, returnKey);
+        return receiver.status(move);
+      }
       requireState(move, "arrived");
       const manifest = manifestOf(move);
       for (const board of manifest.boards.filter((b) => b.active)) await host.moving.stay(board.id);

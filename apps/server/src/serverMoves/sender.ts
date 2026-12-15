@@ -83,6 +83,8 @@ export interface SenderData {
   /** Commit was asked for: the new Cortex may run on the copy from then on. */
   commitSent?: boolean;
   switchedAt?: string;
+  /** Confirm was asked for: the new Cortex may run its boards from then on, so this one never turns its own back on. */
+  confirmSent?: boolean;
   confirmed?: boolean;
   setupLink?: string | null;
   runners: ServerMoveRunnerView[];
@@ -584,7 +586,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         status = await receiverStatus(move, true);
       } catch (error) {
         if (!(error instanceof Unreachable)) throw error;
-        if (Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) throw error;
+        // A confirm whose answer was lost may have turned the new one on: both would run. It waits for it instead.
+        if (data.confirmSent || Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) throw error;
         // It never came up on the copy: nothing was re-pointed, so the server runs here again.
         await turnBackOn(id);
         return fail(
@@ -609,7 +612,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
           `The new Cortex ended the move: ${status.why ?? "no reason given"}. The server runs here again`,
         );
       }
-      save(id, { stage: "confirming", setupLink: status.setupLink });
+      save(id, { stage: "confirming", setupLink: status.setupLink, confirmSent: true });
       const returnKey = randomBytes(32).toString("base64url");
       move = recordOf(id);
       store.write(() => store.serverMoves.put({ ...move, returnKeyHash: keyHashOf(returnKey) }));

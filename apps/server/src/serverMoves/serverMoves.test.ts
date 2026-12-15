@@ -22,6 +22,7 @@ import { loadSignIn } from "../signInConfig.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
+import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
 import { signInFileEnv } from "./signInFile.ts";
 
 // Moving a whole Cortex to another one (ADR 0043), with both running for real and the owner's browser in between.
@@ -433,6 +434,32 @@ describe("moving back", () => {
         .host.list()
         .every((b) => b.state === "archived"),
     ).toBe(true);
+  }, 45_000);
+
+  it("still opens when the answer to the confirm was lost", async () => {
+    let lost = 0;
+    const moveFetch: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      // The new host confirms and turns on, but the answer never reaches the old one, which asks again.
+      if (lost === 0 && String(input instanceof Request ? input.url : input).endsWith("/confirm")) {
+        lost += 1;
+        throw new TypeError("socket hang up");
+      }
+      return res;
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(lost).toBe(1);
+
+    // The return key the new host keeps is the one the old host will take.
+    const kept = fresh.now().host.contexts()[0]!.services.serverSecrets.get(RETURN_KEY_SECRET);
+    expect(kept?.state).toBe("ok");
+    const value = kept?.state === "ok" ? kept.value : "";
+    expect(old.now().host.store.serverMoves.get(started.id)?.returnKeyHash).toBe(keyHashOf(value));
   }, 45_000);
 
   it("isn't offered once the week is over", async () => {
