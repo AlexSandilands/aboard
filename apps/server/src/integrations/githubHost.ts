@@ -37,6 +37,7 @@ import {
   GraphqlRepo,
   mapPrSnapshot,
   mapReviewThreadDetails,
+  type OwnLogins,
   pollQuery,
   THREAD_STATE_QUERY,
   ThreadState,
@@ -326,6 +327,8 @@ export interface GithubLogin {
   notSignedIn(host: string): string;
   /** Whether it may merge in the repository; null when that can't be told now. */
   canMerge(repo: string): Promise<boolean | null>;
+  /** Logins whose comments count as the board's own beside its own (githubSnapshot.ts). */
+  ownLogins(): OwnLogins;
 }
 
 export function createGithubHost(
@@ -342,6 +345,7 @@ export function createGithubHost(
     ...(login ? { refusedMessage: (host: string) => login.notSignedIn(host) } : {}),
   });
   const gh = login?.status ?? createGhStatus(runGh);
+  const ownLogins = (): OwnLogins => login?.ownLogins() ?? new Set();
   const repoPrs = createGithubRepoPrs(api);
   const reads = createGithubReads(api);
   const ci = createGithubCi(api);
@@ -452,7 +456,7 @@ export function createGithubHost(
     if (!pr.success || !repo.success) throw new Error("GitHub returned an unexpected PR shape");
     const [snapshot] = await withCanMerge(
       ref.repo,
-      await withNoCi(ref.host, ref.repo, [ref.number], [mapPrSnapshot(pr.data, repo.data)]),
+      await withNoCi(ref.host, ref.repo, [ref.number], [mapPrSnapshot(pr.data, repo.data, ownLogins())]),
     );
     return snapshot!;
   };
@@ -555,7 +559,7 @@ export function createGithubHost(
       const results = numbers.map((_, i) => {
         const pr = repository?.[`pr${i}`];
         const parsed = pr ? GraphqlPr.safeParse(pr) : null;
-        if (parsed?.success && repoParsed?.success) return mapPrSnapshot(parsed.data, repoParsed.data);
+        if (parsed?.success && repoParsed?.success) return mapPrSnapshot(parsed.data, repoParsed.data, ownLogins());
         return {
           error: errorFor(errors, `pr${i}`) ?? (pr ? "GitHub returned an unexpected PR shape" : "PR not found"),
         };
@@ -714,7 +718,7 @@ export function createGithubHost(
         return {
           headOid: pr.headRefOid,
           commits: pr.commits.nodes.flatMap((n) => (n ? [n.commit.oid] : [])),
-          threads: mapReviewThreadDetails(pr.reviewThreads.nodes),
+          threads: mapReviewThreadDetails(pr.reviewThreads.nodes, ownLogins()),
         };
       });
     },

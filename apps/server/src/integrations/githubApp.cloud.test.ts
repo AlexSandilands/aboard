@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { createFakeGithub, fakePr } from "../test/fakeGithub.ts";
+import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
+import { createTestHarness } from "../test/harness.ts";
+import { createGitHosts, gitHostIssues } from "./gitHosts.ts";
+import { createGithubApp, githubAppLogin } from "./githubApp.ts";
+import { createGithubHost } from "./githubHost.ts";
+import type { FetchFn } from "./t3.ts";
+
+// A cloud server reading and writing GitHub through its app (ADR 0034): the poll, imports and an epic's pull request,
+// each with a token for its own repository. A board on a computer goes on with gh (githubHost.test.ts and the rest).
+
+const PR_URL = "https://github.com/kay/board/pull/7";
+
+/** GitHub with the app made, and its API answered by the fake that holds the PRs. */
+function cloud(opts: { issue?: (url: string) => Response } = {}) {
+  const gh = createFakeGithub();
+  const api: FetchFn = (url, init) =>
+    url.endsWith("/graphql")
+      ? gh.fetch(url, init)
+      : Promise.resolve(opts.issue?.(url) ?? Response.json({}, { status: 404 }));
+  const github = createFakeGithubApp({ owner: "Kay", api });
+  const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
+  const project = h.services.projects.create({ title: "Board", repository: "github.com/kay/board" });
+  const task = h.services.tasks.create({ title: "Task", projectId: project.id });
+  const connect = async () => {
+    const app = h.integrations.githubApp!;
+    const start = app.start("http://127.0.0.1:4317");
+    await app.finish(github.issueCode(), new URL(start.action).searchParams.get("state")!);
+  };
+  const link = () => h.services.links.add(task.id, { value: PR_URL }, "test");
+  return { gh, github, h, task, connect, link };
+}
+
+describe("a cloud server's poll", () => {
+  it("reads a pull request with a token for its repository, and judges merging from the app's permissions", async () => {
+    const { gh, github, h, connect, link } = cloud();
+    gh.prs.set("kay/board#7", fakePr());
+    // What GitHub may say of an app's own permission: nothing the board relies on.
+    gh.repos.set("kay/board", {
+      squashMergeAllowed: true,
+      mergeCommitAllowed: true,
+      rebaseMergeAllowed: false,
+      autoMergeAllowed: true,
+      viewerPermission: null,
+    });
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    const added = link();
+    await h.integrations.refreshLink(added.id);
+    const read = h.services.links.get(added.id);
+    expect(read.kind === "pr" && read.snapshot).toMatchObject({ state: "open", canMerge: true });
+    // The token that read it opens that one repository.
+    const used = github.requests.find((r) => r.path === "/graphql")!.auth!.replace(/^bearer /i, "");
+    expect(github.tokens.get(used)?.repo).toBe("kay/board");
+  });
+
+  it("can't merge where the app may only read, and says so when it isn't installed", async () => {
+    const { gh, github, h, connect, link } = cloud();
+    gh.prs.set("kay/board#7", fakePr());
+    await connect();
+    const added = link();
+    // The panel's refresh says why; the poll logs it.
+    await expect(h.integrations.refreshLink(added.id)).rejects.toThrow("isn't installed on kay/board");
+
+    github.install({
+      id: 1,
+      account: "kay",
+      repositories: ["board"],
+      permissions: { contents: "read", pull_requests: "write" },
+    });
+    // The miss is remembered for half a minute; a new link is read afresh.
+    h.integrations.githubApp!.tokens.clear("github.com", "kay/board");
+    const app = createGithubApp({
+      secrets: h.services.serverSecrets,
+      repositories: () => ["kay/board"],
+      fetch: github.fetch,
+    });
+    const host = createGithubHost({ login: githubAppLogin(app), fetch: github.fetch });
+    expect(await host.readSnapshot({ host: "github.com", repo: "kay/board", number: 7 })).toMatchObject({
+      canMerge: false,
+    });
+  });
+
+  it("counts the app's and its owner's comments as the board's own, and nobody else's", async () => {
+    const { gh, github, connect, h } = cloud();
+    const review = (login: string, viewer: boolean, id: number) => ({
+      databaseId: id,
+      state: "COMMENTED",
+      submittedAt: "2026-12-15T10:00:00Z",
+      authorAssociation: "OWNER",
+      viewerDidAuthor: viewer,
+      author: { login },
+      body: "Looks fine",
+      commit: { oid: "head-1" },
+    });
+    gh.prs.set(
+      "kay/board#7",
+      fakePr({
+        reviews: {
+          nodes: [review(`${github.app.slug}[bot]`, true, 1), review("kay", false, 2), review("someone", false, 3)],
+        },
+      }),
+    );
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    const app = h.integrations.githubApp!;
+    const host = createGithubHost({ login: githubAppLogin(app), fetch: github.fetch });
+    const snapshot = await host.readSnapshot({ host: "github.com", repo: "kay/board", number: 7 });
+    expect(snapshot.reviews?.map((r) => [r.id, r.own])).toEqual([
+      [1, true],
+      [2, true],
+      [3, false],
+    ]);
+  });
+
+  it("reaches no repository but the board's projects'", async () => {
+    const { gh, github, h, connect, task } = cloud();
+    gh.prs.set("kay/other#3", fakePr());
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: null });
+    const added = h.services.links.add(task.id, { value: "https://github.com/kay/other/pull/3" }, "test");
+    await expect(h.integrations.refreshLink(added.id)).rejects.toThrow(
+      "isn't the repository of a project on this board",
+    );
+    expect(github.requests.filter((r) => r.path === "/graphql")).toEqual([]);
+  });
+});
+
+describe("a cloud server's writes and imports", () => {
+  it("reads an issue to import, and opens and describes an epic's pull request", async () => {
+    const issueUrls: string[] = [];
+    const { gh, github, connect, h } = cloud({
+      issue: (url) => {
+        issueUrls.push(url);
+        return Response.json({
+          number: 12,
+          html_url: "https://github.com/kay/board/issues/12",
+          title: "Crash on start",
+          body: "It crashes",
+          state: "open",
+          user: { login: "ana" },
+          labels: [],
+        });
+      },
+    });
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    const host = createGithubHost({ login: githubAppLogin(h.integrations.githubApp!), fetch: github.fetch });
+    const hosts = createGitHosts([host]);
+    expect(await gitHostIssues(hosts).getIssue({ host: "github.com", repo: "kay/board", number: 12 })).toMatchObject({
+      title: "Crash on start",
+    });
+    expect(issueUrls).toEqual(["https://api.github.com/repos/kay/board/issues/12"]);
+
+    gh.prs.set("kay/board#1", fakePr());
+    const created = await host.ensurePr({
+      host: "github.com",
+      repo: "kay/board",
+      head: "epic/9-cloud",
+      title: "Cloud",
+      body: "The epic",
+    });
+    expect(created).toMatchObject({ created: true });
+    await host.setPrBody({ host: "github.com", repo: "kay/board", number: created.number }, "Now with tasks");
+    expect(gh.mutations.map((m) => m.operation)).toEqual(["CreatePullRequest", "UpdatePullRequestBody"]);
+  });
+
+  it("leaves a board on a computer with gh", () => {
+    const h = createTestHarness();
+    expect(h.integrations.githubApp).toBeNull();
+    expect(h.integrations.gitHostStatuses()[0]?.kind).toBe("github");
+  });
+});

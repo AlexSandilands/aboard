@@ -20,7 +20,12 @@ export interface FakeInstallation {
 export const newAppKey = (): string =>
   generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" }).toString();
 
-export function createFakeGithubApp(opts: { slug?: string; owner?: string; now?: () => number } = {}) {
+/**
+ * `api`: what answers the API itself once the token checks out (createFakeGithub's fetch, say); `onGraphql` answers
+ * GraphQL without it.
+ */
+export function createFakeGithubApp(opts: { slug?: string; owner?: string; now?: () => number; api?: FetchFn } = {}) {
+  const api = opts.api ?? null;
   const now = opts.now ?? Date.now;
   const pem = newAppKey();
   const publicKey = createPublicKey(pem);
@@ -122,19 +127,24 @@ export function createFakeGithubApp(opts: { slug?: string; owner?: string; now?:
         201,
       );
     }
-    if (path === "/graphql" && method === "POST") {
-      const token = tokens.get(auth?.replace(/^bearer /i, "") ?? "");
+    // The API itself, with an installation token: it opens its one repository and no other.
+    const token = tokens.get(auth?.replace(/^bearer /i, "") ?? "");
+    if (token || path === "/graphql" || path.startsWith("/repos/")) {
       const live = token && token.expiresAt > now() && installations.some((i) => i.id === token.installation);
       if (!live) return json({ message: "Bad credentials" }, 401);
-      const request = body as { query: string; variables?: Record<string, unknown> };
-      const vars = request.variables ?? {};
-      const asked =
-        typeof vars.owner === "string" && typeof vars.name === "string" ? `${vars.owner}/${vars.name}` : null;
-      // A token opens its one repository and no other.
-      if (asked && asked.toLowerCase() !== token.repo) {
-        return json({ data: { repository: null }, errors: [{ type: "NOT_FOUND", message: "Not found" }] });
+      const rest = /^\/repos\/([^/]+)\/([^/]+)\//.exec(path);
+      if (rest && `${rest[1]}/${rest[2]}`.toLowerCase() !== token.repo) return json({ message: "Not Found" }, 404);
+      if (path === "/graphql") {
+        const request = body as { query: string; variables?: Record<string, unknown> };
+        const vars = request.variables ?? {};
+        const asked =
+          typeof vars.owner === "string" && typeof vars.name === "string" ? `${vars.owner}/${vars.name}` : null;
+        if (asked && asked.toLowerCase() !== token.repo) {
+          return json({ data: { repository: null }, errors: [{ type: "NOT_FOUND", message: "Not found" }] });
+        }
+        if (!api) return json(graphql(token.repo, request));
       }
-      return json(graphql(token.repo, request));
+      if (api) return api(input, init);
     }
     return json({ message: `fake GitHub has no ${method} ${path}` }, 404);
   };
