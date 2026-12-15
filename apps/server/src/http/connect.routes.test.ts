@@ -22,6 +22,7 @@ import {
   TEST_ORIGIN,
   VERIFIER,
   authorizeInBrowser,
+  authorizeQuery,
   challengeOf,
   connectApp,
   testMetadata,
@@ -419,6 +420,39 @@ describe("limits", () => {
     // Counted apart: the owner's app at the same address still connects and gets its keys.
     const tokens = await connectApp(h);
     expect(tokens.access_token).toBeTruthy();
+  });
+
+  it("fetches few metadata documents for one address, even when every one can be read", async () => {
+    const reads: string[] = [];
+    const h = createTestHarness({
+      role: "cortex",
+      readClientMetadata: (clientId) => {
+        reads.push(clientId);
+        return testMetadata(APP_CLIENT_ID).then((metadata) => ({ ...metadata, clientId }));
+      },
+    });
+    // The owner's app connects first, which reads its document once.
+    const tokens = await connectApp(h);
+    const authorize = (i: number) =>
+      get(h, `${AUTHORIZE_PATH}?${authorizeQuery({ clientId: `https://app-${i}.example.com/client.json` })}`);
+    const answers = [];
+    for (let i = 0; i < 10; i++) answers.push((await authorize(i)).status);
+    expect(answers.slice(0, 9).every((status) => status === 302)).toBe(true);
+    expect(answers[9]).toBe(429);
+    expect(reads).toHaveLength(10);
+    // Counted apart from wrong codes and tokens: the same address renews and registers as before.
+    const renewed = await tokenRequest(h, {
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+      client_id: APP_CLIENT_ID,
+    });
+    expect(renewed.status).toBe(200);
+    const registered = await h.app.request(REGISTER_PATH, {
+      method: "POST",
+      headers: { host: "127.0.0.1:4317", "content-type": "application/json" },
+      body: JSON.stringify({ redirect_uris: ["https://app.example.com/cb"] }),
+    });
+    expect(registered.status).toBe(201);
   });
 
   it("makes room from the registrations idle longest, and never drops a live connection's", () => {

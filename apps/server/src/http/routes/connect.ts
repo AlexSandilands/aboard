@@ -54,15 +54,23 @@ export interface ConnectRoutesDeps {
 }
 
 /**
- * Registrations counted apart from wrong codes and tokens, one count for each count of those (so shared by a server's
- * boards as that is). An app maker's servers register for all its users from a few addresses, and their registrations
- * mustn't use up what lets the owner's own app renew its access from the same address.
+ * What a stranger can have this server do even when it goes well, counted apart from wrong codes and tokens: each
+ * registration, and each metadata document fetched. One set for each count of those (so shared by a server's boards as
+ * that is). An app maker's servers register for all its users from a few addresses, and that mustn't use up what lets
+ * the owner's own app renew its access from the same address.
  */
-const registrationLimits = new WeakMap<FailureLimit, FailureLimit>();
-const registrationLimitFor = (failures: FailureLimit): FailureLimit => {
-  let limit = registrationLimits.get(failures);
-  if (!limit) registrationLimits.set(failures, (limit = createFailureLimit(() => new Date())));
-  return limit;
+interface StrangerLimits {
+  registrations: FailureLimit;
+  fetches: FailureLimit;
+}
+const strangerLimits = new WeakMap<FailureLimit, StrangerLimits>();
+const strangerLimitsFor = (failures: FailureLimit): StrangerLimits => {
+  let limits = strangerLimits.get(failures);
+  if (!limits) {
+    limits = { registrations: createFailureLimit(() => new Date()), fetches: createFailureLimit(() => new Date()) };
+    strangerLimits.set(failures, limits);
+  }
+  return limits;
 };
 
 export function registerConnectRoutes(
@@ -121,6 +129,8 @@ export function registerConnectRoutes(
   const cantConnect = (c: Context, why: string, status: 400 | 429 | 502 = 400) =>
     page(c, status, "Can't connect this app", why);
 
+  const { registrations, fetches } = strangerLimitsFor(failures);
+
   app.get(AUTHORIZE_PATH, async (c) => {
     const query = c.req.query();
     const address = clientAddressOf(c);
@@ -128,13 +138,14 @@ export function registerConnectRoutes(
     const clientId = query.client_id ?? "";
     let client: { name: string; redirectUris: string[] };
     if (isMetadataUrl(clientId)) {
-      // Each fetch is a request anyone can make this server send.
-      const fetched = failures.failed(address);
+      // Each fetch is a request anyone can make this server send, so each counts, however it went. Counted before
+      // waiting, so tries made at once can't all get past the limit.
+      if (fetches.exceeded(address)) return cantConnect(c, "Too many tries. Wait a minute, then try again.", 429);
+      fetches.failed(address);
       try {
-        const metadata = await readMetadata(clientId);
-        fetched();
-        client = metadata;
+        client = await readMetadata(clientId);
       } catch (error) {
+        failures.failed(address);
         if (error instanceof ClientRefused) return cantConnect(c, `The app's details can't be used. ${error.message}`);
         console.warn(scrub(`[connect] couldn't read an app's metadata document: ${messageOf(error)}`));
         return cantConnect(c, "The app's details couldn't be read. Try again, or connect it again from the app.", 502);
@@ -250,7 +261,6 @@ export function registerConnectRoutes(
     }
   });
 
-  const registrations = registrationLimitFor(failures);
   app.post(REGISTER_PATH, async (c) => {
     const address = clientAddressOf(c);
     if (registrations.exceeded(address)) {

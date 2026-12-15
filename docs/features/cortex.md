@@ -154,6 +154,9 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
    answer for every way the fetch fails), or by registering (`POST /oauth/register`, RFC 7591: up to 1,000 are kept. One
    no connection uses goes a day after it was made or last allowed, and when the list is full the one idle longest makes
    room, never one made in the last 10 minutes or one a live connection uses). No list of apps is kept: any app may ask.
+   Anyone can make the server fetch a document or keep a registration, so one address gets ten fetches and ten
+   registrations a minute, however they went. Each has a count of its own, apart from failed trades, so an app maker's
+   servers connecting for others don't stop the owner's app renewing from the same address.
 3. **`GET /oauth/authorize`** checks the callback against the app's list exactly (a desktop app's loopback port may differ, RFC
    8252), PKCE S256, `state` and `resource`. A wrong app or callback is shown on a page and never sent anywhere; once the
    callback is checked, anything else wrong goes back to the app as an OAuth error. The request is kept in a signed
