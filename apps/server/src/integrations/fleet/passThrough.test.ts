@@ -202,7 +202,7 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect(image).toMatchObject({ filename: "shot.png", mime: "image/png" });
 
     const read = await agent.call("get_task", { task: task.id });
-    const path = new RegExp(`(/[^ ]+${image!.id}\\.png)`).exec(read.text)?.[1];
+    const path = new RegExp(`(\\S+${image!.id}\\.png)`).exec(read.text)?.[1];
     expect(path).toBeDefined();
     expect(readFileSync(path!).equals(PNG)).toBe(true);
   });
@@ -248,12 +248,15 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
   });
 
   it("is refused while Cortex can't be reached, saying where and since when, and nothing waits", async () => {
-    const { cortex, agent, services, project } = await working();
-    const before = services.tasks.summaries({}).length;
+    const { cortex, runner, agent, project } = await working();
+    // What the machine calls itself (its host's name, unless the user named it), not Cortex's name for it.
+    const here = runner.ctx.services.settings.get().machineName;
     await cortex.close();
     const refused = await agent.call("add_to_backlog", { projectId: project.id, title: "Lost" });
     expect(refused.isError).toBe(true);
-    expect(refused.text).toMatch(/^UNAVAILABLE: .* at http:\/\/127\.0\.0\.1:\d+ can't be reached from engine since /);
-    expect(before).toBe(0);
+    expect(refused.text).toMatch(/^UNAVAILABLE: .* at http:\/\/127\.0\.0\.1:\d+ can't be reached from (.+) since /);
+    expect(refused.text).toContain(`can't be reached from ${here} since `);
+    // Nothing waits on the machine to be sent later.
+    expect(runner.ctx.services.tasks.summaries({})).toHaveLength(0);
   });
 });
