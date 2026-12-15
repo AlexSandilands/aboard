@@ -218,6 +218,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "work",
         "where is it stored",
         "folder",
+        "other machines",
       ]),
       section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
     ],

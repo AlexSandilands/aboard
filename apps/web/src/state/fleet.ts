@@ -7,7 +7,9 @@ import {
   type HostedRunnerPairingCode,
   type HostedRunnerStatus,
   type UpdateHostedRunnerInput,
+  type LocalBoardChange,
   type Machine,
+  type MachineBoardInput,
   type MachineCheckoutCheck,
   type MachineFixesResponse,
   type MachineFixId,
@@ -74,6 +76,26 @@ export function useRemoveMachine() {
   return useMutation({
     mutationFn: (id: string) => api<void>(`/api/fleet/${enc(id)}`, { method: "DELETE" }),
     onError: failed("Couldn't remove the machine"),
+  });
+}
+
+/**
+ * Changes a board on the machine's own computer (ADR 0037). Where it was asked shows a refusal itself, so this raises no
+ * toast; the list follows with `fleet.changed`.
+ */
+export function useChangeMachineBoard() {
+  return useMutation({
+    mutationFn: ({ id, change }: { id: string; change: LocalBoardChange }) =>
+      api<Machine>(`/api/fleet/${enc(id)}/local-boards`, { method: "POST", body: change }),
+  });
+}
+
+/** Whether the machine works for a board of this server, and what the board asks of its limits for itself. */
+export function useSetMachineBoard() {
+  return useMutation({
+    mutationFn: ({ id, boardId, ...input }: MachineBoardInput & { id: string; boardId: string }) =>
+      api<Machine>(`/api/fleet/${enc(id)}/boards/${enc(boardId)}`, { method: "PUT", body: input }),
+    onError: failed("Couldn't change what the machine does for the board"),
   });
 }
 

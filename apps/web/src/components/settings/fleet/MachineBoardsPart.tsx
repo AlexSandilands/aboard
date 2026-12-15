@@ -1,0 +1,195 @@
+import { SAIL_LIMIT_KEYS, type Machine, type SailLimits, type SailLimitsOverride } from "@repo/contracts";
+import { useState } from "react";
+import {
+  LIMIT_LABELS,
+  boardCell,
+  boardRowNote,
+  editMachineLimit,
+  editOverride,
+  limitText,
+  type LimitKey,
+} from "~/components/boards/machineBoards.logic";
+import { Input } from "~/components/ui/input";
+import { Switch } from "~/components/ui/switch";
+import { toastManager } from "~/components/ui/toast";
+import { cn } from "~/lib/utils";
+import { useSetMachineBoard } from "~/state/fleet";
+import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
+import { Hint, Part } from "./parts";
+
+// The boards of the server a machine works for, on its card (ADR 0037, mockup layout 2): the machine's limits in the
+// first row, shared by every board, then a row for each board with its switch and the limits it sets for itself. An
+// empty cell follows the machine, whose value shows in it in gray.
+
+const refuse = (problem: string) => toastManager.add({ type: "warning", title: "Not saved", description: problem });
+
+/** A cell that saves when the user leaves it or presses Enter; Escape puts back what it was. */
+function LimitCell({
+  value,
+  placeholder,
+  label,
+  wide,
+  own,
+  disabled,
+  onSave,
+}: {
+  value: string;
+  placeholder: string;
+  label: string;
+  wide: boolean;
+  /** A board's own value, which stands out from one that follows the machine. */
+  own: boolean;
+  disabled: boolean;
+  onSave: (text: string) => void;
+}) {
+  const [text, setText] = useState(value);
+  const [shown, setShown] = useState(value);
+  // What the server says now wins over an edit that was saved or refused.
+  if (shown !== value) {
+    setShown(value);
+    setText(value);
+  }
+  return (
+    <Input
+      size="sm"
+      aria-label={label}
+      autoComplete="off"
+      inputMode={wide ? "text" : "decimal"}
+      disabled={disabled}
+      className={cn(wide ? "w-32" : "w-20", own && "border-primary/60")}
+      value={text}
+      placeholder={placeholder}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => text.trim() !== value && onSave(text)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          setText(value);
+        }
+      }}
+    />
+  );
+}
+
+/** A table row; on a narrow window each becomes a small block, its cells labelled. */
+const rowClass = "border-t border-border/50 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:py-1.5";
+const cellClass =
+  "px-2 py-1.5 align-middle max-sm:py-1 max-sm:before:block max-sm:before:text-2xs max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]";
+
+function MachineRow({ machine, totals }: { machine: Machine; totals: SailLimits }) {
+  const save = useUpdateMachineLimits(machine.id);
+  return (
+    <tr className={rowClass}>
+      <td className="px-2 py-1.5 max-sm:col-span-2">
+        <span className="text-sm font-medium">Whole machine</span>
+        <span className="block text-xs text-muted-foreground">Shared by every board</span>
+      </td>
+      {SAIL_LIMIT_KEYS.map((key) => (
+        <td key={key} data-label={LIMIT_LABELS[key]} className={cellClass}>
+          <LimitCell
+            value={limitText(totals, key)}
+            placeholder={key === "quietHours" ? "None" : "No cap"}
+            label={`${LIMIT_LABELS[key]} on ${machine.name}`}
+            wide={key === "quietHours"}
+            own={false}
+            disabled={save.isPending}
+            onSave={(text) => {
+              const edit = editMachineLimit(key, text);
+              if ("problem" in edit) refuse(edit.problem);
+              else save.mutate(edit.input);
+            }}
+          />
+        </td>
+      ))}
+    </tr>
+  );
+}
+
+function BoardRow({
+  machine,
+  board,
+  totals,
+}: {
+  machine: Machine;
+  board: { id: string; name: string; on: boolean; limits: SailLimitsOverride | null };
+  totals: SailLimits | null;
+}) {
+  const set = useSetMachineBoard();
+  const saveCell = (key: LimitKey, text: string) => {
+    const edit = editOverride(board.limits, totals, key, text);
+    if ("problem" in edit) refuse(edit.problem);
+    else set.mutate({ id: machine.id, boardId: board.id, limits: edit.limits });
+  };
+  return (
+    <tr className={cn(rowClass, !board.on && "text-muted-foreground")}>
+      <td className="px-2 py-1.5 max-sm:col-span-2">
+        <span className="flex items-center gap-2.5">
+          <Switch
+            size="sm"
+            aria-label={`${machine.name} works for ${board.name}`}
+            checked={board.on}
+            disabled={set.isPending}
+            onCheckedChange={(on) => set.mutate({ id: machine.id, boardId: board.id, on })}
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium break-words">{board.name}</span>
+            <span className="block text-xs text-muted-foreground">{boardRowNote(board.on, board.limits)}</span>
+          </span>
+        </span>
+      </td>
+      {SAIL_LIMIT_KEYS.map((key) => {
+        const cell = boardCell(board.limits, totals, key);
+        return (
+          <td key={key} data-label={LIMIT_LABELS[key]} className={cellClass}>
+            <LimitCell
+              value={cell.value}
+              placeholder={cell.placeholder}
+              label={`${LIMIT_LABELS[key]} for ${board.name} on ${machine.name}`}
+              wide={key === "quietHours"}
+              own={!cell.follows}
+              disabled={set.isPending || !board.on}
+              onSave={(text) => saveCell(key, text)}
+            />
+          </td>
+        );
+      })}
+    </tr>
+  );
+}
+
+/** Which boards of the server the machine works for, and what each asks of its limits. Only with several boards. */
+export function MachineBoardsPart({ machine }: { machine: Machine }) {
+  const totals = useSailMachines().data?.find((m) => m.id === machine.id)?.limits ?? null;
+  if (!machine.boards) return null;
+  const on = machine.boards.filter((board) => board.on).length;
+  return (
+    <Part title={`Works for ${on} of ${machine.boards.length} boards`}>
+      <Hint>
+        Switch a board off and {machine.name} takes nothing new from it; what it already has is finished there. An empty
+        cell follows the machine, and a board&apos;s own number can&apos;t go above it. Its own quiet hours replace the
+        machine&apos;s.
+      </Hint>
+      <div className="-mx-2 overflow-x-auto">
+        <table className="w-full border-collapse text-start text-sm">
+          <thead className="max-sm:hidden">
+            <tr>
+              <th className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">Board</th>
+              {SAIL_LIMIT_KEYS.map((key) => (
+                <th key={key} className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">
+                  {LIMIT_LABELS[key]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {totals ? <MachineRow machine={machine} totals={totals} /> : null}
+            {machine.boards.map((board) => (
+              <BoardRow key={board.id} machine={machine} board={board} totals={totals} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Part>
+  );
+}
