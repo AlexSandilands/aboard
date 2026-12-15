@@ -137,7 +137,7 @@ export function registerFleetApiRoutes(
     // A board's own runner keeps cloning projects by itself (ADR 0019), so it never says `checkouts`.
     capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts", "t3Projects"]) : [],
     paired: services.fleetAuth.paired() || Boolean(outward?.board()),
-    updatesWithApp: Boolean(config.hostedBy),
+    updatesWithApp: Boolean(config.hostedBy || config.insideCortex),
   });
 
   app.get(

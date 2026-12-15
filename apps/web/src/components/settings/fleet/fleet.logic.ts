@@ -254,8 +254,9 @@ export function t3Line(machine: Machine): T3Line {
       connect: false,
     };
   }
-  // A board on that machine runs it, and its own T3 Code connection is the one the runner uses.
-  const shared = machine.updatesWithApp
+  // A board on that machine runs it, and its own T3 Code connection is the one the runner uses. A Cortex's runner has
+  // one of its own, connected from here as any runner's is.
+  const shared = machine.clonesProjects
     ? `${name} runs tasks inside ${BRAND.name} there, which shares its T3 Code connection: connect T3 Code in ${BRAND.name}'s Settings on ${name}.`
     : null;
   if (!machine.t3) {

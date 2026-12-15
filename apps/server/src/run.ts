@@ -1,4 +1,4 @@
-import { BRAND } from "@repo/contracts";
+import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, loadConfig, serviceConfigs } from "./config.ts";
 import { RESTART_EXIT_CODE } from "./integrations/fleet/selfUpdate.ts";
 import { installLogStamp } from "./logging.ts";
@@ -25,7 +25,14 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   console.log(`[${BRAND.id}] listening on ${server.url}${role}  (data: ${config.homeDir})`);
   // A cloud server answers to the address it is signed in at and no other.
   const address = config.signIn ? boardUrlOf({ ...config, port: server.port }) : server.url;
-  if (config.signIn) console.log(`[${BRAND.id}] sign in at ${address} (${config.signIn.provider.kind})`);
+  if (config.signIn?.provider.kind === "local") {
+    // Loopback trust can't see a reverse proxy that adds none of the headers it looks for (nginx's plain `proxy_pass`
+    // doesn't), and behind one every caller would be the owner (ADR 0041).
+    console.warn(
+      `[${BRAND.id}] sign-in is local: whatever calls ${address} from this computer is the owner, with nothing to ` +
+        `sign in to. Don't put a reverse proxy in front of it: for that, start it with ${brandEnv("SIGN_IN")}=workos.`,
+    );
+  } else if (config.signIn) console.log(`[${BRAND.id}] sign in at ${address} (${config.signIn.provider.kind})`);
   console.log(`[${BRAND.id}] MCP endpoint: ${address}/mcp`);
 
   async function shutdown(code = 0) {

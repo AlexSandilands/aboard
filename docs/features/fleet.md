@@ -315,8 +315,11 @@ a runner with different protocol versions still say to each other, so that the o
 `MACHINE_PROTOCOL_VERSION`: a board and a runner exchange anything beyond the descriptor and pairing only when
 `machineProtocolCompatible` says so, whatever their app versions. Raise it when a change would make an older peer
 misread a newer one. `capabilities` lists what the runner can do; a board drops the ones it doesn't know.
-`updatesWithApp` is true for a runner a board hosts ([below](#a-board-that-is-also-a-runner)), which no board updates;
-a runner from before it leaves it out, which reads as false.
+`updatesWithApp` is true for a runner a board hosts ([below](#a-board-that-is-also-a-runner)), and for the runner inside a
+Cortex on its own computer ([Cortex](cortex.md#this-computers-runner)), which no board updates; a runner from before it
+leaves it out, which reads as false. Only a board's own runner also clones its projects and shares that board's T3
+Code: it is the one that leaves out `checkouts`. The board says so as `clonesProjects` (`integrations/fleet/index.ts`),
+which is what the project folders, checks, picking and the T3 Code line go by, never `updatesWithApp` alone.
 
 The guard treats `/fleet/*` and `/machine/*` on a runner by its own rules ([architecture](../architecture.md#the-guard),
 [ADR 0015](../decisions/0015-machine-api-auth.md)): no `Origin` at all, a `Host` that is an address, a local name
@@ -2453,7 +2456,7 @@ scopes, so `t3.connect` stores it beside the token (settings key `t3Access`: `op
 token pasted as it is), cleared whenever the token changes. That is what lets the status say `read-only`, so the board
 doesn't offer a thread such a connection can't start. Like the token, it belongs to the machine and is never backed up.
 
-**A machine that is itself a board** (a hosted runner, `updatesWithApp`) shares that board's connection:
+**A machine that is itself a board** (a hosted runner, `clonesProjects`) shares that board's connection:
 `hostedRunner.syncT3Token` copies the board's token and what it allows at start and on every change, so a connect
 from elsewhere would work and then revert. Its runner refuses the connect, and the card says to connect T3 Code in
 that board's Settings instead. This board's own runner says the same under **Let other machines run tasks here**.

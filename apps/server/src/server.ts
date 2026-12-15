@@ -19,6 +19,7 @@ import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
 import { createOutward } from "./integrations/fleet/outward.ts";
 import { boardsBeside, createHostedRunner, type HostedRunner } from "./hostedRunner.ts";
 import { acceptsPeer } from "./http/addresses.ts";
+import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
 import { removeServerFile, runningServer, writeServerFile } from "./serverFile.ts";
 import { createLoadMeter } from "./runner/load.ts";
 import { freeSlotsOnMachine } from "./runner/share.ts";
@@ -63,6 +64,8 @@ export interface RunningServer {
   /** The server's boards; a runner has none. */
   boards: Boards | null;
   hostedRunner: HostedRunner | null;
+  /** A Cortex's: this computer's runner, in its process (ADR 0041); null when it has none. */
+  localRunner: LocalRunner | null;
 }
 
 /** The two servers of a machine's background service (service/supervisor.ts), each null while it doesn't run. */
@@ -86,6 +89,7 @@ interface Served {
   ctx(): AppContext;
   boards: Boards | null;
   hostedRunner: HostedRunner | null;
+  localRunner: LocalRunner | null;
 }
 
 /**
@@ -155,6 +159,8 @@ export async function startServer(
   for (const { outward } of served.contexts()) outward?.start();
   // Not awaited: the boards are up whether or not their runner starts, which says why it didn't in Settings.
   void served.hostedRunner?.start();
+  // Likewise: Cortex is up whether or not this computer's runner is, and its log says why not.
+  void served.localRunner?.start();
 
   let closing: Promise<void> | null = null;
   return {
@@ -168,6 +174,7 @@ export async function startServer(
     contexts: served.contexts,
     boards: served.boards,
     hostedRunner: served.hostedRunner,
+    localRunner: served.localRunner,
     close() {
       const stop = () =>
         new Promise<void>((resolve) => {
@@ -185,7 +192,9 @@ export async function startServer(
           server.closeAllConnections();
         });
       // The runner it hosts first: it reads the boards' settings as it stops.
-      closing ??= (served.hostedRunner?.close() ?? Promise.resolve()).then(stop, stop);
+      const runners = () =>
+        Promise.all([served.hostedRunner?.close(), served.localRunner?.close()]).then(() => undefined);
+      closing ??= runners().then(stop, stop);
       return closing;
     },
   };
@@ -239,6 +248,7 @@ function serveRunner(runtime: Config, overrides?: IntegrationOverrides, service?
     ctx: () => ctx,
     boards: null,
     hostedRunner: null,
+    localRunner: null,
   };
 }
 
@@ -287,6 +297,26 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     // The boards were opened before it was there to show.
     host.withHostedRunner();
   }
+  // A Cortex on this computer runs this computer's tasks in a runner of its own, joined to it like any other (ADR 0041).
+  const runnerHere = runtime.role === "cortex" ? (runtime.localRunner ?? null) : null;
+  const localRunner = runnerHere
+    ? createLocalRunner({
+        cortex: runtime,
+        runner: runnerHere,
+        boardInstanceIds: () => host.contexts().map((ctx) => ctx.instanceId),
+        verifiesHere: (instanceId, token) =>
+          host
+            .contexts()
+            .find((ctx) => ctx.instanceId === instanceId)
+            ?.services.devices.verify(token)?.kind === "runner",
+        joinCodes: () => current().services.joinCodes,
+        start: (config) => startServer(config, overrides),
+        otherRunner: async () => {
+          const found = await runningServer(runnerHere.homeDir);
+          return found?.health.role === "runner" ? found.url : null;
+        },
+      })
+    : null;
   return {
     fetch: createFront(host, withWeb),
     start: host.start,
@@ -296,5 +326,6 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     ctx: current,
     boards: host,
     hostedRunner: hosted,
+    localRunner,
   };
 }

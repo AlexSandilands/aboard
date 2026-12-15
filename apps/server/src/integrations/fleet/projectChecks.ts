@@ -68,7 +68,7 @@ interface Entry {
 
 export function createProjectChecks(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "list" | "can" | "checkouts" | "updatesWithApp">;
+  fleet: Pick<FleetIntegration, "list" | "can" | "checkouts" | "clonesProjects">;
   work: Pick<RemoteWork, "taskless">;
   generator: ChecklistGenerator;
   bus: EventBus;
@@ -98,7 +98,7 @@ export function createProjectChecks(deps: {
       .list()
       .machines.filter(
         (m) =>
-          !deps.fleet.updatesWithApp(m.id) &&
+          !deps.fleet.clonesProjects(m.id) &&
           deps.fleet.checkouts(m.id)?.some((c) => c.projectId === projectId && c.state === "ready"),
       );
 

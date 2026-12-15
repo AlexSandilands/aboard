@@ -30,7 +30,7 @@ import { AppError } from "../../errors.ts";
 import type { CortexMoves } from "../../moves/cortexSide.ts";
 import { publicOrigin } from "../../signInConfig.ts";
 import { readSessionCookie } from "../authCookies.ts";
-import { clientAddressOf } from "../caller.ts";
+import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 import { escapeHtml, page } from "./auth.ts";
@@ -134,6 +134,9 @@ function registerCortexRoutes(app: Hono, ctx: AppContext, server: BoardScope): v
     return cortex;
   };
   const browserOf = async (c: Context): Promise<Device | null> => {
+    // The owner `local` sign-in let in from this computer has no cookie (ADR 0041): at a page, not an agent there.
+    const owner = deviceOf(c);
+    if (isLocalOwner(owner)) return fromPage(c) ? owner : null;
     const token = await readSessionCookie(c, signIn);
     const device = token ? devices.verify(token) : null;
     return device?.kind === "browser" ? device : null;
