@@ -5,6 +5,7 @@ import {
   type HostedRunnerPairingCode,
   type HostedRunnerSetting,
   type HostedRunnerStatus,
+  type JoinHostedRunnerInput,
   type UpdateHostedRunnerInput,
 } from "@repo/contracts";
 import type { AppContext } from "./app.ts";
@@ -12,6 +13,9 @@ import { canonicalPath, isInside } from "./sail/worktrees.ts";
 import { hostedRunnerConfig, hostedRunnerHome, type Config } from "./config.ts";
 import { AppError } from "./errors.ts";
 import { tailnetAddress } from "./http/addresses.ts";
+import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
+import { JoinError, joinBoard as joinBoardAt } from "./integrations/fleet/join.ts";
+import { boardAddress, FleetClientError } from "./integrations/fleetClient.ts";
 import type { RunnerHost } from "./integrations/types.ts";
 import { messageOf } from "./integrations/util.ts";
 import { withLogPrefix } from "./logging.ts";
@@ -56,6 +60,8 @@ export interface HostedRunnerDeps {
   serviceRunnerOn?: () => { problem: string | null } | null;
   /** The address of a runner this machine already has in another process, so there is never a second. */
   otherRunner?: () => Promise<string | null>;
+  /** `joinBoard` (integrations/fleet/join.ts), for tests. */
+  joinBoard?: typeof joinBoardAt;
   log?: Pick<Console, "info" | "warn">;
 }
 
@@ -96,6 +102,12 @@ export interface HostedRunner {
   pairingCode(): HostedRunnerPairingCode;
   /** Drops the board it works for: its token stops working at once. */
   unpair(): HostedRunnerStatus;
+  /**
+   * Joins the runner here to the board at `url` with a code from its Add machine, as `<id>-server connect` does,
+   * switching it on first when it is off (and back off when the join fails). CONFLICT when it works for a board already,
+   * or can't start; VALIDATION when the board refuses.
+   */
+  join(input: JoinHostedRunnerInput): Promise<HostedRunnerStatus>;
   /**
    * Which store a call on this server's MCP or API belongs to. `boards` are the boards the call may be for: the one whose
    * address it was sent to, or every one where the address names none.
@@ -327,6 +339,66 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       active()?.ctx.outward?.disconnect();
       deps.changed();
       return this.status();
+    },
+
+    async join({ url, code }) {
+      const settings = deps.boardServices().settings;
+      const before = settings.hostedRunner();
+      const switchedOn = !byService() && !before.enabled;
+      if (switchedOn) {
+        settings.setHostedRunner({ ...before, enabled: true });
+        await enqueue();
+      }
+      const putBack = async () => {
+        if (!switchedOn) return;
+        settings.setHostedRunner(before);
+        await enqueue();
+      };
+      const runner = active();
+      if (!runner) {
+        const now = this.status();
+        await putBack();
+        throw new AppError(
+          "CONFLICT",
+          now.error
+            ? `This computer's runner couldn't start: ${now.error}`
+            : "This computer's runner is still starting. Try again in a moment.",
+        );
+      }
+      const owner = this.status().board;
+      if (owner) {
+        throw new AppError(
+          "CONFLICT",
+          `This computer already runs tasks for ${owner.name}, and a machine serves one board. Stop that first, under ` +
+            "Settings › Fleet › This machine on this computer's board.",
+        );
+      }
+      try {
+        const joined = await (deps.joinBoard ?? joinBoardAt)(url, {
+          code,
+          machine: { instanceId: runner.ctx.instanceId, name: runner.ctx.services.settings.get().machineName },
+          // Checked above: it works for no board.
+          admit: () => {},
+        });
+        // The runner reads the file within seconds and connects (outward.ts), as after `connect`.
+        createConnectionFile(runner.homeDir).write({
+          url: boardAddress(url),
+          token: joined.token,
+          board: joined.board,
+        });
+        log.info(`[runner] joined ${joined.board.name} at ${url} as ${joined.name}`);
+        deps.changed();
+        const now = this.status();
+        // Until the runner has read the file (every 2 seconds), it says nothing of the board yet.
+        return now.board
+          ? now
+          : { ...now, board: { ...joined.board, pairedAt: null, lastUsedAt: null }, notConnected: "connecting" };
+      } catch (cause) {
+        await putBack();
+        if (cause instanceof JoinError || cause instanceof FleetClientError)
+          throw new AppError("VALIDATION", messageOf(cause));
+        throw cause;
+      }
     },
 
     route({ tasks, paths, projectIds }, boards) {

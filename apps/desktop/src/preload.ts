@@ -5,7 +5,9 @@ import type {
   DesktopCortexAddressResult,
   DesktopNotification,
   DesktopReleaseList,
+  DesktopThisComputer,
   DesktopUpdateState,
+  DesktopUseThisComputerResult,
   DesktopWhatsNew,
 } from "@repo/contracts";
 import { contextBridge, ipcRenderer } from "electron";
@@ -14,6 +16,8 @@ import {
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
   CHECK_FOR_UPDATES_CHANNEL,
   GET_BOARDS_CHANNEL,
+  GET_THIS_COMPUTER_CHANNEL,
+  USE_THIS_COMPUTER_CHANNEL,
   SET_CORTEX_ADDRESS_CHANNEL,
   SHOW_BOARD_CHANNEL,
   SIGN_IN_TO_CORTEX_CHANNEL,
@@ -72,6 +76,9 @@ const bridge: DesktopBridge = {
   signInToCortex: () => ipcRenderer.send(SIGN_IN_TO_CORTEX_CHANNEL),
   cancelCortexSignIn: () => ipcRenderer.send(CANCEL_CORTEX_SIGN_IN_CHANNEL),
   signOutOfCortex: () => ipcRenderer.send(SIGN_OUT_OF_CORTEX_CHANNEL),
+  getThisComputer: () => ipcRenderer.invoke(GET_THIS_COMPUTER_CHANNEL) as Promise<DesktopThisComputer>,
+  useThisComputer: (code) =>
+    ipcRenderer.invoke(USE_THIS_COMPUTER_CHANNEL, code) as Promise<DesktopUseThisComputerResult>,
 };
 
 contextBridge.exposeInMainWorld("desktopBridge", bridge);

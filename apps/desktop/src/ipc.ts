@@ -30,3 +30,7 @@ export const SET_CORTEX_ADDRESS_CHANNEL = "desktop:set-cortex-address";
 export const SIGN_IN_TO_CORTEX_CHANNEL = "desktop:sign-in-to-cortex";
 export const CANCEL_CORTEX_SIGN_IN_CHANNEL = "desktop:cancel-cortex-sign-in";
 export const SIGN_OUT_OF_CORTEX_CHANNEL = "desktop:sign-out-of-cortex";
+/** Page to main (invoke), Cortex's pages only: this computer's runner (`DesktopThisComputer`). */
+export const GET_THIS_COMPUTER_CHANNEL = "desktop:get-this-computer";
+/** Page to main (invoke), Cortex's pages only: asks the user, then joins this computer's runner with a code. */
+export const USE_THIS_COMPUTER_CHANNEL = "desktop:use-this-computer";

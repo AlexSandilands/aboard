@@ -238,6 +238,31 @@ export const DesktopCortexAddressResult = z.discriminatedUnion("ok", [
 ]);
 export type DesktopCortexAddressResult = z.infer<typeof DesktopCortexAddressResult>;
 
+/**
+ * This computer's runner, as Use this computer on a Cortex page shows it (docs/features/desktop.md#use-this-computer).
+ * `stopped`: this computer's server isn't running, so nothing can be asked of it; `error` says why.
+ */
+export const DesktopThisComputer = z.object({
+  status: z.enum(["ok", "stopped"]),
+  /** The runner's install, which the board's Fleet knows a machine by; null until it has started once. */
+  instanceId: z.string().nullable(),
+  name: z.string().nullable(),
+  /** The board it works for; null when none. */
+  board: z.object({ name: z.string(), instanceId: z.string() }).nullable(),
+  /** Why its connection to that board is down; null when it is up, or there is none. */
+  notConnected: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type DesktopThisComputer = z.infer<typeof DesktopThisComputer>;
+
+/** `useThisComputer`'s answer. `declined`: the user said no in the app's dialog, and nothing changed. */
+export const DesktopUseThisComputerResult = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("joined"), computer: DesktopThisComputer }),
+  z.object({ outcome: z.literal("declined") }),
+  z.object({ outcome: z.literal("failed"), error: z.string() }),
+]);
+export type DesktopUseThisComputerResult = z.infer<typeof DesktopUseThisComputerResult>;
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 /** The parts of a WHATWG URL read here; contracts are built without the DOM's or Node's types. */
@@ -345,6 +370,16 @@ export interface DesktopBridge {
   cancelCortexSignIn?(): void;
   /** Signs the app out of Cortex and revokes its session. Only this computer's pages may. */
   signOutOfCortex?(): void;
+  /**
+   * This computer's runner, for a Cortex page's Use this computer. Only a Cortex page may ask; it never gets the local
+   * server's address or token.
+   */
+  getThisComputer?(): Promise<DesktopThisComputer>;
+  /**
+   * Makes this computer a runner of the Cortex on screen with a join code its page made (ADR 0031). The app asks the
+   * user first in a dialog of its own that names the Cortex, and joins only that address, whatever the page says.
+   */
+  useThisComputer?(code: string): Promise<DesktopUseThisComputerResult>;
 }
 
 /** The ports the user's own board runs on (`pnpm dev`, the desktop app). A sandbox never uses them. */

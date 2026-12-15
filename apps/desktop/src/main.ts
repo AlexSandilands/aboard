@@ -63,6 +63,8 @@ import {
   SHOW_BOARD_CHANNEL,
   SIGN_IN_TO_CORTEX_CHANNEL,
   SIGN_OUT_OF_CORTEX_CHANNEL,
+  GET_THIS_COMPUTER_CHANNEL,
+  USE_THIS_COMPUTER_CHANNEL,
   DISMISS_WHATS_NEW_CHANNEL,
   GET_UPDATE_STATE_CHANNEL,
   GET_WHATS_NEW_CHANNEL,
@@ -103,6 +105,7 @@ import {
 } from "./shell.logic.ts";
 import { ReleaseFeed, fetchGitHubReleases } from "./releases.ts";
 import { shellActionOf, shellPageUrl, type ShellAction, type ShellPage } from "./shellPage.logic.ts";
+import { createThisComputer } from "./thisComputer.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
 
@@ -294,6 +297,28 @@ const localFetch: ServerFetch = (url, init) =>
 const cortexFetch: ServerFetch = (url, init) => session.defaultSession.fetch(url, { ...init, credentials: "include" });
 /** Anything else: no cookie, no token. */
 const plainFetch: ServerFetch = (url, init) => netFetch(url, { ...init, credentials: "omit" });
+
+/** Use this computer, for a Cortex page: the question is the app's own dialog, never the page's. */
+const thisComputer = createThisComputer({
+  localUrl: () => server?.url ?? null,
+  localProblem: () => localProblem,
+  fetch: localFetch,
+  cortexUrl: () => prefs.cortexUrl,
+  async ask({ message, detail, confirm }) {
+    const options: Electron.MessageBoxOptions = {
+      type: "question",
+      title: productName,
+      message,
+      detail,
+      buttons: [confirm, "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+    return response === 0;
+  },
+});
 
 function createWindow(show: boolean): BrowserWindow {
   const win = new BrowserWindow({
@@ -1264,6 +1289,15 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.on(CANCEL_CORTEX_SIGN_IN_CHANNEL, (event) => {
     if (fromBoard(event)) cancelSignIn();
   });
+  // Only a Cortex page offers Use this computer: this computer's own board has nothing to join.
+  const fromCortexBoard = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) =>
+    fromBoard(event) && shown.server === "cortex";
+  ipcMain.handle(GET_THIS_COMPUTER_CHANNEL, (event) => (fromCortexBoard(event) ? thisComputer.read() : null));
+  ipcMain.handle(USE_THIS_COMPUTER_CHANNEL, (event, code: unknown) =>
+    fromCortexBoard(event)
+      ? thisComputer.use(code)
+      : { outcome: "failed", error: "Only a Cortex page can ask to use this computer." },
+  );
   ipcMain.on(SIGN_OUT_OF_CORTEX_CHANNEL, (event) => {
     if (fromLocalBoard(event) && prefs.cortexUrl) void signOutOfCortex(prefs.cortexUrl);
   });
