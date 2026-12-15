@@ -1,7 +1,7 @@
 import { APP_SIGN_IN_CODE_MS } from "@repo/contracts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-// The codes the owner's yes makes for the desktop app (ADR 0035, docs/features/cortex.md#the-desktop-app). Each is good
+// The codes the owner's yes makes for the desktop app (ADR 0036, docs/features/cortex.md#the-desktop-app). Each is good
 // once, for a minute, and only with the secret whose hash the app sent: the code goes through the browser's address bar
 // and history, the secret never leaves the app.
 

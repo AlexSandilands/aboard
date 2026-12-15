@@ -1,4 +1,4 @@
-# 0035 The desktop app signs in to Cortex through the browser, as a browser device of its own
+# 0036 The desktop app signs in to Cortex through the browser, as a browser device of its own
 
 Status: Accepted
 

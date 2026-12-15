@@ -28,7 +28,14 @@ import {
 } from "./runnerTools.ts";
 import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
-import { toolReply, type ToolContext } from "./shared.ts";
+import { currentRequester } from "../services/requester.ts";
+import {
+  CONNECTOR_INSTRUCTIONS,
+  appActor,
+  connectorBoardsInstructions,
+  offerConnectorTools,
+} from "./connectorTools.ts";
+import { isConnector, toolReply, type ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
 import { registerReadTools } from "./tools/read.ts";
 import { registerTaskTools } from "./tools/tasks.ts";
@@ -38,6 +45,7 @@ import { registerLinkTools } from "./tools/links.ts";
 import { registerMergeTools } from "./tools/merge.ts";
 import { registerReviewTools } from "./tools/reviews.ts";
 import { registerApprovalTools } from "./tools/approvals.ts";
+import { registerStopTools } from "./tools/stop.ts";
 import { registerAutomationTools } from "./tools/automations.ts";
 import { registerThreadTools } from "./tools/threads.ts";
 import { registerSocialTools } from "./tools/social.ts";
@@ -100,15 +108,21 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
         ? HOSTED_RUNNER_INSTRUCTIONS
         : "";
   const boards = reachesSeveralBoards(ctx, request);
-  const server = new McpServer(
-    // What the server calls itself; agent apps show their own name for it, which `boardMcpName` suggests.
-    { name: boardMcpName(cortex), version: "0.1.0" },
-    { instructions: `${INSTRUCTIONS}${extra}${boards ? boardsInstructions(ctx) : ""}` },
-  );
+  // The assistant the owner talks to is told only what it can do (ADR 0035).
+  const connector = cortex && isConnector();
+  const instructions = connector
+    ? `${CONNECTOR_INSTRUCTIONS}${boards ? connectorBoardsInstructions(ctx) : ""}`
+    : `${INSTRUCTIONS}${extra}${boards ? boardsInstructions(ctx) : ""}`;
+  // What the server calls itself; agent apps show their own name for it, which `boardMcpName` suggests.
+  const server = new McpServer({ name: boardMcpName(cortex), version: "0.1.0" }, { instructions });
   const fallbackActor = actorFromUserAgent(request.headers.get("user-agent"));
   // A caller that sends the actor header is pinned to it, whatever `actor` argument its agent passes (apart from
   // `submit_review`, which keeps its own): Sail's runs use it so what a run writes can be told from the rest.
-  const pinnedActor = request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) || undefined;
+  // The app the owner talks to is named by its credential, whatever it says in a call or a header: its name is what the
+  // owner saw on the confirm page and sees on the Devices page, so the Logbook says which app did what (ADR 0035).
+  const appName = connector ? currentRequester()?.name : undefined;
+  const pinnedActor =
+    (appName ? appActor(appName) : undefined) || request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) || undefined;
   const forMachine = machineCalls.get(request);
   const tc: ToolContext = {
     ctx,
@@ -123,6 +137,8 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   // Before the tools: on a runner or a cloud server each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
   if (cortex) guardCortexTools(server);
+  // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0035).
+  if (connector) offerConnectorTools(server);
   registerBoardTools(server, tc);
   return server;
 }
@@ -142,6 +158,7 @@ export function registerBoardTools(server: McpServer, tc: ToolContext): void {
   registerThreadTools(server, tc);
   registerSailTools(server, tc);
   registerApprovalTools(server, tc);
+  registerStopTools(server, tc);
   registerAutomationTools(server, tc);
   // Only while the user has it on, so it costs nothing otherwise and nothing else points agents to it.
   if (tc.services.settings.get().socialNetwork) registerSocialTools(server, tc);

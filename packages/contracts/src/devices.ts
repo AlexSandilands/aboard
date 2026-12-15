@@ -18,6 +18,21 @@ export const DEVICES_PATH = "/api/devices";
 /** POST: signs out every browser but the one that asks. Agents and machines keep their credentials. */
 export const SIGN_OUT_OTHERS_PATH = `${DEVICES_PATH}/sign-out-others`;
 
+// How an assistant app connects by signing in (ADR 0035): OAuth, with this server as its own authorization server.
+
+/** The protected resource's metadata (RFC 9728). The resource's path follows it: `…/mcp`, `…/b/<id>/mcp`. */
+export const PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource";
+/** The authorization server's metadata (RFC 8414). */
+export const AUTHORIZATION_SERVER_PATH = "/.well-known/oauth-authorization-server";
+/** Where the app sends the owner's browser to connect. */
+export const AUTHORIZE_PATH = "/oauth/authorize";
+/** The page that asks the owner to allow the app, after signing in, and where Allow and Cancel are posted. */
+export const CONNECT_CONFIRM_PATH = "/oauth/confirm";
+/** Where the app trades a code, or renews its access. */
+export const TOKEN_PATH = "/oauth/token";
+/** Where an app with no metadata document registers itself (RFC 7591). */
+export const REGISTER_PATH = "/oauth/register";
+
 /**
  * - `browser`: a browser the owner signed in with. The only kind that may manage devices.
  * - `client`: an app or an agent, which sends its credential as a bearer token. It uses the board, not the devices.
@@ -54,8 +69,21 @@ export const DeviceMachine = z.object({
 });
 export type DeviceMachine = z.infer<typeof DeviceMachine>;
 
-/** `machine` is null for the other kinds, and while no machine has joined with it. */
-export const ListedDevice = Device.extend({ machine: DeviceMachine.nullable() });
+/**
+ * An app that connected by signing in (ADR 0035). Its name is the device's, which the app gave and nothing checked;
+ * `returnsTo` is the host its sign-in sent the owner back to, which is what says where it lives.
+ */
+export const ConnectedApp = z.object({ returnsTo: z.string() });
+export type ConnectedApp = z.infer<typeof ConnectedApp>;
+
+/**
+ * `machine` is null for the other kinds, and while no machine has joined with it. `app` is null for every device but a
+ * `connector` an app made by signing in.
+ */
+export const ListedDevice = Device.extend({
+  machine: DeviceMachine.nullable(),
+  app: ConnectedApp.nullable().default(null),
+});
 export type ListedDevice = z.infer<typeof ListedDevice>;
 
 /** `GET /api/devices`. `current` is the browser that asked; null on a board at home, where nobody signs in. */
@@ -81,7 +109,7 @@ export type RenameDeviceInput = z.infer<typeof RenameDeviceInput>;
 export const SessionInfo = z.object({ device: Device, owner: z.boolean() });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 
-// The desktop app signs in through the browser (ADR 0035): it makes a secret, opens the browser at `APP_SIGN_IN_PATH`
+// The desktop app signs in through the browser (ADR 0036): it makes a secret, opens the browser at `APP_SIGN_IN_PATH`
 // with the secret's hash, and listens on this computer for the answer. The owner, signed in there, says yes; the browser
 // is sent to `http://127.0.0.1:<port>/` with a one-minute code, which the app trades with the secret for a session.
 

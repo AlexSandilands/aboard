@@ -13,7 +13,7 @@ import { createAppSignInCodes } from "../services/appSignIn.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
 
-// The desktop app signs in through the browser (ADR 0035): the owner's browser says yes, the app trades the code it is
+// The desktop app signs in through the browser (ADR 0036): the owner's browser says yes, the app trades the code it is
 // sent with its secret.
 
 const cloud = () => createTestHarness({ role: "cortex" });

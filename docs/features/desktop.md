@@ -146,7 +146,7 @@ be reached, or this computer's server isn't running (with Start it). **Look agai
 ### Signing in to Cortex
 
 The app signs in through the system browser, where passkeys work, rather than in its own window, where they aren't
-reliable on Linux ([ADR 0035](../decisions/0035-the-desktop-app-signs-in-through-the-browser.md); Cortex's side is in
+reliable on Linux ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through-the-browser.md); Cortex's side is in
 [Cortex](cortex.md#the-desktop-app)).
 
 1. `cortexSignIn.ts` makes a secret and a state, listens on `127.0.0.1` on a free port, and opens the browser at
@@ -372,7 +372,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 - **One board on screen, not two windows or a merged board.** Pop-ups, the badge and the bridge then belong to one
   server at a time, and nothing has to decide which board a task, a notification or an IPC message came from.
 - **Signing in through the browser.** Passkeys work there; the app gets a session of its own, which the owner can see
-  and revoke, instead of a copy of the browser's ([ADR 0035](../decisions/0035-the-desktop-app-signs-in-through-the-browser.md)).
+  and revoke, instead of a copy of the browser's ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through-the-browser.md)).
 - **Use this computer asks in a native dialog.** A Cortex page is a page from the internet; making this computer run
   its tasks must be the user's answer to the app, never something a page can do by itself.
 - **Insiders is a switch in the one app, not a second app.** An rc is tested on the board it's for, with the user's

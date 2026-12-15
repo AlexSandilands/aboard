@@ -13,6 +13,7 @@ import { deviceOf } from "../http/caller.ts";
 import { errorResponse, handle } from "../http/respond.ts";
 import { registerBoardRoutes } from "../http/routes/boards.ts";
 import { registerDeviceRoutes } from "../http/routes/devices.ts";
+import { createConnectorAccess } from "../services/connectorAccess.ts";
 import { createDevicesService } from "../services/devices.ts";
 import type { BoardFetch, BoardHost } from "./host.ts";
 
@@ -21,7 +22,7 @@ import type { BoardFetch, BoardHost } from "./host.ts";
 
 /** Paths a program calls. Anything else is a page of the web app, or one of its files. */
 const isProgramPath = (path: string): boolean =>
-  /^\/(?:api|mcp|events|fleet|machine|auth)(?:\/|$)/.test(path) || /\.[a-z0-9]+$/i.test(path);
+  /^\/(?:api|mcp|events|fleet|machine|auth|oauth|\.well-known)(?:\/|$)/.test(path) || /\.[a-z0-9]+$/i.test(path);
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -104,13 +105,16 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
  */
 export function createClosedApp(host: BoardHost, { id, why }: { id: string; why: string }): Hono {
   const { config } = host;
-  const devices = createDevicesService({ server: host.store, now: () => new Date() });
+  const core = { server: host.store, now: () => new Date() };
+  const devices = createDevicesService(core);
+  const connectorAccess = createConnectorAccess(core, devices);
   const by: GuardedBy = {
     config,
     devices,
     verifyFleetToken: () => null,
     failedSignIns: host.failedSignIns,
     appSignIns: host.appSignIns,
+    connectorAccess,
   };
   const app = guardedApp(by);
   registerSignIn(app, by);
@@ -129,6 +133,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     devices,
     machines: host.machines,
     credentialRevoked: host.credentialRevoked,
+    redirectOf: (deviceId) => connectorAccess.redirectOf(deviceId),
   });
   for (const path of ["/api/*", "/mcp", "/mcp/*", "/events", "/fleet/*"]) {
     app.all(path, (c) => errorResponse(c, new AppError(id ? "CONFLICT" : "NOT_FOUND", why)));

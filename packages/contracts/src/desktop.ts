@@ -212,7 +212,7 @@ export const DesktopBoardGroup = z.object({
 export type DesktopBoardGroup = z.infer<typeof DesktopBoardGroup>;
 
 /**
- * Signing the app in to Cortex through the browser (ADR 0035). `waiting`: the browser is open at Cortex's question.
+ * Signing the app in to Cortex through the browser (ADR 0036). `waiting`: the browser is open at Cortex's question.
  * `cancelled`: the owner said no there, or here. `expired`: no answer in time. `failed`: `error` says why.
  */
 export const DesktopSignInStatus = z.enum(["idle", "waiting", "cancelled", "expired", "failed"]);

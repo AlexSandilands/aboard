@@ -1,5 +1,6 @@
 import { AppError } from "../../errors.ts";
-import type { Project } from "@repo/contracts";
+import { taskLabel, type Project } from "@repo/contracts";
+import { statusLabel } from "../format.ts";
 import { waitOf } from "../machines.ts";
 import { findProject, hasProjectRef, inCloud, projectFields, run, textResult, type ToolRegistrar } from "../shared.ts";
 
@@ -21,6 +22,26 @@ export const registerMachineTools: ToolRegistrar = (server, { services, ctx }) =
     },
     (args) =>
       run(() => {
+        /**
+         * What the machine is busy with: the runs it last said it has going (an agent, a Sail run, a review), and the
+         * board's tasks it holds. What runs on a machine that is offline isn't known; the tasks it holds still are.
+         */
+        const workOn = (machine: { id: string; connection: string; runsInFlight: number | null }): string => {
+          const held = services.holds
+            .forMachine(machine.id)
+            .map(({ taskId }) => services.tasks.summary(taskId))
+            .map((task) => `${taskLabel(task)} ${task.title} (${statusLabel(task.status)})`);
+          const runs = machine.runsInFlight;
+          const busy =
+            machine.connection !== "connected"
+              ? "what runs there is unknown"
+              : runs === null
+                ? "how busy it is isn't known yet"
+                : runs === 0
+                  ? "nothing running"
+                  : `${runs} running`;
+          return `${busy}; ${held.length > 0 ? `holds ${held.join(", ")}` : "holds no task"}`;
+        };
         if (ctx.config.role === "runner") {
           throw new AppError(
             "CONFLICT",
@@ -42,7 +63,10 @@ export const registerMachineTools: ToolRegistrar = (server, { services, ctx }) =
           const wait = waitOf(ctx, machine.id, project);
           const ready = wait === null ? "ready" : `not ready: ${wait}`;
           const marks = project?.runOn === machine.id ? " (the project's default)" : "";
-          return `- ${machine.name}${marks}: ${online}, ${ready}${machine.note ? `. Note: ${machine.note}` : ""}`;
+          return (
+            `- ${machine.name}${marks}: ${online}, ${ready}; ${workOn(machine)}` +
+            (machine.note ? `. Note: ${machine.note}` : "")
+          );
         });
         const heading = project ? `Machines for ${project.title}` : "Machines";
         const own = inCloud(ctx) ? [] : ["- here: the board's own computer, where a task with no machine runs"];

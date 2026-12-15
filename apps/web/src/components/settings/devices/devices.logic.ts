@@ -60,6 +60,15 @@ export function deviceView(device: ListedDevice, current: string | null, now: Da
     };
   }
   const used = device.lastUsedAt ? [`Last used ${formatRelativeTimeLabel(device.lastUsedAt)}`] : [];
+  if (device.app) {
+    // Its name is the app's own word: where the sign-in sent the owner back to is what says which app it is.
+    return {
+      name: device.name,
+      badge: { tone: "info", label: "Can approve tasks" },
+      online: null,
+      facts: [`Connected app, name not checked`, `Returns to ${device.app.returnsTo}`, ...used, added],
+    };
+  }
   if (device.kind === "browser") {
     return {
       name: device.name,
@@ -118,6 +127,14 @@ export function revokeQuestion(device: ListedDevice, current: string | null): Re
       text: `Its connection ends at once, but agents at work there carry on, and ${name} and its tasks stay in the Fleet. To take it off this board, remove it there instead.`,
       confirm: "Revoke",
       inFleet: true,
+    };
+  }
+  if (device.app) {
+    return {
+      title: `Disconnect ${device.name}?`,
+      text: "Its access ends at once and can't be renewed. To use it again, connect it again from the app, which signs you in.",
+      confirm: "Disconnect",
+      inFleet: false,
     };
   }
   return {
