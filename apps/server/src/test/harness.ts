@@ -27,6 +27,11 @@ const NO_PROCESSES: IntegrationOverrides = {
   providerLimitProbes: { resolve: () => null },
   // Startup doesn't scan (and remove from) the developer's real temp folder.
   acpTempDir: null,
+  // A runner asked to start a session by itself finds neither tmux nor a CLI.
+  detachedSessions: {
+    platform: "linux",
+    run: () => Promise.resolve({ code: 127, stdout: "", stderr: "Processes don't start in tests" }),
+  },
 };
 
 /** A runner's readiness check that ran and found nothing it could tell: every item unknown. */

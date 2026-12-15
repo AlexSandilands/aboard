@@ -788,8 +788,9 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
     await expect(cortex.ctx.integrations.t3LaunchOptions(chosen.id)).rejects.toMatchObject({ code: "NEEDS_RUNNER" });
     asOwner(() => tasks.setRunOn(chosen.id, machine.id, "user"));
     await expect(cortex.ctx.integrations.t3LaunchOptions(chosen.id)).rejects.toThrow("T3 Code isn't running on engine");
-    await expect(cortex.ctx.integrations.moveCheck(chosen.id, machine.id, "session")).rejects.toMatchObject({
-      code: "NEEDS_RUNNER",
+    // A session goes there as a thread does: the machine starts it by itself.
+    await expect(cortex.ctx.integrations.moveCheck(chosen.id, machine.id, "session")).resolves.toMatchObject({
+      refusal: null,
     });
   });
 });

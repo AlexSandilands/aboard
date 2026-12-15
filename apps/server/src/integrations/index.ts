@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { createUsageSweep } from "./usageSweep.ts";
 import { createLoopMonitor } from "./loopMonitor.ts";
 import { withMovedT3Branches } from "./sessionLaunch.ts";
@@ -23,6 +23,7 @@ import {
   type T3LaunchOptions,
   type TaskLink,
   remoteRepo,
+  tmuxAttachCommand,
 } from "@repo/contracts";
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
@@ -90,6 +91,7 @@ import { createProjectChecks } from "./fleet/projectChecks.ts";
 import { createChecklistGenerator } from "./projectChecklist.ts";
 import { createRemoteWork } from "./fleet/remoteWork.ts";
 import { createRunnerInteractive } from "./fleet/runnerInteractive.ts";
+import { runProcess, type RunProcess } from "./fleet/detachedSessions.ts";
 import { withMachineThreads } from "./fleet/remoteT3.ts";
 import {
   agentMcpBlocker,
@@ -125,6 +127,7 @@ import { inTheCloud } from "./cortex.ts";
 import type { Integrations, LocalBoard, RunnerHost } from "./types.ts";
 import type { Logger } from "./util.ts";
 import { AppError } from "../errors.ts";
+import { isOwner } from "../services/requester.ts";
 
 /** After start, so the CLI checks don't compete with the board coming up. */
 const WARM_PROVIDERS_AFTER_MS = 5_000;
@@ -189,6 +192,8 @@ export interface IntegrationDeps {
 /** Test seams: replace process spawning and network access. */
 export interface IntegrationOverrides {
   runGh?: RunGh;
+  /** What a runner starts a session for a cloud board with: `sh`, tmux and `systemd-run`, and the platform it says. */
+  detachedSessions?: { platform?: NodeJS.Platform; run?: RunProcess };
   fetch?: FetchFn;
   /** GitHub's GraphQL API; separate from `fetch`, which reaches T3 Code. */
   githubFetch?: FetchFn;
@@ -524,6 +529,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.sailGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
     boardRef: ownBoardRef,
+    ...(isCortex ? { detached: true } : {}),
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
     ...(isRunner
       ? {}
@@ -1054,6 +1060,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runGit: overrides.sailGit ?? defaultRunGit,
       worktreesDir: deps.config.worktreesDir,
       machine: thisMachine,
+      detached: {
+        platform: overrides.detachedSessions?.platform ?? process.platform,
+        run: overrides.detachedSessions?.run ?? runProcess,
+        // Beside the sessions' worktrees, in the data dir: each script removes itself once tmux has read it.
+        scriptsDir: join(deps.config.worktreesDir, "session-scripts"),
+        machine: () => thisMachine().name,
+        log: overrides.log ?? console,
+      },
+      mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
       ...(deps.config.hostedBy ? { hosted: true } : {}),
       ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     }),
@@ -1337,12 +1352,25 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   if (!isCortex) return integrations;
   return inTheCloud(integrations, {
     link: (id) => deps.services().links.get(id),
-    threadOnMachine(taskId, moveTo) {
+    onMachine(taskId, moveTo) {
       const moving = launchOn.move(taskId, moveTo);
       return (moving ? moving.to : (remoteWork.holder(taskId) ?? launchOn.target(taskId))) !== null;
     },
     isFollowUp: (taskId, followUp) => isFollowUpThread(deps.services().tasks.summary(taskId).status, followUp),
     handoffTarget: (handoffId) => customHandoffs.get(handoffId).target,
     approveStart: (taskId, seen) => deps.services().approvals.start(taskId, { seen }),
+    async openOnMachine(link) {
+      // It runs an agent on the user's machine, as a start does: the owner's alone.
+      if (!isOwner()) {
+        throw new AppError("NEEDS_APPROVAL", "Only the user opens a session again, signed in on the board");
+      }
+      const opened = await remoteWork.openSession(link.taskId, link.id);
+      return {
+        launched: true,
+        command: tmuxAttachCommand(opened.tmux),
+        error: null,
+        detached: { machine: opened.machine.name, tmux: opened.tmux, state: opened.state },
+      };
+    },
   });
 }

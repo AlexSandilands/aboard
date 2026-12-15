@@ -5,6 +5,10 @@ import {
   MACHINE_ATTACHMENT_FILENAME_HEADER,
   FLEET_JOBS_PATH,
   FLEET_SESSIONS_PATH,
+  FLEET_DETACHED_SESSIONS_PATH,
+  MachineSessionOpened,
+  MachineSessionOptions,
+  type MachineDetachedSessionRequest,
   FLEET_SETTINGS_PATH,
   FLEET_T3_PATH,
   FLEET_TRANSCRIPT_PATH,
@@ -95,6 +99,16 @@ export interface RemoteWork {
     taskId: string,
     request: MachineSessionRequest,
   ): Promise<MachineSessionResult & { machine: { id: string; name: string } }> | null;
+  /**
+   * For a cloud board, from a machine that starts sessions by itself (`detachedSessions`): the launch dialog's options
+   * there, by the board's project, also for a task it doesn't hold yet.
+   */
+  sessionOptions(machine: { id: string; name: string }, projectId: string): Promise<MachineSessionOptions>;
+  /** Opens a session the machine holding its task started by itself again: still running, or resumed there. */
+  openSession(
+    taskId: string,
+    linkId: string,
+  ): Promise<MachineSessionOpened & { machine: { id: string; name: string } }>;
   /**
    * `local`, except that agent work on a task a machine holds is done on that machine, and a run sent to one
    * (`SailRun.sentTo`) on that one.
@@ -1055,9 +1069,47 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
-        const answer = await askNow(machine, "sessions", "start sessions", FLEET_SESSIONS_PATH, request);
+        const answer = await askNow(
+          machine,
+          request.start ? "detachedSessions" : "sessions",
+          request.start ? "start a session by itself" : "start sessions",
+          FLEET_SESSIONS_PATH,
+          request,
+        );
         return { ...MachineSessionResult.parse(answer), machine };
       })();
+    },
+
+    async sessionOptions(machine, projectId) {
+      const request: MachineDetachedSessionRequest = { op: "options", projectId };
+      const answer = await askNow(
+        machine,
+        "detachedSessions",
+        "start a session by itself",
+        FLEET_DETACHED_SESSIONS_PATH,
+        request,
+        `${machine.name} can't be reached`,
+      );
+      return MachineSessionOptions.parse(answer);
+    },
+
+    async openSession(taskId, linkId) {
+      const machine = holderOf(taskId);
+      if (!machine) {
+        throw new AppError(
+          "CONFLICT",
+          "No connected machine holds this session's task, so it can't be opened from here",
+        );
+      }
+      const request: MachineDetachedSessionRequest = { op: "open", taskId, linkId };
+      const answer = await askNow(
+        machine,
+        "detachedSessions",
+        "open a session by itself",
+        FLEET_DETACHED_SESSIONS_PATH,
+        request,
+      );
+      return { ...MachineSessionOpened.parse(answer), machine };
     },
 
     runner: (local) => ({

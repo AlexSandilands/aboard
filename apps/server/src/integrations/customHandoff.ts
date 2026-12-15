@@ -65,8 +65,9 @@ function unavailable(
   }
   const harness = handoffTargetHarness(handoff.target);
   const label = harness ? AGENT_HARNESSES[harness].label : "T3 Code";
-  // A cloud server has no T3 Code to add: the thread starts in that of the machine with the task (inTheCloud checks it).
-  const onMachine = inCloud && !harness;
+  // A cloud server has no agent of its own to add: a thread starts in the T3 Code of the machine with the task, and a
+  // CLI session on that machine, which says when it hasn't got the CLI (inTheCloud checks there is one).
+  const onMachine = inCloud;
   if (!onMachine && !providerActive(settings, harness ? providerOfHarness(harness) : "t3-code")) {
     return `${label} isn't added and switched on in Settings → Agents → Providers`;
   }

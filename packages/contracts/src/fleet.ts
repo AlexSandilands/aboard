@@ -97,6 +97,12 @@ export const MachineCapability = z.enum([
    * no held task (`MachineProjectJobRequest`).
    */
   "projectWork",
+  /**
+   * Starts a CLI session itself, in a detached tmux session of its own scope (`MachineSessionRequest.start`), and
+   * answers `POST /fleet/sessions/detached`: a cloud board's launch dialog options, and opening such a session again
+   * (docs/features/agent-sessions.md#started-by-a-cloud-board).
+   */
+  "detachedSessions",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

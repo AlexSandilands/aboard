@@ -190,6 +190,14 @@ export function createLaunchHandOver(deps: {
       }
       const t3 = machineT3Unavailable(machine.name, live.t3);
       if (t3) throw new AppError("CONFLICT", t3);
+    } else if (deps.inCloud) {
+      // A cloud board has no terminal: the machine starts the session by itself (detachedSessions.ts).
+      if (fleet.can(machine.id, "detachedSessions") === false) {
+        throw new AppError(
+          "CONFLICT",
+          `${machine.name} runs a version that can't start a session by itself; update it first`,
+        );
+      }
     } else {
       if (fleet.can(machine.id, "sessions") === false) {
         throw new AppError("CONFLICT", `${machine.name} runs a version that can't start sessions; update it first`);

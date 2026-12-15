@@ -43,6 +43,7 @@ import {
   remoteRepo,
   type BoardRef,
   withBoardNote,
+  tmuxAttachCommand,
 } from "@repo/contracts";
 import { createWorktree, defaultBranchOf } from "../sail/worktrees.ts";
 import { AppError } from "../errors.ts";
@@ -225,6 +226,38 @@ function isDirectory(path: string): boolean {
   }
 }
 
+/**
+ * Local branches, then origin's (without origin/HEAD), and the default branch. Empty when the folder isn't a
+ * repository. The three git calls run side by side: one after another they made the dialog wait most of a second.
+ */
+export async function readBranches(
+  runGit: RunGit,
+  root: string,
+): Promise<{ isRepo: boolean; branches: string[]; defaultBranch: string | null }> {
+  const [top, refs, defaultBranch] = await Promise.all([
+    runGit(["rev-parse", "--show-toplevel"], root).catch(() => null),
+    runGit(["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"], root).catch(() => null),
+    defaultBranchOf(runGit, root).catch(() => null),
+  ]);
+  if (top?.code !== 0) return { isRepo: false, branches: [], defaultBranch: null };
+  const names = refs?.code === 0 ? refs.stdout.split("\n").map((l) => l.trim()) : [];
+  return {
+    isRepo: true,
+    branches: names.filter((n) => n && n !== "origin" && n !== "origin/HEAD"),
+    defaultBranch,
+  };
+}
+
+/** The ref a new worktree starts from by default: origin's copy of the default branch first, as Sail's do. */
+export function defaultBaseRefOf(branches: readonly string[], defaultBranch: string | null): string | null {
+  return (
+    (defaultBranch &&
+      (branches.find((b) => b === `origin/${defaultBranch}`) ?? branches.find((b) => b === defaultBranch))) ??
+    branches[0] ??
+    null
+  );
+}
+
 /** The effort a launch asked for, when the harness's CLI takes it. Refused otherwise: it would only fail in the terminal. */
 function launchEffort(harness: AgentHarness, effort: CliEffort | null | undefined): CliEffort | null {
   if (!effort) return null;
@@ -245,7 +278,12 @@ export function createSessionLaunch(deps: {
   /** Refreshes a new session link's status, so the card shows it without waiting for the poll. */
   linked?: (linkId: string) => void;
   /** The machine holding a task, which makes a session's folder and link there; a board's only. */
-  remote?: () => Pick<RemoteWork, "holder" | "prepareSession" | "can">;
+  remote?: () => Pick<RemoteWork, "holder" | "prepareSession" | "can" | "sessionOptions">;
+  /**
+   * A board with no terminal (a cloud board): the machine with the task starts its session by itself, detached in
+   * tmux, and the launch dialog's folder, branches and CLIs are that machine's (fleet/detachedSessions.ts).
+   */
+  detached?: boolean;
   /**
    * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, machines/launchOn.ts): its
    * options are that machine's, as for a held task. The start goes through the hand-over, wrapped by the caller.
@@ -294,28 +332,7 @@ export function createSessionLaunch(deps: {
     return { task, root: projectRoot(task.projectId) };
   };
 
-  /**
-   * Local branches, then origin's (without origin/HEAD), and the default branch. Empty when the folder isn't a
-   * repository. The three git calls run side by side: one after another they made the dialog wait most of a second.
-   */
-  const branchesOf = async (
-    root: string,
-  ): Promise<{ isRepo: boolean; branches: string[]; defaultBranch: string | null }> => {
-    const [top, refs, defaultBranch] = await Promise.all([
-      deps.runGit(["rev-parse", "--show-toplevel"], root).catch(() => null),
-      deps
-        .runGit(["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"], root)
-        .catch(() => null),
-      defaultBranchOf(deps.runGit, root).catch(() => null),
-    ]);
-    if (top?.code !== 0) return { isRepo: false, branches: [], defaultBranch: null };
-    const names = refs?.code === 0 ? refs.stdout.split("\n").map((l) => l.trim()) : [];
-    return {
-      isRepo: true,
-      branches: names.filter((n) => n && n !== "origin" && n !== "origin/HEAD"),
-      defaultBranch,
-    };
-  };
+  const branchesOf = (root: string) => readBranches(deps.runGit, root);
 
   /**
    * The harness's CLI and a terminal to open it in, or why a session can't start. For a session on a machine the CLI
@@ -577,6 +594,70 @@ export function createSessionLaunch(deps: {
     });
   };
 
+  /**
+   * A session for a task a connected machine holds, on a board with no terminal: the machine makes the folder, links
+   * the session and starts the CLI by itself in a detached tmux session, which the user attaches to there.
+   */
+  const startDetachedOnMachine = async (
+    task: TaskSummary,
+    input: StartSessionInput,
+    machine: { id: string; name: string },
+    actor: string,
+  ): Promise<StartSessionResult> => {
+    const workspace = machineWorkspace(task, input, machine);
+    const effort = launchEffort(input.harness, input.effort);
+    const runId = randomUUID();
+    const sessionId = AGENT_HARNESSES[input.harness].presetSessionId ? runId : null;
+    const tmuxName = tmuxSessionName(runId);
+    // Every machine that starts sessions by itself takes launch tokens.
+    const launchToken = sessionId === null ? randomBytes(9).toString("hex") : undefined;
+    const label = input.label ?? sessionLabel(input.mode, taskNumberValue(task));
+    const prepared = await deps.remote!().prepareSession(task.id, {
+      taskId: task.id,
+      harness: input.harness,
+      sessionId,
+      label,
+      tmux: tmuxName,
+      ...(launchToken ? { launch: launchToken } : {}),
+      workspace:
+        workspace.mode === "new_worktree" ? { mode: "new_worktree", baseRef: workspace.baseRef } : { mode: "current" },
+      actor,
+      start: {
+        model: input.model,
+        effort,
+        permissions: input.permissions ?? "default",
+        prompt: launchToken ? withLaunchToken(input.prompt, input.harness, launchToken) : input.prompt,
+      },
+    })!;
+    return {
+      launched: true,
+      command: tmuxAttachCommand(tmuxName),
+      error: null,
+      cwd: prepared.cwd,
+      branch: prepared.branch,
+      shortPrompt: null,
+      shortReason: null,
+      linkId: prepared.linkId,
+      detached: { machine: machine.name, tmux: tmuxName },
+    };
+  };
+
+  /** The dialog's folder, branches and CLIs as the machine has them, for a board with no terminal. */
+  const optionsThere = async (machine: { id: string; name: string }, projectId: string) => {
+    try {
+      return await deps.remote!().sessionOptions(machine, projectId);
+    } catch (error) {
+      const reason = messageOf(error);
+      return {
+        workspaceRoot: null,
+        isRepo: false,
+        branches: [],
+        defaultBaseRef: null,
+        clis: LAUNCHABLE_HARNESSES.map((harness) => ({ harness, available: false, path: null, reason })),
+      };
+    }
+  };
+
   return {
     async options(taskId, choice, moveTo) {
       const { task, root } = subject(taskId);
@@ -586,12 +667,8 @@ export function createSessionLaunch(deps: {
         root ? branchesOf(root) : { isRepo: false, branches: [], defaultBranch: null },
         root ? worktreesOf(deps.runGit, root) : [],
       ]);
-      const defaultBaseRef =
-        // Origin's copy first, as Sail's worktrees start from it: a local default branch can be behind.
-        (defaultBranch &&
-          (branches.find((b) => b === `origin/${defaultBranch}`) ?? branches.find((b) => b === defaultBranch))) ??
-        branches[0] ??
-        null;
+      // Origin's copy first, as Sail's worktrees start from it: a local default branch can be behind.
+      const defaultBaseRef = defaultBaseRefOf(branches, defaultBranch);
       const tier = task.suggestedModel?.tier ?? null;
       const model = resolveOperationChoice("launch", { task, automation: choice ? [choice] : [] }, settings);
       // A task with nothing chosen and no tier (the light fallback) keeps each CLI's default, as it always has.
@@ -614,6 +691,7 @@ export function createSessionLaunch(deps: {
       const movedBranches = moved
         ? linkBranches(task.links, { exclude: [defaultBranch, task.integrationBranch], working: task.workingBranch })
         : null;
+      const there = deps.detached && holder ? await optionsThere(holder, task.projectId) : null;
       return {
         clis: LAUNCHABLE_HARNESSES.map((harness) =>
           holder ? heldCliStatus(holder.id, harness) : cliStatus(settings, harness, h),
@@ -643,6 +721,15 @@ export function createSessionLaunch(deps: {
           : null,
         namedWindow: "launch" in resolved && resolved.focus !== undefined,
         machine: holder ? { name: holder.name } : null,
+        ...(there
+          ? {
+              clis: there.clis,
+              workspaceRoot: there.workspaceRoot,
+              isRepo: there.isRepo,
+              branches: movedBranches ? withOriginBranches(there.branches, movedBranches) : there.branches,
+              defaultBaseRef: there.defaultBaseRef,
+            }
+          : {}),
       };
     },
 
@@ -667,7 +754,11 @@ export function createSessionLaunch(deps: {
     async start(taskId, rawInput, actor) {
       const { input, task, root } = checkInput(taskId, rawInput);
       const holder = deps.remote?.().holder(task.id);
-      if (holder) return startOnMachine(task, input, holder, actor);
+      if (holder) {
+        return deps.detached
+          ? startDetachedOnMachine(task, input, holder, actor)
+          : startOnMachine(task, input, holder, actor);
+      }
       if (!root) throw new AppError("VALIDATION", "The task's project has no folder to start a session in");
       const ready = prepare(input.harness);
       const effort = launchEffort(input.harness, input.effort);
