@@ -1,6 +1,7 @@
 # 0033 A server holds several boards, each a database and folder of its own
 
-Status: Accepted
+Status: Accepted, amended by [0037](0037-a-machine-works-for-every-board-of-one-server.md): a machine works for every board
+of one server
 
 Amends [0017](0017-board-hosts-a-runner.md) (which board a hosted runner sits beside, and whose setting switches it on),
 [0025](0025-cortex-cloud-server.md) (one process held one board) and

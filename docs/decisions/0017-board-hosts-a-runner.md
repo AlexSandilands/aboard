@@ -1,7 +1,8 @@
 # 0017 A board may host a runner in its own process, with a store of its own
 
 Status: Accepted, amended by [0027](0027-runners-connect-outward.md) for a machine that runs the background service,
-and by [0033](0033-a-server-holds-several-boards.md) for a server with several boards
+by [0033](0033-a-server-holds-several-boards.md) for a server with several boards, and by
+[0037](0037-a-machine-works-for-every-board-of-one-server.md): the runner keeps a store per board of the one server it works for
 
 Amends [0015](0015-machine-api-auth.md), which stays the rule for every runner and for a board on its own.
 
