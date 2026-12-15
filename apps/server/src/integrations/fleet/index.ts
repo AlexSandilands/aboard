@@ -191,8 +191,11 @@ export interface FleetIntegration {
    * it can. Throws NOT_FOUND.
    */
   waitFor(id: string, project: Pick<Project, "id" | "title" | "repository"> | null): MachineWait | null;
-  /** Whether the machine said it is part of a board's own install, which keeps cloning projects by itself. */
-  updatesWithApp(id: string): boolean;
+  /**
+   * Whether the machine is a board's own runner (ADR 0017), which keeps cloning projects by itself: it is part of that
+   * install and chooses no folders. A Cortex's runner is part of its install too, but has folders the user chose.
+   */
+  clonesProjects(id: string): boolean;
   /** Reads the machine's status again now, so what it reports follows a change just made there. Never throws. */
   refresh(id: string): Promise<void>;
   /**
@@ -432,12 +435,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       ssh: entry?.ssh ?? null,
       fixes: entry?.capabilities?.includes("prerequisiteFixes") ? { sudo: entry.status?.sudo ?? null } : null,
       updatesWithApp: entry?.updatesWithApp ?? false,
+      clonesProjects: clonesProjects(entry),
       update: update && update.state !== "idle" ? update : null,
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",
       note: record.note,
       runsSail: entry?.capabilities?.includes("sail") ?? null,
       // A project it never had isn't in its report, and isn't set up there either. A board's own runner clones instead.
-      projectsSetUp: entry?.updatesWithApp
+      projectsSetUp: clonesProjects(entry)
         ? null
         : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
       timeZone: record.timeZone,
@@ -1330,7 +1334,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     checkouts: (id) => live.get(id)?.status?.checkouts ?? null,
 
-    updatesWithApp: (id) => live.get(id)?.updatesWithApp ?? false,
+    clonesProjects: (id) => clonesProjects(live.get(id)),
 
     async refresh(id) {
       await live
@@ -1354,4 +1358,14 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       if (deps.ownsConnections !== false) deps.connections.close();
     },
   };
+}
+
+/**
+ * A board's own runner: part of that install (it updates with it) and choosing no folders. A Cortex's runner is part of
+ * its install too, but says `checkouts`, as any runner does.
+ */
+function clonesProjects(
+  entry: { updatesWithApp: boolean; capabilities: readonly string[] | null } | undefined,
+): boolean {
+  return Boolean(entry?.updatesWithApp && !entry.capabilities?.includes("checkouts"));
 }

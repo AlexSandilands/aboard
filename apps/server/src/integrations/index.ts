@@ -165,6 +165,7 @@ export interface IntegrationDeps {
         | "role"
         | "releaseUrl"
         | "hostedBy"
+        | "insideCortex"
         | "besideServer"
         | "boardHome"
         | "signIn"
@@ -1130,7 +1131,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       createSelfUpdater({
         // The restart takes the board beside it down too, and every store's work.
         runsInFlight: () => machineWorkInFlight() + (localBoard()?.workInFlight() ?? 0),
-        ...(deps.config.hostedBy ? { withApp: true } : {}),
+        ...(deps.config.hostedBy || deps.config.insideCortex ? { withApp: true } : {}),
         restart: () => restartRunner?.(),
         ...(overrides.log ? { log: overrides.log } : {}),
         ...overrides.runnerHost?.update,

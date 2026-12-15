@@ -64,6 +64,7 @@ type ContextConfig = Pick<
       | "bind"
       | "releaseUrl"
       | "hostedBy"
+      | "insideCortex"
       | "signIn"
       | "proxy"
       | "bucket"

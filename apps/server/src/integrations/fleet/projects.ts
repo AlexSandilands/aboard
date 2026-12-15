@@ -67,7 +67,7 @@ const FORGET_RETRY_MS = 10 * 60_000;
 
 export function createMachineProjects(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "can" | "checkouts" | "updatesWithApp" | "refresh" | "list">;
+  fleet: Pick<FleetIntegration, "request" | "can" | "checkouts" | "clonesProjects" | "refresh" | "list">;
   work: Pick<RemoteWork, "taskless">;
   /** The project's checklist on the machine, shown on its row, and what a folder just set starts (#228). */
   checks?: Pick<ProjectChecks, "forMachine" | "checkoutSet">;
@@ -137,7 +137,7 @@ export function createMachineProjects(deps: {
   /** Why the machine's projects can't be set up from here, or null when they can. */
   const blockedReason = (machineId: string): string | null => {
     const machine = deps.services().fleet.get(machineId);
-    if (deps.fleet.updatesWithApp(machineId)) {
+    if (deps.fleet.clonesProjects(machineId)) {
       return `${machine.name} is part of a board's own install, which clones the projects it is given by itself`;
     }
     const can = deps.fleet.can(machineId, "checkouts");

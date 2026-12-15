@@ -7,7 +7,7 @@ import type { FleetIntegration } from "./index.ts";
 // it has, as contracts' pickMachine sees them, picked from with the latest word of each. Asked as Start planned looks
 // for what to start, again right before the hand-over, and for the panel's preview.
 
-export type PickFleet = Pick<FleetIntegration, "waitFor" | "can" | "checkouts" | "updatesWithApp" | "reading">;
+export type PickFleet = Pick<FleetIntegration, "waitFor" | "can" | "checkouts" | "clonesProjects" | "reading">;
 
 /**
  * Each machine the board has, as a candidate for the task. `roomOf` is how many more tasks the board may give a machine
@@ -62,7 +62,7 @@ function waitOf(
   if (wait) return wait;
   // As canTakeNow asks of a pinned task: a hand-over would only be refused.
   if (fleet.can(machineId, "sail") === null) return { detail: `${name} hasn't said yet what it can do` };
-  const choosesFolders = fleet.can(machineId, "checkouts") !== false && !fleet.updatesWithApp(machineId);
+  const choosesFolders = fleet.can(machineId, "checkouts") !== false && !fleet.clonesProjects(machineId);
   if (choosesFolders && fleet.checkouts(machineId) === null) {
     return { detail: `${name} hasn't said yet which projects it has` };
   }

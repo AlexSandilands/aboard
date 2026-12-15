@@ -109,12 +109,14 @@ describe("a cloud server's sign-in", () => {
   it("is required, and a server without it says everything that is missing", () => {
     for (const key of Object.keys(keys)) expect(() => cortex({ [key]: undefined })).toThrow(brandEnv(key));
     const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
-    for (const key of Object.keys(keys)) expect(() => cortex(nothing)).toThrow(brandEnv(key));
+    for (const key of Object.keys(keys)) {
+      expect(() => cortex({ ...nothing, SIGN_IN: "workos" })).toThrow(brandEnv(key));
+    }
     expect(() => cortex({ COOKIE_SECRET: "short" })).toThrow(/32 characters/);
     // Never what a variable holds.
     expect(() => cortex({ COOKIE_SECRET: "short" })).not.toThrow(/"short"/);
     expect(() => cortex({ OWNER_EMAIL: "a@example.com, b@example.com" })).toThrow(/one email address/);
-    expect(() => cortex({ SIGN_IN: "none" })).toThrow(/workos or stand-in/);
+    expect(() => cortex({ SIGN_IN: "none" })).toThrow(/local, workos, stand-in/);
   });
 
   it("comes back over https to its own callback, or to this computer", () => {
@@ -138,12 +140,51 @@ describe("a cloud server's sign-in", () => {
     expect(() => cortex({ PROXY: "nginx" })).toThrow(/must be railway, caddy, tailscale/);
     for (const proxy of ["caddy", "tailscale"])
       expect(cortex({ BIND: "public", PROXY: proxy })).toMatchObject({ proxy });
-    expect(() => cortex({ BIND: "private" })).toThrow(/cloud server/);
+    expect(cortex({ BIND: "private" })).toMatchObject({ bind: "private", proxy: null });
     expect(() => cortex({ SIGN_IN: "stand-in", BIND: "public", PROXY: "railway" })).toThrow(/lets anyone in/);
     expect(() => cortex({ SIGN_IN: "stand-in", PROXY: "railway" })).toThrow(/lets anyone in/);
+    expect(() => cortex({ SIGN_IN: "stand-in", BIND: "private" })).toThrow(/lets anyone in/);
     for (const args of [[], ["--runner"]]) {
       expect(() => loadConfig(env({ [brandEnv("BIND")]: "public" }), args)).toThrow(/cloud server/);
     }
+  });
+
+  it("is local only when chosen, for this computer only, and never on an exposed address", () => {
+    const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
+    // Unset, it is WorkOS, which won't start without its variables and names `local` as the other way.
+    expect(() => cortex(nothing)).toThrow(brandEnv("WORKOS_API_KEY"));
+    expect(() => cortex(nothing)).toThrow(`${brandEnv("SIGN_IN")}=local`);
+    expect(() => cortex({ ...nothing, BIND: "private" })).toThrow(brandEnv("WORKOS_API_KEY"));
+    const here = cortex({ ...nothing, SIGN_IN: "local" });
+    expect(here.signIn).toMatchObject({ provider: { kind: "local" }, redirectUrl: null });
+    expect(boardUrlOf(here)).toBe(`http://127.0.0.1:${DEFAULT_CORTEX_PORT}`);
+    // Other computers on the user's network reach it with a credential (publicGuard.ts).
+    expect(cortex({ ...nothing, SIGN_IN: "local", BIND: "private" }).signIn?.provider.kind).toBe("local");
+    // Exposed, it needs WorkOS, and says so rather than let everyone in as the owner.
+    expect(() => cortex({ ...nothing, BIND: "public", PROXY: "railway" })).toThrow(brandEnv("WORKOS_API_KEY"));
+    for (const exposed of [{ BIND: "public", PROXY: "railway" }, { PROXY: "tailscale" }]) {
+      expect(() => cortex({ ...nothing, SIGN_IN: "local", ...exposed })).toThrow(/SIGN_IN=workos/);
+    }
+  });
+
+  it("runs this computer's runner inside a local Cortex, in the runner's own data dir, unless it is switched off", () => {
+    const nothing = { ...Object.fromEntries(Object.keys(keys).map((key) => [key, undefined])), SIGN_IN: "local" };
+    const here = cortex({ ...nothing, RUNNER_HOME: "/tmp/runner-home", USER_HOME: "/home/u" });
+    expect(here.localRunner).toMatchObject({
+      homeDir: "/tmp/runner-home",
+      port: DEFAULT_RUNNER_PORT,
+      userHome: "/home/u",
+    });
+    // Cortex itself still reads none of this computer's agent apps.
+    expect(here.userHome.startsWith(here.homeDir)).toBe(true);
+    expect(cortex({ ...nothing, RUNNER_PORT: "5000" }).localRunner?.port).toBe(5000);
+    expect(cortex({ ...nothing }).localRunner?.homeDir).toBe(defaultHomeDir("runner"));
+    expect(cortex({ ...nothing, LOCAL_RUNNER: "off" }).localRunner).toBeNull();
+    // A Cortex that signs in with WorkOS is likely in the cloud, with no agents: only when told.
+    expect(cortex().localRunner).toBeNull();
+    expect(cortex({ LOCAL_RUNNER: "on" }).localRunner).not.toBeNull();
+    expect(() => cortex({ LOCAL_RUNNER: "yes" })).toThrow(/on or off/);
+    expect(loadConfig(env()).localRunner).toBeUndefined();
   });
 
   it("takes no token for the whole server", () => {

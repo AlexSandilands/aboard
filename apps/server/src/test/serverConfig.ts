@@ -38,3 +38,36 @@ export function serverConfig(overrides: Partial<Config> = {}): Config {
     ...overrides,
   };
 }
+
+/**
+ * A Cortex for this computer, as `pnpm sandbox --cortex` runs one (ADR 0041): `local` sign-in, and this computer's
+ * runner inside it with a temp data dir of its own (the test removes it too) and nothing of the developer's. `runner:
+ * false` leaves the runner out.
+ */
+export function localCortexConfig(
+  overrides: Partial<Config> = {},
+  { runner = true, runnerHome }: { runner?: boolean; runnerHome?: string } = {},
+): Config {
+  const base = serverConfig({ role: "cortex", ...overrides });
+  const { userHome, harnessHomes, t3Home, sessionDirs } = base;
+  return {
+    ...base,
+    signIn: {
+      provider: { kind: "local" },
+      ownerEmail: "",
+      redirectUrl: null,
+      cookieSecret: "a cookie secret that only tests use",
+    },
+    localRunner: runner
+      ? {
+          homeDir: runnerHome ?? mkdtempSync(join(tmpdir(), `${BRAND.id}-runner-`)),
+          port: 0,
+          userHome,
+          harnessHomes,
+          t3Home,
+          sessionDirs,
+        }
+      : null,
+    ...overrides,
+  };
+}

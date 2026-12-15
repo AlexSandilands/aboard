@@ -108,7 +108,7 @@ export function canTakeNow(services: Services, fleet: PickFleet, taskId: string)
   if (!machineId) return false;
   const project = services.projects.get(services.tasks.summary(taskId).projectId);
   if (fleet.waitFor(machineId, project) !== null || fleet.can(machineId, "sail") === null) return false;
-  const choosesFolders = fleet.can(machineId, "checkouts") !== false && !fleet.updatesWithApp(machineId);
+  const choosesFolders = fleet.can(machineId, "checkouts") !== false && !fleet.clonesProjects(machineId);
   return !choosesFolders || fleet.checkouts(machineId) !== null;
 }
 

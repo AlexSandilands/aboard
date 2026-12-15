@@ -96,7 +96,7 @@ export type CallTool = (params: CallToolParams, machineId: string) => Promise<Ca
 
 export interface FleetSyncDeps {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "list" | "can" | "updatesWithApp" | "refresh" | "check" | "checkouts">;
+  fleet: Pick<FleetIntegration, "request" | "list" | "can" | "clonesProjects" | "refresh" | "check" | "checkouts">;
   /** What a machine needs before it works on a task: the board's settings, and the task's images. */
   work?: Pick<RemoteWork, "syncSettings" | "observeSettings" | "sendImages" | "fetchImages" | "unpushed">;
   /** Sends a machine the board's Sail when it changed, so it runs the tasks it holds by it. */
@@ -761,7 +761,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (checkouts === null) {
       throw new AppError("CONFLICT", `${machine.name} hasn't answered yet; try again once it's connected`);
     }
-    if (!checkouts && !deps.fleet.updatesWithApp(machine.id)) {
+    if (!checkouts && !deps.fleet.clonesProjects(machine.id)) {
       throw new AppError(
         "CONFLICT",
         `${machine.name} runs a version that clones projects by itself; update it first, then choose ${projectTitle}'s folder there`,
@@ -1055,7 +1055,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         if (failed !== undefined && now().getTime() - failed < HAND_BACK_RETRY_MS) continue;
         // Until the user has chosen its folder there, it waits here.
         const setUp = deps.fleet.checkouts(machineId)?.some((c) => c.projectId === project.id && c.state === "ready");
-        if (!setUp && !deps.fleet.updatesWithApp(machineId) && (await repositoryOf(project, deps.runGit))) continue;
+        if (!setUp && !deps.fleet.clonesProjects(machineId) && (await repositoryOf(project, deps.runGit))) continue;
         try {
           await handOverOne(taskId, machineId, HAND_BACK_ACTOR);
           resumeFailedAt.delete(taskId);

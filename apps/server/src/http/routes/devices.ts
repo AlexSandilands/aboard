@@ -15,7 +15,7 @@ import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import type { Integrations } from "../../integrations/types.ts";
 import type { DevicesService } from "../../services/devices.ts";
-import { deviceOf } from "../caller.ts";
+import { deviceOf, isLocalOwner } from "../caller.ts";
 import { ownerOnly } from "../publicGuard.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
 
@@ -70,6 +70,7 @@ export function registerDeviceRoutes(
         return c.json({
           device: agent ? { ...device, expiresAt: null } : device,
           owner: device.kind === "browser",
+          local: isLocalOwner(device),
         } satisfies SessionInfo);
       }),
     );

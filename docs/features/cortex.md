@@ -1,6 +1,6 @@
 # Cortex
 
-Board tasks: #339, #341, #342, #343, #344, #346, #388 (epic #357).
+Board tasks: #339, #341, #342, #343, #344, #346, #388, #E8 (epic #357).
 
 Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
 folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same web board,
@@ -8,7 +8,10 @@ REST, SSE and MCP. Why it is a role and not a second server is in [ADR 0025](../
 whole design.
 
 The role, its sign-in and its [image](#the-image) are built, so it can be hosted at a public address: how is in the
-[hosting guide](../guide/hosting.md). The user's machines [connect to it](#machines) and can hold its tasks.
+[hosting guide](../guide/hosting.md). It is becoming the only way to run the board
+([ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)): on this computer it lets
+the computer's own callers in with [`local` sign-in](#local-sign-in) and starts
+[this computer's runner](#this-computers-runner) inside it, so work that needs a computer has one. The user's machines [connect to it](#machines) and can hold its tasks.
 [Sail](#sail) doesn't start agents on them yet; a T3 Code thread is [started by hand](#in-the-web-app).
 
 ## How it works
@@ -17,18 +20,21 @@ The role, its sign-in and its [image](#the-image) are built, so it can be hosted
 
 `apps/cortex` calls `runServer` (`apps/server/src/run.ts`) with `brandEnv("ROLE")=cortex`; the server started any other
 way with that variable behaves the same. `config.ts` gives the role its own defaults: port 4319, data dir
-`~/.<id>-cortex`. It serves the built web app as a board does. It refuses `brandEnv("BIND")=private`,
-and doesn't start without [sign-in](#setting-up-sign-in). The folders where other roles look for the user's
+`~/.<id>-cortex`. It serves the built web app as a board does. `brandEnv("BIND")=private` listens on the
+user's own network as well ([local sign-in](#local-sign-in) says who gets in from there), and it doesn't start without
+[sign-in](#setting-up-sign-in): WorkOS unless `brandEnv("SIGN_IN")` names another, such as [`local`](#local-sign-in). The folders where other roles look for the user's
 skills, sessions and T3 Code (`cloudHomes`) point inside the data dir at one that is never made, so that whatever is
 on the host isn't taken for the user's.
 
-`pnpm sandbox --cortex` runs one beside the sandbox's board, with a throwaway data dir, a free port, a fresh build of the
-web app and a stand-in for the sign-in service. The guard answers one address, so Vite can't stand in front of it:
-after a change to the web app, start the sandbox again.
+`pnpm sandbox --cortex` runs one beside the sandbox's board, with a throwaway data dir, a free port and a fresh build of
+the web app: `local` sign-in, and this computer's runner in a folder of the sandbox's with a free port of its own.
+`--stand-in` runs it with a stand-in for the sign-in service instead, and no runner. The guard answers one address, so
+Vite can't stand in front of it: after a change to the web app, start the sandbox again.
 
 ### Sign-in and devices
 
-A Cortex has one owner. They sign in with WorkOS AuthKit, on its own page: a passkey, or a code by email when the
+A Cortex has one owner. On a computer that only it reaches, the owner is whoever calls from it
+([local sign-in](#local-sign-in)). Anywhere else they sign in with WorkOS AuthKit, on its own page: a passkey, or a code by email when the
 passkey is gone. Why it is built this way is in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md).
 
 1. Opening any page sends a browser that isn't signed in to `/auth`, the sign-in screen. The server writes it itself, as
@@ -43,6 +49,35 @@ Each sign-in asks for the passkey again (`max_age=0`), or WorkOS's own session w
 signed out. A browser stays signed in for 90 days. `POST /auth/sign-out` revokes its credential, so a copy of the
 cookie is worth nothing either. Ten failed sign-ins in a minute from one address, on whichever boards, refuse that address for the rest of it;
 one still waiting for WorkOS's answer counts as failed until it succeeds.
+
+#### Local sign-in
+
+`brandEnv("SIGN_IN")=local` lets in whatever calls from this computer as the owner, with no credential: the browser, the desktop app and an agent's MCP alike, as the
+[localhost guard](../decisions/0003-localhost-guard.md) lets them into a board of their own. Such a call has to come from
+loopback with the server's own `Host`, its own `Origin` or none, and no proxy's header. The guard gives it
+`LOCAL_OWNER` (`http/caller.ts`), a `browser` device no row has, so whatever asks for the owner's browser takes it.
+A call that brings a credential is checked as that device, so a runner on this computer is still a runner.
+Host and Origin may name it `127.0.0.1`, `localhost` or `[::1]` at its port, as on a board.
+
+Every caller on this computer is the owner, agents included, as on a board: whatever an agent starts counts as
+[approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
+desktop app's sign-in and a board move's allow page) takes a page of this server, as a board's Boards page does: a
+request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
+it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
+(nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner. So `local` is only ever chosen,
+never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): the first run on this
+computer sets it (#397), as the sandbox and the tests do. Cortex logs a warning at every start with it, and a Cortex
+behind a proxy is started with `SIGN_IN=workos` and `PROXY`.
+
+There is nothing to sign in or out of: `/api/session` answers `local: true`, the web app shows no **Sign out**, and
+`/auth/sign-in` sends the browser back to `/`.
+
+`local` doesn't start with `BIND=public` or a proxy: nothing there tells this computer from another. With
+`BIND=private`, a call from another computer on the user's network needs a device's credential (a runner's, an agent's),
+and its `Host` isn't checked, since it reaches the server by whatever name that network gives it. Without a credential
+it may only [join with a code](#machines), and a browser there is refused with a page that says to start Cortex with
+`SIGN_IN=workos` to sign in from other computers. With one, it goes on to the checks every caller has, where a
+credential that doesn't verify reaches only the paths open to anyone.
 
 #### Setting up sign-in
 
@@ -59,13 +94,17 @@ Cortex reads these from its environment when it starts and names every one that 
 | `ABOARD_BIND` | `public` to listen beyond the computer it is on. The image sets it |
 | `ABOARD_PROXY` | The proxy before it ([below](#behind-a-proxy)) |
 | `ABOARD_PORT` | 4319 unless set |
+| `ABOARD_SIGN_IN` | `workos` (unset), `local` or `stand-in`. `local` is never assumed: set it to run Cortex on this computer with no account |
+| `ABOARD_LOCAL_RUNNER` | `on` or `off`: [this computer's runner](#this-computers-runner). On with `local` unless set |
+| `ABOARD_RUNNER_HOME`, `ABOARD_RUNNER_PORT` | That runner's data dir (`~/.<id>-runner` unless set) and port (4318) |
 
 The prefix is `brandEnv`'s. Cortex refuses any account but the owner's whatever WorkOS is set to; switching sign-up off
 there keeps strangers from making one.
 
 To try the real service from a computer, use `http://127.0.0.1:4319/auth/callback` here and in WorkOS, leave out `ABOARD_BIND`
-and `ABOARD_PROXY`, and open `http://127.0.0.1:4319`. `ABOARD_SIGN_IN=stand-in` needs none of the keys: a page with a
-button signs anyone in, so it is refused with `ABOARD_BIND=public` or `ABOARD_PROXY`.
+and `ABOARD_PROXY`, set `ABOARD_SIGN_IN=workos`, and open `http://127.0.0.1:4319`. `ABOARD_SIGN_IN=stand-in` needs none
+of the keys: a page with a button signs anyone in, so it is refused with `ABOARD_BIND=public` or `private`, or
+`ABOARD_PROXY`.
 
 #### Devices
 
@@ -247,9 +286,12 @@ open. A test lists every other route that writes, so a new one has to be put on 
 `http/publicGuard.ts` stands before every route in place of the localhost guard. In order:
 
 1. `GET /api/health` is answered to anyone: Railway asks for it directly, under a name of its own.
-2. The peer is this computer or, with `BIND=public`, on a private network, which is where a host's proxy comes from.
+2. The peer is this computer or, with `BIND=public`, on a private network, which is where a host's proxy comes from,
+   or with `BIND=private`, on the user's own network.
 3. The proxy's headers are right ([below](#behind-a-proxy)).
 4. `Host` is the server's own address, and so is `Origin` when there is one. A write with a browser's cookie needs one.
+   With [`local` sign-in](#local-sign-in) a call from this computer with no credential is the owner from here on, and
+   one from another computer needs a credential, and its `Host` isn't checked.
 5. The sign-in pages need no credential, nor do the paths [an app connects through](#connecting-an-app)
    (`isConnectPath`: the two `/.well-known/` documents and `/oauth/*`), nor `/fleet/join`, where
    [a machine trades a code for one](#machines). Everything else does, a path that doesn't exist included. A page goes to
@@ -492,6 +534,39 @@ a switch per board ([a machine for several boards](fleet.md#a-machine-for-severa
 the boards on each machine's own computer, which the signed-in owner can change there while it is online
 ([fleet](fleet.md#the-boards-on-a-machines-computer)).
 
+### This computer's runner
+
+A Cortex with `local` sign-in starts a runner inside its own process, so this computer runs tasks as any other machine
+does ([ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). Cortex never acts as
+its own runner: what needs a computer is [still refused](#what-needs-a-runner) at the root, and goes to this machine.
+
+- **It is a second server in the runner role** (`localRunner.ts`), with its own data dir, database and port, on
+  loopback. Its home is the runner's own, `~/.<id>-runner` (`brandEnv("RUNNER_HOME")`), not a folder of Cortex's, so it
+  stays with this computer when Cortex moves. It reads this computer's agent apps (`localHomes`), which Cortex doesn't.
+- **Cortex joins it to itself.** Once Cortex listens, it makes a [join code](fleet.md#joining-with-a-code) in-process,
+  trades it for a `runner` device, and writes the runner's connection file as `<id>-server connect` does. It goes to
+  the address Cortex's guard answers: `http://127.0.0.1:<port>` with `local`, and with another sign-in its public one
+  (`publicOrigin`, through the proxy in front of it), which a call to loopback wouldn't get past. The runner then connects [as any machine does](#machines) and shows in the Fleet under
+  this computer's name. On the next start the file is kept, with its address put right if Cortex's port changed, so the
+  machine and its device stay the same.
+- **It is a normal machine.** The owner chooses each project's folder on it ([fleet](fleet.md#projects-on-a-machine)), and
+  it updates with the app it runs in, as its card says (`updatesWithApp`, from the config's `insideCortex`). It says
+  `checkouts`, so the board never takes it for a board's own runner (`clonesProjects`), which clones its projects and
+  shares that board's T3 Code; its T3 Code is connected from the card like any machine's.
+- **It steps aside.** While another runner already runs in its home, such as the computer's background service, Cortex
+  starts none and logs which. Nor does it start one whose connection file names another server, or that a board paired
+  with over SSH: the file or pairing is left alone, and Cortex's log says how to end it (`<id>-server connect stop`,
+  `<id>-server pair revoke --all`) to use it here. Why it isn't running is in
+  the log only for now; the first run (#397) is to show it.
+- **It joins again when its credential stops working here.** Cortex checks the kept credential itself before the runner
+  starts. Revoked, or Cortex's data started again (a file naming a board it doesn't have, at its own address), the
+  file is dropped and the runner joins afresh, as nobody can run `connect` for a runner inside Cortex.
+- **It is on with `local` and off otherwise.** `brandEnv("LOCAL_RUNNER")=on|off` switches it either way; a cloud host has
+  no agents, folders or logins of the user's.
+
+Agents on this computer reach Cortex's MCP over loopback with no token, by [local sign-in](#local-sign-in). Passing a
+runner's calls through to Cortex, so an agent can use either address, comes with #395.
+
 ### Moving a board here or away
 
 A computer's board can be [moved](board-moves.md) to Cortex, and a board here moved to a computer, always started on the
@@ -588,7 +663,9 @@ Some warnings that only show for a task moving between machines still say "this 
 
 Nothing starts on a task until the owner has approved it. The [Sail flag](sail.md#the-per-task-flag) isn't that: an
 agent can set it. Why is in [ADR 0030](../decisions/0030-the-owner-approves-what-others-add.md). A board on a
-computer has no gate: its tasks have no `gate` in the API, and nothing below applies.
+computer has no gate: its tasks have no `gate` in the API, and nothing below applies. On a Cortex with
+[`local` sign-in](#local-sign-in) every caller on its computer is the owner, so what an agent there makes or starts is
+the owner's and needs no approval; what comes from other machines' credentials does.
 
 **Where a task came from.** `tasks.origin_json` keeps who made it, from the credential of the request and never from the
 actor's name, which anyone can type. `services/requester.ts` carries that beside the call (`asRequester`,
@@ -888,7 +965,7 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `scripts/cortex-image.ts` | The image's name and the tags a release gives it |
 | `.github/scripts/cortex-image-test.sh` | Runs the image with a volume and a bucket |
 | `apps/server/src/run.ts` | `runServer`: what every entrypoint runs |
-| `apps/server/src/config.ts` | The role's port, data dir and `cloudHomes` |
+| `apps/server/src/config.ts` | The role's port, data dir and `cloudHomes`; `loadLocalRunner`, `localRunnerConfig` |
 | `apps/server/src/signInConfig.ts` | The sign-in variables and what is refused |
 | `apps/server/src/http/publicGuard.ts` | The guard, `ownerOnly`, `asInternal` |
 | `apps/server/src/http/caller.ts` | `deviceOf`: whose credential a request came with |
@@ -911,7 +988,8 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/integrations/clientMetadata.ts` | Reading an app's client metadata document, and checking callbacks |
 | `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts` | What the app is offered, and `stop_task` |
 | `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts` | The Devices page (what it says is `devices.logic.ts`, tested) |
-| `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS and the stand-in |
+| `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS, `local` and the stand-in |
+| `apps/server/src/localRunner.ts` | [This computer's runner](#this-computers-runner): starting it and joining it to Cortex |
 | `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts` | Time zone names, and switching the process to one |
 | `apps/web/src/lib/boardClock.logic.ts` | Which zone times show in, and when it is named |
 | `apps/server/src/services/devices.ts`, `services/credentials.ts` | Issuing, checking and revoking credentials |
