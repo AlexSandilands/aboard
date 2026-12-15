@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
+import { taskRunsOn } from "./runOn.ts";
 
 // What a pick and its go-ahead keep across a restart of the cloud server (docs/features/fleet.md#any-machine): both are in
 // the board's database, so the board answers a machine's question after a restart as it would have before.
@@ -55,6 +56,8 @@ describe("a machine pick across a restart", () => {
 
     const after = cloud(dbPath);
     const t = after.services;
+    // Both hand-overs came about before the restart: their picks stand.
+    expect(t.machinePicks.recover()).toEqual([]);
     // engine had its go-ahead: asked again (its answer lost in the restart), the same.
     expect(t.machinePicks.goAhead(first!.id, engine.id)).toEqual({ given: true });
     expect(t.machinePicks.standing(first!.id)).toMatchObject({
@@ -69,6 +72,37 @@ describe("a machine pick across a restart", () => {
     // engine's task, started there, stays (ADR 0028).
     expect(t.disconnects.disconnected(engine.id)).toBe(true);
     expect(t.holds.get(first!.id)).toMatchObject({ machineId: engine.id });
+    after.db.close();
+  });
+
+  it("lets go of a pick whose hand-over a restart cut short, so the task is picked again", () => {
+    const dir = mkdtempSync(join(tmpdir(), "machine-picks-"));
+    dirs.push(dir);
+    const dbPath = join(dir, "data.sqlite");
+    const before = cloud(dbPath);
+    const s = before.services;
+    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const engine = s.fleet.add({ instanceId: randomUUID(), name: "engine", routes: ROUTES });
+    const task = asOwner(() => {
+      const created = s.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN });
+      s.tasks.setRunOn(created.id, ANY_MACHINE, "user");
+      s.tasks.update(created.id, { sail: true }, "user");
+      return created;
+    });
+    // Picked and sent, and the board restarts before engine's answer comes back: no hold.
+    s.machinePicks.picked(task.id, engine, "the most free slots (2)");
+    s.holds.prepare(task.id, engine.id, null);
+    expect(taskRunsOn(s, task.id).machineId).toBe(engine.id);
+    before.db.close();
+
+    const after = cloud(dbPath);
+    const t = after.services;
+    expect(t.machinePicks.recover()).toEqual([task.id]);
+    expect(t.machinePicks.standing(task.id)).toBeNull();
+    // Not kept on engine, which may never come back: the next start picks again.
+    expect(taskRunsOn(t, task.id)).toMatchObject({ any: true, machineId: null, picked: null });
+    expect(t.tasks.summary(task.id).sail).toBe(true);
+    expect(t.machinePicks.recover()).toEqual([]);
     after.db.close();
   });
 

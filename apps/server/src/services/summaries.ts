@@ -27,6 +27,7 @@ import {
 import type { Repos } from "../db/repos/index.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
+import type { MachinePickRecord } from "../db/repos/machinePicks.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { isUncovered, versionOf } from "./approvals.ts";
@@ -139,7 +140,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const waiting = holds.size > 0 ? repos.holds.waitingFor([...holds.keys()]) : new Map<string, number>();
   const machines = new Map(holds.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
   // A cloud board's Any machine picks and the epics' own Run on, read once for every task (ADR 0039).
-  const picks = new Map(repos.inCloud ? repos.machinePicks.all().map((p) => [p.taskId, p]) : []);
+  const picks = repos.inCloud ? repos.machinePicks.forTasks(ids) : new Map<string, MachinePickRecord>();
   const parentIds = repos.inCloud ? [...new Set(records.flatMap((r) => (r.parentId ? [r.parentId] : [])))] : [];
   const epicRunOns = new Map(repos.tasks.getMany(parentIds).map((e) => [e.id, e.runOn]));
   // Machines a task was taken back from while away, until they let go of their copy (fleet.md#taking-a-task-back).

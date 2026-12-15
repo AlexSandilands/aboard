@@ -1,4 +1,4 @@
-import type { Sql } from "./sql.ts";
+import { jsonList, type Sql } from "./sql.ts";
 
 /** The machine picked for a task on Any machine (ADR 0039). */
 export interface MachinePickRecord {
@@ -39,8 +39,21 @@ export function createMachinePicksRepo(sql: Sql) {
       const row = sql.get<Row>("SELECT * FROM machine_picks WHERE task_id = ?", taskId);
       return row ? recordOf(row) : null;
     },
-    all(): MachinePickRecord[] {
-      return sql.all<Row>("SELECT * FROM machine_picks").map(recordOf);
+    forTasks(taskIds: readonly string[]): Map<string, MachinePickRecord> {
+      const rows = sql.all<Row>(
+        "SELECT * FROM machine_picks WHERE task_id IN (SELECT value FROM json_each(?))",
+        jsonList(taskIds),
+      );
+      return new Map(rows.map((r) => [r.task_id, recordOf(r)]));
+    },
+    /** Standing picks whose machine doesn't hold the task: hand-overs a restart cut short. */
+    standingUnheld(): string[] {
+      return sql
+        .all<{ task_id: string }>(
+          `SELECT p.task_id FROM machine_picks p WHERE p.machine_id IS NOT NULL AND NOT EXISTS
+             (SELECT 1 FROM task_holds h WHERE h.task_id = p.task_id AND h.machine_id = p.machine_id)`,
+        )
+        .map((r) => r.task_id);
     },
     put(pick: MachinePickRecord): void {
       sql.run(

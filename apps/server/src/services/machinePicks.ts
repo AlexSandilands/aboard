@@ -54,6 +54,12 @@ export interface MachinePicksService {
    * picked for the task again until it lets go.
    */
   stillHasCopy(taskId: string, machineId: string): boolean;
+  /**
+   * After a restart: a pick whose hand-over the restart cut short, so its machine never came to hold the task, no longer
+   * stands, and the next start picks again. Left standing, it would keep the task on a machine that may never come back.
+   * Returns the tasks it let go of.
+   */
+  recover(): string[];
 }
 
 export function createMachinePicksService(core: Core): MachinePicksService {
@@ -149,6 +155,17 @@ export function createMachinePicksService(core: Core): MachinePicksService {
         (repos.machinePicks.get(taskId)?.dropped.includes(machineId) ?? false) &&
         repos.holds.lostOf(taskId).some((lost) => lost.machineId === machineId)
       );
+    },
+
+    recover() {
+      return core.write((fx) => {
+        const cut = repos.machinePicks.standingUnheld();
+        for (const taskId of cut) {
+          repos.machinePicks.put({ ...repos.machinePicks.get(taskId)!, machineId: null });
+          fx.task(taskId);
+        }
+        return cut;
+      });
     },
   };
 }

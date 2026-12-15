@@ -1403,6 +1403,9 @@ never starts it alongside another:
   the task at once, the one that loses the race leaves the winner's pick, and the go-ahead it asks for, as they are.
 - **Holding it again.** A machine that lost the task before its go-ahead is spared the wait for its copy
   (`lettingGo`) only until it holds the task again, picked or not: a later loss there is waited for as any is.
+- **A restart mid-hand-over.** A pick is recorded before the hand-over is sent. When the board restarts before the
+  machine took the task, `machinePicks.recover` (from `startWork`) drops each pick whose machine doesn't hold its task,
+  so the task isn't kept on a machine that may not come back: the next start picks again.
 
 #### A picked machine that drops out
 

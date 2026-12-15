@@ -10,6 +10,8 @@ export function startWork(ctx: AppContext & { db: Db }, { pollers }: { pollers: 
   // Runs a previous process left going can't be finished; flag them whether or not Sail runs now. Those going on
   // a machine are read again there instead (fleet.md#after-a-restart).
   const recovered = services.sail.recover();
+  // A hand-over to a picked machine the restart cut short leaves no hold: that task is picked again (ADR 0039).
+  if (config.role !== "runner") services.machinePicks.recover();
   // The trash keeps deleted tasks for the retention setting; past it they go for good, checked now and hourly. The
   // images' sweep goes with it: a runner that takes no uploads still drops what it kept of tasks it gave back.
   const purgeTrash = () => {
