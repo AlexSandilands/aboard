@@ -130,6 +130,11 @@ again on the old copy (`backFrom`).
 - **Move back to a joined machine keeps that machine's sign-in.** The Cortex goes back onto its own data as it signed in
   there (`cortex-sign-in.json` in the runner's data dir); only without that file, a computer's own Cortex, is it `local`.
   A machine that keeps a copy a server left is offered to no other move.
+- **The old host refuses changes to devices and passkeys from the copy on.** Its `server.sqlite` was copied as it was:
+  a change there wouldn't reach the new host, and a credential revoked there would still work where the server runs. So
+  while `leaving()` holds (the move, its week after Finish, a rollback's week) the device and passkey routes answer a
+  CONFLICT saying where to make the change (`devicesRefusal` in `serverMoves/index.ts`); reading them still works. Join
+  codes need an open board, which the archived boards aren't.
 - **Moving back to a machine's own Cortex, its runner stays until Finish.** That Cortex answers at no https address of
   its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
   (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs

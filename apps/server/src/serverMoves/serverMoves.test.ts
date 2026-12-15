@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   BRAND,
   brandEnv,
+  DEVICES_PATH,
   LOCAL_SERVER_MOVES_PATH,
   SIGN_IN_PATH,
   type CurrentServerMove,
@@ -468,6 +469,34 @@ describe("moving the whole server to another Cortex", () => {
         .now()
         .host.list()
         .every((b) => b.state !== "open"),
+    ).toBe(true);
+  }, 45_000);
+
+  it("refuses changes to devices on the old host from the copy on, which wouldn't reach the new one", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+
+    // Revoked here, it would still work there, where the server runs now.
+    const revoke = () => atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} });
+    const during = await revoke();
+    expect(during.status).toBe(409);
+    expect(await during.text()).toContain(`moving to ${fresh.now().server.url}`);
+    expect((await atOld.request(DEVICES_PATH)).status).toBe(200);
+
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+    const after = await revoke();
+    expect(after.status).toBe(409);
+    expect(await after.text()).toContain(`moved to ${fresh.now().server.url}`);
+    expect(
+      old
+        .now()
+        .host.store.devices.list()
+        .some((d) => d.id === lost.device.id),
     ).toBe(true);
   }, 45_000);
 

@@ -29,6 +29,12 @@ export interface ServerMoves {
    * them where the server is reaches them.
    */
   leaving(): boolean;
+  /**
+   * Why the server's devices and passkeys can't be changed here, or null when they can. Moving away, its data was copied
+   * as it was, or is about to be: a change here wouldn't reach the server, and a credential revoked here would still
+   * work there. The same holds through the week after, and after a rollback here.
+   */
+  devicesRefusal(): string | null;
   start(): void;
   close(): void;
 }
@@ -83,6 +89,17 @@ export function createServerMoves(
     receiver,
     setHooks: (next) => void Object.assign(hooks, next),
     leaving: () => sender.leaving() || sender.sendingOn() || receiver.sendingBack() !== null,
+    devicesRefusal() {
+      const going = sender.goingTo();
+      if (going && !going.done) {
+        return `The server is moving to ${going.address}, with its devices and passkeys as they were: change them there once it runs, or here if you roll back`;
+      }
+      if (going) return `The server moved to ${going.address}: change its devices and passkeys there`;
+      const back = receiver.sendingBack();
+      if (back)
+        return `The server moved back to ${(back.data as { from: string }).from}: change its devices and passkeys there`;
+      return null;
+    },
     start() {
       receiver.resume();
       sender.resume();

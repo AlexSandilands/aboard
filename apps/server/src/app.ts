@@ -102,6 +102,8 @@ export interface GuardedBy {
   boardName?: (id: string) => string | null;
   /** The owner's passkeys, the server's: what `passkey` sign-in checks. */
   passkeys: PasskeysService;
+  /** Why devices and passkeys aren't changed now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
+  devicesRefusal?: () => string | null;
 }
 
 /** One for the process: what it keeps is about apps, not boards. */
@@ -147,6 +149,7 @@ export function registerSignIn(
     readClientMetadata,
     boardName,
     passkeys,
+    devicesRefusal,
   }: GuardedBy,
 ): void {
   const { signIn } = config;
@@ -159,7 +162,9 @@ export function registerSignIn(
     { config },
     { signIn, provider, flow, failures, devices, appCodes: appSignIns ?? createAppSignInCodes() },
   );
-  if (provider.kind === "ceremony") registerPasskeyRoutes(app, { signIn, flow, failures, passkeys });
+  if (provider.kind === "ceremony") {
+    registerPasskeyRoutes(app, { signIn, flow, failures, passkeys, refusal: devicesRefusal });
+  }
   // An app the owner talks to connects by signing in (ADR 0035): only a server that has sign-in, which is a cloud one.
   if (config.role === "cortex") {
     registerConnectRoutes(app, {
@@ -190,6 +195,7 @@ export function createApp(ctx: AppContext): Hono {
           failedSignIns: ctx.server.failedSignIns,
           appSignIns: ctx.server.appSignIns,
           boardName: (id: string) => ctx.server!.boards.list().find((board) => board.id === id)?.name ?? null,
+          devicesRefusal: () => ctx.server!.serverMoves()?.devicesRefusal() ?? null,
         }
       : {}),
   };
@@ -210,6 +216,7 @@ export function createApp(ctx: AppContext): Hono {
       credentialRevoked: (id) => (ctx.server?.boards ?? ctx.integrations.fleet).credentialRevoked(id),
       redirectOf: (id) => ctx.services.connectorAccess.redirectOf(id),
       passkeys: ctx.services.passkeys,
+      refusal: () => ctx.server?.serverMoves()?.devicesRefusal() ?? null,
     });
     registerFleetConnectRoute(app, ctx);
     registerFleetJoinRoutes(app, ctx);

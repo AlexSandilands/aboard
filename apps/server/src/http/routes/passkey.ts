@@ -65,11 +65,14 @@ export function registerPasskeyRoutes(
     flow,
     failures,
     passkeys,
+    refusal,
   }: {
     signIn: SignInConfig;
     flow: SignInFlow;
     failures: FailureLimit;
     passkeys: PasskeysService;
+    /** Why no passkey is added now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
+    refusal?: (() => string | null) | undefined;
   },
 ): void {
   const { origin, browserOf } = flow;
@@ -169,6 +172,8 @@ export function registerPasskeyRoutes(
     c.header("cache-control", "no-store");
     // A page of ours always says where it is; the guard has checked that it is this server.
     if (c.req.header("origin") === undefined) return c.json({ error: "Ask from the passkey page." }, 403);
+    const moving = refusal?.() ?? null;
+    if (moving) return c.json({ error: moving }, 409);
     const address = clientAddressOf(c);
     if (failures.exceeded(address)) return c.json({ error: "Too many tries. Wait a minute." }, 429);
     const input = z
@@ -197,6 +202,8 @@ export function registerPasskeyRoutes(
   });
 
   app.post(PASSKEY_NEW_PATH, async (c) => {
+    const moving = refusal?.() ?? null;
+    if (moving) return page(c, 403, "No passkey added", moving);
     const address = clientAddressOf(c);
     if (failures.exceeded(address)) return tooMany(c);
     const pending = await takeSigningInCookie(c, signIn.cookieSecret);

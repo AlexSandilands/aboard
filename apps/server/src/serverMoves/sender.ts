@@ -135,6 +135,8 @@ export interface ServerMoveSender {
   current(): CurrentServerMove;
   /** A move away is under way, before the owner finishes or rolls it back. */
   leaving(): boolean;
+  /** Where the server is moving to, or moved to within the week while every board here is archived; null otherwise. */
+  goingTo(): { address: string; done: boolean } | null;
   retry(id: string): ServerMoveView;
   cancel(id: string): Promise<ServerMoveView>;
   /** The owner checked the new host: the move is done, and the old copy stays for a week. */
@@ -1086,6 +1088,15 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     leaving() {
       const move = underway();
       return Boolean(move && dataOf(move).stage !== "allowing");
+    },
+
+    goingTo() {
+      const move = underway();
+      if (move && dataOf(move).stage !== "allowing") {
+        return { address: dataOf(move).address ?? dataOf(move).to, done: false };
+      }
+      const done = movedAway();
+      return done ? { address: dataOf(done).address!, done: true } : null;
     },
 
     retry(id) {
