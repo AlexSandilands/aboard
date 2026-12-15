@@ -539,6 +539,17 @@ export function registerFleetApiRoutes(
       return c.json(check);
     }),
   );
+  app.delete(
+    `${FLEET_PROJECTS_PATH}/:id`,
+    handle((c) => {
+      // The board no longer has the project (moved to another board, or deleted): its folder stops being this
+      // store's, so a call that names only the folder isn't taken for this board's too. A board's own runner forgets
+      // one as well. Unknown here is nothing to forget.
+      const machineName = c.req.query("machineName");
+      if (copies.forgetProject(idParam(c), machineName)) services.runnerSail.reapply();
+      return noContent(c);
+    }),
+  );
 
   // The checkout as a project in this machine's T3 Code (fleet.md#its-project-in-t3-code): its state, and
   // adding it when the user asks.

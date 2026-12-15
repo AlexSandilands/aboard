@@ -473,8 +473,10 @@ export function createProjectMoves(
   };
 
   /**
-   * The project's folder on each machine that had one set up for it, set up for the board it moved to. Machines that
-   * can't be reached keep it for the old board only: the folder is chosen again there, in the machine's card.
+   * The project's folder on each machine that had one set up for it, set up for the board it moved to, then forgotten
+   * for the board it left, whose store there would otherwise still claim the folder (an agent's call that names only
+   * the folder would be refused as being for two boards). Machines that can't be reached keep it for the old board
+   * only: the folder is chosen again there, in the machine's card.
    */
   const carryFolders = async (
     from: BoardContext,
@@ -483,24 +485,31 @@ export function createProjectMoves(
     targetProject: string,
   ): Promise<ProjectMoveResult["folders"]> => {
     const results: ProjectMoveResult["folders"] = [];
-    for (const machine of from.integrations.fleet.list().machines) {
+    // Each machine's report as it stands now, before anything is awaited: the old board's reconciler forgets the
+    // project on machines in the background (machineProjects), and a report it refreshed would no longer list it.
+    const had = from.integrations.fleet.list().machines.flatMap((machine) => {
       const checkout = from.integrations.fleet.checkouts(machine.id)?.find((c) => c.projectId === projectId);
-      if (!checkout?.path || checkout.state !== "ready") continue;
+      return checkout ? [{ machine, checkout }] : [];
+    });
+    for (const { machine, checkout } of had) {
+      const path = checkout.state === "ready" ? checkout.path : null;
+      let carried: string | null = null;
       const there = to.integrations.fleet.checkouts(machine.id)?.find((c) => c.projectId === targetProject);
-      if (there?.state === "ready") {
-        results.push({ machine: machine.name, done: true, note: null });
+      if (path && there?.state !== "ready") {
+        try {
+          await to.integrations.machineProjects.set(machine.id, targetProject, path);
+        } catch (error) {
+          carried = `${messageOf(error)} Choose its folder there again, under Settings › Fleet › ${machine.name} › Projects.`;
+        }
+      }
+      // Forgotten either way: the project is gone from the old board, and the folder must not stay that board's there.
+      const forgot = await from.integrations.machineProjects.forget(machine.id, projectId);
+      if (!path) {
+        if (forgot) log.warn(`[project moves] ${forgot}`);
         continue;
       }
-      try {
-        await to.integrations.machineProjects.set(machine.id, targetProject, checkout.path);
-        results.push({ machine: machine.name, done: true, note: null });
-      } catch (error) {
-        results.push({
-          machine: machine.name,
-          done: false,
-          note: `${messageOf(error)} Choose its folder there again, under Settings › Fleet › ${machine.name} › Projects.`,
-        });
-      }
+      const note = [carried, forgot].filter((n) => n !== null).join(" ");
+      results.push({ machine: machine.name, done: carried === null, note: note || null });
     }
     return results;
   };

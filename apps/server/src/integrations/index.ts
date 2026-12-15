@@ -951,6 +951,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.log ? { log: overrides.log } : {}),
+    ...(overrides.now ? { now: overrides.now } : {}),
   });
   const machineFixes = createMachineFixes({
     services: deps.services,

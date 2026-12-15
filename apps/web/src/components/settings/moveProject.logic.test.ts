@@ -208,5 +208,11 @@ describe("the result", () => {
       "laptop: the folder is chosen there too.",
       "desk: choose its folder again there.",
     ]);
+    expect(
+      folderLines({
+        ...result,
+        folders: [{ machine: "laptop", done: true, note: "laptop runs a version that can't forget it; update it" }],
+      }),
+    ).toEqual(["laptop: the folder is chosen there too. laptop runs a version that can't forget it; update it"]);
   });
 });

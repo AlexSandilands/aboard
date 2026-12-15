@@ -90,6 +90,13 @@ export interface WorkingCopiesService {
    * task of the project or runs anything for it, and when another of its projects is at that folder.
    */
   setCheckout(project: CopiedProject, folder: string, machineName?: string): Project;
+  /**
+   * Forgets one of the board's projects, by the board's id for it, once the board no longer has it (moved to another
+   * board, or deleted): the mapping goes, and so does the runner's project, or only its folder while tasks are in it,
+   * so the folder no longer reads as this store's. Throws CONFLICT while the runner holds a task of it or runs anything
+   * for it. False when the runner had no such project.
+   */
+  forgetProject(boardProjectId: string, machineName?: string): boolean;
   /** Takes a task from the board: its working copy, with the tasks it points at as references. Sending it again refreshes it. */
   accept(request: HandOverRequest, project: Project): LogPosition;
   /**
@@ -566,6 +573,55 @@ export function createWorkingCopiesService(
         copies.setCheckout(adopted.id, folder);
         return adopted;
       });
+    },
+
+    forgetProject(boardProjectId, machineName) {
+      const machine = machineName || deps.services().settings.get().machineName;
+      const forgotten = core.write(() => {
+        const mapping = copies.projectFor(boardProjectId, null);
+        if (!mapping || mapping.boardId !== boardProjectId) return null;
+        const title = (() => {
+          try {
+            return deps.projects.get(mapping.projectId).title;
+          } catch {
+            return "that project";
+          }
+        })();
+        const held = copies.heldIds().flatMap((id) => {
+          const task = repos.tasks.getAny(id);
+          return task?.projectId === mapping.projectId ? [taskLabel(task)] : [];
+        });
+        if (held.length > 0) {
+          throw new AppError(
+            "CONFLICT",
+            `${machine} holds ${held.join(", ")} of ${title}, so it keeps the project's folder for now`,
+          );
+        }
+        if (repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).some((run) => run.projectId === mapping.projectId)) {
+          throw new AppError(
+            "CONFLICT",
+            `Sail is running something for ${title} on ${machine}, so it keeps the project's folder for now`,
+          );
+        }
+        copies.dropProject(mapping.projectId);
+        return mapping.projectId;
+      });
+      if (forgotten === null) return false;
+      try {
+        // A task still in it (none is held, and references go with the last task pointing at them) is kept: only its
+        // folder goes, so no path finds it.
+        if (repos.tasks.idsForProject(forgotten).length > 0) {
+          deps.projects.update(forgotten, { workspaceRoot: null });
+          deps.projects.setT3Project(forgotten, null);
+        } else {
+          // Not in a write of its own: the delete clears images after its commit.
+          deps.projects.delete(forgotten);
+        }
+      } catch (error) {
+        // Removed on the runner by hand meanwhile: nothing more to forget.
+        if (!(error instanceof AppError && error.code === "NOT_FOUND")) throw error;
+      }
+      return true;
     },
 
     accept(request, project) {

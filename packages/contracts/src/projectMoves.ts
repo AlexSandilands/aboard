@@ -109,7 +109,10 @@ export const ProjectMoveResult = z.object({
   tasks: z.number().int(),
   renumbered: z.number().int(),
   images: z.object({ copied: z.number().int(), missing: z.number().int() }),
-  /** The project's folder on each machine that had one: chosen again there, or why not. */
+  /**
+   * The project's folder on each machine that had one: chosen again there, or why not. `note` also says when the
+   * machine couldn't forget it for the board it left (an older version, say), even when `done`.
+   */
   folders: z.array(z.object({ machine: z.string(), done: z.boolean(), note: z.string().nullable() })),
 });
 export type ProjectMoveResult = z.infer<typeof ProjectMoveResult>;
