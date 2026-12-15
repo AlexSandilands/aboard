@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -697,6 +697,21 @@ describe("what stands in the way", () => {
       expect(() => A.services.tasks.create({ projectId: project.id, title: "New" })).toThrow("It is moving");
       expect(() => A.services.projects.update(project.id, { title: "Renamed" })).toThrow("It is moving");
       A.services.projects.lockForMove(project.id, null);
+      // Its tasks can't leave it either: not to the trash, out of it for good, or into another project.
+      const [kept, trashed] = ["Kept", "Trashed"].map((title) =>
+        A.services.tasks.create({ projectId: project.id, title }),
+      );
+      A.services.tasks.delete([trashed!.id], {}, "user");
+      const other = A.services.projects.create({ title: "Other" });
+      A.services.projects.lockForMove(project.id, "It is moving");
+      expect(() => A.services.tasks.delete([kept!.id], {}, "user")).toThrow("It is moving");
+      expect(() => A.services.tasks.purge([trashed!.id], "user")).toThrow("It is moving");
+      expect(() => A.services.tasks.update(kept!.id, { projectId: other.id }, "user")).toThrow("It is moving");
+      expect(A.services.tasks.summary(kept!.id).projectId).toBe(project.id);
+      expect(A.db.prepare("SELECT 1 FROM tasks WHERE id = ?").get(trashed!.id)).toBeDefined();
+      // Another project's tasks are its own business.
+      expect(A.services.tasks.create({ projectId: other.id, title: "Elsewhere" }).title).toBe("Elsewhere");
+      A.services.projects.lockForMove(project.id, null);
       expect(A.services.tasks.create({ projectId: project.id, title: "New" }).title).toBe("New");
     },
     TIMEOUT.timeout,
@@ -768,6 +783,57 @@ describe("a move the server stopped in", () => {
       expect(count(A, "SELECT count(*) AS n FROM moved_tasks")).toBe(2);
       expect(count(A, "SELECT count(*) AS n FROM moved_tasks WHERE task_id = ?", task.id)).toBe(0);
       expect(again.host.store.projectMoves.open()).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "keeps the old board's copy locked while a stopped move waits for the other board, and loses nothing",
+    async () => {
+      const s = await boardsServer({}, crashing("loaded"));
+      const main = s.host.defaultId();
+      const personal = await s.add("Personal");
+      const { project, task } = seed(ctxOf(s, main));
+      expect((await move(s, main, { projectId: project.id, to: { board: personal.id } })).status).toBe(500);
+      await s.stop();
+      // The other board can't be opened at the next start, so the move waits; the board it left runs meanwhile.
+      const file = join(personal.folder, "data.sqlite");
+      renameSync(file, `${file}.away`);
+      const waiting = await boardsServer(s.config, quiet);
+      const A = ctxOf(waiting, main);
+      expect(() => A.services.tasks.create({ projectId: project.id, title: "Lost?" })).toThrow(/being moved/);
+      expect(() => A.services.tasks.delete([task.id], {}, "user")).toThrow(/being moved/);
+      await waiting.stop();
+      renameSync(`${file}.away`, file);
+
+      const again = await waiting.restart(quiet);
+      const onB = ctxOf(again, personal.id).db;
+      expect(count(onB, "SELECT count(*) AS n FROM tasks WHERE project_id = ?", project.id)).toBe(3);
+      expect(count(ctxOf(again, main).db, "SELECT count(*) AS n FROM tasks WHERE project_id = ?", project.id)).toBe(0);
+      expect(again.host.store.projectMoves.open()).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "keeps a task added where the project was after the move stopped, instead of removing it unmoved",
+    async () => {
+      const s = await boardsServer({}, crashing("loaded"));
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const { project } = seed(A);
+      expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+      // As if the lock had been lost: a task the other board never got.
+      A.services.projects.lockForMove(project.id, null);
+      const late = A.services.tasks.create({ projectId: project.id, title: "Late" });
+
+      const again = await s.restart(quiet);
+      const onA = ctxOf(again, main);
+      expect(onA.services.tasks.summary(late.id).title).toBe("Late");
+      expect(count(onA.db, "SELECT count(*) AS n FROM tasks WHERE project_id = ?", project.id)).toBe(4);
+      expect(again.host.store.projectMoves.open()).toHaveLength(1);
+      expect(onA.services.projects.lockedForMove(project.id)).toMatch(/being moved/);
     },
     TIMEOUT.timeout,
   );

@@ -102,7 +102,11 @@ the old board with a moved task open refetches it and shows the moved notice.
 
 A move is two SQLite transactions, one on each board, kept safe by a journal in `server.sqlite`. The ADR describes the
 steps and how a start after a crash finishes or undoes a move. While a project moves it is read-only
-(`services.projects.lockForMove`), and a second move of it is refused. A move that is refused or undone as it runs
+(`services.projects.lockForMove`): nothing changes it or its tasks, and none of its tasks is trashed, purged or put in
+another project. A second move of it is refused. A move a start can't settle (the other board can't be opened, or
+finishing it fails) leaves the project read-only on the old board until a later start does. A stopped move whose old
+board has more of the project's tasks than the new board received is kept open, and the project locked, rather than
+removing tasks that never moved. A move that is refused or undone as it runs
 deletes the new board it made, while nothing is on it, so trying again with the same name works. A task purged on
 the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to.
 

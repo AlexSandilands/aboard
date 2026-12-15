@@ -509,8 +509,17 @@ export function createProjectMoves(
     for (const move of host.store.projectMoves.open()) {
       const from = host.moving.contextOf(move.fromBoard);
       const to = host.moving.contextOf(move.toBoard);
+      // While the move stays open, what is left of the project where it was is kept as it is: the lock lived in memory,
+      // and a task changed or added there now would be removed with the rest, or never reach the other board.
+      const hold = () =>
+        from?.services.projects.lockForMove(
+          move.projectId,
+          `"${move.projectTitle}" is being moved to "${recordOf(move.toBoard)?.name ?? move.toBoard}", so it can't be ` +
+            "changed until the move ends. The server finishes it when it next starts with both boards.",
+        );
       if (!from || !to) {
         log.warn(`[project moves] the move of ${move.projectTitle} waits for both boards to open`);
+        hold();
         continue;
       }
       const side = (db: Db, which: "in" | "out") =>
@@ -537,6 +546,15 @@ export function createProjectMoves(
         }
         if (!left) {
           const rows = collectProject(from.db, move.projectId);
+          const came = to.db.prepare("SELECT tasks FROM project_moves WHERE id = ? AND side = 'in'").get(move.id) as
+            | { tasks: number }
+            | undefined;
+          if (rows.taskIds.size > (came?.tasks ?? 0)) {
+            throw new AppError(
+              "CONFLICT",
+              `"${move.projectTitle}" has tasks the other board didn't receive, so it is kept where it was, locked`,
+            );
+          }
           const numbers = new Map(
             (
               to.db
@@ -568,6 +586,7 @@ export function createProjectMoves(
         settleDone(move.id, move.fromBoard, ids);
       } catch (error) {
         log.warn(`[project moves] couldn't settle the move of ${move.projectTitle}: ${messageOf(error)}`);
+        if (host.store.projectMoves.open().some((m) => m.id === move.id)) hold();
       }
     }
   };

@@ -82,7 +82,9 @@ got. A move:
 Steps 3 to 5 run without waiting on anything, so nothing else on the server writes in between. After a crash, the next
 start reads each move the journal hasn't closed and asks the boards, not the journal, how far it got: with no `in` record
 on the other board it is undone (the copied images go), with `in` and no `out` it is finished, and with both it is done.
-So a project is on exactly one board, and never lost.
+A move the start can't settle keeps the project read-only on its old board, so nothing is added there that finishing it
+would remove; and one whose old board has more of the project's tasks than the `in` record counts stays open rather than
+remove them. So a project is on exactly one board, and never lost.
 
 ## Consequences
 

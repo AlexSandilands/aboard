@@ -151,7 +151,9 @@ export function createProjectsService(
   };
 
   // Projects being moved to another board (ADR 0039), with why: nothing else changes them or their tasks meanwhile.
-  const locked = new Map<string, string>();
+  // Their tasks as they were when locked too, the trash's included: a task taken out of the project, deleted or purged
+  // has a project other than the locked one by the time the write ends, or none.
+  const locked = new Map<string, { why: string; tasks: ReadonlySet<string> }>();
   core.beforeCommit((marks) => {
     if (locked.size === 0) return;
     const projects = new Set(marks.projects);
@@ -160,8 +162,13 @@ export function createProjectsService(
       if (task) projects.add(task.projectId);
     }
     for (const id of projects) {
-      const why = locked.get(id);
-      if (why) throw new AppError("CONFLICT", why);
+      const lock = locked.get(id);
+      if (lock) throw new AppError("CONFLICT", lock.why);
+    }
+    for (const lock of locked.values()) {
+      if ([...marks.tasks, ...marks.deletedTasks].some((id) => lock.tasks.has(id))) {
+        throw new AppError("CONFLICT", lock.why);
+      }
     }
   });
 
@@ -284,9 +291,9 @@ export function createProjectsService(
     get,
     lockForMove(id, why) {
       if (why === null) locked.delete(id);
-      else locked.set(id, why);
+      else locked.set(id, { why, tasks: new Set(repos.tasks.idsForProject(id)) });
     },
-    lockedForMove: (id) => locked.get(id) ?? null,
+    lockedForMove: (id) => locked.get(id)?.why ?? null,
 
     general() {
       return core.write(() => {

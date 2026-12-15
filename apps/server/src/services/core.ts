@@ -63,6 +63,8 @@ export interface WriteMarks {
   workedOn: readonly string[];
   /** Projects marked changed, deleted ones too. */
   projects: readonly string[];
+  /** Tasks deleted or purged. */
+  deletedTasks: readonly string[];
 }
 
 /** Log entries that can leave a task Done or archived (`status_changed`, `closed`, `archived`). */
@@ -349,6 +351,7 @@ export function createCore(deps: {
                 replanned: [...p.replanned],
                 workedOn: [...p.workedOn],
                 projects: [...new Set([...p.projects, ...p.deletedProjects])],
+                deletedTasks: [...p.deletedTasks],
               },
               fx,
             );
