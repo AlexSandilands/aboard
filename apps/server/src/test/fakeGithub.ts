@@ -40,6 +40,18 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
   /** An error for the next review post, which GitHub may or may not have created before answering with it. */
   let failNextReview: { message: string; landed: boolean } | null = null;
   let failNextMerge: string | null = null;
+  /**
+   * Branches by `owner/name`, each name to its commit; the default branch is `main`. A repository not set has `main`
+   * alone, and an empty map is an empty repository.
+   */
+  const branches = new Map<string, Map<string, string>>();
+  const branchesOf = (repo: string): Map<string, string> => {
+    let found = branches.get(repo);
+    if (!found) branches.set(repo, (found = new Map([["main", `oid-${repo}-main`]])));
+    return found;
+  };
+  /** Somebody else makes the branch between the next branch read and its CreateRef. */
+  let raceNextCreateRef = false;
   /** The reviews the signed-in account has posted, by PR key. */
   const reviews = new Map<
     string,
@@ -208,6 +220,20 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         },
       };
     }
+    if (operation === "EpicBranch") {
+      const { owner, name, ref } = variables as { owner: string; name: string; ref: string };
+      const held = branchesOf(`${owner}/${name}`);
+      const main = held.get("main");
+      return {
+        data: {
+          repository: {
+            id: `R_${owner}/${name}`,
+            defaultBranchRef: main ? { name: "main", target: { oid: main } } : null,
+            ref: held.has(ref.replace(/^refs\/heads\//, "")) ? { name: ref.replace(/^refs\/heads\//, "") } : null,
+          },
+        },
+      };
+    }
     const input = (variables.input ?? variables) as Record<string, unknown>;
     if (operation === "CreatePullRequest") {
       mutations.push({ operation, input });
@@ -227,6 +253,22 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     const message = failNextMutations.shift();
     if (message !== undefined) {
       return { data: null, errors: [{ type: "UNPROCESSABLE", message }] };
+    }
+    if (operation === "CreateRef") {
+      const held = branchesOf(String(input.repositoryId).slice(2));
+      const branch = String(input.name).replace(/^refs\/heads\//, "");
+      if (raceNextCreateRef) {
+        raceNextCreateRef = false;
+        held.set(branch, "oid-theirs");
+      }
+      if (held.has(branch)) {
+        return {
+          data: null,
+          errors: [{ type: "UNPROCESSABLE", message: `A ref named "refs/heads/${branch}" already exists` }],
+        };
+      }
+      held.set(branch, String(input.oid));
+      return { data: { createRef: { ref: { name: branch } } } };
     }
     if (operation === "ResolveReviewThread") {
       const thread = [...prs.values()]
@@ -314,8 +356,13 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     repos,
     requests,
     mutations,
+    branches,
     fetch,
     runGh,
+    /** Somebody else makes the branch just before the next CreateRef, which GitHub then refuses. */
+    raceNextCreateRef() {
+      raceNextCreateRef = true;
+    },
     failNextMutation(message: string) {
       failNextMutations.push(message);
     },
