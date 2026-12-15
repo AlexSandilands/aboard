@@ -1,6 +1,12 @@
 import { MachineFrame } from "./fleetConnection.ts";
 import { describe, expect, it } from "vitest";
-import { pickMachine, READING_STALE_AFTER_MS, type MachineLoad, type PickCandidate } from "./machinePick.ts";
+import {
+  alwaysOnFrom,
+  pickMachine,
+  READING_STALE_AFTER_MS,
+  type MachineLoad,
+  type PickCandidate,
+} from "./machinePick.ts";
 
 const GB = 1024 ** 3;
 
@@ -145,5 +151,31 @@ describe("the load in a heartbeat", () => {
     });
     // A machine from before readings.
     expect(MachineFrame.parse({ type: "heartbeat", status: "ready" })).toEqual({ type: "heartbeat", status: "ready" });
+  });
+});
+
+describe("whether a machine is always on", () => {
+  const H = 3_600_000;
+  const day = (d: string, onlineH: number, watchedH = 24) => ({
+    day: d,
+    onlineMs: onlineH * H,
+    watchedMs: watchedH * H,
+  });
+
+  it("is, until two of its last three days show it off", () => {
+    expect(alwaysOnFrom([], "2026-01-05")).toBe(true);
+    expect(alwaysOnFrom([day("2026-01-04", 8), day("2026-01-03", 24), day("2026-01-02", 24)], "2026-01-05")).toBe(true);
+    expect(alwaysOnFrom([day("2026-01-04", 8), day("2026-01-03", 21.9), day("2026-01-02", 24)], "2026-01-05")).toBe(
+      false,
+    );
+    // 22 of 24 hours is on.
+    expect(alwaysOnFrom([day("2026-01-04", 22), day("2026-01-03", 22)], "2026-01-05")).toBe(true);
+  });
+
+  it("leaves out today, older days, and days the board watched for under half of", () => {
+    expect(alwaysOnFrom([day("2026-01-05", 0), day("2026-01-04", 0)], "2026-01-05")).toBe(true);
+    expect(alwaysOnFrom([day("2026-01-01", 0), day("2025-12-31", 0)], "2026-01-05")).toBe(true);
+    expect(alwaysOnFrom([day("2026-01-04", 0, 11), day("2026-01-03", 0, 11)], "2026-01-05")).toBe(true);
+    expect(alwaysOnFrom([day("2026-01-04", 0, 12), day("2026-01-03", 0, 12)], "2026-01-05")).toBe(false);
   });
 });

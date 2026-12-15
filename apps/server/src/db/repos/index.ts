@@ -14,6 +14,7 @@ import { createSailWorkRepo } from "./sailWork.ts";
 import { createLogbookRepo } from "./logbook.ts";
 import { createHoldsRepo } from "./holds.ts";
 import { createMachinePicksRepo } from "./machinePicks.ts";
+import { createMachineUptimeRepo } from "./machineUptime.ts";
 import { createImageCopiesRepo } from "./imageCopies.ts";
 import { createSecretsRepo } from "./secrets.ts";
 import { createImportsRepo } from "./imports.ts";
@@ -89,6 +90,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     fleet: createFleetRepo(sql),
     holds: createHoldsRepo(sql),
     machinePicks: createMachinePicksRepo(sql),
+    machineUptime: createMachineUptimeRepo(sql),
     workingCopies,
   };
 }

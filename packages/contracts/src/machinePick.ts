@@ -151,3 +151,30 @@ export function pickMachine(candidates: readonly PickCandidate[]): MachinePick {
     runnersUp: ordered.slice(1).map((c) => c.id),
   };
 }
+
+/** A day counts towards whether a machine is always on once the board watched it this long. */
+export const UPTIME_KNOWN_AFTER_MS = 12 * 3_600_000;
+/** A day a machine was online for less than this share of the time watched is a day it was off. */
+export const UPTIME_ON_SHARE = 22 / 24;
+
+/**
+ * Whether a machine is always on, by its last three days before `today` (YYYY-MM-DD): off on two of them makes it often
+ * offline. A day the board watched for under half of counts as neither, so a machine is always on until shown otherwise,
+ * and the time the board itself was down counts against nobody (ADR 0039).
+ */
+export function alwaysOnFrom(
+  days: ReadonlyArray<{ day: string; onlineMs: number; watchedMs: number }>,
+  today: string,
+): boolean {
+  const recent = new Set(lastDays(today, 3));
+  const off = days.filter(
+    (d) => recent.has(d.day) && d.watchedMs >= UPTIME_KNOWN_AFTER_MS && d.onlineMs < d.watchedMs * UPTIME_ON_SHARE,
+  ).length;
+  return off < 2;
+}
+
+/** The `count` days before `today`, as YYYY-MM-DD in UTC. */
+export function lastDays(today: string, count: number): string[] {
+  const start = Date.parse(`${today}T00:00:00.000Z`);
+  return Array.from({ length: count }, (_, i) => new Date(start - (i + 1) * 86_400_000).toISOString().slice(0, 10));
+}

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  alwaysOnFrom,
+  lastDays,
   MachinePrefix,
   MachineRoute as MachineRouteSchema,
   suggestMachinePrefix,
@@ -46,6 +48,13 @@ export interface FleetService {
   observe(id: string, seen: MachineObservation): MachineRecord | null;
   /** Stamps the machine as heard from now. One removed meanwhile is ignored. */
   seen(id: string): void;
+  /**
+   * Adds `watchedMs` the board watched its machines, ending at `at`, to each machine's day, with the part each was
+   * online (contact.ts). Machines removed meanwhile are ignored.
+   */
+  noteUptime(online: ReadonlyMap<string, number>, watchedMs: number, at: Date): void;
+  /** Whether the machine is always on rather than often offline, by its last three days (ADR 0039). */
+  alwaysOn(id: string, at: Date): boolean;
   /** Fixes the prefix for good: a task now carries it. */
   fixPrefix(id: string): MachineRecord;
   /** `name`, or with a number after it when a machine has it: "engine 2". */
@@ -203,6 +212,22 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
         repo.update(next);
         return next;
       });
+    },
+
+    noteUptime(online, watchedMs, at) {
+      const day = at.toISOString().slice(0, 10);
+      core.write(() => {
+        for (const machine of repo.all()) {
+          core.repos.machineUptime.add(machine.id, day, Math.min(watchedMs, online.get(machine.id) ?? 0), watchedMs);
+        }
+        // A week is more than the pick reads.
+        core.repos.machineUptime.prune(lastDays(day, 7).at(-1)!);
+      });
+    },
+
+    alwaysOn(id, at) {
+      const today = at.toISOString().slice(0, 10);
+      return alwaysOnFrom(core.repos.machineUptime.since(id, lastDays(today, 3).at(-1)!), today);
     },
 
     seen(id) {

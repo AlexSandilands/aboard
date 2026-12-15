@@ -132,3 +132,65 @@ describe("a machine that goes quiet", () => {
     expect(services.fleet.get(machine.id).disconnectedAt).not.toBeNull();
   });
 });
+
+describe("how much of the day a machine is online (ADR 0039)", () => {
+  const uptime = (h: ReturnType<typeof setup>, machineId: string) =>
+    h.db
+      .prepare(
+        "SELECT day, online_ms AS onlineMs, watched_ms AS watchedMs FROM machine_uptime WHERE machine_id = ? ORDER BY day",
+      )
+      .all(machineId);
+
+  it("counts the time the board watched, and the part each machine was heard from", () => {
+    const h = setup();
+    const { contact, add, pass } = h;
+    const engine = add("engine", 1);
+    const laptop = add("laptop", 2);
+    // An hour: the engine heard every minute, the laptop only in the first quarter of it.
+    for (let minute = 0; minute < 60; minute++) {
+      contact.heard(engine.id);
+      if (minute < 15) contact.heard(laptop.id);
+      pass(MINUTE);
+    }
+    contact.stop();
+    const [eng] = uptime(h, engine.id);
+    const [lap] = uptime(h, laptop.id);
+    expect(eng).toEqual({ day: "2026-01-05", onlineMs: 60 * MINUTE, watchedMs: 60 * MINUTE });
+    expect(lap!.watchedMs).toBe(60 * MINUTE);
+    // Its last word, at minute 14, counts for two heartbeats and a bit after it: to 16:30.
+    expect(lap!.onlineMs).toBe(16.5 * MINUTE);
+  });
+
+  it("leaves out the time the board itself was away", () => {
+    const h = setup();
+    const { contact, add, pass, clock } = h;
+    const engine = add("engine", 1);
+    pass(5 * MINUTE);
+    // The board's computer slept for two hours.
+    clock.now += 120 * MINUTE;
+    contact.look();
+    pass(5 * MINUTE);
+    contact.stop();
+    expect(uptime(h, engine.id)).toEqual([{ day: "2026-01-05", onlineMs: 0, watchedMs: 10 * MINUTE }]);
+  });
+
+  it("makes a machine often offline once it was off on two of its last three days, and always on before", () => {
+    const { services, add } = setup();
+    const engine = add("engine", 1);
+    const laptop = add("laptop", 2);
+    const day = (date: string, online: ReadonlyMap<string, number>) =>
+      services.fleet.noteUptime(online, 24 * 60 * MINUTE, new Date(`${date}T23:59:00.000Z`));
+    const at = new Date("2026-01-05T08:00:00.000Z");
+    expect([services.fleet.alwaysOn(engine.id, at), services.fleet.alwaysOn(laptop.id, at)]).toEqual([true, true]);
+    for (const date of ["2026-01-02", "2026-01-03", "2026-01-04"]) {
+      day(
+        date,
+        new Map([
+          [engine.id, 24 * 60 * MINUTE],
+          [laptop.id, 9 * 60 * MINUTE],
+        ]),
+      );
+    }
+    expect([services.fleet.alwaysOn(engine.id, at), services.fleet.alwaysOn(laptop.id, at)]).toEqual([true, false]);
+  });
+});

@@ -61,6 +61,7 @@ const NAMES_A_MACHINE = [
   ["task_session_requests", "passed_to"],
   ["lost_holds", "machine_id"],
   ["replaced_holds", "machine_id"],
+  ["machine_picks", "machine_id"],
 ] as const;
 
 const Routes = z.array(MachineRoute);
