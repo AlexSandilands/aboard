@@ -29,8 +29,9 @@ harness-specific way. It offers two levels:
 Both hand-offs send the same kind of prompt, so the agent behaves the same either way. The user's own saved prompts
 start the same threads and sessions with a prompt of theirs instead: see [Custom hand-offs](#custom-hand-offs).
 
-On a board [in the cloud](cortex.md#in-the-web-app) a thread starts on a connected machine or not at all, and no CLI
-session opens.
+On a board [in the cloud](cortex.md#in-the-web-app) a thread or a CLI session starts on a connected machine or not at
+all: the machine starts a session itself, in tmux, and no terminal opens
+([Agent sessions](agent-sessions.md#started-by-a-cloud-board)).
 
 ### The hand-off prompt
 
@@ -463,7 +464,8 @@ switches). An epic, a manual task and an archived task offer none, and show no e
 offer (none saved, or none for this project or what can start here), the entry stays without a count, and its submenu
 explains the feature and links to **Set up custom hand-offs…**, so the feature isn't only found in Settings. The entry
 is hidden only when nothing at all can start here (no T3 Code and no CLI in the menu). On a board in the cloud, T3 Code
-ones are offered when the task's machine can start a thread (`customHandoffStarts`), and CLI ones never.
+ones are offered when the task's machine can start a thread, and CLI ones when it can start that CLI
+(`customHandoffStarts`).
 
 **With the dialog.** The entry opens its target's own launch dialog (`openT3Launch` / `openSessionLaunch` with the
 hand-off as `preset`) with the rendered prompt, and a badge beside the title naming the hand-off. The dialog has no
@@ -479,7 +481,7 @@ hand-off as `preset`) with the rendered prompt, and a badge beside the title nam
 
 **Without the dialog** (`POST /api/tasks/:id/custom-handoffs/:handoffId`, `integrations/customHandoff.ts`): the server
 renders the prompt and starts it, after checking what the menu checked (the project, the provider, its menu switch). A
-cloud server checks for a machine to start the thread on instead of the provider.
+cloud server checks for a machine to start the thread or session on instead of the provider.
 
 - **T3 Code** goes through `launchTaskThread`, the launch Sail and `start_task_thread` use, so the access is never
   above T3's default. The hand-off's workspace is passed as `AutoLaunchChoice.workspace` (the project's checkout, or

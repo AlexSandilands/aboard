@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { ApprovingVersion } from "./approvals.ts";
 import { RunOn } from "./runOn.ts";
 import { AgentHarness, AGENT_HARNESSES } from "./agentSessions.ts";
 import { LaunchAttachmentIds } from "./attachments.ts";
 import { BRAND } from "./brand.ts";
+import { McpServerName } from "./connectors.ts";
 import { assertNever } from "./exhaustive.ts";
 import { cliEffortFor, CliEffort } from "./modelTiers.ts";
 import { TaskBranch } from "./taskBranches.ts";
@@ -158,6 +160,16 @@ export const StartSessionInput = z.object({
    * there first (#234). A machine's id, or `here`; absent or where the code is, it runs where it is.
    */
   moveTo: RunOn.optional(),
+  /**
+   * On a cloud board, the task's `gate.version` the owner was shown: starting the session approves it, unless the
+   * task has changed since (docs/features/cortex.md#approval).
+   */
+  approving: ApprovingVersion.optional(),
+  /**
+   * What the CLI here calls the board's MCP server (userMcpName), for the short prompt used when the prompt doesn't fit
+   * on the command line. A session on a machine has the board's own server, under RUN_MCP_NAME, and ignores it.
+   */
+  mcpName: McpServerName.optional(),
 });
 export type StartSessionInput = z.infer<typeof StartSessionInput>;
 
@@ -183,8 +195,16 @@ export const StartSessionResult = z.object({
    * whose session links itself once it runs.
    */
   linkId: z.string().nullable(),
+  /**
+   * A session a connected machine started by itself, for a cloud board (`command` then attaches to it there). Absent
+   * for one opened in a terminal of the board's.
+   */
+  detached: z.object({ machine: z.string(), tmux: z.string() }).nullish(),
 });
 export type StartSessionResult = z.infer<typeof StartSessionResult>;
+
+/** What to run on a machine to see a session it runs in tmux: no `=` before the name, which zsh would expand. */
+export const tmuxAttachCommand = (tmux: string): string => `tmux attach -t ${tmux}`;
 
 /** The Windows Terminal window a task's board-started sessions open in, e.g. `aboard-115`. */
 export const taskWindowName = (taskNumber: number | string): string =>

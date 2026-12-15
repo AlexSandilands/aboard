@@ -143,6 +143,22 @@ describe("what a machine is ready for", () => {
     expect(group(none, "cli")?.missing.map((r) => r.words)).toEqual(["No SSH route"]);
   });
 
+  it("asks nothing of ssh for a session the machine starts by itself, and turns it off on Windows", () => {
+    const detached = { detached: true };
+    const none = engine({
+      ssh: { target: null, state: "none", detail: null, fix: null, checkedAt: fresh },
+      readiness: [item("tmux", "ok"), item("cli:claude-code", "ok")],
+    });
+    expect(cliSessionsBlocked(none, NOW, detached)).toBeNull();
+    expect(cliSessionAvailability(none, "claude-code", NOW, detached).state).toBe("available");
+    expect(cliSessionAvailability(engine({ platform: "win32" }), "claude-code", NOW, detached)).toEqual({
+      state: "unavailable",
+      reason: "tmux, which a session runs in, isn't on engine (Windows)",
+    });
+    const noTmux = engine({ readiness: [item("tmux", "missing")] });
+    expect(cliSessionsBlocked(noTmux, NOW, detached)).toBe("tmux isn't installed on engine");
+  });
+
   it("never turns anything off for a runner that can't tell, or a machine that isn't connected", () => {
     const older = engine({ readiness: null, t3: null });
     expect(group(older, "cli")?.state).toBe("unknown");

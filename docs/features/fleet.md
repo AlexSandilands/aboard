@@ -616,7 +616,9 @@ Left out, the code is asked for, or read from standard input. Case and the dash 
 seconds (`state/joinCodes.ts`). Closing it cancels a code nobody used. On a cloud server it is the only way offered; at
 home the third, and there it makes no code while the board can't be reached at the address.
 
-`joinBoard` (`integrations/fleet/join.ts`) is the machine's side without the command, for code to call.
+`joinBoard` (`integrations/fleet/join.ts`) is the machine's side without the command, for code to call. The board's
+`POST /api/runner/join` uses it for [the runner a board has](#a-board-that-is-also-a-runner), which the desktop app's
+**Use this computer** calls with a code the Cortex on screen made ([Desktop](desktop.md#use-this-computer)).
 
 ### Replacing a machine
 
@@ -2492,6 +2494,15 @@ make, as a login there can run `pair`. `DELETE /api/runner/pairing` unpairs the 
 holds stay in its data dir. `GET /api/runner` (`HostedRunnerStatus`) is what Settings shows: off, starting, failed,
 not paired, or the board it works for with what it holds and runs; `PATCH /api/runner` sets the switch and the bind.
 The desktop tray's **Run tasks for another board…** opens that row ([desktop](desktop.md#window-and-tray)).
+
+**Joining with a code.** `POST /api/runner/join` `{url, code}` (`HOSTED_RUNNER_JOIN_PATH`, `JoinHostedRunnerInput`) joins
+the runner this computer has to a board that [made a code](#joining-with-a-code): the service's runner where it runs,
+else this one, switched on first when it is off and off again when the join fails. A runner that works for a board
+already is refused (CONFLICT, naming it). It then calls `joinBoard` with the runner's instance id and machine name and
+writes `connection.json` in the runner's data dir, which the runner follows within two seconds, as after `connect`. A
+code the board refuses, or an address that isn't safe, is a VALIDATION error with the board's sentence. Like the routes
+above it is a local route, for this computer only (ADR 0003's guard), and never answered on a cloud server. The desktop
+app's **Use this computer** calls it ([Desktop](desktop.md#use-this-computer)).
 
 **One address for agents.** Agents on the machine, whichever board their task is on, call the board's
 `127.0.0.1` MCP. The runner's own headless runs are given the runner's address, but a T3 Code thread or a CLI session

@@ -1,14 +1,27 @@
 // Sandboxed preload: only `electron`'s renderer modules are available, and it must bundle to CommonJS.
 import type {
+  DesktopBoards,
   DesktopBridge,
+  DesktopCortexAddressResult,
   DesktopNotification,
   DesktopReleaseList,
+  DesktopThisComputer,
   DesktopUpdateState,
+  DesktopUseThisComputerResult,
   DesktopWhatsNew,
 } from "@repo/contracts";
 import { contextBridge, ipcRenderer } from "electron";
 import {
+  BOARDS_CHANNEL,
+  CANCEL_CORTEX_SIGN_IN_CHANNEL,
   CHECK_FOR_UPDATES_CHANNEL,
+  GET_BOARDS_CHANNEL,
+  GET_THIS_COMPUTER_CHANNEL,
+  USE_THIS_COMPUTER_CHANNEL,
+  SET_CORTEX_ADDRESS_CHANNEL,
+  SHOW_BOARD_CHANNEL,
+  SIGN_IN_TO_CORTEX_CHANNEL,
+  SIGN_OUT_OF_CORTEX_CHANNEL,
   DISMISS_WHATS_NEW_CHANNEL,
   GET_UPDATE_STATE_CHANNEL,
   GET_WHATS_NEW_CHANNEL,
@@ -51,6 +64,21 @@ const bridge: DesktopBridge = {
   listReleases: () => ipcRenderer.invoke(LIST_RELEASES_CHANNEL) as Promise<DesktopReleaseList>,
   dismissWhatsNew: (stopShowing) => ipcRenderer.send(DISMISS_WHATS_NEW_CHANNEL, stopShowing),
   setShowReleaseNotes: (enabled) => ipcRenderer.send(SET_SHOW_RELEASE_NOTES_CHANNEL, enabled),
+  getBoards: () => ipcRenderer.invoke(GET_BOARDS_CHANNEL) as Promise<DesktopBoards>,
+  onBoards(listener) {
+    const handler = (_event: unknown, boards: DesktopBoards) => listener(boards);
+    ipcRenderer.on(BOARDS_CHANNEL, handler);
+    return () => void ipcRenderer.removeListener(BOARDS_CHANNEL, handler);
+  },
+  showBoard: (choice) => ipcRenderer.send(SHOW_BOARD_CHANNEL, choice),
+  setCortexAddress: (address) =>
+    ipcRenderer.invoke(SET_CORTEX_ADDRESS_CHANNEL, address) as Promise<DesktopCortexAddressResult>,
+  signInToCortex: () => ipcRenderer.send(SIGN_IN_TO_CORTEX_CHANNEL),
+  cancelCortexSignIn: () => ipcRenderer.send(CANCEL_CORTEX_SIGN_IN_CHANNEL),
+  signOutOfCortex: () => ipcRenderer.send(SIGN_OUT_OF_CORTEX_CHANNEL),
+  getThisComputer: () => ipcRenderer.invoke(GET_THIS_COMPUTER_CHANNEL) as Promise<DesktopThisComputer>,
+  useThisComputer: (code) =>
+    ipcRenderer.invoke(USE_THIS_COMPUTER_CHANNEL, code) as Promise<DesktopUseThisComputerResult>,
 };
 
 contextBridge.exposeInMainWorld("desktopBridge", bridge);

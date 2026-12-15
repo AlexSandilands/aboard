@@ -5,6 +5,7 @@ import { toastManager } from "~/components/ui/toast";
 import { api, ApiError } from "~/lib/api";
 import { useResumeSession } from "~/state/mutations";
 import { useDialogs } from "~/state/ui";
+import { detachedLine } from "~/components/handoff/sessionLaunch.logic";
 import type { SessionLink } from "./sessions.logic";
 import { useT3OfferToast } from "./useT3OfferToast";
 
@@ -41,6 +42,23 @@ export function useSessionActions(taskId: string) {
         {
           onSuccess: (result) => {
             onDone?.();
+            if (result.detached) {
+              // Nothing opens here: the session runs in tmux on its machine, where the user attaches to it.
+              const { machine, state } = result.detached;
+              const toastId = toastManager.add({
+                type: "success",
+                title: state === "running" ? `Still running on ${machine}` : `Resumed on ${machine}`,
+                description: detachedLine(machine, result.command),
+                actionProps: {
+                  children: "Copy command",
+                  onClick: () => {
+                    toastManager.close(toastId);
+                    copyToClipboard(result.command, "command");
+                  },
+                },
+              });
+              return;
+            }
             if (result.launched) return;
             const toastId = toastManager.add({
               type: "error",

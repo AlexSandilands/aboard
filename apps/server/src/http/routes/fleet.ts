@@ -10,7 +10,9 @@ import {
   type MachineProjectT3,
   ConnectMachineT3Input,
   type ConnectMachineT3Response,
+  HOSTED_RUNNER_JOIN_PATH,
   HOSTED_RUNNER_PAIRING_PATH,
+  JoinHostedRunnerInput,
   HOSTED_RUNNER_PATH,
   UpdateHostedRunnerInput,
   type HostedRunnerPairingCode,
@@ -209,6 +211,14 @@ function registerHostedRunnerRoutes(app: Hono, hosted: HostedRunner): void {
     handle((c) => {
       c.header("cache-control", "no-store");
       return c.json(hosted.pairingCode() satisfies HostedRunnerPairingCode);
+    }),
+  );
+  // Use this computer, from the desktop app showing a board elsewhere: the app asks the user first, in a dialog of its own.
+  app.post(
+    HOSTED_RUNNER_JOIN_PATH,
+    handle(async (c) => {
+      c.header("cache-control", "no-store");
+      return c.json((await hosted.join(await parseBody(c, JoinHostedRunnerInput))) satisfies HostedRunnerStatus);
     }),
   );
   // Unpairs the board it works for; the tasks it holds stay in its data dir until that board, paired again, takes them.

@@ -31,6 +31,7 @@ import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
+import { createAppSignInCodes, type AppSignInCodes } from "../services/appSignIn.ts";
 import { createFailureLimit, type FailureLimit } from "../services/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
@@ -75,6 +76,7 @@ export interface BoardHost extends Boards {
   store: ServerStore;
   config: Config;
   failedSignIns: FailureLimit;
+  appSignIns: AppSignInCodes;
   /** The app of the board with this id; null for no such board. */
   fetchOf(id: string): BoardFetch | null;
   /** The board a machine's request is for when its address names none: by its credential. Null for any other. */
@@ -126,6 +128,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   // Counted for the server: with a count for each board, every board would be another round of tries.
   const wrongCodes = createFailureLimit(() => new Date());
   const failedSignIns = createFailureLimit(() => new Date());
+  const appSignIns = createAppSignInCodes();
   let started = false;
   // One change to the list at a time: each is a few steps, some of which wait.
   let queue: Promise<unknown> = Promise.resolve();
@@ -227,6 +230,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     agentsElsewhere: () => running().reduce((sum, b) => (b.record.id === id ? sum : sum + atWork(b.ctx)), 0),
     wrongCodes,
     failedSignIns,
+    appSignIns,
     priceList,
     used() {
       const now = Date.now();
@@ -367,6 +371,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     store,
     config,
     failedSignIns,
+    appSignIns,
     scope,
     defaultId,
     first: firstRecord,

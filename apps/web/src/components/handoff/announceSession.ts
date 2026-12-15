@@ -47,7 +47,7 @@ export function announceSession(
   const announce = (copied: boolean) => {
     const toastId = toastManager.add({
       type: "success",
-      title: title ?? `Started ${harnessLabel(harness)}`,
+      title: title ?? `Started ${harnessLabel(harness)}${result.detached ? ` on ${result.detached.machine}` : ""}`,
       description: [
         result.shortReason,
         startedDescription(result, harness, taskNumbers, copied, existingWorktree),
@@ -56,17 +56,27 @@ export function announceSession(
         .filter(Boolean)
         .join(" "),
       // The clipboard can refuse a write that comes after the request; a click is a fresh gesture.
-      ...(result.shortPrompt && !copied
+      ...(result.detached
         ? {
             actionProps: {
-              children: "Copy prompt",
+              children: "Copy command",
               onClick: () => {
                 toastManager.close(toastId);
-                copyPrompt(prompt, "prompt");
+                copyToClipboard(result.command, "command");
               },
             },
           }
-        : {}),
+        : result.shortPrompt && !copied
+          ? {
+              actionProps: {
+                children: "Copy prompt",
+                onClick: () => {
+                  toastManager.close(toastId);
+                  copyPrompt(prompt, "prompt");
+                },
+              },
+            }
+          : {}),
     });
   };
   // The CLI got a short pointer to the task; the full prompt goes on the clipboard to paste into it.

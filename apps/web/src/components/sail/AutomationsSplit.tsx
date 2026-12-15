@@ -29,6 +29,7 @@ import {
   type CustomAutomation,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
+import { pastedMcpName } from "~/lib/serverRole";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArchiveIcon,
@@ -351,7 +352,7 @@ export function AutomationsSplit({
               <AskAgentMenu
                 label="Ask an agent to write an automation"
                 threadLabel="Write an automation"
-                prompt={() => createAutomationPrompt({ boardUrl: boardUrl() })}
+                prompt={() => createAutomationPrompt({ boardUrl: boardUrl(), mcpName: pastedMcpName() })}
               />
             </div>
           </SplitList>

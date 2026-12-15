@@ -151,8 +151,11 @@ export interface AcpPrepare {
   hook: AcpHook | null;
   /** The user's home folder, where an edit finds their own setup. */
   userHome?: string;
-  /** The run has the board's own server, which takes the place of the user's registration of it. */
-  ownBoard: boolean;
+  /**
+   * The MCP address of the board's own server, when the run has it: it takes the place of the user's registration of
+   * it, and their other entries for a board are left out (otherBoardNames). Null without one.
+   */
+  ownBoard: string | null;
 }
 
 /** Why a turn that didn't end normally ended, by ACP's StopReason. */
@@ -305,7 +308,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         policy,
         hook: hook && { url: hook.url, token: hook.token },
         ...(job.userHome ? { userHome: job.userHome } : {}),
-        ownBoard: edit && Boolean(job.boardMcp),
+        ownBoard: edit && job.boardMcp ? job.boardMcp.url : null,
       });
 
       let sessionId: string | null = null;

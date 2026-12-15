@@ -219,6 +219,20 @@ describe("visibility", () => {
     expect(heldHandoffClis(withAgy, undefined).map((cli) => cli.harness)).toContain("antigravity");
   });
 
+  it("offers a cloud board's sessions on a machine without providers of its own, and without ssh", () => {
+    const none = { ...settings, providers: [] };
+    expect(heldHandoffClis(none, undefined)).toEqual([]);
+    const machine = {
+      name: "engine",
+      connection: "connected" as const,
+      ssh: { target: null, state: "none" as const, detail: null, fix: null, checkedAt: new Date().toISOString() },
+    };
+    const clis = heldHandoffClis(none, machine, Date.now(), { inCloud: true });
+    expect(clis.length).toBeGreaterThan(0);
+    expect(clis.every((cli) => cli.unavailable === null)).toBe(true);
+    expect(heldHandoffClis(settings, machine).every((cli) => cli.unavailable?.includes("SSH"))).toBe(true);
+  });
+
   it("leaves out a provider that isn't added or is switched off, or isn't offered", () => {
     const clis = [
       { harness: "claude-code" as const, available: true, path: null },

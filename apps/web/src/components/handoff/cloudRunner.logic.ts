@@ -1,11 +1,13 @@
 // What a cloud board's menus say of the things that run on a computer (docs/features/cortex.md#in-the-web-app). The
-// server has none of its own, so a T3 Code thread starts on the connected machine that has the task, or not at all.
+// server has none of its own, so a T3 Code thread or a CLI session starts on the connected machine that has the task,
+// or not at all.
 import { runOnLocked, type AgentHarness, type HandoffAvailability, type Machine, type Project } from "@repo/contracts";
 import { machineUsable, runsOnMachines, type RunOnTask } from "~/components/task/runOn.logic";
 
 /**
- * Why a thread can't start on a task yet, as the line under its menu entry: what is missing, and what to do about it.
- * For a task with no machine to start on; one that has a machine follows that machine's T3 Code (heldT3Entry).
+ * Why a thread or session can't start on a task yet, as the line under its menu entry: what is missing, and what to do
+ * about it. For a task with no machine to start on; one that has a machine follows that machine's T3 Code
+ * (heldT3Entry) and CLIs (heldHandoffClis).
  */
 export function cloudThreadHint(
   task: RunOnTask,
@@ -37,10 +39,10 @@ export const customHandoffStarts = ({
   clis: readonly AgentHarness[];
 }): HandoffAvailability => ({ t3: inCloud ? heldT3?.enabled === true : canStartT3, clis });
 
-/** Why no CLI session can be opened from a cloud board, with a machine connected or without. */
-export const CLOUD_SESSION_HINT =
-  "Opens in a terminal, which a board in the cloud hasn't got. Copy the prompt, and start one on your computer";
-
-/** Why a session can't be reopened from a cloud board. */
+/** Why a session that ran on no connected machine can't be reopened from a cloud board. */
 export const CLOUD_RESUME_HINT =
-  "Opens in a terminal, which a board in the cloud hasn't got. Copy the resume command, and run it where the session ran";
+  "It ran on a computer this board doesn't reach. Copy the resume command, and run it where the session ran";
+
+/** What opening a session on a machine does from a cloud board: there's no terminal to open it in here. */
+export const cloudOpenTitle = (machine: string): string =>
+  `Open on ${machine}: resumed there in tmux if it ended, then copy the command that attaches to it`;

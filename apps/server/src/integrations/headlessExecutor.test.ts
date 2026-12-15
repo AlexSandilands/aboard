@@ -346,6 +346,34 @@ describe("the board's own MCP endpoint", () => {
     expect((await runWith({ access: "edit" }, { board: null })).input.ownMcp).toBeUndefined();
   });
 
+  it("switches off the user's other entries for a board, which the driver finds in the user's config", async () => {
+    const asked: Array<{ userHome: string; cwd: string; url: string }> = [];
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn, boardMcp: () => BOARD, userHome: "/home/u" });
+    let seen: AgentArgsInput | null = null;
+    const driver = customDriver(
+      "claude-code",
+      async (job) => {
+        seen = job.input;
+        return okOutcome();
+      },
+      {
+        otherBoards: async (ctx) => {
+          asked.push(ctx);
+          return ["aboard-local"];
+        },
+      },
+    );
+    await executor.run(driver, {
+      cli: null,
+      cwd: "/work",
+      prompt: "p",
+      timeoutMs: 5_000,
+      input: { ...base, access: "edit" },
+    });
+    expect(asked).toEqual([{ userHome: "/home/u", cwd: "/work", url: BOARD.url }]);
+    expect(seen!.ownMcp?.hidden).toEqual(["aboard-local"]);
+  });
+
   it("removes its file when the run fails", async () => {
     let path = "";
     const executor = createHeadlessExecutor({ runAgent: neverSpawn, boardMcp: () => BOARD });

@@ -1,13 +1,22 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  AgentSessionRef,
   BRAND,
   type AgentHarness,
   ConnectMachineT3Input,
+  MachineDetachedSessionRequest,
   MachineSessionRequest,
   MachineT3Request,
+  isRunningSession,
+  newSessionArgv,
+  resumeArgv,
   taskLabel,
   taskNumberValue,
   type ConnectMachineT3Result,
+  type MachineSessionOpened,
+  type MachineSessionOptions,
   type MachineSessionResult,
   type MachineT3Status,
   type T3Access,
@@ -17,11 +26,24 @@ import { createWorktree } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
+import { tmuxSessionName } from "../remoteTerminal.ts";
+import { otherBoardsIn } from "../userMcp.ts";
+import { defaultBaseRefOf, readBranches } from "../sessionLaunch.ts";
 import { isT3TokenRefusal, type T3Integration } from "../t3.ts";
 import { logInfo, messageOf } from "../util.ts";
+import {
+  cantStart,
+  cliStatuses,
+  detachedSessionScript,
+  findCommands,
+  startDetached,
+  tmuxState,
+  type DetachedHost,
+} from "./detachedSessions.ts";
 
 // Interactive work a board starts on a task this runner holds (docs/features/fleet.md#interactive-work):
-// threads in this machine's own T3 Code, and the folder and link of a CLI session the board then opens over SSH.
+// threads in this machine's own T3 Code, and the folder and link of a CLI session the board then opens over SSH, or,
+// for a cloud board, which has no terminal, starts here in a detached tmux session (detachedSessions.ts).
 // Both answer at once, unlike a job: the board's dialog is waiting.
 
 export interface RunnerInteractive {
@@ -34,6 +56,8 @@ export interface RunnerInteractive {
    */
   connectT3(request: unknown): Promise<ConnectMachineT3Result>;
   session(request: unknown): Promise<MachineSessionResult>;
+  /** `POST /fleet/sessions/detached`: a cloud board's launch dialog options here, and opening a session again. */
+  detached(request: unknown): Promise<MachineSessionOptions | MachineSessionOpened>;
   /**
    * The tmux session the board opened for a session that links itself (Codex picks its own id), so the link it makes
    * here records it. By the launch token its prompt gave it when it passes one: single use, for the same task and CLI.
@@ -106,6 +130,12 @@ export function createRunnerInteractive(deps: {
   worktreesDir: string;
   /** This machine, as a link made here names it. */
   machine: () => { id: string; name: string };
+  /** Starts sessions here by itself, for a cloud board; absent where that can't be done. */
+  detached?: DetachedHost;
+  /** This runner's own MCP endpoint, given to a CLI it starts. */
+  mcpUrl?: () => string;
+  /** The token that endpoint asks for, when the runner's server has one. */
+  mcpToken?: () => string | null;
   now?: () => number;
 }): RunnerInteractive {
   const now = deps.now ?? Date.now;
@@ -138,6 +168,22 @@ export function createRunnerInteractive(deps: {
       throw new AppError("CONFLICT", `${label} isn't held by this machine`);
     }
     return s.tasks.summary(taskId);
+  };
+
+  const detachedHost = (): DetachedHost => {
+    if (!deps.detached || !deps.mcpUrl) {
+      throw new AppError("VALIDATION", `${deps.machine().name} can't start a session by itself`);
+    }
+    return deps.detached;
+  };
+
+  /** tmux's path here, or why a session with `harness` can't start: asked before anything is made for it. */
+  const readyToStart = async (harness: AgentHarness): Promise<string> => {
+    const host = detachedHost();
+    const found = await findCommands(host);
+    const reason = cantStart(host, found, harness);
+    if (reason) throw new AppError("VALIDATION", reason);
+    return found.get("tmux")!;
   };
 
   const t3Status = (): MachineT3Status => {
@@ -232,6 +278,10 @@ export function createRunnerInteractive(deps: {
       const request = MachineSessionRequest.parse(raw);
       const task = held(request.taskId);
       const s = deps.services();
+      const { start } = request;
+      if (start && !request.tmux) throw new AppError("VALIDATION", "A session started here needs its tmux session");
+      // Checked before the worktree is made, so a machine without tmux or the CLI is left as it was.
+      const tmuxPath = start ? await readyToStart(request.harness) : null;
       const project = s.projects.get(task.projectId);
       const root = project.workspaceRoot;
       if (!root) throw new AppError("VALIDATION", `${project.title} has no repository on this machine`);
@@ -283,7 +333,94 @@ export function createRunnerInteractive(deps: {
           launch: request.launch ?? null,
         });
       }
+      if (start && tmuxPath && request.tmux) {
+        const argv = newSessionArgv({
+          harness: request.harness,
+          sessionId: request.sessionId,
+          model: start.model,
+          effort: start.effort,
+          permissions: start.permissions,
+          name: request.label,
+          prompt: start.prompt,
+        });
+        try {
+          await startDetached(detachedHost(), {
+            tmux: request.tmux,
+            cwd,
+            tmuxPath,
+            script: detachedSessionScript({
+              cwd,
+              argv,
+              mcpUrl: deps.mcpUrl!(),
+              mcpToken: deps.mcpToken?.() ?? null,
+              hidden: await otherBoardsIn(request.harness, homedir(), cwd, deps.mcpUrl!()),
+            }),
+          });
+        } catch (error) {
+          // Nothing runs, so nothing is linked: the worktree stays, for a second try to find.
+          if (linkId) s.links.remove(linkId, request.actor);
+          awaiting.delete(request.tmux);
+          throw error;
+        }
+        logInfo(console, "sessions", `started ${request.harness} for ${taskLabel(task)} in tmux ${request.tmux}`);
+      }
       return { cwd, branch, linkId };
+    },
+
+    async detached(raw) {
+      const request = MachineDetachedSessionRequest.parse(raw);
+      const host = detachedHost();
+      const s = deps.services();
+      if (request.op === "options") {
+        const project = s.workingCopies.boardProjects().find((p) => p.boardId === request.projectId)?.project;
+        const root = project?.workspaceRoot;
+        if (!root) throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
+        const [found, { isRepo, branches, defaultBranch }] = await Promise.all([
+          findCommands(host),
+          readBranches(deps.runGit, root),
+        ]);
+        return {
+          workspaceRoot: root,
+          isRepo,
+          branches,
+          defaultBaseRef: defaultBaseRefOf(branches, defaultBranch),
+          clis: cliStatuses(host, found),
+        };
+      }
+      held(request.taskId);
+      const link = s.links.get(request.linkId);
+      if (link.kind !== "agent_session" || link.taskId !== request.taskId) {
+        throw new AppError("NOT_FOUND", "That session isn't linked to this task");
+      }
+      const parsed = AgentSessionRef.safeParse(link.ref);
+      if (!parsed.success) throw new AppError("VALIDATION", "The link's session id or folder isn't valid");
+      const ref = parsed.data;
+      if (ref.machine && ref.machine.id !== deps.machine().id) {
+        throw new AppError("CONFLICT", `This session ran on ${ref.machine.name}, not on ${deps.machine().name}`);
+      }
+      const tmux = ref.tmux ?? tmuxSessionName(ref.sessionId);
+      const tmuxPath = await readyToStart(ref.harness);
+      const state = await tmuxState(host, tmux, tmuxPath);
+      if (state === "running") return { state: "running", tmux };
+      // Running outside tmux (started on the machine itself, say): a second CLI on one history would be two writers.
+      if (isRunningSession(link.snapshot?.status)) {
+        throw new AppError("CONFLICT", `The session is still running on ${deps.machine().name}, outside tmux`);
+      }
+      if (!existsSync(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
+      await startDetached(host, {
+        tmux,
+        cwd: ref.cwd,
+        tmuxPath,
+        script: detachedSessionScript({
+          cwd: ref.cwd,
+          argv: resumeArgv(ref, "resume"),
+          mcpUrl: deps.mcpUrl!(),
+          mcpToken: deps.mcpToken?.() ?? null,
+          hidden: await otherBoardsIn(ref.harness, homedir(), ref.cwd, deps.mcpUrl!()),
+        }),
+      });
+      logInfo(console, "sessions", `resumed ${ref.harness} session ${ref.sessionId} in tmux ${tmux}`);
+      return { state: "resumed", tmux };
     },
 
     terminalFor(session) {

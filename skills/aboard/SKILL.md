@@ -20,6 +20,10 @@ pass `repository` (the output of `git remote get-url origin`) wherever this says
 user's computer (threads, session transcripts, local review rounds, `update_step`'s `images`) answers `NEEDS_RUNNER`
 there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 
+The user may have connected two board servers: the boards on their computer (`aboard-local`, or `aboard` in older
+setups) and their boards in the cloud (`cortex`). Each task is on one of them, and `get_task`'s **Board** line says
+which: call a task's tools on the server it came from, as `#12` on one names nothing on the other.
+
 In the cloud nothing starts on a task until the user has approved it. A task they create on the board is approved; any
 other says **Approval: needed** in `get_task`, with where it came from, and waits until they start a thread on it
 from its hand-off menu on the board (**New T3 Code thread**), or tell their connector yes. The **Start** next to a plan step

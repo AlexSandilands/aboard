@@ -270,8 +270,9 @@ function HandoffEditor({
   const harness = handoffTargetHarness(handoff.target);
   const targetName = PROVIDERS[handoff.target].label;
   const inCloud = useInCloud();
-  const targets = offeredHandoffTargets(handoff.target, inCloud);
-  const offered = inCloud ? !harness : providerActive(settings, handoff.target);
+  const targets = offeredHandoffTargets(handoff.target);
+  // In the cloud the machine that has the task says whether it can start the CLI, in the menu itself.
+  const offered = inCloud || providerActive(settings, handoff.target);
   // Without a provider (a board in the cloud) there is no Models section to set a tier in, so only a saved choice shows.
   const picksModel = shownProviders(settings.providers).length > 0 || handoff.model !== "inherit";
   const { warning } = customHandoffModel(handoff, null, settings);
@@ -313,12 +314,7 @@ function HandoffEditor({
           title="Starts"
           description="What a click on it starts."
           status={
-            offered ? null : inCloud ? (
-              <span className="text-warning-foreground">
-                {targetName} opens in a terminal, which a board in the cloud hasn't got, so the menus don't offer this
-                hand-off.
-              </span>
-            ) : (
+            offered ? null : (
               <span className="text-warning-foreground">
                 {targetName} isn't added and on in <SettingsLink to="agents.providers">Providers</SettingsLink>, so the
                 menus don't offer this hand-off.

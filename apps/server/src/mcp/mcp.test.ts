@@ -221,6 +221,7 @@ describe("MCP endpoint", () => {
 
     const detail = text(await client.callTool({ name: "get_task", arguments: { task } }));
     expect(detail).toContain("Add dark mode");
+    expect(detail).toMatch(/\nBoard: this computer \([^)]+\)\n/);
     expect(detail).toContain("1.1 [x] Add theme tokens");
     expect(detail).toContain("Use CSS variables.");
     expect(detail).not.toContain("Images");
