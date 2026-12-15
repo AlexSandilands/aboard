@@ -10,6 +10,8 @@ import { cn } from "~/lib/utils";
 import { useDismissAttention, useRestoreAttention } from "~/state/mutations";
 import { flagSection, stripFlags } from "./attentionFlags.logic";
 import { useReadOnly } from "~/state/connection";
+import { StuckHandOverButton } from "./RunOn";
+import { offersHandOver } from "./runOn.logic";
 
 const BOX = "flex min-w-0 flex-col divide-y divide-border/60 rounded-xl border border-border/60 bg-card/40 text-sm";
 const ROW = "flex min-w-0 items-center gap-2 px-3 py-1.5";
@@ -36,6 +38,9 @@ export function AttentionFlags({ task }: { task: TaskDetail }) {
             <div key={flag.key} className={ROW}>
               <FlagText flag={flag} />
               {flag.kind === "sail" ? <FlagRetryButton task={task} /> : null}
+              {offersHandOver(flag.kind) && flag === flags.find((f) => offersHandOver(f.kind)) ? (
+                <StuckHandOverButton task={task} />
+              ) : null}
               <Button
                 size="xs"
                 variant="outline"

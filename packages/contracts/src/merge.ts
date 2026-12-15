@@ -59,3 +59,7 @@ export const MergePrInput = z
     path: ["method"],
   });
 export type MergePrInput = z.infer<typeof MergePrInput>;
+
+/** `GET /api/links/:id/merge`: what is at work on the task, for the merge dialog to warn about first; null when nothing. */
+export const MergeWarning = z.object({ busy: z.string().nullable() });
+export type MergeWarning = z.infer<typeof MergeWarning>;

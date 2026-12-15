@@ -723,7 +723,11 @@ async function settleThreads(
     if (d.outcome === "accepted") resolve.add(d.commentId);
     if (d.reply?.trim() && d.outcome !== "unsure") {
       await gitHosts
-        .replyOnThread(item.host, thread.threadId, `📋 ${BRAND.name} Sail · ${d.outcome}\n\n${d.reply.trim()}`)
+        .replyOnThread(
+          { host: item.host, repo: item.repo },
+          thread.threadId,
+          `📋 ${BRAND.name} Sail · ${d.outcome}\n\n${d.reply.trim()}`,
+        )
         .catch(() => null);
     }
   }
@@ -732,7 +736,7 @@ async function settleThreads(
     const thread = byRoot.get(id)!;
     if (!thread.canResolve) continue;
     try {
-      await gitHosts.resolveReviewThread(item.host, thread.threadId);
+      await gitHosts.resolveReviewThread({ host: item.host, repo: item.repo }, thread.threadId);
       resolved += 1;
     } catch {
       // Left open: the next round sees it again.
@@ -889,7 +893,7 @@ export async function actRepoPr(
       const last = item.plan.lastHandoff;
       const posted =
         last && last.latest && last.reason === settled.reason
-          ? await gitHosts.editComment(item.host, last.nodeId, body)
+          ? await gitHosts.editComment({ host: item.host, repo: item.repo }, last.nodeId, body)
           : await gitHosts.postComment(ref, body);
       url = posted.url;
       handoffComment = { nodeId: posted.nodeId, url: posted.url };

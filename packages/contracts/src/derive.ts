@@ -1,3 +1,4 @@
+import { prMergeAction } from "./merge.ts";
 import type { TaskReviewSummary } from "./reviews.ts";
 import { sessionHealth } from "./sessionHealth.ts";
 import {
@@ -11,6 +12,7 @@ import {
   type PlanPhase,
   type StepStatus,
   type TaskImport,
+  type TaskLettingGo,
   type TaskRelation,
   type TaskLink,
 } from "./schemas.ts";
@@ -87,8 +89,17 @@ export interface AttentionInput {
   disconnected?: { machineId: string; machineName: string; since: string } | null;
   /** Since when a task Sail may start has no machine to start on (a cloud server's only); null otherwise. */
   noMachineSince?: string | null;
+  /** The machines the board waits for to let go of the task after a take-back by force (TaskSummary.lettingGo). */
+  lettingGo?: ReadonlyArray<TaskLettingGo>;
   /** What the user dismissed on this task. One hides a reason only while its fingerprint still matches. */
   dismissals?: ReadonlyArray<AttentionDismissal>;
+}
+
+/** "Waiting for engine to let go", naming each machine the board waits for. */
+export function lettingGoText(lettingGo: ReadonlyArray<Pick<TaskLettingGo, "machineName">>): string {
+  const names = lettingGo.map((m) => m.machineName);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
+  return `Waiting for ${list} to let go`;
 }
 
 /** Keys of the two reasons with a dismissal of their own (clearing the request, dismissing the runs). */
@@ -113,6 +124,7 @@ export function deriveAttention(input: AttentionInput): {
     request = null,
     disconnected = null,
     noMachineSince = null,
+    lettingGo = [],
   } = input;
   const reasons: AttentionReason[] = [];
   if (request) {
@@ -141,6 +153,18 @@ export function deriveAttention(input: AttentionInput): {
       message: "Choose a machine: Sail can't start this without one",
       key: "machine",
       fingerprint: noMachineSince,
+    });
+  }
+  // Sail leaves a task alone while a machine may still have its own copy of it. That only needs the user once the
+  // wait is all that stands between the task and a merge: otherwise the machine has time to come back.
+  const waitedFor = lettingGo[0];
+  if (waitedFor && links.some((l) => l.kind === "pr" && prMergeAction(status ?? "backlog", l.snapshot) === "merge")) {
+    reasons.push({
+      kind: "machine_letting_go",
+      severity: "warning",
+      message: lettingGoText(lettingGo),
+      key: `letting-go:${waitedFor.machineId}`,
+      fingerprint: waitedFor.since,
     });
   }
   if (sail) {

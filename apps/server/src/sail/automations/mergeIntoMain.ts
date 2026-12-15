@@ -204,8 +204,9 @@ export async function mainMergeAction(
     };
   }
   let method: string;
+  let already = false;
   try {
-    ({ method } = await gitHosts.mergeAutoMergeTask(
+    ({ method, alreadyMerged: already = false } = await gitHosts.mergeAutoMergeTask(
       task.id,
       { expectedHeadOid: data.headOid, via: "Sail's Merge ready PRs" },
       actor,
@@ -260,5 +261,8 @@ export async function mainMergeAction(
     .flatMap((t) => t.links.filter(isPrLink))
     .filter((l) => l.id !== verdict.link.id && repoOf(l) === repo && l.snapshot?.state === "open");
   for (const link of others) await gitHosts.rereadPr(link);
-  return { summary: `Merged PR #${data.number} into ${data.base} (${method})`, output: { into: "main" } };
+  const done = already
+    ? `PR #${data.number} was merged already`
+    : `Merged PR #${data.number} into ${data.base} (${method})`;
+  return { summary: done, output: { into: "main" } };
 }

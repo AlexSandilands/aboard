@@ -2,7 +2,7 @@
  * `pnpm sandbox`: runs this checkout's board on its own ports so a change can be tried in the browser
  * without touching the board the user runs from main.
  *
- *   pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|sail|crowded|branches|machine|none]   isolated: own server, temp data dir, seeded (default)
+ *   pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|sail|crowded|branches|machine|handback|merging|none]   isolated: own server, temp data dir, seeded (default)
  *   pnpm sandbox --desktop                            also opens the Electron shell on the sandbox (isolated only)
  *   pnpm sandbox --runner                             also runs a second server in the runner role, as a remote machine would
  *   pnpm sandbox --cortex                             also runs a second server in the cortex role, as in the cloud
@@ -384,7 +384,7 @@ function parseArgs(argv: string[], isScenarioName: (name: string) => boolean) {
   if (live && cortex) fail("--cortex needs the isolated sandbox: it never runs beside the real board");
   if (!seed || (seed !== "none" && !isScenarioName(seed)))
     fail(
-      `unknown seed "${seed}" (basic, review, threads, showcase, social, stats, dense, sail, crowded, branches, machine, personal, none)`,
+      `unknown seed "${seed}" (basic, review, threads, showcase, social, stats, dense, sail, crowded, branches, machine, handback, merging, personal, none)`,
     );
   if (live && seedIndex >= 0) fail("--seed has no effect with --live, which shows the real board");
   if (live && boards) fail("--boards has no effect with --live, which shows the real boards");

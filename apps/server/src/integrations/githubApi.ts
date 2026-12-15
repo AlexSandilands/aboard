@@ -68,13 +68,26 @@ export class GithubApiError extends GitHostError {
 // ── Tokens ───────────────────────────────────────────────────────────────
 
 export interface GithubTokens {
-  /** The token `gh` holds for the host. Never log it or send it to the web app. */
-  get(host: string): Promise<{ token: string; cached: boolean }>;
-  /** Forgets the host's token, after GitHub refused it. */
-  clear(host: string): void;
+  /**
+   * A token for a call to the host about `repo` (`owner/name`, or null where none applies): the one `gh` holds for the
+   * host, or a cloud server's app token for that repository (githubApp.ts). Never log it or send it to the web app.
+   */
+  get(host: string, repo: string | null): Promise<{ token: string; cached: boolean }>;
+  /** Forgets the token, after GitHub refused it. */
+  clear(host: string, repo: string | null): void;
+}
+
+/** What a call is about: its host, and the repository (`owner/name`) it reads or writes, which an app token is for. */
+export interface GithubAt {
+  host: string;
+  /** Null only for a call about no repository; an app token refuses it. */
+  repo: string | null;
 }
 
 /** Asks `gh auth token --hostname <host>` and keeps the answer in memory for a few minutes. */
+const ghRefused = (host: string) =>
+  `GitHub refused the credential for ${host}: run \`gh auth login --hostname ${host}\``;
+
 export function createGhTokens(deps: { runGh: RunGh; now?: () => number }): GithubTokens {
   const now = deps.now ?? Date.now;
   const cache = new Map<string, { token: string; expiresAt: number }>();
@@ -241,13 +254,13 @@ export interface GraphqlError {
 
 export interface GithubApi {
   /** Sends one GraphQL document to the host and resolves its `data`. Throws GithubApiError. */
-  graphql(host: string, query: string, variables?: Record<string, unknown>): Promise<unknown>;
+  graphql(at: GithubAt, query: string, variables?: Record<string, unknown>): Promise<unknown>;
   /**
    * Like `graphql`, but a batch of aliased fields can partly fail: GitHub answers the rest in `data`
    * and lists the failures in `errors`. Throws only when nothing came back, or on a rate limit.
    */
   graphqlBatch(
-    host: string,
+    at: GithubAt,
     query: string,
     variables?: Record<string, unknown>,
   ): Promise<{ data: unknown; errors: GraphqlError[] }>;
@@ -256,7 +269,7 @@ export interface GithubApi {
    * carry a query. A GET by default; `method: "POST"` sends no body (a rerun). Resolves the JSON body, or with
    * `text`, the answer as text (a job's log, which GitHub serves through a redirect). Throws GithubApiError.
    */
-  rest(host: string, path: string, opts?: RestOptions): Promise<unknown>;
+  rest(at: GithubAt, path: string, opts?: RestOptions): Promise<unknown>;
 }
 
 export interface RestOptions {
@@ -271,6 +284,8 @@ export function createGithubApi(deps: {
   timeoutMs?: number;
   /** Where each answer's rate-limit headers go; a request its limit would refuse isn't sent. */
   rateLimits?: GithubRateLimits;
+  /** What a refused token tells the user to do; running `gh auth login` unless set. */
+  refusedMessage?: (host: string) => string;
 }): GithubApi {
   const fetchFn: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT_MS;
@@ -329,44 +344,41 @@ export function createGithubApi(deps: {
     }
   };
 
-  /** Sends with the host's token, asking gh again once when a cached token is refused. */
+  /** Sends with the call's token, asking for it again once when a cached token is refused. */
   const authorized = async (
     host: string,
+    repo: string | null,
     body: string | null,
     restPath?: string,
     method?: "GET" | "POST",
   ): Promise<Response> => {
     const kind: GithubApiKind = restPath === undefined ? "graphql" : "rest";
     checkLimit(host, kind);
-    let { token, cached } = await deps.tokens.get(host);
+    let { token, cached } = await deps.tokens.get(host, repo);
     let response = await send(host, token, body, restPath, method);
     limits?.record(host, kind, response.headers);
-    // A cached token may have been revoked or switched since; ask gh once more before failing.
+    // A cached token may have been revoked or switched since; ask once more before failing.
     if (response.status === 401 && cached) {
-      deps.tokens.clear(host);
-      ({ token, cached } = await deps.tokens.get(host));
+      deps.tokens.clear(host, repo);
+      ({ token, cached } = await deps.tokens.get(host, repo));
       response = await send(host, token, body, restPath, method);
       limits?.record(host, kind, response.headers);
     }
     if (response.status === 401) {
-      deps.tokens.clear(host);
-      throw new GithubApiError(
-        "unauthorized",
-        host,
-        `GitHub refused the credential for ${host}: run \`gh auth login --hostname ${host}\``,
-      );
+      deps.tokens.clear(host, repo);
+      throw new GithubApiError("unauthorized", host, deps.refusedMessage?.(host) ?? ghRefused(host));
     }
     return response;
   };
 
   const request = async (
-    rawHost: string,
+    at: GithubAt,
     query: string,
     variables: Record<string, unknown>,
     partial: boolean,
   ): Promise<{ data: unknown; errors: GraphqlError[] }> => {
-    const host = rawHost.toLowerCase();
-    const response = await authorized(host, JSON.stringify({ query, variables }));
+    const host = at.host.toLowerCase();
+    const response = await authorized(host, at.repo, JSON.stringify({ query, variables }));
     const text = await response.text();
     return classified(host, "graphql", () =>
       classifyGraphqlResponse(host, response.status, response.headers, text, partial),
@@ -374,11 +386,11 @@ export function createGithubApi(deps: {
   };
 
   return {
-    graphql: async (host, query, variables = {}) => (await request(host, query, variables, false)).data,
-    graphqlBatch: (host, query, variables = {}) => request(host, query, variables, true),
-    async rest(rawHost, path, opts = {}) {
-      const host = rawHost.toLowerCase();
-      const response = await authorized(host, null, path, opts.method);
+    graphql: async (at, query, variables = {}) => (await request(at, query, variables, false)).data,
+    graphqlBatch: (at, query, variables = {}) => request(at, query, variables, true),
+    async rest(at, path, opts = {}) {
+      const host = at.host.toLowerCase();
+      const response = await authorized(host, at.repo, null, path, opts.method);
       const text = await response.text();
       return classified(host, "rest", () =>
         opts.text

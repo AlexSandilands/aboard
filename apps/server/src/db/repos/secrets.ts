@@ -20,3 +20,4 @@ export function createSecretsRepo(sql: Sql) {
     },
   };
 }
+export type SecretsRepo = ReturnType<typeof createSecretsRepo>;
