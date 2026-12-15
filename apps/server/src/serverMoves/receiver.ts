@@ -487,6 +487,11 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       requireState(move, "arrived", "on");
       const data = dataOf(move);
       const manifest = manifestOf(move);
+      // The machines first: they are told over their connections, which end once no board here runs.
+      const moved = await repointMachines(host, data.from);
+      for (const machine of moved.filter((m) => m.state !== "moved")) {
+        log.warn(`[server-moves] ${machine.name} wasn't sent back to ${data.from}: ${machine.why}`);
+      }
       for (const board of manifest.boards) {
         const record = store.boards.get(board.id);
         if (!record) continue;
@@ -495,10 +500,6 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       }
       host.contexts()[0]?.services.serverSecrets.remove(RETURN_KEY_SECRET);
       const back = save(fresh(move), { state: "rolled-back", data: { ...dataOf(fresh(move)), why: "Rolled back" } });
-      const moved = await repointMachines(host, data.from);
-      for (const machine of moved.filter((m) => m.state !== "moved")) {
-        log.warn(`[server-moves] ${machine.name} wasn't sent back to ${data.from}: ${machine.why}`);
-      }
       logInfo(log, "server-moves", `rolled back: the server is at ${data.from} again`);
       return receiver.status(back);
     },
