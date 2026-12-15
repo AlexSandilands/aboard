@@ -117,10 +117,12 @@ describe("merge_task_pr", () => {
     const busy = await call("merge_task_pr", { task: `#${task.number}` });
     expect(busy.isError).toBe(true);
     expect(busy.text).toContain(
-      `Didn't merge #${task.number}'s pull request: An agent is at work on #${task.number} (Claude Code session ` +
-        `${sessionId}; if that is you, call again with your own session or thread id as self); merge it once that ` +
-        `has finished`,
+      `Didn't merge #${task.number}'s pull request: An agent is at work on #${task.number} (a Claude Code session; ` +
+        `if that is you, call again with self set to every id you linked yourself by: your session id and, in T3 ` +
+        `Code, your thread id); merge it once that has finished`,
     );
+    // The refusal says what kind of agent it is, never its id, so another agent has nothing to copy into self.
+    expect(busy.text).not.toContain(sessionId);
     // Somebody else's id doesn't make that session the caller's.
     const other = await call("merge_task_pr", { task: `#${task.number}`, self: crypto.randomUUID() });
     expect(other.isError).toBe(true);
@@ -146,6 +148,31 @@ describe("merge_task_pr", () => {
     h.services.links.setSnapshot(own.id, { status: "busy", inApp: false });
     const result = await call("merge_task_pr", { task: `#${task.number}`, self: sessionId.toUpperCase() });
     expect(result.isError).toBe(false);
+    expect(merges()).toHaveLength(1);
+  });
+
+  it("leaves out every link the caller names: an agent in T3 Code is its thread and its CLI session", async () => {
+    const task = await reviewTask({ autoMerge: true });
+    const sessionId = crypto.randomUUID();
+    const session = h.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId, cwd: "/work/alpha" } },
+      "agent",
+    );
+    h.services.links.setSnapshot(session.id, { status: "busy", inApp: false });
+    // Linked a moment ago and not yet read, so it counts as working too.
+    const thread = h.services.links.add(
+      task.id,
+      { t3Thread: { environmentId: "env-1", threadId: "thread-1" } },
+      "agent",
+    );
+    expect(h.services.links.get(thread.id).kind).toBe("t3_thread");
+
+    const sessionOnly = await call("merge_task_pr", { task: `#${task.number}`, self: sessionId });
+    expect(sessionOnly.isError).toBe(true);
+    expect(sessionOnly.text).toContain("(a T3 thread;");
+    const both = await call("merge_task_pr", { task: `#${task.number}`, self: [sessionId, "thread-1"] });
+    expect(both.isError).toBe(false);
     expect(merges()).toHaveLength(1);
   });
 

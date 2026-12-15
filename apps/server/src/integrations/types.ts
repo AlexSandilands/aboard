@@ -210,12 +210,12 @@ export interface Integrations {
   mergeWarning(linkId: string): string | null;
   /**
    * merge_task_pr: merges a task flagged for auto-merge's one open PR into the default branch once the merge gate
-   * passes, then moves it to Done. Throws AppError with the reason it won't (see mergeTaskPr.ts). `self` is the caller's
-   * own session or thread id, which isn't counted as an agent at work on the task (mergeBusy.ts).
+   * passes, then moves it to Done. Throws AppError with the reason it won't (see mergeTaskPr.ts). `self` is every id the
+   * caller linked itself by, which isn't counted as an agent at work on the task (mergeBusy.ts).
    */
   mergeTaskPr(
     taskId: string,
-    input: { method?: MergeMethod | undefined; self?: string | undefined },
+    input: { method?: MergeMethod | undefined; self?: readonly string[] | undefined },
     actor: string,
   ): Promise<MergeTaskPrResult>;
   /**

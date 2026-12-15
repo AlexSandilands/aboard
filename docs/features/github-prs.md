@@ -317,10 +317,11 @@ below are `autoMergeVerdict`, which both share.
   clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
 - **Busy.** The tool, not Sail's Into main (which runs as its own Sail run), also refuses while anything else is at
-  work on the task (`mergeBusy`): "Didn't merge #N's pull request: An agent is at work on #N on engine (Claude Code
-  session …; if that is you, call again with your own session or thread id as self); merge it once that has
-  finished". `self` leaves the caller's own session or thread out: the task's own agent is mid-turn while it asks, so
-  it would otherwise never merge. Only sessions and threads where the task's code is now count (the holding machine's,
+  work on the task (`mergeBusy`): "Didn't merge #N's pull request: An agent is at work on #N on engine (a Claude Code
+  session; if that is you, call again with self set to every id you linked yourself by: …); merge it once that has
+  finished". `self` leaves out the caller's own links, all of them (an agent in T3 Code links its thread and its CLI
+  session): the task's own agent is mid-turn while it asks, so it would otherwise never merge. It is the caller's word,
+  like `actor`, so the refusal names only the kind of agent, never an id another agent could copy. Only sessions and threads where the task's code is now count (the holding machine's,
   or the board's own): one left busy on a machine the task moved from isn't refreshed any more. A second merge of the
   task is refused by the [claim](#merging).
 - **Workflow files.** GitHub refuses a login that may not write `.github/workflows` (an app without the Workflows

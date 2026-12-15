@@ -8,10 +8,9 @@ type AgentLink = ReturnType<typeof busyLinks>[number];
 
 const linkId = (link: AgentLink): string => (link.kind === "agent_session" ? link.ref.sessionId : link.ref.threadId);
 
-const agentName = (link: AgentLink): string =>
-  link.kind === "agent_session"
-    ? `${AGENT_HARNESSES[link.ref.harness].label} session ${link.ref.sessionId}`
-    : `T3 thread ${link.ref.threadId}`;
+// What kind of agent it is, never its id: the refusal mustn't hand another agent an id to pass as `self`.
+const agentKind = (link: AgentLink): string =>
+  link.kind === "agent_session" ? `a ${AGENT_HARNESSES[link.ref.harness].label} session` : "a T3 thread";
 
 /**
  * What is at work on a task whose PR the server is about to merge (ADR 0034), said as a sentence; null when nothing is.
@@ -19,14 +18,16 @@ const agentName = (link: AgentLink): string =>
  * hand-over going, a Sail run queued or running (the board's own or a machine's, as its log reported it) and an agent
  * session or thread that is working where the task's code is now.
  *
- * `self` is merge_task_pr's caller's own session or thread id: the task's own agent is mid-turn while it asks, so it
- * isn't counted, or it could never merge. `forAgent` names the agent and says how to pass `self`.
+ * `self` is every id merge_task_pr's caller linked itself by (its session id and, in T3 Code, its thread id too): the
+ * task's own agent is mid-turn while it asks, so it isn't counted, or it could never merge. It is the caller's word, as
+ * `actor` is, and only ever narrows a refusal; the head check still guards the merge itself. `forAgent` says what kind
+ * of agent is at work and how to pass `self`.
  */
 export function mergeBusy(
   services: Pick<Services, "tasks" | "sail" | "holds" | "fleet">,
   taskId: string,
   handingOver: (taskId: string) => boolean,
-  options: { self?: string | undefined; forAgent?: boolean } = {},
+  options: { self?: readonly string[] | undefined; forAgent?: boolean } = {},
 ): string | null {
   const task = services.tasks.summary(taskId);
   const label = taskLabel(task);
@@ -43,15 +44,13 @@ export function mergeBusy(
   // Only where the code is now: a session left on a machine the task moved from (#234) isn't refreshed, so its last
   // "busy" could stand for ever.
   const codeAt = hold ? (machine?.instanceId ?? hold.machineId) : null;
-  const self = options.self?.trim().toLowerCase();
-  const agent = busyLinks(task).findLast(
-    (l) => linkMachineOf(l) === codeAt && (!self || linkId(l).toLowerCase() !== self),
-  );
+  const self = new Set((options.self ?? []).map((id) => id.trim().toLowerCase()));
+  const agent = busyLinks(task).findLast((l) => linkMachineOf(l) === codeAt && !self.has(linkId(l).toLowerCase()));
   if (!agent) return null;
   const where = machine ? ` on ${machine.name}` : "";
   if (!options.forAgent) return `An agent is at work on ${label}${where}`;
   return (
-    `An agent is at work on ${label}${where} (${agentName(agent)}; if that is you, call again with your own ` +
-    `session or thread id as self)`
+    `An agent is at work on ${label}${where} (${agentKind(agent)}; if that is you, call again with self set to ` +
+    `every id you linked yourself by: your session id and, in T3 Code, your thread id)`
   );
 }

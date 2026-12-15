@@ -20,8 +20,8 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
         "cleanly. With no checks reported, that counts as passing 10 minutes after the push, or about 1 minute in a " +
         "repository with no CI: the refusal and get_task's PR line say when. It also refuses while anything else is at work " +
         "on the task: another agent, a Sail run (on any of the user's machines too), a hand-over to a machine or " +
-        "another merge; it names it, so merge once that has finished. Pass self with your own session or thread id " +
-        "(the one you linked to the task), or your own turn counts as an agent at work. A task a machine holds merges the same way, and a PR " +
+        "another merge; it names it, so merge once that has finished. Pass self with every id you linked yourself to " +
+        "the task by (your session id and, in T3 Code, your thread id too), or your own turn counts as an agent at work. A task a machine holds merges the same way, and a PR " +
         "merged meanwhile from elsewhere just moves the task to Done. A refusal is not an error to work " +
         "around: fix what it names, wait, or leave the merge to the user. Never merge with gh or git instead. You choose which task's PR to merge and when: merge one at a time and let " +
         "the others catch up, so they don't conflict. Where the user has switched on Sail's Merge ready PRs with " +
@@ -31,11 +31,12 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
         task: taskField,
         method: MergeMethod.optional().describe("squash, merge or rebase. Omit it to use one the repository allows."),
         self: z
-          .string()
+          .union([z.string(), z.array(z.string()).max(10)])
           .optional()
           .describe(
-            "Your own session id or T3 thread id, as you linked it to the task, so your own work isn't counted as an " +
-              "agent at work on it.",
+            "Every id you linked yourself to the task by: your session id and, in T3 Code, your T3 thread id too. " +
+              "Your own work isn't counted as an agent at work on it. Only ever your own: another agent's id would " +
+              "merge under its feet.",
           ),
         actor: actorField,
       },
@@ -44,7 +45,7 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
       run(async () => {
         const merged = await ctx.integrations.mergeTaskPr(
           services.tasks.resolveId(args.task),
-          { method: args.method, self: args.self },
+          { method: args.method, self: typeof args.self === "string" ? [args.self] : args.self },
           actor(args.actor),
         );
         return taskResult(

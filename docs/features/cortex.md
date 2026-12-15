@@ -333,7 +333,7 @@ the merge at its next look and finishes its copy. Nothing is sent to the machine
   confirmed, and a machine refuses to give up a task its own Sail is merging. After a restart there is no claim, and
   GitHub's head check (`expectedHeadOid`) still merges a head once.
 - **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, or an agent at work on
-  the task where its code is now, other than `merge_task_pr`'s caller (`self`). The Merge button waits for that answer,
+  the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
   then warns and offers **Merge anyway**, since the owner may be merging from a phone because the machine is away;
   `merge_task_pr` refuses and says which.
 - **Workflow files:** the app doesn't ask for the Workflows permission
