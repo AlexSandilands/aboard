@@ -9,6 +9,9 @@ import {
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  anyMachineNeed,
+  anyPreviewText,
+  epicRunOnChipText,
   canChooseRunOn,
   canMoveForSession,
   moveBlocker,
@@ -210,6 +213,76 @@ describe("Any machine (ADR 0039)", () => {
     expect(inEpic[0]).toMatchObject({ value: null, label: "Epic's choice", detail: "engine" });
     const forEpic = runOnOptions(project, machines, undefined, undefined, true, undefined, { epic: true });
     expect(forEpic.map((o) => o.value).slice(0, 2)).toEqual([null, "any"]);
+  });
+
+  it("says why the board picked the machine, which machines dropped out, and whose choice a machine is", () => {
+    const repicked = placementOf(
+      task({ runOn: "any", machinePick: { ...pick("engine"), lost: ["studio"] } }),
+      project,
+      machines,
+      true,
+    );
+    expect(placementTitle(repicked)).toBe(
+      "Going to engine: the board picked it to run this task (the most free slots), and hands it over now. studio " +
+        "dropped out before starting it, so the board picked again.",
+    );
+    // Dropped, and nothing picked yet: it says so on the Any machine chip too.
+    const again = placementOf(
+      task({ runOn: "any", machinePick: { ...pick(null), lost: ["engine"] } }),
+      project,
+      machines,
+      true,
+    );
+    expect(placementTitle(again)).toMatch(/engine dropped out before starting it, so the board picked again\.$/);
+    const fromEpic = placementOf(task({ epicRunOn: "engine" }), project, machines, true);
+    expect(placementTitle(fromEpic)).toMatch(/^Runs on engine, as its epic says: it goes there/);
+    expect(placementTitle(placementOf(task({ runOn: "engine" }), project, machines, true))).toMatch(
+      /^Runs on engine: it goes there/,
+    );
+  });
+
+  it("waits for a machine, saying why, when the board's preview finds none", () => {
+    const none = { machineId: null, reason: "engine is offline; studio has no free slot", skipped: [] };
+    const any = task({ runOn: "any" });
+    expect(anyMachineNeed(any, project, machines, true, none)).toEqual({
+      kind: "no-machine",
+      title: "Waiting for a machine",
+      detail:
+        "Engine is offline; studio has no free slot. The board picks a machine with room as soon as one can take it.",
+    });
+    // One can take it, it isn't on Any machine, it started, or the board runs tasks itself: nothing to say.
+    const some = { machineId: "engine", name: "engine", reason: "the most free slots (2)", runnersUp: [] };
+    expect(anyMachineNeed(any, project, machines, true, some)).toBeNull();
+    expect(anyMachineNeed(task({ runOn: "engine" }), project, machines, true, none)).toBeNull();
+    expect(anyMachineNeed(task({ runOn: "any", status: "in_progress" }), project, machines, true, none)).toBeNull();
+    expect(anyMachineNeed(any, project, machines, false, none)).toBeNull();
+    const placement = placementOf(any, project, machines, true);
+    expect(runOnChipText(placement, null, true, true)).toEqual({ full: "Waiting for a machine", short: "Any" });
+  });
+
+  it("previews in the hand-off window where a session started now would go", () => {
+    expect(anyPreviewText(undefined)).toEqual({ label: "Any machine", title: null });
+    expect(
+      anyPreviewText({ machineId: "engine", name: "engine", reason: "the most free slots (2)", runnersUp: [] }),
+    ).toEqual({
+      label: "Any machine: engine",
+      title:
+        "Started now, it goes to engine: the most free slots (2). The board picks again as it starts, with the latest " +
+        "word of each machine.",
+    });
+    expect(anyPreviewText({ machineId: null, reason: "engine is offline", skipped: [] })).toEqual({
+      label: "Any machine: none free",
+      title: "No machine can take it now: engine is offline.",
+    });
+  });
+
+  it("names where an epic's tasks run: its own choice, or its project's", () => {
+    expect(epicRunOnChipText("any", project, machines)).toMatchObject({ full: "Tasks on any machine", short: "Any" });
+    expect(epicRunOnChipText("engine", project, machines)).toMatchObject({ full: "Tasks on engine", short: "engine" });
+    const followed = epicRunOnChipText(null, { runOn: "studio" }, machines);
+    expect(followed).toMatchObject({ full: "Tasks: project default", short: "Default" });
+    expect(followed.title).toContain("where its project's do (studio)");
+    expect(epicRunOnChipText(null, project, machines).title).toContain("(no machine yet)");
   });
 
   it("hands nothing over at launch to a fixed machine", () => {

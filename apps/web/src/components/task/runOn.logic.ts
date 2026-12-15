@@ -17,6 +17,7 @@ import {
   taskNumberText,
   type HeldIntent,
   type Machine,
+  type MachinePick,
   type WaitingOnHeld,
   type MachineOption,
   type MachineWait,
@@ -71,12 +72,18 @@ export type Placement =
       inCloud?: true;
       /** On Any machine: the board picked this one as the task went, and it is on its way there (ADR 0039). */
       picked?: true;
+      /** Why the board picked it, in a sentence with no full stop. */
+      reason?: string;
+      /** The machines that lost the task before they started it, so the board picked again, oldest first. */
+      lost?: readonly string[];
+      /** On a cloud board, whose choice the machine is: the task's own, or its epic's or project's. */
+      source?: RunOnSource;
     }
   /**
    * A cloud board's task on Any machine that hasn't gone yet: the board picks the machine when Sail or a session starts
    * it (ADR 0039). `source` says whose choice it follows.
    */
-  | { state: "any"; source: RunOnSource; atLaunch: boolean }
+  | { state: "any"; source: RunOnSource; atLaunch: boolean; lost?: readonly string[] }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
   | {
       state: "held";
@@ -127,14 +134,21 @@ export function placementOf(
   const atLaunch = handsOverAtLaunch(task, inCloud);
   if (resolved.any && inCloud) {
     // Picked as it went, and on its way there: the machine it goes to, until the hold comes.
-    const picked = task.machinePick?.machineId ? machines.find((m) => m.id === task.machinePick!.machineId) : undefined;
+    const pick = task.machinePick;
+    const picked = pick?.machineId ? machines.find((m) => m.id === pick.machineId) : undefined;
+    const lost = pick?.lost.length ? { lost: pick.lost } : {};
     return picked
-      ? { state: "will", machine: picked, atLaunch, inCloud: true, picked: true }
-      : { state: "any", source: resolved.source, atLaunch };
+      ? { state: "will", machine: picked, atLaunch, inCloud: true, picked: true, reason: pick!.reason, ...lost }
+      : { state: "any", source: resolved.source, atLaunch, ...lost };
   }
   const machine = resolved.machineId ? machines.find((m) => m.id === resolved.machineId) : undefined;
   if (!machine) return ran;
-  return { state: "will", machine, atLaunch, ...(inCloud ? { inCloud: true as const } : {}) };
+  return {
+    state: "will",
+    machine,
+    atLaunch,
+    ...(inCloud ? { inCloud: true as const, source: resolved.source } : {}),
+  };
 }
 
 /** What a choice of where tasks run reads as in a menu's detail: a machine's name, Any machine, or null for none. */
@@ -150,6 +164,8 @@ export function choiceName(runOn: string | null | undefined, machines: ReadonlyA
  */
 export type MachineNeed =
   | { kind: "choose"; title: string; detail: string }
+  /** On Any machine, and no machine can take it now (the board's pick preview says why). */
+  | { kind: "no-machine"; title: string; detail: string }
   | { kind: "waiting"; title: string; detail: string; wait: MachineWait };
 
 export function machineNeed(
@@ -185,6 +201,72 @@ export function machineNeed(
       machines.length === 0
         ? "Nothing can run this task until a machine is connected to this board, in Settings, Fleet."
         : `${project.title} has no default machine, so this task starts nowhere until you choose one.`,
+  };
+}
+
+/**
+ * What a cloud board's Planned task on Any machine needs when no machine can take it now: `pick` is the board's
+ * preview of its pick (GET /api/tasks/:id/machine-pick). Null when one can, or for any other task.
+ */
+export function anyMachineNeed(
+  task: RunOnTask,
+  project: RunOnProject | undefined,
+  machines: readonly MachineLike[],
+  inCloud: boolean,
+  pick: MachinePick | null | undefined,
+): MachineNeed | null {
+  if (!inCloud || task.status !== "planned" || !pick || pick.machineId) return null;
+  if (placementOf(task, project, machines, inCloud).state !== "any") return null;
+  return {
+    kind: "no-machine",
+    title: "Waiting for a machine",
+    detail:
+      `${capitalized(pick.reason)}. The board picks a machine with room ` +
+      (needsApproval(task) ? "once you approve it and one can take it." : "as soon as one can take it."),
+  };
+}
+
+/**
+ * An epic's Run on chip on a cloud board: where its tasks run unless one has a machine of its own (`runOn`, the epic's
+ * own choice), or its project's default when it has none.
+ */
+export function epicRunOnChipText(
+  runOn: string | null | undefined,
+  project: Pick<Project, "runOn"> | undefined,
+  machines: ReadonlyArray<Pick<Machine, "id" | "name">>,
+): { full: string; short: string; title: string } {
+  const own = choiceName(runOn, machines);
+  const unless = "unless one has a machine of its own";
+  if (own) {
+    return {
+      full: `Tasks on ${own === "Any machine" ? "any machine" : own}`,
+      short: own === "Any machine" ? "Any" : own,
+      title:
+        own === "Any machine"
+          ? `This epic's tasks run on any machine, ${unless}: the board picks a ready one with room as each starts.`
+          : `This epic's tasks run on ${own}, ${unless}.`,
+    };
+  }
+  const fallback = choiceName(project?.runOn, machines);
+  return {
+    full: "Tasks: project default",
+    short: "Default",
+    title: `This epic's tasks run where its project's do (${fallback ?? "no machine yet"}), ${unless}. Choose a machine or Any machine for all of them.`,
+  };
+}
+
+/**
+ * The hand-off window's chip for a task on Any machine, from the board's pick preview: the machine a session started
+ * now would go to, or that none can take it, with why. The launch picks again as it starts.
+ */
+export function anyPreviewText(pick: MachinePick | null | undefined): { label: string; title: string | null } {
+  if (!pick) return { label: "Any machine", title: null };
+  if (!pick.machineId) {
+    return { label: "Any machine: none free", title: `No machine can take it now: ${pick.reason}.` };
+  }
+  return {
+    label: `Any machine: ${pick.name}`,
+    title: `Started now, it goes to ${pick.name}: ${pick.reason}. The board picks again as it starts, with the latest word of each machine.`,
   };
 }
 
@@ -428,6 +510,7 @@ export function runOnChipText(
   if (waiting && placement.state === "will") {
     return { full: `Waiting for ${placement.machine.name}`, short: placement.machine.name };
   }
+  if (waiting && placement.state === "any") return { full: "Waiting for a machine", short: "Any" };
   if (handingTo) return { full: `Handing over to ${handingTo}…`, short: `To ${handingTo}` };
   if (placement.state === "any") return { full: "Run on any machine", short: "Any" };
   if (placement.state === "will" && placement.picked) {
@@ -604,18 +687,19 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
   switch (placement.state) {
     case "here":
       return null;
-    case "any": {
-      const whose =
-        placement.source === "task" ? "" : placement.source === "epic" ? ", as its epic says" : ", as its project says";
-      return `Runs on any machine${whose}: when Sail or a session starts it, the board picks a ready machine with room, and the task goes there. Until then it stays on this board.`;
-    }
+    case "any":
+      return (
+        `Runs on any machine${whoseChoice(placement.source)}: when Sail or a session starts it, the board picks a ` +
+        `ready machine with room, and the task goes there. Until then it stays on this board.${lostText(placement.lost)}`
+      );
     case "will": {
       const name = placement.machine.name;
       if (placement.picked) {
-        return `Going to ${name}: the board picked it to run this task, and hands it over now.`;
+        const why = placement.reason ? ` (${placement.reason})` : "";
+        return `Going to ${name}: the board picked it to run this task${why}, and hands it over now.${lostText(placement.lost)}`;
       }
       if (placement.inCloud) {
-        return `Runs on ${name}: it goes there when Sail or a session starts it. Until then it stays on this board, and you can choose another machine.`;
+        return `Runs on ${name}${whoseChoice(placement.source)}: it goes there when Sail or a session starts it. Until then it stays on this board, and you can choose another machine.`;
       }
       const when = placement.atLaunch
         ? `Runs on ${name}: a session started on it from here hands it over first, and Sail starts it there.`
@@ -965,6 +1049,14 @@ export function withMoveT3Branch(
     taskBranches: withTaskBranch(options.taskBranches, branch),
   };
 }
+/** Whose choice a cloud board's task follows, after its machine: nothing for its own. */
+const whoseChoice = (source: RunOnSource | undefined): string =>
+  source === "epic" ? ", as its epic says" : source === "project" ? ", as its project says" : "";
+
+/** The machines that dropped out before starting the task, so the board picked again. */
+const lostText = (lost: readonly string[] | undefined): string =>
+  lost?.length ? ` ${listText([...lost])} dropped out before starting it, so the board picked again.` : "";
+
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A machine's tasks at once after one press of − or +, held to what the board takes (SailLimits.maxConcurrent). */
