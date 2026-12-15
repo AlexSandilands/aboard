@@ -10,11 +10,13 @@ import { z } from "zod";
 import { AppError } from "../errors.ts";
 import { defaultRunGh, GhError, type RunGh } from "./gh.ts";
 import {
+  branchNameProblem,
   isTransientHostError,
   StaleReviewError,
   toAppError,
   type RateLimitHit,
   type GitHost,
+  type HostBranch,
   type MergeTarget,
   type PostedReview,
   type RepoAt,
@@ -222,6 +224,25 @@ const CREATE_PR_MUTATION = `mutation CreatePullRequest($input: CreatePullRequest
 const CreatedPr = z.object({
   createPullRequest: z.object({ pullRequest: z.object({ number: z.number(), url: z.string() }) }),
 });
+// An epic's integration branch, made through the API where there is no checkout (a cloud server).
+const EPIC_BRANCH_QUERY = `query EpicBranch($owner: String!, $name: String!, $ref: String!) {
+  repository(owner: $owner, name: $name) {
+    id
+    defaultBranchRef { name target { oid } }
+    ref(qualifiedName: $ref) { name }
+  }
+}`;
+const EpicBranchData = z.object({
+  repository: z.object({
+    id: z.string(),
+    // Null in an empty repository, which has no commit to start from.
+    defaultBranchRef: z.object({ name: z.string(), target: z.object({ oid: z.string() }).nullish() }).nullish(),
+    ref: z.object({ name: z.string() }).nullish(),
+  }),
+});
+const CREATE_REF_MUTATION = `mutation CreateRef($input: CreateRefInput!) {
+  createRef(input: $input) { ref { name } }
+}`;
 const PR_ID_QUERY = `query PullRequestId($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { id } }
 }`;
@@ -809,6 +830,42 @@ export function createGithubHost(
         );
         if (!created.success) throw new Error("GitHub returned an unexpected PR shape");
         return { ...created.data.createPullRequest.pullRequest, created: true };
+      });
+    },
+    async ensureBranch(at, branch) {
+      const problem = branchNameProblem(branch);
+      if (problem) throw new AppError("VALIDATION", `${branch} isn't a branch name git takes: ${problem}`);
+      await requireSignedIn(at.host);
+      const [owner, name] = splitRepo(at.repo);
+      const read = async () => {
+        const parsed = EpicBranchData.safeParse(
+          await api.graphql(at, EPIC_BRANCH_QUERY, { owner, name, ref: `refs/heads/${branch}` }),
+        );
+        if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+        return parsed.data.repository;
+      };
+      return asAppError(async (): Promise<HostBranch> => {
+        const repository = await read();
+        const base = repository.defaultBranchRef;
+        if (!base?.target) {
+          throw new AppError("VALIDATION", `${at.repo} is empty: it has no default branch to start the branch from`);
+        }
+        if (base.name === branch) {
+          throw new AppError("VALIDATION", `The epic's branch can't be the default branch (${base.name})`);
+        }
+        const found = { branch, defaultBranch: base.name, created: false };
+        if (repository.ref) return found;
+        try {
+          // A new ref only: GitHub refuses one that exists rather than move it.
+          await api.graphql(at, CREATE_REF_MUTATION, {
+            input: { repositoryId: repository.id, name: `refs/heads/${branch}`, oid: base.target.oid },
+          });
+        } catch (error) {
+          // Made by someone else since the read: theirs is used, as a branch that was already there is.
+          if ((await read().catch(() => null))?.ref) return found;
+          throw error;
+        }
+        return { ...found, created: true };
       });
     },
     async setPrBody(ref, body) {
