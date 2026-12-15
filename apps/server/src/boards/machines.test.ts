@@ -378,6 +378,16 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     // And the limits it set are the machine's, for every board.
     expect(main.services.sail.machineLimits(theirs.id)).toMatchObject({ limits: sideLimits, own: true, shared: true });
     expect(main.services.sail.machineLimits(ours.id).own).toBe(false);
+
+    // What a board set for itself stays over a restart, as do the machine's.
+    other.integrations.fleet.setForBoard(theirs.id, side, { limits: { maxConcurrent: 2 } });
+    await server.close();
+    server = await start({ homeDir: config.homeDir, dbPath: config.dbPath });
+    expect(boardCtx(server, side).services.sail.machineLimits(theirs.id)).toMatchObject({
+      limits: sideLimits,
+      here: { maxConcurrent: 2 },
+    });
+    expect(boardCtx(server, home).services.sail.machineLimits(theirs.id).here.maxConcurrent).toBe(4);
   });
 
   it("has one set of limits for every board, under which each board can ask for less for itself", async () => {
