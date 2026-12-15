@@ -9,6 +9,7 @@ import {
   effectiveVariables,
   epicArmKey,
   type MachineCapability,
+  type SailLimits,
   type MachineProjectState,
   type NotifyInput,
   type ServerRole,
@@ -158,7 +159,7 @@ export interface ServiceDeps {
     /** The wrong join codes every board here counts together. */
     wrongCodes: FailureLimit;
     /** The server's machines, which work for every board here (ADR 0037). */
-    machines?: Pick<SharedMachines, "changedOn" | "ready">;
+    machines?: Pick<SharedMachines, "changedOn" | "ready" | "limitsOf" | "setTotals">;
   };
   /** The repository a folder's `origin` names, read on the spot; a runner uses it for projects made there. */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
@@ -390,6 +391,15 @@ export function createServices(deps: ServiceDeps): Services {
     automations,
     agents: !inCloud,
     ...(shared ? { agentsElsewhere: shared.agentsElsewhere } : {}),
+    ...(sharedMachines
+      ? {
+          sharedLimits: {
+            ready: () => sharedMachines.ready(),
+            of: (machineId: string) => sharedMachines.limitsOf(machineId, shared.boardId),
+            setTotals: (machineId: string, limits: SailLimits | null) => sharedMachines.setTotals(machineId, limits),
+          },
+        }
+      : {}),
     notifications,
     workPlaces,
     services: () => all!,

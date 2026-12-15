@@ -28,6 +28,7 @@ import {
   type Machine,
   type MachineBoardInput,
   type MachineBoardState,
+  type SailLimitsOverride,
   type MachineCapability,
   type MachineInstall,
   type MachineCheckout,
@@ -99,6 +100,7 @@ export interface FleetDeps {
     worksHere(machineId: string): boolean;
     list(machineId: string): MachineBoardState[] | null;
     set(machineId: string, boardId: string, on: boolean): void;
+    setLimits(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
   };
   log?: Logger;
 }
@@ -993,13 +995,14 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       forgetHere(machine);
     },
 
-    setForBoard(id, boardId, { on }) {
+    setForBoard(id, boardId, { on, limits }) {
       const machine = fleet().get(id);
       const boards = deps.boards?.list(id);
       if (!deps.boards || !boards)
         throw new AppError("CONFLICT", "This server has one board, which every machine works for.");
       if (!boards.some((b) => b.id === boardId)) throw new AppError("NOT_FOUND", `Board not found: ${boardId}`);
-      deps.boards.set(id, boardId, on);
+      if (on !== undefined) deps.boards.set(id, boardId, on);
+      if (limits !== undefined) deps.boards.setLimits(id, boardId, limits);
       return compose(fleet().get(machine.id));
     },
 

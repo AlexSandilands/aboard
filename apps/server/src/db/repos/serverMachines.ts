@@ -1,4 +1,4 @@
-import { MachineRoute, SailLimits } from "@repo/contracts";
+import { MachineRoute, SailLimits, SailLimitsOverride } from "@repo/contracts";
 import { z } from "zod";
 import { parseJson } from "../database.ts";
 import type { MachineRecord } from "./fleet.ts";
@@ -123,15 +123,15 @@ export function createServerMachinesRepo(sql: Sql) {
       );
     },
     /** A board's own limits on the machine, under the machine's; null while it follows the machine. */
-    boardLimits(machineId: string, boardId: string): SailLimits | null {
+    boardLimits(machineId: string, boardId: string): SailLimitsOverride | null {
       const row = sql.get<{ v: string | null }>(
         "SELECT sail_limits_json AS v FROM machine_boards WHERE machine_id = ? AND board_id = ?",
         machineId,
         boardId,
       );
-      return SailLimits.safeParse(parseJson(row?.v ?? null)).data ?? null;
+      return SailLimitsOverride.safeParse(parseJson(row?.v ?? null)).data ?? null;
     },
-    setBoardLimits(machineId: string, boardId: string, limits: SailLimits | null): void {
+    setBoardLimits(machineId: string, boardId: string, limits: SailLimitsOverride | null): void {
       sql.run(
         `INSERT INTO machine_boards (machine_id, board_id, sail_limits_json) VALUES (?, ?, ?)
          ON CONFLICT(machine_id, board_id) DO UPDATE SET sail_limits_json = excluded.sail_limits_json`,

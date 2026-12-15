@@ -3,6 +3,7 @@ import { DEFAULT_RUNNER_PORT } from "./desktop.ts";
 import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
 import { ServerRole } from "./schemas.ts";
+import { SailLimitsOverride } from "./sailLimits.ts";
 import { TimeZone } from "./timeZone.ts";
 
 // The machine API: what a board (bridge) and a runner on another machine say to each other
@@ -594,11 +595,19 @@ export const MachineBoardState = z.object({
   name: z.string(),
   /** Whether the machine takes new work from it. Switched off, it still finishes what it holds for it. */
   on: z.boolean(),
+  /** What the board set of the machine's limits for itself; null while it goes by the machine's. */
+  limits: SailLimitsOverride.nullable(),
 });
 export type MachineBoardState = z.infer<typeof MachineBoardState>;
 
-/** `PUT /api/fleet/:id/boards/:boardId`: whether the machine works for that board. */
-export const MachineBoardInput = z.object({ on: z.boolean() });
+/**
+ * `PUT /api/fleet/:id/boards/:boardId`: whether the machine works for that board, and the board's own limits on it
+ * (null: back to the machine's).
+ */
+export const MachineBoardInput = z.object({
+  on: z.boolean().optional(),
+  limits: SailLimitsOverride.nullable().optional(),
+});
 export type MachineBoardInput = z.infer<typeof MachineBoardInput>;
 
 export const Machine = z.object({

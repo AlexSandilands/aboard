@@ -186,7 +186,7 @@ export function machineRoom(services: Services, machineId: string, now: Date): n
   );
   const { active } = sail.usage(agentKeys(services), new Date(0).toISOString(), machineId);
   const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
-  return Math.max(0, sail.machineLimits(machineId).limits.maxConcurrent - taken);
+  return Math.max(0, sail.machineLimits(machineId).here.maxConcurrent - taken);
 }
 
 /** The first of `candidates` each machine has room for, in their order. */

@@ -15,6 +15,7 @@ import {
   repositoryAt,
   planningSessionLabel,
   type SailRun,
+  type SailLimitsOverride,
   type StartSessionInput,
   type Project,
   type T3ThreadRef,
@@ -866,6 +867,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             worksHere: (machineId: string) => shared.worksFor(machineId, deps.server!.boardId),
             list: (machineId: string) => shared.boardsOf(machineId),
             set: (machineId: string, boardId: string, on: boolean) => shared.setWorksFor(machineId, boardId, on),
+            setLimits: (machineId: string, boardId: string, limits: SailLimitsOverride | null) =>
+              shared.setOverride(machineId, boardId, limits),
           },
         }
       : {}),

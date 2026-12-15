@@ -93,7 +93,7 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
 export function machineAgentHold(s: Services, machineId: string, at: Date): AgentHold | null {
   const usage = usageAt(s, at, machineId);
   return holdOf(
-    s.sail.machineLimits(machineId).limits,
+    s.sail.machineLimits(machineId).here,
     { ...usage, active: usage.active + machineWorkingAgents(s, machineId, at) },
     at,
     zoneOf(s, machineId),

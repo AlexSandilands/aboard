@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { MachineBoardState, PairedBoard } from "@repo/contracts";
+import type { MachineBoardState, PairedBoard, SailLimits, SailLimitsOverride } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
@@ -62,6 +62,19 @@ export interface SharedMachines {
   boardsOf(machineId: string): MachineBoardState[] | null;
   /** Switches the machine on or off for a board. Off, it finishes what it holds for it and takes nothing new. */
   setWorksFor(machineId: string, boardId: string, on: boolean): void;
+  /**
+   * The machine's Sail limits for every board together, and what the board set of them for itself; null when it isn't
+   * on the list. `totals` is null while the machine has none of its own and the default board doesn't run: the board
+   * then goes by its own engine's.
+   */
+  limitsOf(
+    machineId: string,
+    boardId: string,
+  ): { totals: SailLimits | null; ownTotals: boolean; override: SailLimitsOverride | null } | null;
+  /** Sets the machine's limits for every board; null goes back to the default board's. */
+  setTotals(machineId: string, limits: SailLimits | null): void;
+  /** Sets what a board asks of the machine's limits for itself; null goes back to the machine's. */
+  setOverride(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
   /** The board was deleted: every machine is told to remove its store of it, now if it can be reached. */
   boardDeleted(boardId: string): void;
 }
@@ -80,6 +93,8 @@ export interface SharedMachinesDeps {
   nameOf: (boardId: string) => string;
   /** Who a board is to a machine that joins it: its id, and its machine name with the board's after it. */
   identityOf: (board: MachineBoard) => PairedBoard;
+  /** The default board's Sail limits, which a machine without its own goes by; null when it doesn't run. */
+  defaultLimits: () => SailLimits | null;
   log?: Logger;
 }
 
@@ -156,6 +171,14 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     return next;
   };
 
+  /** Every board sends the machine what its runs go by now, and shows it. */
+  const limitsChanged = (machineId: string): void => {
+    for (const board of deps.running()) {
+      board.ctx.services.sail.touch();
+      board.ctx.integrations.fleet.machinesChanged(machineId);
+    }
+  };
+
   const shared: SharedMachines = {
     identityFor,
     addressOn: (instanceId, board) => {
@@ -196,6 +219,10 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         for (const board of ordered) {
           for (const machine of board.ctx.services.fleet.list()) {
             const listed = repo.byInstance(machine.instanceId);
+            // The limits a board set for the machine become the machine's when it was that board's first, else that
+            // board's own share of them.
+            const limits = board.ctx.services.sail.machineLimits(machine.id);
+            if (listed?.id === machine.id && limits.own) repo.setBoardLimits(listed.id, board.id, limits.limits);
             if (listed) {
               // A second board's row for a machine that works for the first: it can't have worked for this one.
               if (listed.id !== machine.id) {
@@ -208,6 +235,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
             for (let n = 2; taken.has(name.toLowerCase()); n++)
               name = `${machine.name.slice(0, 80 - ` ${n}`.length)} ${n}`;
             repo.put({ ...sharedFieldsOf(machine), name, prefix: machine.prefix, knownAs: board.ctx.instanceId });
+            if (limits.own) repo.setSailLimits(machine.id, limits.limits);
           }
         }
         store.settings.set(TAKEN_IN_KEY, true);
@@ -239,7 +267,32 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       const boards = deps.running();
       if (boards.length < 2) return null;
       const off = repo.offBoards(machineId);
-      return boards.map(({ id }) => ({ id, name: deps.nameOf(id), on: !off.has(id) }));
+      return boards.map(({ id }) => ({
+        id,
+        name: deps.nameOf(id),
+        on: !off.has(id),
+        limits: repo.boardLimits(machineId, id),
+      }));
+    },
+
+    limitsOf(machineId, boardId) {
+      if (!repo.get(machineId)) return null;
+      const own = repo.sailLimits(machineId);
+      return {
+        totals: own ?? deps.defaultLimits(),
+        ownTotals: own !== null,
+        override: repo.boardLimits(machineId, boardId),
+      };
+    },
+    setTotals(machineId, limits) {
+      if (!repo.get(machineId)) return;
+      store.write(() => repo.setSailLimits(machineId, limits));
+      limitsChanged(machineId);
+    },
+    setOverride(machineId, boardId, limits) {
+      if (!repo.get(machineId)) return;
+      store.write(() => repo.setBoardLimits(machineId, boardId, limits));
+      limitsChanged(machineId);
     },
 
     boardDeleted(boardId) {

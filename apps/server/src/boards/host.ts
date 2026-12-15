@@ -7,6 +7,7 @@ import {
   boardBasePath,
   boardMachineName,
   linkedAgents,
+  limitsOf,
   linkMachineOf,
   machineNameFrom,
   nextBoardColor,
@@ -197,6 +198,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       instanceId: ctx.instanceId,
       name: boardLabel(ctx.services.settings.get().machineName, scope(id)),
     }),
+    defaultLimits() {
+      const first = machineBoards().find((board) => board.id === defaultId());
+      return first ? limitsOf(first.ctx.services.sail.engine()) : null;
+    },
     log,
   });
 

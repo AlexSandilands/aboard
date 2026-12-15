@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { DEVICES_PATH, type AddDeviceResult, type Machine } from "@repo/contracts";
+import { DEFAULT_SAIL_ENGINE, DEVICES_PATH, limitsOf, type AddDeviceResult, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
@@ -163,8 +163,8 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const off = other.integrations.fleet.setForBoard(machine.id, side, { on: false });
     expect(off.worksHere).toBe(false);
     expect(off.boards).toEqual([
-      { id: home, name: expect.any(String), on: true },
-      { id: side, name: "Side", on: false },
+      { id: home, name: expect.any(String), on: true, limits: null },
+      { id: side, name: "Side", on: false, limits: null },
     ]);
     // The home board's card says the same, and its own switch is still on.
     expect(machinesOn(boardCtx(server, home))[0]?.worksHere).toBe(true);
@@ -332,6 +332,11 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       createFleetRepo(createSql(db)).insert(machine);
       db.close();
     }
+    // The side board gave its machine limits of its own.
+    const sideLimits = { ...limitsOf(DEFAULT_SAIL_ENGINE), maxConcurrent: 4 };
+    const sideDbOpen = openDatabase(sideDb);
+    createFleetRepo(createSql(sideDbOpen)).setSailLimits(theirs.id, sideLimits);
+    sideDbOpen.close();
     createFleetSecrets(fleetSecretsPath(dirname(sideDb))).set(theirs.instanceId, {
       token: "side-token",
       tokenId: "t1",
@@ -368,5 +373,61 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machines.addressOn(theirs.instanceId, { id: side, instanceId: sideId })).toBe("");
     // The side board's token is the server's now.
     expect(machines.secrets.get(theirs.instanceId)?.token).toBe("side-token");
+    // And the limits it set are the machine's, for every board.
+    expect(main.services.sail.machineLimits(theirs.id)).toMatchObject({ limits: sideLimits, own: true, shared: true });
+    expect(main.services.sail.machineLimits(ours.id).own).toBe(false);
+  });
+
+  it("has one set of limits for every board, under which each board can ask for less for itself", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const machine = await until(() => {
+      const [found] = machinesOn(other);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+
+    // Until it has its own, the default board's.
+    main.services.sail.updateEngine({ maxConcurrent: 2 });
+    expect(other.services.sail.machineLimits(machine.id)).toMatchObject({ own: false, limits: { maxConcurrent: 2 } });
+
+    // Set on one board, they are the machine's on every board.
+    main.services.sail.setMachineLimits(machine.id, { maxConcurrent: 3, dailyRunCap: 20 });
+    expect(other.services.sail.machineLimits(machine.id)).toMatchObject({
+      own: true,
+      limits: { maxConcurrent: 3, dailyRunCap: 20 },
+      here: { maxConcurrent: 3, dailyRunCap: 20 },
+    });
+
+    // The side board asks for less, and more than the machine has gets it no more.
+    const evenings = { enabled: true, start: "20:00", end: "08:00" };
+    other.integrations.fleet.setForBoard(machine.id, side, {
+      limits: { maxConcurrent: 1, dailyRunCap: 50, quietHours: evenings },
+    });
+    expect(other.services.sail.machineLimits(machine.id).here).toEqual({
+      maxConcurrent: 1,
+      dailyRunCap: 20,
+      dailySpendCapUsd: null,
+      quietHours: evenings,
+    });
+    expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
+    expect(machinesOn(main)[0]!.boards?.find((b) => b.id === side)?.limits).toMatchObject({ maxConcurrent: 1 });
+
+    // The machine is told both: what the board's runs go by, and the machine's for all of them.
+    const config = other.services.sail.machineConfig(machine.id);
+    expect(config.engine).toMatchObject({ maxConcurrent: 1, quietHours: evenings });
+    expect(config.machineTotals).toMatchObject({ maxConcurrent: 3, dailyRunCap: 20 });
+
+    other.integrations.fleet.setForBoard(machine.id, side, { limits: null });
+    expect(other.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
   });
 });
