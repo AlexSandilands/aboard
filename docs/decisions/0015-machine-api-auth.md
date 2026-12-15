@@ -2,7 +2,7 @@
 
 Status: Accepted, amended by [0017](0017-board-hosts-a-runner.md) for a board that hosts a runner. Its rule that only the board
 calls is superseded by [0027](0027-runners-connect-outward.md): a runner may open the connection itself. Its one board per runner is one server per runner since
-[0037](0037-a-machine-works-for-every-board-of-one-server.md)
+[0038](0038-a-machine-works-for-every-board-of-one-server.md)
 
 Amends [0003](0003-localhost-guard.md), which stays the rule for everything else.
 

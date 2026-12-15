@@ -1014,6 +1014,9 @@ an older runner ignores it. What was last sent is kept per machine version, so a
 updated. An epic's own Sail switches go with its row when the last held task leaves it, so the runner applies the
 config it was last sent again (`runnerSail.reapply`) whenever a task comes into an epic.
 
+A board can't be [moved](board-moves.md) while a machine holds one of its tasks: the move names the machine, and the
+owner takes the task back first. Machines aren't moved with a board; they are added to the new board again.
+
 ### The change log
 
 On a runner, every write that touches a held task appends one entry to `change_log` before it commits
@@ -2457,7 +2460,7 @@ where the old one stopped. The first prefixed task to arrive fixes the machine's
 ### A machine for several boards
 
 A server with [several boards](boards.md) has one list of machines, and each works for every board
-([ADR 0037](../decisions/0037-a-machine-works-for-every-board-of-one-server.md)). Nobody connects or pairs again.
+([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)). Nobody connects or pairs again.
 
 **The server's list.** What is the machine's (its name, note, routes, credential or token, contact, limits) is in
 `server.sqlite` (`machines`, `db/repos/serverMachines.ts`), written by whichever board changed it and copied to the others
@@ -2778,7 +2781,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/service/definitions.ts` | The systemd unit and launchd plist                                   |
 | `packages/contracts/src/runnerInstall.ts` | The release's file names and URL, and the install script            |
 | `apps/server/src/services/fleet.ts`  | The machines a board is connected to, as stored; prefixes            |
-| `apps/server/src/boards/machines.ts`, `db/repos/serverMachines.ts` | The server's list of machines, which boards each works for, its limits and the boards on its computer (ADR 0037) |
+| `apps/server/src/boards/machines.ts`, `db/repos/serverMachines.ts` | The server's list of machines, which boards each works for, its limits and the boards on its computer (ADR 0038) |
 | `apps/server/src/runner/stores.ts`, `route.ts`, `share.ts` | A store for each board on the runner, which store an agent's call is for, what the other stores use of the machine |
 | `apps/server/src/runner/localBoards.ts` | The boards on the machine's own computer, in its process or the desktop app's |
 | `packages/contracts/src/machineBoards.ts`, `sailLimits.ts` | `/fleet/boards` and the owner's changes; a board's own limits under the machine's |

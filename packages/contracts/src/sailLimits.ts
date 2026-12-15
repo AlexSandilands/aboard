@@ -24,7 +24,7 @@ export const limitsOf = (engine: SailLimits): SailLimits => ({
 });
 
 /**
- * What a board sets of a machine's limits for itself, on a server with several boards (ADR 0037). Each number is a
+ * What a board sets of a machine's limits for itself, on a server with several boards (ADR 0038). Each number is a
  * ceiling under the machine's own, so a board can only ask for less; quiet hours, when set, are the board's instead.
  */
 export const SailLimitsOverride = SailLimits.partial();

@@ -105,6 +105,10 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 [Cortex](cortex.md#projects-by-repository) first refuses a board whose projects have folders or share a repository
 (`assertCloudDump`), here and when restoring from Settings.
 
+A [move](board-moves.md) builds a board through `restoreBoard` too, into a database of its own that is put on the list
+only once it is checked, and never into a board that is there. It runs the board's last git backup before the board
+leaves, and stops if that fails; the archived board isn't backed up after.
+
 The CLI refuses to restore while a server is running on the data dir. A running server writes `server.json`
 (its pid and URL) into the data dir and removes it on close; the CLI checks that URL's `/api/health`, so a
 file left by a crashed server doesn't block a restore.

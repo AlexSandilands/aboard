@@ -197,7 +197,7 @@ export interface SailService {
   /** The agents the other boards of this server have at work, which take the same computer's room (ADR 0033). */
   agentsElsewhere(): number;
   /**
-   * On a runner with a store for each of several boards (ADR 0037): the machine's limits for all of them and what the
+   * On a runner with a store for each of several boards (ADR 0038): the machine's limits for all of them and what the
    * other stores use; null anywhere else, and before the board has sent the limits.
    */
   machineShare(at: Date): (OthersOnMachine & { totals: SailLimits }) | null;
@@ -519,7 +519,7 @@ export function createSailService(
     /** The board's services, for an automation's `retryRefusal` that reads beyond the runs (Task sessions). */
     services?: () => Services;
     /**
-     * On a server with several boards, once its machines are its own (ADR 0037): their limits for every board, and
+     * On a server with several boards, once its machines are its own (ADR 0038): their limits for every board, and
      * what this board set of them for itself.
      */
     sharedLimits?: {

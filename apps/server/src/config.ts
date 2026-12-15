@@ -79,7 +79,7 @@ export interface Config {
   hostedBy?: string | null;
   /** With `hostedBy`: the instance ids of every board in that process, none of which it works for (ADR 0033). */
   besideBoards?: () => readonly string[];
-  /** With `hostedBy`: the boards of the server it runs inside, which it reports to the server it works for (ADR 0037). */
+  /** With `hostedBy`: the boards of the server it runs inside, which it reports to the server it works for (ADR 0038). */
   besideServer?: () => Boards | null;
   /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
   basePath?: string;
@@ -91,7 +91,7 @@ export interface Config {
   otherRunnerHome?: string;
   /**
    * A runner's: the data dir of this computer's board server (the desktop app's), whose boards it reports when that
-   * server runs in a process of its own (ADR 0037).
+   * server runs in a process of its own (ADR 0038).
    */
   boardHome?: string;
   /** A cloud server's, which doesn't start without it: who may sign in, and through what (ADR 0026). */

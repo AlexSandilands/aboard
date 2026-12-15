@@ -45,7 +45,7 @@ export const MachineSailConfig = z.object({
   paused: z.boolean(),
   engine: SailEngineSettings,
   /**
-   * The machine's limits for every board together, on a server with several (ADR 0037); `engine` then has this board's
+   * The machine's limits for every board together, on a server with several (ADR 0038); `engine` then has this board's
    * share. The runner holds its runs for all boards to these. Absent from a board that is the server's only one.
    */
   machineTotals: SailLimits.optional(),

@@ -53,7 +53,7 @@ export interface FleetService {
   /** A prefix no machine has, from `name`. */
   suggestPrefix(name: string): string;
   /**
-   * Takes up a machine of the server's list (boards/machines.ts, ADR 0037): what is the server's goes over this board's
+   * Takes up a machine of the server's list (boards/machines.ts, ADR 0038): what is the server's goes over this board's
    * row, which keeps what it heard and its own prefix. One new here gets the list's prefix if no machine has it here.
    */
   mirror(machine: ServerMachineRecord): MachineRecord;

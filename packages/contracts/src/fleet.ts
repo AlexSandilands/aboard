@@ -107,12 +107,12 @@ export const MachineCapability = z.enum([
   "detachedSessions",
   /**
    * Keeps a store for each board of the server it works for, and takes a call under `/b/<board id>/` to that board's
-   * (ADR 0037). Without it a machine works for the board it was paired with only.
+   * (ADR 0038). Without it a machine works for the board it was paired with only.
    */
   "boards",
   /**
    * `/fleet/boards*`: lists the boards on that machine's own computer and lets the server's owner make, rename,
-   * archive, restore and delete them there (ADR 0037).
+   * archive, restore and delete them there (ADR 0038).
    */
   "manageBoards",
 ]);
@@ -179,7 +179,7 @@ export type MachineSession = z.infer<typeof MachineSession>;
 
 export const FLEET_STATUS_PATH = "/fleet/status";
 /**
- * `DELETE /fleet/stores/:boardId`: the server deleted that board, so the machine removes its store of it (ADR 0037).
+ * `DELETE /fleet/stores/:boardId`: the server deleted that board, so the machine removes its store of it (ADR 0038).
  * The machine's, not a board's: sent without a board in front. 409 while the store still holds a task of the board.
  */
 export const FLEET_STORES_PATH = "/fleet/stores";
@@ -590,7 +590,7 @@ export const MachineConnection = z.enum(["connected", "connecting", "unreachable
 export type MachineConnection = z.infer<typeof MachineConnection>;
 
 /** A machine this board is connected to, with what was last seen of it and how it is reached now. */
-/** A board of the server, as a machine works for it (ADR 0037). */
+/** A board of the server, as a machine works for it (ADR 0038). */
 export const MachineBoardState = z.object({
   id: z.string(),
   name: z.string(),
@@ -672,11 +672,11 @@ export const Machine = z.object({
    * one's place now (null when it can). Null when no other has the name.
    */
   replaces: z.object({ id: z.string(), name: z.string(), refusal: z.string().nullable() }).nullable(),
-  /** Whether it takes new work from this board (ADR 0037). Switched off, it finishes what it holds for it. */
+  /** Whether it takes new work from this board (ADR 0038). Switched off, it finishes what it holds for it. */
   worksHere: z.boolean(),
   /** The boards of the server it may work for, this one among them; null on a server with one board. */
   boards: z.array(MachineBoardState).nullable(),
-  /** The boards on the machine's own computer, as it last reported them; null until it has (ADR 0037). */
+  /** The boards on the machine's own computer, as it last reported them; null until it has (ADR 0038). */
   localBoards: MachineLocalBoards.nullable(),
 });
 export type Machine = z.infer<typeof Machine>;

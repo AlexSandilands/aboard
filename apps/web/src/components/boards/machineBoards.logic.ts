@@ -1,5 +1,5 @@
 // The boards on connected machines' own computers, on the Boards page, and the boards a machine works for, on its card
-// (docs/features/boards.md#boards-on-other-machines, ADR 0037).
+// (docs/features/boards.md#boards-on-other-machines, ADR 0038).
 import {
   SAIL_LIMIT_KEYS,
   type Machine,

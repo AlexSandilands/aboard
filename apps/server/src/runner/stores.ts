@@ -17,7 +17,7 @@ import type { RunnerScope } from "./types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
 import { callNames, fromBrowser, toolCallOf } from "../http/hostedForward.ts";
 
-// A runner's stores (ADR 0037): one per board of the server it works for. The first is the store it always had, in its data
+// A runner's stores (ADR 0038): one per board of the server it works for. The first is the store it always had, in its data
 // dir, for the board it knows the server by; every other board's is in `boards/<board id>/`, and its calls come in under
 // `/b/<board id>`. Only this module opens, starts and stops them.
 

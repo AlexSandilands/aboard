@@ -214,6 +214,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "archive",
         "restore",
         "delete board",
+        "move board",
+        "cortex",
         "personal",
         "work",
         "where is it stored",

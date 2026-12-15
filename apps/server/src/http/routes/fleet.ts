@@ -62,14 +62,14 @@ export function registerFleetRoutes(app: Hono, { config, integrations, hostedRun
     "/api/fleet/:id",
     handle(async (c) => c.json(fleet.update(idParam(c), await parseBody(c, UpdateMachineInput)))),
   );
-  // Which boards of the server the machine works for (ADR 0037).
+  // Which boards of the server the machine works for (ADR 0038).
   app.put(
     "/api/fleet/:id/boards/:boardId",
     handle(async (c) =>
       c.json(fleet.setForBoard(idParam(c), c.req.param("boardId") ?? "", await parseBody(c, MachineBoardInput))),
     ),
   );
-  // The boards on the machine's own computer (ADR 0037): only the owner changes them, never a program's credential.
+  // The boards on the machine's own computer (ADR 0038): only the owner changes them, never a program's credential.
   app.post(
     "/api/fleet/:id/local-boards",
     boardsOwnerOnly(config),

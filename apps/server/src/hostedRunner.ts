@@ -38,7 +38,7 @@ export interface HostedServer {
   homeDir: string;
   port: number;
   ctx: AppContext;
-  /** Its store of each board it works for, the first one too (ADR 0037); `ctx` alone for one from before stores. */
+  /** Its store of each board it works for, the first one too (ADR 0038); `ctx` alone for one from before stores. */
   contexts?: () => AppContext[];
   close(): Promise<void>;
 }
@@ -48,7 +48,7 @@ export interface HostedRunnerDeps {
   board: Config;
   /** Every board of this server, none of which the runner works for. */
   boardInstanceIds: () => string[];
-  /** This server's boards, which the runner reports to the server it works for (ADR 0037). */
+  /** This server's boards, which the runner reports to the server it works for (ADR 0038). */
   boards?: () => Boards;
   /** The default board, whose T3 token the runner uses. The setting itself is the server's, the same on each board. */
   boardServices: () => Services;

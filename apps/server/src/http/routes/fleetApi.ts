@@ -198,7 +198,7 @@ export function registerFleetApiRoutes(
       path: checkout ? shortenHome(checkout, folders.home) : null,
       state: checkout === null ? "not-set-up" : existsSync(checkout) ? "ready" : "missing",
     }));
-  // A board the server deleted: its store here goes too (ADR 0037).
+  // A board the server deleted: its store here goes too (ADR 0038).
   app.delete(
     `${FLEET_STORES_PATH}/:boardId`,
     handle((c) => {
@@ -207,7 +207,7 @@ export function registerFleetApiRoutes(
       return noContent(c);
     }),
   );
-  // The boards on this computer, which the server's owner manages from there (ADR 0037). Each change goes through
+  // The boards on this computer, which the server's owner manages from there (ADR 0038). Each change goes through
   // their own server's rules, and every answer is the boards as they are then.
   const localBoards = () => integrations.runnerHost.localBoards();
   const boardsReport = async (): Promise<MachineBoardsReport> => {

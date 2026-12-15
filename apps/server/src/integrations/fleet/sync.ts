@@ -765,7 +765,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const taskId = task.id;
     const project = services().projects.get(task.projectId);
     const machine = services().fleet.get(machineId);
-    // Switched off for this board, it takes nothing new from it (ADR 0037).
+    // Switched off for this board, it takes nothing new from it (ADR 0038).
     if (deps.fleet.list().machines.find((m) => m.id === machineId)?.worksHere === false) {
       throw new AppError(
         "CONFLICT",

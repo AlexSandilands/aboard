@@ -142,7 +142,7 @@ it again (`http/hostedForward.ts`, [ADR 0017](decisions/0017-board-hosts-a-runne
 A runner's machine API, `/fleet/*` and the three routes kept under `/machine/*`, is what a board on another machine calls
 ([ADR 0015](decisions/0015-machine-api-auth.md), [Fleet](features/fleet.md#the-machine-api)). A server with several boards
 calls it under `/b/<board id>/` for every board but the one the machine knows it by, and the runner gives each its own
-store ([ADR 0037](decisions/0037-a-machine-works-for-every-board-of-one-server.md)):
+store ([ADR 0038](decisions/0038-a-machine-works-for-every-board-of-one-server.md)):
 
 - **Origin** must be absent: a browser is never a client.
 - **Host** must be an IP address, a local name or a `*.ts.net` name.

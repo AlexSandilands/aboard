@@ -11,7 +11,7 @@ import {
 import type { Services } from "../services/types.ts";
 
 /**
- * On a runner with a store for each of several boards (ADR 0037): what the other stores use of the machine. `waiting`
+ * On a runner with a store for each of several boards (ADR 0038): what the other stores use of the machine. `waiting`
  * is how many of them have tasks waiting to start, which take turns with this one when the machine is nearly full.
  */
 export interface OthersOnMachine {

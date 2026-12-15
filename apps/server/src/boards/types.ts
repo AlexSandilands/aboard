@@ -1,6 +1,7 @@
 import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
+import type { BoardMoves } from "./host.ts";
 import type { ServerData } from "../services/core.ts";
 import type { AppSignInCodes } from "../services/appSignIn.ts";
 import type { FailureLimit } from "../services/failureLimit.ts";
@@ -21,7 +22,7 @@ export interface ReadableBoard {
 }
 
 /** A board as a tool names it: cheap to read, whatever state it is in. */
-export interface BoardSummary extends Pick<ListedBoard, "id" | "name" | "state" | "error"> {}
+export interface BoardSummary extends Pick<ListedBoard, "id" | "name" | "state" | "error" | "moved"> {}
 
 /** The server's boards, for the routes and tools that act on more than their own. */
 export interface Boards {
@@ -75,8 +76,10 @@ export interface BoardScope extends ServerData {
   failedSignIns: FailureLimit;
   appSignIns: AppSignInCodes;
   priceList: PriceListState;
-  /** The server's machines, which work for every board here (ADR 0037). */
+  /** The server's machines, which work for every board here (ADR 0038). */
   machines: SharedMachines;
+  /** Moves of a board between this server and another (ADR 0037). */
+  moves: () => BoardMoves;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
 }

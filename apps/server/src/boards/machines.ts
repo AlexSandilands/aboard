@@ -21,7 +21,7 @@ import {
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { ServerStore } from "./store.ts";
 
-// The machines of a server with several boards (ADR 0037). A machine is the server's: one list in server.sqlite, one
+// The machines of a server with several boards (ADR 0038). A machine is the server's: one list in server.sqlite, one
 // credential or token, one connection, and it works for every board. Each board keeps a row of its own with the same id
 // in its `fleet` table, which its held tasks, its sync position and its runs point at, and which has what it last heard
 // from the machine and the prefix it numbers its tasks there with. What is the server's is written by whichever board
@@ -90,7 +90,7 @@ export interface SharedMachines {
   setLocalBoards(machineId: string, report: LocalBoardsReport, at: string): void;
 }
 
-/** What the server keeps of the boards on a machine's own computer (ADR 0037). */
+/** What the server keeps of the boards on a machine's own computer (ADR 0038). */
 export const LocalBoardsReport = z.object({
   boards: z.array(MachineLocalBoard),
   /** Whether their server ran when the machine said so. Not running, the boards are those it last reported. */

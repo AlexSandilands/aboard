@@ -7,7 +7,7 @@ import type { ProviderId } from "./providers.ts";
 // start. How busy the machine is isn't asked: it starts the task itself, once it has room.
 
 /**
- * `not-for-board`: switched off for this board (ADR 0037). `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
+ * `not-for-board`: switched off for this board (ADR 0038). `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
  * there. `t3`: T3 Code, the only provider in use, can't start threads there. `no-provider`: the board uses none, so no
  * machine can start anything.
  */

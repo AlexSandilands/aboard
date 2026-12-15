@@ -24,6 +24,7 @@ import { createClientMetadataReader, type ClientMetadataReader } from "./integra
 import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.ts";
 import type { ConnectorAccess } from "./services/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
+import { registerMoveRoutes } from "./http/routes/moves.ts";
 import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
 import type { SignInProvider } from "./integrations/signIn/types.ts";
@@ -65,7 +66,7 @@ export interface AppContext {
   server?: BoardScope;
   /** A runner's: the connection it opens to its board, when its user gave it one to connect to. */
   outward?: Outward;
-  /** A runner's store: what it knows of the runner's other stores, one for each board of the server (ADR 0037). */
+  /** A runner's store: what it knows of the runner's other stores, one for each board of the server (ADR 0038). */
   runner?: RunnerScope;
   /** A cloud server's sign-in service, when a test brings its own; made from the config unless set. */
   signInProvider?: SignInProvider;
@@ -184,6 +185,7 @@ export function createApp(ctx: AppContext): Hono {
   if (ctx.hostedRunner) registerHostedRunnerForwarding(app, ctx.hostedRunner, ctx.services);
   if (ctx.config.role !== "runner") {
     if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
+    registerMoveRoutes(app, ctx);
     registerDeviceRoutes(app, {
       config: ctx.config,
       devices,

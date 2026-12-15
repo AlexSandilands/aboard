@@ -73,7 +73,7 @@ function accessKeyOf(
 
 /**
  * `boardId` is this board, which a machine's credential is for; null on a server with no list of boards. Once the
- * machines are the server's (`machinesShared`, ADR 0037), a machine's credential is for every board, and `boardId` only
+ * machines are the server's (`machinesShared`, ADR 0038), a machine's credential is for every board, and `boardId` only
  * says where it was made.
  */
 export function createDevicesService(

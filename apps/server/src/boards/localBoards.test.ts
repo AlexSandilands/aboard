@@ -9,7 +9,7 @@ import { writeServerFile } from "../serverFile.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 
-// The boards on a machine's own computer (ADR 0037): the machine reports them, the server keeps the last report, and its
+// The boards on a machine's own computer (ADR 0038): the machine reports them, the server keeps the last report, and its
 // owner changes them there, by that computer's rules.
 
 const cleanups: Array<() => Promise<void> | void> = [];

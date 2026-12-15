@@ -99,7 +99,7 @@ export interface LocalBoard {
   workInFlight(): number;
   /** Why an agent on this machine couldn't reach the runner's tasks through that board's MCP; null when it can. */
   agentMcp(): Promise<string | null>;
-  /** Its boards, which the runner reports to the server it works for (ADR 0037). */
+  /** Its boards, which the runner reports to the server it works for (ADR 0038). */
   boards: Boards | null;
 }
 
@@ -111,7 +111,7 @@ export interface RunnerHost {
   besideBoard(board: () => LocalBoard | null): void;
   /**
    * The boards on this computer: of the board server in this process, or of the desktop app's in its own. Null while none
-   * runs (ADR 0037).
+   * runs (ADR 0038).
    */
   localBoards(): Promise<LocalBoards | null>;
   logins: LoginDetector;
@@ -132,7 +132,7 @@ export interface RunnerHost {
    * commands and scripts the board started, which an update or a restart would cut short just the same.
    */
   workInFlight(): number;
-  /** The same for every store of the machine (ADR 0037): what an update or a restart waits for. */
+  /** The same for every store of the machine (ADR 0038): what an update or a restart waits for. */
   machineWorkInFlight(): number;
   /** Registers how the server is stopped so its service starts it again, after an update. */
   onRestart(restart: () => void): void;

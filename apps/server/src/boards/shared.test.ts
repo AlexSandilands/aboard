@@ -230,7 +230,7 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       fetch(`${s.server.url}${path}`, { headers: { authorization: `Bearer ${joined.token}` } });
     expect(await read(connect("/fleet/connect"))).toMatchObject({ board: { instanceId: personal.instanceId } });
     expect((await connect(`/b/${id}/fleet/connect`)).status).toBe(200);
-    // A machine works for every board of the server (ADR 0037), so its credential is good on each.
+    // A machine works for every board of the server (ADR 0038), so its credential is good on each.
     const main = s.host.defaultId();
     expect((await connect(`/b/${main}/fleet/connect`)).status).toBe(200);
     // One list of devices, whichever board's page shows it.

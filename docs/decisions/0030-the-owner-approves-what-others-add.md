@@ -1,6 +1,7 @@
 # 0030 On a cloud board nothing starts on a task the owner hasn't approved
 
-Status: Accepted
+Status: Accepted. Amended by [0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md): the tasks of a board
+the owner moves to the cloud count as approved by the move.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
 

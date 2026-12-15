@@ -5,7 +5,7 @@ import type { MachineRecord } from "./fleet.ts";
 import type { Sql } from "./sql.ts";
 
 /**
- * What of a machine is the server's and the same on every board (ADR 0037). Not its prefix: a board numbers the tasks
+ * What of a machine is the server's and the same on every board (ADR 0038). Not its prefix: a board numbers the tasks
  * it hands the machine with one free there, and two boards may each have a machine's tasks with the same one already.
  */
 export const SHARED_MACHINE_FIELDS = ["id", "instanceId", "name", "routes", "note", "replacedAt", "createdAt"] as const;

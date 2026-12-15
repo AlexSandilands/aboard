@@ -17,7 +17,7 @@ import { useSetMachineBoard } from "~/state/fleet";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { Hint, Part } from "./parts";
 
-// The boards of the server a machine works for, on its card (ADR 0037, mockup layout 2): the machine's limits in the
+// The boards of the server a machine works for, on its card (ADR 0038, mockup layout 2): the machine's limits in the
 // first row, shared by every board, then a row for each board with its switch and the limits it sets for itself. An
 // empty cell follows the machine, whose value shows in it in gray.
 

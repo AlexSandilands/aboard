@@ -218,6 +218,8 @@ export interface IntegrationOverrides {
   bucketFetch?: typeof fetch;
   /** Asks GitHub whether a cloud server's backup repository is public. */
   backupFetch?: typeof fetch;
+  /** Reaches the Cortex a board moves to or from (ADR 0037). */
+  moveFetch?: typeof fetch;
   /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
   backupSsh?: string;
   openSocket?: OpenSocket;
@@ -827,7 +829,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // On a server with several boards the machines are the server's: one token or credential and one connection each,
-  // whichever board uses them (ADR 0037).
+  // whichever board uses them (ADR 0038).
   const shared = deps.server?.machines;
   const fleetSecrets =
     overrides.fleet?.secrets ??
@@ -1140,7 +1142,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         machine: () => thisMachine().name,
         log: overrides.log ?? console,
       },
-      // A store of another board on this machine (ADR 0037) gives its sessions its own address.
+      // A store of another board on this machine (ADR 0038) gives its sessions its own address.
       mcpUrl: () => boardMcpUrl(deps.config),
       // The desktop app's server has a token, and the runner it hosts has the same.
       mcpToken: () => deps.config.token ?? null,

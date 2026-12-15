@@ -19,7 +19,7 @@ import { SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore } from "./store.ts";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 
-// The machines of a server with several boards (ADR 0037): one list, one connection, a store for each board there.
+// The machines of a server with several boards (ADR 0038): one list, one connection, a store for each board there.
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -237,7 +237,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
   });
 
   it("works for the board it was paired with only while it runs a version from before stores, and says so elsewhere", async () => {
-    // A runner from before ADR 0037 doesn't say `boards`.
+    // A runner from before ADR 0038 doesn't say `boards`.
     const at = CAPABILITIES.indexOf("boards");
     CAPABILITIES.splice(at, 1);
     cleanups.push(() => void CAPABILITIES.splice(at, 0, "boards"));

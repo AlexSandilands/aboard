@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BoardId, CreateBoardInput, ListedBoard, UpdateBoardInput } from "./boards.ts";
 
-// The boards on a machine's own computer (ADR 0037): the desktop app's, or those of the local server the machine's
+// The boards on a machine's own computer (ADR 0038): the desktop app's, or those of the local server the machine's
 // service runs. The machine reports them, and the owner manages them from the server it works for.
 
 /**
@@ -23,6 +23,7 @@ export const MachineLocalBoard = ListedBoard.pick({
   lastUsedAt: true,
   archivedAt: true,
   taskCount: true,
+  moved: true,
 });
 export type MachineLocalBoard = z.infer<typeof MachineLocalBoard>;
 

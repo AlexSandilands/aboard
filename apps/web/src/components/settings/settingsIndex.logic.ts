@@ -865,6 +865,24 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Make another board with its own projects, tasks, settings and Sail, such as one for personal things.",
     ["add", "create", "another", "second", "personal", "work", "separate"],
   ),
+  draft(
+    "integrations.boards.move",
+    "Move board",
+    "Move a board between this computer and Cortex: copied whole, then the copy it leaves is turned off.",
+    ["cortex", "cloud", "migrate", "transfer", "copy", "server", "move to cortex", "move from cortex"],
+  ),
+  draft(
+    "integrations.boards.move-board",
+    "Move a board to Cortex or from it",
+    "Copies a board whole to the other server and turns this copy off, so its agents carry on there.",
+    ["cortex", "cloud", "migrate", "transfer", "upload", "download", "delete the old board"],
+  ),
+  draft(
+    "integrations.boards.move-progress",
+    "Board move",
+    "Where a move stands, with Try again, Cancel and the link to the new board once it is done.",
+    ["cortex", "moving", "progress", "cancel", "retry", "failed"],
+  ),
   // Integrations › Model prices
   draft(
     "integrations.model-prices.fetch",

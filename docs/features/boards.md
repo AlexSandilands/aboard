@@ -12,7 +12,7 @@ the server's. With one board nothing shows that there could be more, apart from 
 
 | Where                                | What                                                                                  |
 | ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `<data dir>/server.sqlite`           | The list of boards, devices, machines (ADR 0037) and the server's settings (`SERVER_SETTINGS`) |
+| `<data dir>/server.sqlite`           | The list of boards, devices, machines (ADR 0038) and the server's settings (`SERVER_SETTINGS`) |
 | `<data dir>/data.sqlite`, and beside it | The first board: the one the server had before it could hold several               |
 | `<data dir>/boards/<id>/`            | Every other board, with the same files                                                |
 
@@ -85,9 +85,14 @@ row that asked. A delete is typed, and the question says what goes and which cop
 
 Below the server's own, a group for each connected machine lists the boards on its computer as it last reported them
 (`MachineBoardsSection`, `machineBoards.logic.ts`), and changes them through the machine
-([fleet](fleet.md#the-boards-on-a-machines-computer), ADR 0037): grayed out with when it was last seen while it is
+([fleet](fleet.md#the-boards-on-a-machines-computer), ADR 0038): grayed out with when it was last seen while it is
 offline, and every question naming the machine. A machine's card on the Fleet page has which boards it works for and
 each one's own limits ([a machine for several boards](fleet.md#a-machine-for-several-boards)).
+
+A board a move archived ([Moving a board](board-moves.md)) carries `moved` (`{state, to, at}`) on the list: its row says
+**Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it moves, and
+**Turn back on…** warns that the two copies go their own ways. Turned back on while it moves, the move stops; that is
+also the way out of a move that ended without settling with Cortex. Below the list, **Move board** starts and follows a move.
 
 ### The list's API
 
@@ -131,6 +136,7 @@ board that was archived meanwhile catches up when it is restored.
   `READ_TOOLS` in `guardArchivedBoard`. What writes past them is stopped by the database, after it acted elsewhere.
 - Opening a board's database makes one that isn't there. Look first: a board whose file is missing says so.
 - Only the routes named in `SERVERS_OWN` (`http/routes/boards.ts`) write for the server on an archived board.
+- A board a move archived refuses with `movedRefusal` (contracts `boards.ts`), which says where it went.
 
 ## Tests
 

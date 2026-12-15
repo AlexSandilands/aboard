@@ -12,7 +12,7 @@ import { AppError } from "../errors.ts";
 import { messageOf } from "../integrations/util.ts";
 
 /**
- * The boards on the machine's own computer (ADR 0037), which the server it works for lists and its owner manages: those
+ * The boards on the machine's own computer (ADR 0038), which the server it works for lists and its owner manages: those
  * of a board server in this process (the service's local server, or the board that hosts this runner), or of the
  * desktop app's, in a process of its own. Each change goes through that server's own rules, as if its page asked.
  */

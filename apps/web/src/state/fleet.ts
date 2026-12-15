@@ -80,7 +80,7 @@ export function useRemoveMachine() {
 }
 
 /**
- * Changes a board on the machine's own computer (ADR 0037). Where it was asked shows a refusal itself, so this raises no
+ * Changes a board on the machine's own computer (ADR 0038). Where it was asked shows a refusal itself, so this raises no
  * toast; the list follows with `fleet.changed`.
  */
 export function useChangeMachineBoard() {

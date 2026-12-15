@@ -9,7 +9,7 @@ import { ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
 
 /** What an archived board still answers when something is changed: the server's own, which isn't the board's to refuse. */
-const SERVERS_OWN = /^\/(?:api\/(?:boards|devices|session|runner)|auth)(?:\/|$)/;
+const SERVERS_OWN = /^\/(?:api\/(?:boards|devices|session|runner|moves)|auth)(?:\/|$)/;
 
 /** Keeps when a board was last used, and refuses changes to an archived one before a route starts on them. */
 export function registerBoardRules(app: Hono, server: BoardScope): void {
@@ -27,7 +27,7 @@ export function registerBoardRules(app: Hono, server: BoardScope): void {
 }
 
 /**
- * Lets only the owner change boards, this server's or those on a machine's computer (ADR 0037): on a cloud server the
+ * Lets only the owner change boards, this server's or those on a machine's computer (ADR 0038): on a cloud server the
  * signed-in browser, on a computer a page of this server. The guard has checked that an `Origin` is this server's own;
  * a browser sends one with every write, and curl and an agent don't.
  */

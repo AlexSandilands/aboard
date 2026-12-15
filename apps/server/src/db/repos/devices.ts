@@ -73,7 +73,7 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
     deleteOfBoard(boardId: string): void {
       sql.run("DELETE FROM devices WHERE board_id = ?", boardId);
     },
-    /** The machines' credentials of a board that goes, which work for the server's other boards too (ADR 0037). */
+    /** The machines' credentials of a board that goes, which work for the server's other boards too (ADR 0038). */
     moveOfBoard(from: string, to: string): void {
       sql.run("UPDATE devices SET board_id = ? WHERE board_id = ?", to, from);
     },

@@ -1,4 +1,4 @@
-import { typedBoardName, type BoardList, type ListedBoard } from "@repo/contracts";
+import { typedBoardName, type BoardList, type BoardMove, type ListedBoard } from "@repo/contracts";
 import { PencilIcon, PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
@@ -8,6 +8,7 @@ import {
   boardGroups,
   boardPlace,
   deleteText,
+  movedRestoreWarning,
   nameProblem,
 } from "~/components/boards/boards.logic";
 import { HueSwatches } from "~/components/labels/HueSwatches";
@@ -156,6 +157,27 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
   );
 }
 
+/** A board a move archived goes its own way once it is turned back on, so that is asked first. */
+function TurnBackOnCallout({ board, moved, onDone }: { board: ListedBoard; moved: BoardMove; onDone: () => void }) {
+  const restore = useRestoreBoard();
+  return (
+    <Callout tone="warning">
+      <p>
+        <strong className="font-semibold">Turn {board.name} back on?</strong> {movedRestoreWarning(moved)}
+      </p>
+      <Refusal error={restore.error} />
+      <div className="flex flex-wrap gap-2">
+        <Button size="xs" disabled={restore.isPending} onClick={() => restore.mutate(board.id, { onSuccess: onDone })}>
+          Turn it back on
+        </Button>
+        <Button size="xs" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </Callout>
+  );
+}
+
 const Refusal = ({ error }: { error: Error | null }) =>
   error ? (
     <p role="alert" className="font-medium text-destructive-foreground">
@@ -164,12 +186,12 @@ const Refusal = ({ error }: { error: Error | null }) =>
   ) : null;
 
 function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
-  const [doing, setDoing] = useState<"rename" | "archive" | "delete" | null>(null);
+  const [doing, setDoing] = useState<"rename" | "archive" | "delete" | "turn-on" | null>(null);
   const restore = useRestoreBoard();
   const inCloud = useInCloud();
   const can = boardActions(board, list);
   const done = () => setDoing(null);
-  const toggle = (what: "archive" | "delete") => setDoing(doing === what ? null : what);
+  const toggle = (what: "archive" | "delete" | "turn-on") => setDoing(doing === what ? null : what);
   const archived = board.state === "archived";
   return (
     <li className="flex flex-col gap-2 py-1.5">
@@ -220,8 +242,14 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
             </Button>
           ) : null}
           {can.restore || can.retry ? (
-            <Button size="xs" variant="outline" disabled={restore.isPending} onClick={() => restore.mutate(board.id)}>
-              {can.retry ? (restore.isPending ? "Trying…" : "Try again") : "Restore"}
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={restore.isPending}
+              aria-expanded={board.moved && can.restore ? doing === "turn-on" : undefined}
+              onClick={() => (board.moved && can.restore ? toggle("turn-on") : restore.mutate(board.id))}
+            >
+              {can.retry ? (restore.isPending ? "Trying…" : "Try again") : board.moved ? "Turn back on…" : "Restore"}
             </Button>
           ) : null}
           {can.archive ? (
@@ -252,6 +280,9 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
         <Callout tone="error">
           <p className="break-words">{restore.error?.message ?? board.error}</p>
         </Callout>
+      ) : null}
+      {doing === "turn-on" && can.restore && board.moved ? (
+        <TurnBackOnCallout board={board} moved={board.moved} onDone={done} />
       ) : null}
       {doing === "archive" && can.archive ? <ArchiveCallout board={board} onDone={done} /> : null}
       {doing === "delete" && can.delete ? <DeleteCallout board={board} onDone={done} /> : null}
@@ -324,7 +355,7 @@ export function BoardsSection() {
   );
 }
 
-/** The boards on each connected machine's own computer, a group for each, as the machine last said (ADR 0037). */
+/** The boards on each connected machine's own computer, a group for each, as the machine last said (ADR 0038). */
 function OtherMachines({ canManage }: { canManage: boolean }) {
   const places = machinePlaces(useFleet().data?.machines ?? []);
   if (places.length === 0) return null;

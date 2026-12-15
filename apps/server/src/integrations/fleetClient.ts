@@ -330,7 +330,7 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
     async request(target, path, init = {}, options = {}) {
       // As the runner will read it: `/fleet/../api/board` is not a machine path, and a token goes to no other.
       const { pathname, search, host } = new URL(path, "http://machine.invalid");
-      // A board's store there has its own address in front (ADR 0037).
+      // A board's store there has its own address in front (ADR 0038).
       const { path: onBoard } = splitBoardPath(pathname);
       if (host !== "machine.invalid" || !(onBoard.startsWith("/fleet/") || onBoard === FLEET_UPDATE_PATH)) {
         throw new Error(`${path} is not a machine API path`);

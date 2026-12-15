@@ -176,6 +176,9 @@ Open the address and sign in. It is the board you know, with a few differences:
 
 A server can hold [several boards](boards.md), all opened with the same sign-in.
 
+To bring the board you have on your computer, [move it](boards.md#move-a-board-to-a-server-you-host-or-back): it is
+copied whole, images included, and the copy on your computer is turned off. A board here can move back the same way.
+
 ### Terminal sessions
 
 The server has no terminal, so a session you start from a task's hand-off menu runs on the machine that holds the task,

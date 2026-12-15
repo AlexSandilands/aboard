@@ -3,7 +3,7 @@ import { startOfDay } from "../sail/limits.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
 import type { RunnerScope } from "./types.ts";
 
-// The machine's limits hold for every board's store together (ADR 0037): each store's Sail counts what the others use.
+// The machine's limits hold for every board's store together (ADR 0038): each store's Sail counts what the others use.
 
 /** What the runner's other stores use of the machine now: agents at work, and today's runs and spend. */
 export function othersOnMachine(runner: Pick<RunnerScope, "boardId" | "stores">, at: Date): OthersOnMachine {

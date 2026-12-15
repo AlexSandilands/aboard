@@ -78,7 +78,7 @@ interface Served {
   start(): void;
   /** Stops the work and closes the databases. */
   close(): void;
-  /** Ends the connections machines opened that are the server's and not one board's (ADR 0037). */
+  /** Ends the connections machines opened that are the server's and not one board's (ADR 0038). */
   endConnections?(): void;
   contexts: () => AppContext[];
   ctx(): AppContext;

@@ -77,7 +77,7 @@ export type MachineFrame = z.infer<typeof MachineFrame>;
 export const servedOverConnection = (pathname: string): boolean => {
   const { board, path } = splitBoardPath(pathname);
   const fleetCall = path.startsWith("/fleet/") && path !== FLEET_CONNECT_PATH && path !== FLEET_JOIN_PATH;
-  // A call for one board's store there has the board's id in front (ADR 0037); who it is and its update are the machine's.
+  // A call for one board's store there has the board's id in front (ADR 0038); who it is and its update are the machine's.
   return board ? fleetCall : fleetCall || path === FLEET_DESCRIPTOR_PATH || path === FLEET_UPDATE_PATH;
 };
 

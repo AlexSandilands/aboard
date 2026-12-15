@@ -22,7 +22,7 @@ import { withoutProcesses } from "../test/harness.ts";
 import type { StoreContext } from "./stores.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 
-// A runner's stores (ADR 0037): one for each board of the server it works for, behind one front door.
+// A runner's stores (ADR 0038): one for each board of the server it works for, behind one front door.
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

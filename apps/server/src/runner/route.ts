@@ -4,7 +4,7 @@ import type { CallNames } from "../hostedRunner.ts";
 import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import type { Services } from "../services/types.ts";
 
-// Agents on a machine that works for several boards call one address, the runner's own (ADR 0037). A call that names a
+// Agents on a machine that works for several boards call one address, the runner's own (ADR 0038). A call that names a
 // task, a folder or a project of one board's store is that store's; one that names work of several is refused with the
 // ids, never guessed, as two boards can both have a #12. A call that names none is the first store's, as before.
 

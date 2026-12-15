@@ -1,4 +1,4 @@
-# 0037 A machine works for every board of one server, with a store for each, and its owner manages the boards there
+# 0038 A machine works for every board of one server, with a store for each, and its owner manages the boards there
 
 Status: Accepted
 

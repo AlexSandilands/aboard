@@ -77,7 +77,7 @@ export interface FleetDeps {
   open: OpenRoute;
   /** The connections machines opened to this board (ADR 0027). */
   connections: MachineConnections;
-  /** False when they are the server's, shared by its boards (ADR 0037): stopping this board leaves them open. */
+  /** False when they are the server's, shared by its boards (ADR 0038): stopping this board leaves them open. */
   ownsConnections?: boolean;
   spawnSsh?: SpawnSsh;
   /**
@@ -97,19 +97,19 @@ export interface FleetDeps {
   /** The machine was heard from, over any route: its heartbeat, an answer, a check of its link (contact.ts). */
   onHeard?: (id: string) => void;
   /**
-   * What goes in front of this board's calls to the machine (ADR 0037): nothing for the board it knows the server by, which
+   * What goes in front of this board's calls to the machine (ADR 0038): nothing for the board it knows the server by, which
    * has the store it always had there, and `/b/<board id>` for every other. Nothing for a board alone on its server.
    */
   addressOn?: (machine: MachineRecord) => string;
   /**
    * Where the boards on each machine's own computer are kept as it last reported them: the server's, so every board
-   * shows them (ADR 0037). Kept in memory without.
+   * shows them (ADR 0038). Kept in memory without.
    */
   localBoards?: {
     get(machineId: string): { report: LocalBoardsReport; at: string } | null;
     set(machineId: string, report: LocalBoardsReport, at: string): void;
   };
-  /** Which boards of the server a machine works for (ADR 0037); none on a server with one board. */
+  /** Which boards of the server a machine works for (ADR 0038); none on a server with one board. */
   boards?: {
     worksHere(machineId: string): boolean;
     list(machineId: string): MachineBoardState[] | null;
@@ -195,7 +195,7 @@ export interface FleetIntegration {
    */
   demoReport(id: string, report: DemoMachineReport | null): Machine;
   /**
-   * Another board here changed the server's machine `id`, or it connected there (ADR 0037): its link starts again
+   * Another board here changed the server's machine `id`, or it connected there (ADR 0038): its link starts again
    * when its routes or name changed, else checks them now, and the page is told.
    */
   machinesChanged(id: string): void;
@@ -215,7 +215,7 @@ export interface FleetIntegration {
    */
   dropStore(id: string, boardId: string): Promise<void>;
   /**
-   * Has the machine change a board on its own computer (ADR 0037), by that computer's rules, and keeps the boards as
+   * Has the machine change a board on its own computer (ADR 0038), by that computer's rules, and keeps the boards as
    * they are then. Throws CONFLICT while it isn't connected or can't, and passes on what the machine refuses.
    */
   manageBoards(id: string, change: LocalBoardChange): Promise<Machine>;

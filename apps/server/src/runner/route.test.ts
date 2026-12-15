@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Services } from "../services/types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
 
-// Which store of a machine an agent's call at its one address is for (ADR 0037).
+// Which store of a machine an agent's call at its one address is for (ADR 0038).
 
 interface FakeTask {
   id: string;
