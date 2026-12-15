@@ -28,8 +28,9 @@ span both: a crash between the two writes could leave the project on both boards
   undo.
 - **It keeps every id**: the project's, the tasks' and the epics', the steps', links' and images'. So old addresses
   given by id find the task, and approvals stay valid (below).
-- **It keeps every number that is free on the other board.** A number is taken there by a task, or by the pointer of a
-  task that moved away from it. A task whose number is taken gets the board's next one and remembers the old one
+- **It keeps every number that is free on the other board.** A number is taken there by a task, by the pointer of a
+  task that moved away from it, or by having been handed out there before (up to the board's counter), since a purged
+  task's number may still be named in a commit or a note there. A task whose number is taken gets the board's next one and remembers the old one
   (`tasks.moved_from_json`), which its card shows as "was #12 on Main". Text that mentions numbers isn't rewritten.
   A machine's number (`#E7`) is kept only where the prefix is the same machine's there, or nobody's.
 - **A project already there.** When the other board has a project with the same id, the same folder, or (on Cortex) the

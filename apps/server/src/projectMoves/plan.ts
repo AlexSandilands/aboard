@@ -104,6 +104,16 @@ function numbersFor(
   const prefixThere = new Map(all(target, "SELECT prefix, id FROM fleet").map((r) => [String(r.prefix), String(r.id)]));
   const samePrefix = (prefix: string) => !prefixThere.has(prefix) || prefixThere.get(prefix) === prefixHere.get(prefix);
 
+  // Every number up to a counter was handed out there once, though its task may since have been purged: a #N in a commit
+  // or a note there names that task, so only a number past the counter is free.
+  const handedOut = new Map(
+    all(target, "SELECT name, value FROM counters WHERE name = 'task_number' OR name LIKE 'machine_task_number:%'").map(
+      (r) => [String(r.name).replace(/^machine_task_number:|^task_number$/, ""), Number(r.value)],
+    ),
+  );
+  const free = (prefix: string, number: number) =>
+    !taken.has(`${prefix}#${number}`) && number > (handedOut.get(prefix) ?? 0);
+
   const numbers = new Map<string, NumberChoice>();
   const machineCounters = new Map<string, number>();
   const keep = (id: string, prefix: string, number: number, movedFrom: MovedFrom | null) => {
@@ -120,7 +130,7 @@ function numbersFor(
       const same = before.prefix === prefix && before.number === number;
       // Back where it was renumbered from: it says nothing of the board between.
       keep(id, before.prefix, before.number, same ? movedFromOf(task) : null);
-    } else if (!taken.has(`${prefix}#${number}`) && (prefix === "" || samePrefix(prefix))) {
+    } else if (free(prefix, number) && (prefix === "" || samePrefix(prefix))) {
       keep(id, prefix, number, movedFromOf(task));
     } else {
       later.push(task);

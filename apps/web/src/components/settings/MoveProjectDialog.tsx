@@ -114,7 +114,10 @@ export function MoveProjectDialog({
     <Dialog open onOpenChange={(next) => !next && !move.isPending && onClose()}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{done ? `Moved ${project.title}` : `Move ${project.title} to another board`}</DialogTitle>
+          {/* Clear of the close button, which sits over the title's end at a phone's width. */}
+          <DialogTitle className="pe-6">
+            {done ? `Moved ${project.title}` : `Move ${project.title} to another board`}
+          </DialogTitle>
           <DialogDescription>
             {done
               ? "Its old numbers and links here lead to it there."

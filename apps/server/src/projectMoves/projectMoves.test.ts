@@ -10,7 +10,7 @@ import {
   type ProjectMovePreview,
   type ProjectMoveResult,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
 import { openDatabase } from "../db/database.ts";
@@ -264,6 +264,31 @@ describe("moving a project to another board", () => {
       expect(A.services.tasks.summaries({ projectId: project.id }).map((t) => t.movedFrom)).toEqual([null, null, null]);
       expect(count(A.db, "SELECT count(*) AS n FROM moved_tasks")).toBe(0);
       expect(count(B.db, "SELECT count(*) AS n FROM moved_tasks")).toBe(3);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "doesn't give a moved task a number the other board had for a task it purged",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project } = seed(A);
+      // Personal had #1 to #3 once; #3 is gone for good, but a note there may still name it.
+      const general = B.services.projects.general().id;
+      B.services.tasks.create({ projectId: general, title: "Mine 1" });
+      B.services.tasks.create({ projectId: general, title: "Mine 2" });
+      const gone = B.services.tasks.create({ projectId: general, title: "Gone" });
+      B.services.tasks.delete([gone.id], {}, "user");
+      B.services.tasks.purge([gone.id], "user");
+
+      const shown = await preview(s, main, { projectId: project.id, board: personal });
+      expect(shown.renumbered.map((r) => `${r.from}->${r.to}`)).toEqual(["#1->#4", "#2->#5", "#3->#6"]);
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(numbers(B.db, project.id).toSorted()).toEqual(["4", "5", "6"]);
     },
     TIMEOUT.timeout,
   );
@@ -544,6 +569,10 @@ describe("finding a task that moved", () => {
       expect(clash).toMatch(/^! CONFLICT: #1 names two tasks: #1 moved with its project to the board "Personal"/);
       expect(clash).toContain(epic.id);
       expect(clash).toContain(theirs.id);
+      // An agent whose project is on Personal means Personal's own #1, as it did before anything moved there.
+      const own = await tool(s, "get_task", { task: "#1", projectId: B.services.projects.general().id });
+      expect(own).toContain("Buy milk");
+      expect(own).not.toContain("CONFLICT");
       // Asked by its uuid, the renumbered epic says what it was.
       expect(await tool(s, "get_task", { task: epic.id })).toMatch(/Was #1 on the board "Main" until it moved here/);
     },
@@ -690,6 +719,28 @@ describe("a move the server stopped in", () => {
   }
 
   it(
+    "finishes a stopped move whose task was purged on the other board in between",
+    async () => {
+      const s = await boardsServer({}, crashing("loaded"));
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const { project, task } = seed(ctxOf(s, main));
+      expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+      const B = ctxOf(s, personal);
+      B.services.tasks.delete([task.id], {}, "user");
+      B.services.tasks.purge([task.id], "user");
+
+      const again = await s.restart(quiet);
+      const A = ctxOf(again, main).db;
+      expect(count(A, "SELECT count(*) AS n FROM tasks WHERE project_id = ?", project.id)).toBe(0);
+      expect(count(A, "SELECT count(*) AS n FROM moved_tasks")).toBe(2);
+      expect(count(A, "SELECT count(*) AS n FROM moved_tasks WHERE task_id = ?", task.id)).toBe(0);
+      expect(again.host.store.projectMoves.open()).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
     "undoes a move whose write on the other board fails, and leaves both boards as they were",
     async () => {
       const s = await boardsServer({}, quiet);
@@ -710,6 +761,29 @@ describe("a move the server stopped in", () => {
       expect([snapshot(A.db), snapshot(B.db)]).toEqual(before);
       expect(s.host.store.projectMoves.open()).toEqual([]);
       expect(A.services.projects.lockedForMove(project.id)).toBeNull();
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "deletes the board it made for the move when the move is undone",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const { project } = seed(ctxOf(s, main));
+      const create = s.host.create.bind(s.host);
+      // The new board's database refuses the write, as a full disk would.
+      vi.spyOn(s.host, "create").mockImplementation(async (...args) => {
+        const board = await create(...args);
+        ctxOf(s, board.id).db.exec(
+          "CREATE TRIGGER no_room BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
+        );
+        return board;
+      });
+      const res = await move(s, main, { projectId: project.id, to: { newBoard: { name: "Work", color: 3 } } });
+      expect(res.status).toBe(500);
+      expect(s.host.all().map((b) => b.name)).not.toContain("Work");
+      expect(s.host.store.projectMoves.open()).toEqual([]);
     },
     TIMEOUT.timeout,
   );

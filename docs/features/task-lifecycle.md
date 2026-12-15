@@ -197,7 +197,8 @@ one board, so a link by number follows a task to another board only when its pro
 keeps a pointer per task and sends old numbers and links on ([Moving a project](project-moves.md)). Hand-off prompts
 keep the uuid.
 
-A task that moved with its project keeps its number where it is free on the other board. One whose number is taken there
+A task that moved with its project keeps its number where it is free on the other board: no task or pointer has it there, and it is past the numbers
+that board has handed out. One whose number is taken there
 gets the next one and keeps the old in `moved_from_json` (`movedFrom`), shown as **was #12 on Main**. The old board
 doesn't give the number to another task: its pointer holds it.
 

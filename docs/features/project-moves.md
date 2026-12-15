@@ -50,7 +50,9 @@ is in neither list.
 ### Numbers
 
 A number that is free on the other board is kept, so on a new board every task keeps its own. A number is taken there by
-a task, or by the pointer of a task that moved away from it. A task whose number is taken gets the board's next one and
+a task, by the pointer of a task that moved away from it, or by having been handed out there before: every number up to
+the board's counter (`counters.task_number`, and a machine's own counter for `#E7`) counts as taken, since a purged
+task's number may still be named in a commit or a note there. A task whose number is taken gets the board's next one and
 keeps the old one in `tasks.moved_from_json` (`TaskSummary.movedFrom`):
 
 - its card shows a **was #12 on Main** badge, and the task panel shows the same beside its number;
@@ -96,7 +98,9 @@ the old board with a moved task open refetches it and shows the moved notice.
 
 A move is two SQLite transactions, one on each board, kept safe by a journal in `server.sqlite`. The ADR describes the
 steps and how a start after a crash finishes or undoes a move. While a project moves it is read-only
-(`services.projects.lockForMove`), and a second move of it is refused.
+(`services.projects.lockForMove`), and a second move of it is refused. A move that is refused or undone as it runs
+deletes the new board it made, while nothing is on it, so trying again with the same name works. A task purged on
+the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to.
 
 ### Machines
 

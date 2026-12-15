@@ -260,7 +260,8 @@ export function removeFrom(
 
   for (const link of rows.crossLinks) {
     const task = byId.get(link.taskId)!;
-    const choice = plan.numbers.get(link.taskId)!;
+    // A task purged where it went, before a stopped move was finished, is named by the number it had here.
+    const choice = plan.numbers.get(link.taskId) ?? { number: Number(task.number), prefix: String(task.number_prefix) };
     log(db, link.otherId, at, sides.actor, "link_dropped", {
       kind: mirrored[link.kind],
       task: taskNumberValue({ number: choice.number, numberPrefix: choice.prefix }),
@@ -281,12 +282,14 @@ export function removeFrom(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const task of rows.rows.tasks) {
-    const choice = plan.numbers.get(String(task.id))!;
+    const choice = plan.numbers.get(String(task.id));
     db.prepare("DELETE FROM moved_tasks WHERE task_id = ? OR (number_prefix = ? AND number = ?)").run(
       String(task.id),
       String(task.number_prefix),
       Number(task.number),
     );
+    // Purged where it went before a stopped move was finished: there is nothing left to point to.
+    if (!choice) continue;
     pointer.run(
       String(task.id),
       Number(task.number),

@@ -187,13 +187,21 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
     .filter(({ on }) => on.length > 0);
   // A number from before a project moved to another board: where it is now, or that it now names two tasks.
   for (const ref of taskRefs(args).filter((r) => !isId(r))) {
-    const moved = readable.map((b) => movedFrom(b, ref)).find((m) => m !== null);
-    if (!moved) continue;
+    const pointers = readable.flatMap((b) => {
+      const away = movedFrom(b, ref);
+      return away ? [{ from: b, away }] : [];
+    });
+    if (pointers.length === 0) continue;
+    const { from, away: moved } = pointers[0]!;
     const others = readable.flatMap((b) => {
       const id = idOf(b, ref);
       return id && id !== moved.pointer.taskId ? [{ board: b, task: b.ctx.services.tasks.summary(id) }] : [];
     });
     if (others.length === 0 && found.some((f) => f.ref === ref)) continue;
+    // The project or folder the call names is on a board where the number is a task of its own, and not on the board
+    // the old number was left on: it means that task, as it did before anything moved.
+    const hint = placed.size > 0 ? placed : around;
+    if (!hint.has(from) && others.some(({ board }) => hint.has(board))) continue;
     const alsoNamed = others.map(({ board, task }) => `"${task.title}" on "${board.name}" (id ${task.id})`).join("; ");
     return {
       refused: others.length

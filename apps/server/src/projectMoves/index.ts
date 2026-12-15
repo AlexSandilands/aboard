@@ -320,20 +320,37 @@ export function createProjectMoves(
     if (own.length > 0) throw new AppError("CONFLICT", refusalText(own), { refusals: own });
 
     let toId: string;
+    /** A board made for this move, which goes again if the move doesn't happen. */
+    let made: { id: string; name: string } | null = null;
     if ("board" in input.to) {
       if (input.to.board === fromBoard) throw new AppError("CONFLICT", "The project is on this board already.");
       toId = input.to.board;
       openBoard(toId, "to");
     } else {
-      toId = (await host.create(input.to.newBoard, fromBoard)).id;
+      made = await host.create(input.to.newBoard, fromBoard);
+      toId = made.id;
     }
     const to = openBoard(toId, "to");
     const fromDir = host.moving.attachmentsDirOf(fromBoard);
     const toDir = host.moving.attachmentsDirOf(toId);
+    /** Deletes the board made for the move, while nothing is on it; the error to throw either way. */
+    const dropMade = async (error: unknown): Promise<unknown> => {
+      if (!made) return error;
+      try {
+        const left = to.ctx.db.prepare("SELECT count(*) AS n FROM tasks").get() as { n: number };
+        if (left.n === 0) {
+          await host.archive(made.id);
+          await host.delete(made.id, made.name);
+        }
+      } catch (cleanup) {
+        log.warn(`[project moves] couldn't delete the board ${made.name} made for the move: ${messageOf(cleanup)}`);
+      }
+      return error;
+    };
     {
       const plan = planMove(from.ctx.db, to.ctx.db, rows0, { into: input.into, fromBoard: from.name, cloud, at: "" });
       const refusals = planRefusals(plan, to.name);
-      if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
+      if (refusals.length > 0) throw await dropMade(new AppError("CONFLICT", refusalText(refusals), { refusals }));
     }
 
     const projectId = String(rows0.project.id);
@@ -380,7 +397,7 @@ export function createProjectMoves(
       crashAt("images");
     } catch (error) {
       if (error instanceof SimulatedCrash) throw error;
-      throw undo(error);
+      throw await dropMade(undo(error));
     }
 
     // From here to the end nothing waits, so nothing else on the server writes in between.
@@ -406,7 +423,7 @@ export function createProjectMoves(
       transaction(to.ctx.db, () => loadInto(to.ctx.db, rows, plan, sides, { flagsOff: off, numberOf }));
     } catch (error) {
       if (error instanceof SimulatedCrash) throw error;
-      throw undo(error);
+      throw await dropMade(undo(error));
     }
     crashAt("loaded");
 
