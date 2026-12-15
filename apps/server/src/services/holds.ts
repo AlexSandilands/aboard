@@ -162,6 +162,12 @@ export interface HoldsService {
   /** The machine's loss of the task, until it has given its copy up; null when it didn't lose it. */
   lost(taskId: string, machineId: string): LostHoldRecord | null;
   /**
+   * The machines that lost the task (taken back by force) and haven't let go of it yet, the oldest first: their agent or
+   * Sail may still be at work on it, so the board's own Sail keeps off it (ADR 0034). The wait ends when the machine
+   * gives its copy up and releases it, its log no longer has the task, or it is removed; never by time.
+   */
+  lettingGo(taskId: string): Array<{ machineId: string; machineName: string; lostAt: string }>;
+  /**
    * Writes down what the machine did when it was told it lost the task, or as it made way for a reassign that failed
    * (it still holds the task then). Once per report for a loss; nothing to say, nothing written.
    */
@@ -330,8 +336,10 @@ export function createHoldsService(
     const changes = lateChanges(lost.state, state, events);
     if (changes.length > 0) fx.log(lost.taskId, BOARD_ACTOR, "late_update_refused", { machine: machine.name, changes });
     // Its copy is gone with the release: nothing more comes.
-    if (entry.kind === "released") holds.deleteLost(lost.taskId, machine.id);
-    else holds.setLost({ ...lost, state });
+    if (entry.kind === "released") {
+      holds.deleteLost(lost.taskId, machine.id);
+      fx.task(lost.taskId);
+    } else holds.setLost({ ...lost, state });
   };
 
   /** Removes an edit whose outcome the board now has, with the Logbook entries it wrote when it showed the edit early. */
@@ -623,13 +631,21 @@ export function createHoldsService(
         for (const lost of holds.unforkedBy(machineId)) {
           holds.setReplaced({ taskId: lost.taskId, machineId, replacedAt, branch: lost.branch, handOver: false });
         }
-        for (const taskId of holds.lostBy(machineId)) holds.deleteLost(taskId, machineId);
+        for (const taskId of holds.lostBy(machineId)) {
+          holds.deleteLost(taskId, machineId);
+          fx.task(taskId);
+        }
       });
     },
     replaced: (taskId) => holds.replaced(taskId),
     replacedOn: (machineId) => holds.replacedOn(machineId).filter((hold) => hold.handOver),
 
     lost: (taskId, machineId) => holds.lost(taskId, machineId),
+    lettingGo: (taskId) =>
+      holds.lostOf(taskId).flatMap((lost) => {
+        const machine = repos.fleet.get(lost.machineId);
+        return machine ? [{ machineId: machine.id, machineName: machine.name, lostAt: lost.lostAt }] : [];
+      }),
     unforked: (taskId) => holds.unforked(taskId),
 
     gaveUp(taskId, machineId, report) {
@@ -706,7 +722,11 @@ export function createHoldsService(
         const caughtUp = error === null && cursor >= response.head;
         // A copy it dropped without saying so (its database was replaced): nothing more comes of it.
         if (caughtUp) {
-          for (const id of holds.lostBy(machineId)) if (!response.held.includes(id)) holds.deleteLost(id, machineId);
+          for (const id of holds.lostBy(machineId)) {
+            if (response.held.includes(id)) continue;
+            holds.deleteLost(id, machineId);
+            fx.task(id);
+          }
         }
         const stray = caughtUp ? response.held.filter((id) => holds.get(id)?.machineId !== machineId) : [];
         return { applied, appliedLogId: cursor, stray, error, more: error === null && cursor < response.head };

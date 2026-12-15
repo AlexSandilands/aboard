@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { boardPlacement } from "../../sail/placement.ts";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createTestHarness } from "../../test/harness.ts";
 
@@ -283,6 +284,92 @@ describe("a machine merging a task it holds", () => {
     await sync();
     await vi.waitFor(() => expect(runner.services.workingCopies.role(task.id)).toBeNull());
     expect(board.services.holds.lost(task.id, machine.id)?.reportId).toEqual(expect.any(String));
+  });
+});
+
+describe("a task taken back by force from a machine that is away", () => {
+  async function takenBack(
+    options: Parameters<typeof setup>[0] = {},
+    before?: (t: Awaited<ReturnType<typeof setup>>) => Promise<void>,
+  ) {
+    const t = await setup(options);
+    const { board, machine, task, link } = t;
+    await before?.(t);
+    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    await link(false);
+    await board.integrations.fleetSync.pullBack(task.id, { force: true }, "user");
+    const automation = board.services.sail.automations()[0]!;
+    const owns = () =>
+      boardPlacement(
+        () => board.services,
+        () => true,
+      ).owns({ taskId: task.id, dedupeKey: "x", summary: "run", projectId: t.project.id }, automation);
+    const waiting = () => board.services.tasks.summary(task.id).lettingGo ?? [];
+    return { ...t, owns, waiting };
+  }
+
+  it("is left alone by the board's Sail until the machine has let go of it", async () => {
+    const { board, runner, task, link, sync, owns, waiting } = await takenBack();
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    expect(waiting()).toMatchObject([{ machineName: "engine", since: expect.any(String) }]);
+    expect(owns()).toBe(false);
+    // No PR to merge: the machine has time to come back, so it isn't flagged.
+    expect(board.services.tasks.summary(task.id).attention).toEqual([]);
+
+    // Back, it gives its copy up, and its next entry says it let go.
+    await link(true);
+    await vi.waitFor(async () => {
+      await sync();
+      expect(runner.services.workingCopies.role(task.id)).toBeNull();
+      expect(waiting()).toEqual([]);
+    });
+    expect(owns()).toBe(true);
+  });
+
+  it("goes on waiting through the five-minute disconnect, and stops when the machine is removed", async () => {
+    const { board, machine, owns, waiting } = await takenBack();
+    board.services.disconnects.disconnected(machine.id);
+    expect(waiting()).toMatchObject([{ machineName: "engine" }]);
+    expect(owns()).toBe(false);
+
+    board.services.fleet.remove(machine.id);
+    expect(waiting()).toEqual([]);
+    expect(owns()).toBe(true);
+  });
+
+  it("stops waiting when the machine comes back with nothing of it, its database replaced", async () => {
+    const { runner, link, sync, waiting, owns } = await takenBack();
+    runner.db.exec(
+      "DELETE FROM working_copies; DELETE FROM change_log; UPDATE runner_state SET value = 'another-log' WHERE key = 'epoch'",
+    );
+    await link(true);
+    await vi.waitFor(async () => {
+      await sync();
+      expect(waiting()).toEqual([]);
+    });
+    expect(owns()).toBe(true);
+  });
+
+  it("is flagged once the wait is all that stops a merge, and the Merge button still merges", async () => {
+    const gh = createFakeGithub();
+    gh.prs.set("acme/app#5", fakePr());
+    let prLink = "";
+    const { board, task } = await takenBack({ board: { runGh: gh.runGh, githubFetch: gh.fetch } }, async (t) => {
+      t.board.services.plans.setPlan(
+        t.task.id,
+        { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+        "agent",
+      );
+      prLink = t.board.services.links.add(t.task.id, { value: "https://github.com/acme/app/pull/5" }, "agent").id;
+      await t.board.integrations.refreshLink(prLink);
+      t.board.services.tasks.move(t.task.id, { status: "review" }, "agent");
+    });
+    expect(board.services.tasks.summary(task.id).attention).toMatchObject([
+      { kind: "machine_letting_go", message: "Waiting for engine to let go" },
+    ]);
+
+    await board.integrations.mergePr(prLink, { action: "merge", method: "squash" });
+    expect(board.services.tasks.summary(task.id).status).toBe("done");
   });
 });
 

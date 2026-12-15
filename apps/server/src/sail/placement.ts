@@ -111,7 +111,8 @@ const customOf = (s: Services, key: string): CustomAutomation | null => {
  * A board's: everything, except the tasks held by a machine that runs Sail itself and the scheduled automations
  * pinned to a machine. `runsSail` says whether a machine does: false for a runner from before it (the board then
  * sends that machine its runs, as it did), null while unknown, which counts as yes.
- * A task on its way to a machine (`handingOver`) is left alone too: a start here meanwhile would hand it over twice.
+ * A task on its way to a machine (`handingOver`) is left alone too: a start here meanwhile would hand it over twice. So
+ * is one taken back by force from a machine that hasn't let go of it yet (`holds.lettingGo`, ADR 0034).
  */
 export function boardPlacement(
   services: () => Services,
@@ -138,6 +139,8 @@ export function boardPlacement(
       const s = services();
       if (candidate.taskId) {
         if (handingOver(candidate.taskId)) return false;
+        // Taken back by force from a machine that hasn't let go yet: its agent or Sail may still be at work on it.
+        if (s.holds.lettingGo(candidate.taskId).length > 0) return false;
         const hold = s.holds.get(candidate.taskId);
         return !hold || runsSail(hold.machineId) === false;
       }

@@ -8,6 +8,8 @@ import {
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
+  lettingGoText,
+  prMergeAction,
   resolveRunOn,
   runOnLocked,
   taskLabel,
@@ -24,6 +26,7 @@ import {
   type SessionLaunchOptions,
   type T3LaunchOptions,
   type TaskBranch,
+  type TaskLettingGo,
   type TaskSummary,
 } from "@repo/contracts";
 
@@ -909,3 +912,31 @@ export const MACHINE_LIMIT_MAX = 10;
 /** "a", "a and b", "a, b and c". */
 export const listText = (items: readonly string[]) =>
   items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+/**
+ * A task taken back by force from a machine that was away, while the board waits for that machine to let go of its
+ * copy (fleet.md#taking-a-task-back). `mergeLinkId`: the PR Merge now merges, when the wait is all that stops it.
+ */
+export interface LettingGoView {
+  title: string;
+  detail: string;
+  machines: readonly TaskLettingGo[];
+  mergeLinkId: string | null;
+}
+
+export function lettingGoView(task: Pick<TaskSummary, "status" | "links" | "lettingGo">): LettingGoView | null {
+  const machines = task.lettingGo ?? [];
+  if (machines.length === 0) return null;
+  const mergeable = task.links.find((l) => l.kind === "pr" && prMergeAction(task.status, l.snapshot) === "merge");
+  const one = machines.length === 1;
+  const who = one ? machines[0]!.machineName : "they";
+  return {
+    title: lettingGoText(machines),
+    detail:
+      `The task was taken back while ${one ? `${who} was` : "they were"} away. Sail leaves it alone until ` +
+      `${who} ${one ? "reconnects and drops its" : "reconnect and drop their"} copy: an agent there may still be working on it.` +
+      (mergeable ? " That's all that stops the pull request merging." : ""),
+    machines,
+    mergeLinkId: mergeable?.id ?? null,
+  };
+}
