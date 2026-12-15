@@ -117,8 +117,9 @@ describe("a runner's stores", () => {
     mkdirSync(join(homeDir, "boards", "bad12345"), { recursive: true });
     writeFileSync(join(homeDir, "boards", "bad12345", "data.sqlite"), "not sqlite");
 
-    const again = await runner({ homeDir });
+    // Before the runner's own: cleanups run last first, and Windows won't remove a folder whose files are open.
     cleanups.push(() => rmSync(homeDir, { recursive: true, force: true }));
+    const again = await runner({ homeDir });
     expect(again.contexts()).toHaveLength(2);
     const refused = await call(again, `/b/bad12345${FLEET_STATUS_PATH}`, token);
     expect(refused.status).toBe(409);
