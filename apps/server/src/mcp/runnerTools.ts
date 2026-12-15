@@ -2,6 +2,7 @@ import {
   AttachmentReply,
   BRAND,
   CallToolReply,
+  FoundTaskReply,
   MACHINE_IMAGE_PREFIX,
   taskLabel,
   type CarriedFile,
@@ -173,7 +174,8 @@ const THREAD_TOOLS: ReadonlySet<string> = new Set([
 interface Prepared {
   args: Args;
   files: CarriedFile[];
-  tmux: string | null;
+  /** For a link: the terminal found for the session, taken once Cortex has the link. */
+  terminal: { tmux: string; take: () => void } | null;
 }
 
 /** The arguments that name a folder on this machine, and what each becomes on Cortex. */
@@ -325,21 +327,25 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     );
   };
 
-  /** A session the board opened here in a terminal, that links itself (Codex): which terminal is this machine's to say. */
-  const terminalOf = (task: string, session: Args, keep: boolean): string | null =>
-    typeof session.harness === "string" && typeof session.sessionId === "string" && typeof session.cwd === "string"
-      ? ctx.integrations.runnerHost.interactive.terminalFor(
-          {
-            taskId: task,
-            harness: session.harness as never,
-            sessionId: session.sessionId,
-            cwd: session.cwd,
-            launch: typeof session.launch === "string" ? session.launch : undefined,
-            byRef: true,
-          },
-          { keep },
-        )
-      : null;
+  /**
+   * A session the board opened here in a terminal, that links itself (Codex): which terminal is this machine's to say.
+   * Only by the launch token, for the task the terminal was opened for (Cortex says which task the agent's reference
+   * names); never guessed, as whether the session is linked already is Cortex's to know. Returns a way to take it.
+   */
+  const terminalOf = async (task: string, session: Args): Promise<{ tmux: string; take: () => void } | null> => {
+    const { harness, sessionId, cwd, launch } = session;
+    if (typeof harness !== "string" || typeof sessionId !== "string" || typeof cwd !== "string") return null;
+    if (typeof launch !== "string") return null;
+    const found = await cortex
+      .ask("findTask", { ref: task })
+      .then((reply) => FoundTaskReply.parse(reply))
+      .catch(() => null);
+    if (!found) return null;
+    const asked = { taskId: found.id, harness: harness as never, sessionId, cwd, launch };
+    const { interactive } = ctx.integrations.runnerHost;
+    const tmux = interactive.terminalFor(asked, { keep: true });
+    return tmux ? { tmux, take: () => interactive.terminalFor(asked) } : null;
+  };
 
   /** The call as Cortex runs it, with the files it names on this machine and, for a link, the session's terminal. */
   const prepare = async (name: string, args: Args): Promise<Prepared> => {
@@ -377,15 +383,15 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
       };
     }
     const session = out.agentSession;
-    let tmux: string | null = null;
+    let terminal: Prepared["terminal"] = null;
     if (name === "link" && session && typeof session === "object" && typeof out.task === "string") {
       // Only this machine says which terminal: sent beside the arguments, never as the agent's own.
       const { tmux: _theirs, ...ref } = session as Record<string, unknown>;
       // Looked up, not taken: it is taken once Cortex has the link, so a call that fails can be made again.
-      tmux = terminalOf(out.task, session as Args, true);
+      terminal = await terminalOf(out.task, session as Args);
       out = { ...out, agentSession: ref };
     }
-    return { args: out, files, tmux };
+    return { args: out, files, terminal };
   };
 
   /** The reply with each image Cortex named fetched and saved here, by the path the agent can open. */
@@ -423,14 +429,12 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
             arguments: prepared.args,
             actor,
             ...(prepared.files.length ? { files: prepared.files } : {}),
-            ...(prepared.tmux ? { tmux: prepared.tmux } : {}),
+            ...(prepared.terminal ? { tmux: prepared.terminal.tmux } : {}),
           },
           LONG_TOOLS.has(name) ? LONG_ASK_WITHIN_MS : ASK_WITHIN_MS,
         ),
       );
-      if (!reply.isError && name === "link" && typeof args.task === "string" && args.agentSession) {
-        terminalOf(args.task, args.agentSession as Args, false);
-      }
+      if (!reply.isError) prepared.terminal?.take();
       const text = await withImages(reply.text);
       return reply.isError ? errorResult(text) : textResult(text);
     } catch (error) {

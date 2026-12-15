@@ -314,8 +314,12 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const found = vi.spyOn(interactive, "terminalFor").mockReturnValue("aboard-term");
     const outward = runner.ctx.outward!;
     const ask = outward.ask.bind(outward);
-    const lost = vi.spyOn(outward, "ask").mockImplementationOnce(async (...args: Parameters<typeof ask>) => {
-      await ask(...args);
+    // The call itself is made on Cortex, and its answer lost; the ask for which task the reference names isn't.
+    let loseCall = true;
+    const lost = vi.spyOn(outward, "ask").mockImplementation(async (...args: Parameters<typeof ask>) => {
+      const answer = await ask(...args);
+      if (args[1] !== "callTool" || !loseCall) return answer;
+      loseCall = false;
       throw new CortexUnreachableError("the connection closed before it answered", true);
     });
     const link = {
@@ -335,7 +339,9 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
 
     // Answered: looked up again, then taken.
     expect(await agent.call("link", link)).toMatchObject({ isError: false });
-    expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }, { keep: true }, { keep: false }]);
+    expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }, { keep: true }, undefined]);
+    // Matched on the task Cortex says the reference names, not on the reference itself.
+    expect(found.mock.calls.every(([asked]) => asked.taskId === task.id)).toBe(true);
     const linked = services.tasks.detail(task.id).links.find((l) => l.kind === "agent_session");
     expect((linked as { ref: { tmux?: string } }).ref.tmux).toBe("aboard-term");
   });

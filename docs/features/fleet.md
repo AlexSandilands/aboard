@@ -2553,7 +2553,9 @@ prompt; the machine keeps the terminal waiting under it for an hour, and the `li
 terminal to the session that passes the token, once, for the same task and CLI. Without a token it is matched only
 when exactly one terminal is waiting for that CLI and folder, opened in the last 10 minutes, and the session isn't
 linked on the machine yet
-([agent sessions](agent-sessions.md#on-a-machine)).
+([agent sessions](agent-sessions.md#on-a-machine)). On a machine of a Cortex only the token matches: the runner asks
+Cortex which task the agent's reference names (`findTask`) and compares it, and never guesses, as the session's links
+are on Cortex.
 
 ### Tools on a machine
 
@@ -2586,7 +2588,8 @@ way:
 - `link`: the runner drops a `tmux` the agent gave and sends the terminal it found for the session beside the
   arguments (`tmux` on `CallToolParams`, as Cortex's tool schema has no such argument), and resolves a bare
   T3 Code thread id in its own T3 Code; Cortex records the session or thread as on the calling machine. The terminal's
-  launch token is taken only once Cortex has recorded the link, so a refused or lost call can be made again.
+  launch token is taken only once Cortex has recorded the link, so a refused or lost call can be made again; it matches
+  only the task the terminal was opened for ([terminals on the machine](#terminals-on-the-machine)), and without a token nothing is guessed.
 - Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`,
   `get_session_transcript`), which Cortex's MCP refuses to every agent, and `start_review` on a task the machine doesn't
   hold, since the review loop runs on the machine working on it. Cortex's own refusal would tell an agent on a machine

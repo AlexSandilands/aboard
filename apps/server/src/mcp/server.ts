@@ -182,11 +182,6 @@ const methodNotAllowed = () =>
   );
 
 /**
- * Runs one of this board's read tools for a machine that holds tasks for it and asked about one it doesn't hold
- * (fleet.md#tools-on-a-machine). The call goes through the endpoint like any agent's, so the answer is the
- * one an agent here would get. Anything but a read is refused: a machine changes only what it holds.
- */
-/**
  * Requests made for a machine's agent (createMachineToolCaller), by the machine's name: replies are worded for it. With
  * the call as it came, from a runner of a Cortex that passes every call on.
  */
