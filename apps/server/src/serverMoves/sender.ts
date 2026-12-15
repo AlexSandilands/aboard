@@ -74,6 +74,12 @@ export interface SenderData {
   remoteId?: string;
   /** Moving back: the move that brought the server here. */
   backFrom?: string | null;
+  /**
+   * After the switch the new Cortex is reached only through its machine's runner: a Move back to a machine's Cortex
+   * at no https address of its own. That runner then stays here until Finish, as the way to it. Unset on moves
+   * started before it was recorded, which went by the sign-in (`local`).
+   */
+  viaRunner?: boolean;
   error: string | null;
   refusals: BoardMoveRefusal[];
   /** The boards this move archived, which it turns back on if it doesn't go ahead. */
@@ -98,6 +104,10 @@ export interface SenderData {
 
 /** The new Cortex can't be reached, or failed for a while: the step is tried again later. */
 class Unreachable extends Error {}
+
+/** Whether the calls to the new Cortex go through its machine's runner after the switch too. */
+const viaRunner = (data: SenderData): boolean =>
+  data.targetKind === "machine" && (data.viaRunner ?? data.signIn?.kind === "local");
 
 /** The owner cancelled the move while a step was under way. */
 class Aborted extends Error {
@@ -246,9 +256,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
     let res: Response;
     try {
-      // Over the machine's connection until the switch; after it at the new address, unless that is the machine's own
-      // (a Move back to a Cortex with `local` sign-in), which only its runner reaches.
-      if (data.targetKind === "machine" && (!direct || data.signIn?.kind === "local")) {
+      // Over the machine's connection until the switch; after it at the new address, unless only its runner reaches it.
+      if (data.targetKind === "machine" && (!direct || viaRunner(data))) {
         const { authorization: _key, ...rest } = headers;
         res = await requestMachine(
           host,
@@ -516,7 +525,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   async function reachable(id: string): Promise<void> {
     const move = recordOf(id);
     const data = dataOf(move);
-    if (data.targetKind !== "machine" || data.signIn?.kind === "local") return;
+    if (data.targetKind !== "machine" || viaRunner(data)) return;
     let res: Response;
     try {
       res = await doFetch(`${data.address}${SERVER_MOVE_HELLO_PATH}`, {
@@ -649,10 +658,13 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       save(id, { confirmed: true });
       logInfo(log, "server-moves", `the server is at ${data.address} now`);
     }
-    // This Cortex's own runner follows only once the owner says the move is done: until then it is the way back.
+    // This Cortex's own runner follows only once the owner says the move is done: until then it is the way back. So does
+    // the new Cortex's machine's, when only it reaches that Cortex: verify and Roll back go through it.
     const own = deps.ownMachine();
-    const moved = await repointMachines(host, dataOf(recordOf(id)).address!, {
-      only: (machine) => machine.id !== own?.id,
+    const current = dataOf(recordOf(id));
+    const stays = viaRunner(current) ? current.machineId : null;
+    const moved = await repointMachines(host, current.address!, {
+      only: (machine) => machine.id !== own?.id && machine.id !== stays,
     });
     const address = dataOf(recordOf(id)).address!;
     save(id, {
@@ -962,9 +974,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         targetKind: "machine",
         to: machine.name,
         machineId: machine.id,
-        // The machine's runner keeps the sign-in that Cortex had there; with none, it was that computer's own, where
-        // loopback is the owner (ADR 0041). Either way the calls go over the runner's connection.
+        // The machine's runner keeps the sign-in that Cortex had there, which the request's doesn't replace; with none,
+        // it was that computer's own, where loopback is the owner (ADR 0041). Only a kept one answers at an https
+        // address of its own, which the calls go to after the switch; otherwise only the runner reaches it.
         signIn: { kind: "local", publicUrl: data.from, ownerEmail: "", oidc: null, workos: null },
+        viaRunner: !data.from.startsWith("https://"),
         address: data.from,
         key,
         backFrom: move.id,
@@ -1106,8 +1120,14 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       const keptUntil = new Date(now().getTime() + SERVER_MOVE_KEEP_MS).toISOString();
       save(id, { stage: "done", keptUntil, error: null });
       rmSync(join(serverMoveDir(config.homeDir, id), "out"), { recursive: true, force: true });
+      // This Cortex's own runner, and the new Cortex's machine's when it was the only way there, follow now.
       const own = deps.ownMachine();
-      if (own) await repointMachines(host, data.address!, { only: (machine) => machine.id === own.id });
+      const stayed = viaRunner(data) ? data.machineId : null;
+      if (own || stayed) {
+        await repointMachines(host, data.address!, {
+          only: (machine) => machine.id === own?.id || machine.id === stayed,
+        });
+      }
       logInfo(
         log,
         "server-moves",

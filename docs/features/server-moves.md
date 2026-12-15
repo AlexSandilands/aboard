@@ -130,6 +130,10 @@ again on the old copy (`backFrom`).
 - **Move back to a joined machine keeps that machine's sign-in.** The Cortex goes back onto its own data as it signed in
   there (`cortex-sign-in.json` in the runner's data dir); only without that file, a computer's own Cortex, is it `local`.
   A machine that keeps a copy a server left is offered to no other move.
+- **Moving back to a machine's own Cortex, its runner stays until Finish.** That Cortex answers at no https address of
+  its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
+  (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs
+  when the server had gone to a Cortex at an address.
 - **A move's secrets stay out of the server's database.** A provider's secret for a machine's Cortex is kept in memory
   until that Cortex has started (a server that starts again before then asks for the move again), and a move that is
   over drops its key and the browser's secrets from its row. The database is backed up to the bucket.

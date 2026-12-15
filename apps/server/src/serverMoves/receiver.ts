@@ -349,16 +349,19 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     acceptKey({ moveId, keyHash, from, backFrom }) {
       const known = store.serverMoves.get(moveId);
       if (known?.side === "to" && known.keyHash === keyHash) return;
+      let left: ServerMoveRecord | null = null;
       if (backFrom) {
-        const left = movedAway(backFrom);
-        if (!left || left.returnKeyHash !== keyHash) {
+        // Found by its return key, as `back` does: the move's id there is the new host's, which differs from this
+        // one's when it went to a Cortex at an address.
+        left = store.serverMoves.byReturnKeyHash(keyHash);
+        if (!left || !movedAway(left.id)) {
           throw new AppError("CONFLICT", "The copy here wasn't left by that move, or its week is over");
         }
       } else {
         const why = notEmpty();
         if (why) throw new AppError("CONFLICT", `${why}: the Cortex here isn't empty`);
       }
-      newMove({ id: moveId, keyHash, from, by: null, backFrom });
+      newMove({ id: moveId, keyHash, from, by: null, backFrom: left?.id ?? null });
       logInfo(log, "server-moves", `a move of the server at ${from} here is under way`);
     },
 

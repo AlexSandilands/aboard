@@ -21,7 +21,7 @@ import { startServer, type RunningServer, type ServiceParts } from "../server.ts
 import { loadSignIn } from "../signInConfig.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
-import { serverConfig } from "../test/serverConfig.ts";
+import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
 import { signInFileEnv } from "./signInFile.ts";
 
@@ -569,6 +569,111 @@ describe("moving back", () => {
         .every((b) => b.state === "archived"),
     ).toBe(true);
   }, 45_000);
+
+  it("moving back to a machine's own Cortex keeps its runner here until Finish, so verify and Roll back reach it", async () => {
+    const quiet = withoutProcesses({
+      log: { warn: () => {}, info: () => {} },
+      runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+    });
+    // The machine: its Cortex, with this computer's runner inside it, and its service's runner once that Cortex stops.
+    const cortexHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-cortex-`));
+    const runnerHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-runner-`));
+    const cortexPort = await freePort();
+    const local = (runner: boolean) =>
+      localCortexConfig(
+        { homeDir: cortexHome, dbPath: join(cortexHome, "data.sqlite"), port: cortexPort },
+        { runner, runnerHome },
+      );
+    let machineCortex: RunningServer | null = await startServer(local(true), quiet);
+    let serviceRunner = null as RunningServer | null;
+    const service: ServiceParts = {
+      runner: () => null,
+      server: () => null,
+      runnerOn: () => null,
+      cortexConfig: () => local(false),
+      // As the supervisor does: the runner stops, and the Cortex starts on the copy with the runner inside it.
+      switchToCortex: () => {
+        void (async () => {
+          await serviceRunner?.close();
+          serviceRunner = null;
+          machineCortex = await startServer(local(true), quiet);
+        })();
+      },
+    };
+    machineCortex.onServerMove({
+      stopsAfterMove: true,
+      // As the supervisor does once the server moved away: the Cortex stops and the runner runs alone.
+      stopHere: () => {
+        void (async () => {
+          await machineCortex?.close();
+          machineCortex = null;
+          serviceRunner = await startServer(serverConfig({ role: "runner", homeDir: runnerHome }), quiet, service);
+        })();
+      },
+    });
+    const ctx = machineCortex.ctx;
+    const project = ctx.services.projects.create({ title: "App" });
+    ctx.services.tasks.create({ projectId: project.id, title: "Do it", manual: true });
+    await vi.waitFor(() => expect(ctx.integrations.fleet.list().machines).toHaveLength(1), { timeout: 10_000 });
+    // `local`: whoever is at this computer is the owner.
+    const atMachine = {
+      request: (path: string, init: RequestInit & { json?: unknown } = {}) => {
+        const { json, ...rest } = init;
+        return fetch(new URL(path, machineCortex!.url), {
+          ...rest,
+          redirect: "manual",
+          headers: { origin: machineCortex!.url, "content-type": "application/json", accept: "application/json" },
+          ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+        });
+      },
+      json: async <T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> => {
+        const res = await atMachine.request(path, init);
+        if (!res.ok) throw new Error(`${path} answered ${res.status}: ${await res.text()}`);
+        return (await res.json()) as T;
+      },
+    };
+
+    // The server moves from the machine to a Cortex of its own, and the machine's runner follows it there.
+    const elsewhere = await cortex();
+    const started = await startMove(atMachine, await ownerBrowser(elsewhere.now()), elsewhere.now().server.url);
+    await until(atMachine, "verifying");
+    await elsewhere.restarted();
+    await atMachine.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+    await vi.waitFor(() => expect(serviceRunner).not.toBeNull(), { timeout: 10_000 });
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: elsewhere.now().server.url });
+
+    // Back to the machine's Cortex, which only its runner reaches.
+    const there = await ownerBrowser(elsewhere.now());
+    await vi.waitFor(
+      async () => {
+        const preview = await there.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+        expect(preview.back).toBeTruthy();
+      },
+      { timeout: 10_000 },
+    );
+    const back = await there.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "back" } },
+    });
+    const verifying = await until(there, "verifying");
+    expect(verifying.error).toBeNull();
+    // Its runner is still connected here: it is the way to that Cortex until the owner finishes or rolls back.
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: elsewhere.now().server.url });
+
+    await there.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${back.move.id}/rollback`, { method: "POST" });
+    await until(there, "rolled-back");
+    expect(
+      elsewhere
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+
+    await machineCortex?.close();
+    await serviceRunner?.close();
+    rmSync(cortexHome, { recursive: true, force: true });
+    rmSync(runnerHome, { recursive: true, force: true });
+  }, 60_000);
 
   it("still opens when the answer to the confirm was lost", async () => {
     let lost = 0;
