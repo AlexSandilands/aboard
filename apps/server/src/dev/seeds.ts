@@ -1922,6 +1922,64 @@ const handback: Scenario = (s) => {
   });
 };
 
+/**
+ * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
+ * work on (the dialog warns), one taken back by force from a machine that hasn't let go yet, and one stuck on a
+ * conflict and a failing check, which a cloud board offers to hand to a machine.
+ */
+const merging: Scenario = (s) => {
+  const project = s.projects.create({ title: "Shop", workspaceRoot: "/nonexistent/shop" });
+  const engine = s.fleet.add({
+    instanceId: "00000000-0000-4000-8000-00000000e002",
+    name: "Engine",
+    prefix: "E",
+    routes: [{ kind: "direct", url: "http://127.0.0.1:9/" }],
+  });
+  const now = new Date().toISOString();
+  let prNumber = 300;
+  const withPr = (title: string, snapshot: Pick<PrSnapshot, "checks" | "mergeable">, extra: string[] = []) => {
+    prNumber += 1;
+    const id = addTask(s, project.id, {
+      title,
+      status: "review",
+      labels: ["web"],
+      links: [`https://github.com/example/shop/pull/${prNumber}`, ...extra],
+    });
+    const pr = s.tasks.detail(id).links.find((l) => l.kind === "pr")!;
+    s.links.setSnapshot(pr.id, {
+      state: "open",
+      reviewDecision: "approved",
+      mergeMethods: ["merge", "squash"],
+      autoMergeAllowed: true,
+      canMerge: true,
+      autoMerge: null,
+      ...snapshot,
+      title,
+      headRef: `feature/pr-${prNumber}`,
+      headOid: `head-${prNumber}`,
+      updatedAt: now,
+    });
+    return id;
+  };
+  const ready = { checks: "passing", mergeable: "mergeable" } as const;
+  withPr("Add a size guide to product pages", ready);
+  const busy = withPr("Cache the product images", ready, ["t3code://threads/sandbox-env/thread-images"]);
+  const thread = s.tasks.detail(busy).links.find((l) => l.kind === "t3_thread")!;
+  s.links.setSnapshot(thread.id, {
+    title: "Caching the product images",
+    status: "working",
+    lastActivityAt: now,
+    model: "claude-opus",
+    branch: null,
+  });
+  // Handed to Engine, which then went quiet, and taken back without waiting for it: it hasn't let go yet.
+  const lost = withPr("Show stock on the product page", ready);
+  const request = s.holds.prepare(lost, engine.id, null);
+  s.holds.confirm(lost, engine.id, request.state, 0, "user");
+  s.holds.forceRelease(lost, "user");
+  withPr("Retry failed card payments", { checks: "failing", mergeable: "conflicting" });
+};
+
 /** A board of somebody's own, beside the one for work (`--boards`). */
 const personal: Scenario = (s) => {
   const flat = s.projects.create({ title: "Flat", icon: { kind: "lucide", name: "house", color: "green" } });
@@ -1940,6 +1998,7 @@ const personal: Scenario = (s) => {
 export const SCENARIOS = {
   personal,
   handback,
+  merging,
   machine,
   branches,
   basic,

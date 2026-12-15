@@ -59,10 +59,9 @@ describe("seed scenarios", () => {
   it.each(Object.keys(SCENARIOS) as ScenarioName[])(
     "%s seeds a fresh data dir",
     (scenario) => {
-      // The branches scenario is one task about its branches (and one without), not a board.
       // The branches scenario is one task about its branches (and one without), the machine one a few to hand over,
-      // the handback one a few a machine holds or held.
-      const small = scenario === "branches" || scenario === "machine" || scenario === "handback";
+      // the handback one a few a machine holds or held, the merging one a PR for each way a merge goes.
+      const small = ["branches", "machine", "handback", "merging"].includes(scenario);
       expect(seeded(scenario).tasks.length).toBeGreaterThan(small ? 1 : 5);
     },
     60_000,
@@ -88,6 +87,20 @@ describe("seed scenarios", () => {
     expect(new Set(blocked.map((t) => t.projectId)).size).toBeGreaterThan(1);
     expect(tasks.some((t) => t.blockedBy.some((b) => b.status === "done"))).toBe(true);
     expect(tasks.some((t) => t.blocks.length > 0 && t.blockedBy.length > 0)).toBe(true);
+  });
+
+  it("merging has a ready PR, a busy one, one waiting for a machine to let go and a stuck one", () => {
+    const { tasks } = seeded("merging");
+    const byTitle = new Map(tasks.map((t) => [t.title, t]));
+    expect(byTitle.get("Add a size guide to product pages")?.attention).toEqual([]);
+    expect(byTitle.get("Show stock on the product page")).toMatchObject({
+      hold: null,
+      lettingGo: [{ machineName: "Engine" }],
+      attention: [expect.objectContaining({ kind: "machine_letting_go" })],
+    });
+    expect(byTitle.get("Retry failed card payments")?.attention.map((a) => a.kind)).toEqual(
+      expect.arrayContaining(["pr_conflict", "pr_checks_failing"]),
+    );
   });
 
   it("dense has a full project, one with an epic across every column, fifteen spread or in backlog, and one card", () => {
