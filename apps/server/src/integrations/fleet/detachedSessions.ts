@@ -120,8 +120,11 @@ export function detachedSessionScript(input: {
     secret && harness === "claude-code"
       ? [
           `mcp_config="$0.mcp.json"`,
-          // A tmux session killed while the CLI runs hangs up on this shell: the file goes then too.
-          `trap 'rm -f -- "$mcp_config"; exit 129' HUP INT TERM`,
+          // A tmux session killed while the CLI runs hangs up on this shell: the file goes then too. A Ctrl-C is the
+          // CLI's alone (Claude Code quits with two): trapped as a no-op, the shell goes on to mark the session ended
+          // and leave its shell, in every sh, rather than exiting (or dying, as dash would) once the CLI quits.
+          `trap 'rm -f -- "$mcp_config"; exit 129' HUP TERM`,
+          "trap : INT",
           `(umask 077; printf '%s' ${decode(ownMcpConfig(input.mcpUrl, token))} > "$mcp_config") || exit 5`,
         ]
       : secret

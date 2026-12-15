@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BOARD_TOKEN_ENV } from "../headlessAgent.ts";
 import {
   cantStart,
@@ -97,7 +98,7 @@ describe("detachedSessionScript", () => {
     });
     expect(claude.indexOf('\nrm -f -- "$mcp_config"\n')).toBeGreaterThan(claude.indexOf("claude --mcp-config"));
     // Killing the tmux session while the CLI runs hangs up on the script, which removes the file then too.
-    expect(claude.indexOf(`trap 'rm -f -- "$mcp_config"; exit 129' HUP INT TERM`)).toBeLessThan(
+    expect(claude.indexOf(`trap 'rm -f -- "$mcp_config"; exit 129' HUP TERM`)).toBeLessThan(
       claude.indexOf("umask 077"),
     );
 
@@ -113,6 +114,61 @@ describe("detachedSessionScript", () => {
     const plain = detachedSessionScript(base);
     expect(plain).not.toContain("mcp_config");
     expect(decoded(plain).join()).not.toContain("Authorization");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("the token script under sh", () => {
+  /**
+   * Runs the script for a fake `claude` that waits until it gets a signal, in a process group of its own as tmux's
+   * pane would, with a fake tmux and login shell that record their calls. `signal` goes to the whole group, as a
+   * Ctrl-C or a killed tmux session does, once the CLI runs.
+   */
+  async function runScript(signal: NodeJS.Signals) {
+    const home = mkdtempSync(join(tmpdir(), "detached-sh-"));
+    const bin = join(home, ".local", "bin");
+    mkdirSync(bin, { recursive: true });
+    const log = join(home, "log");
+    const fake = (name: string, body: string) => {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    };
+    // Like Claude Code, it quits by itself on a Ctrl-C.
+    fake("claude", `trap 'echo cli-quit >> ${log}; exit 0' INT\necho cli-ran >> ${log}\nwhile :; do sleep 0.05; done`);
+    fake("tmux", `echo "tmux $*" >> ${log}`);
+    fake("login-shell", `echo shell-left >> ${log}`);
+    const file = join(home, "session.sh");
+    writeFileSync(
+      file,
+      detachedSessionScript({ cwd: home, argv: [join(bin, "claude"), "go"], mcpUrl: "http://x/mcp", mcpToken: "t" }),
+    );
+    const child = spawn("sh", [file], {
+      detached: true,
+      stdio: "ignore",
+      env: { HOME: home, SHELL: join(bin, "login-shell"), PATH: "/usr/bin:/bin" },
+    });
+    const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+    const logged = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+    await vi.waitFor(() => expect(logged()).toContain("cli-ran"), { timeout: 5000 });
+    const configWhileRunning = existsSync(`${file}.mcp.json`);
+    process.kill(-child.pid!, signal);
+    return { code: await exited, log: logged(), configWhileRunning, configAfter: existsSync(`${file}.mcp.json`) };
+  }
+
+  it("goes on to mark the session ended and leave a shell after a Ctrl-C, with the token file gone", async () => {
+    const run = await runScript("SIGINT");
+    expect(run.configWhileRunning).toBe(true);
+    expect(run.log).toContain("cli-quit");
+    expect(run.log).toContain("tmux set-option -q @ended 1");
+    expect(run.log).toContain("shell-left");
+    expect(run.configAfter).toBe(false);
+  });
+
+  it("removes the token file when its tmux session is killed", async () => {
+    const run = await runScript("SIGHUP");
+    expect(run.configWhileRunning).toBe(true);
+    expect(run.code).toBe(129);
+    expect(run.log).not.toContain("tmux set-option");
+    expect(run.configAfter).toBe(false);
   });
 });
 
