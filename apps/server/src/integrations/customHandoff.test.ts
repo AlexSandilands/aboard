@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BRAND,
+  LOCAL_MCP_NAME,
   type CustomHandoff,
   type SessionLaunchOptions,
   type StartCustomHandoffResult,
@@ -116,7 +117,7 @@ describe("starting a custom hand-off as a T3 Code thread", () => {
     const { input } = app.launches[0]!;
     expect(input.prompt).toBe(body.prompt);
     expect(input.prompt).toContain(`#1 "Work"\nBoard: http://127.0.0.1:5317/?task=${app.task.id}\n`);
-    expect(input.prompt).toContain(`Call get_task("${app.task.id}") on the ${BRAND.id} MCP server to read it.`);
+    expect(input.prompt).toContain(`Call get_task("${app.task.id}") on the ${LOCAL_MCP_NAME} MCP server to read it.`);
     expect(input.prompt).toContain("\n\nRun the sandbox.\n\nThis thread is already linked to the task");
     expect(input).toMatchObject({
       title: "#1 Sandbox check · Work",

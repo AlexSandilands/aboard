@@ -53,6 +53,7 @@ describe("MCP on a cloud server", () => {
     expect(h.services.tasks.detail(h.services.tasks.resolveId("#1")).reviews).toEqual([]);
     const task = await call("get_task", { task: "#1" });
     expect(task.text).toContain("Project: app (github.com/acme/app)");
+    expect(task.text).toContain("\nBoard: Cortex\n");
     expect(task.text).not.toContain("agentSession");
     expect((await call("list_tasks", { repository })).text).toContain("#2");
   });

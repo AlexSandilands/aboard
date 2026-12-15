@@ -186,7 +186,9 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
-    machineCalls.set(request, ctx.services.fleet.get(machineId).name);
+    // Named for the Board line of get_task; a machine forgotten mid-call still gets its reply.
+    const machine = ctx.services.fleet.list().find((m) => m.id === machineId);
+    if (machine) machineCalls.set(request, machine.name);
     const res = await app.request(
       asInternal(request, changes ? machineRequester(ctx.services.fleet.get(machineId)) : null),
     );
