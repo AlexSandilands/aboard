@@ -363,6 +363,26 @@ describe("Any machine (ADR 0039)", () => {
     );
   });
 
+  it("comes back from a backup with its epic's and project's choice, and no pick", async () => {
+    const { services, ownerMakes, gate, project } = await cloud();
+    const task = await ownerMakes();
+    const machine = addMachine(services);
+    let epic = "";
+    asOwner(() => {
+      epic = epicOf(services, task);
+      services.tasks.setRunOn(epic, "any", "user");
+      services.projects.update(project.id, { runOn: "any" });
+    });
+    services.machinePicks.picked(task.id, { id: machine, name: "engine" }, "the most free slots");
+    const dump = services.backup.dump();
+    asOwner(() => services.backup.restoreBoard(dump, { attachmentsFrom: null }));
+    expect(services.tasks.summary(epic).runOn).toBe("any");
+    expect(services.projects.get(project.id).runOn).toBe("any");
+    // Who held it isn't in a backup, so neither is the machine picked for it: the next start picks again.
+    expect(services.machinePicks.get(task.id)).toBeNull();
+    expect(gate(task.id).needed).toBe(false);
+  });
+
   it("is no choice on a board at home", () => {
     const h = createTestHarness();
     const project = h.services.projects.create({ title: "App", workspaceRoot: "/work/app" });

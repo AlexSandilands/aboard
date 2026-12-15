@@ -3,6 +3,7 @@ import { RUN_HERE, type MachineRoute } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
 import { renderTaskDetail } from "../mcp/format.ts";
+import { taskRunsOn } from "./runOn.ts";
 import { createTestHarness } from "../test/harness.ts";
 
 // Where a task runs (fleet.md#choosing-the-machine): the task's choice, the project's default, and the lock.
@@ -110,5 +111,82 @@ describe("where a task runs, in get_task", () => {
     const back = { ...s.tasks.detail(task.id), ranOn: { machineId: "m", machineName: "engine", prefix: "E" } };
     expect(renderTaskDetail(back, undefined)).toContain("Ran on: engine (the machine that last held this task");
     expect(renderTaskDetail(s.tasks.detail(task.id), undefined)).not.toContain("Ran on:");
+  });
+});
+
+describe("where a task runs on a cloud board (ADR 0039)", () => {
+  function cloud() {
+    const h = createTestHarness({ role: "cortex" });
+    const s = h.services;
+    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const add = (name: string) => s.fleet.add({ instanceId: randomUUID(), name, routes });
+    const make = (title: string, epicId?: string) =>
+      s.tasks.create({ projectId: project.id, title, actor: "u", ...(epicId ? { epicId } : {}) });
+    return { h, s, project, add, make };
+  }
+
+  it("follows the task, then its epic, then its project", () => {
+    const { s, project, add, make } = cloud();
+    const [engine, studio] = [add("engine"), add("studio")];
+    const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic", actor: "u" });
+    const task = make("Loose in the epic", epic.id);
+    const where = () => taskRunsOn(s, task.id);
+    expect(where()).toMatchObject({ machineId: null, source: "board", any: false });
+    s.projects.update(project.id, { runOn: "any" });
+    expect(where()).toMatchObject({ machineId: null, source: "project", any: true, picked: null });
+    s.tasks.setRunOn(epic.id, engine.id, "user");
+    expect(where()).toMatchObject({ machineId: engine.id, machineName: "engine", source: "epic", any: false });
+    s.tasks.setRunOn(task.id, studio.id, "user");
+    expect(where()).toMatchObject({ machineId: studio.id, source: "task" });
+    s.tasks.setRunOn(task.id, null, "user");
+    s.tasks.setRunOn(epic.id, null, "user");
+    expect(where()).toMatchObject({ source: "project", any: true });
+  });
+
+  it("keeps a task pinned to its machine inside an epic on Any machine", () => {
+    const { s, project, add, make } = cloud();
+    const engine = add("engine");
+    const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic", actor: "u" });
+    const pinned = make("Pinned", epic.id);
+    s.tasks.setRunOn(pinned.id, engine.id, "user");
+    s.tasks.setRunOn(epic.id, "any", "user");
+    expect(taskRunsOn(s, pinned.id)).toMatchObject({ machineId: engine.id, source: "task", any: false });
+    expect(taskRunsOn(s, make("Other", epic.id).id)).toMatchObject({ source: "epic", any: true });
+  });
+
+  it("runs on the board's pick while it stands, and on none once its machine is gone", () => {
+    const { s, add, make } = cloud();
+    const engine = add("engine");
+    const task = make("Work");
+    s.tasks.setRunOn(task.id, "any", "user");
+    s.machinePicks.picked(task.id, { id: engine.id, name: "engine" }, "the most free slots");
+    expect(taskRunsOn(s, task.id)).toMatchObject({
+      machineId: engine.id,
+      machineName: "engine",
+      any: true,
+      picked: { reason: "the most free slots" },
+    });
+    s.fleet.remove(engine.id);
+    expect(taskRunsOn(s, task.id)).toMatchObject({ machineId: null, any: true, picked: null });
+  });
+
+  it("logs a choice of Any machine, and gives an epic no 'this machine'", () => {
+    const { s, project, make } = cloud();
+    const task = make("Work");
+    s.tasks.setRunOn(task.id, "any", "user");
+    expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({ type: "run_on", payload: { machine: "any" } });
+    const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic", actor: "u" });
+    expect(codeOf(() => s.tasks.setRunOn(epic.id, RUN_HERE, "user"))).toBe("VALIDATION");
+  });
+});
+
+describe("on a board at home", () => {
+  it("has no epic machine and no Any machine", () => {
+    const { s, project, engine, task } = setup();
+    const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic", actor: "u" });
+    expect(codeOf(() => s.tasks.setRunOn(epic.id, engine.id, "user"))).toBe("VALIDATION");
+    expect(codeOf(() => s.tasks.setRunOn(task.id, "any", "user"))).toBe("VALIDATION");
+    expect(codeOf(() => s.projects.update(project.id, { runOn: "any" }))).toBe("VALIDATION");
+    expect(taskRunsOn(s, task.id)).toMatchObject({ machineId: null, source: "board", any: false });
   });
 });
