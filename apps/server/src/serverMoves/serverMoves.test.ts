@@ -520,6 +520,39 @@ describe("moving the whole server to another Cortex", () => {
     expect(parts * 20).toBeGreaterThan(60);
   }, 45_000);
 
+  it("cancels at once when the owner cancels while a step waits on the new host", async () => {
+    let release: (() => void) | null = null;
+    let isHolding = () => {};
+    const holding = new Promise<void>((resolve) => (isHolding = resolve));
+    // The manifest's call hangs, then fails: the step ends unreachable after the owner cancelled.
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (init?.method === "POST" && url.endsWith("/files") && !release) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          isHolding();
+        });
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await holding;
+    const cancelled = atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release!();
+    expect((await cancelled).stage).toBe("cancelled");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+  }, 45_000);
+
   it("refuses a Cortex that isn't empty, and changes nothing", async () => {
     const [old, full] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());

@@ -783,6 +783,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       .catch((error: unknown) => {
         // Ended while the step ran: the owner took the server back, say. Nothing to try again.
         if (closed || !store.serverMoves.get(id) || isServerMoveOver(dataOf(recordOf(id)).stage)) return;
+        // Cancelled while the step ran, before the switch: it ends now rather than at the next try.
+        const { aborting, commitSent } = dataOf(recordOf(id));
+        if (aborting && !commitSent) {
+          return abort(id, aborting, "cancelled").catch((failure: unknown) => fail(id, messageOf(failure)));
+        }
         if (error instanceof Unreachable) {
           const tries = attempts.get(id) ?? 0;
           attempts.set(id, tries + 1);
