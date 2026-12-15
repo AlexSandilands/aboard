@@ -120,8 +120,13 @@ Each machine keeps a store per board ([Fleet](fleet.md#a-machine-for-several-boa
 sets the project's folder up again for the new board on each reachable machine that had it ready (`carryFolders`). A
 machine that can't be reached, or refuses, is listed in the result with a note to choose the folder again on its card.
 
-What's missing: the old board's store on the machine keeps its mapping of the folder, so a call there that names only
-that folder is refused as shared by two boards. Deleting a project leaves the same mapping today.
+Then it forgets the project in the old board's store on each machine that reported it (`machineProjects.forget`,
+`DELETE /fleet/projects/:id`), whether or not the folder could be set up again: the project is gone from the old board,
+and a store that still had a project at the folder would make a call there that names only that folder (an agent's
+`add_to_backlog` with `workspacePath`) be refused as shared by two boards. A machine that can't forget it (an older
+version, which answers 404, or one still running Sail for it) adds a note to its line in the result; the move itself
+never fails over it, and the board asks again on a later report of that machine. Deleting a project forgets it on the
+machines the same way ([Fleet](fleet.md#projects-on-a-machine)).
 
 ## Decisions
 

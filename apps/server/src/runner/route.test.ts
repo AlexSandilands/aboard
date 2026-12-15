@@ -61,6 +61,14 @@ describe("an agent's call at a machine's one address", () => {
     expect(route.to === "ambiguous" && route.message).toMatch(/t-1.*t-2/);
   });
 
+  it("goes to the one board left with the folder once the other forgot the project there (a project moved)", () => {
+    const forgot = store("side1234", [], [{ id: "p-2", workspaceRoot: null }]);
+    expect(routeAmongStores(names({ paths: [`${shared}/src`] }), [first, forgot])).toEqual({
+      to: "store",
+      boardId: null,
+    });
+  });
+
   it("is refused when a folder two boards use is all it names, and not once it names the task too", () => {
     expect(routeAmongStores(names({ paths: [`${shared}/src`] }), both).to).toBe("ambiguous");
     expect(routeAmongStores(names({ paths: [shared], tasks: ["t-2"] }), both)).toEqual({

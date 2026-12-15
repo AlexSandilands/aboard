@@ -54,7 +54,16 @@ export interface MachineProjects {
   t3(machineId: string, projectId: string): Promise<MachineProjectT3>;
   /** Adds the checkout to the machine's T3 Code, unless it has it already. Throws the machine's sentence. */
   addToT3(machineId: string, projectId: string): Promise<MachineProjectT3>;
+  /**
+   * Tells the machine the board no longer has the project (moved to another board, or deleted), so its folder there
+   * stops being this board's. Never throws: null once it is forgotten (or the machine never had it), otherwise why
+   * not, with what to do (an older machine is to be updated; one holding a task of it, asked again later).
+   */
+  forget(machineId: string, projectId: string): Promise<string | null>;
 }
+
+/** How long a machine that couldn't forget a project the board no longer has waits before it is asked again. */
+const FORGET_RETRY_MS = 10 * 60_000;
 
 export function createMachineProjects(deps: {
   services: () => Services;
@@ -65,12 +74,56 @@ export function createMachineProjects(deps: {
   bus: EventBus;
   runGit: RunGit;
   log?: Logger;
+  now?: () => Date;
 }): MachineProjects {
   const log = deps.log ?? console;
   /** `finished`: set up on the machine, kept as running until the machine's report reads the folder ready. */
   const clones = new Map<string, MachineCloneProgress & { abort: AbortController; finished?: boolean }>();
   const cloneKey = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
+
+  // A project the board no longer has (deleted, or moved to another board) is forgotten on each machine whose report
+  // still lists it, again on a later report when a machine couldn't be asked, refused, or ran an older version.
+  /** When each machine last failed to forget a project; IN_FLIGHT while it is being asked. */
+  const forgetTried = new Map<string, number>();
+  const IN_FLIGHT = Number.POSITIVE_INFINITY;
+  /** What each machine last answered when it couldn't forget a project: logged once, not on every retry. */
+  const forgetNotes = new Map<string, string>();
+  const now = () => (deps.now ?? (() => new Date()))().getTime();
+  const boardHas = (projectId: string): boolean => {
+    try {
+      deps.services().projects.get(projectId);
+      return true;
+    } catch (error) {
+      // Only a project the board doesn't have is forgotten: a database that can't be read says nothing of it.
+      return !(error instanceof AppError && error.code === "NOT_FOUND");
+    }
+  };
+  const forgetGone = () => {
+    for (const machine of deps.fleet.list().machines) {
+      for (const { projectId } of deps.fleet.checkouts(machine.id) ?? []) {
+        if (boardHas(projectId)) continue;
+        const key = cloneKey(machine.id, projectId);
+        const tried = forgetTried.get(key);
+        if (tried !== undefined && (tried === IN_FLIGHT || now() - tried < FORGET_RETRY_MS)) continue;
+        forgetTried.set(key, IN_FLIGHT);
+        void (async () => {
+          const note = await forget(machine.id, projectId);
+          if (note) {
+            forgetTried.set(key, now());
+            if (forgetNotes.get(key) !== note) log.warn(`[fleet] ${note}`);
+            forgetNotes.set(key, note);
+          } else {
+            forgetTried.delete(key);
+            forgetNotes.delete(key);
+          }
+        })();
+      }
+    }
+  };
+  deps.bus.subscribe((event) => {
+    if (event.type === "project.deleted" || event.type === "fleet.changed") forgetGone();
+  });
 
   /** The project as a machine knows it, with its repository; throws for one with none, which needs no folder. */
   const copiedOf = async (projectId: string): Promise<CopiedProject & { remote: string; remoteUrl: string }> => {
@@ -185,7 +238,33 @@ export function createMachineProjects(deps: {
     await put(machineId, { project, path, dryRun: false });
   };
 
+  async function forget(machineId: string, projectId: string): Promise<string | null> {
+    let name = machineId;
+    try {
+      name = deps.services().fleet.get(machineId).name;
+      const query = new URLSearchParams({ machineName: name });
+      const res = await deps.fleet.request(machineId, `${fleetProjectPath(projectId)}?${query.toString()}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const json: unknown = await res.json().catch(() => null);
+        const refused = ApiErrorBody.safeParse(json);
+        if (refused.success) return refused.data.error.message;
+        return res.status === 404
+          ? `${name} runs a version that can't forget a project's folder, so an agent there that names only the folder may be refused as working for two boards; update it`
+          : `${name} answered ${res.status} when asked to forget the project's folder`;
+      }
+      await deps.fleet.refresh(machineId);
+      changed();
+      return null;
+    } catch (error) {
+      return `${name} couldn't be asked to forget the project's folder: ${messageOf(error)}`;
+    }
+  }
+
   return {
+    forget,
+
     state(machineId, projectId) {
       if (blockedReason(machineId)) return "unknown";
       const report = deps.fleet.checkouts(machineId);
