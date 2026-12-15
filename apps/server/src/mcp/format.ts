@@ -471,6 +471,16 @@ export function eventText(event: LogbookEntry): string {
         ? `${str("machine") ?? "its machine"} was replaced by a new install: what it hadn't pushed is gone, and the task goes on from ${str("branch") ?? "what was last pushed"}`
         : `${str("machine") ?? "its machine"} was replaced by a new install, which the task is set to run on`;
       break;
+    // Any machine on a cloud board (fleet.md#any-machine).
+    case "machine_picked":
+      what = `picked ${str("machine") ?? "a machine"}${p.again === true ? " instead" : ""}${str("reason") ? `: ${str("reason")}` : ""}`;
+      break;
+    case "machine_go_ahead":
+      what = `told ${str("machine") ?? "the machine"} it may start the task`;
+      break;
+    case "machine_pick_lost":
+      what = `lost contact with ${str("machine") ?? "the machine"} before it started the task, and took it back to pick another`;
+      break;
     case "branch_forked":
       what = str("branch")
         ? `work goes on on ${str("branch")}, forked from ${str("from") ?? "?"} at ${(str("base") ?? "").slice(0, 7)}`

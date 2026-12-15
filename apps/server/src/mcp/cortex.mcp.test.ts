@@ -155,10 +155,12 @@ describe("MCP on a cloud server", () => {
       // The board's pick, once made, is the machine it goes to.
       const id = h.services.tasks.resolveId("#3");
       h.services.machinePicks.picked(id, { id: bridge.id, name: "bridge" }, "the only machine that can take it now");
-      expect((await call("get_task", { task: "#3" })).text).toContain(
+      const picked = (await call("get_task", { task: "#3" })).text;
+      expect(picked).toContain(
         "Machine: bridge, picked by the board as it started the task on Any machine (its epic's choice; the only " +
           "machine that can take it now)",
       );
+      expect(picked).toContain("picked bridge: the only machine that can take it now");
 
       h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: "any" }, "user");
       expect((await call("list_machines", { repository })).text).toContain("The project's tasks run on Any machine");
