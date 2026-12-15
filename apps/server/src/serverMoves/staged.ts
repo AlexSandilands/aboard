@@ -99,8 +99,8 @@ export function prepareStaged(
     passkeySetup,
     now,
   }: {
-    /** This move as the new Cortex keeps it, in the state it has once it runs on the copy. */
-    move: ServerMoveRecord;
+    /** This move as the new Cortex keeps it once it runs on the copy, given the passkey setup code (or null). */
+    move: (setupCode: string | null) => ServerMoveRecord;
     secrets: ServerMoveSecrets | null;
     cookieSecret: string;
     passkeySetup: boolean;
@@ -110,19 +110,20 @@ export function prepareStaged(
   const store = openServerStore(join(staged, SERVER_DB_FILE));
   let code: string | null = null;
   try {
+    if (passkeySetup) {
+      code = createPasskeysService({ server: store, now: () => now }, { rpName: BRAND.name }).issueSetupCode();
+    }
+    const record = move(code);
     store.write(() => {
       // The old Cortex's own side of this move, and any earlier move it remembered, aren't this host's to act on.
       store.serverMoves.clear();
-      store.serverMoves.put(move);
+      store.serverMoves.put(record);
       if (secrets) {
         for (const [name, value] of Object.entries(secrets.server)) {
           store.secrets.set(name, sealSecret(cookieSecret, SERVER_SECRETS_SALT, name, value), now.toISOString());
         }
       }
     });
-    if (passkeySetup) {
-      code = createPasskeysService({ server: store, now: () => now }, { rpName: BRAND.name }).issueSetupCode();
-    }
   } finally {
     store.close();
   }

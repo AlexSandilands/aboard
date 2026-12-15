@@ -203,6 +203,9 @@ const MIGRATIONS: readonly string[] = [
   `,
 ];
 
+/** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */
+export const SERVER_SCHEMA_VERSION = MIGRATIONS.length;
+
 const versionOf = (db: Db): number =>
   (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
 

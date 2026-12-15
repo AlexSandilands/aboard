@@ -174,7 +174,8 @@ export type ServerMoveConfirm = z.infer<typeof ServerMoveConfirm>;
 // --- The joined machine's runner, which hosts the new Cortex for the move ---
 
 /** How the new Cortex lets its owner in. `local` is never one: it trusts whoever is on that computer. */
-export const ServerMoveSignInKind = z.enum(["tailscale", "passkey", "oidc", "workos"]);
+/** `local` only moving back to the computer the server left, where it ran as that computer's own (ADR 0041). */
+export const ServerMoveSignInKind = z.enum(["tailscale", "passkey", "oidc", "workos", "local"]);
 export type ServerMoveSignInKind = z.infer<typeof ServerMoveSignInKind>;
 
 export const ServerMoveSignIn = z.object({
@@ -221,6 +222,8 @@ export const ServerMoveHostRequest = z.object({
   /** Moving back: the move the copy here left by, whose return key the old Cortex brings. */
   backFrom: ServerMoveId.nullable().default(null),
   signIn: ServerMoveSignIn,
+  /** The old Cortex's address, which the new one names in what it shows. */
+  from: z.string().trim().min(1).max(300),
 });
 export type ServerMoveHostRequest = z.infer<typeof ServerMoveHostRequest>;
 
