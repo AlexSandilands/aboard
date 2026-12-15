@@ -176,7 +176,7 @@ describe("MCP on a cloud server", () => {
     });
   });
 
-  it("doesn't have the user choose an integration branch it can't make", async () => {
+  it("has the user choose an epic's delivery only once GitHub is connected, which makes the branch", async () => {
     const epic = await call("create_epic", { repository, title: "Epic" });
     expect(epic.isError).toBe(false);
     const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
@@ -184,6 +184,10 @@ describe("MCP on a cloud server", () => {
     const second = await call("create_task", { repository, title: "Two", epic: "#1", blockedBy: ["#2"], phases });
     expect(second.isError).toBe(false);
     expect(second.text).not.toContain("Epic delivery not chosen");
+
+    vi.spyOn(h.integrations.githubApp!, "connected").mockReturnValue("ok");
+    const third = await call("create_task", { repository, title: "Three", epic: "#1", blockedBy: ["#3"], phases });
+    expect(third.text).toContain("Epic delivery not chosen");
   });
 
   it("takes a computer's task without the review round it was waiting on", async () => {
