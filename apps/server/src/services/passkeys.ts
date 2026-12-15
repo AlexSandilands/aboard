@@ -82,14 +82,19 @@ const challengeBytes = (challenge: string) => new Uint8Array(Buffer.from(challen
  */
 const TRANSPORTS = new Set<string>(["ble", "cable", "hybrid", "internal", "nfc", "smart-card", "usb"]);
 
+/**
+ * Challenges answered, until they could no longer be: a signing-in cookie lasts ten minutes. One for the whole server,
+ * not one per board: every board's app (and the one that answers a board id nobody has) checks against the same
+ * passkeys, so a list of its own would let the same answer in once through each.
+ */
+const spent = new Map<string, number>();
+
 export function createPasskeysService(
   core: Pick<Core, "server" | "now">,
   { rpName }: { rpName: string },
 ): PasskeysService {
   const { passkeys: repo, write } = core.server;
   const now = () => core.now().toISOString();
-  /** Challenges answered, until they could no longer be: a signing-in cookie lasts ten minutes. */
-  const spent = new Map<string, number>();
 
   const find = (id: string): PasskeyRecord => {
     const record = repo.get(id);

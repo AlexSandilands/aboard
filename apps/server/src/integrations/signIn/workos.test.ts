@@ -19,6 +19,7 @@ const exchange = {
   code: "the-code",
   codeVerifier: "the-verifier",
   nonce: "n",
+  startedAt: Date.now(),
   redirectUrl: "https://board.example.com/auth/callback",
 };
 

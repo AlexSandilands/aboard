@@ -366,6 +366,7 @@ export function registerAuthRoutes(
         codeVerifier: pending.codeVerifier,
         nonce: pending.nonce ?? "",
         redirectUrl: `${origin()}${SIGN_IN_CALLBACK_PATH}`,
+        startedAt: pending.at,
       });
       succeeded();
     } catch (error) {

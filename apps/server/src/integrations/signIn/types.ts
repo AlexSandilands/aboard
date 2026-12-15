@@ -29,7 +29,14 @@ export interface RedirectSignIn {
     redirectUrl: string;
   }): string | Promise<string>;
   /** Trades the code for the account. Throws when the service refuses it or can't be reached. */
-  exchange(input: { code: string; codeVerifier: string; nonce: string; redirectUrl: string }): Promise<SignedInAccount>;
+  exchange(input: {
+    code: string;
+    codeVerifier: string;
+    nonce: string;
+    redirectUrl: string;
+    /** When this sign-in began (ms), so OpenID Connect can tell a sign-in made for it from an earlier one. */
+    startedAt: number;
+  }): Promise<SignedInAccount>;
 }
 
 /**

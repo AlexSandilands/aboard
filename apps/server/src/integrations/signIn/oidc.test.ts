@@ -68,6 +68,7 @@ const exchange = {
   code: "the-code",
   codeVerifier: "the-verifier",
   nonce: "the-nonce",
+  startedAt: Date.now(),
   redirectUrl: `${ORIGIN}/auth/callback`,
 };
 
@@ -234,10 +235,12 @@ describe("signing in with OpenID Connect", () => {
     expect(res.status).toBe(502);
   });
 
-  it("refuses a provider that signed the owner in long before instead of asking again", async () => {
+  it("refuses a provider that signed the owner in before this sign-in began instead of asking again", async () => {
     const now = Math.floor(Date.now() / 1000);
     expect((await signIn({ auth_time: now - 3600 })).res.status).toBe(502);
-    // Signed in at the provider just now, as `max_age=0` asks.
+    // A few minutes ago is still an earlier sign-in, not one made for this one.
+    expect((await signIn({ auth_time: now - 180 })).res.status).toBe(502);
+    // Signed in at the provider just now, as `max_age=0` asks (within the clock's tolerance).
     expect((await signIn({ auth_time: now - 30 })).res.status).toBe(302);
   });
 

@@ -18,7 +18,7 @@ import type {
 } from "@simplewebauthn/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SignInConfig } from "../signInConfig.ts";
-import { SETUP_CODE_MS } from "../services/passkeys.ts";
+import { SETUP_CODE_MS, createPasskeysService } from "../services/passkeys.ts";
 import { authorizeQuery, challengeOf, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { testBrowser } from "../test/signIn.ts";
@@ -239,6 +239,21 @@ describe("signing in with a passkey", () => {
     expect((await first.request(PASSKEY_PATH, form({ response: JSON.stringify(answer) }))).status).toBe(302);
     // The same challenge and the same answer, from somebody who copied both: the challenge is spent.
     expect((await copy.request(PASSKEY_PATH, form({ response: JSON.stringify(answer) }))).status).toBe(403);
+  });
+
+  it("refuses it through another board's app too, which checks the same passkeys", async () => {
+    const { h, authenticator } = await withPasskey();
+    const browser = browserOf(h);
+    const options = await signInOptions(browser);
+    const answer = authenticator.get(options, ORIGIN, { counter: 0 });
+    expect((await browser.request(PASSKEY_PATH, form({ response: JSON.stringify(answer) }))).status).toBe(302);
+    // Each board's app, and the one for a board id nobody has, makes a passkeys service of its own. The challenge
+    // is spent before any passkey is looked up, so this one needs no store.
+    const core = { server: {}, now: () => new Date() } as unknown as Parameters<typeof createPasskeysService>[0];
+    const another = createPasskeysService(core, { rpName: "test" });
+    await expect(another.authenticate(answer, { origin: ORIGIN, challenge: options.challenge })).rejects.toThrow(
+      /used already/,
+    );
   });
 
   it("refuses a signing-in cookie more than ten minutes old, even a copy a browser didn't drop", async () => {

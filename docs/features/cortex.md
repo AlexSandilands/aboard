@@ -108,7 +108,7 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
   (`/auth/passkey.js`, `http/passkeyScript.ts`, no package), which asks the browser for any passkey of this site and
   posts the answer. The server checks it against the cookie's challenge, the public address (origin and RP ID, the host
   name a passkey is bound to), the stored key and its counter; a counter that went back is refused, as a copied
-  authenticator would send it. Each challenge is answered once (remembered in memory for its ten minutes), so a copied
+  authenticator would send it. Each challenge is answered once (remembered in memory for its ten minutes, one list for the whole server, so another board's address doesn't take it again), so a copied
   cookie and answer can't sign in again with a passkey that keeps no counter. Only these pages run a script: their CSP adds `script-src 'self'` and nothing else.
 - **The first passkey: a setup link.** On the server's computer, `<id>-server sign-in setup` (in the image,
   `node /app/entrypoint.mjs sign-in setup`) writes a one-time code into `server.sqlite` and prints
@@ -156,8 +156,8 @@ to the callback signs nobody else in. Tailscale can't ask the owner to sign in a
 - The code is traded with the client secret (Basic, or in the body for a provider that takes only that). The ID token's
   signature is checked against the provider's keys (read again once for a key id it doesn't know), with its issuer,
   audience (the client ID), expiry and the cookie's nonce; `azp` has to be ours when it names several audiences. An
-  `auth_time` more than ten minutes old means the provider didn't ask again, and is refused; one it leaves out can't be
-  checked.
+  `auth_time` from before the sign-in began (the cookie says when, give or take a minute for the clocks) means the
+  provider didn't ask again, and is refused; one it leaves out can't be checked.
 - The account is its `email`, which has to be verified (`email_verified`). One without an email asks the user to let the
   app have the `email` scope. The owner is `OWNER_EMAIL`.
 

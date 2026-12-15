@@ -72,6 +72,8 @@ export const clearSessionCookie = (c: Context) => void deleteCookie(c, SESSION, 
  * the server, so a passkey's answer taken with it can't be brought back later.
  */
 const Stamped = SigningIn.extend({ at: z.number() });
+/** A sign-in on its way, and when it began. */
+export type StampedSigningIn = z.infer<typeof Stamped>;
 
 export const setSigningInCookie = (c: Context, secret: string, value: SigningIn) =>
   setSignedCookie(c, SIGNING_IN, JSON.stringify({ ...value, at: Date.now() }), keyOf(secret, SIGNING_IN), {
@@ -79,11 +81,11 @@ export const setSigningInCookie = (c: Context, secret: string, value: SigningIn)
     maxAge: SIGNING_IN_SECONDS,
   });
 
-function parseSigningIn(value: string | false | undefined): SigningIn | null {
+function parseSigningIn(value: string | false | undefined): StampedSigningIn | null {
   if (!value) return null;
   try {
-    const { at, ...signingIn } = Stamped.parse(JSON.parse(value));
-    const age = Date.now() - at;
+    const signingIn = Stamped.parse(JSON.parse(value));
+    const age = Date.now() - signingIn.at;
     return age >= 0 && age <= SIGNING_IN_SECONDS * 1000 ? signingIn : null;
   } catch {
     return null;
@@ -91,12 +93,12 @@ function parseSigningIn(value: string | false | undefined): SigningIn | null {
 }
 
 /** Reads the cookie and leaves it: the passkey page shows its challenge, and may be loaded again. */
-export async function readSigningInCookie(c: Context, secret: string): Promise<SigningIn | null> {
+export async function readSigningInCookie(c: Context, secret: string): Promise<StampedSigningIn | null> {
   return parseSigningIn(await getSignedCookie(c, keyOf(secret, SIGNING_IN), SIGNING_IN, "host"));
 }
 
 /** Reads the cookie and clears it: it is good for one way back. */
-export async function takeSigningInCookie(c: Context, secret: string): Promise<SigningIn | null> {
+export async function takeSigningInCookie(c: Context, secret: string): Promise<StampedSigningIn | null> {
   const value = await getSignedCookie(c, keyOf(secret, SIGNING_IN), SIGNING_IN, "host");
   deleteCookie(c, SIGNING_IN, OPTIONS);
   return parseSigningIn(value);
