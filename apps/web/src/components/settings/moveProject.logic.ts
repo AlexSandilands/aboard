@@ -38,18 +38,31 @@ export const moveTo = (target: MoveTarget, newBoard: CreateBoardInput): ProjectM
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-/** "12 tasks, 2 epics and 3 images", with what there is. */
+const listed = (parts: Array<string | null>): string => {
+  const shown = parts.filter((part): part is string => part !== null);
+  if (shown.length <= 1) return shown[0] ?? "";
+  return `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
+};
+
+/**
+ * "12 tasks and 1 epic (2 archived), 3 images and 1 recurring task", with what there is. The server counts epics,
+ * archived tasks and those in the trash among the tasks.
+ */
 export function movesLine({ counts }: Pick<ProjectMovePreview, "counts">): string {
-  const parts = [
-    count(counts.tasks, "task"),
-    counts.epics ? count(counts.epics, "epic") : null,
+  const aside = listed([
     counts.archived ? `${counts.archived} archived` : null,
     counts.deleted ? `${counts.deleted} in the trash` : null,
+  ]);
+  const work = `${listed([
+    count(counts.tasks - counts.epics, "task"),
+    counts.epics ? count(counts.epics, "epic") : null,
+  ])}${aside ? ` (${aside})` : ""}`;
+  return listed([
+    work,
     counts.images ? count(counts.images, "image") : null,
     counts.templates ? count(counts.templates, "template") : null,
     counts.recurring ? count(counts.recurring, "recurring task") : null,
-  ].filter((part): part is string => part !== null);
-  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  ]);
 }
 
 /** Why a project there may be this one, for the question. */
@@ -78,7 +91,7 @@ export interface PreviewNote {
 
 /** What else the move does, each with what it is about; empty parts are left out. */
 export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
-  const board = preview.to ? `"${preview.to.name}"` : "the new board";
+  const board = preview.to ? `“${preview.to.name}”` : "the new board";
   const Board = preview.to ? board : "The new board";
   const notes: PreviewNote[] = [
     {
@@ -148,7 +161,7 @@ export function resultLine(result: ProjectMoveResult): string {
     ? `; ${count(result.renumbered, "task")} got ${result.renumbered === 1 ? "a new number" : "new numbers"}`
     : "";
   const missing = result.images.missing ? ` ${count(result.images.missing, "image")} had no file to copy.` : "";
-  return `Moved ${count(result.tasks, "task")} to "${result.board.name}"${renumbered}.${missing}`;
+  return `Moved ${count(result.tasks, "task")} to “${result.board.name}”${renumbered}.${missing}`;
 }
 
 /** Each machine's folder for the project: chosen again on the other board, or why not. */

@@ -264,7 +264,7 @@ function PreviewBody({
   }
   const refusals = shownRefusals(preview, into);
   const notes = previewNotes(preview);
-  const board = preview.to ? `"${preview.to.name}"` : "the new board";
+  const board = preview.to ? `“${preview.to.name}”` : "the new board";
   return (
     <div className="flex flex-col gap-3">
       <p>

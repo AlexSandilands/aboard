@@ -97,9 +97,9 @@ describe("the preview", () => {
       movesLine(
         preview({
           counts: {
-            tasks: 1,
+            tasks: 7,
             epics: 2,
-            archived: 0,
+            archived: 2,
             deleted: 1,
             images: 4,
             templates: 0,
@@ -107,7 +107,8 @@ describe("the preview", () => {
           },
         }),
       ),
-    ).toBe("1 task, 2 epics, 1 in the trash, 4 images and 1 recurring task");
+    ).toBe("5 tasks and 2 epics (2 archived and 1 in the trash), 4 images and 1 recurring task");
+    expect(movesLine(preview({ counts: { ...preview().counts, tasks: 2, epics: 1 } }))).toBe("1 task and 1 epic");
   });
 
   it("asks about a project there instead of refusing, and chooses one the tasks can only go into", () => {
@@ -153,7 +154,7 @@ describe("the preview", () => {
     );
     expect(notes).toEqual([
       {
-        title: '1 task gets a new number: "Personal" has a task with its number.',
+        title: "1 task gets a new number: “Personal” has a task with its number.",
         items: ["#1 Fix it → #7"],
       },
       {
@@ -161,7 +162,7 @@ describe("the preview", () => {
         items: ["#2 Build is blocked by #5 Design (web)"],
       },
       {
-        title: '"Personal" is given what it doesn\'t have.',
+        title: "“Personal” is given what it doesn't have.",
         items: ["Label colours: ui", "Automations, in Preview: Nightly"],
       },
       {
@@ -194,7 +195,7 @@ describe("the result", () => {
 
   it("says what moved, and each machine's folder", () => {
     expect(resultLine(result)).toBe(
-      'Moved 12 tasks to "Personal"; 2 tasks got new numbers. 1 image had no file to copy.',
+      "Moved 12 tasks to “Personal”; 2 tasks got new numbers. 1 image had no file to copy.",
     );
     expect(
       resultLine({
@@ -202,7 +203,7 @@ describe("the result", () => {
         renumbered: 0,
         images: { copied: 0, missing: 0 },
       }),
-    ).toBe('Moved 12 tasks to "Personal".');
+    ).toBe("Moved 12 tasks to “Personal”.");
     expect(folderLines(result)).toEqual([
       "laptop: the folder is chosen there too.",
       "desk: choose its folder again there.",
