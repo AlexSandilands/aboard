@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { BOARD_TOKEN_ENV } from "../headlessAgent.ts";
 import {
   cantStart,
   cliStatuses,
@@ -78,15 +79,36 @@ describe("detachedSessionScript", () => {
     expect(script.indexOf("tmux set-option -q @ended 1")).toBeGreaterThan(script.indexOf("claude"));
   });
 
-  it("gives the CLI the runner's token with its address, when the runner's server has one", () => {
+  it("gives the CLI the runner's token off its command line, when the runner's server has one", () => {
     const decoded = (script: string) =>
-      [...script.matchAll(/printf %s (\S+) \| base64 -d/g)].map((m) => Buffer.from(m[1]!, "base64").toString()).join();
+      [...script.matchAll(/printf %s (\S+) \| base64 -d/g)].map((m) => Buffer.from(m[1]!, "base64").toString());
+    const cliLine = (script: string, cli: string) => script.split("\n").find((line) => line.startsWith(cli))!;
     const base = { cwd: "/work", argv: ["claude", "--", "go"], mcpUrl: "http://127.0.0.1:4318/mcp" };
-    expect(decoded(detachedSessionScript({ ...base, mcpToken: "s3cret&x" }))).toContain(
-      "http://127.0.0.1:4318/mcp?token=s3cret%26x",
-    );
-    expect(decoded(detachedSessionScript(base))).not.toContain("token");
-    expect(decoded(detachedSessionScript({ ...base, argv: ["codex", "go"], mcpToken: "t" }))).toContain("/mcp?token=t");
+
+    // Claude Code: a config file only this user can read, with the token as a header, removed when the CLI exits.
+    const claude = detachedSessionScript({ ...base, mcpToken: "s3cret&x" });
+    expect(cliLine(claude, "claude")).toContain('--mcp-config "$mcp_config"');
+    expect(cliLine(claude, "claude")).not.toContain("printf");
+    expect(claude).toContain("(umask 077; printf");
+    expect(JSON.parse(decoded(claude)[0]!)).toEqual({
+      mcpServers: {
+        [BRAND.id]: { type: "http", url: base.mcpUrl, headers: { Authorization: "Bearer s3cret&x" } },
+      },
+    });
+    expect(claude.indexOf('rm -f -- "$mcp_config"')).toBeGreaterThan(claude.indexOf("claude --mcp-config"));
+
+    // Codex: the variable it is told to send as the bearer token.
+    const codex = detachedSessionScript({ ...base, argv: ["codex", "go"], mcpToken: "t" });
+    expect(cliLine(codex, "codex")).toContain(`bearer_token_env_var="${BOARD_TOKEN_ENV}"`);
+    expect(decoded(cliLine(codex, "codex"))).toEqual([JSON.stringify(base.mcpUrl)]);
+    expect(codex).toMatch(new RegExp(`^${BOARD_TOKEN_ENV}=.*; export ${BOARD_TOKEN_ENV}$`, "m"));
+    expect(decoded(codex)).toContain("t");
+    expect(codex).toContain(`unset ${BOARD_TOKEN_ENV}`);
+
+    // No token, nothing of the kind.
+    const plain = detachedSessionScript(base);
+    expect(plain).not.toContain("mcp_config");
+    expect(decoded(plain).join()).not.toContain("Authorization");
   });
 });
 

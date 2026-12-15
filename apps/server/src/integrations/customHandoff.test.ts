@@ -182,6 +182,15 @@ describe("starting a custom hand-off as a CLI session", () => {
     expect(app.sessionLinks().map((l) => l.label)).toEqual(["Sandbox check on #1"]);
   });
 
+  it("names the board as the CLI here has it registered, else by the name the board suggests", async () => {
+    const app = appWith([handoff({ target: "claude-code" })]);
+    const named = await app.start("sandbox", app.task.id, { mcpName: "my-board" });
+    expect(named.body.prompt).toContain("on the my-board MCP server");
+    const plain = await app.start("sandbox");
+    expect(plain.body.prompt).toContain(`on the ${LOCAL_MCP_NAME} MCP server`);
+    expect((await app.start("sandbox", app.task.id, { mcpName: "not a name" })).status).toBe(400);
+  });
+
   it("runs in the checkout when the folder isn't a repository, whatever the hand-off asked", async () => {
     const app = appWith([handoff({ target: "claude-code", workspace: "task_worktree" })]);
     const { body } = await app.start("sandbox");

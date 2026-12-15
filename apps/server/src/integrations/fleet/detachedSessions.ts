@@ -4,7 +4,8 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_HARNESSES, LAUNCHABLE_HARNESSES, type AgentCliStatus, type AgentHarness } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import { ownMcpArgs } from "../remoteTerminal.ts";
+import { BOARD_TOKEN_ENV } from "../headlessAgent.ts";
+import { cliHarness, ownMcpArgs, ownMcpConfig } from "../remoteTerminal.ts";
 import { shQuote } from "../terminal.ts";
 import { messageOf, type Logger } from "../util.ts";
 import { EXTRA_PATH } from "./checkScript.ts";
@@ -93,24 +94,44 @@ export function cliStatuses(host: DetachedHost, found: Map<string, string>): Age
  * The script tmux runs for the session: in a login shell, the CLI in the session's folder, then a shell that keeps
  * what it last printed readable, with the session marked as ended. It deletes itself first: it holds the prompt,
  * which the CLI has on its command line from then on.
+ *
+ * The runner's token, when its server has one, never goes on the CLI's command line, which any local process can read
+ * (as for headless runs, docs/features/sail.md#headless-drivers): Codex reads it from BOARD_TOKEN_ENV, set here, and
+ * Claude Code from a config file only this user can read, beside the script, removed when the CLI exits. The values
+ * pass through `printf`, a shell builtin, so they aren't on a command line on the way either.
  */
 export function detachedSessionScript(input: {
   cwd: string;
   argv: readonly string[];
   mcpUrl: string;
-  /** The runner's access token, when its server has one (the desktop app's does): its guard takes it as `?token=`. */
+  /** The runner's access token, when its server has one (the desktop app's does). */
   mcpToken?: string | null;
   /** The user's other entries for a board in the CLI's config here, switched off (otherBoardsIn). */
   hidden?: readonly string[];
 }): string {
   const [cli, ...args] = input.argv.map(shQuote);
-  const url = input.mcpToken ? `${input.mcpUrl}?token=${encodeURIComponent(input.mcpToken)}` : input.mcpUrl;
-  const mcp = ownMcpArgs(input.argv[0]!, url, input.hidden);
+  const token = input.mcpToken || null;
+  const harness = cliHarness(input.argv[0]!);
+  const secret = token && harness ? { claudeConfig: '"$mcp_config"', env: BOARD_TOKEN_ENV } : undefined;
+  const mcp = ownMcpArgs(input.argv[0]!, input.mcpUrl, input.hidden, secret);
+  const decode = (value: string) => `"$(printf %s ${Buffer.from(value).toString("base64")} | base64 -d)"`;
+  const keepToken =
+    secret && harness === "claude-code"
+      ? [
+          `mcp_config="$0.mcp.json"`,
+          `(umask 077; printf '%s' ${decode(ownMcpConfig(input.mcpUrl, token))} > "$mcp_config") || exit 5`,
+        ]
+      : secret
+        ? [`${BOARD_TOKEN_ENV}=${decode(token!)}; export ${BOARD_TOKEN_ENV}`]
+        : [];
   return [
     `rm -f -- "$0"`,
     `PATH=${EXTRA_PATH}:$PATH; export PATH`,
     `cd ${shQuote(input.cwd)} || exit 4`,
+    ...keepToken,
     [cli, ...(mcp ? [mcp] : []), ...args].join(" "),
+    // The shell left for reading what the CLI printed doesn't keep the token.
+    ...(secret ? [harness === "claude-code" ? `rm -f -- "$mcp_config"` : `unset ${BOARD_TOKEN_ENV}`] : []),
     `tmux set-option -q ${ENDED_OPTION} 1`,
     `exec \${SHELL:-/bin/sh} -l`,
     "",

@@ -204,14 +204,16 @@ export function createCustomHandoffLauncher(deps: {
       const reason = unavailable(handoff, task, settings, deps.inCloud ?? false);
       if (reason) throw new AppError("VALIDATION", reason);
       const harness = handoffTargetHarness(handoff.target);
-      // A T3 Code thread runs on the user's own setup, where the board goes by the name they registered; a CLI session
-      // keeps RUN_MCP_NAME, which a session on a machine is given (docs/features/mcp.md#connector-names).
-      const prompt = renderCustomHandoffPrompt(
-        handoff,
-        task,
-        input.boardUrl ?? deps.boardUrl(),
-        harness ? RUN_MCP_NAME : boardMcpName(deps.inCloud ?? false),
-      );
+      // A T3 Code thread and a CLI session on this computer run on the user's own setup, where the board goes by the
+      // name they registered (the web app sends the CLI's); a session on a machine is given the board's server under
+      // RUN_MCP_NAME (docs/features/mcp.md#connector-names).
+      const onMachine = Boolean(deps.inCloud) || Boolean(task.hold);
+      const mcpName = harness
+        ? onMachine
+          ? RUN_MCP_NAME
+          : (input.mcpName ?? boardMcpName(false))
+        : boardMcpName(deps.inCloud ?? false);
+      const prompt = renderCustomHandoffPrompt(handoff, task, input.boardUrl ?? deps.boardUrl(), mcpName);
       const started = harness
         ? await startCli(handoff, harness, task, prompt, actor)
         : await startThread(handoff, task, prompt, input.commandId ?? randomUUID(), actor);

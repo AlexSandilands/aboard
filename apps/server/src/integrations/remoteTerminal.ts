@@ -120,22 +120,44 @@ export function remoteSessionScript(input: {
  * as well, which a rule takes away harmlessly when there is no such entry. Codex gets only `hidden`: a key for an entry
  * it hasn't got would make one with neither a URL nor a command, which it refuses to load.
  */
-export function ownMcpArgs(cli: string, url: string, hidden: readonly string[] = []): string | null {
-  const harness = (["claude-code", "codex"] as const).find((h) => AGENT_HARNESSES[h].cli === cli.split(/[\\/]/).pop());
+export function ownMcpArgs(
+  cli: string,
+  url: string,
+  hidden: readonly string[] = [],
+  /**
+   * Where the script keeps the token, when the endpoint needs one, so it is never on the command line, which any local
+   * process can read: Claude Code reads `claudeConfig` (a shell word naming a file the script wrote, ownMcpConfig) and
+   * Codex the variable `env`.
+   */
+  secret?: { claudeConfig: string; env: string },
+): string | null {
+  const harness = cliHarness(cli);
   if (!harness) return null;
-  const value =
-    harness === "claude-code"
-      ? JSON.stringify({ mcpServers: { [RUN_MCP_NAME]: { type: "http", url } } })
-      : JSON.stringify(url);
-  const decoded = `$(printf %s ${Buffer.from(value).toString("base64")} | base64 -d)`;
+  const decoded = (value: string) => `$(printf %s ${Buffer.from(value).toString("base64")} | base64 -d)`;
   if (harness === "claude-code") {
     const names = [...new Set([LOCAL_MCP_NAME, CLOUD_MCP_NAME, ...hidden].map(mcpServerKey))];
     const rules = names.filter((name) => name !== RUN_MCP_NAME).map((name) => `mcp__${name}`);
-    return `--mcp-config ${decoded} --disallowedTools ${shQuote(rules.join(","))}`;
+    const config = secret ? secret.claudeConfig : decoded(ownMcpConfig(url, null));
+    return `--mcp-config ${config} --disallowedTools ${shQuote(rules.join(","))}`;
   }
+  const bearer = secret
+    ? ` -c ${shQuote(`mcp_servers.${RUN_MCP_NAME}.bearer_token_env_var=${JSON.stringify(secret.env)}`)}`
+    : "";
   const off = hidden.map((name) => ` -c ${shQuote(`mcp_servers.${codexKey(name)}.enabled=false`)}`).join("");
-  return `-c mcp_servers.${RUN_MCP_NAME}.url=${decoded}${off}`;
+  return `-c mcp_servers.${RUN_MCP_NAME}.url=${decoded(JSON.stringify(url))}${bearer}${off}`;
 }
+
+/** Which of the CLIs that take the runner's endpoint this is (ownMcpArgs), by its file name. */
+export const cliHarness = (cli: string): "claude-code" | "codex" | undefined =>
+  (["claude-code", "codex"] as const).find((h) => AGENT_HARNESSES[h].cli === cli.split(/[\\/]/).pop());
+
+/** Claude Code's `--mcp-config` for the runner's endpoint, with the token as a header when it needs one. */
+export const ownMcpConfig = (url: string, token: string | null): string =>
+  JSON.stringify({
+    mcpServers: {
+      [RUN_MCP_NAME]: { type: "http", url, ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) },
+    },
+  });
 
 /** A server's name as a `-c` key path takes it: bare when it can be, else quoted. */
 const codexKey = (name: string): string => (/^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name));

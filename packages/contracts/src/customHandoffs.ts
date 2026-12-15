@@ -2,7 +2,7 @@ import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { ApprovingVersion } from "./approvals.ts";
 import { AGENT_HARNESSES, startedSessionLine, type AgentHarness } from "./agentSessions.ts";
-import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
+import { McpServerName, onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 import { taskBoardUrl } from "./handoff.ts";
 import {
   describeChoice,
@@ -196,6 +196,11 @@ export const StartCustomHandoffInput = z.object({
   /** T3 de-duplicates launches by it, so a retry after a lost response returns the same thread. */
   commandId: z.uuid().optional(),
   approving: ApprovingVersion.optional(),
+  /**
+   * What the CLI on this computer calls the board's MCP server (userMcpName), for a CLI hand-off's prompt: such a
+   * session runs on the user's own setup. Ignored for one that starts on a machine, which is given RUN_MCP_NAME.
+   */
+  mcpName: McpServerName.optional(),
 });
 export type StartCustomHandoffInput = z.infer<typeof StartCustomHandoffInput>;
 
