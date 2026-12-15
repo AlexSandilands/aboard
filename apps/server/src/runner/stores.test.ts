@@ -11,7 +11,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
-import type { Config } from "../config.ts";
+import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createSettingsRepo } from "../db/repos/settings.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { startServer, type RunningServer } from "../server.ts";
@@ -78,6 +78,10 @@ describe("a runner's stores", () => {
     // One machine: whichever store answers, it is the same one.
     expect(store!.instanceId).toBe(first!.instanceId);
     expect(store!.config.basePath).toBe("/b/work1234");
+    // Its runs, sessions and threads are given its own address, and so reach this board's store and no other.
+    expect(boardMcpUrl(store!.config)).toMatch(/\/b\/work1234\/mcp$/);
+    expect(boardUrlOf(store!.config)).toMatch(/\/b\/work1234$/);
+    expect(boardMcpUrl(first!.config)).toMatch(/:\d+\/mcp$/);
 
     // The same number on two boards, each in its own store.
     first!.services.workingCopies.setNumbering("E", 0);
