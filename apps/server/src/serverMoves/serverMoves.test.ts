@@ -112,6 +112,20 @@ async function seed(server: BoardsServer) {
   const side = server.host.moving.contextOf(second.id)!;
   const other = side.services.projects.create({ title: "Notes" });
   side.services.tasks.create({ projectId: other.id, title: "On the second board", manual: true });
+  // A machine that isn't connected now: it comes along, and is listed as not told.
+  server.host.store.write(() =>
+    server.host.store.machines.put({
+      id: "m-engine",
+      instanceId: "0b8f1f4e-2d4c-4d6b-9a0e-1f2a3b4c5d6e",
+      name: "engine",
+      routes: [],
+      note: null,
+      replacedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      prefix: "E",
+      knownAs: server.server.ctx.instanceId,
+    }),
+  );
   return { task, second };
 }
 
@@ -169,7 +183,7 @@ describe("moving the whole server to another Cortex", () => {
     expect(started.targetKind).toBe("address");
     const verifying = await until(atOld, "verifying");
     await fresh.restarted();
-    expect(verifying.runners).toEqual([]);
+    expect(verifying.runners).toEqual([expect.objectContaining({ name: "engine", state: "unreached" })]);
 
     // The old one's boards are archived, as moved to the new address.
     const oldBoards = old.now().host.list();
@@ -189,6 +203,13 @@ describe("moving the whole server to another Cortex", () => {
     expect(readdirSync(images, { recursive: true }).some((name) => String(name).endsWith(".png"))).toBe(true);
     const side = now.host.moving.contextOf(second.id)!;
     expect(side.services.tasks.summaries().map((t) => t.title)).toEqual(["On the second board"]);
+    // Devices and machines came along, credentials and all: nothing joins again.
+    const oldDevices = old
+      .now()
+      .host.store.devices.list()
+      .map((d) => [d.id, d.secretHash]);
+    expect(now.host.store.devices.list().map((d) => [d.id, d.secretHash])).toEqual(oldDevices);
+    expect(now.host.store.machines.all().map((m) => m.name)).toEqual(["engine"]);
     // What the new Cortex had before is kept apart, not deleted.
     expect(existsSync(join(now.config.homeDir, "server-moves"))).toBe(true);
 
