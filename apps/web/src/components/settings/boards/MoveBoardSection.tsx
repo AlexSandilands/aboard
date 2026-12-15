@@ -8,6 +8,7 @@ import {
 } from "@repo/contracts";
 import { ArrowRightLeftIcon, ExternalLinkIcon, PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
+import { useDesktopBoards } from "~/components/desktop/useDesktopBoards";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -120,7 +121,9 @@ function MoveBoardDialog({ onClose, onStarted }: { onClose: () => void; onStarte
   const urlId = useId();
   const nameId = useId();
   const deleteId = useId();
-  const typed = typedUrl ?? preview.data?.cortexUrl ?? "";
+  // The last move's address, else the Cortex the desktop app shows boards from.
+  const known = useDesktopBoards()?.boards.cortexUrl ?? null;
+  const typed = typedUrl ?? preview.data?.cortexUrl ?? known ?? "";
   const address = cortexAddress(typed);
   const name = preview.data?.board.name ?? "";
   // Moving from Cortex, the board is picked there, and its page asks again before deleting it.

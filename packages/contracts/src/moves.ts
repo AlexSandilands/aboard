@@ -85,7 +85,7 @@ export const MoveHello = z.object({
 export type MoveHello = z.infer<typeof MoveHello>;
 
 /** Why a move can't go ahead now. Each names what is in the way, so the owner can deal with it. */
-export const BoardMoveRefusalKind = z.enum(["running", "held", "shared-repository", "version", "unreachable", "busy"]);
+export const BoardMoveRefusalKind = z.enum(["running", "held", "shared-repository", "version", "unreachable"]);
 export type BoardMoveRefusalKind = z.infer<typeof BoardMoveRefusalKind>;
 
 export const BoardMoveRefusal = z.object({

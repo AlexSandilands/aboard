@@ -83,6 +83,10 @@ row that asked. A delete is typed, and the question says what goes and which cop
 
 **New board** suggests the first colour no board has (`nextBoardColor`), and opens the board it made.
 
+A board a move archived ([Moving a board](board-moves.md)) carries `moved` (`{state, to, at}`) on the list: its row says
+**Moving to** or **Moved to** in place of when it was archived, it can't be restored or deleted while it moves, and
+**Turn back on…** warns that the two copies go their own ways. Below the list, **Move board** starts and follows a move.
+
 ### The list's API
 
 | Route                            |                                                                                              |
@@ -125,6 +129,7 @@ board that was archived meanwhile catches up when it is restored.
   `READ_TOOLS` in `guardArchivedBoard`. What writes past them is stopped by the database, after it acted elsewhere.
 - Opening a board's database makes one that isn't there. Look first: a board whose file is missing says so.
 - Only the routes named in `SERVERS_OWN` (`http/routes/boards.ts`) write for the server on an archived board.
+- A board a move archived refuses with `movedRefusal` (contracts `boards.ts`), which says where it went.
 
 ## Tests
 

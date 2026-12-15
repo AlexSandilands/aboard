@@ -70,6 +70,7 @@ files under each app.
 - [Labels](features/labels.md): task labels, colours, filtering, and asking agents to suggest them
 - [Appearance](features/appearance.md): themes (T3 Code's palettes, custom themes, the editor, import), contrast, glass, panel animations, fonts, the boot paint
 - [Boards](features/boards.md): several boards on one server, their addresses, archiving and deleting, what they share
+- [Moving a board](features/board-moves.md): copying a board between a computer and Cortex, either way, and turning the old copy off
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
 - [Board filters and saved views](features/saved-views.md): filters as URL params, matching, named views kept on the server
 - [GitHub PRs](features/github-prs.md): live PR state and merging, on github.com and Enterprise hosts
