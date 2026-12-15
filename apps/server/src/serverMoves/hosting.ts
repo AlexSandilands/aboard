@@ -104,7 +104,8 @@ function movedAway(homeDir: string, now: Date): { id: string; keptUntil: string 
 
 export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
   const { log } = deps;
-  let hosted: { moveId: string; server: RunningServer } | null = null;
+  /** `before`: the sign-in the data here had before the move, put back if it ends before the switch. */
+  let hosted: { moveId: string; server: RunningServer; before: StoredSignIn | null } | null = null;
   let starting: Promise<void> | null = null;
 
   const receiverOf = (server: RunningServer) => {
@@ -153,7 +154,8 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       throw error;
     }
     const started = server;
-    hosted = { moveId: request.moveId, server: started };
+    // A Move back goes onto the data here as it signed in before; a move of another server brought nothing to keep.
+    hosted = { moveId: request.moveId, server: started, before: request.backFrom ? kept : null };
     started.onServerMove({
       stopsAfterMove: false,
       relaunch: () => {
@@ -219,7 +221,8 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       if (!current) return;
       hosted = null;
       await current.server.close();
-      removeSignInFile(deps.runnerHome);
+      if (current.before) writeSignInFile(deps.runnerHome, current.before);
+      else removeSignInFile(deps.runnerHome);
       logInfo(log, "server-moves", "the move here ended before the switch: its Cortex is stopped");
     },
 

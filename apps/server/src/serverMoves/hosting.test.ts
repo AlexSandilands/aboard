@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { BRAND, SERVER_MOVE_KEEP_MS } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
+import type { RunningServer } from "../server.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { readPrivateJson } from "../privateFile.ts";
 import { createServerMoveHosting } from "./hosting.ts";
@@ -167,6 +168,46 @@ describe("the sign-in of the Cortex a move starts here", () => {
     writeSignInFile(runnerHome, tailnet);
     await expect(here.start(request({ backFrom: null, kind: "passkey" }))).rejects.toThrow("it doesn't start");
     expect(seen()).toMatchObject({ kind: "passkey", cookieSecret: "kept-secret" });
+    expect(readPrivateJson(signInFilePath(runnerHome))).toEqual(tailnet);
+  });
+});
+
+describe("a Move back that ends before the switch", () => {
+  it("leaves the machine's own sign-in as it was", async () => {
+    const runnerHome = temp("runner");
+    const tailnet: StoredSignIn = {
+      kind: "tailscale",
+      publicUrl: "https://engine.tail1.ts.net",
+      ownerEmail: "",
+      oidc: null,
+      workos: null,
+      cookieSecret: "kept-secret",
+    };
+    writeSignInFile(runnerHome, tailnet);
+    const started = {
+      url: "http://127.0.0.1:4400",
+      fetch: () => Response.json({}),
+      close: () => Promise.resolve(),
+      onServerMove: () => {},
+      boards: { serverMoves: { receiver: { acceptKey: () => {} } } },
+    } as unknown as RunningServer;
+    const here = createServerMoveHosting({
+      runnerHome,
+      cortexConfig: () => serverConfig({ role: "cortex", homeDir: temp("cortex"), port: 4400 }),
+      start: () => Promise.resolve(started),
+      switchToCortex: () => {},
+      log: quiet,
+      now: () => new Date(),
+    });
+    await here.start({
+      moveId: "abcdefgh12345678",
+      keyHash: "hash",
+      from: "https://nuc.tail1.ts.net",
+      backFrom: "ponmlkjihgfedcba",
+      signIn: { kind: "local", publicUrl: "https://engine.tail1.ts.net", ownerEmail: "", oidc: null, workos: null },
+    });
+    await here.stop();
+    // A second try starts that Cortex as it signed in, with the secret its secrets are sealed under.
     expect(readPrivateJson(signInFilePath(runnerHome))).toEqual(tailnet);
   });
 });
