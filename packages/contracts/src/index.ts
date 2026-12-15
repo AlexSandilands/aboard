@@ -83,6 +83,7 @@ export * from "./fleetConnection.ts";
 export * from "./fleetJoin.ts";
 export * from "./machineReadiness.ts";
 export * from "./machineWait.ts";
+export * from "./machinePick.ts";
 export * from "./machineService.ts";
 export * from "./machineFixes.ts";
 export * from "./machineJobs.ts";
