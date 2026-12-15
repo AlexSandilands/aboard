@@ -85,7 +85,7 @@ export const ASK_FIRST: ReadonlySet<string> = new Set([
 /** Only merging reaches past the board, to the repository's host. */
 const OUTSIDE_THE_BOARD: ReadonlySet<string> = new Set(["merge_task_pr"]);
 
-type ToolConfig = { description?: string; annotations?: ToolAnnotations };
+type ToolConfig = { description?: string; annotations?: ToolAnnotations; inputSchema?: Record<string, unknown> };
 
 /**
  * A tool's config as the connector sees it: every tool says whether it reads, changes or can't be undone, since an app
@@ -94,8 +94,11 @@ type ToolConfig = { description?: string; annotations?: ToolAnnotations };
 function connectorConfig(name: string, config: ToolConfig): ToolConfig {
   const reads = READ_TOOLS.has(name);
   const askFirst = ASK_FIRST.has(name);
+  // The Logbook names the app by its credential (server.ts), so an `actor` it passed would be dropped.
+  const { actor: _dropped, ...inputSchema } = config.inputSchema ?? {};
   return {
     ...config,
+    ...(config.inputSchema ? { inputSchema } : {}),
     ...(askFirst
       ? {
           description:

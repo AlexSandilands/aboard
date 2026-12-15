@@ -108,6 +108,23 @@ describe("the tools the connector is offered", () => {
     expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["merge_task_pr", "approve_task"]));
   });
 
+  it("names the app in the Logbook by its credential, whatever it says it is", async () => {
+    const h = cortex();
+    const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
+    const task = h.services.tasks.create({ projectId: project.id, title: "Ship it" });
+    const app = await mcpClient(h, (await connectApp(h)).access_token, "Claimed Client");
+    const { tools } = await app.client.listTools();
+    expect(tools.filter((tool) => tool.inputSchema.properties?.actor).map((tool) => tool.name)).toEqual([]);
+    expect((await app.call("add_note", { task: task.id, text: "Asked about it", actor: "Alex" })).isError).toBe(false);
+    expect((await app.call("update_task", { task: task.id, sail: "on", actor: "Sail" })).isError).toBe(false);
+    const actors = h.services.tasks
+      .detail(task.id)
+      .events.filter((e) => e.type !== "created")
+      .map((e) => e.actor);
+    expect(actors.length).toBeGreaterThan(1);
+    expect(new Set(actors)).toEqual(new Set(["Test App"]));
+  });
+
   it("refuses a left-out tool by name", async () => {
     const h = cortex();
     const app = await mcpClient(h, (await connectApp(h)).access_token);
