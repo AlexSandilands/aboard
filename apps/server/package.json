@@ -5,7 +5,8 @@
   "exports": {
     "./bucket": "./src/bucketConfig.ts",
     "./on-disk": "./src/boards/onDisk.ts",
-    "./run": "./src/run.ts"
+    "./run": "./src/run.ts",
+    "./sign-in": "./src/signInCli.ts"
   },
   "scripts": {
     "dev": "node scripts/dev.ts",

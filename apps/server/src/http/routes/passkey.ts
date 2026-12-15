@@ -14,8 +14,11 @@ import { clientAddressOf } from "../caller.ts";
 import { PASSKEY_SCRIPT } from "../passkeyScript.ts";
 import { escapeHtml, page, safeReturnTo, signInAgain, type SignInFlow } from "./auth.ts";
 
-/** What the owner runs on the server's computer for a setup link: the first passkey, or one after losing them all. */
-export const SETUP_COMMAND = `${BRAND.id}-server sign-in setup`;
+/**
+ * What the owner runs on the server's computer for a setup link: the first passkey, or one after losing them all. The
+ * image runs its entrypoint, not the installed command (apps/cortex/Dockerfile).
+ */
+export const SETUP_COMMAND = `“${BRAND.id}-server sign-in setup” on its computer (in the Docker image, “node /app/entrypoint.mjs sign-in setup”)`;
 
 const random = () => randomBytes(32).toString("base64url");
 
@@ -92,7 +95,7 @@ export function registerPasskeyRoutes(
         c,
         200,
         "No passkey yet",
-        `This board has no passkey to sign in with. On the computer it runs on, run “${SETUP_COMMAND}” and open the link it prints, here or on the device that is to hold the passkey.`,
+        `This board has no passkey to sign in with. Run ${SETUP_COMMAND}, then open the link it prints on the device that is to hold the passkey.`,
       );
     }
     const options = await passkeys.authenticationOptions({ origin: origin(), challenge: pending.codeVerifier });
@@ -178,7 +181,7 @@ export function registerPasskeyRoutes(
       if (!passkeys.setupCodeLive(code)) {
         failures.failed(address);
         return c.json(
-          { error: `This setup link is used, expired or not this board's. Run “${SETUP_COMMAND}” for a new one.` },
+          { error: `This setup link is used, expired or not this board's. Run ${SETUP_COMMAND} for a new one.` },
           403,
         );
       }

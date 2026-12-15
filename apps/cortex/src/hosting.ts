@@ -38,6 +38,8 @@ export function serverEnv(env: Env): Env {
     BIND: "public",
     PORT: read(env, "PORT"),
     PROXY: read(env, "RAILWAY_PROJECT_ID") && "railway",
+    // Not beside a redirect URL set by hand, which may name another address of the server, and gives it its own.
+    PUBLIC_URL: domain && !read(env, brandEnv("WORKOS_REDIRECT_URL")) ? `https://${domain}` : undefined,
     WORKOS_REDIRECT_URL: domain && `https://${domain}${SIGN_IN_CALLBACK_PATH}`,
   };
   const set = Object.entries(defaults).map(([key, value]) => {
