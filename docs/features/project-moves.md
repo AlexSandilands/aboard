@@ -108,7 +108,8 @@ finishing it fails) leaves the project read-only on the old board until a later 
 board has more of the project's tasks than the new board received is kept open, and the project locked, rather than
 removing tasks that never moved. Either way the lock's message says the way out: start the server with both boards
 open, or keep the old board's copy by deleting the project on the new board (or the new board itself) and starting
-again. A move one of whose boards was deleted is settled at the next start, and the project stays on the board that has
+again. When the tasks went into a project the new board already had, that project keeps its own tasks: deleting for good
+only the tasks that came is what keeps the old copy. A move one of whose boards was deleted is settled at the next start, and the project stays on the board that has
 it. A move that is refused or undone as it runs
 deletes the new board it made, while nothing is on it, so trying again with the same name works. A task purged on
 the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to.

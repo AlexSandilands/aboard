@@ -847,6 +847,45 @@ describe("a move the server stopped in", () => {
     TIMEOUT.timeout,
   );
 
+  it(
+    "ends a held move into a project there by its tasks, leaving that project's own tasks alone",
+    async () => {
+      const s = await boardsServer({}, crashing("loaded"));
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const folder = mkdtempSync(join(tmpdir(), "folder-"));
+      const project = A.services.projects.create({ title: "App", workspaceRoot: folder });
+      const came = ["One", "Two"].map((title) => A.services.tasks.create({ projectId: project.id, title }));
+      const there = B.services.projects.create({ title: "App there", workspaceRoot: folder });
+      const own = B.services.tasks.create({ projectId: there.id, title: "Theirs" });
+      const res = await move(s, main, { projectId: project.id, to: { board: personal }, into: there.id });
+      expect(res.status).toBe(500);
+      // As if the lock had been lost: a task the other board never got holds the move at the next start.
+      A.services.projects.lockForMove(project.id, null);
+      A.services.tasks.create({ projectId: project.id, title: "Late" });
+
+      const held = await s.restart(quiet);
+      const onA = ctxOf(held, main);
+      expect(onA.services.projects.lockedForMove(project.id)).toMatch(
+        /delete for good \(trash, then empty it\) the tasks that came into "App there" on "Personal"/,
+      );
+      const onB = ctxOf(held, personal);
+      const ids = came.map((t) => t.id);
+      onB.services.tasks.delete(ids, {}, "user");
+      onB.services.tasks.purge(ids, "user");
+
+      const kept = await held.restart(quiet);
+      const here = ctxOf(kept, main);
+      expect(kept.host.store.projectMoves.open()).toEqual([]);
+      expect(here.services.projects.lockedForMove(project.id)).toBeNull();
+      expect(count(here.db, "SELECT count(*) AS n FROM tasks WHERE project_id = ?", project.id)).toBe(3);
+      expect(ctxOf(kept, personal).services.tasks.summary(own.id).projectId).toBe(there.id);
+    },
+    TIMEOUT.timeout,
+  );
+
   for (const point of ["started", "loaded"] as const) {
     it(
       `gives the project back where it was when the board a move stopped at ${point} went to is deleted`,

@@ -516,12 +516,24 @@ export function createProjectMoves(
       // While the move stays open, what is left of the project where it was is kept as it is: the lock lived in memory,
       // and a task changed or added there now would be removed with the rest, or never reach the other board. The owner
       // ends it either way: by opening both boards again, or by deleting the copy on the other board to keep this one.
+      // Tasks put into a project the other board had keep it company there: only they are deleted to keep this copy.
+      const intoTitle = (() => {
+        if (move.intoProjectId === null) return null;
+        const row = to?.db.prepare("SELECT title FROM projects WHERE id = ?").get(move.intoProjectId) as
+          | { title: string }
+          | undefined;
+        return row?.title ?? "the project they went into";
+      })();
+      const keepHere =
+        intoTitle === null
+          ? `delete the project on "${toName}", or that board,`
+          : `delete for good (trash, then empty it) the tasks that came into "${intoTitle}" on "${toName}", or that board,`;
       const hold = () =>
         from?.services.projects.lockForMove(
           move.projectId,
           `"${move.projectTitle}" is being moved to "${toName}", so it can't be changed until the move ends. The ` +
-            `server finishes it when it next starts with both boards open. To keep it here instead, delete the ` +
-            `project on "${toName}", or that board, and start the server again.`,
+            `server finishes it when it next starts with both boards open. To keep it here instead, ${keepHere} and ` +
+            "start the server again.",
         );
       // A board of the move was deleted: the project stays on the one that has it, and nothing is left to finish.
       if (!recordOf(move.toBoard) || !recordOf(move.fromBoard)) {
@@ -539,9 +551,15 @@ export function createProjectMoves(
       }
       try {
         const left = side(from.db, "out");
-        // The owner deleted the project where it went, to keep it here: as if it had never arrived.
+        // The owner deleted its copy where it went, to keep it here: as if it had never arrived. Put into a project of
+        // the other board's, that copy is its tasks there, not the project, which has tasks of its own.
+        const moved = (from.db.prepare("SELECT id FROM tasks WHERE project_id = ?").all(move.projectId) as Row[]).map(
+          (r) => String(r.id),
+        );
         const there =
-          to.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(move.intoProjectId ?? move.projectId) !== undefined;
+          move.intoProjectId === null
+            ? to.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(move.projectId) !== undefined
+            : to.db.prepare(`SELECT 1 FROM tasks WHERE id ${IN}`).get(JSON.stringify(moved)) !== undefined;
         const arrived = side(to.db, "in") && (left || there);
         if (!arrived) {
           // It never committed there, or its copy there was deleted: the project is whole where it was.

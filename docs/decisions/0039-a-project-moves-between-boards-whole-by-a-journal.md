@@ -84,8 +84,8 @@ start reads each move the journal hasn't closed and asks the boards, not the jou
 on the other board it is undone (the copied images go), with `in` and no `out` it is finished, and with both it is done.
 A move the start can't settle keeps the project read-only on its old board, so nothing is added there that finishing it
 would remove; and one whose old board has more of the project's tasks than the `in` record counts stays open rather than
-remove them. The owner can always end such a move: deleting the copy on the other board, or that board, and starting
-again leaves the project where it was. So a project is on exactly one board, and never lost.
+remove them. The owner can always end such a move: deleting the copy on the other board (the project, or for tasks put into a
+project there, just those tasks), or that board, and starting again leaves the project where it was. So a project is on exactly one board, and never lost.
 
 ## Consequences
 
