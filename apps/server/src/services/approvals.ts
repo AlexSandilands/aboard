@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  ANY_MACHINE,
   isGated,
   notStartedYet,
+  RUN_HERE,
   taskLabel,
   type ApprovalHow,
   type CameFrom,
@@ -30,9 +32,22 @@ export function contentOf(repos: Repos, task: TaskRecord): string {
   return fingerprint([task.title, task.description ?? "", task.planContext ?? "", phases]);
 }
 
-/** The machine chosen for the task, or for its project; empty for none. */
+/**
+ * The machine chosen for the task's epic, a cloud board's; null for none, and always on any other board, where an epic
+ * has no choice. `here` is a task's alone, as resolveRunOn reads it.
+ */
+const epicMachine = (repos: Repos, task: Pick<TaskRecord, "parentId">): string | null => {
+  if (!repos.inCloud || !task.parentId) return null;
+  const runOn = repos.tasks.getAny(task.parentId)?.runOn ?? null;
+  return runOn === RUN_HERE ? null : runOn;
+};
+
+/**
+ * The machine chosen for the task, or for its epic, or for its project; empty for none. Any machine is a choice (`any`):
+ * the machine the board picks when the task goes is no change of it (ADR 0039).
+ */
 const machineFor = (repos: Repos, task: TaskRecord): string =>
-  task.runOn ?? repos.projects.get(task.projectId)?.runOn ?? "";
+  task.runOn ?? epicMachine(repos, task) ?? repos.projects.get(task.projectId)?.runOn ?? "";
 
 const placeText = (projectId: string, machine: string): string => `${projectId}\n${machine}`;
 
@@ -47,7 +62,20 @@ const placeOn = (repos: Repos, task: TaskRecord): string => placeText(task.proje
 export function approveDefaultMachine(repos: Repos, projectId: string, before: string | null): void {
   const old = placeText(projectId, before ?? "");
   for (const task of repos.tasks.list({ projectId, includeArchived: true })) {
-    if (task.runOn !== null || task.approval?.place !== old) continue;
+    if (task.runOn !== null || epicMachine(repos, task) !== null || task.approval?.place !== old) continue;
+    repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
+  }
+}
+
+/**
+ * The owner gave an epic another machine than `before`, inside the write that did: what they approved of its tasks that
+ * follow it, for the machine they went to before, is approved for the new one, as for a project's (approveDefaultMachine).
+ */
+export function approveEpicMachine(repos: Repos, epicId: string, before: string | null): void {
+  for (const task of repos.tasks.childrenOf([epicId])) {
+    if (task.runOn !== null || !task.approval) continue;
+    const old = placeText(task.projectId, before ?? repos.projects.get(task.projectId)?.runOn ?? "");
+    if (task.approval.place !== old) continue;
     repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
   }
 }
@@ -347,7 +375,11 @@ export function createApprovalsService(
       if (machineId === undefined) throw ownersOnly(`starts a thread on ${taskLabel(task)}`);
       // Not asked of the status: anyone can finish a task, or mark it manual, and nobody read it for that.
       if (!isGated(task)) throw ownersOnly(`hands ${taskLabel(task)} over as it is`);
-      if (machineId !== machineFor(repos, task)) throw ownersOnly(`chooses the machine ${taskLabel(task)} runs on`);
+      const chosen = machineFor(repos, task);
+      // On Any machine, the board's own pick at the start is what the owner approved: no machine is anyone else's to name.
+      if (chosen === ANY_MACHINE || machineId !== chosen) {
+        throw ownersOnly(`chooses the machine ${taskLabel(task)} runs on`);
+      }
     },
 
     assertMayReassign(taskId) {

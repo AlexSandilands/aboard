@@ -27,6 +27,7 @@ import {
 import type { Repos } from "../db/repos/index.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
+import type { MachinePickRecord } from "../db/repos/machinePicks.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { isUncovered, versionOf } from "./approvals.ts";
@@ -138,12 +139,17 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const holds = repos.holds.forTasks(ids);
   const waiting = holds.size > 0 ? repos.holds.waitingFor([...holds.keys()]) : new Map<string, number>();
   const machines = new Map(holds.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
+  // A cloud board's Any machine picks and the epics' own Run on, read once for every task (ADR 0039).
+  const picks = repos.inCloud ? repos.machinePicks.forTasks(ids) : new Map<string, MachinePickRecord>();
+  const parentIds = repos.inCloud ? [...new Set(records.flatMap((r) => (r.parentId ? [r.parentId] : [])))] : [];
+  const epicRunOns = new Map(repos.tasks.getMany(parentIds).map((e) => [e.id, e.runOn]));
   // Machines a task was taken back from while away, until they let go of their copy (fleet.md#taking-a-task-back).
   const lost = repos.holds.lostForTasks(ids);
   const fleet = new Map(lost.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
   const lettingGoOf = (taskId: string): TaskLettingGo[] =>
     (lost.get(taskId) ?? []).flatMap((l) => {
-      const machine = fleet.get(l.machineId);
+      // One that lost a task on Any machine before its go-ahead started nothing on it (ADR 0039).
+      const machine = picks.get(taskId)?.dropped.includes(l.machineId) ? undefined : fleet.get(l.machineId);
       return machine ? [{ machineId: machine.id, machineName: machine.name, since: l.lostAt }] : [];
     });
   // An epic's archive, delete or move waiting for held tasks of it, grouped by what was asked together.
@@ -197,10 +203,34 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       const project = projects.get(r.projectId);
       // Without a repository Sail doesn't start it anywhere, so a machine wouldn't help.
       if (!project?.repository || holds.has(r.id)) return [];
-      const { machineId } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id));
-      return machineId === null ? [[r.id, r.statusChangedAt] as const] : [];
+      const epicRunOn = r.parentId ? (epicRunOns.get(r.parentId) ?? null) : null;
+      const { machineId, any } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id), epicRunOn);
+      return machineId === null && !any ? [[r.id, r.statusChangedAt] as const] : [];
     }),
   );
+
+  const named = new Map(picks.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
+  /** A cloud board's: the epic's choice the task follows, and the machine picked for it on Any machine (ADR 0039). */
+  const cloudPlace = (record: TaskRecord): Pick<TaskSummary, "epicRunOn" | "machinePick"> => {
+    const epicRunOn = record.parentId ? epicRunOns.get(record.parentId) : undefined;
+    const pick = record.kind === "epic" ? null : (picks.get(record.id) ?? null);
+    const nameOf = (id: string) => named.get(id)?.name ?? "a machine that was removed";
+    return {
+      ...(epicRunOn !== undefined ? { epicRunOn } : {}),
+      ...(pick
+        ? {
+            machinePick: {
+              machineId: pick.machineId,
+              machineName: pick.machineId ? nameOf(pick.machineId) : pick.machineName,
+              reason: pick.reason,
+              at: pick.pickedAt,
+              goAheadAt: pick.goAheadAt,
+              lost: pick.dropped.map(nameOf),
+            },
+          }
+        : {}),
+    };
+  };
 
   const gated = repos.gated();
   const gateOf = (record: TaskRecord, phases: readonly PlanPhase[]): TaskGate | undefined => {
@@ -257,6 +287,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       ...(waitingOn.has(record.id) ? { waitingOnHeld: waitingOn.get(record.id) } : {}),
       ...(lettingGo.length > 0 ? { lettingGo } : {}),
       runOn: record.runOn,
+      ...(repos.inCloud ? cloudPlace(record) : {}),
       ranOn: record.ranOn
         ? { machineId: record.ranOn.machineId, machineName: record.ranOn.name, prefix: record.ranOn.prefix }
         : null,

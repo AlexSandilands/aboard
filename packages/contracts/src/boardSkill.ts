@@ -48,10 +48,12 @@ can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\
 for a Backlog task with the first session the user starts on it). Until then the board holds it, so an agent on that
 machine can read it but not change it; if that stops you, ask the user to pick the machine there.
 The choice is the user's: set or change it with \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` (\`null\`
-there follows the project's default) only when they name the machine, and never pick one yourself. That only says
+there follows the epic's choice, then the project's default) only when they name the machine, and never pick one
+yourself. On a board in the cloud the user can also choose \`"any"\` (Any machine): the board picks a ready machine with
+room as the task starts, and \`get_task\` says which one and why, or why it waits; pass it too only when they say so. That only says
 where the task will run, and only until it starts. \`list_machines\` shows each machine with whether it is online and
 ready, for when they ask or you ask them. A board in the cloud runs nothing itself, so there a task needs a machine:
-when a result says it has none, ask the user which one. Only the user pulls a task back or moves a started one to
+when a result says it has none, ask the user which one, or whether the board should pick. Only the user pulls a task back or moves a started one to
 another machine (by starting a session that writes code on it there, once its work is pushed); no tool does. A finished task (Done, Won't
 do or archived) comes back to the board by itself once nothing works on it there, and \`get_task\` then says
 \`Ran on: <name>\`. The user can also give a task to another machine when its own is lost. \`get_task\` then has a

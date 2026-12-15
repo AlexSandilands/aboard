@@ -1,4 +1,4 @@
-import { DISCONNECT_AFTER_MS } from "@repo/contracts";
+import { DISCONNECT_AFTER_MS, HEARTBEAT_EVERY_MS } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 
@@ -12,6 +12,10 @@ const LOOK_EVERY_MS = 15_000;
  * what a busy event loop costs.
  */
 const AWAY_MS = 60_000;
+/** Heard from this recently, a machine counts as online for its uptime: two heartbeats and a bit. */
+const ONLINE_WITHIN_MS = 2 * HEARTBEAT_EVERY_MS + 30_000;
+/** How often the time each machine was online is written down (ADR 0039). */
+const UPTIME_EVERY_MS = 5 * 60_000;
 
 export interface MachineContact {
   /** The machine was just heard from. Never throws. */
@@ -24,6 +28,7 @@ export interface MachineContact {
 
 export function createMachineContact(deps: {
   services: () => Pick<Services, "fleet" | "disconnects">;
+  uptimeEveryMs?: number;
   disconnectAfterMs?: number;
   lookEveryMs?: number;
   now?: () => number;
@@ -40,18 +45,43 @@ export function createMachineContact(deps: {
   let since = now();
   let lookedAt = now();
   let timer: NodeJS.Timeout | null = null;
+  // The time watched, and each machine's part of it online, since they were last written down.
+  let watched = 0;
+  const online = new Map<string, number>();
+  let notedAt = now();
+
+  const noteUptime = (at: number, force = false): void => {
+    if (watched === 0 || (!force && at - notedAt < (deps.uptimeEveryMs ?? UPTIME_EVERY_MS))) return;
+    deps.services().fleet.noteUptime(online, watched, new Date(at));
+    watched = 0;
+    online.clear();
+    notedAt = at;
+  };
 
   const look = (): void => {
     const at = now();
-    if (at - lookedAt > everyMs + AWAY_MS) {
+    const away = at - lookedAt > everyMs + AWAY_MS;
+    if (away) {
       heardAt.clear();
       since = at;
     }
+    const step = away ? 0 : Math.max(0, at - lookedAt);
     lookedAt = at;
     const { fleet, disconnects } = deps.services();
     const machines = fleet.list();
     const known = new Set(machines.map((m) => m.id));
     for (const id of heardAt.keys()) if (!known.has(id)) heardAt.delete(id);
+    // Only the time the board itself was up and looking counts, for or against a machine.
+    if (step > 0) {
+      watched += step;
+      for (const machine of machines) {
+        const heard = heardAt.get(machine.id);
+        if (heard !== undefined && at - heard <= ONLINE_WITHIN_MS) {
+          online.set(machine.id, (online.get(machine.id) ?? 0) + step);
+        }
+      }
+    }
+    noteUptime(at);
     for (const machine of machines) {
       // One paired since the board started counts from then.
       const quietFor = at - Math.max(heardAt.get(machine.id) ?? since, Date.parse(machine.createdAt));
@@ -78,6 +108,9 @@ export function createMachineContact(deps: {
       heardAt.clear();
       since = now();
       lookedAt = since;
+      notedAt = since;
+      watched = 0;
+      online.clear();
       timer = setInterval(() => {
         try {
           look();
@@ -89,6 +122,11 @@ export function createMachineContact(deps: {
     stop() {
       if (timer) clearInterval(timer);
       timer = null;
+      try {
+        noteUptime(now(), true);
+      } catch (error) {
+        log.warn(`[fleet] couldn't write down how long the machines were online: ${messageOf(error)}`);
+      }
     },
   };
 }

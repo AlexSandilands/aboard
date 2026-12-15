@@ -743,6 +743,23 @@ export const WorkingBranch = z.object({
 });
 export type WorkingBranch = z.infer<typeof WorkingBranch>;
 
+/**
+ * The machine a cloud board picked for a task on Any machine (ADR 0039). `machineId` is null once that machine lost it
+ * before it started (`lost`), or its hand-over failed: the next start picks again.
+ */
+export const TaskMachinePick = z.object({
+  machineId: z.string().nullable(),
+  machineName: z.string(),
+  /** Why that machine, in a sentence with no full stop. */
+  reason: z.string(),
+  at: IsoDate,
+  /** When the machine was told it may start the task; null until then. */
+  goAheadAt: IsoDate.nullable(),
+  /** The machines that lost it before they started it, by name, oldest first. */
+  lost: z.array(z.string()),
+});
+export type TaskMachinePick = z.infer<typeof TaskMachinePick>;
+
 export const TaskSummary = z.object({
   id: z.string(),
   number: z.number().int(),
@@ -754,8 +771,15 @@ export const TaskSummary = z.object({
   waitingOnHeld: z.array(WaitingOnHeld).optional(),
   /** The machines the board waits for to let go of their copy of the task, oldest first; absent when none. */
   lettingGo: z.array(TaskLettingGo).optional(),
-  /** Where the task is to run: a connected machine's id or `here`; null follows its project's default (runOn.ts). */
+  /**
+   * Where the task is to run: a connected machine's id, `here`, or `any` (Any machine, a cloud board's); null follows its
+   * epic's, then its project's default (runOn.ts). On a cloud board's epic, the choice for its tasks.
+   */
   runOn: z.string().nullable().optional(),
+  /** A cloud board's task in an epic: the epic's `runOn`, which the task follows when it has none of its own. */
+  epicRunOn: z.string().nullable().optional(),
+  /** A cloud board's task on Any machine that was picked for (ADR 0039); absent before. */
+  machinePick: TaskMachinePick.optional(),
   /** The last machine that held the task, also once it is back; null or absent for one that never ran on a machine. */
   ranOn: TaskRanOn.nullable().optional(),
   projectId: z.string(),
@@ -981,7 +1005,10 @@ export const UpdateProjectInput = z.object({
   planSkill: PlanSkillRef.nullable().optional(),
   /** Replaces the project's automation variable overrides. */
   variables: AutomationVariables.optional(),
-  /** Where the project's tasks run unless a task says otherwise: a connected machine's id; null for this machine. */
+  /**
+   * Where the project's tasks run unless a task or its epic says otherwise: a connected machine's id, or `any` (Any
+   * machine, a cloud board's); null for this machine.
+   */
   runOn: z.string().trim().min(1).max(200).nullable().optional(),
 });
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInput>;

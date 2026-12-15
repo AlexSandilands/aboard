@@ -166,8 +166,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         if (board.id !== home.id) board.ctx.integrations.fleet.machinesChanged(id);
       }
     },
-    heartbeat(deviceId) {
-      for (const { ctx } of deps.running()) ctx.integrations.fleet.heartbeat(deviceId);
+    heartbeat(deviceId, load) {
+      for (const { ctx } of deps.running()) ctx.integrations.fleet.heartbeat(deviceId, load);
     },
     log,
   });

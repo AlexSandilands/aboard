@@ -162,7 +162,19 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
 
     machine.send({ type: "welcome", board: board.identity, protocolVersion: MACHINE_PROTOCOL_VERSION });
     await until(() => expect(machine.heartbeats.length).toBeGreaterThan(2));
-    expect(machine.heartbeats[0]).toEqual({ type: "heartbeat", status: "ready" });
+    // With how busy the machine is, for a board's pick on Any machine (ADR 0039).
+    expect(machine.heartbeats[0]).toEqual({
+      type: "heartbeat",
+      status: "ready",
+      load: {
+        cpuBusy: expect.any(Number),
+        cpus: expect.any(Number),
+        memoryFree: expect.any(Number),
+        memoryTotal: expect.any(Number),
+        freeSlots: expect.any(Number),
+        byBoard: { "": expect.any(Number) },
+      },
+    });
   });
 
   it.each(["board", "cortex"] as const)(
@@ -186,6 +198,11 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
       // Only the heartbeat moves this between two checks of the link, which are half a minute apart.
       const { lastSeenAt } = stored();
       await until(() => expect(stored().lastSeenAt! > lastSeenAt!).toBe(true));
+      // With its reading, timed by the board's clock.
+      expect(board.ctx.integrations.fleet.reading(machine.id)).toMatchObject({
+        reading: { cpus: expect.any(Number), freeSlots: expect.any(Number) },
+        ageMs: expect.any(Number),
+      });
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect(stored().disconnectedAt).toBeNull();
 

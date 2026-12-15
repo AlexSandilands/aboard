@@ -285,11 +285,29 @@ export function createHoldsService(
     }
   };
 
+  /**
+   * The task left the machine picked for it (ADR 0039): the next start picks again. One that lost it before the go-ahead
+   * can't have started anything on it, so the board's Sail doesn't wait for it to let go (`lettingGo`).
+   */
+  const pickEnded = (taskId: string, machineId: string): void => {
+    const pick = repos.machinePicks.get(taskId);
+    if (!pick || pick.machineId !== machineId) return;
+    const dropped = pick.goAheadAt ? pick.dropped : [...new Set([...pick.dropped, machineId])];
+    repos.machinePicks.put({ ...pick, machineId: null, dropped });
+  };
+
+  /** Whether the machine was picked for the task on Any machine and hasn't had its go-ahead (ADR 0039). */
+  const mustAskGoAhead = (taskId: string, machineId: string): boolean => {
+    const pick = repos.machinePicks.get(taskId);
+    return pick?.machineId === machineId && pick.goAheadAt === null;
+  };
+
   /** Ends a hold inside a write. Its waiting edits become the task's own state. False when there was none. */
   const endHold = (taskId: string, machine: MachineRecord, forced: boolean): boolean => {
     for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
     if (!holds.delete(taskId)) return false;
     forgetMachineSessions(taskId, machine.instanceId);
+    pickEnded(taskId, machine.id);
     deps.takeBackRequests?.(taskId, machine.id, { forced });
     return true;
   };
@@ -546,6 +564,8 @@ export function createHoldsService(
           .map(({ machine: _machine, sentTo: _sentTo, ...run }) => run),
         // This board sets each project's folder on its machines (ADR 0019), and names the machine in what it says.
         checkouts: true,
+        // Picked for a task on Any machine: it asks before it first starts it (ADR 0039).
+        ...(mustAskGoAhead(taskId, machineId) ? { goAhead: true } : {}),
         machineName: machine.name,
         ...(approval !== undefined ? { approval } : {}),
         ...(opts.fork ? { fork: opts.fork } : {}),
@@ -579,6 +599,12 @@ export function createHoldsService(
         }
         if (opts.forked) holds.setForked(taskId);
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString(), afterLogId: head });
+        // Holding it again (pinned or reassigned there, not picked), it is no longer one that lost it before the
+        // go-ahead: a later loss there is waited for as any is (ADR 0039).
+        const pick = repos.machinePicks.get(taskId);
+        if (pick?.dropped.includes(machineId)) {
+          repos.machinePicks.put({ ...pick, dropped: pick.dropped.filter((id) => id !== machineId) });
+        }
         // Kept once the task is back, so the card still says where it ran. A task that was reassigned also runs there
         // from now on, whatever was chosen before.
         repos.tasks.update({ ...task, ranOn: ranOnOf(machine), ...(from ? { runOn: machine.id } : {}) });
@@ -641,11 +667,14 @@ export function createHoldsService(
     replacedOn: (machineId) => holds.replacedOn(machineId).filter((hold) => hold.handOver),
 
     lost: (taskId, machineId) => holds.lost(taskId, machineId),
-    lettingGo: (taskId) =>
-      holds.lostOf(taskId).flatMap((lost) => {
-        const machine = repos.fleet.get(lost.machineId);
+    lettingGo: (taskId) => {
+      // A machine that lost a task on Any machine before its go-ahead started nothing on it (ADR 0039).
+      const dropped = repos.machinePicks.get(taskId)?.dropped ?? [];
+      return holds.lostOf(taskId).flatMap((lost) => {
+        const machine = dropped.includes(lost.machineId) ? undefined : repos.fleet.get(lost.machineId);
         return machine ? [{ machineId: machine.id, machineName: machine.name, lostAt: lost.lostAt }] : [];
-      }),
+      });
+    },
     unforked: (taskId) => holds.unforked(taskId),
 
     gaveUp(taskId, machineId, report) {

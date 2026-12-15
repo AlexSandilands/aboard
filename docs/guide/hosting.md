@@ -263,13 +263,24 @@ With several boards on the server, a machine you connect once works for all of t
 
 ## Choosing where a task runs
 
-Every task on the server needs one of your machines. Pick it under **Run on** in the task, or set one for a whole project
-under **Settings → Projects → General → Runs on**. An agent can set it too, when you tell it which machine.
+Every task on the server needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks
+under **Its tasks run on** in the epic, or for a whole project under **Settings → Projects → General → Runs on**. The
+task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine.
+
+Choose **Any machine** when you don't mind which one runs it. As the task starts, the server picks a machine that is
+ready and has room. It prefers one that is always on to a laptop that is often asleep, then the one with the most free
+slots, then the least busy one. It skips a machine whose processor or memory is nearly full. Until then the chip says
+**Any machine**, and the hand-off window shows which machine it would go to now. Once it goes, the chip says
+**Going to devbox** and why, and the task's Logbook keeps each pick. If the picked machine goes quiet for five minutes
+before it started the task, the server takes the task back and picks another. Once it has started, the task stays where
+it is.
 
 - **Choose a machine** on a task means it has none and its project has no default. It stays in Planned until you pick one.
 - **Waiting for laptop** means the machine can't take the task now, and the task says why. It may be offline, need an
   update, lack the project or have no agent that works there, or no provider may be switched on. The task starts there
   once that is sorted. It never goes to another machine by itself.
+- **Waiting for a machine** means the task is on Any machine and none can take it now. Hover the chip to see why for each
+  machine. It goes as soon as one can.
 - You can change the machine as often as you like until the task starts. The task stays on the server until then, so you
   can edit it while the machine is off. After that, [reassign it](fleet.md#reassigning-a-task).
 

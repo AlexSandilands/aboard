@@ -371,9 +371,23 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       return line("other", sailRunEventText(p));
     case "run_on": {
       const machine = str(p.machine);
-      if (!machine) return line("other", "set this to run where its project's tasks run");
-      return line("other", machine === "here" ? "set this to run on this machine" : `set this to run on ${machine}`);
+      if (!machine) return line("other", "set this to run where its epic's or project's tasks run");
+      if (machine === "here") return line("other", "set this to run on this machine");
+      if (machine === "any") return line("other", "set this to run on Any machine");
+      return line("other", `set this to run on ${machine}`);
     }
+    case "machine_picked": {
+      const machine = str(p.machine) ?? "a machine";
+      const reason = str(p.reason);
+      return line("other", `picked ${machine}${p.again === true ? " instead" : ""}${reason ? `: ${reason}` : ""}`);
+    }
+    case "machine_go_ahead":
+      return line("other", `told ${str(p.machine) ?? "the machine"} it may start this`);
+    case "machine_pick_lost":
+      return line(
+        "other",
+        `lost contact with ${str(p.machine) ?? "the machine"} before it started this, and took it back to pick another`,
+      );
     case "handed_over":
       return line("other", `handed this to ${str(p.machine) ?? "a machine"}, which orders its changes from here`);
     case "released": {

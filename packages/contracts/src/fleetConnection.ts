@@ -2,6 +2,7 @@ import { z } from "zod";
 import { splitBoardPath } from "./boards.ts";
 import { FLEET_JOIN_PATH } from "./fleetJoin.ts";
 import { FLEET_DESCRIPTOR_PATH, FLEET_UPDATE_PATH, PairedBoard } from "./fleet.ts";
+import { MachineLoad } from "./machinePick.ts";
 
 // The connection a machine opens to its board (docs/features/fleet.md#a-machine-that-connects-by-itself, ADR 0027): one
 // WebSocket, over which the board sends the Fleet calls it would otherwise make over http.
@@ -60,7 +61,13 @@ export const DISCONNECT_AFTER_MS = 5 * 60_000;
  * never asks anything.
  */
 export const MachineFrame = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("heartbeat"), status: z.literal("ready") }),
+  // `load`: how busy the machine is, for the board's pick on Any machine (ADR 0039). A machine before it sends none, and a
+  // board before it ignores it. A reading the board can't read is dropped, never the connection with it.
+  z.object({
+    type: z.literal("heartbeat"),
+    status: z.literal("ready"),
+    load: MachineLoad.optional().catch(undefined),
+  }),
   z.object({
     type: z.literal("response"),
     id: FrameId,

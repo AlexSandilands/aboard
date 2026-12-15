@@ -1,4 +1,6 @@
 import {
+  ANY_MACHINE,
+  ANY_MACHINE_IS_FOR_TASKS,
   CHOOSE_A_MACHINE,
   NO_REPOSITORY,
   SAIL_ORCHESTRATE,
@@ -56,7 +58,11 @@ export function sailPlace(
   const before = owner && owner !== machineId ? services.fleet.list().find((m) => m.id === owner) : undefined;
   const wait = ((): WorkWait | null => {
     if (services.projects.get(projectId).repository === null) return { reason: "no-repository", detail: NO_REPOSITORY };
-    if (!machineId) return { reason: "no-machine", detail: CHOOSE_A_MACHINE };
+    if (!machineId) {
+      // Any machine picks per task as it starts; work without a task stays on one machine (ADR 0032), so it isn't picked.
+      const anyProject = services.projects.get(projectId).runOn === ANY_MACHINE;
+      return { reason: "no-machine", detail: anyProject ? ANY_MACHINE_IS_FOR_TASKS : CHOOSE_A_MACHINE };
+    }
     if (before) return { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` };
     return machineWorkWait(services, fleet, machineId, projectId, needsAgent);
   })();
