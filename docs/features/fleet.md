@@ -2595,9 +2595,10 @@ way:
 - `add_to_backlog`, `create_task`, `create_epic`: the first value in `links` that this machine's T3 Code reads as a
   thread goes as the new task's `t3Thread`, and Cortex records a `t3Thread` passed on as on the calling machine, as
   on `link`.
-- A call that names a blocker (`blockedBy`, `addBlockedBy`, `removeBlockedBy`) the machine doesn't hold goes to
-  Cortex, even when its task is held here: the copy can't name the blocker, and Cortex keeps both sides of the
-  relation.
+- A call that names a blocker (`addBlockedBy`, `removeBlockedBy`) the machine doesn't hold goes to Cortex, even when
+  its task is held here: the copy can't name the blocker, and Cortex keeps both sides of the relation.
+- `add_to_backlog` and `create_task` always go to Cortex, even in a held epic or blocked only by held tasks: a new task
+  gets Cortex's number, never a machine's `#E`.
 - The tools and fields a cloud board offers are offered here too (`boardInCloud`): Cortex's `draft_automation` and
   `get_automation`, and `cameFrom` on the creating tools. Registered with the runner's own schemas, they would drop
   what Cortex reads.

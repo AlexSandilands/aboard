@@ -244,6 +244,19 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const blocked = await agent.call("update_task", { task: task.id, addBlockedBy: [other.id] });
     expect(blocked.isError).toBe(false);
     expect(services.tasks.summary(task.id).blockedBy.map((b) => b.id)).toEqual([other.id]);
+
+    // A follow-up blocked only by the held task is still Cortex's, with Cortex's number, and nothing is made here.
+    const before = here.tasks.summaries({}).length;
+    const followUp = await agent.call("add_to_backlog", {
+      projectId: project.id,
+      title: "Follow-up",
+      blockedBy: [task.id],
+    });
+    expect(followUp.isError).toBe(false);
+    const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Follow-up")!;
+    expect(taskLabel(made)).toMatch(/^#\d+$/);
+    expect(made.blockedBy.map((b) => b.id)).toEqual([task.id]);
+    expect(here.tasks.summaries({})).toHaveLength(before);
   });
 
   it("makes a task with its T3 Code thread, on this machine whether named by ref or by id", async () => {

@@ -160,8 +160,8 @@ export function taskRefs(args: Args): string[] {
   return refs;
 }
 
-/** The arguments that name a task's blockers (update_task, and create_task's for the new task). */
-const BLOCKER_ARGS = ["blockedBy", "addBlockedBy", "removeBlockedBy"] as const;
+/** The arguments that change an existing task's blockers (update_task). */
+const BLOCKER_ARGS = ["addBlockedBy", "removeBlockedBy"] as const;
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 
@@ -529,7 +529,8 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
       const input = args ?? {};
       const refused = refusedHere(name, input);
       if (refused) return errorResult(refused);
-      if (!BOARD_ONLY_TOOLS.has(name) && heldHere(input)) return handler(input, extra);
+      // A new task is always Cortex's, numbered there, even one in a held epic or blocked only by held tasks.
+      if (!BOARD_ONLY_TOOLS.has(name) && !CREATING_TOOLS.has(name) && heldHere(input)) return handler(input, extra);
       return passOn(name, input);
     })) as typeof server.registerTool;
 }
