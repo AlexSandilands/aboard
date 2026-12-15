@@ -5,7 +5,8 @@
  *   pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|sail|crowded|branches|machine|handback|merging|none]   isolated: own server, temp data dir, seeded (default)
  *   pnpm sandbox --desktop                            also opens the Electron shell on the sandbox (isolated only)
  *   pnpm sandbox --runner                             also runs a second server in the runner role, as a remote machine would
- *   pnpm sandbox --cortex                             also runs a second server in the cortex role, as in the cloud
+ *   pnpm sandbox --cortex                             also runs a Cortex for this computer: `local` sign-in, with a runner inside it
+ *   pnpm sandbox --cortex --stand-in                  the Cortex signs in with the stand-in instead, as in the cloud, with no runner
  *   pnpm sandbox --boards                             three more boards: one to switch to, an archived one and one that can't be opened
  *   pnpm sandbox --pollers                            leaves the background work on: Sail's engine, the review watchdog, session status
  *   pnpm sandbox --prod                               serves a production build instead of Vite's dev server (no hot reload)
@@ -67,8 +68,11 @@ interface SandboxState {
   desktop?: { pid: number; startedAt: number };
   /** The second server `--runner` started in the runner role, with a data dir of its own. */
   runner?: { url: string; port: number; home: string };
-  /** The second server `--cortex` started in the cortex role, likewise. */
-  cortex?: { url: string; port: number; home: string };
+  /**
+   * The second server `--cortex` started in the cortex role, likewise. `signIn`: `local` (this computer is the owner,
+   * with this computer's runner inside it, on `runnerPort`) or `stand-in` (`--stand-in`, a page to sign in at).
+   */
+  cortex?: { url: string; port: number; home: string; signIn?: "local" | "stand-in"; runnerPort?: number };
   /**
    * Where the board's own runner listens once Settings lets other machines run tasks here (hostedRunner.ts): a free
    * port, never the user's 4318.
@@ -221,6 +225,7 @@ async function cleanUp(state: SandboxState): Promise<void> {
   const ports = state.mode === "live" ? [state.webPort] : [state.serverPort, state.webPort];
   if (state.runner) ports.push(state.runner.port);
   if (state.cortex) ports.push(state.cortex.port);
+  if (state.cortex?.runnerPort) ports.push(state.cortex.runnerPort);
   const busy = await waitForPortsClosed(ports);
   if (busy.length > 0) {
     // Something else holds them now; this sandbox didn't start it, so leave it alone.
@@ -372,23 +377,34 @@ function parseArgs(argv: string[], isScenarioName: (name: string) => boolean) {
   const prod = argv.includes("--prod");
   const runner = argv.includes("--runner");
   const cortex = argv.includes("--cortex");
+  const standIn = argv.includes("--stand-in");
   const boards = argv.includes("--boards");
   const pollers = argv.includes("--pollers");
   const seedIndex = argv.indexOf("--seed");
   const seed = seedIndex >= 0 ? argv[seedIndex + 1] : "basic";
   const unknown = argv.find(
     (arg, i) =>
-      !["--live", "--desktop", "--prod", "--runner", "--cortex", "--boards", "--pollers", "--seed"].includes(arg) &&
-      !(seedIndex >= 0 && i === seedIndex + 1),
+      ![
+        "--live",
+        "--desktop",
+        "--prod",
+        "--runner",
+        "--cortex",
+        "--stand-in",
+        "--boards",
+        "--pollers",
+        "--seed",
+      ].includes(arg) && !(seedIndex >= 0 && i === seedIndex + 1),
   );
   if (unknown !== undefined) {
     fail(
-      `unknown argument "${unknown}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --cortex, --boards, --pollers)`,
+      `unknown argument "${unknown}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --cortex, --stand-in, --boards, --pollers)`,
     );
   }
   if (live && desktop) fail("--desktop has no effect with --live: the shell must never attach to the real board");
   if (live && runner) fail("--runner needs the isolated sandbox: a runner beside the real board would share nothing");
   if (live && cortex) fail("--cortex needs the isolated sandbox: it never runs beside the real board");
+  if (standIn && !cortex) fail("--stand-in is how the --cortex server signs in; add --cortex");
   if (!seed || (seed !== "none" && !isScenarioName(seed)))
     fail(
       `unknown seed "${seed}" (basic, review, threads, showcase, social, stats, dense, sail, crowded, branches, machine, handback, merging, personal, none)`,
@@ -396,13 +412,13 @@ function parseArgs(argv: string[], isScenarioName: (name: string) => boolean) {
   if (live && seedIndex >= 0) fail("--seed has no effect with --live, which shows the real board");
   if (live && boards) fail("--boards has no effect with --live, which shows the real boards");
   if (live && pollers) fail("--pollers has no effect with --live: the real server runs its own");
-  return { live, seed, desktop, prod, runner, cortex, boards, pollers };
+  return { live, seed, desktop, prod, runner, cortex, standIn, boards, pollers };
 }
 
 async function start(argv: string[]): Promise<void> {
   // Loaded here so `status` and `stop` don't open SQLite (and print its experimental warning).
   const { isScenarioName, seedDatabase } = await import("../src/dev/seeds.ts");
-  const { live, seed, desktop, prod, runner, cortex, boards, pollers } = parseArgs(argv, isScenarioName);
+  const { live, seed, desktop, prod, runner, cortex, standIn, boards, pollers } = parseArgs(argv, isScenarioName);
   const existing = readState();
   if (existing && ownedPids(existing).includes(existing.pid)) {
     // Same checkout: hand back the running one instead of a port clash. A dev sandbox hot-reloads its edits; a
@@ -437,7 +453,11 @@ async function start(argv: string[]): Promise<void> {
   const webPort = await freePort([serverPort]);
   const runnerPort = runner ? await freePort([serverPort, webPort]) : null;
   const cortexPort = cortex ? await freePort([serverPort, webPort, ...(runnerPort ? [runnerPort] : [])]) : null;
-  const others = [runnerPort, cortexPort].filter((port) => port !== null);
+  const cortexRunnerPort =
+    cortex && !standIn
+      ? await freePort([serverPort, webPort, ...[runnerPort, cortexPort].filter((p) => p !== null)])
+      : null;
+  const others = [runnerPort, cortexPort, cortexRunnerPort].filter((port) => port !== null);
   const hostedRunnerPort = live ? null : await freePort([serverPort, webPort, ...others]);
   const serverUrl = `http://127.0.0.1:${serverPort}`;
   const url = `http://127.0.0.1:${webPort}/`;
@@ -583,12 +603,25 @@ async function start(argv: string[]): Promise<void> {
         ...env,
         [brandEnv("PORT")]: String(cortexPort),
         [brandEnv("HOME")]: join(cortexHome, "data"),
-        // A page with a button for the owner, in place of WorkOS. Its cookies outlive a reload of the server.
-        [brandEnv("SIGN_IN")]: "stand-in",
-        [brandEnv("COOKIE_SECRET")]: randomBytes(32).toString("base64url"),
         [brandEnv("WEB_DIST")]: outDir,
+        ...(standIn
+          ? {
+              // A page with a button for the owner, in place of WorkOS. Its cookies outlive a reload of the server.
+              [brandEnv("SIGN_IN")]: "stand-in",
+              [brandEnv("COOKIE_SECRET")]: randomBytes(32).toString("base64url"),
+              [brandEnv("LOCAL_RUNNER")]: "off",
+            }
+          : {
+              // A Cortex for this computer (ADR 0041): whoever is here is the owner, and this computer's runner runs
+              // inside it, in the sandbox's folders: its data, its port and a home of its own for skills.
+              [brandEnv("SIGN_IN")]: "local",
+              [brandEnv("LOCAL_RUNNER")]: "on",
+              [brandEnv("RUNNER_HOME")]: join(cortexHome, "runner"),
+              [brandEnv("RUNNER_PORT")]: String(cortexRunnerPort),
+              [brandEnv("USER_HOME")]: join(cortexHome, "user"),
+            }),
       };
-      const unset = ["DEMO", "WEB_PORT", "USER_HOME", "RUNNER_PORT", "BIND", "PROXY"];
+      const unset = ["DEMO", "WEB_PORT", "BIND", "PROXY", ...(standIn ? ["USER_HOME", "RUNNER_PORT"] : [])];
       for (const name of unset) delete cortexEnv[brandEnv(name)];
       children.push(
         run(
@@ -628,7 +661,15 @@ async function start(argv: string[]): Promise<void> {
       ? { runner: { url: `http://127.0.0.1:${runnerPort}`, port: runnerPort, home: join(home, "runner") } }
       : {}),
     ...(cortexPort !== null
-      ? { cortex: { url: `http://127.0.0.1:${cortexPort}`, port: cortexPort, home: join(home, "cortex") } }
+      ? {
+          cortex: {
+            url: `http://127.0.0.1:${cortexPort}`,
+            port: cortexPort,
+            home: join(home, "cortex"),
+            signIn: standIn ? ("stand-in" as const) : ("local" as const),
+            ...(cortexRunnerPort !== null ? { runnerPort: cortexRunnerPort } : {}),
+          },
+        }
       : {}),
     ...(hostedRunnerPort !== null ? { hostedRunnerPort } : {}),
     url,
@@ -662,8 +703,13 @@ async function start(argv: string[]): Promise<void> {
   console.log(`${READY_PREFIX} ${JSON.stringify(state)}`);
   console.log(`[sandbox] open ${url}  ·  stop with \`pnpm sandbox stop\` (or Ctrl+C)`);
   if (state.runner) console.log(`[sandbox] runner at ${state.runner.url} (data in ${state.runner.home})`);
-  if (state.cortex)
-    console.log(`[sandbox] cloud server: open ${state.cortex.url} to sign in (data in ${state.cortex.home})`);
+  if (state.cortex) {
+    const how =
+      state.cortex.signIn === "stand-in"
+        ? "to sign in"
+        : `: this computer is the owner, and its runner is a machine there (port ${state.cortex.runnerPort})`;
+    console.log(`[sandbox] Cortex: open ${state.cortex.url} ${how} (data in ${state.cortex.home})`);
+  }
   // The board itself is fine without the shell, so a failed launch is reported but doesn't stop it.
   if (desktop) await openDesktop(state).catch((error: Error) => console.error(`[sandbox] ${error.message}`));
 }
@@ -679,5 +725,5 @@ else if (command === "status") {
   await start(command === undefined ? [] : [command, ...rest]);
 else
   fail(
-    `unknown command "${command}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --cortex, --boards, --pollers)`,
+    `unknown command "${command}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --cortex, --stand-in, --boards, --pollers)`,
   );

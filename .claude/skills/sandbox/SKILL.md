@@ -24,11 +24,15 @@ code. One command does all of it; don't rebuild it by hand.
   on another machine. The ready line has `runner: {url, port, home}`; `curl <runner.url>/api/health` answers with
   `"role":"runner"`. Not combinable with `--live`, and not added to a running sandbox: stop it first.
 - **Cloud server:** `pnpm sandbox --cortex`. The isolated sandbox plus a second server in the cortex role
-  ([Cortex](../../../docs/features/cortex.md)), empty, on its own port and data dir. The ready line has
-  `cortex: {url, port, home}`. It serves a build of the web app made at the start (no hot
-  reload: start again after a web change), and everything needs a credential: open `<cortex.url>`, click **Sign in** and
-  pick **Sign in as the owner** (a stand-in for WorkOS). Call `/api` from that page, or add an agent
-  there under Settings → Integrations → Devices for `curl` and `/mcp`. The same limits as `--runner`.
+  ([Cortex](../../../docs/features/cortex.md)), empty, on its own port and data dir. It is a Cortex on this computer:
+  `local` sign-in (a loopback caller is the owner, with no token) and this computer's runner inside it, which joins it
+  as a machine ([This computer's runner](../../../docs/features/cortex.md#this-computers-runner)), with its home and
+  agent-app folders in the sandbox dir. The ready line has `cortex: {url, port, home, signIn, runnerPort}`. It serves
+  a build of the web app made at the start (no hot reload: start again after a web change). Open `<cortex.url>`, or
+  `curl` its `/api` and `/mcp`, with no credential; the runner shows under Machines. Add `--stand-in` for the
+  cloud-like mode instead: everything needs a credential, there is no runner, and you click **Sign in** and pick
+  **Sign in as the owner** (a stand-in for WorkOS), adding an agent under Settings → Integrations → Devices for
+  `curl` and `/mcp`. The same limits as `--runner`.
 - **Several boards:** add `--boards`. Three more boards beside the seeded one: Personal to switch to, Old work
   (archived) and Side projects (its file is missing, so it can't be opened). With `--cortex` the cloud server has them too,
   empty. Not combinable with `--live`, and not added to a running sandbox ([Boards](../../../docs/features/boards.md)).

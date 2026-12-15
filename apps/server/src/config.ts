@@ -101,6 +101,20 @@ export interface Config {
   proxy?: TrustedProxy;
   /** A cloud server's: the bucket its images are copied to, beside the database, which Litestream copies. */
   bucket?: BucketConfig | null;
+  /**
+   * A cloud server's: this computer's runner, which it starts in its own process and joins to itself (ADR 0041,
+   * localRunner.ts). Null when switched off (`brandEnv("LOCAL_RUNNER")`), which is the default unless sign-in is `local`.
+   */
+  localRunner?: LocalRunnerConfig | null;
+  /** A runner's: it runs inside a Cortex's process on this computer, and updates with it, never at a board's request. */
+  insideCortex?: boolean;
+}
+
+/** Where a Cortex's runner keeps its data, the port it listens on, and the agent apps of this computer it uses. */
+export interface LocalRunnerConfig extends LocalHomes {
+  /** The runner's own data dir, not a folder of Cortex's, so it stays with this computer when Cortex moves. */
+  homeDir: string;
+  port: number;
 }
 
 /** `config` with some of it replaced. Its port stays `config`'s own: one asked for as 0 is only known once the server listens. */
@@ -172,6 +186,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     throw new Error(`${brandEnv("BIND")}=public is for a cloud server; a ${role} has no sign-in to put before it`);
   }
   const cloud = role === "cortex" ? loadCloud(env, bindEnv) : {};
+  const localRunner = role === "cortex" ? loadLocalRunner(env, cloud.signIn!) : undefined;
   const homeDir = env[brandEnv("HOME")] ?? defaultHomeDir(role);
   mkdirSync(homeDir, { recursive: true });
   const local = role === "cortex" ? cloudHomes(homeDir) : localHomes(env);
@@ -193,6 +208,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     modelPricesPath: join(homeDir, "model-prices.json"),
     releaseUrl: env[brandEnv("RELEASE_URL")] || null,
     ...cloud,
+    ...(localRunner === undefined ? {} : { localRunner }),
     ...(role === "board"
       ? {
           hostedRunnerPort: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT),
@@ -224,6 +240,19 @@ function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "sign
     }),
     proxy,
     bucket: loadBucket(env),
+  };
+}
+
+/** A Cortex's runner, on with `local` sign-in unless switched off, and off otherwise unless switched on. */
+function loadLocalRunner(env: NodeJS.ProcessEnv, signIn: SignInConfig): LocalRunnerConfig | null {
+  const name = brandEnv("LOCAL_RUNNER");
+  const value = env[name]?.trim() || null;
+  if (value !== null && value !== "on" && value !== "off") throw new Error(`${name} must be on or off, not "${value}"`);
+  if ((value ?? (signIn.provider.kind === "local" ? "on" : "off")) === "off") return null;
+  return {
+    homeDir: env[brandEnv("RUNNER_HOME")] || defaultHomeDir("runner"),
+    port: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT),
+    ...localHomes(env),
   };
 }
 
@@ -322,5 +351,34 @@ export function hostedRunnerConfig(
     hostedBy: instanceIds()[0] ?? null,
     besideBoards: instanceIds,
     ...(boards ? { besideServer: boards } : {}),
+  };
+}
+
+/**
+ * The config of a Cortex's runner (localRunner.ts): a runner of its own, like one in this computer's background service,
+ * with the agent apps of this computer that Cortex itself never reads (`cloudHomes`). It updates with the app.
+ */
+export function localRunnerConfig(cortex: Config, runner: LocalRunnerConfig): Config {
+  mkdirSync(runner.homeDir, { recursive: true });
+  return {
+    role: "runner",
+    port: runner.port,
+    bind: "loopback",
+    webPort: cortex.webPort,
+    host: "127.0.0.1",
+    homeDir: runner.homeDir,
+    dbPath: join(runner.homeDir, "data.sqlite"),
+    token: null,
+    webDist: null,
+    pollers: cortex.pollers,
+    userHome: runner.userHome,
+    harnessHomes: runner.harnessHomes,
+    t3Home: runner.t3Home,
+    sessionDirs: runner.sessionDirs,
+    worktreesDir: join(runner.homeDir, "worktrees"),
+    attachmentsDir: join(runner.homeDir, "attachments"),
+    modelPricesPath: join(runner.homeDir, "model-prices.json"),
+    releaseUrl: cortex.releaseUrl ?? null,
+    insideCortex: true,
   };
 }

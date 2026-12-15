@@ -48,6 +48,7 @@ export interface AppContext {
         | "role"
         | "bind"
         | "hostedBy"
+        | "insideCortex"
         | "signIn"
         | "proxy"
         | "basePath"

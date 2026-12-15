@@ -436,10 +436,12 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",
       note: record.note,
       runsSail: entry?.capabilities?.includes("sail") ?? null,
-      // A project it never had isn't in its report, and isn't set up there either. A board's own runner clones instead.
-      projectsSetUp: entry?.updatesWithApp
-        ? null
-        : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
+      // A project it never had isn't in its report, and isn't set up there either. A board's own runner clones instead;
+      // a Cortex's runner has folders the user chose, as any runner does.
+      projectsSetUp:
+        entry?.updatesWithApp && !entry.capabilities?.includes("checkouts")
+          ? null
+          : (entry?.status?.checkouts?.filter((c) => c.state === "ready").map((c) => c.projectId) ?? null),
       timeZone: record.timeZone,
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,

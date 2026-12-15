@@ -167,6 +167,26 @@ describe("a cloud server's sign-in", () => {
     }
   });
 
+  it("runs this computer's runner inside a local Cortex, in the runner's own data dir, unless it is switched off", () => {
+    const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
+    const here = cortex({ ...nothing, RUNNER_HOME: "/tmp/runner-home", USER_HOME: "/home/u" });
+    expect(here.localRunner).toMatchObject({
+      homeDir: "/tmp/runner-home",
+      port: DEFAULT_RUNNER_PORT,
+      userHome: "/home/u",
+    });
+    // Cortex itself still reads none of this computer's agent apps.
+    expect(here.userHome.startsWith(here.homeDir)).toBe(true);
+    expect(cortex({ ...nothing, RUNNER_PORT: "5000" }).localRunner?.port).toBe(5000);
+    expect(cortex({ ...nothing }).localRunner?.homeDir).toBe(defaultHomeDir("runner"));
+    expect(cortex({ ...nothing, LOCAL_RUNNER: "off" }).localRunner).toBeNull();
+    // A Cortex that signs in with WorkOS is likely in the cloud, with no agents: only when told.
+    expect(cortex().localRunner).toBeNull();
+    expect(cortex({ LOCAL_RUNNER: "on" }).localRunner).not.toBeNull();
+    expect(() => cortex({ LOCAL_RUNNER: "yes" })).toThrow(/on or off/);
+    expect(loadConfig(env()).localRunner).toBeUndefined();
+  });
+
   it("takes no token for the whole server", () => {
     expect(() => cortex({ TOKEN: "secret" })).toThrow(brandEnv("TOKEN"));
     expect(loadConfig(env({ [brandEnv("TOKEN")]: "secret" }))).toMatchObject({ token: "secret" });

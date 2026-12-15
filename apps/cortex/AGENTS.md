@@ -10,5 +10,8 @@ How it works: [docs/features/cortex.md](../../docs/features/cortex.md).
   `.github/scripts/cortex-image-test.sh <image>`. `pnpm check` doesn't: it has no Docker.
 - Its code imports `@repo/server/run` and `@repo/server/bucket` (the bucket's variables) and nothing else of the server; `scripts/bundle.ts` shares the server's bundler.
 - `pnpm --filter @repo/cortex start` uses the data dir `~/.<name>-cortex` and port 4319. To try it, use
-  `pnpm sandbox --cortex`, which gives it a throwaway data dir, a free port and a stand-in for signing in. Started by
-  itself it needs the [sign-in variables](../../docs/features/cortex.md#setting-up-sign-in).
+  `pnpm sandbox --cortex`, which gives it a throwaway data dir, a free port, `local` sign-in and this computer's runner
+  in folders of its own (`--stand-in` for the stand-in sign-in and no runner). Started by itself on loopback it uses
+  `local` sign-in and starts this computer's runner in `~/.<name>-runner`, the user's real one
+  ([this computer's runner](../../docs/features/cortex.md#this-computers-runner)); exposed, it needs the
+  [sign-in variables](../../docs/features/cortex.md#setting-up-sign-in).

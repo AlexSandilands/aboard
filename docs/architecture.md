@@ -48,10 +48,16 @@ One server runs in one of three roles (`ServerRole`, `brandEnv("ROLE")`):
 | ---- | ---------- |
 | `board` | The user's board, on their computer. The default |
 | `runner` | Runs tasks for a board on another machine, with no web app ([Fleet](features/fleet.md)) |
-| `cortex` | A board in the cloud, with no folders, terminals or agents: what needs those answers `NEEDS_RUNNER` ([Cortex](features/cortex.md), [ADR 0025](decisions/0025-cortex-cloud-server.md)) |
+| `cortex` | The board as a server in the cloud or on a computer, with no folders, terminals or agents: what needs those answers `NEEDS_RUNNER` ([Cortex](features/cortex.md), [ADR 0025](decisions/0025-cortex-cloud-server.md)) |
 
-The server binds `127.0.0.1`. A runner or a board told to with `brandEnv("BIND")=private` listens wider, for other
-machines only ([ADR 0015](decisions/0015-machine-api-auth.md), [ADR 0027](decisions/0027-runners-connect-outward.md)). Boot order is `apps/server/src/main.ts` (or
+Cortex is becoming the only role a board runs in, with every computer, its own included, a runner of it
+([ADR 0041](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). Built so far: on this computer
+a Cortex lets its own callers in with `local` sign-in and starts this computer's runner inside it, which joins it as a
+machine ([Cortex](features/cortex.md#this-computers-runner)). The board role, the hosted runner and held tasks stay
+until the follow-up tasks of epic #357 remove them, and `pnpm dev` runs the board role until then.
+
+The server binds `127.0.0.1`. A runner, a board or Cortex told to with `brandEnv("BIND")=private` listens wider, for
+other machines only ([ADR 0015](decisions/0015-machine-api-auth.md), [ADR 0027](decisions/0027-runners-connect-outward.md)). Boot order is `apps/server/src/main.ts` (or
 `apps/cortex/src/main.ts`) → `runServer` (`run.ts`) → `startServer`
 (`server.ts`) → `createContext` (`context.ts`: database, bus, integrations, services) → `createApp`
 (`app.ts`: guard, `/api/health`, the machine API, SSE, REST, MCP). The pollers start only when enabled.
@@ -61,6 +67,11 @@ starts a second server in the runner role in the same process (`hostedRunner.ts`
 with its own data dir under the board's, and the board's `/mcp` hands it the calls about the tasks it holds
 ([ADR 0017](decisions/0017-board-hosts-a-runner.md),
 [Fleet](features/fleet.md#a-board-that-is-also-a-runner)).
+
+A Cortex with `local` sign-in starts this computer's runner the same way (`localRunner.ts`), on
+`brandEnv("RUNNER_PORT")` with its data dir in `brandEnv("RUNNER_HOME")`, and joins it to itself with a join code made
+in-process; it is an ordinary machine of Cortex's Fleet, with no calls handed to it
+([Cortex](features/cortex.md#this-computers-runner)).
 
 A machine's background service (`--service`, `runService`) is one process too, with a runner and, when switched on, a
 board beside it, each with its own data dir ([Fleet](features/fleet.md#the-service)).
@@ -79,14 +90,15 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("WEB_DIST")`    | `apps/web/dist`             | Built web app to serve                                             |
 | `brandEnv("POLLERS")`     | on                          | `0` turns off the background pollers               |
 | `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md); `cortex` the cloud server, which is what `apps/cortex` sets (features/cortex.md) |
-| `brandEnv("RUNNER_PORT")` | `4318`                      | Board only: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). The sandbox gives it a free port |
-| `brandEnv("BIND")`        | `loopback`                  | Runner: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). Board: `private` does the same for the one path machines connect at (features/fleet.md#a-board-on-the-users-network). Cortex only: `public` listens on every interface behind `brandEnv("PROXY")` |
+| `brandEnv("RUNNER_PORT")` | `4318`                      | Board: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). Cortex: where this computer's runner listens (features/cortex.md#this-computers-runner). The sandbox gives it a free port |
+| `brandEnv("BIND")`        | `loopback`                  | Runner: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). Board: `private` does the same for the one path machines connect at (features/fleet.md#a-board-on-the-users-network). Cortex: `private` as a board's, and only callers with a credential from other computers ([local sign-in](features/cortex.md#local-sign-in)); `public`, Cortex only, listens on every interface behind `brandEnv("PROXY")` |
 | `brandEnv("BOARD_HOME")`, `brandEnv("BOARD_PORT")`, `brandEnv("BOARD_BIND")` | `~/.<id>`, `4317`, `loopback` | The service only: `HOME`, `PORT` and `BIND` of its local server, since the plain names are its runner's (features/fleet.md#the-service). A runner also finds the desktop app's server by `BOARD_HOME`'s `server.json`, to report its boards (features/fleet.md#the-boards-on-a-machines-computer) |
-| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | Board and desktop: where this machine's own runner keeps its data, to find out that one runs (features/fleet.md#a-board-that-is-also-a-runner) and what the service has switched on |
+| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | Board and desktop: where this machine's own runner keeps its data, to find out that one runs (features/fleet.md#a-board-that-is-also-a-runner) and what the service has switched on. Cortex: this computer's runner's data dir |
+| `brandEnv("LOCAL_RUNNER")` | `on` with `local` sign-in, else `off` | Cortex only: whether it starts this computer's runner (features/cortex.md#this-computers-runner) |
 | `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, `caddy` or `tailscale`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
 | `brandEnv("BUCKET")`, `brandEnv("BUCKET_…")` | none | Cortex only: the S3 bucket. Litestream copies the database to it, and the server the pasted images ([the image](features/cortex.md#the-image)) |
-| `brandEnv("SIGN_IN")`     | `workos`                    | Cortex only: `stand-in` lets anyone on this computer sign in, for the sandbox and tests |
-| `brandEnv("WORKOS_API_KEY")`, `brandEnv("WORKOS_CLIENT_ID")`, `brandEnv("WORKOS_REDIRECT_URL")`, `brandEnv("COOKIE_SECRET")`, `brandEnv("OWNER_EMAIL")` | none | Cortex only, and required there: [setting up sign-in](features/cortex.md#setting-up-sign-in) |
+| `brandEnv("SIGN_IN")`     | `local`, or `workos` when exposed or a WorkOS variable is set | Cortex only: `local` lets in a caller on this computer as the owner and is refused when exposed ([local sign-in](features/cortex.md#local-sign-in)); `stand-in` lets anyone on this computer sign in, for the sandbox and tests |
+| `brandEnv("WORKOS_API_KEY")`, `brandEnv("WORKOS_CLIENT_ID")`, `brandEnv("WORKOS_REDIRECT_URL")`, `brandEnv("COOKIE_SECRET")`, `brandEnv("OWNER_EMAIL")` | none | Cortex only, and required there with `workos`: [setting up sign-in](features/cortex.md#setting-up-sign-in) |
 | `brandEnv("LAUNCHER")`    | none                        | Set by the headless release's launcher to its own path, for `service install` (features/fleet.md) |
 | `brandEnv("SERVICE")`     | none                        | `1` in the runner's service, set by `service install`: how a runner knows something will start it again when it exits to update (features/fleet.md) |
 | `brandEnv("RELEASE_URL")` | the GitHub release          | Where the headless server's release files are. A board installs and updates machines from it, a runner updates itself from it. For trying those without publishing a release (features/fleet.md) |
@@ -109,7 +121,8 @@ Which model each operation runs on is one of them, `operationModels` (`ModelChoi
 A cloud server has a guard of its own, `http/publicGuard.ts`: every path needs a signed-in browser or a device's
 credential, except the health check, the sign-in pages and the ones an app connects through
 ([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md), [ADR 0035](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md),
-[Cortex](features/cortex.md#the-guard)). A `connector`, a connected app's key among them, opens `/mcp` alone. The rest of this section is about a board and a runner.
+[Cortex](features/cortex.md#the-guard)). With `local` sign-in a caller on this computer needs none and is the owner, by
+the checks below ([local sign-in](features/cortex.md#local-sign-in)). A `connector`, a connected app's key among them, opens `/mcp` alone. The rest of this section is about a board and a runner.
 
 `apps/server/src/http/guard.ts` runs before every route ([ADR 0003](decisions/0003-localhost-guard.md)). For
 everything but a runner's machine API:
