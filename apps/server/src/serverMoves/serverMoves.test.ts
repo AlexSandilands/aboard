@@ -530,6 +530,39 @@ describe("moving back", () => {
 });
 
 describe("moving the whole server to a joined machine", () => {
+  it("never writes the sign-in's secret or, once over, the move's key to the database", async () => {
+    const old = await cortex();
+    await seed(old.now());
+    const atOld = await ownerBrowser(old.now());
+    const clientSecret = "the-provider's-client-secret";
+    // To "engine", which isn't connected: the move waits for it.
+    const started = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: {
+        target: {
+          kind: "machine",
+          machineId: "m-engine",
+          signIn: {
+            kind: "oidc",
+            publicUrl: "https://engine.example.com",
+            ownerEmail: "owner@example.com",
+            oidc: { issuer: "https://id.example.com", clientId: "board-client", clientSecret },
+            workos: null,
+          },
+        },
+      },
+    });
+    const row = () => old.now().host.store.serverMoves.get(started.move.id)!;
+    await until(atOld, "waiting");
+    expect(JSON.stringify(row().data)).not.toContain(clientSecret);
+    expect(row().data).toMatchObject({ signIn: { kind: "oidc", oidc: null } });
+    expect(row().data.key).toBeTruthy();
+
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.move.id}/cancel`, { method: "POST" });
+    await until(atOld, "cancelled");
+    expect(row().data.key).toBeUndefined();
+  }, 30_000);
+
   it("its runner starts the new Cortex, the copy goes over its connection, and it follows the server there", async () => {
     const old = await cortex();
     const { task } = await seed(old.now());

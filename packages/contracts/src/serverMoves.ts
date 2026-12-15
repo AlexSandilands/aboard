@@ -192,7 +192,7 @@ export type ServerMoveConfirm = z.infer<typeof ServerMoveConfirm>;
 
 /**
  * How the new Cortex lets its owner in. `local` trusts whoever is on that computer, so it is only for moving back to the
- * computer the server left to the computer the server left, where it ran as that computer's own (ADR 0041).
+ * computer the server left, where it ran as that computer's own (ADR 0041).
  */
 export const ServerMoveSignInKind = z.enum(["tailscale", "passkey", "oidc", "workos", "local"]);
 export type ServerMoveSignInKind = z.infer<typeof ServerMoveSignInKind>;

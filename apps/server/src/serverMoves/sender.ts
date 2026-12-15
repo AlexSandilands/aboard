@@ -62,7 +62,7 @@ export interface SenderData {
   /** Where it goes, in words. */
   to: string;
   machineId?: string | null;
-  /** Moving to a machine: how its Cortex signs in. The secrets in it are dropped once the Cortex is started. */
+  /** Moving to a machine: how its Cortex signs in, without a provider's secrets, which stay in memory (`providerSecrets`). */
   signIn?: ServerMoveSignIn | null;
   /** The new Cortex's address. */
   address: string | null;
@@ -107,6 +107,8 @@ class Aborted extends Error {
 }
 
 const ALLOW_MS = 10 * 60_000;
+/** Where a move ends: nothing is sent to the new Cortex with its key after these. */
+const ENDED = new Set<ServerMoveStage>(["failed", "cancelled", "rolled-back", "done"]);
 const CALL_TIMEOUT_MS = 60_000;
 const TRIES = 3;
 const RETRY_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
@@ -175,9 +177,16 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     if (!move || move.side !== "from") throw new AppError("NOT_FOUND", "No such move");
     return move;
   };
+  /** Sign-in secrets for a machine's Cortex, until it has started: never written to the database. */
+  const providerSecrets = new Map<string, Pick<ServerMoveSignIn, "oidc" | "workos">>();
   const save = (id: string, change: Partial<SenderData>): ServerMoveRecord => {
     const move = recordOf(id);
-    const data = { ...dataOf(move), ...change };
+    let data = { ...dataOf(move), ...change };
+    // The move's key and the browser's secrets open nothing once it is over; the server's database keeps no copy.
+    if (ENDED.has(data.stage)) {
+      data = { ...data, key: undefined, secret: undefined, state: undefined };
+      providerSecrets.delete(id);
+    }
     const next = { ...move, state: data.stage, data: data as unknown as Record<string, unknown> };
     next.updatedAt = now().toISOString();
     store.write(() => store.serverMoves.put(next));
@@ -396,11 +405,19 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     if (!info) throw new Unreachable(`${machine.name} isn't connected`);
     const why = cantHost(info, Boolean(data.backFrom));
     if (why) throw new AppError("CONFLICT", why);
+    const kept = providerSecrets.get(id);
+    const signIn = { ...data.signIn!, ...kept };
+    if ((signIn.kind === "oidc" && !signIn.oidc) || (signIn.kind === "workos" && !signIn.workos)) {
+      throw new AppError(
+        "CONFLICT",
+        `This server started again before ${machine.name} started its Cortex, and the sign-in's secret is kept only until then. Start the move again`,
+      );
+    }
     const request: ServerMoveHostRequest = {
       moveId: move.id,
       keyHash: keyHashOf(data.key!),
       backFrom: data.backFrom ?? null,
-      signIn: data.signIn!,
+      signIn,
       from: ownAddress(),
     };
     let res: Response;
@@ -415,8 +432,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
     if (!res.ok) throw new AppError("CONFLICT", `${machine.name} can't start the new Cortex: ${await errorText(res)}`);
     // What the new Cortex needs of them is in its own settings now.
-    const signIn = data.signIn ? { ...data.signIn, oidc: null, workos: null } : null;
-    save(id, { signIn });
+    providerSecrets.delete(id);
   }
 
   async function sendCopy(id: string): Promise<void> {
@@ -824,10 +840,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         stage: "starting",
         to: machine.name,
         machineId: machine.id,
-        signIn: target.signIn,
+        signIn: { ...target.signIn, oidc: null, workos: null },
         address,
         key: randomBytes(32).toString("base64url"),
       };
+      providerSecrets.set(id, { oidc: target.signIn.oidc, workos: target.signIn.workos });
     } else if (target.kind === "address") {
       const address = moveOrigin(target.url);
       if (!address) throw new AppError("VALIDATION", "That isn't an address: it starts with https://");
