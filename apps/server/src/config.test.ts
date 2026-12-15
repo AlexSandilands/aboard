@@ -100,23 +100,25 @@ describe("a cloud server's sign-in", () => {
     expect(cortex({ WORKOS_API_KEY: " sk_test_123\n" }).signIn).toEqual({
       provider: { kind: "workos", apiKey: "sk_test_123", clientId: "client_123" },
       ownerEmail: "owner@example.com",
-      redirectUrl: "https://board.example.com/auth/callback",
+      origin: "https://board.example.com",
       cookieSecret: keys.COOKIE_SECRET,
     });
     expect(boardUrlOf(cortex())).toBe("https://board.example.com");
   });
 
   it("is required, and a server without it says everything that is missing", () => {
-    for (const key of Object.keys(keys)) expect(() => cortex({ [key]: undefined })).toThrow(brandEnv(key));
+    // Without its redirect URL, a WorkOS server needs the address under its own name.
+    const named = (key: string) => brandEnv(key === "WORKOS_REDIRECT_URL" ? "PUBLIC_URL" : key);
+    for (const key of Object.keys(keys)) expect(() => cortex({ [key]: undefined })).toThrow(named(key));
     const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
     for (const key of Object.keys(keys)) {
-      expect(() => cortex({ ...nothing, SIGN_IN: "workos" })).toThrow(brandEnv(key));
+      expect(() => cortex({ ...nothing, SIGN_IN: "workos" })).toThrow(named(key));
     }
     expect(() => cortex({ COOKIE_SECRET: "short" })).toThrow(/32 characters/);
     // Never what a variable holds.
     expect(() => cortex({ COOKIE_SECRET: "short" })).not.toThrow(/"short"/);
     expect(() => cortex({ OWNER_EMAIL: "a@example.com, b@example.com" })).toThrow(/one email address/);
-    expect(() => cortex({ SIGN_IN: "none" })).toThrow(/local, workos, stand-in/);
+    expect(() => cortex({ SIGN_IN: "none" })).toThrow(/local, tailscale, oidc, passkey, workos, stand-in/);
   });
 
   it("comes back over https to its own callback, or to this computer", () => {
@@ -149,6 +151,97 @@ describe("a cloud server's sign-in", () => {
     }
   });
 
+  it("takes its address from PUBLIC_URL, or from WorkOS's redirect URL as a server set up before it did", () => {
+    const moved = cortex({ WORKOS_REDIRECT_URL: undefined, PUBLIC_URL: "https://board.example.com" });
+    expect(moved.signIn?.origin).toBe("https://board.example.com");
+    expect(boardUrlOf(moved)).toBe("https://board.example.com");
+    // Both, when they agree; a slash at the end is the same address.
+    expect(cortex({ PUBLIC_URL: "https://board.example.com/" }).signIn?.origin).toBe("https://board.example.com");
+    expect(() => cortex({ PUBLIC_URL: "https://other.example.com" })).toThrow(brandEnv("WORKOS_REDIRECT_URL"));
+    for (const url of [
+      "board.example.com",
+      "http://board.example.com",
+      "https://board.example.com/board",
+      "https://board.example.com/?x=1",
+    ]) {
+      expect(() => cortex({ WORKOS_REDIRECT_URL: undefined, PUBLIC_URL: url })).toThrow(brandEnv("PUBLIC_URL"));
+    }
+    expect(cortex({ WORKOS_REDIRECT_URL: undefined, PUBLIC_URL: "http://localhost:4319" }).signIn?.origin).toBe(
+      "http://localhost:4319",
+    );
+  });
+
+  /** A server of `kind` with only what `extra` sets beside the cookie secret. */
+  const only = (kind: string, extra: Record<string, string | undefined> = {}) =>
+    cortex({
+      ...Object.fromEntries(Object.keys(keys).map((key) => [key, undefined])),
+      SIGN_IN: kind,
+      COOKIE_SECRET: keys.COOKIE_SECRET,
+      ...extra,
+    });
+
+  it("signs in with Tailscale only behind tailscale serve on this computer", () => {
+    const tailnet = { PROXY: "tailscale", PUBLIC_URL: "https://engine.tail1234.ts.net", OWNER_EMAIL: "Alex@GitHub" };
+    expect(only("tailscale", tailnet).signIn).toEqual({
+      provider: { kind: "tailscale" },
+      ownerEmail: "alex@github",
+      origin: "https://engine.tail1234.ts.net",
+      cookieSecret: keys.COOKIE_SECRET,
+    });
+    // Anything else before it, or other computers reaching it directly, could name whoever they like.
+    for (const where of [{ PROXY: undefined }, { PROXY: "caddy" }, { BIND: "private" }, { BIND: "public" }]) {
+      expect(() => only("tailscale", { ...tailnet, ...where })).toThrow(`${brandEnv("PROXY")}=tailscale`);
+    }
+    for (const key of ["PUBLIC_URL", "OWNER_EMAIL"]) {
+      expect(() => only("tailscale", { ...tailnet, [key]: undefined })).toThrow(brandEnv(key));
+    }
+    expect(() => only("tailscale", { ...tailnet, OWNER_EMAIL: "alex" })).toThrow(/one tailnet login/);
+    expect(() => only("tailscale", { ...tailnet, COOKIE_SECRET: undefined })).toThrow(brandEnv("COOKIE_SECRET"));
+  });
+
+  it("signs in with any OpenID Connect provider, on any address", () => {
+    const oidc = {
+      PUBLIC_URL: "https://board.example.com",
+      OIDC_ISSUER: "https://auth.example.com/application/o/board/",
+      OIDC_CLIENT_ID: "the-client",
+      OIDC_CLIENT_SECRET: "the-secret",
+      OWNER_EMAIL: "Owner@Example.com",
+    };
+    expect(only("oidc", { ...oidc, BIND: "public", PROXY: "caddy" }).signIn).toEqual({
+      // Its issuer as written, slash and all: the ID token has to name it exactly.
+      provider: { kind: "oidc", issuer: oidc.OIDC_ISSUER, clientId: "the-client", clientSecret: "the-secret" },
+      ownerEmail: "owner@example.com",
+      origin: "https://board.example.com",
+      cookieSecret: keys.COOKIE_SECRET,
+    });
+    const error = (() => {
+      try {
+        only("oidc", { PUBLIC_URL: oidc.PUBLIC_URL });
+      } catch (thrown) {
+        return String(thrown);
+      }
+    })();
+    for (const key of ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OWNER_EMAIL"]) {
+      expect(error).toContain(brandEnv(key));
+    }
+    expect(error).toContain(`${brandEnv("SIGN_IN")}=oidc needs`);
+    expect(() => only("oidc", { ...oidc, OIDC_ISSUER: "http://auth.example.com" })).toThrow(brandEnv("OIDC_ISSUER"));
+    expect(() => only("oidc", { ...oidc, OIDC_ISSUER: "auth.example.com" })).toThrow(brandEnv("OIDC_ISSUER"));
+    expect(() => only("oidc", { ...oidc, PUBLIC_URL: undefined })).toThrow(brandEnv("PUBLIC_URL"));
+  });
+
+  it("signs in with the owner's passkeys, which need no address of theirs", () => {
+    const passkey = only("passkey", { PUBLIC_URL: "https://board.example.com", BIND: "public", PROXY: "railway" });
+    expect(passkey.signIn).toEqual({
+      provider: { kind: "passkey" },
+      ownerEmail: "",
+      origin: "https://board.example.com",
+      cookieSecret: keys.COOKIE_SECRET,
+    });
+    expect(() => only("passkey")).toThrow(brandEnv("PUBLIC_URL"));
+    expect(() => only("passkey", { PUBLIC_URL: "https://b.example.com", COOKIE_SECRET: "short" })).toThrow(/32/);
+  });
+
   it("is local only when chosen, for this computer only, and never on an exposed address", () => {
     const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
     // Unset, it is WorkOS, which won't start without its variables and names `local` as the other way.
@@ -156,14 +249,16 @@ describe("a cloud server's sign-in", () => {
     expect(() => cortex(nothing)).toThrow(`${brandEnv("SIGN_IN")}=local`);
     expect(() => cortex({ ...nothing, BIND: "private" })).toThrow(brandEnv("WORKOS_API_KEY"));
     const here = cortex({ ...nothing, SIGN_IN: "local" });
-    expect(here.signIn).toMatchObject({ provider: { kind: "local" }, redirectUrl: null });
+    expect(here.signIn).toMatchObject({ provider: { kind: "local" }, origin: null });
     expect(boardUrlOf(here)).toBe(`http://127.0.0.1:${DEFAULT_CORTEX_PORT}`);
     // Other computers on the user's network reach it with a credential (publicGuard.ts).
     expect(cortex({ ...nothing, SIGN_IN: "local", BIND: "private" }).signIn?.provider.kind).toBe("local");
     // Exposed, it needs WorkOS, and says so rather than let everyone in as the owner.
     expect(() => cortex({ ...nothing, BIND: "public", PROXY: "railway" })).toThrow(brandEnv("WORKOS_API_KEY"));
     for (const exposed of [{ BIND: "public", PROXY: "railway" }, { PROXY: "tailscale" }]) {
-      expect(() => cortex({ ...nothing, SIGN_IN: "local", ...exposed })).toThrow(/SIGN_IN=workos/);
+      expect(() => cortex({ ...nothing, SIGN_IN: "local", ...exposed })).toThrow(
+        /SIGN_IN=passkey, oidc, tailscale or workos/,
+      );
     }
   });
 
@@ -214,7 +309,9 @@ describe("the background service's servers", () => {
     expect(local.signIn?.provider.kind).toBe("local");
     expect(local.localRunner).toMatchObject({ homeDir: runner.homeDir, port: 4400 });
     // A proxy is still refused: local sign-in can't see past one.
-    expect(() => serviceConfigs({ ...base, [brandEnv("PROXY")]: "tailscale" }).cortex()).toThrow(/SIGN_IN=workos/);
+    expect(() => serviceConfigs({ ...base, [brandEnv("PROXY")]: "tailscale" }).cortex()).toThrow(
+      /SIGN_IN=local lets in whoever is on this computer/,
+    );
   });
 
   it("gives Cortex its own default port, not the runner's", () => {

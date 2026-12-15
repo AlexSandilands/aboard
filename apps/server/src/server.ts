@@ -21,6 +21,8 @@ import { boardsBeside, createHostedRunner, type HostedRunner } from "./hostedRun
 import { acceptsPeer } from "./http/addresses.ts";
 import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
 import { removeServerFile, runningServer, writeServerFile } from "./serverFile.ts";
+import { SETUP_COMMAND } from "./http/routes/passkey.ts";
+import { publicOrigin } from "./signInConfig.ts";
 import { createLoadMeter } from "./runner/load.ts";
 import { freeSlotsOnMachine } from "./runner/share.ts";
 import { createRunnerStores } from "./runner/stores.ts";
@@ -155,7 +157,12 @@ export async function startServer(
   if (acpTempDir && onUsersComputer) await sweepStaleAcpDirs(acpTempDir, isPidAlive);
   served.start();
   const url = `http://${runtime.host}:${runtime.port}`;
-  writeServerFile(runtime.homeDir, url);
+  writeServerFile(runtime.homeDir, url, runtime.signIn ? publicOrigin(runtime.signIn, runtime.port) : undefined);
+  if (runtime.signIn?.provider.kind === "passkey" && served.ctx().services.passkeys.count() === 0) {
+    console.warn(
+      `[${BRAND.id}] nobody can sign in yet: there is no passkey. Run ${SETUP_COMMAND} and open the link it prints.`,
+    );
+  }
   for (const { outward } of served.contexts()) outward?.start();
   // Not awaited: the boards are up whether or not their runner starts, which says why it didn't in Settings.
   void served.hostedRunner?.start();

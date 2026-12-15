@@ -1,12 +1,15 @@
 import {
   AddDeviceInput,
   DEVICES_PATH,
+  PASSKEYS_PATH,
   RenameDeviceInput,
+  RenamePasskeyInput,
   SESSION_PATH,
   SIGN_OUT_OTHERS_PATH,
   type AddDeviceResult,
   type DeviceList,
   type DeviceMachine,
+  type PasskeyList,
   type SessionInfo,
   type SignOutOthersResult,
 } from "@repo/contracts";
@@ -15,6 +18,7 @@ import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import type { Integrations } from "../../integrations/types.ts";
 import type { DevicesService } from "../../services/devices.ts";
+import type { PasskeysService } from "../../services/passkeys.ts";
 import { deviceOf, isLocalOwner } from "../caller.ts";
 import { ownerOnly } from "../publicGuard.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
@@ -27,6 +31,8 @@ export interface DeviceRoutes {
   credentialRevoked: (deviceId: string) => void;
   /** Where an app that connected by signing in sends the owner back to; null for any other device. */
   redirectOf: (deviceId: string) => string | null;
+  /** The owner's passkeys, listed beside the devices when the server signs in with them. */
+  passkeys: PasskeysService;
 }
 
 /** The host of an app's callback, or its scheme for one of an app's own. */
@@ -56,7 +62,7 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
  */
 export function registerDeviceRoutes(
   app: Hono,
-  { config, devices, machines, credentialRevoked, redirectOf }: DeviceRoutes,
+  { config, devices, machines, credentialRevoked, redirectOf, passkeys }: DeviceRoutes,
 ): void {
   const cloud = config.role === "cortex";
 
@@ -71,6 +77,7 @@ export function registerDeviceRoutes(
           device: agent ? { ...device, expiresAt: null } : device,
           owner: device.kind === "browser",
           local: isLocalOwner(device),
+          signIn: config.signIn?.provider.kind ?? null,
         } satisfies SessionInfo);
       }),
     );
@@ -84,6 +91,25 @@ export function registerDeviceRoutes(
         return c.json({ signedOut: signedOut.length } satisfies SignOutOthersResult);
       }),
     );
+    // Added on the passkey page, which the ceremony needs; listed, renamed and revoked here.
+    if (config.signIn?.provider.kind === "passkey") {
+      app.use(`${PASSKEYS_PATH}/*`, ownerOnly);
+      app.get(
+        PASSKEYS_PATH,
+        handle((c) => c.json({ passkeys: passkeys.list() } satisfies PasskeyList)),
+      );
+      app.patch(
+        `${PASSKEYS_PATH}/:id`,
+        handle(async (c) => c.json(passkeys.rename(idParam(c), (await parseBody(c, RenamePasskeyInput)).name))),
+      );
+      app.delete(
+        `${PASSKEYS_PATH}/:id`,
+        handle((c) => {
+          passkeys.revoke(idParam(c));
+          return noContent(c);
+        }),
+      );
+    }
   }
 
   app.get(

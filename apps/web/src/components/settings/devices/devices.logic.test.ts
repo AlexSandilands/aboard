@@ -1,4 +1,4 @@
-import type { DeviceList, ListedDevice } from "@repo/contracts";
+import { SignInKind, type DeviceList, type ListedDevice } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   agentSetups,
@@ -6,8 +6,10 @@ import {
   deviceGroups,
   deviceView,
   isWaiting,
+  passkeyFacts,
   pipedConnectCommand,
   revokeQuestion,
+  signInView,
 } from "./devices.logic";
 
 const NOW = new Date("2026-12-15T12:00:00.000Z");
@@ -179,5 +181,27 @@ describe("what to paste", () => {
     expect(pipedConnectCommand("https://board.example.com")).toMatch(
       / connect https:\/\/board\.example\.com < credential\.txt$/,
     );
+  });
+});
+
+describe("passkeys", () => {
+  const passkey = { id: "p1", name: "MacBook", createdAt: NOON_ON_THE_10TH, lastUsedAt: null };
+
+  it("says when one was added, and that it hasn't been used", () => {
+    expect(passkeyFacts(passkey, "en-GB")).toEqual(["Added 10 Dec 2026", "Not used yet"]);
+  });
+
+  it("says when one was last used", () => {
+    expect(passkeyFacts({ ...passkey, lastUsedAt: new Date().toISOString() }, "en-GB")[1]).toMatch(/^Last used /);
+  });
+});
+
+describe("the sign-in line", () => {
+  it("has a title and a sentence for every way of signing in", () => {
+    for (const kind of SignInKind.options) {
+      const line = signInView(kind);
+      expect(line.title).not.toBe("");
+      expect(line.text).toMatch(/\.$/);
+    }
   });
 });

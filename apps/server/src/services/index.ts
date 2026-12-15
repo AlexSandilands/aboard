@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
+  BRAND,
   CHOOSE_A_MACHINE,
   SAIL_RECURRING,
   automationTitleOf,
@@ -54,6 +55,7 @@ import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
 import { createConnectorAccess } from "./connectorAccess.ts";
 import { createDevicesService } from "./devices.ts";
+import { createPasskeysService } from "./passkeys.ts";
 import type { FailureLimit } from "./failureLimit.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
@@ -463,6 +465,7 @@ export function createServices(deps: ServiceDeps): Services {
     fleetAuth: createFleetAuthService(core),
     devices,
     connectorAccess: createConnectorAccess(core, devices),
+    passkeys: createPasskeysService(core, { rpName: BRAND.name }),
     fleet,
     workPlaces,
     joinCodes,

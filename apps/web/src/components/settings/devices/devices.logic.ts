@@ -8,7 +8,9 @@ import {
   type DeviceList,
   type ListedDevice,
   type McpSetup,
+  type Passkey,
   type ProviderId,
+  type SignInKind,
 } from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { countdown } from "../fleet/joinMachine.logic";
@@ -176,3 +178,50 @@ export const CREDENTIAL_FILE = "credential.txt";
 
 export const pipedConnectCommand = (origin: string): string =>
   `${SERVER_LAUNCHER_NAME} connect ${origin} < ${CREDENTIAL_FILE}`;
+
+/** What a passkey's row says of it. */
+export const passkeyFacts = (passkey: Passkey, locale?: string): string[] => [
+  `Added ${dayLabel(passkey.createdAt, locale)}`,
+  passkey.lastUsedAt ? `Last used ${formatRelativeTimeLabel(passkey.lastUsedAt)}` : "Not used yet",
+];
+
+export interface SignInView {
+  title: string;
+  text: string;
+}
+
+/** How the owner signs in to this server, said in a line, for the top of the Devices page. */
+export function signInView(kind: SignInKind): SignInView {
+  switch (kind) {
+    case "local":
+      return {
+        title: "This computer",
+        text: "Whatever opens the board on the computer it runs on is you, with nothing to sign in to. Other computers get in only with a credential.",
+      };
+    case "tailscale":
+      return {
+        title: "Tailscale",
+        text: "You sign in as your tailnet login, which tailscale serve passes on. Only the owner's login gets in.",
+      };
+    case "oidc":
+      return {
+        title: "OpenID Connect",
+        text: "You sign in with the provider the server is set up with. Only the owner's verified email address gets in.",
+      };
+    case "passkey":
+      return {
+        title: "Passkeys",
+        text: "You sign in with one of the passkeys below. The server keeps their public keys, and asks nobody else.",
+      };
+    case "workos":
+      return {
+        title: "WorkOS",
+        text: "You sign in through WorkOS. Only the owner's verified email address gets in.",
+      };
+    case "stand-in":
+      return {
+        title: "Stand-in",
+        text: "For trying the server: it checks nothing, and only answers on this computer.",
+      };
+  }
+}

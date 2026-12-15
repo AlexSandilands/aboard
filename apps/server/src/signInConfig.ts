@@ -1,20 +1,36 @@
 import { randomBytes } from "node:crypto";
-import { SIGN_IN_CALLBACK_PATH, brandEnv } from "@repo/contracts";
+import { SIGN_IN_CALLBACK_PATH, brandEnv, type SignInKind } from "@repo/contracts";
+import type { ServerBind } from "./config.ts";
 
 // What a cloud server is told about signing in and the proxy before it (docs/features/cortex.md#sign-in-and-devices,
-// ADR 0026). Read once, at the start, which fails rather than leave a server open or one nobody can sign in to.
+// ADR 0026, ADR 0041). Read once, at the start, which fails rather than leave a server open or one nobody can sign in to.
+
+/** Who says who is at the browser, and what it needs to. */
+export type SignInProviderConfig =
+  /** Nobody signs in, and a caller on this computer is the owner (ADR 0041). Never on an exposed address. */
+  | { kind: "local" }
+  /** A page that lets anyone in as the owner (tests, the sandbox): only where nothing but this computer reaches. */
+  | { kind: "stand-in" }
+  /** `tailscale serve` names the tailnet login of whoever is at the browser. Only behind it, on this computer alone. */
+  | { kind: "tailscale" }
+  /** Any OpenID Connect provider the owner brings: Google, Authentik, Pocket ID, Keycloak. */
+  | { kind: "oidc"; issuer: string; clientId: string; clientSecret: string }
+  /** The owner's own passkeys, which the server keeps the public keys of. No outside service. */
+  | { kind: "passkey" }
+  | { kind: "workos"; apiKey: string; clientId: string };
 
 export interface SignInConfig {
+  provider: SignInProviderConfig;
   /**
-   * Who says who is at the browser. `local`: nobody signs in, and a caller on this computer is the owner (ADR 0041), so
-   * it never runs on an exposed address. `stand-in` (tests, the sandbox) is a page that lets anyone in as the owner, so
-   * it runs only on a server that nothing but this computer reaches.
+   * The one account let in, by its verified address (or tailnet login), in lower case. Empty where no address is asked
+   * for: with `local` nobody signs in, and a passkey is the owner's by being one.
    */
-  provider: { kind: "workos"; apiKey: string; clientId: string } | { kind: "local" } | { kind: "stand-in" };
-  /** The one account let in, by its verified address, in lower case. Empty with `local`, where nobody signs in. */
   ownerEmail: string;
-  /** Where the sign-in service sends the browser back. Null with the stand-in: this server's own address. */
-  redirectUrl: string | null;
+  /**
+   * The address browsers reach the server at, with no slash at the end: the only one it answers to, and where a sign-in
+   * service sends the browser back. Null with `local` and the stand-in: this computer's own, at its port.
+   */
+  origin: string | null;
   /** Signs the cookies. A new one signs every browser out. */
   cookieSecret: string;
 }
@@ -27,102 +43,165 @@ export type TrustedProxy = (typeof PROXIES)[number] | null;
 
 export const STAND_IN_OWNER = "owner@example.com";
 
-/** What `brandEnv("SIGN_IN")` may name. */
-const SIGN_IN_KINDS = ["local", "workos", "stand-in"] as const;
+/** What `brandEnv("SIGN_IN")` may name, as the error lists them. */
+const SIGN_IN_KINDS = [
+  "local",
+  "tailscale",
+  "oidc",
+  "passkey",
+  "workos",
+  "stand-in",
+] as const satisfies readonly SignInKind[];
+
+/** The ways that check who is at the browser, which an exposed server may use. */
+const CHECKED = "passkey, oidc, tailscale or workos";
 
 const MIN_COOKIE_SECRET = 32;
 const LOOPBACK_NAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-/** The variables by what they hold, e.g. `brandEnv("WORKOS_API_KEY")`. */
-const KEYS = {
-  apiKey: "WORKOS_API_KEY",
-  clientId: "WORKOS_CLIENT_ID",
-  redirectUrl: "WORKOS_REDIRECT_URL",
-  cookieSecret: "COOKIE_SECRET",
-  ownerEmail: "OWNER_EMAIL",
+/** The variables each provider needs, beside `COOKIE_SECRET`: `brandEnv("OIDC_ISSUER")` and so on. */
+const NEEDS = {
+  tailscale: ["PUBLIC_URL", "OWNER_EMAIL"],
+  oidc: ["PUBLIC_URL", "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OWNER_EMAIL"],
+  passkey: ["PUBLIC_URL"],
+  // Its redirect URL may name the address instead, which is how a server set up before `PUBLIC_URL` keeps working.
+  workos: ["PUBLIC_URL", "WORKOS_API_KEY", "WORKOS_CLIENT_ID", "OWNER_EMAIL"],
 } as const;
 
-function redirectUrlOf(value: string): string {
-  const name = brandEnv(KEYS.redirectUrl);
-  const example = `https://<address>${SIGN_IN_CALLBACK_PATH}`;
+/** `value` as an https address (http for this computer only) with nothing after its host, or throws naming `name`. */
+function httpsUrl(name: string, value: string, { path = "/" }: { path?: string } = {}): URL {
+  const example = `https://<address>${path === "/" ? "" : path}`;
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     throw new Error(`${name} must be a whole address, like ${example}`);
   }
-  if (url.pathname !== SIGN_IN_CALLBACK_PATH || url.search || url.hash || url.username || url.password) {
-    throw new Error(`${name} must be the server's address followed by ${SIGN_IN_CALLBACK_PATH}, like ${example}`);
+  if (url.pathname !== path || url.search || url.hash || url.username || url.password) {
+    throw new Error(
+      path === "/"
+        ? `${name} must be the server's address and nothing after it, like ${example}`
+        : `${name} must be the server's address followed by ${path}, like ${example}`,
+    );
   }
   // The credential cookie is only ever sent over https, and nobody else should read it on the way.
   if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK_NAMES.has(url.hostname))) {
     throw new Error(`${name} must start with https:// (http:// works for this computer's own address only)`);
   }
-  return url.href;
+  return url;
 }
 
 /**
  * The sign-in of a server in the cortex role. Throws, naming every variable that is missing, rather than run without.
- * `exposed`: it listens on a public address or behind a proxy. `network`: other computers can reach it at all.
+ * `bind` and `proxy` say who can reach it: a provider that checks nobody never runs where anyone else can.
  */
 export function loadSignIn(
   env: NodeJS.ProcessEnv,
-  { exposed, network = exposed }: { exposed: boolean; network?: boolean },
+  { bind, proxy }: { bind: ServerBind; proxy: TrustedProxy },
 ): SignInConfig {
+  /** It listens on a public address or behind a proxy. */
+  const exposed = bind === "public" || proxy !== null;
+  /** Other computers can reach it at all. */
+  const network = bind !== "loopback" || proxy !== null;
   // Trimmed: a value pasted into a host's form easily brings a line break.
   const read = (key: string): string => env[brandEnv(key)]?.trim() ?? "";
+  const variable = brandEnv("SIGN_IN");
   // Unset, it is WorkOS, which won't start without its variables: `local` lets in whoever is on this computer, so it is
   // only ever chosen (the first run on this computer sets it), never assumed.
-  const kind = read("SIGN_IN") || "workos";
+  const chosen = read("SIGN_IN");
+  const kind = chosen || "workos";
   const known = SIGN_IN_KINDS.find((name) => name === kind);
-  if (!known) throw new Error(`${brandEnv("SIGN_IN")} must be ${SIGN_IN_KINDS.join(", ")}, not "${kind}"`);
-  const anyCookieSecret = () => read(KEYS.cookieSecret) || randomBytes(32).toString("base64url");
+  if (!known) throw new Error(`${variable} must be ${SIGN_IN_KINDS.join(", ")}, not "${kind}"`);
+  const anyCookieSecret = () => read("COOKIE_SECRET") || randomBytes(32).toString("base64url");
+
   if (known === "local") {
     if (exposed) {
       throw new Error(
-        `${brandEnv("SIGN_IN")}=local lets in whoever is on this computer, and behind a public address or a proxy ` +
-          `everyone looks as if they were. Use ${brandEnv("SIGN_IN")}=workos there`,
+        `${variable}=local lets in whoever is on this computer, and behind a public address or a proxy everyone looks ` +
+          `as if they were. Use ${variable}=${CHECKED} there`,
       );
     }
-    return { provider: { kind: known }, ownerEmail: "", redirectUrl: null, cookieSecret: anyCookieSecret() };
+    return { provider: { kind: known }, ownerEmail: "", origin: null, cookieSecret: anyCookieSecret() };
   }
   if (known === "stand-in") {
     if (network) {
       throw new Error(
-        `${brandEnv("SIGN_IN")}=stand-in lets anyone in, so it can't be used with a public address or another ` +
-          "computer's",
+        `${variable}=stand-in lets anyone in, so it can't be used with a public address or another computer's`,
       );
     }
-    return {
-      provider: { kind: known },
-      ownerEmail: STAND_IN_OWNER,
-      redirectUrl: null,
-      cookieSecret: anyCookieSecret(),
-    };
+    return { provider: { kind: known }, ownerEmail: STAND_IN_OWNER, origin: null, cookieSecret: anyCookieSecret() };
   }
-  const missing = Object.values(KEYS).filter((key) => !read(key));
-  if (missing.length > 0) {
+  if (known === "tailscale" && (proxy !== "tailscale" || bind !== "loopback")) {
+    // Only `tailscale serve` on this computer says who is at the browser; anything else could say it instead.
     throw new Error(
-      `A cloud server needs sign-in. Set ${missing.map(brandEnv).join(", ")} (docs/features/cortex.md), ` +
-        `or ${brandEnv("SIGN_IN")}=local for a server only this computer reaches`,
+      `${variable}=tailscale needs ${brandEnv("PROXY")}=tailscale and ${brandEnv("BIND")}=loopback (unset, or set so ` +
+        "in the image, with the host's network): it believes the login `tailscale serve` names, so the server may only " +
+        "be reached through it",
     );
   }
-  const cookieSecret = read(KEYS.cookieSecret);
+
+  const needs: readonly string[] = [...NEEDS[known], "COOKIE_SECRET"];
+  const fallback = known === "workos" && !read("PUBLIC_URL") && read("WORKOS_REDIRECT_URL") ? ["PUBLIC_URL"] : [];
+  const missing = needs.filter((key) => !read(key) && !fallback.includes(key));
+  if (missing.length > 0) {
+    const names = missing.map(brandEnv).join(", ");
+    throw new Error(
+      chosen
+        ? `${variable}=${known} needs ${names} (docs/features/cortex.md#setting-up-sign-in)`
+        : `A cloud server needs sign-in. Set ${variable} to ${CHECKED} and what it needs ` +
+            `(docs/features/cortex.md#setting-up-sign-in): with WorkOS, the default, ${names}. Or ` +
+            `${variable}=local for a server only this computer reaches`,
+    );
+  }
+  const cookieSecret = read("COOKIE_SECRET");
   if (cookieSecret.length < MIN_COOKIE_SECRET) {
     throw new Error(
-      `${brandEnv(KEYS.cookieSecret)} must be at least ${MIN_COOKIE_SECRET} characters, such as the output of ` +
+      `${brandEnv("COOKIE_SECRET")} must be at least ${MIN_COOKIE_SECRET} characters, such as the output of ` +
         "`openssl rand -base64 32`",
     );
   }
-  const ownerEmail = read(KEYS.ownerEmail).toLowerCase();
-  if (!/^[^\s@,]+@[^\s@,]+$/.test(ownerEmail))
-    throw new Error(`${brandEnv(KEYS.ownerEmail)} must be one email address`);
-  return {
-    provider: { kind: known, apiKey: read(KEYS.apiKey), clientId: read(KEYS.clientId) },
-    ownerEmail,
-    redirectUrl: redirectUrlOf(read(KEYS.redirectUrl)),
-    cookieSecret,
-  };
+  const ownerEmail = read("OWNER_EMAIL").toLowerCase();
+  if (needs.includes("OWNER_EMAIL") && !/^[^\s@,]+@[^\s@,]+$/.test(ownerEmail)) {
+    throw new Error(
+      known === "tailscale"
+        ? `${brandEnv("OWNER_EMAIL")} must be one tailnet login, as the admin console lists it (alex@github, a@example.com)`
+        : `${brandEnv("OWNER_EMAIL")} must be one email address`,
+    );
+  }
+  const origin = originOf(read, known);
+  const base = { ownerEmail: needs.includes("OWNER_EMAIL") ? ownerEmail : "", origin, cookieSecret };
+  switch (known) {
+    case "workos":
+      return { ...base, provider: { kind: known, apiKey: read("WORKOS_API_KEY"), clientId: read("WORKOS_CLIENT_ID") } };
+    case "oidc": {
+      // As the provider writes it, a slash at the end too: the ID token has to name it exactly.
+      const issuer = read("OIDC_ISSUER");
+      httpsUrl(brandEnv("OIDC_ISSUER"), issuer, { path: URL.parse(issuer)?.pathname ?? "/" });
+      return {
+        ...base,
+        provider: { kind: known, issuer, clientId: read("OIDC_CLIENT_ID"), clientSecret: read("OIDC_CLIENT_SECRET") },
+      };
+    }
+    case "tailscale":
+    case "passkey":
+      return { ...base, provider: { kind: known } };
+  }
+}
+
+/** The public address, from `PUBLIC_URL`, or for WorkOS set up before it, its redirect URL's. They must agree. */
+function originOf(read: (key: string) => string, kind: SignInKind): string {
+  const publicUrl = read("PUBLIC_URL");
+  const origin = publicUrl ? httpsUrl(brandEnv("PUBLIC_URL"), publicUrl).origin : null;
+  const redirect = kind === "workos" ? read("WORKOS_REDIRECT_URL") : "";
+  if (!redirect) return origin!;
+  const fromRedirect = httpsUrl(brandEnv("WORKOS_REDIRECT_URL"), redirect, { path: SIGN_IN_CALLBACK_PATH }).origin;
+  if (origin !== null && origin !== fromRedirect) {
+    throw new Error(
+      `${brandEnv("WORKOS_REDIRECT_URL")} must be at ${brandEnv("PUBLIC_URL")}'s address (${origin}${SIGN_IN_CALLBACK_PATH}), ` +
+        "or left out",
+    );
+  }
+  return fromRedirect;
 }
 
 export function loadProxy(env: NodeJS.ProcessEnv): TrustedProxy {
@@ -134,6 +213,6 @@ export function loadProxy(env: NodeJS.ProcessEnv): TrustedProxy {
 }
 
 /** The address browsers reach a cloud server at, with no trailing slash. `port`: the one it listens on now. */
-export function publicOrigin(signIn: Pick<SignInConfig, "redirectUrl">, port: number): string {
-  return signIn.redirectUrl ? new URL(signIn.redirectUrl).origin : `http://127.0.0.1:${port}`;
+export function publicOrigin(signIn: Pick<SignInConfig, "origin">, port: number): string {
+  return signIn.origin ?? `http://127.0.0.1:${port}`;
 }
