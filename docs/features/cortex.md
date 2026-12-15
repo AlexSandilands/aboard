@@ -548,8 +548,9 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
 - **It is a normal machine.** The owner chooses each project's folder on it ([fleet](fleet.md#projects-on-a-machine)), and
   it updates with the app it runs in, as its card says (`updatesWithApp`, from the config's `insideCortex`).
 - **It steps aside.** While another runner already runs in its home, such as the computer's background service, Cortex
-  starts none and logs which. Nor does it start one whose connection file names another server: the file is left alone,
-  and Cortex's log says how to stop it there (`<id>-server connect stop`) to use it here. Why it isn't running is in
+  starts none and logs which. Nor does it start one whose connection file names another server, or that a board paired
+  with over SSH: the file or pairing is left alone, and Cortex's log says how to end it (`<id>-server connect stop`,
+  `<id>-server pair revoke --all`) to use it here. Why it isn't running is in
   the log only for now; the first run (#397) is to show it.
 - **It joins again when its credential stops working here.** Cortex checks the kept credential itself before the runner
   starts. Revoked, or Cortex's data started again (a file naming a board it doesn't have, at its own address), the

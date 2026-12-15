@@ -258,7 +258,6 @@ const otherComputerRefusal = (): string =>
   "This server lets in its own computer only, and has no sign-in for another. To open it from here, start it " +
   `with ${brandEnv("SIGN_IN")}=workos. An agent or a machine here needs a credential from it.`;
 
-/** What a browser should hold the pages of a public site to. After the handler, whose response may not be hono's. */
 /** The Host a call on this computer may name a `local` Cortex by: the localhost guard's names, at its port. */
 const localHosts = (port: number): Set<string> =>
   new Set(["127.0.0.1", "localhost", "[::1]"].map((name) => `${name}:${port}`));
@@ -273,6 +272,7 @@ function originHost(origin: string): string {
   }
 }
 
+/** What a browser should hold the pages of a public site to. After the handler, whose response may not be hono's. */
 async function withHeaders(c: Context, next: () => Promise<void>, origin: string): Promise<void> {
   await next();
   c.header("x-content-type-options", "nosniff");

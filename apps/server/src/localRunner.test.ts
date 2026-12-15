@@ -173,6 +173,21 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     expect(createConnectionFile(homes.runner).read()?.board.instanceId).toBe(elsewhere);
   });
 
+  it("starts none in a home a board paired with over SSH, and leaves the pairing alone", async () => {
+    const homes = dirs();
+    const paired = await start(serverConfig({ role: "runner", homeDir: homes.runner }));
+    const auth = paired.ctx.services.fleetAuth;
+    auth.pair({ code: auth.createPairingCode().code, board: { instanceId: randomUUID(), name: "bridge" } });
+    await paired.close();
+
+    const cortex = await startCortex(homes);
+    await until(() => expect(cortex.localRunner!.status().state).toBe("failed"));
+    expect(cortex.localRunner!.status().error).toContain("is paired with bridge");
+    expect(cortex.localRunner!.server()).toBeNull();
+    expect(runnerDevices(cortex)).toEqual([]);
+    expect(createConnectionFile(homes.runner).read()).toBeNull();
+  });
+
   it("starts none beside a runner that already runs in its data dir", async () => {
     const homes = dirs();
     const other = await start(serverConfig({ role: "runner", homeDir: homes.runner }));

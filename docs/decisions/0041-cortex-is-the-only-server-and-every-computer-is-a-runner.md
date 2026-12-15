@@ -37,7 +37,7 @@ server over one protocol, and each board lives on exactly one server.
 - **It is on by default for a Cortex with `local` sign-in** and off otherwise, and either way the environment can switch
   it: a cloud host has no agents, folders or logins of the user's. It is a normal runner: the user chooses each
   project's folder on it (0019), and it updates with the app it runs in. While another runner already runs in its home
-  (the machine's background service), or its home is connected to another server, Cortex starts none and logs why.
+  (the machine's background service), or its home is connected to another server or paired with a board, Cortex starts none and logs why.
   When the credential it kept no longer works here, Cortex joins it again: nobody can run `connect` for it.
 - **What needs a computer keeps needing a runner** (0025's `NEEDS_RUNNER`). Cortex never acts as its own runner: what is
   off in the cortex role stays off at the root, and this computer's runner is how that work happens here.

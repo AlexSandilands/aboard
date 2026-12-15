@@ -128,6 +128,16 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
         state = "off";
         return;
       }
+      // A board paired with this home over SSH keeps no connection file: its pairing is in the runner's database.
+      // Serving it from here would run that board's tasks, so step aside as for a connection elsewhere.
+      const [paired] = "join" in plan ? started.ctx.services.fleetAuth.pairings() : [];
+      if (paired) {
+        await started.close();
+        throw new Error(
+          `This computer's runner (${config.homeDir}) is paired with ${paired.board.name}, so ${BRAND.name} starts ` +
+            `none of its own. Unpair it (\`${SERVER_LAUNCHER_NAME} pair revoke --all\`) and start Cortex again to use it here.`,
+        );
+      }
       server = started;
       log.info(`[runner] running this computer's tasks on ${started.url} (data: ${config.homeDir})`);
       if ("join" in plan) await join(started);
