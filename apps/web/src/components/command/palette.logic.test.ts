@@ -5,6 +5,7 @@ import {
   filterItems,
   isPathQuery,
   issueImportRow,
+  movedTaskRow,
   normalizeDescription,
   pathlessProject,
   queryForEntry,
@@ -219,5 +220,54 @@ describe("pathlessProject", () => {
 
   it("is always a name on a board of this computer's own", () => {
     expect(pathlessProject("github.com/acme/app", false)).toEqual({ title: "github.com/acme/app" });
+  });
+});
+
+describe("tasks that moved between boards", () => {
+  const pointer = {
+    taskId: "t1",
+    number: 12,
+    numberPrefix: "",
+    title: "Fix login",
+    board: { id: "b2", name: "Personal" },
+    toNumber: 57,
+    toNumberPrefix: "",
+    at: "2026-12-15T10:00:00.000Z",
+  };
+
+  it("finds a task that came with a new number by the one it had", () => {
+    const tasks = [
+      {
+        title: "Fix login",
+        searchTerms: taskSearchTerms(
+          { number: 57, title: "Fix login", movedFrom: { board: "Main", number: 12, numberPrefix: "", at: "" } },
+          "web",
+        ),
+      },
+    ];
+    expect(filterItems(tasks, "#12").map((t) => t.title)).toEqual(["Fix login"]);
+    expect(filterItems(tasks, "#57").map((t) => t.title)).toEqual(["Fix login"]);
+  });
+
+  it("leads from a task that left to where it is now", () => {
+    const now = {
+      boardId: "b2",
+      boardName: "Personal",
+      taskId: "t1",
+      number: 57,
+      numberPrefix: "",
+      path: "/b/b2/?task=t1",
+    };
+    expect(movedTaskRow({ pointer, now })).toEqual({
+      title: "Fix login",
+      label: "#12",
+      searchTerms: ["#12", "12", "Fix login"],
+      description: "Moved to Personal as #57",
+      path: "/b/b2/?task=t1",
+    });
+    expect(movedTaskRow({ pointer, now: null })).toMatchObject({
+      description: "Moved to Personal as #57, which can't be opened",
+      path: null,
+    });
   });
 });

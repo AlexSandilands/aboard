@@ -1,8 +1,16 @@
 // View-stack command palette, modelled on T3 Code's CommandPalette (MIT) — see NOTICE.
-import { taskLabel, TASK_STATUSES, type Project, type T3ProjectCandidate, type TaskSummary } from "@repo/contracts";
+import {
+  taskLabel,
+  TASK_STATUSES,
+  type MovedAwayNow,
+  type Project,
+  type T3ProjectCandidate,
+  type TaskSummary,
+} from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  ArrowRightLeftIcon,
   BookmarkIcon,
   CheckIcon,
   CornerLeftUpIcon,
@@ -43,6 +51,7 @@ import {
   useArchivedTasks,
   useBoard,
   useInCloud,
+  useMovedTasks,
   useSettings,
   useT3ProjectCandidates,
   useTemplates,
@@ -80,6 +89,7 @@ import {
   queryForEntry,
   queryForParent,
   startsBrowseFromRoot,
+  movedTaskRow,
   taskSearchTerms,
 } from "./palette.logic";
 import { useAddProject, useFolderBrowse } from "./useFolderBrowse";
@@ -315,6 +325,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const browse = useFolderBrowse(query, view.kind === "browse");
   // The board snapshot leaves archived tasks out; Go to task lists them in their own group.
   const archivedTasks = useArchivedTasks(view.kind === "go-to-task").data;
+  const movedTasks = useMovedTasks(view.kind === "go-to-task" || view.kind === "root").data;
 
   // ── Navigation ─────────────────────────────────────────────────────────
 
@@ -521,6 +532,24 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     };
   }
 
+  function movedTaskItem(moved: MovedAwayNow): PaletteItem {
+    const row = movedTaskRow(moved);
+    return {
+      value: `moved:${moved.pointer.taskId}`,
+      title: row.title,
+      searchTerms: row.searchTerms,
+      leading: <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">{row.label}</span>,
+      description: row.description,
+      icon: <ArrowRightLeftIcon className={ITEM_ICON_CLASS} />,
+      disabled: row.path === null,
+      run: () => {
+        closePalette();
+        // Another board's page: a page load, as switching boards is.
+        if (row.path) window.location.assign(row.path);
+      },
+    };
+  }
+
   function projectJumpItem(project: Project): PaletteItem {
     return {
       value: `project:${project.id}`,
@@ -703,6 +732,8 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         if (viewItems.length > 0) groups.push({ value: "views", label: "Views", items: filterItems(viewItems, query) });
         if (query.trim()) {
           groups.push({ value: "tasks", label: "Tasks", items: filterItems(tasks.map(taskItem), query).slice(0, 8) });
+          const moved = filterItems((movedTasks ?? []).map(movedTaskItem), query).slice(0, 4);
+          if (moved.length > 0) groups.push({ value: "moved-tasks", label: "Moved to another board", items: moved });
           groups.push({
             value: "projects",
             label: "Projects",
@@ -836,6 +867,9 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         const groups = [{ value: "tasks", label: "Tasks", items: limit(filterItems(tasks.map(taskItem), query)) }];
         const archived = limit(filterItems((archivedTasks ?? []).map(taskItem), query));
         if (archived.length > 0) groups.push({ value: "archived-tasks", label: "Archived tasks", items: archived });
+        // Only when asked for: they are this board's no more.
+        const moved = query.trim() ? filterItems((movedTasks ?? []).map(movedTaskItem), query) : [];
+        if (moved.length > 0) groups.push({ value: "moved-tasks", label: "Moved to another board", items: moved });
         return groups;
       }
       case "go-to-project": {

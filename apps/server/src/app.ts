@@ -25,6 +25,7 @@ import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.
 import type { ConnectorAccess } from "./services/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
 import { registerMoveRoutes } from "./http/routes/moves.ts";
+import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
 import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
 import type { SignInProvider } from "./integrations/signIn/types.ts";
@@ -185,6 +186,7 @@ export function createApp(ctx: AppContext): Hono {
   if (ctx.hostedRunner) registerHostedRunnerForwarding(app, ctx.hostedRunner, ctx.services);
   if (ctx.config.role !== "runner") {
     if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
+    if (ctx.server) registerProjectMoveRoutes(app, { config: ctx.config, server: ctx.server });
     registerMoveRoutes(app, ctx);
     registerDeviceRoutes(app, {
       config: ctx.config,

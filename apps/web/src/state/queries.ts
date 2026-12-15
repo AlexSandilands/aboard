@@ -1,4 +1,6 @@
 import {
+  MOVED_TASKS_PATH,
+  type MovedAwayNow,
   SESSION_PATH,
   type ModelPricesStatus,
   type AgentHarness,
@@ -65,6 +67,7 @@ import { SETTINGS_QUERY_KEY, withPendingSettingsWrites } from "./settingsWrites"
 export const queryKeys = {
   board: ["board"] as const,
   archivedTasks: ["archivedTasks"] as const,
+  movedTasks: ["movedTasks"] as const,
   trash: ["trash"] as const,
   task: (id: string) => ["task", id] as const,
   settings: SETTINGS_QUERY_KEY,
@@ -325,6 +328,19 @@ export function useArchivedTasks(enabled: boolean) {
     queryFn: async ({ signal }) =>
       (await api<TaskSummary[]>("/api/tasks?includeArchived=true", { signal })).filter((t) => t.archivedAt),
     enabled,
+  });
+}
+
+/**
+ * The tasks that moved away from this board with their projects, and where each is now, so their old numbers still
+ * find them. A move resets the board, which refetches it.
+ */
+export function useMovedTasks(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.movedTasks,
+    queryFn: ({ signal }) => api<MovedAwayNow[]>(MOVED_TASKS_PATH, { signal }),
+    enabled,
+    staleTime: 60_000,
   });
 }
 

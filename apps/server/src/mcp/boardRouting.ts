@@ -1,4 +1,12 @@
-import { boardBasePath, splitBoardPath, taskLabel, type ListedBoard } from "@repo/contracts";
+import {
+  boardBasePath,
+  movedAwayMessage,
+  MovedAwayDetails,
+  splitBoardPath,
+  taskLabel,
+  type ListedBoard,
+  type MovedAwayNow,
+} from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -76,6 +84,37 @@ const idOf = ({ ctx }: ReadableBoard, ref: string): string | null => {
     return ctx.services.tasks.resolveId(ref);
   } catch {
     return null;
+  }
+};
+
+/** Where the task `ref` names went, when it moved away from `board` with its project; null otherwise. */
+const movedFrom = ({ ctx }: ReadableBoard, ref: string): MovedAwayNow | null => {
+  try {
+    ctx.services.tasks.resolveId(ref);
+    return null;
+  } catch (error) {
+    const details = error instanceof AppError ? MovedAwayDetails.safeParse(error.details) : null;
+    return details?.success ? details.data.movedAway : null;
+  }
+};
+
+/** Whether one of `refs` names the project the moved task is in now, on the board that has it. */
+const movedProjectNamed = (readable: readonly ReadableBoard[], moved: MovedAwayNow, refs: ProjectRef[]): boolean => {
+  const now = moved.now;
+  const board = now ? readable.find((b) => b.id === now.boardId) : undefined;
+  if (!now || !board) return false;
+  const { projects, tasks } = board.ctx.services;
+  try {
+    const { projectId } = tasks.summary(now.taskId);
+    return refs.some((ref) => {
+      try {
+        return projects.resolve(ref).id === projectId;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
   }
 };
 
@@ -166,6 +205,43 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
   const found = taskRefs(args)
     .map((ref) => ({ ref, on: readable.filter((b) => idOf(b, ref) !== null) }))
     .filter(({ on }) => on.length > 0);
+  // A number from before a project moved to another board: where it is now, or that it now names two tasks.
+  for (const ref of taskRefs(args).filter((r) => !isId(r))) {
+    const pointers = readable.flatMap((b) => {
+      const away = movedFrom(b, ref);
+      return away ? [{ from: b, away }] : [];
+    });
+    if (pointers.length === 0) continue;
+    // Several boards may have left a task with this number, each a different one; a task that moved twice leaves two
+    // pointers to itself.
+    const moved = [...new Map(pointers.map(({ away }) => [away.pointer.taskId, away])).values()];
+    const movedIds = new Set(moved.map((m) => m.pointer.taskId));
+    const others = readable.flatMap((b) => {
+      const id = idOf(b, ref);
+      return id && !movedIds.has(id) ? [{ board: b, task: b.ctx.services.tasks.summary(id) }] : [];
+    });
+    if (moved.length === 1 && others.length === 0 && found.some((f) => f.ref === ref)) continue;
+    // The project or folder the call names is on a board where the number is a task of its own, and is neither on a
+    // board the old number was left on nor a project a task moved with: it means that task, as it did before anything
+    // moved. An agent of a moved project still has the old numbers in mind, so it is asked which it means.
+    const hint = placed.size > 0 ? placed : around;
+    const hintRefs = placed.size > 0 ? places : cwd.map((workspacePath) => ({ workspacePath }));
+    const namesMoved = moved.some((m) => movedProjectNamed(readable, m, hintRefs));
+    const leftHere = pointers.some(({ from }) => hint.has(from));
+    if (!namesMoved && !leftHere && others.some(({ board }) => hint.has(board))) continue;
+    const named = [
+      ...moved.map((m) => `${movedAwayMessage(m)} (id ${m.pointer.taskId})`),
+      ...others.map(({ board, task }) => `"${task.title}" on "${board.name}" (id ${task.id})`),
+    ];
+    const [only] = moved;
+    return {
+      refused:
+        named.length > 1
+          ? `CONFLICT: ${ref} names ${named.length === 2 ? "two" : named.length} tasks: ${named.slice(0, -1).join("; ")}, ` +
+            `and ${named.at(-1)}. Call again with the id of the one you mean.`
+          : `NOT_FOUND: ${movedAwayMessage(only!)} Call again with its id, ${only!.pointer.taskId}.`,
+    };
+  }
   if (found.length > 0) {
     const common = readable.filter((b) => found.every(({ on }) => on.includes(b)));
     if (common.length === 0) {
@@ -441,4 +517,6 @@ export const boardsInstructions = (ctx: AppContext): string =>
   "that could be about two boards, or says nothing of where it belongs, is refused with the boards listed: pass `board` " +
   "(a name or id) then, and ask the user when you don't know which. A folder or repository no board knows goes to the " +
   'default board. In a link such as <server>/b/k3f9x2ab/?task=12, k3f9x2ab is the board\'s id: get_task(task: "12", ' +
-  'board: "k3f9x2ab"). list_boards lists them; only the user makes, archives or deletes one.';
+  'board: "k3f9x2ab"). list_boards lists them; only the user makes, archives or deletes one. The user can move a ' +
+  "project to another board, where its tasks keep their uuids but may get new numbers: a number from before then is " +
+  "answered with where the task is now and its uuid, so carry on with the uuid.";

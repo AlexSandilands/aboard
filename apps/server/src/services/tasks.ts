@@ -23,6 +23,8 @@ import {
   RUN_HERE,
   ANY_MACHINE,
   runOnLocked,
+  movedAwayMessage,
+  type MovedAwayNow,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { nowIso } from "../db/database.ts";
@@ -30,6 +32,7 @@ import type { Repos } from "../db/repos/index.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
+import { pointerOf } from "../projectMoves/pointers.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
@@ -189,6 +192,11 @@ export function createTasksService(
      * WorkingCopiesService.nextNumber).
      */
     numbering?: () => { prefix: string; number: number };
+    /**
+     * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
+     * own pointer says where it went.
+     */
+    whereIs?: (ref: string) => MovedAwayNow | null;
   },
 ): { service: TasksService; record: (id: string) => TaskRecord } {
   const { repos } = core;
@@ -208,7 +216,15 @@ export function createTasksService(
   /** Not found, saying so when the task is in the trash: its number still belongs to it and to no other task. */
   const missing = (ref: string): AppError => {
     const trashed = lookUp(ref);
-    return trashed?.deletedAt ? deletedError(trashed) : notFound("Task", ref.trim());
+    if (trashed?.deletedAt) return deletedError(trashed);
+    // A number or id of a task that went to another board with its project: say where, so the caller can follow it.
+    const moved = deps.whereIs ? deps.whereIs(ref) : pointerHere(ref);
+    if (moved) return new AppError("NOT_FOUND", movedAwayMessage(moved), { movedAway: moved });
+    return notFound("Task", ref.trim());
+  };
+  const pointerHere = (ref: string): MovedAwayNow | null => {
+    const pointer = pointerOf(core.db, ref);
+    return pointer ? { pointer, now: null } : null;
   };
 
   /** A task in the trash or not, by uuid or number; NOT_FOUND once it is purged. */
@@ -618,6 +634,7 @@ export function createTasksService(
           integrationBranch: null,
           integrationMergedAt: null,
           movedTo: null,
+          movedFrom: null,
           deletedAt: null,
           runOn: null,
           ranOn: null,

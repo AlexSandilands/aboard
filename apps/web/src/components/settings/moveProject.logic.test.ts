@@ -1,0 +1,212 @@
+import type { ListedBoard, ProjectMovePreview, ProjectMoveResult } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import {
+  canMoveProject,
+  firstTarget,
+  folderLines,
+  moveTargets,
+  moveTo,
+  movesLine,
+  previewBoard,
+  previewNotes,
+  requiredInto,
+  resultLine,
+  shownRefusals,
+} from "./moveProject.logic";
+
+const board = (id: string, more: Partial<ListedBoard> = {}): ListedBoard =>
+  ({
+    id,
+    name: id,
+    color: 200,
+    state: "open",
+    error: null,
+    isDefault: false,
+    path: `/b/${id}/`,
+    archivedAt: null,
+    taskCount: 0,
+    ...more,
+  }) as ListedBoard;
+
+const preview = (more: Partial<ProjectMovePreview> = {}): ProjectMovePreview => ({
+  project: { id: "p1", title: "shop" },
+  from: { id: "main", name: "Main" },
+  to: { id: "personal", name: "Personal" },
+  refusals: [],
+  counts: {
+    tasks: 3,
+    epics: 0,
+    archived: 0,
+    deleted: 0,
+    images: 0,
+    templates: 0,
+    recurring: 0,
+  },
+  missingImages: 0,
+  lostLinks: [],
+  sailFlagsOff: [],
+  renumbered: [],
+  existing: null,
+  copied: { labels: [], templates: [], automations: [] },
+  switchedOff: { recurring: 0, switches: 0 },
+  fallbacks: [],
+  takenBack: [],
+  ...more,
+});
+
+describe("where a project can go", () => {
+  const list = {
+    current: "main",
+    boards: [
+      board("main"),
+      board("personal"),
+      board("old", { state: "archived" }),
+      board("broken", { state: "failed", error: "can't open" }),
+    ],
+  };
+
+  it("offers the server's other open boards, then a new one", () => {
+    expect(moveTargets(list).map((b) => b.id)).toEqual(["personal"]);
+    expect(firstTarget(list)).toEqual({ kind: "board", id: "personal" });
+    expect(firstTarget({ current: "main", boards: [board("main")] })).toEqual({
+      kind: "new",
+    });
+  });
+
+  it("is for whoever manages boards, and never for General", () => {
+    expect(canMoveProject({ canManage: true }, false)).toBe(true);
+    expect(canMoveProject({ canManage: true }, true)).toBe(false);
+    expect(canMoveProject({ canManage: false }, false)).toBe(false);
+    expect(canMoveProject(undefined, false)).toBe(false);
+  });
+
+  it("asks the server about a board, or a new one by null", () => {
+    expect(previewBoard({ kind: "board", id: "personal" })).toBe("personal");
+    expect(previewBoard({ kind: "new" })).toBeNull();
+    expect(moveTo({ kind: "new" }, { name: "  Work ", color: 40 })).toEqual({
+      newBoard: { name: "Work", color: 40 },
+    });
+    expect(moveTo({ kind: "board", id: "personal" }, { name: "", color: 40 })).toEqual({ board: "personal" });
+  });
+});
+
+describe("the preview", () => {
+  it("says what moves, with only what there is", () => {
+    expect(movesLine(preview())).toBe("3 tasks");
+    expect(
+      movesLine(
+        preview({
+          counts: {
+            tasks: 7,
+            epics: 2,
+            archived: 2,
+            deleted: 1,
+            images: 4,
+            templates: 0,
+            recurring: 1,
+          },
+        }),
+      ),
+    ).toBe("5 tasks and 2 epics (2 archived and 1 in the trash), 4 images and 1 recurring task");
+    expect(movesLine(preview({ counts: { ...preview().counts, tasks: 2, epics: 1 } }))).toBe("1 task and 1 epic");
+  });
+
+  it("asks about a project there instead of refusing, and chooses one the tasks can only go into", () => {
+    const into = { kind: "into" as const, message: "only into it", items: [] };
+    const existing = {
+      id: "p9",
+      title: "shop",
+      why: "folder" as const,
+      required: true,
+    };
+    const p = preview({ refusals: [into], existing });
+    expect(shownRefusals(p, null)).toEqual([]);
+    expect(requiredInto(p)).toBe("p9");
+    expect(
+      requiredInto(
+        preview({
+          existing: { ...existing, why: "repository", required: false },
+        }),
+      ),
+    ).toBeNull();
+    // Without a project there to ask about, or with an answer the server refused, it shows.
+    expect(shownRefusals(preview({ refusals: [into] }), null)).toEqual([into]);
+    expect(shownRefusals(p, "p9")).toEqual([into]);
+  });
+
+  it("lists what else the move does, leaving out what doesn't happen", () => {
+    expect(previewNotes(preview())).toEqual([]);
+    const notes = previewNotes(
+      preview({
+        renumbered: [{ taskId: "t1", title: "Fix it", from: "#1", to: "#7" }],
+        lostLinks: [
+          {
+            kind: "blocked-by",
+            task: "#2 Build",
+            other: "#5 Design",
+            otherProject: "web",
+          },
+        ],
+        copied: { labels: ["ui"], templates: [], automations: ["Nightly"] },
+        switchedOff: { recurring: 2, switches: 0 },
+        missingImages: 1,
+      }),
+    );
+    expect(notes).toEqual([
+      {
+        title: "1 of them gets a new number: “Personal” has used its number already.",
+        items: ["#1 Fix it → #7"],
+      },
+      {
+        title: "1 link to tasks of other projects is dropped.",
+        items: ["#2 Build is blocked by #5 Design (web)"],
+      },
+      {
+        title: "“Personal” is given what it doesn't have.",
+        items: ["Label colours: ui", "Automations, in Preview: Nightly"],
+      },
+      {
+        title: "Switched off there until you turn them on.",
+        items: ["2 recurring tasks"],
+      },
+      { title: "1 image has no file here, and moves without one.", items: [] },
+    ]);
+  });
+
+  it("names a new board as the new board", () => {
+    const [note] = previewNotes(preview({ to: null, fallbacks: ["model: opus-custom"] }));
+    expect(note?.title).toBe("The new board doesn't have these, so its defaults are used.");
+  });
+});
+
+describe("the result", () => {
+  const result: ProjectMoveResult = {
+    moveId: "m1",
+    board: { id: "personal", name: "Personal", path: "/b/personal/" },
+    projectId: "p1",
+    tasks: 12,
+    renumbered: 2,
+    images: { copied: 3, missing: 1 },
+    folders: [
+      { machine: "laptop", done: true, note: null },
+      { machine: "desk", done: false, note: null },
+    ],
+  };
+
+  it("says what moved, and each machine's folder", () => {
+    expect(resultLine(result)).toBe(
+      "Moved 12 tasks to “Personal”; 2 tasks got new numbers. 1 image had no file to copy.",
+    );
+    expect(
+      resultLine({
+        ...result,
+        renumbered: 0,
+        images: { copied: 0, missing: 0 },
+      }),
+    ).toBe("Moved 12 tasks to “Personal”.");
+    expect(folderLines(result)).toEqual([
+      "laptop: the folder is chosen there too.",
+      "desk: choose its folder again there.",
+    ]);
+  });
+});

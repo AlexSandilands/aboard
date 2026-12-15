@@ -35,6 +35,8 @@ custom-automations.json  custom Sail automations (optional: absent before them)
 suggestions.json     suggested changes to prompts and skills, open and decided (optional: absent before them)
 transfers.json       tasks this board moved in from other machines (optional: absent before moving tasks)
 applied-transfers.json  other boards' moves of this board's tasks that it has acted on (optional, likewise)
+project-moves.json   this board's side of each project that moved to or from it (optional: absent before project moves)
+moved-tasks.json     a pointer for each task that moved away with its project (optional, likewise)
 tasks/2026-10/task-42.json   one task with its phases, steps, links, attachment rows, labels, reviews, findings and dismissed flags
 attachments/<task id>/<id>.png   the task's pasted images (see attachments.md)
 events/2026-10.json          the Logbook for the month the events happened
@@ -312,6 +314,19 @@ Boards can share one repo, and the setup offers a new board the one another boar
   (`targetOf` in `backupCli.ts`). Importing to an archived board or restoring a task there is refused; exporting isn't.
 - **Move tasks…** lists the other boards' folders among the machines, so tasks can go from one board to another through
   a repo they share.
+
+### Moving a project to another board
+
+A project that moved to another board of the server ([Moving a project](project-moves.md)) leaves a pointer per task on
+the board it left (`moved_tasks`). The pointers and each board's record of its moves (`project_moves`) are in the dump
+and come back with a restore of the board, so old numbers still lead to the tasks.
+
+A backup from before the move still holds the project's tasks:
+
+- **Restore → Tasks** marks a task this board has a pointer for with where it lives now (`BackupDiffTask.movedAway`),
+  and its checkbox is off. Restoring it by itself, also from the CLI's `restore-task`, is refused with the same reason.
+- **Restore → Whole board** warns how many tasks would come back as a second copy, per board they live on now. Restoring
+  the whole board is still the owner's choice after that.
 
 ### Moving tasks between machines
 

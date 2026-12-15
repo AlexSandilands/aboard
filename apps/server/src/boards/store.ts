@@ -3,6 +3,7 @@ import { createBoardsRepo, type BoardsRepo } from "../db/repos/boards.ts";
 import { createConnectorAccessRepo, type ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
 import { createDevicesRepo, type DevicesRepo } from "../db/repos/devices.ts";
 import { createMovesRepo, type MovesRepo } from "../db/repos/moves.ts";
+import { createProjectMovesRepo, type ProjectMovesRepo } from "../db/repos/projectMoves.ts";
 import { createSecretsRepo } from "../db/repos/secrets.ts";
 import { createServerMachinesRepo, type ServerMachinesRepo } from "../db/repos/serverMachines.ts";
 import { createSettingsRepo, type SettingsRepo } from "../db/repos/settings.ts";
@@ -21,6 +22,8 @@ export interface ServerStore extends ServerData {
   machines: ServerMachinesRepo;
   /** Moves of a board to or from another server (ADR 0037). */
   moves: MovesRepo;
+  /** Moves of a project between two boards here (ADR 0040). */
+  projectMoves: ProjectMovesRepo;
   /** Runs `hook` after every write that has committed. */
   onWrite(hook: () => void): void;
   close(): void;
@@ -39,6 +42,7 @@ export function openServerStore(path: string): ServerStore {
     secrets: createSecretsRepo(sql),
     machines: createServerMachinesRepo(sql),
     moves: createMovesRepo(sql),
+    projectMoves: createProjectMovesRepo(sql),
     write(fn) {
       const result = transaction(db, fn);
       for (const hook of hooks) hook();

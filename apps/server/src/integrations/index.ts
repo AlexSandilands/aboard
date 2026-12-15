@@ -222,6 +222,8 @@ export interface IntegrationOverrides {
   backupFetch?: typeof fetch;
   /** Reaches the Cortex a board moves to or from (ADR 0037). */
   moveFetch?: typeof fetch;
+  /** Tests: stops a move of a project between boards at a point, as if the server died there (ADR 0040). */
+  projectMoveCrash?: (point: "started" | "images" | "loaded" | "removed") => void;
   /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
   backupSsh?: string;
   openSocket?: OpenSocket;
