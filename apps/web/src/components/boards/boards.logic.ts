@@ -67,7 +67,7 @@ export const movedHref = (to: string): string | null => (/^https?:\/\//i.test(to
 /** What the banner and the Boards page say of a board a move archived. */
 export function movedLine(moved: BoardMove, locale?: string): string {
   return moved.state === "moving"
-    ? `Being moved to ${moved.to}. Nothing on it can be changed until the move ends.`
+    ? `Being moved to ${moved.to}. It is read-only until the move ends, or until you turn it back on.`
     : `Moved to ${moved.to} on ${dayLabel(moved.at, locale)}. This copy is read-only: use the board there.`;
 }
 

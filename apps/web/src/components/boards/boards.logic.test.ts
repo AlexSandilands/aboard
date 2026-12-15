@@ -147,7 +147,7 @@ describe("the Boards page", () => {
       expect(movedLine(moved.moved, "en-GB")).toBe(
         "Moved to https://cortex.example.com/b/abc/ on 10 Dec 2026. This copy is read-only: use the board there.",
       );
-      expect(movedLine(moving.moved)).toMatch(/^Being moved to https:\/\/cortex.example.com\. Nothing on it/);
+      expect(movedLine(moving.moved)).toMatch(/^Being moved to https:\/\/cortex.example.com\. It is read-only until/);
     });
 
     it("links an address, and not a computer's name", () => {

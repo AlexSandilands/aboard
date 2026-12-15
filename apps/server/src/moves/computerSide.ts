@@ -567,11 +567,8 @@ export function createComputerMoves(
           again = true;
           return;
         }
-        const stays =
-          move.direction === "to-cortex"
-            ? " The board here stays archived: turn it back on under Boards if Cortex doesn't have it."
-            : "";
-        fail(id, `Couldn't settle the move with Cortex: ${messageOf(error)}.${stays}`);
+        // What to do about a board left archived here, the move screen says by `archivedHere`.
+        fail(id, `Couldn't settle the move with Cortex: ${messageOf(error)}`);
       })
       .finally(() => {
         driving.delete(id);
