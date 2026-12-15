@@ -485,9 +485,13 @@ export function createProjectMoves(
     targetProject: string,
   ): Promise<ProjectMoveResult["folders"]> => {
     const results: ProjectMoveResult["folders"] = [];
-    for (const machine of from.integrations.fleet.list().machines) {
+    // Each machine's report as it stands now, before anything is awaited: the old board's reconciler forgets the
+    // project on machines in the background (machineProjects), and a report it refreshed would no longer list it.
+    const had = from.integrations.fleet.list().machines.flatMap((machine) => {
       const checkout = from.integrations.fleet.checkouts(machine.id)?.find((c) => c.projectId === projectId);
-      if (!checkout) continue;
+      return checkout ? [{ machine, checkout }] : [];
+    });
+    for (const { machine, checkout } of had) {
       const path = checkout.state === "ready" ? checkout.path : null;
       let carried: string | null = null;
       const there = to.integrations.fleet.checkouts(machine.id)?.find((c) => c.projectId === targetProject);

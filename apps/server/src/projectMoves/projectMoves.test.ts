@@ -495,6 +495,39 @@ describe("a moved project's folder on machines", () => {
   );
 
   it(
+    "sets every machine up for the new board even when the old board's reports drop it meanwhile",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const { project } = seed(ctxOf(s, main));
+      const { set, forget } = withMachine(s, main, personal, project.id);
+      const machines = [
+        { id: "m-1", name: "laptop" },
+        { id: "m-2", name: "desk" },
+      ];
+      for (const board of [main, personal]) {
+        vi.spyOn(ctxOf(s, board).integrations.fleet, "list").mockReturnValue({ machines } as never);
+      }
+      // As the old board's reconciler does: once a machine was asked to forget it, no report lists it any more.
+      let forgotten = false;
+      vi.spyOn(ctxOf(s, main).integrations.fleet, "checkouts").mockImplementation(() =>
+        forgotten ? [] : [{ projectId: project.id, title: "App", path: "~/code/app", state: "ready" }],
+      );
+      forget.mockImplementation(() => {
+        forgotten = true;
+        return Promise.resolve(null);
+      });
+
+      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(set.mock.calls.map(([machine]) => machine)).toEqual(["m-1", "m-2"]);
+      expect(forget.mock.calls.map(([machine]) => machine)).toEqual(["m-1", "m-2"]);
+      expect(result.folders.map((f) => f.machine)).toEqual(["laptop", "desk"]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
     "forgets a folder that wasn't ready without setting it up there, and lists no line for it",
     async () => {
       const s = await boardsServer({}, quiet);
