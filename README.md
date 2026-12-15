@@ -120,7 +120,7 @@ The [hosting guide](docs/guide/hosting.md) covers sign-in, backups, Docker Compo
 Add the MCP server once for your user (Claude Code shown; [other agents](docs/guide/connect-agents.md)):
 
 ```sh
-claude mcp add --scope user --transport http aboard http://127.0.0.1:4317/mcp
+claude mcp add --scope user --transport http aboard-local http://127.0.0.1:4317/mcp
 ```
 
 Then teach it the workflow: in **Settings → Agents → Providers**, add Claude Code, Codex or Antigravity and turn

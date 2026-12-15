@@ -433,6 +433,10 @@ anything else. Its own board and the other board's tasks stay apart: they never 
 3. Click **Make pairing code**. On the other board, choose **Add machine → By pairing code** and enter the address
    and the code shown here.
 
+For a board in the cloud ([Cortex](hosting.md)), the desktop app does all of this in one click: show that board in the
+app and click **Use this computer** in its **Settings → Integrations → Fleet**
+([In the desktop app](hosting.md#in-the-desktop-app)).
+
 Once paired, the row says which board it works for and how many of its tasks it holds. **Unpair** ends it; the
 tasks it holds stay on this computer until that board takes them back. It works for one board at a time, and can't
 pair with its own.

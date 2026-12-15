@@ -169,11 +169,41 @@ Open the address and sign in. It is the board you know, with a few differences:
 - Agents run on your machines, never on the server. [Connect one](#connecting-a-machine), give the project its repository
   under **Settings → Projects**, and [choose a machine](#choosing-where-a-task-runs) for the task. A T3 Code thread then
   starts there. Until that is done, the hand-off menu says what is missing.
-- Claude Code and other terminal sessions can't be opened from it. Copy the prompt and paste it where you work.
+- A Claude Code or Codex session for a task starts on the task's machine, in tmux, rather than in a terminal window: see
+  [Terminal sessions](#terminal-sessions). Planning sessions can't be started from it; copy the prompt instead.
 - When the connection drops, the board stays on screen and can be read but not changed. It reconnects by itself.
 - **Sign out** is at the bottom of the sidebar.
 
 A server can hold [several boards](boards.md), all opened with the same sign-in.
+
+### Terminal sessions
+
+The server has no terminal, so a session you start from a task's hand-off menu runs on the machine that holds the task,
+or the one it is set to run on. Only you can start one, and starting it approves the task.
+
+- The dialog's folders, branches and agents come from that machine. An agent it can't start there is greyed out with the
+  reason, such as tmux or the CLI not being installed. Windows machines have no tmux, so sessions can't start there.
+- The session runs in tmux on the machine. Click **Copy command** in the message that says it started, then run it on
+  that machine, or over SSH, to open the session.
+- Opening the session again from the task leaves one that is still running alone, and resumes one that ended.
+
+### In the desktop app
+
+The desktop app can show this server's boards beside the ones on your computer.
+
+1. In the app, open **Settings → Board → Desktop app**, type the server's address under **Cortex**, click **Connect**,
+   then **Sign in**.
+2. Your browser opens at the server, where you sign in as usual and click **Let the app sign in**. The app is signed in
+   once the browser says you can close it. If you cancel, or take more than ten minutes, the app says so.
+3. Pick a board in **Board on screen**, or from the tray menu, which lists the boards on this computer and the server's.
+
+- The app shows one board at a time. The board on your computer keeps running while the server's is on screen, so your
+  agents can still reach it.
+- The app is a device of its own under **Settings → Integrations → Devices**, named after your computer. Signing out in the
+  app, or revoking it there, signs it out.
+- When the server can't be reached, the app says so, with **Try again** and **Switch to this computer**.
+- **Use this computer**, at the top of **Settings → Integrations → Fleet**, makes the computer running the app one of the
+  server's machines in one click, without the commands. The app asks you to confirm first.
 
 ### Its time zone
 
@@ -212,6 +242,9 @@ there.
 ## Connecting a machine
 
 A computer of yours can connect to the server and hold tasks for it. The server never has to reach your computer.
+
+On the computer that runs the desktop app, click **Use this computer** in **Settings → Integrations → Fleet** instead
+([In the desktop app](#in-the-desktop-app)). On any other:
 
 1. Open the server's address, sign in, and click **Add machine** in **Settings → Integrations → Fleet**.
 2. On the machine, run the two commands it shows. The first installs the runner, the second connects it with a code that
