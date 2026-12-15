@@ -1264,7 +1264,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       try {
         await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, project.workspaceRoot, branch);
       } catch (error) {
-        throw new AppError("VALIDATION", `Couldn't make the epic's branch ${branch}: ${messageOf(error)}`);
+        throw new AppError("VALIDATION", `${couldnt}${messageOf(error)}`);
       }
       return s.tasks.setDelivery(epicId, "integration", branch, actor);
     },
