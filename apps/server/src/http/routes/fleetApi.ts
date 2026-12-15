@@ -82,7 +82,8 @@ export const BOARD_POLL_GAP_MS = 2 * 60_000;
 /** How long a status answer waits for the login checks, which start programs and may reach for the network. */
 const STATUS_LOGINS_WAIT_MS = 4_000;
 
-const CAPABILITIES: MachineCapability[] = [
+/** What a runner says it can do. Exported for tests that play an older one. */
+export const CAPABILITIES: MachineCapability[] = [
   "pairing",
   "status",
   "update",

@@ -9,12 +9,13 @@ import { createFleetRepo, type MachineRecord } from "../db/repos/fleet.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { createFleetSecrets, fleetSecretsPath } from "../integrations/fleetSecrets.ts";
+import { CAPABILITIES } from "../http/routes/fleetApi.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore } from "./store.ts";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 
 // The machines of a server with several boards (ADR 0037): one list, one connection, a store for each board there.
 
@@ -231,6 +232,63 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await runner.close();
     await until(() => expect(machinesOn(boardCtx(server, spare))[0]?.connection).not.toBe("connected"));
     await expect(server.boards!.archive(spare)).rejects.toThrow(`${machine.name} holds tasks of "Spare"`);
+  });
+
+  it("works for the board it was paired with only while it runs a version from before stores, and says so elsewhere", async () => {
+    // A runner from before ADR 0037 doesn't say `boards`.
+    const at = CAPABILITIES.indexOf("boards");
+    CAPABILITIES.splice(at, 1);
+    cleanups.push(() => void CAPABILITIES.splice(at, 0, "boards"));
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const machine = await until(() => {
+      const [found] = machinesOn(main);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    await until(() =>
+      expect(machinesOn(other)[0]).toMatchObject({
+        connection: "needs-update",
+        error: expect.stringContaining("works for one board only"),
+      }),
+    );
+    expect(other.integrations.fleet.waitFor(machine.id, null)?.reason).toBe("update");
+    expect(other.integrations.fleet.can(machine.id, "sail")).toBe(false);
+    const project = other.services.projects.create({ title: "Errands" });
+    const task = other.services.tasks.create({ projectId: project.id, title: "Not for it yet", plan });
+    await expect(other.integrations.fleetSync.handOver(task.id, machine.id, "user")).rejects.toThrow("Update it");
+    // Nothing of the other board reached it.
+    expect(runner.contexts()).toHaveLength(1);
+  });
+
+  it("goes on for the other boards while one can't be opened", async () => {
+    const config = serverConfig();
+    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    let server = await start({ homeDir: config.homeDir, dbPath: config.dbPath });
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    await server.close();
+    writeFileSync(join(config.homeDir, "boards", side, "data.sqlite"), "not a database");
+
+    server = await start({ homeDir: config.homeDir, dbPath: config.dbPath });
+    expect(server.boards!.list().find((b) => b.id === side)?.state).toBe("failed");
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    await until(() => expect(machinesOn(boardCtx(server, home))[0]?.connection).toBe("connected"));
+    expect(server.ctx.server!.machines.boardsOf(machinesOn(boardCtx(server, home))[0]!.id)).toBeNull();
   });
 
   it("puts every board's machines on the server's list at the upgrade, each still known by the board it was paired with", async () => {
