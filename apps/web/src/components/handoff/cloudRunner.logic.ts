@@ -1,7 +1,14 @@
 // What a cloud board's menus say of the things that run on a computer (docs/features/cortex.md#in-the-web-app). The
 // server has none of its own, so a T3 Code thread or a CLI session starts on the connected machine that has the task,
 // or not at all.
-import { runOnLocked, type AgentHarness, type HandoffAvailability, type Machine, type Project } from "@repo/contracts";
+import {
+  runOnLocked,
+  type AgentHarness,
+  type HandoffAvailability,
+  type Machine,
+  type MachinePick,
+  type Project,
+} from "@repo/contracts";
 import { machineUsable, runsOnMachines, type RunOnTask } from "~/components/task/runOn.logic";
 
 /**
@@ -13,8 +20,11 @@ export function cloudThreadHint(
   task: RunOnTask,
   project: Pick<Project, "workspaceRoot" | "repository"> | undefined,
   machines: ReadonlyArray<Pick<Machine, "connection">>,
+  anyPick?: MachinePick | null,
 ): string {
   if (!machines.some((m) => machineUsable(m))) return "Needs a runner: connect a machine to this board first";
+  // On Any machine: the board found none to pick (ADR 0039).
+  if (anyPick && anyPick.machineId === null) return `Needs a runner: no machine can take it now (${anyPick.reason})`;
   if (task.kind === "epic")
     return "Needs a runner, and an epic has none: copy its prompt, or start its tasks one by one";
   if (!runsOnMachines(project, true))

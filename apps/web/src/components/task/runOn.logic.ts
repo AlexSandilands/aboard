@@ -96,6 +96,10 @@ export type Placement =
       offline: boolean;
       /** The board gave the machine up as disconnected, and turned Sail off for the task (fleet.md#disconnected-machines). */
       disconnected?: boolean;
+      /** On Any machine: why the board picked this machine (ADR 0039). */
+      pickedWhy?: string;
+      /** Picked, and not told yet that it may start: a disconnect gives the task back to be picked again. */
+      beforeGoAhead?: boolean;
     }
   /** Back on this board after a machine held it: the card keeps the machine's letter as history. */
   | { state: "ran"; machineName: string; prefix: string };
@@ -117,6 +121,9 @@ export function placementOf(
       intents: task.hold.intents ?? [],
       offline: machine ? machineOffline(machine) : false,
       ...(task.hold.disconnectedAt ? { disconnected: true } : {}),
+      ...(task.machinePick?.machineId === task.hold.machineId
+        ? { pickedWhy: task.machinePick.reason, ...(task.machinePick.goAheadAt ? {} : { beforeGoAhead: true }) }
+        : {}),
     };
   }
   // Where it last ran, unless it is about to start somewhere: the machine's current name, if the board still has it.
@@ -722,7 +729,8 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
         actions.length === 0
           ? ""
           : ` ${capitalized(listText(actions))} ${actions.length === 1 ? "is" : "are"} waiting for it: done once ${name} gives the task back.`;
-      return `${head}${edits}${intents}`;
+      const picked = placement.pickedWhy ? ` The board picked it on Any machine: ${placement.pickedWhy}.` : "";
+      return `${head}${picked}${edits}${intents}`;
     }
   }
 }
@@ -769,13 +777,20 @@ export interface LaunchStatus {
 
 /**
  * The machine a thread or session started on the task now runs on: the one that holds it, or the one a Backlog task is
- * handed to at launch (ADR 0020). Null when it starts on this machine. Its T3 Code entry follows that machine's
- * (useHeldT3Entry).
+ * handed to at launch (ADR 0020), or on Any machine the one the board would pick now (`preview`; the launch picks again
+ * as it starts, ADR 0039). Null when it starts on this machine, or no machine can take it. Its T3 Code entry follows
+ * that machine's (useHeldT3Entry).
  */
-export function sessionMachine(placement: Placement): { machineId: string; machineName: string } | null {
+export function sessionMachine(
+  placement: Placement,
+  preview?: MachinePick | null,
+): { machineId: string; machineName: string } | null {
   if (placement.state === "held") return { machineId: placement.machineId, machineName: placement.machineName };
   if (placement.state === "will" && placement.atLaunch) {
     return { machineId: placement.machine.id, machineName: placement.machine.name };
+  }
+  if (placement.state === "any" && placement.atLaunch && preview && preview.machineId !== null) {
+    return { machineId: preview.machineId, machineName: preview.name };
   }
   return null;
 }

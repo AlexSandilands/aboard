@@ -184,12 +184,12 @@ export function RunOnItems({
                 </span>
                 <span
                   className={cn(
-                    "text-xs break-all",
+                    "text-xs",
                     option.needsSetUp ? "text-warning-foreground" : "text-muted-foreground",
-                    option.group === "ready" &&
-                      option.state?.state === "ready" &&
-                      option.state.folder &&
-                      "font-mono text-[11px]",
+                    // A folder may break anywhere; words don't.
+                    option.group === "ready" && option.state?.state === "ready" && option.state.folder
+                      ? "font-mono text-[11px] break-all"
+                      : "wrap-break-word",
                   )}
                 >
                   {option.detail}
@@ -917,7 +917,10 @@ export function MachineOfflineCallout({ placement, sail }: { placement: Placemen
         <span className="font-medium text-foreground">
           {machineName} {sinceText(machine.lastSeenAt)}.
         </span>{" "}
-        Its agent carries on there. What you change here is shown now and lands on {machineName} when it&apos;s back.
+        {placement.beforeGoAhead
+          ? `It hasn't started the task: if it stays away five minutes, the board takes the task back and picks another machine. `
+          : "Its agent carries on there. "}
+        What you change here is shown now and lands on {machineName} when it&apos;s back.
         {placement.disconnected
           ? `${sail ? "" : " Sail is off for this task."} To go on without waiting, reassign it or take it back from the chip above.`
           : null}

@@ -191,6 +191,25 @@ describe("Any machine (ADR 0039)", () => {
     });
   });
 
+  it("says why the board picked the machine that holds it", () => {
+    const held = placementOf(
+      task({ runOn: "any", hold: hold(0), machinePick: pick("engine") }),
+      project,
+      machines,
+      true,
+    );
+    expect(placementTitle(held)).toBe(
+      "engine holds this task and orders its changes; what you change here goes through it. The board picked it on " +
+        "Any machine: the most free slots.",
+    );
+    // Until the machine is told it may start, a disconnect gives the task back to be picked again.
+    expect(held).toMatchObject({ beforeGoAhead: true });
+    const started = { ...pick("engine"), goAheadAt: "2026-01-01T00:00:00.000Z" };
+    expect(
+      placementOf(task({ runOn: "any", hold: hold(0), machinePick: started }), project, machines, true),
+    ).not.toHaveProperty("beforeGoAhead");
+  });
+
   it("reads as Any machine on the chip, with no letter on the card and no wait of its own", () => {
     const any = placementOf(task({ runOn: "any" }), project, machines, true);
     expect(runOnChipText(any, null, true)).toEqual({ full: "Run on any machine", short: "Any" });
@@ -698,6 +717,14 @@ describe("sessionMachine", () => {
   it("is null for a Planned task, which starts here until Sail hands it over, and for one that runs here", () => {
     expect(sessionMachine({ state: "will", machine: engine, atLaunch: false })).toBeNull();
     expect(sessionMachine({ state: "here" })).toBeNull();
+  });
+
+  it("is the machine the board would pick now for a task on Any machine, and none when it finds none", () => {
+    const any = { state: "any", source: "project", atLaunch: true } as const;
+    const pick = { machineId: "engine", name: "engine", reason: "the most free slots", runnersUp: [] };
+    expect(sessionMachine(any, pick)).toEqual({ machineId: "engine", machineName: "engine" });
+    expect(sessionMachine(any, { machineId: null, reason: "engine is offline", skipped: [] })).toBeNull();
+    expect(sessionMachine(any, undefined)).toBeNull();
   });
 });
 
