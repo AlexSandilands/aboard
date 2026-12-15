@@ -1,3 +1,4 @@
+import { MachineFrame } from "./fleetConnection.ts";
 import { describe, expect, it } from "vitest";
 import { pickMachine, READING_STALE_AFTER_MS, type MachineLoad, type PickCandidate } from "./machinePick.ts";
 
@@ -127,5 +128,22 @@ describe("pickMachine: the order", () => {
     expect(pickMachine([machine("solo", { freeSlots: 1 })]).reason).toBe(
       "the only machine that can take it now (1 free slot)",
     );
+  });
+});
+
+describe("the load in a heartbeat", () => {
+  it("is read when it can be, and dropped, never the frame, when it can't", () => {
+    const load = { cpuBusy: 0.5, cpus: 8, memoryFree: 1, memoryTotal: 2 };
+    expect(MachineFrame.parse({ type: "heartbeat", status: "ready", load })).toEqual({
+      type: "heartbeat",
+      status: "ready",
+      load,
+    });
+    expect(MachineFrame.parse({ type: "heartbeat", status: "ready", load: { cpuBusy: 3 } })).toEqual({
+      type: "heartbeat",
+      status: "ready",
+    });
+    // A machine from before readings.
+    expect(MachineFrame.parse({ type: "heartbeat", status: "ready" })).toEqual({ type: "heartbeat", status: "ready" });
   });
 });

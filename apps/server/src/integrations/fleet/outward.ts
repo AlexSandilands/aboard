@@ -12,6 +12,7 @@ import {
   servedOverConnection,
   type ApiErrorBody,
   type MachineFrame,
+  type MachineLoad,
   type OutwardStatus,
   type PairedBoard,
 } from "@repo/contracts";
@@ -58,6 +59,8 @@ export interface OutwardDeps {
   fileCheckMs?: number;
   pingEveryMs?: number;
   heartbeatEveryMs?: number;
+  /** How busy this machine is, sent with each heartbeat (runner/load.ts); null when it can't say. */
+  load?: () => MachineLoad | null;
   log?: Logger;
 }
 
@@ -227,8 +230,9 @@ export function createOutward(deps: OutwardDeps): Outward {
    */
   function beat(ws: WebSocket): void {
     const say = () => {
-      if (ws.readyState === ws.OPEN)
-        ws.send(encodeFrame({ type: "heartbeat", status: "ready" } satisfies MachineFrame));
+      if (ws.readyState !== ws.OPEN) return;
+      const load = deps.load?.() ?? null;
+      ws.send(encodeFrame({ type: "heartbeat", status: "ready", ...(load ? { load } : {}) } satisfies MachineFrame));
     };
     say();
     const timer = setInterval(say, deps.heartbeatEveryMs ?? HEARTBEAT_EVERY_MS).unref();

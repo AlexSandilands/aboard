@@ -1,6 +1,7 @@
 import type { OthersOnMachine } from "../sail/limits.ts";
-import { ownAgentHold, startOfDay } from "../sail/limits.ts";
+import { freeSlots, ownAgentHold, startOfDay } from "../sail/limits.ts";
 import { agentsAtWork, wouldStart } from "../sail/automations/startPlanned.ts";
+import type { Services } from "../services/types.ts";
 import type { RunnerScope } from "./types.ts";
 
 // The machine's limits hold for every board's store together (ADR 0038): each store's Sail counts what the others use.
@@ -31,4 +32,15 @@ export function othersOnMachine(runner: Pick<RunnerScope, "boardId" | "stores">,
     if (wants) others.waiting += 1;
   }
   return others;
+}
+
+/**
+ * How many more tasks the machine can start now, sent with its heartbeat for the board's pick on Any machine (ADR 0039):
+ * the most any of its boards' stores could, each by its own limits, quiet hours and caps, by this machine's clock, and
+ * its turn of the machine's limit for all of them. A board takes no more than its own room on top (machineRoom). Null
+ * with no store open.
+ */
+export function freeSlotsOnMachine(stores: ReadonlyArray<{ services: Services }>, at: Date): number | null {
+  if (stores.length === 0) return null;
+  return Math.max(...stores.map(({ services }) => freeSlots(services, services.sail.engine(), at)));
 }

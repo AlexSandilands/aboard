@@ -20,6 +20,8 @@ import { createOutward } from "./integrations/fleet/outward.ts";
 import { boardsBeside, createHostedRunner, type HostedRunner } from "./hostedRunner.ts";
 import { acceptsPeer } from "./http/addresses.ts";
 import { removeServerFile, runningServer, writeServerFile } from "./serverFile.ts";
+import { createLoadMeter } from "./runner/load.ts";
+import { freeSlotsOnMachine } from "./runner/share.ts";
 import { createRunnerStores } from "./runner/stores.ts";
 
 /**
@@ -212,6 +214,13 @@ function serveRunner(runtime: Config, overrides?: IntegrationOverrides, service?
       }
       ctx.outward = createOutward({
         file: createConnectionFile(runtime.homeDir),
+        // How busy it is and the tasks it can start, for a board's pick on Any machine (ADR 0039).
+        load: createLoadMeter(() =>
+          freeSlotsOnMachine(
+            stores.contexts().map((store) => ({ services: store.services })),
+            new Date(),
+          ),
+        ),
         serve: async (request, pairing) => all.fetch(request, undefined, pairing),
         refuse: (board) =>
           refusalOf(board, fleetAuth.pairings()[0]?.board ?? null, boardsBeside(runtime, ctx.integrations.runnerHost)),

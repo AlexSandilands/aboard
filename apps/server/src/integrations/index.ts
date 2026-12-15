@@ -850,7 +850,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       readDescriptor,
       admit: (device, descriptor) => fleet.admit(device, descriptor),
       joined: (device, descriptor) => fleet.joined(device, descriptor),
-      heartbeat: (deviceId) => fleet.heartbeat(deviceId),
+      heartbeat: (deviceId, load) => fleet.heartbeat(deviceId, load),
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   const contact = createMachineContact({
