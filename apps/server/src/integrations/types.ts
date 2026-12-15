@@ -204,6 +204,11 @@ export interface Integrations {
   /** Merges a Review task's GitHub PR, or turns auto-merge on or off, then refreshes its snapshot. */
   mergePr(linkId: string, input: MergePrInput): Promise<void>;
   /**
+   * What is at work on the PR link's task (a hand-over, a Sail run, an agent), which the merge dialog warns about
+   * before the Merge button merges anyway; null when nothing is (mergeBusy.ts).
+   */
+  mergeWarning(linkId: string): string | null;
+  /**
    * merge_task_pr: merges a task flagged for auto-merge's one open PR into the default branch once the merge gate
    * passes, then moves it to Done. Throws AppError with the reason it won't (see mergeTaskPr.ts).
    */

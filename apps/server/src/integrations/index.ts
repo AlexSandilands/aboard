@@ -58,6 +58,7 @@ import { createRepoUrls } from "./gitRemote.ts";
 import { createRepositoryAddresses } from "./repositoryAddresses.ts";
 import { createRunTokens } from "../mcp/runTokens.ts";
 import { RUN_TOOLS_PATH, type RunHost, type RunToolsContext } from "../mcp/runTools.ts";
+import { mergeBusy } from "./mergeBusy.ts";
 import { createPrMerges } from "./prMerge.ts";
 import { createPrPoller } from "./prPoller.ts";
 import { messageOf } from "./util.ts";
@@ -314,6 +315,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const merges = createPrMerges({
     hosts,
     tasks: () => deps.services().tasks,
+    links: () => deps.services().links,
+    claims: () => deps.services().mergeClaims,
     refresh: (link, opts) => poller.reread(link, opts),
   });
   const runTools: RunToolsContext = {
@@ -1202,8 +1205,20 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     async mergePr(linkId, input) {
       await merges.merge(deps.services().links.get(linkId), input);
     },
+    mergeWarning: (linkId) =>
+      mergeBusy(deps.services(), deps.services().links.get(linkId).taskId, (taskId) => fleetSync.handingOver(taskId)),
     mergeTaskPr: (taskId, input, actor) =>
-      mergeTaskPr({ services: deps.services(), merges, hosts }, taskId, input, actor),
+      mergeTaskPr(
+        {
+          services: deps.services(),
+          merges,
+          hosts,
+          busy: (id) => mergeBusy(deps.services(), id, (t) => fleetSync.handingOver(t)),
+        },
+        taskId,
+        input,
+        actor,
+      ),
     async setEpicDelivery(epicId, delivery, actor) {
       const s = deps.services();
       const epic = s.tasks.summary(epicId);

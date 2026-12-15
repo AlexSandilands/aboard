@@ -14,7 +14,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
-import { MergeTargetError } from "../../integrations/prMerge.ts";
+import { AlreadyMergedError, MergeTargetError } from "../../integrations/prMerge.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { isTransientHostError, rateLimitOf } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
@@ -423,6 +423,8 @@ async function actEpic(
     try {
       ({ method } = await gitHosts.mergeIntoEpicBranch(link, { base: data.branch, headOid: data.headOid }));
     } catch (error) {
+      // Merged meanwhile from elsewhere (a machine's Sail, the user): the refresh that found it moved the task on.
+      if (error instanceof AlreadyMergedError) return { summary: `PR #${data.number} was merged already` };
       if (error instanceof MergeTargetError) {
         return {
           status: "failed",

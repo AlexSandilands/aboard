@@ -3,6 +3,7 @@ import { createGitHosts, gitHostActions, gitHostIssues } from "../integrations/g
 import { createGithubHost } from "../integrations/githubHost.ts";
 import type { GraphqlPr, GraphqlRepo } from "../integrations/githubSnapshot.ts";
 import { createPrMerges } from "../integrations/prMerge.ts";
+import { createMergeClaims, type MergeClaims } from "../services/mergeClaims.ts";
 import { createPrPoller, type PollLogger, type PrPollerServices } from "../integrations/prPoller.ts";
 import type { FetchFn } from "../integrations/t3.ts";
 import type { TasksService } from "../services/types.ts";
@@ -267,6 +268,16 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         REBASE: settings.rebaseMergeAllowed ? null : "Rebase merges are not allowed on this repository.",
       }[String(input.mergeMethod) as "MERGE" | "SQUASH" | "REBASE"];
       if (refusal) return { data: null, errors: [{ type: "UNPROCESSABLE", message: refusal }] };
+      // As GitHub: a merge names the head it checked, and a push since then refuses it.
+      if (input.expectedHeadOid && input.expectedHeadOid !== pr.headRefOid) {
+        return {
+          data: null,
+          errors: [{ type: "UNPROCESSABLE", message: "Head branch was modified. Review and try the merge again." }],
+        };
+      }
+      if (pr.state === "MERGED") {
+        return { data: null, errors: [{ type: "UNPROCESSABLE", message: "Pull request is already merged" }] };
+      }
       pr.state = "MERGED";
     } else if (operation === "EnableAutoMerge") pr.autoMergeRequest = { mergeMethod: String(input.mergeMethod) };
     else if (operation === "DisableAutoMerge") pr.autoMergeRequest = null;
@@ -352,7 +363,7 @@ export function fakePr(overrides: Partial<FakePr> = {}): FakePr {
  * merges, Sail's actions and the host's status, flattened into one object for tests.
  */
 export function createGithubStack(deps: {
-  services: () => PrPollerServices & { tasks: Pick<TasksService, "summary"> };
+  services: () => PrPollerServices & { tasks: Pick<TasksService, "summary">; mergeClaims?: MergeClaims };
   runGh?: RunGh;
   fetch?: FetchFn;
   log?: PollLogger;
@@ -363,9 +374,12 @@ export function createGithubStack(deps: {
   });
   const hosts = createGitHosts([host]);
   const poller = createPrPoller({ services: deps.services, hosts, ...(deps.log ? { log: deps.log } : {}) });
+  const ownClaims = createMergeClaims();
   const merges = createPrMerges({
     hosts,
     tasks: () => deps.services().tasks,
+    links: () => deps.services().links,
+    claims: () => deps.services().mergeClaims ?? ownClaims,
     refresh: (link, opts) => poller.reread(link, opts),
   });
   const actions = gitHostActions(hosts, merges);

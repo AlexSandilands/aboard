@@ -952,7 +952,10 @@ describe("github merge", () => {
     const link = ready();
     const { gh, github } = setup([link]);
     gh.prs.set("o/r#7", fakePr({ messages: stackedCommits }));
+    // Opened again before each merge: GitHub refuses to merge a merged PR.
+    const reopen = () => (gh.prs.get("o/r#7")!.state = "OPEN");
     await github.merge(link, { action: "merge", method: "squash" });
+    reopen();
     await github.merge(link, { action: "auto", method: "squash" });
     expect(gh.mutations.map((m) => m.input)).toEqual([
       expect.objectContaining(stackedMessage),
@@ -960,6 +963,7 @@ describe("github merge", () => {
     ]);
 
     gh.mutations.length = 0;
+    reopen();
     await github.merge(link, { action: "merge", method: "merge" });
     expect(gh.mutations[0]!.input).not.toHaveProperty("commitHeadline");
     expect(gh.mutations[0]!.input).not.toHaveProperty("commitBody");

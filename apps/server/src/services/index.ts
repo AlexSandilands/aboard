@@ -42,6 +42,7 @@ import { isOwner } from "./requester.ts";
 import { routeHeldEdits } from "./heldEdits.ts";
 import { createHeldIntentsService } from "./heldIntents.ts";
 import { createHoldsService } from "./holds.ts";
+import { createMergeClaims } from "./mergeClaims.ts";
 import { createWorkingCopiesService } from "./workingCopies.ts";
 import { createCustomAutomationsService } from "./customAutomations.ts";
 import { createAutomationRequestsService } from "./automationRequests.ts";
@@ -162,6 +163,7 @@ export interface ServiceDeps {
 /** Builds the service layer over one database. */
 export function createServices(deps: ServiceDeps): Services {
   const inCloud = deps.role === "cortex";
+  const mergeClaims = createMergeClaims();
   const { shared } = deps;
   const core = createCore({
     ...deps,
@@ -413,6 +415,7 @@ export function createServices(deps: ServiceDeps): Services {
     imageCopies: createImageCopiesService(core),
     secrets: createSecretsService(core, deps.cookieSecret ?? null),
     serverSecrets: createServerSecretsService(core, deps.cookieSecret ?? null),
+    mergeClaims,
     backup: createBackupService(core, deps.attachmentsDir, {
       instanceId: deps.instanceId ?? randomUUID(),
       notifications: () => notifications,
@@ -430,6 +433,7 @@ export function createServices(deps: ServiceDeps): Services {
     joinCodes,
     holds: createHoldsService(core, {
       projects,
+      merging: (taskId) => mergeClaims.holder(taskId),
       approvals,
       detail: (id) => tasks.service.detail(id),
       keepUsage: (machineId, taskId, rows) => usage.keepFromMachine(machineId, taskId, rows),

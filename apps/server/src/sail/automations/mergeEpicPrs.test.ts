@@ -9,7 +9,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EpicMergeInput, EpicPrInput } from "../../integrations/gitHost.ts";
-import { checkSailMergeTarget, MergeTargetError } from "../../integrations/prMerge.ts";
+import { AlreadyMergedError, checkSailMergeTarget, MergeTargetError } from "../../integrations/prMerge.ts";
 import { AppError } from "../../errors.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
@@ -665,6 +665,19 @@ describe("the default-branch guard", () => {
     await pass();
     expect(runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
     expect(runs()[0]!.error).toMatch(/never merges into the default branch/);
+  });
+});
+
+describe("a PR merged from elsewhere", () => {
+  it("ends the run as done, not failed or tried again, when the PR was merged meanwhile", async () => {
+    const { setPr, toReview, pass, turnOn, runs, failMerge } = setup();
+    turnOn();
+    failMerge(new AlreadyMergedError(7));
+    toReview();
+    setPr();
+    await pass();
+    expect(runs()[0]).toMatchObject({ status: "succeeded", summary: "PR #7 was merged already" });
+    expect(runs()[0]!.needsAttention).toBe(false);
   });
 });
 

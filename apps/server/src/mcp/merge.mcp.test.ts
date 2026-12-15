@@ -104,6 +104,42 @@ describe("merge_task_pr", () => {
     expect(after.lastNote?.text).toMatch(/Merged PR #7 into main \(squash\) with merge_task_pr/);
   });
 
+  it("refuses while an agent is at work on the task or another merge of it is going, and says which", async () => {
+    const task = await reviewTask({ autoMerge: true });
+    const session = h.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/work/alpha" } },
+      "agent",
+    );
+    h.services.links.setSnapshot(session.id, { status: "busy", inApp: false });
+    const busy = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(busy.isError).toBe(true);
+    expect(busy.text).toContain(
+      `Didn't merge #${task.number}'s pull request: An agent is at work on #${task.number}; merge it once that has finished`,
+    );
+
+    h.services.links.setSnapshot(session.id, { status: "not_running", inApp: false });
+    const release = h.services.mergeClaims.claim(task.id, "the Merge button", `#${task.number}`);
+    const claimed = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(claimed.text).toContain("already being merged by the Merge button");
+    expect(merges()).toEqual([]);
+    release();
+    expect((await call("merge_task_pr", { task: `#${task.number}` })).isError).toBe(false);
+  });
+
+  it("finishes the task when the PR turns out merged already, from elsewhere", async () => {
+    const task = await reviewTask({ autoMerge: true });
+    // A machine's Sail, or the user on GitHub, merged it since the last poll.
+    gh.prs.get("o/r#7")!.state = "MERGED";
+    const result = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(`PR #7 (${PR_URL}) was merged already, from elsewhere; the task is Done.`);
+    expect(merges()).toEqual([]);
+    const after = h.services.tasks.summary(task.id);
+    expect(after.status).toBe("done");
+    expect(after.lastNote?.text).toBe("PR #7 was merged already when merge_task_pr came to merge it");
+  });
+
   it("uses the method asked for, and refuses one the repository doesn't allow", async () => {
     const task = await reviewTask({ autoMerge: true });
     const refused = await call("merge_task_pr", { task: `#${task.number}`, method: "rebase" });

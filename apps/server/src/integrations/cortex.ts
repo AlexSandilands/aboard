@@ -76,6 +76,7 @@ export const CLOUD_STANDS = {
   prLinked: HERE,
   taskViewed: HERE,
   mergePr: HERE,
+  mergeWarning: HERE,
   mergeTaskPr: HERE,
   setEpicDelivery: PARTLY,
   t3LaunchOptions: PARTLY,

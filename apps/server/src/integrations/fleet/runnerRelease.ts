@@ -81,6 +81,20 @@ export function createRunnerRelease(deps: {
     return null;
   };
 
+  /**
+   * Refuses to let the task go while this machine's Sail merges its PR (ADR 0034): the board would take it back mid-merge
+   * and two writers would finish it. A merge takes seconds, and the board asks again.
+   */
+  const notMerging = (s: Services, taskId: string): void => {
+    const by = s.mergeClaims.holder(taskId);
+    if (!by) return;
+    const task = s.tasks.summary(taskId);
+    throw new AppError(
+      "CONFLICT",
+      `${s.settings.get().machineName} is merging ${taskLabel(task)}'s pull request (${by}); take it back once that's done`,
+    );
+  };
+
   /** The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. */
   const worktreesOf = (s: Services, taskId: string, includeRunning = false): string[] => {
     const root = canonicalPath(deps.worktreesDir);
@@ -185,6 +199,7 @@ export function createRunnerRelease(deps: {
       const known = copies.gaveUp(taskId);
       if (known) return known;
       const going = givingUp.get(taskId);
+      if (!going) notMerging(s, taskId);
       if (going && copies.leaving(taskId)) return going;
       if (going) {
         // The board kept the task here while that one went on: what started since has to be stopped too.
@@ -208,6 +223,7 @@ export function createRunnerRelease(deps: {
       const s = deps.services();
       const copies = s.workingCopies;
       if (copies.role(taskId) !== "held") return copies.release(taskId);
+      notMerging(s, taskId);
       if (query.ifIdle) {
         const reason = busy(s, taskId);
         if (reason) throw new AppError("CONFLICT", `${reason}; it comes back once that ends`);
@@ -221,6 +237,7 @@ export function createRunnerRelease(deps: {
       // Read before the release, which may drop the task's rows here (and its runs and links with them).
       const kept = await cleanUp(worktreesOf(s, taskId), query.mergedHeads?.split(",") ?? []);
       // Something may have started while git worked: the task stays, and the board tries again later.
+      notMerging(s, taskId);
       if (query.ifIdle) {
         const reason = busy(s, taskId);
         if (reason) throw new AppError("CONFLICT", `${reason}; it comes back once that ends`);

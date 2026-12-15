@@ -508,6 +508,12 @@ export interface GitHost extends GitHostReads, GitHostCi {
   /** Throws an AppError saying how to sign in, unless the CLI is installed and signed in to `host`. */
   requireSignedIn(host: string): Promise<void>;
   /**
+   * Whether this server may merge in the repository, where its own login decides that rather than a snapshot's
+   * `canMerge`: a cloud server's app (ADR 0034), whose grant holds whoever read the PR last, a machine for a task it
+   * holds included. Left out where the snapshot's reading stands.
+   */
+  mergeAllowed?(at: RepoAt): Promise<boolean>;
+  /**
    * Whether an unfinished PR on the host keeps a Review task from Done. github.com always does, so not knowing yet
    * whether gh works can't let one merge finish a task whose other PR is open. Other hosts only while they're polled.
    */

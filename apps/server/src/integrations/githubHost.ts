@@ -17,6 +17,7 @@ import {
   type GitHost,
   type MergeTarget,
   type PostedReview,
+  type RepoAt,
   type ReviewComment,
 } from "./gitHost.ts";
 import {
@@ -543,6 +544,7 @@ export function createGithubHost(
     claims,
     reaches: (host) => gh.signedInTo(host.toLowerCase()),
     requireSignedIn,
+    ...(login ? { mergeAllowed: async (at: RepoAt) => (await login.canMerge(at.repo)) ?? false } : {}),
     // The poll reads over GraphQL, which has a limit of its own.
     pollBudgetLow: (host) => rateLimits.low(host, "graphql"),
     holdsTasks: (host) => {

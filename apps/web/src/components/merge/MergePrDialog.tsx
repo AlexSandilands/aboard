@@ -23,9 +23,9 @@ import {
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { useMergePr } from "~/state/mutations";
-import { useBoard } from "~/state/queries";
+import { useBoard, useMergeWarning } from "~/state/queries";
 import { useDialogs, useMergeMethods } from "~/state/ui";
-import { MERGE_METHOD_LABEL, mergeDialogCopy, mergeRepoKey } from "./merge.logic";
+import { MERGE_METHOD_LABEL, mergeBusyWarning, mergeDialogCopy, mergeRepoKey } from "./merge.logic";
 
 type PolledPr = Extract<TaskLink, { kind: "pr" }> & { ref: NonNullable<Extract<TaskLink, { kind: "pr" }>["ref"]> };
 
@@ -56,7 +56,9 @@ function MergeContent({ task, link, onDone }: { task: TaskSummary; link: PolledP
   const allowed = snapshot?.mergeMethods ?? [];
   const [method, setMethod] = useState<MergeMethod | null>(() => pickMergeMethod(allowed, lastPicked));
   const merge = useMergePr({ silent: true });
-  const copy = mergeDialogCopy(action);
+  // Something at work on the task (its machine's agent, a Sail run) is said first; the merge still goes ahead.
+  const busy = useMergeWarning(link.id).data?.busy ?? null;
+  const copy = mergeDialogCopy(action, busy !== null);
   const unavailable = !merge.isPending && !merge.isSuccess && (live === null || live === "armed");
 
   const confirm = () => {
@@ -103,6 +105,12 @@ function MergeContent({ task, link, onDone }: { task: TaskSummary; link: PolledP
           <p className="text-muted-foreground">{MERGE_METHOD_LABEL[method]}</p>
         ) : null}
         <p className="text-muted-foreground">{copy.explain}</p>
+        {busy && !unavailable && !merge.error ? (
+          <Alert variant="warning">
+            <TriangleAlertIcon />
+            <AlertDescription>{mergeBusyWarning(busy)}</AlertDescription>
+          </Alert>
+        ) : null}
         {unavailable ? (
           <Alert variant="warning">
             <TriangleAlertIcon />

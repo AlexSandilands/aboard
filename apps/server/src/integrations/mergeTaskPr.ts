@@ -11,7 +11,7 @@ import { headSeenSince, isPrLink, notMergeable, type PrLink } from "../sail/merg
 import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
 import type { GitHosts } from "./gitHosts.ts";
-import type { PrMerges } from "./prMerge.ts";
+import { AlreadyMergedError, type PrMerges } from "./prMerge.ts";
 
 export interface MergeTaskPrResult {
   task: TaskSummary;
@@ -19,6 +19,8 @@ export interface MergeTaskPrResult {
   url: string;
   base: string;
   method: MergeMethod;
+  /** It turned out merged already, from elsewhere (AlreadyMergedError): the task is Done all the same. */
+  alreadyMerged?: true;
 }
 
 const refuse = (task: TaskSummary, why: string) =>
@@ -119,10 +121,17 @@ export function autoMergeVerdict(services: Services, task: TaskSummary, now: num
  * merges there without the user clicking. Only for a task the user flagged for auto-merge, and only once
  * autoMergeVerdict says it is ready. The host's fresh read then checks the PR still targets the default branch and
  * still has the head that was checked (`expectedHeadOid` when the caller checked one earlier). The merge moves the
- * task to Done. `via` names the caller in the task's note.
+ * task to Done. `via` names the caller in the task's note. A task a machine holds is merged here too, under the same
+ * checks. `busy` (merge_task_pr's, not Sail's, whose own run is what is at work) refuses a task something is at work
+ * on (mergeBusy.ts), with what that is.
  */
 export async function mergeTaskPr(
-  deps: { services: Services; merges: Pick<PrMerges, "mergeIntoDefaultBranch">; hosts: Pick<GitHosts, "resolve"> },
+  deps: {
+    services: Services;
+    merges: Pick<PrMerges, "mergeIntoDefaultBranch">;
+    hosts: Pick<GitHosts, "resolve">;
+    busy?: (taskId: string) => string | null;
+  },
   taskId: string,
   input: { method?: MergeMethod | undefined; expectedHeadOid?: string; via?: string },
   actor: string,
@@ -138,6 +147,8 @@ export async function mergeTaskPr(
     throw refuse(task, verdict.reason);
   }
   const { link, headOid, base: baseRef } = verdict;
+  const busy = deps.busy?.(task.id);
+  if (busy) throw refuse(task, `${busy}; merge it once that has finished`);
   if (input.expectedHeadOid && input.expectedHeadOid !== headOid) {
     throw refuse(task, `PR #${link.ref.number} moved on since it was checked`);
   }
@@ -147,15 +158,30 @@ export async function mergeTaskPr(
   }
   const method = input.method ?? pickMergeMethod(allowed, null) ?? "merge";
 
-  await merges.mergeIntoDefaultBranch(link, { base: baseRef, headOid, method });
-
   const via = input.via ?? "merge_task_pr";
+  let already = false;
+  try {
+    await merges.mergeIntoDefaultBranch(link, { base: baseRef, headOid, method });
+  } catch (error) {
+    if (!(error instanceof AlreadyMergedError)) throw error;
+    already = true;
+  }
+
   services.tasks.addNote(
     task.id,
-    `Merged PR #${link.ref.number} into ${baseRef} (${method}) with ${via}: auto-merge is on for this task`,
+    already
+      ? `PR #${link.ref.number} was merged already when ${via} came to merge it`
+      : `Merged PR #${link.ref.number} into ${baseRef} (${method}) with ${via}: auto-merge is on for this task`,
     actor,
   );
   // The refreshed snapshot normally moves it; a failed refresh mustn't leave a merged task in Review.
   if (services.tasks.summary(task.id).status !== "done") services.tasks.move(task.id, { status: "done" }, actor);
-  return { task: services.tasks.summary(task.id), number: link.ref.number, url: link.url, base: baseRef, method };
+  return {
+    task: services.tasks.summary(task.id),
+    number: link.ref.number,
+    url: link.url,
+    base: baseRef,
+    method,
+    ...(already ? { alreadyMerged: true as const } : {}),
+  };
 }

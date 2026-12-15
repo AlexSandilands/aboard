@@ -194,6 +194,8 @@ export function createHoldsService(
   core: Core,
   deps: {
     projects: ProjectsService;
+    /** Who is merging the task's pull request now (mergeClaims), or null: a task mid-merge isn't handed over. */
+    merging?: (taskId: string) => string | null;
     approvals: Pick<ApprovalsService, "assertApproved" | "toMachine" | "replayed">;
     detail: (id: string) => TaskDetail;
     /** Keeps what a machine read of a held task's token usage, inside the write that applies its entry. */
@@ -226,6 +228,12 @@ export function createHoldsService(
     const task = repos.tasks.get(id);
     if (!task) throw notFound("Task", id);
     return task;
+  };
+  /** Refuses a hand-over while the task's PR is being merged here: the machine would find it merged under it. */
+  const notMerging = (task: TaskRecord): void => {
+    const by = deps.merging?.(task.id);
+    if (by)
+      throw new AppError("CONFLICT", `${taskLabel(task)} is being merged by ${by}; hand it over once that's done`);
   };
 
   /** Gives a retried run its key back (the machine refused the retry), unless another run has taken it since. */
@@ -472,6 +480,7 @@ export function createHoldsService(
       }
       if (task.manual) throw new AppError("VALIDATION", `${label} is a manual task, which no machine works on`);
       if (task.archivedAt !== null) throw new AppError("VALIDATION", `${label} is archived; unarchive it first`);
+      notMerging(task);
       // The project waits for its held tasks to come back; handing it another would keep it waiting.
       const waiting = deps.projects.get(task.projectId).waiting;
       if (waiting) {
@@ -539,6 +548,8 @@ export function createHoldsService(
       core.write((fx) => {
         const task = taskOf(taskId);
         const machine = machineOf(machineId);
+        // Again here: a merge may have started while the machine took the task.
+        notMerging(task);
         const before = holds.get(taskId);
         if (opts.from ? before?.machineId !== opts.from : before) {
           throw new AppError(

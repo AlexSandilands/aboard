@@ -71,6 +71,7 @@ import type { JoinCodesService } from "./joinCodes.ts";
 import type { FleetAuthService } from "./fleetAuth.ts";
 import type { WorkPlacesService } from "./workPlaces.ts";
 import type { FleetService } from "./fleet.ts";
+import type { MergeClaims } from "./mergeClaims.ts";
 import type { HoldsService } from "./holds.ts";
 import type { DisconnectsService } from "./disconnects.ts";
 import type { ReplacementsService } from "./replacements.ts";
@@ -134,6 +135,8 @@ export interface Services {
   workPlaces: WorkPlacesService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
+  /** Who is merging each task's pull request now, held in memory (ADR 0034). */
+  mergeClaims: MergeClaims;
   /** What follows when a machine isn't heard from any more, and when it is again. */
   disconnects: DisconnectsService;
   /** A new install in a wiped machine's place. */

@@ -12,6 +12,10 @@ import type { FetchFn } from "./t3.ts";
 
 const PR_URL = "https://github.com/kay/board/pull/7";
 
+const never = (): never => {
+  throw new Error("not a PR link");
+};
+
 /** GitHub with the app made, and its API answered by the fake that holds the PRs. */
 function cloud(opts: { issue?: (url: string) => Response } = {}) {
   const gh = createFakeGithub();
@@ -80,6 +84,23 @@ describe("a cloud server's poll", () => {
     expect(await host.readSnapshot({ host: "github.com", repo: "kay/board", number: 7 })).toMatchObject({
       canMerge: false,
     });
+  });
+
+  it("merges from the Merge button as the app, whatever account read the PR last", async () => {
+    const { gh, github, h, task, connect, link } = cloud();
+    gh.prs.set("kay/board#7", fakePr());
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    h.services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "test");
+    const added = link();
+    await h.integrations.refreshLink(added.id);
+    h.services.tasks.move(task.id, { status: "review" }, "test");
+    // A machine holding the task read it with an account that can't merge; the app's grant is what counts.
+    const read = h.services.links.get(added.id);
+    h.services.links.setSnapshot(added.id, { ...(read.kind === "pr" ? read.snapshot! : never()), canMerge: false });
+    await h.integrations.mergePr(added.id, { action: "merge", method: "squash" });
+    expect(gh.mutations.map((m) => m.operation)).toEqual(["MergePullRequest"]);
+    expect(h.services.tasks.summary(task.id).status).toBe("done");
   });
 
   it("counts the app's and its owner's comments as the board's own, and nobody else's", async () => {

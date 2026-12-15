@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createTestHarness } from "../../test/harness.ts";
 
 const stops: Array<() => void> = [];
@@ -181,6 +182,27 @@ describe("handing a task to a machine", () => {
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
   });
 
+  it("isn't handed over while its pull request is being merged, when it starts or when it is confirmed", async () => {
+    const { board, machine, task } = await setup();
+    const claims = board.services.mergeClaims;
+    const release = claims.claim(task.id, "the Merge button", "#1");
+    await expect(board.integrations.fleetSync.handOver(task.id, machine.id, "user")).rejects.toThrow(
+      /is being merged by the Merge button; hand it over once that's done/,
+    );
+    release();
+
+    // A merge that starts while the machine takes the task stops it at the last moment.
+    const sent = board.services.holds.prepare(task.id, machine.id, null);
+    const again = claims.claim(task.id, "Sail", "#1");
+    expect(() => board.services.holds.confirm(task.id, machine.id, sent.state, 0, "user")).toThrow(
+      /is being merged by Sail/,
+    );
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    again();
+    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+  });
+
   it("refuses what can't be handed over", async () => {
     const { board, machine, project, task } = await setup();
     const epic = board.services.tasks.create({ projectId: project.id, title: "Big", kind: "epic" });
@@ -190,6 +212,77 @@ describe("handing a task to a machine", () => {
     await expect(handOver(manual.id)).rejects.toThrow(/manual task/);
     await handOver(task.id);
     await expect(handOver(task.id)).rejects.toThrow(/already held by engine/);
+  });
+});
+
+describe("merging a held task from the board", () => {
+  async function inReview() {
+    const gh = createFakeGithub();
+    gh.prs.set("acme/app#5", fakePr());
+    const t = await setup({ board: { runGh: gh.runGh, githubFetch: gh.fetch } });
+    const { board, task } = t;
+    board.services.plans.setPlan(
+      task.id,
+      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      "agent",
+    );
+    const link = board.services.links.add(task.id, { value: "https://github.com/acme/app/pull/5" }, "agent");
+    await board.integrations.refreshLink(link.id);
+    board.services.tasks.move(task.id, { status: "review" }, "agent");
+    await board.integrations.fleetSync.handOver(task.id, t.machine.id, "user");
+    return { ...t, gh, link };
+  }
+
+  it("merges it with the board's login, and the machine finishes its copy", async () => {
+    const { board, runner, gh, link, task, sync } = await inReview();
+    expect(board.integrations.mergeWarning(link.id)).toBeNull();
+    await board.integrations.mergePr(link.id, { action: "merge", method: "squash" });
+    expect(gh.mutations.map((m) => m.operation)).toEqual(["MergePullRequest"]);
+    expect(board.services.tasks.summary(task.id).status).toBe("done");
+    await sync();
+    expect(runner.services.tasks.summary(task.id).status).toBe("done");
+  });
+
+  it("warns first when an agent on the machine is at work on it, naming the machine", async () => {
+    const { board, runner, link, task, sync } = await inReview();
+    // The machine's own session, which it reads there and reports in its log.
+    const machine = { id: runner.instanceId, name: "engine" };
+    const session = runner.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/work/app", machine } },
+      "claude",
+    );
+    runner.services.links.setSnapshot(session.id, { status: "busy", inApp: false });
+    // The machine polls the task's PR while it holds it, and its reading is what the board shows.
+    const read = board.services.links.get(link.id);
+    if (read.kind === "pr" && read.snapshot) runner.services.links.setSnapshot(link.id, read.snapshot);
+    await sync();
+    expect(board.integrations.mergeWarning(link.id)).toMatch(/^An agent is at work on #\d+ on engine$/);
+    // A warning, not a refusal: the Merge button still merges.
+    await board.integrations.mergePr(link.id, { action: "merge", method: "squash" });
+    expect(board.services.tasks.summary(task.id).status).toBe("done");
+  });
+});
+
+describe("a machine merging a task it holds", () => {
+  it("won't give it back, or up, until the merge is done", async () => {
+    const { board, runner, machine, task, sync } = await setup();
+    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    // The machine's Sail claims the merge as the board's paths do (prMerge.ts).
+    const release = runner.services.mergeClaims.claim(task.id, "Sail", `#${task.number}`);
+    await expect(board.integrations.fleetSync.release(task.id, {}, "user")).rejects.toThrow(
+      /engine is merging #\d+'s pull request \(Sail\); take it back once that's done/,
+    );
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+
+    // Taken back by force mid-merge: the board has it, and the machine keeps its copy until the merge ends.
+    await board.integrations.fleetSync.pullBack(task.id, { force: true }, "user");
+    expect(board.services.holds.lost(task.id, machine.id)).not.toBeNull();
+    expect(runner.services.workingCopies.role(task.id)).toBe("held");
+    release();
+    await sync();
+    await vi.waitFor(() => expect(runner.services.workingCopies.role(task.id)).toBeNull());
+    expect(board.services.holds.lost(task.id, machine.id)?.reportId).toEqual(expect.any(String));
   });
 });
 
