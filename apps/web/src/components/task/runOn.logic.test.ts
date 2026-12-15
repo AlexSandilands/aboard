@@ -267,8 +267,10 @@ describe("Any machine (ADR 0039)", () => {
       kind: "no-machine",
       title: "Waiting for a machine",
       detail:
-        "Engine is offline; studio has no free slot. The board picks a machine with room as soon as one can take it.",
+        "engine is offline; studio has no free slot. The board picks a machine with room as soon as one can take it.",
     });
+    const noProvider = { machineId: null, reason: "no provider is switched on (engine)", skipped: [] };
+    expect(anyMachineNeed(any, project, machines, true, noProvider)?.detail).toMatch(/^No provider is switched on/);
     // One can take it, it isn't on Any machine, it started, or the board runs tasks itself: nothing to say.
     const some = { machineId: "engine", name: "engine", reason: "the most free slots (2)", runnersUp: [] };
     expect(anyMachineNeed(any, project, machines, true, some)).toBeNull();

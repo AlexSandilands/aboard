@@ -224,11 +224,13 @@ export function anyMachineNeed(
 ): MachineNeed | null {
   if (!inCloud || task.status !== "planned" || !pick || pick.machineId) return null;
   if (placementOf(task, project, machines, inCloud).state !== "any") return null;
+  // A machine's name keeps its case: "engine is offline", not "Engine is offline".
+  const reason = machines.some((m) => pick.reason.startsWith(m.name)) ? pick.reason : capitalized(pick.reason);
   return {
     kind: "no-machine",
     title: "Waiting for a machine",
     detail:
-      `${capitalized(pick.reason)}. The board picks a machine with room ` +
+      `${reason}. The board picks a machine with room ` +
       (needsApproval(task) ? "once you approve it and one can take it." : "as soon as one can take it."),
   };
 }

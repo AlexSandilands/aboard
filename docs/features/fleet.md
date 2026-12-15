@@ -1371,8 +1371,10 @@ such choice: it refuses `any` (VALIDATION), and its epics have no Run on.
   refused (CONFLICT) with "No machine can take #N now: <reason>" (`noMachine` in `integrations/cortex.ts`).
 - **What the user sees.** Before it goes, the chip says Any machine, and the hand-off window's strip previews the pick
   ("Any machine: devbox", `GET /api/tasks/:id/machine-pick`, `useMachinePickPreview`, refreshed on `fleet.changed`).
-  Once picked, the chip says "Going to devbox", then "Held by devbox", and its title says why, whose choice Any machine
-  was, and which machines dropped the task.
+  The hand-off menu offers that machine's T3 Code and CLIs (`sessionMachine(placement, preview)`), or says why no
+  machine can take it. Once picked, the chip says "Going to devbox", then the held chip, whose title says why the board
+  picked it, whose choice Any machine was, and which machines dropped the task. While a picked machine that hasn't had
+  the go-ahead is away, the panel's callout says the board picks another after five minutes.
 
 #### The go-ahead
 
