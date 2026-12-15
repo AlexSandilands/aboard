@@ -100,7 +100,8 @@ return says which model to start the reviewer on.
 `add_to_backlog`, `create_task` and `update_task` take `autoMerge: "default" | "on" | "off"` (stored as null, 1 or 0),
 which lets `merge_task_pr` merge the task's PR into the default branch. Agents set it only when the user says so; the server can't enforce that
 ([why](../decisions/0008-autopilot-engine.md)).
-`get_task` shows an "Auto-merge:" line when it is set. An epic can't have it. See
+`get_task` shows an "Auto-merge:" line when it is set. An epic can't have it. `merge_task_pr` also refuses while
+anything else is at work on the task (an agent, a Sail run, a hand-over or another merge) and names it. See
 [github-prs.md](github-prs.md#merge_task_pr).
 
 `add_to_backlog`, `create_task` and `update_task` take `epic: "#N"` (`update_task` takes `null` to take the

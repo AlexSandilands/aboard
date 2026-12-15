@@ -22,6 +22,9 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
 
 ### Hosts and sign-in
 
+On a cloud server none of this applies: it reaches GitHub through a GitHub App of its own, with a token for one
+repository at a time, and Settings shows the app in place of `gh` ([Cortex](cortex.md#github)).
+
 - The poller only asks hosts a git host kind serves (`GitHosts.forHost`, `integrations/gitHosts.ts`). For GitHub
   that is github.com, `*.ghe.com`, a host with a `github` DNS label (`github.example.com`; `GITHUB_HOST.claimsHost`
   in `packages/contracts/src/gitHosts.ts`), or any host `gh` is signed in to. A link to `/a/b/pull/1` on some other site
@@ -252,8 +255,18 @@ ordinary PR.
 - A squash writes the board's own message ([below](#the-squash-commit-message)), read with the PR's commits just
   before the merge. Auto-merge's message is fixed when it is turned on: a commit pushed after that isn't listed in
   it. A merge commit or a rebase keeps GitHub's.
-- GitHub's error is shown as is. The branch is never deleted by the board; the repo may delete it on merge.
+- GitHub's error is shown as is, unless the refresh then shows the PR merged (from elsewhere, or by a merge whose answer
+  was lost): that is finished, not failed (`AlreadyMergedError`). The branch is never deleted by the board; the repo may
+  delete it on merge.
 - Then the link is refreshed. A merged PR then finishes the task the usual way (below).
+
+**One merge per task at a time.** The Merge button, [`merge_task_pr`](#merge_task_pr) and Sail's merges take a claim on
+the task first (`services/mergeClaims.ts`, in memory) and refuse a second while one is going, naming the first. A hand-over
+to a machine is refused while one is claimed ([Fleet](fleet.md#held-tasks)). Before the dialog merges, it asks
+`GET /api/links/:id/merge` what else is at work on the task (`integrations/mergeBusy.ts`: a hand-over, a Sail run on any
+machine, an agent) and warns, with **Merge anyway**. A task a machine holds merges the same way; the machine finishes its
+copy when it next reads the PR. Whether the account may merge comes from `GitHost.mergeAllowed` where the host has it (a
+cloud server's app), else the snapshot's `canMerge`.
 
 Merging is UI only, with one exception for agents: [`merge_task_pr`](#merge_task_pr).
 
@@ -303,12 +316,17 @@ below are `autoMergeVerdict`, which both share.
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
   clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
+- **Busy.** The tool, not Sail's Into main (which runs as its own Sail run), also refuses while anything else is at
+  work on the task (`mergeBusy`): "Didn't merge #N's pull request: An agent is at work on #N on engine; merge it once
+  that has finished". A second merge of the task is refused by the [claim](#merging).
 - **Merging.** `mergeIntoDefaultBranch` (`integrations/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
   `into: "default"` (the base must be GitHub's default branch, and still the one the snapshot showed), stops with a
   `CONFLICT` and refreshes the link if the head moved, refuses unless GitHub's `mergeStateStatus` is `CLEAN`,
   `HAS_HOOKS` or `UNSTABLE` (so an admin's account never merges past a branch rule such as a required approval), then calls `mergePullRequest` with `expectedHeadOid` and the
   method (asked for, else `pickMergeMethod`'s squash, merge, rebase). The link is refreshed, which finishes the task
   ([below](#finishing-on-merge)); if the refresh failed the tool moves it to Done itself. It notes the merge on the task.
+  A PR that turns out to be merged already moves the task to Done all the same, noted as merged already, and the result
+  says so (`alreadyMerged`).
 
 ### Fixing a PR by hand
 
@@ -401,6 +419,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/gh.ts`                     | Running `gh`                                                    |
 | `apps/server/src/integrations/index.ts`                  | Starts the integrations, `refreshLink`, `mergePr`, `mergeTaskPr` |
 | `apps/server/src/integrations/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the default branch      |
+| `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts` | One merge per task, and what else is at work on it |
 | `apps/server/src/sail/mergeGate.ts`                 | `notMergeable`, the gate shared with Merge ready PRs            |
 | `apps/server/src/mcp/tools/merge.ts`                     | The `merge_task_pr` tool                                        |
 | `apps/server/src/services/links.ts`                      | Adding links, `setSnapshot`, `completeOnMerge`                  |

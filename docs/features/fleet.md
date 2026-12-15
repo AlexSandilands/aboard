@@ -1465,7 +1465,22 @@ doesn't wait: the hold ends at once, the queued edits stay as the task's state, 
 it changed since it was last read goes in the Logbook ([late updates](#late-updates)), and it
 [gives its copy up](#the-old-machine-gives-up), now or when it is next reached. Removing a machine takes back
 its tasks by force, each logging its own `released` event with `forced: true` (actor `user`), before the machine is
-forgotten; nothing is heard from it after that, so there its unsent changes are lost. A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
+forgotten; nothing is heard from it after that, so there its unsent changes are lost.
+
+**Waiting for it to let go.** After a take-back by force, the machine may still have its copy, and its agent or its Sail
+may still be at work on it. Until it lets go, the board's Sail leaves the task alone (`boardPlacement.owns` asks
+`holds.lettingGo`), and the task's `lettingGo` names the machine: the panel says "Waiting for engine to let go", with
+**Merge now** when the task's PR is ready and **Remove engine…**. Once that is all that stops a merge, the task is also
+flagged (`machine_letting_go`). The wait is the `lost_holds` row, which ends when the machine's log releases the task
+after it [gives its copy up](#the-old-machine-gives-up), when its log, read to the end, no longer lists the task (its
+database was replaced), when it is [replaced](#replacing-a-machine), or when it is removed. Never by time: silence doesn't
+say whether its agent stopped, so the [five-minute disconnect](#disconnected-machines) doesn't end it.
+
+A machine refuses to give a task back, or up, while its own Sail is merging it: "engine is merging #12's pull request
+(Sail); take it back once that's done". A refused give-up is asked again at the board's next read. The board refuses to
+hand a task over while it is merging it ([GitHub PRs](github-prs.md#merging)).
+
+A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
 its machine's name, so another board won't [move it](backup.md#moving-tasks-between-machines) and says which machine
 to take it back from.
 
