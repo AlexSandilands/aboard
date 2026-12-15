@@ -1,5 +1,4 @@
 import {
-  BRAND,
   PROVIDERS,
   type AppSettings,
   type ConnectT3Result,
@@ -11,6 +10,7 @@ import {
   type RepairT3AntigravityLinkInput,
   type T3AntigravityBrokenLink,
   type T3IntegrationStatus,
+  LOCAL_MCP_NAME,
 } from "@repo/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
@@ -424,7 +424,7 @@ function McpRow({
   info?: string;
   status: ProviderStatus | undefined;
 }) {
-  const command = PROVIDERS[id].mcpCommand?.(BRAND.id, mcpUrl());
+  const command = PROVIDERS[id].mcpCommand?.(LOCAL_MCP_NAME, mcpUrl());
   return (
     <SettingsRow
       id={rowId}
@@ -507,7 +507,7 @@ function CopilotEditor(props: ProviderEditorProps) {
           info={'Or put the same entry under "servers" in .vscode/mcp.json.'}
         >
           <div className="mt-2">
-            <CommandSnippet command={`code --add-mcp '{"name":"${BRAND.id}","type":"http","url":"${url}"}'`} />
+            <CommandSnippet command={`code --add-mcp '{"name":"${LOCAL_MCP_NAME}","type":"http","url":"${url}"}'`} />
           </div>
         </SettingsRow>
         <BoardSkillRow id="agents.providers.copilot-cli.skill" harness="copilot" title="Copilot" />

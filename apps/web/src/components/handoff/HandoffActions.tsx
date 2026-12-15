@@ -11,6 +11,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
+import { pastedMcpName } from "~/lib/serverRole";
 import {
   ChevronDownIcon,
   ClipboardCopyIcon,
@@ -79,6 +80,7 @@ export function copyHandoffPrompt(
     boardUrl: boardUrl(),
     mode,
     epicBranch,
+    mcpName: pastedMcpName(),
     ...(modelSettings ? { modelTiers: modelSettings.modelTiers, modelProfiles: modelSettings.modelProfiles } : {}),
   });
   copyPrompt(
@@ -95,7 +97,7 @@ export function copyHandoffPrompt(
 
 /** Copies the project's "Suggest epics" prompt (see suggestEpicsPrompt). */
 export function copySuggestEpicsPrompt(project: Pick<Project, "id" | "title">) {
-  copyPrompt(suggestEpicsPrompt({ project, boardUrl: boardUrl() }), "prompt");
+  copyPrompt(suggestEpicsPrompt({ project, boardUrl: boardUrl(), mcpName: pastedMcpName() }), "prompt");
 }
 
 /**
@@ -236,7 +238,7 @@ function HintedItem({ icon, label, hint }: { icon: ReactNode; label: string; hin
 
 /** Copies a short pointer to the task (see taskReferenceLine), for a new session on any task status. */
 export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "title">) {
-  copyPrompt(taskReferenceLine({ task, boardUrl: boardUrl() }), `${BRAND.id} link`);
+  copyPrompt(taskReferenceLine({ task, boardUrl: boardUrl(), mcpName: pastedMcpName() }), `${BRAND.id} link`);
 }
 
 /**

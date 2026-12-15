@@ -6,7 +6,8 @@ import { BRAND, modelNamesItsEffort } from "@repo/contracts";
 import { resolveExecutable } from "../claudeCli.ts";
 import { geminiHome } from "../providers.ts";
 import type { CallShape } from "../runPolicy.ts";
-import { mcpServerKey } from "../userMcp.ts";
+import { mcpEntriesOf } from "../providers.ts";
+import { mcpServerKey, otherBoardNames } from "../userMcp.ts";
 import type { AcpHook, AcpPrepare, AcpProfile } from "./driver.ts";
 
 // Antigravity over ACP (`agy acp`), checked on agy 1.5.21, 1.5.24 and 1.5.27
@@ -246,7 +247,7 @@ async function writeShared(path: string, content: string): Promise<void> {
  * run's), and a `config/` of its own that links each of theirs (skills, plugins, …) but two:
  * - `mcp_config.json`: a copy without their entry for the board, when the run has the board's own (`ownBoard`): agy
  *   prefers a config entry over session/new's of the same name (acp-edit-user-entry-wins.jsonl), and loads every
- *   other server lazily, behind `call_mcp_tool`.
+ *   other server lazily, behind `call_mcp_tool`. Their other entries for a board go too (otherBoardNames).
  * - `hooks.json`: the board's hook first, then theirs.
  * Its settings are `~/.gemini/antigravity-cli/<EDIT_CLI_DIR>/settings.json`, which `--cli_dir_name` points agy at
  * (acp-edit-cli-dir-strict.jsonl): the only thing the board writes under the user's `~/.gemini`.
@@ -275,7 +276,10 @@ async function prepareEdit(run: AcpPrepare, command: string): Promise<void> {
     const mcp = await readJsonObject(join(config, "mcp_config.json"));
     if (mcp) {
       const servers = mcp.mcpServers && typeof mcp.mcpServers === "object" ? mcp.mcpServers : {};
-      const others = Object.fromEntries(Object.entries(servers).filter(([name]) => mcpServerKey(name) !== BRAND.id));
+      const boards = new Set(otherBoardNames(mcpEntriesOf(mcp), run.ownBoard));
+      const others = Object.fromEntries(
+        Object.entries(servers).filter(([name]) => mcpServerKey(name) !== BRAND.id && !boards.has(name)),
+      );
       await writeFile(join(ownConfig, "mcp_config.json"), JSON.stringify({ ...mcp, mcpServers: others }));
     }
   }

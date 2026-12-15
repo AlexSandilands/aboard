@@ -4,6 +4,7 @@ import { RunOn } from "./runOn.ts";
 import { AgentHarness, AGENT_HARNESSES } from "./agentSessions.ts";
 import { LaunchAttachmentIds } from "./attachments.ts";
 import { BRAND } from "./brand.ts";
+import { McpServerName } from "./connectors.ts";
 import { assertNever } from "./exhaustive.ts";
 import { cliEffortFor, CliEffort } from "./modelTiers.ts";
 import { TaskBranch } from "./taskBranches.ts";
@@ -164,6 +165,11 @@ export const StartSessionInput = z.object({
    * task has changed since (docs/features/cortex.md#approval).
    */
   approving: ApprovingVersion.optional(),
+  /**
+   * What the CLI here calls the board's MCP server (userMcpName), for the short prompt used when the prompt doesn't fit
+   * on the command line. A session on a machine has the board's own server, under RUN_MCP_NAME, and ignores it.
+   */
+  mcpName: McpServerName.optional(),
 });
 export type StartSessionInput = z.infer<typeof StartSessionInput>;
 

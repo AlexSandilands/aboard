@@ -1,6 +1,7 @@
 import { taskLabel, taskNumberText, type NumberedTask } from "./taskNumbers.ts";
 import { startedSessionLine, type AgentHarness } from "./agentSessions.ts";
 import { BRAND } from "./brand.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 import { describeChoice, resolveTaskModel, type ModelProfile } from "./modelProfiles.ts";
 import { modelTierDescription, type ModelTiers } from "./modelTiers.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
@@ -101,6 +102,12 @@ export interface HandoffPromptInput {
    * the prompt says where to find it. Null or absent means it is on the default branch.
    */
   epicBranch?: string | null;
+  /**
+   * What the agent reading the prompt calls the board's MCP server: RUN_MCP_NAME, the default, in what the board
+   * starts with its own server; the user's own name for it in a prompt they copy or a thread on their own setup
+   * (docs/features/mcp.md#connector-names).
+   */
+  mcpName?: string;
 }
 
 /**
@@ -171,11 +178,12 @@ export function taskShortUrl(boardUrl: string, task: NumberedTask): string {
 export function taskReferenceLine({
   task,
   boardUrl,
+  mcpName = RUN_MCP_NAME,
 }: Omit<HandoffPromptInput, "mode" | "linkedThread" | "modelTiers">): string {
   return [
     `${taskLabel(task)} "${task.title}"`,
     `Board: ${taskBoardUrl(boardUrl, task.id)}`,
-    `Call get_task("${task.id}") on the ${BRAND.id} MCP server, then continue from the current step.`,
+    `Call get_task("${task.id}") ${onBoardServer(mcpName)}, then continue from the current step.`,
   ].join("\n");
 }
 
@@ -263,26 +271,28 @@ export function taskHandoffPrompt({
   modelProfiles,
   subagent = false,
   epicBranch = null,
+  mcpName = RUN_MCP_NAME,
 }: HandoffPromptInput): string {
   const ref = `${taskLabel(task)} "${task.title}"`;
-  const getTask = `Call get_task("${task.id}") on the ${BRAND.id} MCP server`;
+  const on = onBoardServer(mcpName);
+  const getTask = `Call get_task("${task.id}") ${on}`;
   // What a board-started session is told about its link, or null when the board didn't start one.
   const started = (label: string, target: "the task" | "the epic" = "the task") =>
     linkedSession ? startedSessionLine(sessionHarness ?? null, label, target) : null;
   if (mode === "orchestrate") {
-    return orchestratePrompt(task, boardUrl, {
+    return orchestratePrompt(task, boardUrl, on, {
       linkedThread,
       started: started(`Orchestrating ${taskLabel(task)}`, "the epic"),
     });
   }
   if (mode === "followup") {
-    return followupPrompt(task, boardUrl, {
+    return followupPrompt(task, boardUrl, on, {
       linkedThread,
       started: started(`Follow-up on ${taskLabel(task)}`),
       epicBranch,
     });
   }
-  if (subagent) return subagentPrompt(task, boardUrl);
+  if (subagent) return subagentPrompt(task, boardUrl, on);
   const lines =
     mode === "plan"
       ? [
@@ -365,6 +375,7 @@ function followupCodeLine(task: HandoffPromptInput["task"], epicBranch: string |
 function followupPrompt(
   task: HandoffPromptInput["task"],
   boardUrl: string,
+  on: string,
   linked: { linkedThread: boolean; started: string | null; epicBranch: string | null },
 ): string {
   const where = task.status === "review" ? "in Review" : "finished";
@@ -372,7 +383,7 @@ function followupPrompt(
     `Let's follow up on ${taskLabel(task)} "${task.title}" from the ${BRAND.id} task board. Its work is ${where}.`,
     `Board: ${taskBoardUrl(boardUrl, task.id)}`,
     "",
-    `1. Call get_task("${task.id}") on the ${BRAND.id} MCP server to see what was done: the plan, its step notes and the handover notes.`,
+    `1. Call get_task("${task.id}") ${on} to see what was done: the plan, its step notes and the handover notes.`,
     `2. ${followupCodeLine(task, linked.epicBranch)}`,
     "3. Ask me what I want to do: test it, investigate something about it, or fix a problem I found. Don't change anything before I've said.",
     "Don't move the task, change its plan or steps, or reopen it: its work is done. If we find something new to do, suggest a backlog task for it with add_to_backlog and add it once I agree. " +
@@ -397,13 +408,13 @@ function followupPrompt(
  * The work prompt for a subagent an orchestrator started. A subagent can't talk to the user and (in most harnesses)
  * can't start subagents of its own, so it stops at questions and at an open review round and reports back.
  */
-function subagentPrompt(task: HandoffPromptInput["task"], boardUrl: string): string {
+function subagentPrompt(task: HandoffPromptInput["task"], boardUrl: string, on: string): string {
   const ref = `${taskLabel(task)} "${task.title}"`;
   return [
     `Work on ${ref} from the ${BRAND.id} task board. You are a subagent: the session that started you is orchestrating this task's epic and reads your report.`,
     `Board: ${taskBoardUrl(boardUrl, task.id)}`,
     "",
-    `Call get_task("${task.id}") on the ${BRAND.id} MCP server first: it has the description, plan, current step and latest handover notes.`,
+    `Call get_task("${task.id}") ${on} first: it has the description, plan, current step and latest handover notes.`,
     `Then follow the ${BRAND.id} skill: pick up from the current step, keep steps current with update_step (mark each in_progress when you start it and done the moment it finishes, never all at the end of a phase) and work in the git worktree or branch you were given.`,
     ...[integrationBranchLine(task), workingBranchLine(task)].filter((line): line is string => line !== null),
     SCREEN_CAPTURE_LINE,
@@ -436,6 +447,7 @@ function orchestrateDeliveryLines(task: HandoffPromptInput["task"]): string[] {
 function orchestratePrompt(
   task: HandoffPromptInput["task"],
   boardUrl: string,
+  on: string,
   linked: { linkedThread: boolean; started: string | null },
 ): string {
   const ref = taskLabel(task);
@@ -444,7 +456,7 @@ function orchestratePrompt(
     `Let's run the epic ${taskLabel(task)} "${task.title}" from the ${BRAND.id} task board: start its tasks and see them through to review.`,
     `Board: ${taskBoardUrl(boardUrl, task.id)}`,
     "",
-    `1. Call ${overview} on the ${BRAND.id} MCP server: it lists the epic's tasks with their status, plan progress, current step and sessions. get_task("${task.id}") adds the epic's description.`,
+    `1. Call ${overview} ${on}: it lists the epic's tasks with their status, plan progress, current step and sessions. get_task("${task.id}") adds the epic's description.`,
     "2. Tasks without a plan (in Backlog): read each with get_task and explore the code, then draft a plan for each. Show me the drafts together, and once I approve save each with set_plan (with suggestedModel) and move_task it to planned. Don't start a task before its plan is approved.",
     '3. Work out which tasks can run in parallel and which must wait for another (one builds on another, or they change the same files). Leave out tasks that are done, in review or already have a session working on them, and tasks that are blocked (epic_overview shows "blocked by #N"): start those once what blocks them is Done. Tell me the order before starting anything.',
     ...orchestrateDeliveryLines(task),
@@ -475,16 +487,19 @@ function orchestratePrompt(
 export function suggestEpicsPrompt({
   project,
   boardUrl,
+  mcpName = RUN_MCP_NAME,
 }: {
   project: Pick<Project, "id" | "title">;
   /** Board origin, e.g. `http://127.0.0.1:5317`. */
   boardUrl: string;
+  /** What the agent calls the board's MCP server (HandoffPromptInput's `mcpName`). */
+  mcpName?: string;
 }): string {
   return [
     `Let's group the open work in the ${project.title} project on the ${BRAND.id} task board into epics.`,
     `Board: ${boardUrl.replace(/\/+$/, "")}/`,
     "",
-    `1. Call board_overview(projectId: "${project.id}") on the ${BRAND.id} MCP server: it lists the project's open tasks, which epic each is in, and its open epics. Read a task with get_task when its title doesn't say enough.`,
+    `1. Call board_overview(projectId: "${project.id}") ${onBoardServer(mcpName)}: it lists the project's open tasks, which epic each is in, and its open epics. Read a task with get_task when its title doesn't say enough.`,
     "2. Propose epics: groups of tasks that together make one larger feature or change. Give each a title, a one-line description and its tasks, and say which tasks belong in an epic that already exists. Leave out tasks that stand alone (not everything needs an epic), and leave tasks already in an epic where they are unless you think one is misplaced; then say so and why.",
     "3. Wait for me to agree or change the groups.",
     `4. Then create each new epic with create_epic(projectId: "${project.id}", title, description, tasks: ["#4", "#5"]), and move tasks into existing epics with update_task(task, epic: "#N").`,

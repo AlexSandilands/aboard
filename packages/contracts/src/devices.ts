@@ -19,12 +19,6 @@ export const DEVICES_PATH = "/api/devices";
 export const SIGN_OUT_OTHERS_PATH = `${DEVICES_PATH}/sign-out-others`;
 
 /**
- * What an agent app calls a cloud board's MCP server when the board gives it the command: not the name the board on this
- * computer goes by there, as an app can have both.
- */
-export const CLOUD_MCP_NAME = "cortex";
-
-/**
  * - `browser`: a browser the owner signed in with. The only kind that may manage devices.
  * - `client`: an app or an agent, which sends its credential as a bearer token. It uses the board, not the devices.
  * - `connector`: the assistant the owner talks to. A `client` that may also pass on their spoken approval of a task.

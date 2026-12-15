@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   taskLabel,
   AGENT_HARNESSES,
+  boardMcpName,
+  RUN_MCP_NAME,
   customHandoffLabel,
   customHandoffModel,
   customHandoffThreadTitle,
@@ -201,8 +203,15 @@ export function createCustomHandoffLauncher(deps: {
       const task = deps.services().tasks.summary(taskId);
       const reason = unavailable(handoff, task, settings, deps.inCloud ?? false);
       if (reason) throw new AppError("VALIDATION", reason);
-      const prompt = renderCustomHandoffPrompt(handoff, task, input.boardUrl ?? deps.boardUrl());
       const harness = handoffTargetHarness(handoff.target);
+      // A T3 Code thread runs on the user's own setup, where the board goes by the name they registered; a CLI session
+      // keeps RUN_MCP_NAME, which a session on a machine is given (docs/features/mcp.md#connector-names).
+      const prompt = renderCustomHandoffPrompt(
+        handoff,
+        task,
+        input.boardUrl ?? deps.boardUrl(),
+        harness ? RUN_MCP_NAME : boardMcpName(deps.inCloud ?? false),
+      );
       const started = harness
         ? await startCli(handoff, harness, task, prompt, actor)
         : await startThread(handoff, task, prompt, input.commandId ?? randomUUID(), actor);

@@ -94,9 +94,15 @@ export function cliStatuses(host: DetachedHost, found: Map<string, string>): Age
  * what it last printed readable, with the session marked as ended. It deletes itself first: it holds the prompt,
  * which the CLI has on its command line from then on.
  */
-export function detachedSessionScript(input: { cwd: string; argv: readonly string[]; mcpUrl: string }): string {
+export function detachedSessionScript(input: {
+  cwd: string;
+  argv: readonly string[];
+  mcpUrl: string;
+  /** The user's other entries for a board in the CLI's config here, switched off (otherBoardsIn). */
+  hidden?: readonly string[];
+}): string {
   const [cli, ...args] = input.argv.map(shQuote);
-  const mcp = ownMcpArgs(input.argv[0]!, input.mcpUrl);
+  const mcp = ownMcpArgs(input.argv[0]!, input.mcpUrl, input.hidden);
   return [
     `rm -f -- "$0"`,
     `PATH=${EXTRA_PATH}:$PATH; export PATH`,

@@ -50,6 +50,7 @@ import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchIma
 import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { BranchPicker } from "./BranchPicker";
 import { announceSession } from "./announceSession";
+import { useSessionMcpName } from "./useSessionMcpName";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
 import { ComposerControl } from "./T3LaunchPickers";
@@ -231,11 +232,13 @@ function Composer({
   const followup = !fix && defaultHandoffMode(task) === "followup";
   const epicBranch = useFollowupEpicBranch(task);
   const mode = fix ? "fix" : epic ? "orchestrate" : followup ? "followup" : null;
+  // A session on a machine has the board's own server; one here, the user's entry for it.
+  const mcp = useSessionMcpName(harness, Boolean(rawOptions?.machine));
   const promptFor = (plan: boolean) =>
     fix
       ? fix.prompt
       : preset
-        ? renderCustomHandoffPrompt(preset, task, boardUrl())
+        ? renderCustomHandoffPrompt(preset, task, boardUrl(), mcp.name)
         : taskHandoffPrompt({
             task,
             boardUrl: boardUrl(),
@@ -244,6 +247,7 @@ function Composer({
             // Codex picks its own session id, so its prompt asks it to link itself.
             sessionHarness: harness,
             epicBranch,
+            mcpName: mcp.name,
           });
   // A hand-off's own text has no planning variant, so its dialog has no Plan with me.
   const [plan, setPlan] = useState(!fix && !preset && defaultHandoffMode(task) === "plan");
@@ -370,6 +374,7 @@ function Composer({
         effort: levels.length > 0 ? ready.effort : null,
         workspace,
         permissions,
+        ...mcp.launch,
         ...(move.moveTo ? { moveTo: move.moveTo } : {}),
         ...(approving ? { approving } : {}),
       },

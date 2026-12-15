@@ -44,6 +44,8 @@ import {
   type BoardRef,
   withBoardNote,
   tmuxAttachCommand,
+  onBoardServer,
+  RUN_MCP_NAME,
 } from "@repo/contracts";
 import { createWorktree, defaultBranchOf } from "../sail/worktrees.ts";
 import { AppError } from "../errors.ts";
@@ -141,7 +143,10 @@ export function shortPrompt(
   images: readonly LaunchImage[] = [],
   /** The launch token of a terminal on a machine, for a session that links itself (LaunchToken). */
   launch?: string,
+  /** What the CLI calls the board's MCP server: the user's own name for it here, RUN_MCP_NAME on a machine. */
+  mcpName: string = RUN_MCP_NAME,
 ): string {
+  const on = onBoardServer(mcpName);
   const verb =
     mode === "plan"
       ? "Let's plan"
@@ -153,8 +158,8 @@ export function shortPrompt(
   // An epic's steps, and what a follow-up may and may not do, live only in their prompts, which get_task doesn't carry.
   const first =
     mode === "orchestrate" || mode === "followup"
-      ? `call get_handoff_prompt(task: "${task.id}", mode: "${mode}") on the ${BRAND.id} MCP server first and follow it.`
-      : `call get_task("${task.id}") on the ${BRAND.id} MCP server first.`;
+      ? `call get_handoff_prompt(task: "${task.id}", mode: "${mode}") ${on} first and follow it.`
+      : `call get_task("${task.id}") ${on} first.`;
   const text =
     (mode === "fix"
       ? `Let's fix the pull request on branch ${branch ?? "(see the task)"} of ${taskLabel(task)}`
@@ -185,11 +190,12 @@ export function handoffShortPrompt(
   platform: NodeJS.Platform,
   images: readonly LaunchImage[] = [],
   launch?: string,
+  mcpName: string = RUN_MCP_NAME,
 ): string {
   const name = nameArgument(label, platform);
   const text =
     `This session is for the hand-off "${name}" on ${taskLabel(task)} from the ${BRAND.id} task board: call ` +
-    `get_task("${task.id}") on the ${BRAND.id} MCP server to read the task, then wait. What to do is in a prompt I ` +
+    `get_task("${task.id}") ${onBoardServer(mcpName)} to read the task, then wait. What to do is in a prompt I ` +
     "will paste next; until it arrives don't start on the task, change any file or move it on the board. " +
     startedSessionLine(harness, name, "the task", launch);
   return fitShort(withAttachedImages(text, images), platform);
@@ -826,7 +832,7 @@ export function createSessionLaunch(deps: {
         windowTask: taskNumberValue(task),
         short: (platform) =>
           input.label
-            ? handoffShortPrompt(input.label, task, input.harness, platform, images)
+            ? handoffShortPrompt(input.label, task, input.harness, platform, images, undefined, input.mcpName)
             : shortPrompt(
                 input.mode,
                 task,
@@ -834,6 +840,8 @@ export function createSessionLaunch(deps: {
                 platform,
                 workspace.mode === "pr_branch" ? workspace.branch : undefined,
                 images,
+                undefined,
+                input.mcpName,
               ),
         taskIds: [task.id],
         actor,
@@ -862,7 +870,8 @@ export function createSessionLaunch(deps: {
         branch: null,
         label: planningSessionLabel(tasks),
         windowTask: taskNumberValue(tasks[0]!),
-        short: (platform) => fitShort(withAttachedImages(planTasksShortPrompt(tasks, input.harness), images), platform),
+        short: (platform) =>
+          fitShort(withAttachedImages(planTasksShortPrompt(tasks, input.harness, input.mcpName), images), platform),
         taskIds: tasks.map((task) => task.id),
         actor,
       });

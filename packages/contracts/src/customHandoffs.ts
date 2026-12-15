@@ -2,7 +2,7 @@ import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { ApprovingVersion } from "./approvals.ts";
 import { AGENT_HARNESSES, startedSessionLine, type AgentHarness } from "./agentSessions.ts";
-import { BRAND } from "./brand.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 import { taskBoardUrl } from "./handoff.ts";
 import {
   describeChoice,
@@ -69,11 +69,11 @@ export const customHandoffThreadTitle = (
  * `{{task}}`: which task this is and how to read it. Unlike the work prompt it prescribes no workflow; the hand-off's
  * own text says what to do.
  */
-export function customHandoffReference(task: HandoffTask, boardUrl: string): string {
+export function customHandoffReference(task: HandoffTask, boardUrl: string, mcpName: string = RUN_MCP_NAME): string {
   return [
     `${taskLabel(task)} "${task.title}"`,
     `Board: ${taskBoardUrl(boardUrl, task.id)}`,
-    `Call get_task("${task.id}") on the ${BRAND.id} MCP server to read it.`,
+    `Call get_task("${task.id}") ${onBoardServer(mcpName)} to read it.`,
   ].join("\n");
 }
 
@@ -93,8 +93,10 @@ export function renderCustomHandoffPrompt(
   handoff: Pick<CustomHandoff, "name" | "prompt" | "target">,
   task: HandoffTask,
   boardUrl: string,
+  /** What the agent calls the board's MCP server (HandoffPromptInput's `mcpName`). */
+  mcpName: string = RUN_MCP_NAME,
 ): string {
-  const reference = customHandoffReference(task, boardUrl);
+  const reference = customHandoffReference(task, boardUrl, mcpName);
   const values: Record<string, string> = {
     task: reference,
     "task.number": taskLabel(task),

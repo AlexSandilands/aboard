@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   AgentSessionRef,
@@ -26,6 +27,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { tmuxSessionName } from "../remoteTerminal.ts";
+import { otherBoardsIn } from "../userMcp.ts";
 import { defaultBaseRefOf, readBranches } from "../sessionLaunch.ts";
 import { isT3TokenRefusal, type T3Integration } from "../t3.ts";
 import { logInfo, messageOf } from "../util.ts";
@@ -344,7 +346,12 @@ export function createRunnerInteractive(deps: {
             tmux: request.tmux,
             cwd,
             tmuxPath,
-            script: detachedSessionScript({ cwd, argv, mcpUrl: deps.mcpUrl!() }),
+            script: detachedSessionScript({
+              cwd,
+              argv,
+              mcpUrl: deps.mcpUrl!(),
+              hidden: await otherBoardsIn(request.harness, homedir(), cwd, deps.mcpUrl!()),
+            }),
           });
         } catch (error) {
           // Nothing runs, so nothing is linked: the worktree stays, for a second try to find.
@@ -401,7 +408,12 @@ export function createRunnerInteractive(deps: {
         tmux,
         cwd: ref.cwd,
         tmuxPath,
-        script: detachedSessionScript({ cwd: ref.cwd, argv: resumeArgv(ref, "resume"), mcpUrl: deps.mcpUrl!() }),
+        script: detachedSessionScript({
+          cwd: ref.cwd,
+          argv: resumeArgv(ref, "resume"),
+          mcpUrl: deps.mcpUrl!(),
+          hidden: await otherBoardsIn(ref.harness, homedir(), ref.cwd, deps.mcpUrl!()),
+        }),
       });
       logInfo(console, "sessions", `resumed ${ref.harness} session ${ref.sessionId} in tmux ${tmux}`);
       return { state: "resumed", tmux };

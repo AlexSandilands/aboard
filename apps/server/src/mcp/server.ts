@@ -7,6 +7,7 @@ import {
   SELF_LINK_WHEN,
   sessionLinkLine,
   t3ThreadLinkLine,
+  boardMcpName,
 } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -97,7 +98,8 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
         : "";
   const boards = reachesSeveralBoards(ctx, request);
   const server = new McpServer(
-    { name: BRAND.id, version: "0.1.0" },
+    // What the server calls itself; agent apps show their own name for it, which `boardMcpName` suggests.
+    { name: boardMcpName(cortex), version: "0.1.0" },
     { instructions: `${INSTRUCTIONS}${extra}${boards ? boardsInstructions(ctx) : ""}` },
   );
   const fallbackActor = actorFromUserAgent(request.headers.get("user-agent"));

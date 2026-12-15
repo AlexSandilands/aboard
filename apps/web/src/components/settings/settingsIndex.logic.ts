@@ -16,6 +16,7 @@ import {
   OPERATIONS,
   ProviderId,
   providerOffered,
+  LOCAL_MCP_NAME,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "./keybindings.logic";
@@ -99,7 +100,7 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
   },
 ];
 
-const MCP = `Register the ${BRAND.id} MCP server.`;
+const MCP = `Register the ${LOCAL_MCP_NAME} MCP server.`;
 const BOARD_SKILL =
   "Install the board's skills, which teach agents the workflow and how to write custom automations, and keep them updated with the app. A copy you edited is never overwritten without asking.";
 const BOARD_SKILL_KEYWORDS = ["install", "sync", "update", "agents", "instructions", "workflow", "automations"];
@@ -763,6 +764,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
       "reinstalled",
       "replace",
     ],
+  ),
+  draft(
+    "integrations.fleet.this-computer",
+    "Use this computer",
+    "Let this board run tasks on the computer this app runs on, with its runner. The app asks you first.",
+    ["desktop app", "this computer", "runner", "join", "cortex", "laptop"],
   ),
   draft(
     "integrations.fleet.runner",
