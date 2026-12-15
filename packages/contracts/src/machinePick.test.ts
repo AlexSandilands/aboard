@@ -81,6 +81,12 @@ describe("pickMachine: who can't be picked", () => {
     });
   });
 
+  it("says a reason the machines share once, naming them where it doesn't", () => {
+    const none = { detail: "No provider is switched on in Settings → Agents" };
+    const pick = pickMachine([machine("engine", { wait: none }), machine("devbox", { wait: none })]);
+    expect(pick.reason).toBe("No provider is switched on in Settings → Agents (engine, devbox)");
+  });
+
   it("gives the one reason when there is one machine, and says so when there are none", () => {
     expect(pickMachine([machine("devbox", { freeSlots: 0 })]).reason).toBe("devbox has no free slot");
     expect(pickMachine([]).reason).toBe("no machine works for this board yet");

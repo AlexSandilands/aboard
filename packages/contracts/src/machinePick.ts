@@ -123,10 +123,17 @@ function reasonOf(winner: PickCandidate, next: PickCandidate | undefined): strin
   return `as free as ${next.name}, and first by name`;
 }
 
-/** Why none of `skipped` can take the task, in a sentence. */
+/**
+ * Why none of `skipped` can take the task, in a sentence: each reason once, with the machines it holds for named after it
+ * where it doesn't name them itself ("No provider is switched on in Settings → Agents (engine, devbox)").
+ */
 function noneReason(skipped: Array<{ name: string; detail: string }>): string {
   if (skipped.length === 0) return "no machine works for this board yet";
-  return skipped.map((s) => s.detail).join("; ");
+  const byDetail = new Map<string, string[]>();
+  for (const { name, detail } of skipped) byDetail.set(detail, [...(byDetail.get(detail) ?? []), name]);
+  return [...byDetail]
+    .map(([detail, names]) => (names.every((n) => detail.includes(n)) ? detail : `${detail} (${names.join(", ")})`))
+    .join("; ");
 }
 
 /**
