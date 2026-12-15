@@ -1157,7 +1157,8 @@ machine), then this machine. A machine the board no longer has counts as no choi
 - **Setting it.** `PUT /api/tasks/:id/run-on {runOn, handOver?}` (`tasks.setRunOn`, which logs `run_on`) and
   `PATCH /api/projects/:id {runOn}`. With `handOver`, the task also goes to its machine now (below). An agent sets it
   only to the machine the user named (`machine` on the [MCP tools](mcp.md#machines)), and that never hands over. An
-  epic, a manual or archived task has none, and an unknown machine is refused.
+  manual or archived task has none, and an unknown machine is refused. An epic has one only on a cloud board, for its
+  tasks ([Any machine](#any-machine)).
 - **Only a machine with the project's folder.** A new choice of a machine known not to have the project's folder
   ([projects on a machine](#projects-on-a-machine)) is refused (CONFLICT): "<project> isn't set up on <machine>: set it
   up first", or "<project>'s folder on <machine> isn't there any more: set it up again first" for one that went
@@ -1297,7 +1298,8 @@ its project's. No machine owns a task there. The pick only says where it will ru
   leaves the task in Planned. With Sail on for the task (its effective flag), the task [approved](cortex.md#approval) and a repository on the project, it is also
   in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off it isn't: nothing is waiting.
   Nothing ever picks a machine for the user.
-- **A chosen machine is the only one that may run it.** There is no fallback to another (#362).
+- **A chosen machine is the only one that may run it.** There is no fallback to another. To let the board pick, the user
+  chooses [Any machine](#any-machine) instead, for the task, its epic or its project.
 - **Which automations run.** Start planned, Review PRs, Fix PRs and Merge ready PRs act on tasks a machine holds or can be given
   (`CLOUD_MACHINE_AUTOMATIONS` in `sail/placement.ts`). Orchestrate, custom automations and other people's pull requests
   run [on the project's machine](cortex.md#work-without-a-task).
@@ -1322,6 +1324,87 @@ handed and hasn't started, and those on their way. The rest stay on the board, w
 machine, and go as room frees. Quiet hours and the daily caps aren't counted, since the machine goes by its own clock; in
 them it holds at most that many unstarted tasks. A local board hands over every flagged task at once, since it may be off
 when the machine has room.
+
+### Any machine
+
+On a [cloud server](cortex.md) a task can run on **Any machine** (`run_on = 'any'`, `ANY_MACHINE`): the board picks a
+ready machine with room as the task goes, instead of the user naming one
+([ADR 0039](../decisions/0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md)). A board at home has no
+such choice: it refuses `any` (VALIDATION), and its epics have no Run on.
+
+- **Where it is set.** On a task, on an epic and on a project, in the same Run on menus (`runOnOptions`, "Any machine"
+  under the machines). The task's own choice wins, then its epic's, then its project's (`resolveRunOn(task, project,
+  known, epic)` in contracts). An epic's choice is new: its panel header has a **Its tasks run on** chip
+  (`EpicRunOnChip` in `RunOn.tsx`), which takes a machine, Any machine or none and never hands anything over. Changing it
+  updates the cards of its tasks that haven't started, and is part of what the owner approves
+  ([approval](cortex.md#approval)). An agent passes on `"any"` with `machine` only when the user says so
+  ([Machines](mcp.md#machines)).
+- **When it picks.** Only as the task goes, never in Planned: when Start planned hands it over (`handOverFirst`,
+  `canTakeNow` and `handOverAtStart` in `startOn.ts`, through `pickFor` in `integrations/fleet/picking.ts`), and when
+  the user starts a session or thread on it from the board (`launchOn.around`, which picks once and hands over to that
+  machine). Start planned counts the picks already made in the same pass (`picksFor` in `sail/placement.ts`), so two
+  tasks don't both take a machine's last slot (`withinRoom`).
+- **What it picks** (`pickMachine` in `packages/contracts/src/machinePick.ts`). The candidates are the board's machines
+  that could take a pinned task now: ready by [`machineWait`](#waiting-for-a-machine), with the project set up, a free
+  slot by `machineRoom` and by what the machine said of itself, and the `goAhead` capability (an older runner is
+  skipped as "outdated"). It skips one whose fresh reading has its processor 95% busy or more, or 5% of its memory or
+  less free. Of the rest it prefers, in order: always on over often offline; the most free slots; the most spare
+  processor and memory; the name. A reading older than three minutes (`READING_STALE_AFTER_MS`), or none, loses ties
+  and never skips a machine. The pick comes with its reason ("always on, unlike laptop (2 free slots)").
+- **What a machine reports.** Its heartbeat over [its connection](#a-machine-that-connects-by-itself) carries `load`
+  (`MachineLoad`): processor busy and count, free and total memory, read by `runner/load.ts`, and its free slots, the
+  most any of its boards' stores could start now by their own limits, quiet hours and caps (`freeSlotsOnMachine` in
+  `runner/share.ts`). The board keeps the last one in memory with when it arrived, by its own clock (`integrations.fleet.reading`). A board before it ignores
+  `load`; a runner before it sends none.
+- **Always on.** `integrations/fleet/contact.ts` adds up, by the board's UTC day, how long each machine was heard from
+  out of the time the board itself ran (`machine_uptime`, `fleet.noteUptime`). `alwaysOnFrom` counts a machine often
+  offline when it was online for less than 22 of 24 hours on two of the last three days the board watched for at least
+  12 hours. Until then it is always on.
+- **The pick is not a choice.** It is kept in `machine_picks` (`services/machinePicks.ts`): the machine, its name, the
+  reason, when, when it got the go-ahead, and the machines that dropped it. The task's setting still says Any machine,
+  and `taskRunsOn` answers the picked machine while the pick stands. Each pick is logged (`machine_picked`, with
+  `again` when it replaces a lost one), as are the go-ahead (`machine_go_ahead`) and a loss (`machine_pick_lost`), and
+  the [Logbook](mcp.md) says them in words.
+- **No machine to pick.** The task stays in Planned with no failed run, and goes once a machine can take it. The chip
+  reads "Waiting for a machine" (short "Any") with each machine's reason in its title; `get_task` adds "It waits, as no
+  machine can take it now: …"; the hand-off window's strip says "Any machine: none free". A start from the board is
+  refused (CONFLICT) with "No machine can take #N now: <reason>" (`noMachine` in `integrations/cortex.ts`).
+- **What the user sees.** Before it goes, the chip says Any machine, and the hand-off window's strip previews the pick
+  ("Any machine: devbox", `GET /api/tasks/:id/machine-pick`, `useMachinePickPreview`, refreshed on `fleet.changed`).
+  Once picked, the chip says "Going to devbox", then "Held by devbox", and its title says why, whose choice Any machine
+  was, and which machines dropped the task.
+
+#### The go-ahead
+
+A task the board picked a machine for is started there only once the board says so, so a machine the board gave up on
+never starts it alongside another:
+
+- **The hand-over says to ask.** `holds.prepare` sets `goAhead` on the `HandOverRequest` while the pick has no go-ahead
+  yet, and the runner's working copy remembers it (`asksGoAhead` in `services/workingCopies.ts`).
+- **The machine asks before its first start.** `askGoAheadFirst` (`integrations/fleet/goAhead.ts`) wraps the runner's
+  start, for its Sail and the board's runs alike: it asks over the [bridge](#asking-the-board) (`goAhead {taskId}`), and
+  starts only on `given`. No answer is a `MachineWaitError`, so the run ends skipped and is tried again; a refusal ends
+  it `RunAbandonedError` with the board's reason. Given, it forgets the question and starts; later starts don't ask.
+- **The board answers in one write** (`machinePicks.goAhead`): yes only while the pick names that machine and the
+  machine holds the task, and then the pick is marked started and never moves again. Asked again by the same machine,
+  it says yes again, so a lost answer costs nothing.
+- **A start the user makes from the board** records the pick with its go-ahead at once: the board picked and handed it
+  over in the same request. A hand-over or launch that fails clears the pick (`machinePicks.failed`), so the next start
+  picks again.
+
+#### A picked machine that drops out
+
+A picked machine that is [disconnected](#disconnected-machines) before it asked for the go-ahead loses the task
+(`services/disconnects.ts`, which asks `machinePicks.mustAsk` in the same write): the board takes the task back without it
+(`holds.forceRelease`, as a [forced pull-back](#taking-a-task-back)), leaves it in Planned with its Sail flag as it was,
+logs `machine_pick_lost` and adds the machine to the pick's dropped list. The next pass picks again, from the others. The
+machine that lost it gives up its copy when it is back ([the old machine gives up](#the-old-machine-gives-up)), and its
+question for the go-ahead is refused meanwhile; it can be picked again only once it has let go (`stillHasCopy`). A task
+that already had its go-ahead is the machine's, as any started task is.
+
+Work without a task (Orchestrate, custom automations) doesn't follow a project's Any machine: it stays
+[one machine's](cortex.md#work-without-a-task), so it waits for a machine chosen for it, and the Sail page says
+"Choose a machine for it: Any machine picks one only for tasks" (`ANY_MACHINE_IS_FOR_TASKS`).
 
 ### A machine's note and its limit
 
@@ -1506,7 +1589,9 @@ every 8 seconds), a check of its link. It looks every 15 seconds.
   machine holds gets a `machine_disconnected` attention reason ("devbox is disconnected", dismissed for as long as that
   disconnect lasts), Sail turned off (an ordinary [edit](#edits-from-the-board), which waits for the machine) and a
   `machine_disconnected` Logbook entry. The panel's callout adds what the user can do, and that Sail is off while it is.
-- **The task stays the machine's.** Nothing starts on it elsewhere, and nothing takes it over. The user waits,
+- **The task stays the machine's.** Nothing starts on it elsewhere, and nothing takes it over. The one exception is a task
+  on [Any machine](#a-picked-machine-that-drops-out) the machine was picked for and hasn't had the go-ahead for: the board
+  takes it back and picks again. The user waits,
   [reassigns it](#reassigning-a-task) or [takes it back](#taking-a-task-back).
 - **When it is heard from again** the flags go and `machine_reconnected` is logged. The log's replay catches up as after
   any outage. Sail stays off until the user turns it on.
@@ -2434,7 +2519,8 @@ an agent on the board would get. The runner's server instructions end with a par
 
 A runner never calls its board: most know no address of it, and over a
 [connection the runner opened](#a-machine-that-connects-by-itself) only the board asks. So what a
-runner asks of its board (`integrations/fleet/bridgeChannel.ts`: a number for a new task, a tool call) waits until the
+runner asks of its board (`integrations/fleet/bridgeChannel.ts`: a number for a new task, a tool call, the
+[go-ahead](#the-go-ahead) for a task it was picked for) waits until the
 board's next poll of the log, which returns at once when there is a question, and the answer comes back as
 `POST /fleet/replies`. The board counts as reachable while it polled within the last 20 seconds; a question
 unanswered after 15 fails as if the board were away.
@@ -2856,6 +2942,12 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/services/runOn.ts`     | `taskRunsOn`: where a task runs, read on the server                   |
 | `apps/server/src/integrations/fleet/startOn.ts` | Handing a task to its machine when Start planned starts it  |
 | `apps/server/src/integrations/fleet/launchOn.ts` | Handing a Backlog task to its machine when a session starts on it (ADR 0020) |
+| `packages/contracts/src/machinePick.ts` | Any machine: the pick's rule and reason, the readings, always on (ADR 0039) |
+| `apps/server/src/integrations/fleet/picking.ts` | The board's machines as candidates for a pick, and the pick for a task |
+| `apps/server/src/services/machinePicks.ts`, `db/repos/machinePicks.ts` | The picks made, the go-ahead, a lost pick |
+| `apps/server/src/integrations/fleet/goAhead.ts` | A runner asks for the go-ahead before it first starts a task it was picked for |
+| `apps/server/src/runner/load.ts` | A runner's processor and memory reading, sent with its heartbeat |
+| `apps/server/src/db/repos/machineUptime.ts` | How long each machine was online each day, for always on |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts` | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks |
 | `apps/web/src/components/settings/ProjectRunOnRow.tsx` | Project settings › Runs on                               |
 | `apps/server/src/test/boardAndRunner.ts` | A paired board and runner for tests, with a link that can be cut    |

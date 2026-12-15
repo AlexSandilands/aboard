@@ -95,7 +95,9 @@ prefer ones that are always on, and look again just before sending.
 - A task can run on a machine nobody named. The panel, `get_task` and the Logbook say which machine and why.
 - A picked task that is lost before it started leaves no branch behind: nothing ran. A machine that comes back still
   has its copy until it gives it up, and the board doesn't hand it that task again before.
-- Work without a task in a project on Any machine (0032) goes to the machine picked when it is sent.
+- Work without a task (0032) doesn't follow its project's Any machine: it stays one machine's from run to run, so it
+  waits for a machine chosen for it, and its Sail page says so. Picking a machine for it is left for a decision of its
+  own.
 - The heartbeat says more, so the board can't keep a reading for a machine that only answers its calls (an older one):
   its reading is missing, which loses ties.
 - Preferring a machine for some work (a GPU, a weaker laptop to spare) needs a decision of its own.

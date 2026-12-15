@@ -157,6 +157,9 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   "Showing on board", is pressed and clears it. **Add task** opens the palette with the epic preselected.
 - A **Sail** button in the top bar switches automations on or off for the epic's tasks
   ([Sail](sail.md#switches-and-scopes); the band's header has the same button).
+- On a cloud board, **Its tasks run on** in the top bar chooses where the epic's tasks run: a machine,
+  [Any machine](fleet.md#any-machine), or none to follow the project. A task's own choice still wins. It saves the
+  choice only; nothing is handed over until a task starts.
 - The status in the top bar is read-only (`Epic · Backlog`), with the resolution beside it once closed. Plan and
   Local review are hidden; **Close as…** is offered, and **Reopen** once it is closed. The Done card shows the
   resolution after its roll-up.

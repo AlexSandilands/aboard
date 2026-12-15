@@ -479,8 +479,13 @@ which has how the connection works, what it may ask for and how it ends. The ser
 one, so adding one by address, pairing code or SSH is refused with a `CONFLICT` that says what to do instead. The
 [Docker image](#the-image) needs nothing for it: the connection arrives at the address everything else does.
 
+A task, an epic or a project can also be set to **Any machine**, and then the server picks a ready machine with room
+as each task starts, preferring ones that are always on and less loaded; the machine asks it for the go-ahead before it
+first starts the task ([Any machine](fleet.md#any-machine)).
+
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
-owner, by the same rules as on a board at home. A deploy isn't that: the server starts counting again when it starts.
+owner, by the same rules as on a board at home, except a task it was picked for and hasn't started, which is picked
+again. A deploy isn't that: the server starts counting again when it starts.
 
 With several boards, one machine works for all of them over its one connection, with a store for each, shared limits and
 a switch per board ([a machine for several boards](fleet.md#a-machine-for-several-boards)). The Boards page also lists
@@ -632,7 +637,10 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
 - When the owner gives a project another default machine, what they approved for the old one counts for the new one,
   started and finished tasks included (`approveDefaultMachine`). A held task is where it was sent, so another default
   changes nothing for it. Only the owner
-  [reassigns](fleet.md#reassigning-a-task) it (`assertMayReassign`), which is then the machine they approved.
+  [reassigns](fleet.md#reassigning-a-task) it (`assertMayReassign`), which is then the machine they approved. The same
+  goes for an epic's machine, for its tasks that follow it (`approveEpicMachine`).
+- [Any machine](fleet.md#any-machine) is approved as a machine is: the machine the board then picks, or picks again after
+  one dropped out, changes nothing that was approved.
 - A move that [waits for a held task](fleet.md#archiving-deleting-and-moving-a-held-task) is made as whoever asked for it
   (`held_intents.requester_json`), not as whoever takes the task back.
 
@@ -684,7 +692,8 @@ task, so no machine holds them. Each runs on the project's machine
 | Other people's pull requests | The machine's own Sail | The project's |
 
 `services/workPlaces.ts` answers where. Nothing picks a machine for the owner: without a choice nothing runs, no run is recorded and
-the Sail page says **Choose a machine**. A project with no repository address, such as General, has none to choose, as no machine
+the Sail page says **Choose a machine**. A project whose tasks run on [Any machine](fleet.md#any-machine) is no
+different: that pick is for tasks only, and the page says so. A project with no repository address, such as General, has none to choose, as no machine
 can clone it.
 
 **One machine at a time.** `sail_work` holds which machine has each automation in each project. A machine's config lists what is
