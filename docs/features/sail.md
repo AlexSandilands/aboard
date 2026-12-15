@@ -137,6 +137,10 @@ Engine-wide settings are one `sailEngine` key in the `settings` table, and Pause
 | `worktreeRetentionDays` | 7              | Days a finished headless run's worktree is kept when its PR hasn't merged |
 | `agentDefaults`        | auto, $5, 60 min, T3's default | What agent automations run with unless they override it ([below](#agent-defaults)) |
 
+**On a server with several boards** a machine's limits are for all its boards together, and a board may set lower numbers
+or quiet hours of its own under them; boards take turns when the machine is full
+([fleet](fleet.md#a-machine-for-several-boards)).
+
 **On connected machines.** A machine that runs Sail for the tasks it holds has its own max concurrent, daily caps
 and quiet hours (`SailLimits`), set behind **Limits for** in Settings → Sail → Limits & safety; until set it
 goes by the board's. Each server's limits count only the runs it made: the board's caps leave out the runs replayed

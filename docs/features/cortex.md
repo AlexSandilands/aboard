@@ -482,6 +482,11 @@ one, so adding one by address, pairing code or SSH is refused with a `CONFLICT` 
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
 owner, by the same rules as on a board at home. A deploy isn't that: the server starts counting again when it starts.
 
+With several boards, one machine works for all of them over its one connection, with a store for each, shared limits and
+a switch per board ([a machine for several boards](fleet.md#a-machine-for-several-boards)). The Boards page also lists
+the boards on each machine's own computer, which the signed-in owner can change there while it is online
+([fleet](fleet.md#the-boards-on-a-machines-computer)).
+
 ### What needs a runner
 
 Anything that uses the user's own computer answers `NEEDS_RUNNER` (HTTP 409), and the message names what was asked

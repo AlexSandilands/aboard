@@ -1,6 +1,6 @@
 # Fleet
 
-Board tasks: #179, #180, #181, #12, #182, #183, #184, #185, #188, in epic #178 (run tasks on another machine); #343 in epic #357.
+Board tasks: #179, #180, #181, #12, #182, #183, #184, #185, #188, in epic #178 (run tasks on another machine); #343 and #E3 in epic #357.
 
 The machines a board connects to are its **Fleet**; a single one is called a machine. A task can be set to run on one
 of them, a server or a second computer. That machine
@@ -1325,6 +1325,9 @@ when the machine has room.
 A machine can have a **note** (`fleet.note`, up to 120 characters, e.g. "strong GPU"), edited in its card in Settings,
 Fleet. The Run on picker and `list_machines` show it. It is only words: nothing routes a task by it.
 
+On a server with several boards the machine's limits are those of all its boards, and the table on its card has them
+with each board's own ([a machine for several boards](#a-machine-for-several-boards)).
+
 On a cloud board each machine also has its own **tasks at once** (Sail's `maxConcurrent`), editable in its card and in
 the Run on picker. Both write the machine's Sail limits (`PUT /api/sail/fleet/:id/limits`), which the board stores and
 sends to the machine with the rest of its [Sail settings](#sail-on-the-machine); the machine's own engine holds to it
@@ -2451,6 +2454,58 @@ On every poll the board tells the runner its prefix and the highest number it ha
 not by machine, so a machine reinstalled with an empty data dir and connected under its old prefix carries on
 where the old one stopped. The first prefixed task to arrive fixes the machine's prefix (`prefixFixed`).
 
+### A machine for several boards
+
+A server with [several boards](boards.md) has one list of machines, and each works for every board
+([ADR 0037](../decisions/0037-a-machine-works-for-every-board-of-one-server.md)). Nobody connects or pairs again.
+
+**The server's list.** What is the machine's (its name, note, routes, credential or token, contact, limits) is in
+`server.sqlite` (`machines`, `db/repos/serverMachines.ts`), written by whichever board changed it and copied to the others
+(`boards/machines.ts`). Each board keeps a row with the same id in its own `fleet` table, which its held tasks, its sync
+position and its runs point at, with its own prefix and what it last heard. One connection carries every board's calls.
+
+**A store for each board on the machine** (`runner/stores.ts`). The machine knows the server by the board it was paired
+or joined with (`known_as`): that board calls it as before, and every other board under `/b/<board id>/`, which the
+runner's front door gives to that board's store, `<runner data dir>/boards/<board id>/`, made by its first call. So a
+task's number, its project and its worktrees are one board's alone, and two boards can both have an `#E12` there.
+What is the machine's is done once: logins, T3 Code, its name, updates (which wait for every store's runs). A runner
+from before this (without `boards`) works for the board it was paired with only; every other board says it needs an
+update. A board that is deleted has each machine drop its store (`DELETE /fleet/stores/:boardId`), refused while that
+store still holds a task; a machine offline then keeps it.
+
+**Which boards it works for.** Every board, a new one too, until the user switches one off on the machine's card
+(`PUT /api/fleet/:id/boards/:boardId {on}`, `machine_boards.off_at`). Off, it takes nothing new from that board (the
+wait reason `not-for-board`) and finishes what it holds for it, which comes back as usual.
+
+**Limits.** The machine's limits are for all its boards together (`machines.sail_limits_json`; null follows the
+default board's Sail limits). A board can set its own under them (`machine_boards.sail_limits_json`, `SailLimitsOverride`):
+tasks at once and the daily caps can only be lower and still count towards the machine's, and its own quiet hours
+replace the machine's (`boardLimitsOn`). Both are edited in the table on the machine's card. When the machine is full,
+boards take turns: while another board has work waiting for it, a board takes no more than its share
+(`roomOnMachine` in `sail/limits.ts`). The runner counts what its other stores use (`runner/share.ts`), and the server
+what the other boards have taken of the machine (`boards/machineShare.ts`), so Start planned and `machineAgentHold` see
+all of it.
+
+**Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
+store of the task it names, else of its project, else of its folder (`runner/route.ts`); a number two stores share, or a
+folder two boards' projects share, is refused with both ids, never guessed. A run's own MCP address is its store's.
+
+#### The boards on a machine's computer
+
+A machine also reports the boards on its own computer: those of the desktop app's server, of its service's local
+server, or of the board it is part of (`runner/localBoards.ts`: in its process, or the desktop app's by its
+`server.json`). It answers `GET /fleet/boards` (capability `manageBoards`), which the server reads at most once a
+minute while the machine is connected and keeps (`machines.boards_json`), so an offline machine's boards are still
+listed, with when it was last seen (`Machine.localBoards`).
+
+The owner may make, rename, recolour, archive, restore and delete them while the machine is online:
+`POST /api/fleet/:id/local-boards` (`LocalBoardChange`) for the server, which calls `POST`, `PATCH`, `…/archive`,
+`…/restore` and `DELETE` under `/fleet/boards` on the machine. The machine makes each change through that server's own
+rules (agents at work, the last board, the typed name, uncommitted worktrees) and answers with its boards as they are
+then. Only the owner: the signed-in browser on a cloud server, a page of the server on a computer (`boardsOwnerOnly`);
+no program's credential and no tool. A machine that is offline, too old, or has no board server running refuses with
+why. A board there can't be opened from here; that is the desktop app's.
+
 ### A board that is also a runner
 
 One install can play both roles: a laptop with its own board can also run tasks for another board
@@ -2722,6 +2777,10 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/service/definitions.ts` | The systemd unit and launchd plist                                   |
 | `packages/contracts/src/runnerInstall.ts` | The release's file names and URL, and the install script            |
 | `apps/server/src/services/fleet.ts`  | The machines a board is connected to, as stored; prefixes            |
+| `apps/server/src/boards/machines.ts`, `db/repos/serverMachines.ts` | The server's list of machines, which boards each works for, its limits and the boards on its computer (ADR 0037) |
+| `apps/server/src/runner/stores.ts`, `route.ts`, `share.ts` | A store for each board on the runner, which store an agent's call is for, what the other stores use of the machine |
+| `apps/server/src/runner/localBoards.ts` | The boards on the machine's own computer, in its process or the desktop app's |
+| `packages/contracts/src/machineBoards.ts`, `sailLimits.ts` | `/fleet/boards` and the owner's changes; a board's own limits under the machine's |
 | `apps/server/src/integrations/fleet/index.ts` | Connecting, the install job, one link per machine, status and update requests |
 | `apps/server/src/integrations/fleet/bootstrap.ts` | The install over SSH and what it prints                  |
 | `apps/server/src/integrations/fleet/ssh.ts`, `tunnel.ts` | `ssh`'s arguments and failures; opening a route   |

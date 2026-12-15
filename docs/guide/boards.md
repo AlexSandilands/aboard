@@ -37,7 +37,13 @@ Limits on how many agents run at once count every board on the same computer, si
 
 ## Machines
 
-A machine in your [Fleet](fleet.md) works for one board, the one you added it on. It can't work for two yet.
+A machine in your [Fleet](fleet.md) works for every board, a new one too, and runs their tasks at the same time. You add
+it once, on any board. To keep a board's tasks off it, open the machine on the Fleet page and switch that board off in
+its table: it takes nothing new from that board and finishes what it already has.
+
+The machine's limits (tasks at once, runs and spend a day, quiet hours) are for all its boards together. In the same
+table a board can have lower numbers of its own, or quiet hours of its own instead of the machine's; an empty cell
+follows the machine. When the machine is full, the boards take turns.
 
 ## The Boards page
 
@@ -52,6 +58,17 @@ can't archive your last board, or one that agents are at work for.
 worktrees in the board's folder for good, so it asks you to type the board's name. While a worktree has changes that
 aren't committed, it says which and deletes nothing. A backup on GitHub stays where it is, and the bucket of a server you host
 keeps its copy for seven more days.
+
+### Boards on your other machines
+
+Below this server's boards, the page lists the boards stored on each connected machine's own computer: in the desktop
+app there, or the board its service runs. While the machine is online you can make a board there, rename it, change its
+colour, archive, restore or delete it; every question names the machine, and the machine checks its own rules, so it
+refuses to archive a board its agents are working for. A machine that is offline is grayed out with when it was last
+seen, and nothing in it can be changed until it is back. You can't open those boards from here: open them on that
+computer.
+
+Only you can do this, from the page: an agent's or a machine's credential can't.
 
 ### A board that can't be opened
 
