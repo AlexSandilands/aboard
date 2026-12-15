@@ -845,12 +845,10 @@ describe("review threads", () => {
         },
       ],
     });
-    await github.resolveReviewThread("github.com", "T1");
+    await github.resolveReviewThread(ref, "T1");
     expect(gh.mutations).toEqual([{ operation: "ResolveReviewThread", input: { threadId: "T1" } }]);
     expect((await github.reviewThreads(ref)).threads).toEqual([]);
-    await expect(github.resolveReviewThread("github.com", "nope")).rejects.toThrow(
-      /GitHub couldn't resolve the review thread/,
-    );
+    await expect(github.resolveReviewThread(ref, "nope")).rejects.toThrow(/GitHub couldn't resolve the review thread/);
   });
 });
 

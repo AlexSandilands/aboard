@@ -52,6 +52,7 @@ import { createBackupKeys, createCloudBackup, type CloudBackup } from "./cloudBa
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
 import { createGitHosts, gitHostActions, gitHostIssues, type GitHostActions } from "./gitHosts.ts";
+import { createGithubApp, githubAppLogin, githubRepositories } from "./githubApp.ts";
 import { createGithubHost } from "./githubHost.ts";
 import { createRepoUrls } from "./gitRemote.ts";
 import { createRepositoryAddresses } from "./repositoryAddresses.ts";
@@ -279,10 +280,25 @@ export interface IntegrationOverrides {
 
 /** Builds the git hosts (GitHub: GraphQL with a gh token) and T3 Code integrations, the review watchdog, backup and Sail. */
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
+  // A cloud server reaches GitHub through its own app, shared by every board on it; a board elsewhere through gh
+  // (ADR 0034).
+  const githubApp =
+    deps.config.role === "cortex"
+      ? createGithubApp({
+          secrets: {
+            get: (name) => deps.services().serverSecrets.get(name),
+            set: (name, value) => deps.services().serverSecrets.set(name, value),
+            remove: (name) => deps.services().serverSecrets.remove(name),
+          },
+          repositories: () => githubRepositories(deps.services().projects.list({ includeArchived: true })),
+          ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
+        })
+      : null;
   const github = createGithubHost({
     ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
     ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
+    ...(githubApp ? { login: githubAppLogin(githubApp) } : {}),
   });
   const hosts = createGitHosts([github]);
   const poller = createPrPoller({
@@ -1076,6 +1092,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const integrations: Integrations = {
     t3Status: () => t3.status(),
     gitHostStatuses: () => hosts.statuses(),
+    githubApp,
     prHostHoldsTasks: (host) => hosts.holdsTasks(host),
     prAgentHints: (pr) => hosts.agentHints(pr),
     runTools,

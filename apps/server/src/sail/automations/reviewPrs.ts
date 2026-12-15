@@ -479,7 +479,7 @@ export async function resolveConfirmedThreads(
   let resolved = 0;
   for (const thread of targets) {
     try {
-      await gitHosts.resolveReviewThread(ref.host, thread.id);
+      await gitHosts.resolveReviewThread(ref, thread.id);
       resolved += 1;
     } catch {
       // Left open: the next round sees it and can report it again.

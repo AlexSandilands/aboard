@@ -484,6 +484,12 @@ export interface GitHostCapabilities {
  * makes. A method for a host the CLI isn't signed in to throws an AppError saying how to sign in. Failures are
  * GitHostError (or AppError), with messages safe to show.
  */
+/** The repository a call is about (`owner/name`) and its host: what a cloud server's app token is asked for. */
+export interface RepoAt {
+  host: string;
+  repo: string;
+}
+
 export interface GitHost extends GitHostReads, GitHostCi {
   readonly kind: GitHostKind;
   readonly definition: GitHostDefinition;
@@ -563,11 +569,11 @@ export interface GitHost extends GitHostReads, GitHostCi {
   /** Posts a conversation comment on the PR as the signed-in account. */
   postComment(ref: PrRef, body: string): Promise<PostedComment>;
   /** Replaces the text of a conversation comment the signed-in account posted. */
-  editComment(host: string, nodeId: string, body: string): Promise<PostedComment>;
+  editComment(at: RepoAt, nodeId: string, body: string): Promise<PostedComment>;
   /** Replies on a review thread as the signed-in account. */
-  replyOnThread(host: string, threadId: string, body: string): Promise<void>;
+  replyOnThread(at: RepoAt, threadId: string, body: string): Promise<void>;
   /** Resolves one review thread as the signed-in account. Throws AppError. */
-  resolveReviewThread(host: string, threadId: string): Promise<void>;
+  resolveReviewThread(at: RepoAt, threadId: string): Promise<void>;
   /** The open PR from `head` into the default branch, opened as a draft when there is none. Never merged. */
   ensurePr(input: EpicPrInput): Promise<{ number: number; url: string; created: boolean }>;
   /**

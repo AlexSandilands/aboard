@@ -25,7 +25,7 @@ function fakeRest(routes: Record<string, unknown>) {
   return {
     calls,
     api: {
-      rest: async (host: string, path: string) => {
+      rest: async ({ host }: { host: string }, path: string) => {
         calls.push(`${host}${path}`);
         const [base, query = ""] = path.split("?");
         const answer = routes[base!];
@@ -60,14 +60,18 @@ describe("GithubApi.rest", () => {
     };
     const tokens = createGhTokens({ runGh: async () => "secret-ish\n" });
     const api = createGithubApi({ tokens, fetch });
-    expect(await api.rest("git.example.org", "/repos/a/b")).toEqual({ ok: true });
+    expect(await api.rest({ host: "git.example.org", repo: "a/b" }, "/repos/a/b")).toEqual({ ok: true });
     expect(seen[0]).toEqual({
       url: "https://git.example.org/api/v3/repos/a/b",
       method: "GET",
       auth: "bearer secret-ish",
     });
-    await expect(api.rest("github.com", "/missing")).rejects.toMatchObject({ kind: "not_found" });
-    await expect(api.rest("github.com", "/limited")).rejects.toMatchObject({ kind: "rate_limited" });
+    await expect(api.rest({ host: "github.com", repo: "a/b" }, "/missing")).rejects.toMatchObject({
+      kind: "not_found",
+    });
+    await expect(api.rest({ host: "github.com", repo: "a/b" }, "/limited")).rejects.toMatchObject({
+      kind: "rate_limited",
+    });
   });
 });
 

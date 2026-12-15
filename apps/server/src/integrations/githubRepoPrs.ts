@@ -1,7 +1,7 @@
 import type { PrRef } from "@repo/contracts";
 import { z } from "zod";
 import type { OpenPrListing, PostedComment, RepoPr } from "./gitHost.ts";
-import type { GithubApi } from "./githubApi.ts";
+import type { GithubApi, GithubAt } from "./githubApi.ts";
 
 // GitHub's side of Review PRs' other-people's-PRs source (docs/features/sail.md#other-peoples-prs): the open PRs of
 // a repository, one PR read in full (history, threads, checks), whether a push changed anything the author wrote, and
@@ -429,7 +429,7 @@ export function createGithubRepoPrs(api: GithubApi) {
    * without them.
    */
   const requiredContexts = async (host: string, repo: string, branch: string): Promise<string[]> => {
-    const raw = await api.rest(host, `/repos/${repoPath(repo)}/rules/branches/${encodeURIComponent(branch)}`);
+    const raw = await api.rest({ host, repo }, `/repos/${repoPath(repo)}/rules/branches/${encodeURIComponent(branch)}`);
     const rules = RulesJson.safeParse(raw);
     if (!rules.success) throw new Error("GitHub returned unexpected branch rules");
     return [
@@ -443,7 +443,7 @@ export function createGithubRepoPrs(api: GithubApi) {
 
   const compare = async (host: string, repo: string, base: string, head: string) => {
     const raw = await api.rest(
-      host,
+      { host, repo },
       `/repos/${repoPath(repo)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
     );
     const parsed = CompareJson.safeParse(raw);
@@ -453,7 +453,7 @@ export function createGithubRepoPrs(api: GithubApi) {
 
   const prNodeId = async (ref: PrRef): Promise<string> => {
     const [owner, name] = splitRepo(ref.repo);
-    const parsed = PrId.safeParse(await api.graphql(ref.host, PR_ID_QUERY, { owner, name, number: ref.number }));
+    const parsed = PrId.safeParse(await api.graphql(ref, PR_ID_QUERY, { owner, name, number: ref.number }));
     if (!parsed.success) throw new Error("GitHub returned an unexpected PR shape");
     return parsed.data.repository.pullRequest.id;
   };
@@ -461,7 +461,7 @@ export function createGithubRepoPrs(api: GithubApi) {
   return {
     async listOpenPrs(host: string, repo: string): Promise<OpenPrListing[]> {
       const [owner, name] = splitRepo(repo);
-      const parsed = OpenPrs.safeParse(await api.graphql(host, OPEN_PRS_QUERY, { owner, name }));
+      const parsed = OpenPrs.safeParse(await api.graphql({ host, repo }, OPEN_PRS_QUERY, { owner, name }));
       if (!parsed.success) throw new Error("GitHub returned an unexpected pull request list");
       return present(parsed.data.repository.pullRequests.nodes).map((n) => ({
         number: n.number,
@@ -472,7 +472,7 @@ export function createGithubRepoPrs(api: GithubApi) {
 
     async readRepoPr(ref: PrRef): Promise<RepoPr> {
       const [owner, name] = splitRepo(ref.repo);
-      const raw = await api.graphql(ref.host, REPO_PR_QUERY, { owner, name, number: ref.number });
+      const raw = await api.graphql(ref, REPO_PR_QUERY, { owner, name, number: ref.number });
       const base = RepoPrData.safeParse(raw);
       const branch = base.success ? base.data.repository.pullRequest.baseRefName : null;
       const required = branch ? await requiredContexts(ref.host, ref.repo, branch) : [];
@@ -510,24 +510,24 @@ export function createGithubRepoPrs(api: GithubApi) {
     async postComment(ref: PrRef, body: string): Promise<PostedComment> {
       const subjectId = await prNodeId(ref);
       const parsed = AddedComment.safeParse(
-        await api.graphql(ref.host, ADD_COMMENT_MUTATION, { input: { subjectId, body } }),
+        await api.graphql(ref, ADD_COMMENT_MUTATION, { input: { subjectId, body } }),
       );
       if (!parsed.success) throw new Error("GitHub returned an unexpected comment shape");
       const node = parsed.data.addComment.commentEdge.node;
       return { id: node.databaseId, nodeId: node.id, url: node.url };
     },
 
-    async editComment(host: string, nodeId: string, body: string): Promise<PostedComment> {
+    async editComment(at: GithubAt, nodeId: string, body: string): Promise<PostedComment> {
       const parsed = EditedComment.safeParse(
-        await api.graphql(host, EDIT_COMMENT_MUTATION, { input: { id: nodeId, body } }),
+        await api.graphql(at, EDIT_COMMENT_MUTATION, { input: { id: nodeId, body } }),
       );
       if (!parsed.success) throw new Error("GitHub returned an unexpected comment shape");
       const c = parsed.data.updateIssueComment.issueComment;
       return { id: c.databaseId, nodeId: c.id, url: c.url };
     },
 
-    async replyOnThread(host: string, threadId: string, body: string): Promise<void> {
-      await api.graphql(host, THREAD_REPLY_MUTATION, { input: { pullRequestReviewThreadId: threadId, body } });
+    async replyOnThread(at: GithubAt, threadId: string, body: string): Promise<void> {
+      await api.graphql(at, THREAD_REPLY_MUTATION, { input: { pullRequestReviewThreadId: threadId, body } });
     },
   };
 }

@@ -105,6 +105,8 @@ export interface Services {
   /** Which images are in a cloud server's bucket. */
   imageCopies: ImageCopiesService;
   secrets: SecretsService;
+  /** The same, on the server's own database: what every board on it shares (ADR 0034). */
+  serverSecrets: SecretsService;
   backup: BackupService;
   templates: TemplatesService;
   sail: SailService;

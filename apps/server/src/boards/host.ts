@@ -205,6 +205,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         .find((remote) => remote) ?? null,
     devices: store.devices,
     settings: store.settings,
+    secrets: store.secrets,
     write: (fn) => store.write(fn),
     readOnly: () => {
       const record = store.boards.get(id);
