@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { BOARD_ID_PATTERN, boardBasePath, splitBoardPath } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
@@ -10,7 +10,7 @@ import { createContext } from "../context.ts";
 import type { Db } from "../db/database.ts";
 import { asConnected } from "../http/guard.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
-import { messageOf, type Logger } from "../integrations/util.ts";
+import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { MachinePairing } from "../services/fleetAuth.ts";
 import type { RunnerScope } from "./types.ts";
@@ -124,6 +124,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
             localBoard: () => firstStore.ctx.integrations.runnerHost.localBoard(),
           },
     stores: () => all().map((store) => ({ boardId: store.boardId, services: store.ctx.services })),
+    dropStore: (deleted) => drop(deleted),
   });
 
   const first = createContext(config, overrides, undefined, scopeOf(null));
@@ -182,6 +183,29 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       return null;
     }
   };
+
+  /** Closes and removes a deleted board's store, once nothing of the board is in it. */
+  function drop(boardId: string): string | null {
+    const store = stores.get(boardId);
+    if (store) {
+      const held = store.ctx.services.workingCopies.heldIds().length;
+      if (held > 0) return `It still holds ${held === 1 ? "a task" : `${held} tasks`} of that board`;
+      if (store.ctx.integrations.runnerHost.workInFlight() > 0) return "Work for that board is still going on here";
+      store.stop?.();
+      store.stop = null;
+      stores.delete(boardId);
+      store.ctx.db.close();
+    }
+    failures.delete(boardId);
+    if (inMemory) return null;
+    try {
+      rmSync(folderOf(boardId), { recursive: true, force: true });
+      logInfo(log, "runner", `removed the store of the deleted board ${boardId}`);
+    } catch (error) {
+      log.warn(`[runner] couldn't remove the store of the deleted board ${boardId}: ${messageOf(error)}`);
+    }
+    return null;
+  }
 
   // Those there are already; one that can't be opened says why when its board calls, and the others go on.
   if (!inMemory) {

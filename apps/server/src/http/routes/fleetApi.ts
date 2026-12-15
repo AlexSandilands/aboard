@@ -17,6 +17,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
+  FLEET_STORES_PATH,
   FLEET_UPDATE_PATH,
   FLEET_ATTACHMENTS_PATH,
   MACHINE_ATTACHMENT_FILENAME_HEADER,
@@ -113,7 +114,7 @@ const CAPABILITIES: MachineCapability[] = [
  */
 export function registerFleetApiRoutes(
   app: Hono,
-  { services, integrations, config, instanceId, outward }: AppContext,
+  { services, integrations, config, instanceId, outward, runner }: AppContext,
 ): void {
   const role = config.role ?? "board";
   const hosted = Boolean(config.hostedBy);
@@ -189,6 +190,15 @@ export function registerFleetApiRoutes(
       path: checkout ? shortenHome(checkout, folders.home) : null,
       state: checkout === null ? "not-set-up" : existsSync(checkout) ? "ready" : "missing",
     }));
+  // A board the server deleted: its store here goes too (ADR 0037).
+  app.delete(
+    `${FLEET_STORES_PATH}/:boardId`,
+    handle((c) => {
+      const why = runner?.dropStore(c.req.param("boardId") ?? "") ?? null;
+      if (why) throw new AppError("CONFLICT", why);
+      return noContent(c);
+    }),
+  );
   // What the board shows of this machine, read every half minute while it is connected.
   app.get(
     FLEET_STATUS_PATH,

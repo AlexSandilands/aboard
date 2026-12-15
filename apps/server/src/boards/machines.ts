@@ -62,6 +62,8 @@ export interface SharedMachines {
   boardsOf(machineId: string): MachineBoardState[] | null;
   /** Switches the machine on or off for a board. Off, it finishes what it holds for it and takes nothing new. */
   setWorksFor(machineId: string, boardId: string, on: boolean): void;
+  /** The board was deleted: every machine is told to remove its store of it, now if it can be reached. */
+  boardDeleted(boardId: string): void;
 }
 
 export interface SharedMachinesDeps {
@@ -238,6 +240,18 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       if (boards.length < 2) return null;
       const off = repo.offBoards(machineId);
       return boards.map(({ id }) => ({ id, name: deps.nameOf(id), on: !off.has(id) }));
+    },
+
+    boardDeleted(boardId) {
+      store.write(() => repo.forgetBoard(boardId));
+      const by = deps.running()[0];
+      if (!by) return;
+      for (const machine of repo.all()) {
+        // One that can't be reached now keeps the store, which no board uses any more.
+        by.ctx.integrations.fleet
+          .dropStore(machine.id, boardId)
+          .catch((error: unknown) => log.warn(`[fleet] ${machine.name}: ${messageOf(error)}`));
+      }
     },
 
     setWorksFor(machineId, boardId, on) {

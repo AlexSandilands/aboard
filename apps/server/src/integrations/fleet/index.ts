@@ -13,6 +13,7 @@ import {
   FLEET_PAIR_PATH,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
+  FLEET_STORES_PATH,
   FLEET_UPDATE_PATH,
   MachineStatus,
   MachineUpdateState,
@@ -192,6 +193,11 @@ export interface FleetIntegration {
    * what it holds for it, which comes back as usual. Throws NOT_FOUND, and CONFLICT on a server with one board.
    */
   setForBoard(id: string, boardId: string, input: MachineBoardInput): Machine;
+  /**
+   * Tells the machine the server deleted a board, so that it removes its store of it. Nothing for a machine from
+   * before stores, which has none. Throws CONFLICT when it can't be reached or refuses, with why.
+   */
+  dropStore(id: string, boardId: string): Promise<void>;
   start(): void;
   stop(): void;
 }
@@ -315,7 +321,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const fleet = () => deps.services().fleet;
   /** The path of a call for this board's store on the machine. What is the machine's is never a board's. */
   const addressed = (machine: MachineRecord, path: string): string => {
-    if (MACHINE_WIDE_PATHS.has(path.split("?")[0]!)) return path;
+    const bare = path.split("?")[0]!;
+    if (MACHINE_WIDE_PATHS.has(bare) || bare.startsWith(`${FLEET_STORES_PATH}/`)) return path;
     const why = notForThisBoard(machine);
     if (why) throw new AppError("CONFLICT", why);
     return `${deps.addressOn?.(machine) ?? ""}${path}`;
@@ -994,6 +1001,19 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       if (!boards.some((b) => b.id === boardId)) throw new AppError("NOT_FOUND", `Board not found: ${boardId}`);
       deps.boards.set(id, boardId, on);
       return compose(fleet().get(machine.id));
+    },
+
+    async dropStore(id, boardId) {
+      const { machine, entry } = entryOf(id);
+      if (entry.capabilities && !entry.capabilities.includes("boards")) return;
+      const res = await request(id, `${FLEET_STORES_PATH}/${boardId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
+        throw new AppError(
+          "CONFLICT",
+          `${machine.name} kept its store of the board: ${body.success ? body.data.error.message : res.status}`,
+        );
+      }
     },
 
     machinesChanged(id) {

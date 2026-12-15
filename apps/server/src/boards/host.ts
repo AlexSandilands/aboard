@@ -488,7 +488,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
 
     archive: (id) =>
-      inTurn(() => {
+      inTurn(async () => {
         const record = recordOf(id);
         if (record.archivedAt !== null) return listed(record);
         if (running().every((b) => b.record.id === id)) {
@@ -503,6 +503,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             `Agents are at work for "${record.name}"${on}. Wait for them to finish, or stop them first.`,
           );
         }
+        if (ctx) await takeBackHeld(ctx, record.name);
         store.write(() => store.boards.setArchived(id, new Date().toISOString()));
         reopen(id);
         logInfo(log, "boards", `archived ${record.name}`);
@@ -562,7 +563,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         if (record.first) mirror.flush();
         store.write(() => {
           store.boards.delete(record, new Date().toISOString());
-          store.machines.forgetBoard(id);
           // Its machines work for the other boards too, with the same credentials.
           if (machines.ready()) store.devices.moveOfBoard(id, defaultId());
           else store.devices.deleteOfBoard(id);
@@ -573,6 +573,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             log.warn(`[boards] git still lists the worktree ${path}: ${messageOf(error)}`),
           );
         }
+        machines.boardDeleted(id);
         const left = removeBoardFiles(config, record);
         store.boards.setFilesLeft(id, left);
         if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
@@ -704,6 +705,29 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       return record;
     } finally {
       db?.close();
+    }
+  }
+}
+
+/**
+ * Takes back the tasks the board's machines hold, before it is archived: an archived board reads no machine's log, and
+ * its machines would work on for nobody. Refuses, naming them, while a machine that holds some can't be reached.
+ */
+async function takeBackHeld({ services, integrations }: BoardContext, name: string): Promise<void> {
+  const holding = integrations.fleet
+    .list()
+    .machines.filter((machine) => services.holds.forMachine(machine.id).length > 0);
+  const away = holding.filter((machine) => machine.connection !== "connected").map((machine) => machine.name);
+  if (away.length > 0) {
+    throw new AppError(
+      "CONFLICT",
+      `${away.join(" and ")} ${away.length === 1 ? "holds" : "hold"} tasks of "${name}" and can't be reached now. ` +
+        "Take them back on their cards, by force if a machine is gone for good, then archive it.",
+    );
+  }
+  for (const machine of holding) {
+    for (const hold of services.holds.forMachine(machine.id)) {
+      await integrations.fleetSync.release(hold.taskId, {}, "user");
     }
   }
 }

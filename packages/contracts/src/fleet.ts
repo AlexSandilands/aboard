@@ -176,6 +176,11 @@ export type MachineSession = z.infer<typeof MachineSession>;
 // --- What a paired board asks a runner (docs/features/fleet.md#status-and-logins) ---
 
 export const FLEET_STATUS_PATH = "/fleet/status";
+/**
+ * `DELETE /fleet/stores/:boardId`: the server deleted that board, so the machine removes its store of it (ADR 0037).
+ * The machine's, not a board's: sent without a board in front. 409 while the store still holds a task of the board.
+ */
+export const FLEET_STORES_PATH = "/fleet/stores";
 /** Never moves: a board sends it to a runner of another protocol version, to end the mismatch. */
 export const FLEET_UPDATE_PATH = "/machine/update";
 

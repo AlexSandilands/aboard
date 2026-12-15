@@ -14,7 +14,7 @@ import { withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore } from "./store.ts";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 
 // The machines of a server with several boards (ADR 0037): one list, one connection, a store for each board there.
 
@@ -187,6 +187,50 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await until(() =>
       expect(machinesOn(boardCtx(server, third))[0]).toMatchObject({ id: machine.id, worksHere: true }),
     );
+  });
+
+  it("takes its tasks back when their board is archived, and drops its store of a board that is deleted", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const spare = (await server.boards!.create({ name: "Spare", color: 4 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const machine = await until(() => {
+      const [found] = machinesOn(boardCtx(server, side));
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    const handOver = async (boardId: string, title: string) => {
+      const ctx = boardCtx(server, boardId);
+      const project = ctx.services.projects.create({ title: "Errands" });
+      const task = ctx.services.tasks.create({ projectId: project.id, title, plan });
+      await ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
+      return task;
+    };
+    const held = await handOver(side, "Held there");
+    const storeFolder = join((runner.ctx.config as Config).homeDir, "boards", side);
+    expect(existsSync(storeFolder)).toBe(true);
+
+    await server.boards!.archive(side);
+    // Back on the board, and nothing of it left there.
+    const archived = boardCtx(server, side);
+    expect(archived.services.holds.get(held.id)).toBeNull();
+    expect(storeOf(runner, side).services.workingCopies.heldIds()).toEqual([]);
+
+    await server.boards!.delete(side, "Side");
+    await until(() => expect(existsSync(storeFolder)).toBe(false));
+    expect(runner.contexts().some((ctx) => ctx.config.basePath === `/b/${side}`)).toBe(false);
+
+    // One whose machine can't be reached keeps its tasks, and says which machine has them.
+    await handOver(spare, "Held while away");
+    await runner.close();
+    await until(() => expect(machinesOn(boardCtx(server, spare))[0]?.connection).not.toBe("connected"));
+    await expect(server.boards!.archive(spare)).rejects.toThrow(`${machine.name} holds tasks of "Spare"`);
   });
 
   it("puts every board's machines on the server's list at the upgrade, each still known by the board it was paired with", async () => {

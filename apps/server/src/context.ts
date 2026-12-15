@@ -195,6 +195,7 @@ function wire(
       : config,
     instanceId,
     ...(server ? { server } : {}),
+    ...(runner ? { runner } : {}),
     ...(signInProvider ? { signInProvider } : {}),
   };
 }

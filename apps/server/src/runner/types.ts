@@ -16,4 +16,9 @@ export interface RunnerScope {
   machine: { updater: SelfUpdater; localBoard: () => LocalBoard | null } | null;
   /** Every store that is open, this one too, for what is counted across them. */
   stores(): Array<{ boardId: string | null; services: Services }>;
+  /**
+   * Removes the store of a board the server deleted, with its folder; nothing for one there is none of, or the first.
+   * The reason it can't while it still holds a task of that board or works for it.
+   */
+  dropStore(boardId: string): string | null;
 }
