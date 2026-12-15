@@ -134,8 +134,9 @@ export function loadSignIn(
   if (known === "tailscale" && (proxy !== "tailscale" || bind !== "loopback")) {
     // Only `tailscale serve` on this computer says who is at the browser; anything else could say it instead.
     throw new Error(
-      `${variable}=tailscale needs ${brandEnv("PROXY")}=tailscale and no ${brandEnv("BIND")}: it believes the login ` +
-        "`tailscale serve` names, so the server may only be reached through it",
+      `${variable}=tailscale needs ${brandEnv("PROXY")}=tailscale and ${brandEnv("BIND")}=loopback (unset, or set so ` +
+        "in the image, with the host's network): it believes the login `tailscale serve` names, so the server may only " +
+        "be reached through it",
     );
   }
 
