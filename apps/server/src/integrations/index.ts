@@ -998,6 +998,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         remote: () => remoteWork,
         runGit: overrides.sailGit ?? defaultRunGit,
         inCloud: isCortex,
+        ...(isCortex ? { pick: (taskId: string) => pickFor(deps.services(), fleet, taskId, new Date()) } : {}),
         ...(overrides.log ? { log: overrides.log } : {}),
       });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.
@@ -1395,6 +1396,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       return launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), checkHere, moveTo);
     },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
+    machinePickNow: (taskId) => launchOn.pickNow(taskId),
     chooseRunOn: (taskId, runOn, actor) => launchOn.choose(taskId, runOn, actor),
     startT3ProjectThread: (projectId, input, title) => t3.startProjectThread(projectId, input, title),
     async startT3PlanningThread(projectId, { taskIds, ...input }, actor) {
@@ -1484,6 +1486,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const moving = launchOn.move(taskId, moveTo);
       return (moving ? moving.to : (remoteWork.holder(taskId) ?? launchOn.target(taskId))) !== null;
     },
+    unpicked: (taskId) => (remoteWork.holder(taskId) ? null : launchOn.unpicked(taskId)),
     isFollowUp: (taskId, followUp) => isFollowUpThread(deps.services().tasks.summary(taskId).status, followUp),
     handoffTarget: (handoffId) => customHandoffs.get(handoffId).target,
     approveStart: (taskId, seen) => deps.services().approvals.start(taskId, { seen }),

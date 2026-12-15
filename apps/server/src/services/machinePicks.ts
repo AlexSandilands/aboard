@@ -96,7 +96,10 @@ export function createMachinePicksService(core: Core): MachinePicksService {
     failed(taskId, machineId) {
       core.write((fx) => {
         const pick = repos.machinePicks.get(taskId);
-        if (pick?.machineId !== machineId || pick.goAheadAt) return;
+        if (pick?.machineId !== machineId) return;
+        // A machine that holds the task with its go-ahead may have started it: that pick stands. One given with the
+        // user's own start whose hand-over never came about doesn't.
+        if (pick.goAheadAt && repos.holds.get(taskId)?.machineId === machineId) return;
         repos.machinePicks.put({ ...pick, machineId: null });
         fx.task(taskId);
       });

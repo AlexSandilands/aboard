@@ -84,6 +84,7 @@ export const CLOUD_STANDS = {
   setEpicDelivery: HERE,
   t3LaunchOptions: PARTLY,
   moveCheck: PARTLY,
+  machinePickNow: HERE,
   chooseRunOn: HERE,
   t3ProjectLaunchOptions: { rejects: THREAD },
   t3ModelCatalog: { rejects: T3 },
@@ -177,6 +178,8 @@ export interface CloudLookups {
    * one it is set to run on (`moveTo` as at a launch).
    */
   onMachine: (taskId: string, moveTo?: string | null) => boolean;
+  /** Why a task on Any machine has no machine to start on now; null when it isn't on Any machine or one can take it. */
+  unpicked: (taskId: string) => string | null;
   /** Whether the thread only asks about finished work, which never moves the task. */
   isFollowUp: (taskId: string, followUp: boolean | undefined) => boolean;
   handoffTarget: (handoffId: string) => CustomHandoff["target"];
@@ -191,12 +194,17 @@ export interface CloudLookups {
 
 /** `all` as the cortex role has it: what needs a computer goes to a connected machine, or answers NEEDS_RUNNER. */
 export function inTheCloud(all: Integrations, look: CloudLookups): Integrations {
+  /** On Any machine with none able to take it: why, not to choose a machine (fleet.md#any-machine). */
+  const noMachine = (taskId: string, what: string) => {
+    const why = look.unpicked(taskId);
+    return why ? new AppError("CONFLICT", why) : needsRunner(what, CHOOSE_MACHINE);
+  };
   const assertThreadOnMachine = (taskId: string, moveTo?: string | null) => {
-    if (!look.onMachine(taskId, moveTo)) throw needsRunner(THREAD, CHOOSE_MACHINE);
+    if (!look.onMachine(taskId, moveTo)) throw noMachine(taskId, THREAD);
   };
   /** A session starts on the machine with the task, which starts it by itself in tmux there. */
   const assertSessionOnMachine = (taskId: string, moveTo?: string | null) => {
-    if (!look.onMachine(taskId, moveTo)) throw needsRunner(SESSION, CHOOSE_MACHINE);
+    if (!look.onMachine(taskId, moveTo)) throw noMachine(taskId, SESSION);
   };
   const partly: Pick<Integrations, PartlyKey> = {
     // The server can't reach a computer at home, nor log in to one over SSH: a machine opens the connection (ADR 0027).

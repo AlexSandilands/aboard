@@ -20,11 +20,26 @@ afterEach(() => {
 const COPIED = { title: "App", remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app" };
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 
+/** The machine's processes: a login shell that finds tmux and claude, and tmux that starts what it is asked to. */
+function machineProcesses() {
+  const started: string[] = [];
+  const run = (file: string, args: readonly string[]) => {
+    if (file === "sh")
+      return Promise.resolve({ code: 0, stdout: "tmux\t/usr/bin/tmux\nclaude\t/usr/bin/claude", stderr: "" });
+    if (args.includes("new-session")) started.push(args[args.indexOf("-s") + 1]!);
+    if (args.includes("has-session")) return Promise.resolve({ code: 1, stdout: "", stderr: "no session" });
+    return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+  };
+  return { started, run };
+}
+
 async function setup() {
+  const processes = machineProcesses();
   const pair = await createBoardAndRunner({
     boardRole: "cortex",
     // Signed in to Claude, so an agent can start there.
     runner: {
+      detachedSessions: { platform: "linux", run: processes.run },
       runnerHost: {
         logins: {
           find: (command: string) => `/usr/bin/${command}`,
@@ -59,7 +74,16 @@ async function setup() {
     await pair.sync();
     return answer;
   };
-  return { ...pair, project, task, pick, start, askGoAhead };
+  /** A CLI session the user starts on the task from the hand-off window. */
+  const startSession = () =>
+    asOwner(() =>
+      board.integrations.startSession(
+        task.id,
+        { harness: "claude-code", mode: "work", prompt: "Do the work", model: null, workspace: { mode: "current" } },
+        "user",
+      ),
+    );
+  return { ...pair, project, task, pick, start, askGoAhead, startSession, processes };
 }
 
 describe("Any machine on a cloud board", () => {
@@ -146,6 +170,36 @@ describe("Any machine on a cloud board", () => {
     await expect(start(() => picked)).rejects.toThrow(/couldn't take it.*the board picks again/);
     expect(board.services.holds.get(task.id)).toBeNull();
     expect(board.services.machinePicks.standing(task.id)).toBeNull();
+  });
+});
+
+describe("Any machine when the user starts a session", () => {
+  it("picks the machine as the session starts, and the user's own start is its go-ahead", async () => {
+    const { board, runner, machine, task, startSession, processes } = await setup();
+    // The launch window shows the machine the session would go to; nothing is picked until it starts.
+    const options = await asOwner(() => board.integrations.sessionLaunchOptions(task.id));
+    expect(options.machine).toEqual({ name: machine.name });
+    expect(board.integrations.machinePickNow(task.id)).toMatchObject({
+      machineId: machine.id,
+      reason: expect.any(String),
+    });
+    expect(board.services.machinePicks.standing(task.id)).toBeNull();
+    const result = await startSession();
+    expect(result).toMatchObject({ launched: true, detached: { machine: machine.name } });
+    expect(processes.started.length).toBe(1);
+    expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+    expect(board.services.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();
+    expect(runner.services.workingCopies.asksGoAhead(task.id)).toBe(false);
+  });
+
+  it("says why when no machine can take the task, and hands nothing over", async () => {
+    const { board, task, link, startSession, processes } = await setup();
+    await link(false);
+    await expect(startSession()).rejects.toThrow(/No machine can take #\d+ now: .*offline/);
+    expect(board.integrations.machinePickNow(task.id)).toMatchObject({ machineId: null });
+    expect(processes.started).toEqual([]);
+    expect(board.services.holds.get(task.id)).toBeNull();
+    expect(board.services.machinePicks.get(task.id)).toBeNull();
   });
 });
 
