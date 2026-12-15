@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, type ServerMoveManifest } from "@repo/contracts";
+import { BRAND, ServerMoveManifest } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardFolder } from "../boards/folders.ts";
 import { migrationNames } from "../db/database.ts";
@@ -91,6 +91,21 @@ describe("a server move's copy", () => {
     const staged = join(dir, "staged");
     assemble(dir, manifest, staged);
     expect(() => checkStaged(staged, manifest)).not.toThrow();
+
+    // A board's database has to be one of the files sent: nothing outside the copy is opened or written into.
+    const elsewhere = {
+      ...manifest,
+      boards: manifest.boards.map((b, i) =>
+        i === 0 ? { ...b, database: manifest.files.find((f) => f.kind === "file")!.path } : b,
+      ),
+    };
+    expect(() => checkStaged(staged, elsewhere)).toThrow(/no database for the board/);
+    expect(
+      ServerMoveManifest.safeParse({
+        ...manifest,
+        boards: manifest.boards.map((b) => ({ ...b, database: "../../outside.sqlite" })),
+      }).success,
+    ).toBe(false);
   });
 
   it("refuses a part that arrived damaged", async () => {

@@ -64,9 +64,13 @@ export function checkStaged(staged: string, manifest: ServerMoveManifest): void 
   } finally {
     server.close();
   }
+  const databases = new Set(manifest.files.filter((f) => f.kind === "database").map((f) => f.path));
   for (const board of manifest.boards) {
     const path = join(staged, board.database);
-    if (!existsSync(path)) throw new AppError("VALIDATION", `The copy has no database for the board "${board.name}"`);
+    // Only a database that was sent and checked above: nothing else is opened, migrated or written into.
+    if (!databases.has(board.database) || !existsSync(path)) {
+      throw new AppError("VALIDATION", `The copy has no database for the board "${board.name}"`);
+    }
     const db = new DatabaseSync(path, { readOnly: true });
     try {
       const tasks = count(db, "SELECT count(*) AS n FROM tasks");

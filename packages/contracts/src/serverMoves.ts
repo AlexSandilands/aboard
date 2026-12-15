@@ -49,13 +49,16 @@ export const SERVER_MOVE_MAX_BYTES = 16 * 1024 * 1024 * 1024;
 /** A server move's id, as it goes into paths. */
 export const ServerMoveId = z.string().regex(/^[a-z0-9]{16}$/);
 
+/** A path in the copy, relative to its data dir and never out of it. */
+const ServerMovePath = z
+  .string()
+  .max(300)
+  .regex(/^(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,100}\/){0,4}[A-Za-z0-9_-][A-Za-z0-9._-]{0,100}$/)
+  .refine((path) => !path.split("/").includes(".."), "no .. in a path");
+
 /** A file of the copy, by its path in the data dir: a database or an image. */
 export const ServerMoveFile = z.object({
-  path: z
-    .string()
-    .max(300)
-    .regex(/^(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,100}\/){0,4}[A-Za-z0-9_-][A-Za-z0-9._-]{0,100}$/)
-    .refine((path) => !path.split("/").includes(".."), "no .. in a path"),
+  path: ServerMovePath,
   // An image or a board's instance id travels as a `file`.
   kind: z.enum(["database", "file"]),
   bytes: z.number().int().min(0),
@@ -70,8 +73,8 @@ export const ServerMoveBoard = z.object({
   name: z.string(),
   /** It ran before the move archived it, and runs again on the new host once it is confirmed. */
   active: z.boolean(),
-  /** Its database's file in the copy. */
-  database: z.string(),
+  /** Its database's file in the copy, one of the manifest's `database` files. */
+  database: ServerMovePath,
   tasks: z.number().int(),
   projects: z.number().int(),
 });
