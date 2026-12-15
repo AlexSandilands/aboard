@@ -161,6 +161,7 @@ export function createApp(ctx: AppContext): Hono {
       devices,
       machines: () => ctx.server?.boards.machines() ?? machinesOf(ctx.integrations),
       credentialRevoked: (id) => (ctx.server?.boards ?? ctx.integrations.fleet).credentialRevoked(id),
+      redirectOf: (id) => ctx.services.connectorAccess.redirectOf(id),
     });
     registerFleetConnectRoute(app, ctx);
     registerFleetJoinRoutes(app, ctx);

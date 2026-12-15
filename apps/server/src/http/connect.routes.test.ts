@@ -4,6 +4,7 @@ import {
   CONNECT_CONFIRM_PATH,
   PROTECTED_RESOURCE_PATH,
   REGISTER_PATH,
+  type DeviceList,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientRefused } from "../integrations/clientMetadata.ts";
@@ -335,11 +336,23 @@ describe("renewing", () => {
     const h = cortex();
     const tokens = await connectApp(h);
     const owner = await signInBrowser(h);
+    const listed = (await (await owner.request("/api/devices")).json()) as DeviceList;
+    expect(listed.devices.find((d) => d.kind === "connector")).toMatchObject({
+      name: "Test App",
+      app: { returnsTo: "app.example.com" },
+    });
+    expect(listed.devices.find((d) => d.kind === "browser")?.app).toBeNull();
     const device = h.services.devices.list().find((d) => d.kind === "connector");
     expect((await owner.request(`/api/devices/${device!.id}`, { method: "DELETE" })).status).toBe(204);
     expect((await mcp(h, tokens.access_token)).status).toBe(401);
     expect(await (await renew(h, tokens.refresh_token)).json()).toMatchObject({ error: "invalid_grant" });
     expect(h.db.prepare("SELECT count(*) AS n FROM connector_tokens").get()).toEqual({ n: 0 });
+  });
+
+  it("opens only the address the key was issued for", async () => {
+    const h = cortex();
+    const tokens = await connectApp(h, { resource: `${TEST_ORIGIN}/b/k3f9x2ab/mcp` });
+    expect((await mcp(h, tokens.access_token)).status).toBe(403);
   });
 
   it("refuses a refresh token given to another app", async () => {

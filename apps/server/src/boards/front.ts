@@ -107,12 +107,13 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
   const { config } = host;
   const core = { server: host.store, now: () => new Date() };
   const devices = createDevicesService(core);
+  const connectorAccess = createConnectorAccess(core, devices);
   const by: GuardedBy = {
     config,
     devices,
     verifyFleetToken: () => null,
     failedSignIns: host.failedSignIns,
-    connectorAccess: createConnectorAccess(core, devices),
+    connectorAccess,
   };
   const app = guardedApp(by);
   registerSignIn(app, by);
@@ -131,6 +132,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     devices,
     machines: host.machines,
     credentialRevoked: host.credentialRevoked,
+    redirectOf: (deviceId) => connectorAccess.redirectOf(deviceId),
   });
   for (const path of ["/api/*", "/mcp", "/mcp/*", "/events", "/fleet/*"]) {
     app.all(path, (c) => errorResponse(c, new AppError(id ? "CONFLICT" : "NOT_FOUND", why)));

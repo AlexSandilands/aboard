@@ -75,8 +75,21 @@ export const DeviceMachine = z.object({
 });
 export type DeviceMachine = z.infer<typeof DeviceMachine>;
 
-/** `machine` is null for the other kinds, and while no machine has joined with it. */
-export const ListedDevice = Device.extend({ machine: DeviceMachine.nullable() });
+/**
+ * An app that connected by signing in (ADR 0034). Its name is the device's, which the app gave and nothing checked;
+ * `returnsTo` is the host its sign-in sent the owner back to, which is what says where it lives.
+ */
+export const ConnectedApp = z.object({ returnsTo: z.string() });
+export type ConnectedApp = z.infer<typeof ConnectedApp>;
+
+/**
+ * `machine` is null for the other kinds, and while no machine has joined with it. `app` is null for every device but a
+ * `connector` an app made by signing in.
+ */
+export const ListedDevice = Device.extend({
+  machine: DeviceMachine.nullable(),
+  app: ConnectedApp.nullable().default(null),
+});
 export type ListedDevice = z.infer<typeof ListedDevice>;
 
 /** `GET /api/devices`. `current` is the browser that asked; null on a board at home, where nobody signs in. */
