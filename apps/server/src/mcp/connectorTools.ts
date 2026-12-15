@@ -103,8 +103,8 @@ function connectorConfig(name: string, config: ToolConfig): ToolConfig {
     ...(askFirst
       ? {
           description:
-            `${config.description ?? ""} Ask the user first, naming the task, and call it only once they have said ` +
-            "yes: the app you run in may not ask for you.",
+            `${config.description ?? ""} Ask the user first, naming the task or automation, and call it only once they ` +
+            "have said yes: the app you run in may not ask for you.",
         }
       : {}),
     annotations: {
