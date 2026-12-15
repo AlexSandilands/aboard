@@ -159,7 +159,7 @@ function DeleteCallout({
         <strong className="font-semibold">
           Delete {board.name} from {place.name}?
         </strong>{" "}
-        {onMachine(place.name)} {deleteText(board, { inCloud: false, bucket: false })}
+        {onMachine(place.name)} {deleteText(board, { inCloud: false, bucket: false, elsewhere: true })}
       </p>
       <div className="flex flex-col gap-1">
         <label htmlFor={fieldId} className="text-xs">

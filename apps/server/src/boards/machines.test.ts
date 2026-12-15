@@ -192,6 +192,43 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     );
   });
 
+  it("goes by the machine alone again for the board that is left running, and keeps what was set for later", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    const machine = await until(() => {
+      const [found] = machinesOn(main);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    main.services.sail.updateEngine({ maxConcurrent: 3 });
+    main.integrations.fleet.setForBoard(machine.id, home, { on: false });
+    main.integrations.fleet.setForBoard(machine.id, home, { limits: { maxConcurrent: 1 } });
+    expect(machinesOn(main)[0]?.worksHere).toBe(false);
+    expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(1);
+
+    // With the other board archived there is no switch or row of its own to show, so none holds it back.
+    await server.boards!.archive(side);
+    expect(machinesOn(main)[0]).toMatchObject({ worksHere: true, boards: null });
+    expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
+    const project = main.services.projects.create({ title: "Errands" });
+    const task = main.services.tasks.create({ projectId: project.id, title: "For it again", plan });
+    await main.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    expect(main.services.holds.get(task.id)?.machineId).toBe(machine.id);
+
+    // Back beside another board, what was set for this one is in force again.
+    await server.boards!.restore(side);
+    expect(machinesOn(main)[0]?.worksHere).toBe(false);
+    expect(main.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(1);
+  });
+
   it("takes its tasks back when their board is archived, and drops its store of a board that is deleted", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();

@@ -1,9 +1,11 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   DEFAULT_SAIL_ENGINE,
   FLEET_PAIR_PATH,
   FLEET_STATUS_PATH,
+  FLEET_STORES_PATH,
   limitsOf,
   taskLabel,
   type PairMachineResult,
@@ -104,6 +106,29 @@ describe("a runner's stores", () => {
     const res = await call(server, FLEET_STATUS_PATH, token);
     expect(res.status).toBe(200);
     expect(server.contexts()).toHaveLength(1);
+  });
+
+  it("removes the store of a deleted board and nothing but a board's store", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "runner-parent-"));
+    cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
+    const keep = join(parent, "keep.txt");
+    writeFileSync(keep, "mine");
+    mkdirSync(join(parent, "home"));
+    const server = await runner({ homeDir: join(parent, "home") });
+    const token = await paired(server);
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
+    const remove = (id: string) =>
+      fetch(`${server.url}${FLEET_STORES_PATH}/${id}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+    // Each would be a folder inside `parent`, made for this test, if the id weren't checked.
+    for (const id of ["..%2F..", "work1234%2F.."]) expect((await remove(id)).status).toBe(409);
+    expect(existsSync(keep)).toBe(true);
+    expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(true);
+    expect((await remove("work1234")).status).toBe(204);
+    expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(false);
   });
 
   it("opens the stores it has at its next start, and the others when one can't be opened", async () => {
@@ -226,5 +251,46 @@ describe("a runner's stores", () => {
     const rest = await fetch(`${server.url}/api/tasks/${theirs.id}`);
     expect(((await rest.json()) as { title: string }).title).toBe("Theirs");
     expect((await fetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`)).status).toBe(409);
+  });
+
+  it("asks the guard before it looks for the board an agent's call names", async () => {
+    const server = await runner({ token: "the-board-token" });
+    const token = await paired(server);
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
+    const [first, second] = server.contexts().map((ctx) => ctx.services);
+    for (const store of [first!, second!]) store.workingCopies.setNumbering("E", 0);
+    const mine = first!.tasks.create({ title: "Mine", projectId: first!.projects.general().id });
+    second!.tasks.create({ title: "Theirs", projectId: second!.projects.general().id });
+
+    const unclear = (headers: Record<string, string>, at = "") =>
+      fetch(`${server.url}${at}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 7,
+          method: "tools/call",
+          params: { name: "get_task", arguments: { task: taskLabel(mine) } },
+        }),
+      });
+    // Without the board's token, or forwarded by a proxy for another computer: refused, and nothing of either task.
+    for (const res of [
+      await unclear({}),
+      await unclear({ authorization: "Bearer the-board-token", "x-forwarded-for": "10.0.0.9" }),
+    ]) {
+      expect([401, 403]).toContain(res.status);
+      const text = await res.text();
+      expect(text).not.toContain("Mine");
+      expect(text).not.toContain(mine.id);
+    }
+    const rest = await fetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`);
+    expect(rest.status).toBe(401);
+    expect(await rest.text()).not.toContain(mine.id);
+    // Nor whether the machine has a store of a board.
+    expect((await fetch(`${server.url}/b/none5678/api/tasks/${mine.id}`)).status).toBe(401);
+    // With it, the unclear call is refused with both ids, as before.
+    const allowed = await unclear({ authorization: "Bearer the-board-token" });
+    expect(allowed.status).toBe(200);
+    expect(await allowed.text()).toContain(mine.id);
   });
 });

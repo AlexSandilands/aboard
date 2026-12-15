@@ -2478,7 +2478,9 @@ store still holds a task; a machine offline then keeps it.
 
 **Which boards it works for.** Every board, a new one too, until the user switches one off on the machine's card
 (`PUT /api/fleet/:id/boards/:boardId {on}`, `machine_boards.off_at`). Off, it takes nothing new from that board (the
-wait reason `not-for-board`) and finishes what it holds for it, which comes back as usual.
+wait reason `not-for-board`) and finishes what it holds for it, which comes back as usual. With only one board running
+there is no table to show the switch or the board's own limits in, so neither applies until another board runs again,
+when both are back as they were (`alone()` in `boards/machines.ts`).
 
 **Limits.** The machine's limits are for all its boards together (`machines.sail_limits_json`; null follows the
 default board's Sail limits). A board can set its own under them (`machine_boards.sail_limits_json`, `SailLimitsOverride`):
@@ -2491,13 +2493,15 @@ all of it.
 
 **Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
 store of the task it names, else of its project, else of its folder (`runner/route.ts`); a number two stores share, or a
-folder two boards' projects share, is refused with both ids, never guessed. A run's own MCP address is its store's.
+folder two boards' projects share, is refused with both ids, never guessed. The front door runs the first store's guard
+before it looks, as that refusal names tasks. A run's own MCP address is its store's.
 
 #### The boards on a machine's computer
 
 A machine also reports the boards on its own computer: those of the desktop app's server, of its service's local
 server, or of the board it is part of (`runner/localBoards.ts`: in its process, or the desktop app's by its
-`server.json`). It answers `GET /fleet/boards` (capability `manageBoards`), which the server reads at most once a
+`server.json`, sending the runner's own token, which a desktop app started with a token needs to be the same). It
+answers `GET /fleet/boards` (capability `manageBoards`), which the server reads at most once a
 minute while the machine is connected and keeps (`machines.boards_json`), so an offline machine's boards are still
 listed, with when it was last seen (`Machine.localBoards`).
 

@@ -63,7 +63,10 @@ export interface SharedMachines {
   takeIn(boards: readonly MachineBoard[], firstBoard: MachineBoard | null): void;
   /** Whether the list is the machines' place yet. Before, a board keeps its own. */
   ready(): boolean;
-  /** Whether the machine takes new work from the board: every board, until it is switched off for one. */
+  /**
+   * Whether the machine takes new work from the board: every board, until it is switched off for one. With one board
+   * running there is no switch to show, so it works for that one whatever was set while there were more.
+   */
   worksFor(machineId: string, boardId: string): boolean;
   /** The boards that run, each with whether the machine works for it; null while there is one. */
   boardsOf(machineId: string): MachineBoardState[] | null;
@@ -78,6 +81,8 @@ export interface SharedMachines {
     machineId: string,
     boardId: string,
   ): { totals: SailLimits | null; ownTotals: boolean; override: SailLimitsOverride | null } | null;
+  /** Tells the machines what their boards go by now, when a board starts or stops running. */
+  boardsChanged(): void;
   /** Sets the machine's limits for every board; null goes back to the default board's. */
   setTotals(machineId: string, limits: SailLimits | null): void;
   /** Sets what a board asks of the machine's limits for itself; null goes back to the machine's. */
@@ -198,6 +203,10 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     }
   };
 
+  // What a board set for itself of a machine (its switch, its own limits) is shown and kept only beside another board.
+  const alone = (): boolean => deps.running().length < 2;
+  let wasAlone = true;
+
   const shared: SharedMachines = {
     identityFor,
     addressOn: (instanceId, board) => {
@@ -280,7 +289,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     ready: () => store.settings.get(TAKEN_IN_KEY) === true,
 
-    worksFor: (machineId, boardId) => !repo.offBoards(machineId).has(boardId),
+    worksFor: (machineId, boardId) => alone() || !repo.offBoards(machineId).has(boardId),
 
     boardsOf(machineId) {
       const boards = deps.running();
@@ -300,8 +309,15 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       return {
         totals: own ?? deps.defaultLimits(),
         ownTotals: own !== null,
-        override: repo.boardLimits(machineId, boardId),
+        // Kept for when the board has company again: alone, it shows only the machine's limits, and goes by them.
+        override: alone() ? null : repo.boardLimits(machineId, boardId),
       };
+    },
+    boardsChanged() {
+      const now = alone();
+      if (now === wasAlone) return;
+      wasAlone = now;
+      for (const machine of repo.all()) limitsChanged(machine.id);
     },
     setTotals(machineId, limits) {
       if (!repo.get(machineId)) return;

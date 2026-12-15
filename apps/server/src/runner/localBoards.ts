@@ -1,5 +1,6 @@
 import {
   ApiErrorBody,
+  brandEnv,
   BOARDS_PATH,
   BoardList,
   type ListedBoard,
@@ -53,9 +54,10 @@ const ANSWER_MS = 30_000;
 
 /**
  * A board server in another process on this computer, at `url`: the desktop app's. Its writes take a page's `Origin`,
- * the server's own, which is what it lets manage boards; nothing but this computer reaches that address.
+ * the server's own, which is what it lets manage boards; nothing but this computer reaches that address. One started with
+ * a token asks for it too: the runner's own, when it was started with the same one.
  */
-export function boardsAt(url: string, fetchImpl: typeof fetch = fetch): LocalBoards {
+export function boardsAt(url: string, token: string | null, fetchImpl: typeof fetch = fetch): LocalBoards {
   const call = async (path: string, method = "GET", body?: unknown): Promise<unknown> => {
     let res: Response;
     try {
@@ -63,6 +65,7 @@ export function boardsAt(url: string, fetchImpl: typeof fetch = fetch): LocalBoa
         method,
         headers: {
           origin: new URL(url).origin,
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -74,6 +77,12 @@ export function boardsAt(url: string, fetchImpl: typeof fetch = fetch): LocalBoa
     const json: unknown = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
       const refused = ApiErrorBody.safeParse(json);
+      if (res.status === 401) {
+        throw new AppError(
+          "CONFLICT",
+          `The board server on this computer was started with a token, and this machine ${token ? "has another" : "has none"}: start it with the same ${brandEnv("TOKEN")}`,
+        );
+      }
       if (refused.success) throw new AppError(refused.data.error.code, refused.data.error.message);
       throw new AppError("CONFLICT", `The board server on this computer answered ${res.status}`);
     }

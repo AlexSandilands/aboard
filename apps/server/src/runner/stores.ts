@@ -8,7 +8,9 @@ import { startWork } from "../boards/runtime.ts";
 import { configWith, type Config } from "../config.ts";
 import { createContext } from "../context.ts";
 import type { Db } from "../db/database.ts";
-import { asConnected } from "../http/guard.ts";
+import { Hono } from "hono";
+import { getPath } from "hono/utils/url";
+import { asConnected, guard } from "../http/guard.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
@@ -133,7 +135,11 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   followMachineSettings(first, () => [...stores.values()].map((store) => store.ctx));
   const firstStore: Store = { boardId: null, ctx: first, fetch: () => notFound("Not ready"), stop: null };
 
-  const folderOf = (boardId: string) => join(config.homeDir, BOARDS_FOLDER, boardId);
+  /** A board's folder here. Anything but a board id is refused: what is in it may be removed. */
+  const folderOf = (boardId: string) => {
+    if (!BOARD_ID_PATTERN.test(boardId)) throw new Error(`"${boardId}" isn't a board id`);
+    return join(config.homeDir, BOARDS_FOLDER, boardId);
+  };
 
   const startStore = (store: Store): void => {
     if (!started || store.stop) return;
@@ -190,6 +196,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
 
   /** Closes and removes a deleted board's store, once nothing of the board is in it. */
   function drop(boardId: string): string | null {
+    if (!BOARD_ID_PATTERN.test(boardId)) return `"${boardId}" isn't a board id, so nothing was removed`;
     const store = stores.get(boardId);
     if (store) {
       const held = store.ctx.services.workingCopies.heldIds().length;
@@ -265,6 +272,24 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     return route.boardId ? (stores.get(route.boardId)?.fetch(request, env) ?? null) : null;
   }
 
+  // The first store's guard, run before the front door picks a store by what a call names: the refusal of an unclear call
+  // names tasks, so nothing that the store's own app would turn away may get one, nor have the stores searched for it.
+  const frontGuard = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path })
+    .use(
+      "*",
+      guard({
+        config,
+        verifyFleetToken: (token) => first.services.fleetAuth.verify(token),
+        verifyDevice: (token) => first.services.devices.verify(token),
+      }),
+    )
+    .all("*", () => new Response(null, { status: 204 }));
+  /** Null when the guard lets the request in, else its refusal. */
+  const refusedAtDoor = async (request: Request, env: unknown): Promise<Response | null> => {
+    const answer = await frontGuard.fetch(request, env);
+    return answer.status === 204 ? null : answer;
+  };
+
   const pairingOf = (request: Request): MachinePairing | null => {
     const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
     return token ? first.services.fleetAuth.verify(token) : null;
@@ -281,8 +306,12 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       const { board, path } = splitBoardPath(new URL(request.url).pathname);
       if (!board) {
         // An agent on this machine at its one address: the call goes to the store of the board it names.
-        const routed = pairing ? null : await routeAgentCall(request, path, env);
-        if (routed) return routed;
+        if (!pairing && stores.size > 0) {
+          const refused = await refusedAtDoor(request, env);
+          if (refused) return refused;
+          const routed = await routeAgentCall(request, path, env);
+          if (routed) return routed;
+        }
         return firstStore.fetch(pairing ? asConnected(request, pairing) : request, env);
       }
       if (isFleetPath(path)) {
@@ -303,7 +332,10 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         }
         return store.fetch(asConnected(withPath(request, path), caller), env);
       }
-      // An agent at work for a board, at the address its run was given.
+      // An agent at work for a board, at the address its run was given. Whether this machine has a store of a board is
+      // for those its guard lets in.
+      const refused = await refusedAtDoor(request, env);
+      if (refused) return refused;
       const store = open(board, false);
       if (!store) return notFound("This machine has no store of that board");
       return store.fetch(withPath(request, path), env);

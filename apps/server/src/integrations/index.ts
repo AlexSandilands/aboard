@@ -1056,7 +1056,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       if (here) return boardsHere(here);
       // The desktop app's, which runs its own server: the service's local server waits while it does.
       const other = deps.config.boardHome ? await runningServer(deps.config.boardHome) : null;
-      return other?.health.role === "board" ? boardsAt(other.url) : null;
+      return other?.health.role === "board" ? boardsAt(other.url, deps.config.token ?? null) : null;
     },
     folders,
     jobs,

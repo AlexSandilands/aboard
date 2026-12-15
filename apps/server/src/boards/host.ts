@@ -235,6 +235,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const atWork = (ctx: BoardContext): number => agentsAtWork(ctx.services, new Date());
   const changed = (): void => {
     for (const { ctx } of runtimes.values()) ctx?.bus.publish({ type: "boards.changed" });
+    machines.boardsChanged();
   };
   const pagePath = (id: string): string => {
     const record = store.boards.get(id);
