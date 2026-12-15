@@ -167,5 +167,7 @@ export function resultLine(result: ProjectMoveResult): string {
 /** Each machine's folder for the project: chosen again on the other board, or why not. */
 export const folderLines = (result: ProjectMoveResult): string[] =>
   result.folders.map(({ machine, done, note }) =>
-    done ? `${machine}: the folder is chosen there too.` : `${machine}: ${note ?? "choose its folder again there."}`,
+    done
+      ? `${machine}: the folder is chosen there too.${note ? ` ${note}` : ""}`
+      : `${machine}: ${note ?? "choose its folder again there."}`,
   );
