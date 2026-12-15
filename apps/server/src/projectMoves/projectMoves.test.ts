@@ -458,6 +458,66 @@ describe("moving a project to another board", () => {
   );
 });
 
+describe("a moved project's folder on machines", () => {
+  /** One machine, laptop, that has the project's folder set up for the board it leaves. */
+  const withMachine = (s: BoardsServer, from: string, to: string, projectId: string) => {
+    const A = ctxOf(s, from);
+    const B = ctxOf(s, to);
+    const machine = { id: "m-1", name: "laptop" };
+    for (const ctx of [A, B]) {
+      vi.spyOn(ctx.integrations.fleet, "list").mockReturnValue({ machines: [machine] } as never);
+    }
+    vi.spyOn(A.integrations.fleet, "checkouts").mockReturnValue([
+      { projectId, title: "App", path: "~/code/app", state: "ready" },
+    ]);
+    vi.spyOn(B.integrations.fleet, "checkouts").mockReturnValue([]);
+    const set = vi.spyOn(B.integrations.machineProjects, "set").mockResolvedValue({ ok: true } as never);
+    const forget = vi.spyOn(A.integrations.machineProjects, "forget").mockResolvedValue(null);
+    return { set, forget };
+  };
+
+  it(
+    "is set up for the new board and forgotten for the old one, so the folder is one board's there",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const { project } = seed(ctxOf(s, main));
+      const { set, forget } = withMachine(s, main, personal, project.id);
+
+      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(set).toHaveBeenCalledWith("m-1", project.id, "~/code/app");
+      expect(forget).toHaveBeenCalledWith("m-1", project.id);
+      expect(set.mock.invocationCallOrder[0]!).toBeLessThan(forget.mock.invocationCallOrder[0]!);
+      expect(result.folders).toEqual([{ machine: "laptop", done: true, note: null }]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "still moves when the machine is too old to forget it, and says to update it",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const { project } = seed(ctxOf(s, main));
+      const { forget } = withMachine(s, main, personal, project.id);
+      forget.mockResolvedValue("laptop runs a version that can't forget a project's folder; update it");
+
+      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(result.folders).toEqual([
+        {
+          machine: "laptop",
+          done: true,
+          note: "laptop runs a version that can't forget a project's folder; update it",
+        },
+      ]);
+      expect(ctxOf(s, personal).services.projects.get(project.id).title).toBe("App");
+    },
+    TIMEOUT.timeout,
+  );
+});
+
 describe("a moved project and the backup", () => {
   it(
     "keeps the pointers in the backup, and an older backup doesn't bring a moved task back here",

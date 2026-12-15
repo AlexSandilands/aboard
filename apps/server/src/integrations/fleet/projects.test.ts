@@ -507,3 +507,56 @@ describe("a project's folder on a machine, in that machine's T3 Code", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("forgetting a project's folder on a machine", () => {
+  const rootedAt = (runner: { services: { projects: { list(): Array<{ workspaceRoot: string | null }> } } }) =>
+    runner.services.projects.list().filter((p) => p.workspaceRoot === join(home, "Projects", "app"));
+
+  it("forgets the mapping and the machine's project, and an unknown one is nothing to forget", async () => {
+    const { machine, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    expect(rootedAt(runner)).toHaveLength(1);
+
+    expect(await projects.forget(machine.id, project.id)).toBeNull();
+    expect(runner.services.workingCopies.checkouts()).toEqual([]);
+    expect(rootedAt(runner)).toEqual([]);
+    // The board's report is read again, so the project reads as not set up there.
+    expect(projects.state(machine.id, project.id)).toBe("not-set-up");
+
+    expect(await projects.forget(machine.id, project.id)).toBeNull();
+    expect(await projects.forget(machine.id, "no-such-project")).toBeNull();
+  });
+
+  it("keeps the folder while the machine holds a task of the project, and says which", async () => {
+    const { board, machine, runner, project, task, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+
+    expect(await projects.forget(machine.id, project.id)).toBe(
+      `engine holds #${task.number} of App, so it keeps the project's folder for now`,
+    );
+    expect(runner.services.workingCopies.checkouts()).toMatchObject([{ boardId: project.id }]);
+    expect(rootedAt(runner)).toHaveLength(1);
+  });
+
+  it("tells the user to update a machine too old to forget one, and doesn't throw", async () => {
+    const { machine, net, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    net.rewrite = (path, res) =>
+      path === `/fleet/projects/${project.id}` ? new Response("404 Not Found", { status: 404 }) : res;
+
+    expect(await projects.forget(machine.id, project.id)).toBe(
+      "engine runs a version that can't forget a project's folder, so an agent there that names only the folder may be refused as working for two boards; update it",
+    );
+  });
+
+  it("forgets it on each machine that had it once the project is deleted on the board", async () => {
+    const { board, machine, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+
+    board.services.projects.delete(project.id);
+    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]));
+    expect(runner.services.workingCopies.checkouts()).toEqual([]);
+    expect(projects.state(machine.id, project.id)).toBe("not-set-up");
+  });
+});

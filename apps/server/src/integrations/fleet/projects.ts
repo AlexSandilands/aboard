@@ -54,6 +54,12 @@ export interface MachineProjects {
   t3(machineId: string, projectId: string): Promise<MachineProjectT3>;
   /** Adds the checkout to the machine's T3 Code, unless it has it already. Throws the machine's sentence. */
   addToT3(machineId: string, projectId: string): Promise<MachineProjectT3>;
+  /**
+   * Tells the machine the board no longer has the project (moved to another board, or deleted), so its folder there
+   * stops being this board's. Never throws: null once it is forgotten (or the machine never had it), otherwise why
+   * not, with what to do (an older machine is to be updated; one holding a task of it, asked again later).
+   */
+  forget(machineId: string, projectId: string): Promise<string | null>;
 }
 
 export function createMachineProjects(deps: {
@@ -71,6 +77,18 @@ export function createMachineProjects(deps: {
   const clones = new Map<string, MachineCloneProgress & { abort: AbortController; finished?: boolean }>();
   const cloneKey = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
+
+  // A project deleted here is forgotten on each machine that reported it; one moved away is forgotten by the move.
+  deps.bus.subscribe((event) => {
+    if (event.type !== "project.deleted") return;
+    for (const machine of deps.fleet.list().machines) {
+      if (!deps.fleet.checkouts(machine.id)?.some((c) => c.projectId === event.projectId)) continue;
+      void (async () => {
+        const note = await forget(machine.id, event.projectId);
+        if (note) log.warn(`[fleet] ${note}`);
+      })();
+    }
+  });
 
   /** The project as a machine knows it, with its repository; throws for one with none, which needs no folder. */
   const copiedOf = async (projectId: string): Promise<CopiedProject & { remote: string; remoteUrl: string }> => {
@@ -185,7 +203,33 @@ export function createMachineProjects(deps: {
     await put(machineId, { project, path, dryRun: false });
   };
 
+  async function forget(machineId: string, projectId: string): Promise<string | null> {
+    let name = machineId;
+    try {
+      name = deps.services().fleet.get(machineId).name;
+      const query = new URLSearchParams({ machineName: name });
+      const res = await deps.fleet.request(machineId, `${fleetProjectPath(projectId)}?${query.toString()}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const json: unknown = await res.json().catch(() => null);
+        const refused = ApiErrorBody.safeParse(json);
+        if (refused.success) return refused.data.error.message;
+        return res.status === 404
+          ? `${name} runs a version that can't forget a project's folder, so an agent there that names only the folder may be refused as working for two boards; update it`
+          : `${name} answered ${res.status} when asked to forget the project's folder`;
+      }
+      await deps.fleet.refresh(machineId);
+      changed();
+      return null;
+    } catch (error) {
+      return `${name} couldn't be asked to forget the project's folder: ${messageOf(error)}`;
+    }
+  }
+
   return {
+    forget,
+
     state(machineId, projectId) {
       if (blockedReason(machineId)) return "unknown";
       const report = deps.fleet.checkouts(machineId);
