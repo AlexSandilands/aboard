@@ -1213,10 +1213,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           services: deps.services(),
           merges,
           hosts,
-          busy: (id) => mergeBusy(deps.services(), id, (t) => fleetSync.handingOver(t)),
+          busy: (id) =>
+            mergeBusy(deps.services(), id, (t) => fleetSync.handingOver(t), { self: input.self, forAgent: true }),
         },
         taskId,
-        input,
+        { method: input.method },
         actor,
       ),
     async setEpicDelivery(epicId, delivery, actor) {

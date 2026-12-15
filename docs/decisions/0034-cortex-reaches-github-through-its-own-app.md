@@ -79,7 +79,8 @@ The outline was decided with the owner on #345 (2026-12-14).
   app added to it.
 - Whether merging a pull request that changes a workflow file needs the Workflows permission as well, and whether
   `viewerPermission` is filled in for an app, aren't settled by GitHub's docs. The board doesn't depend on the second,
-  and the first is checked by hand on the hosted Cortex.
+  and the first is checked by hand on the hosted Cortex. Until then the app doesn't ask for it, since it would let the
+  server's key change CI itself, and a merge GitHub refuses for it says so in plain words.
 - The app's key opens the chosen repositories with write access. Anyone with the cookie secret and a copy of the database
   has it, which is already true of the backup's deploy key.
 

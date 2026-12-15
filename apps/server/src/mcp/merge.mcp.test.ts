@@ -5,6 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { clockTime, NO_CHECKS_WAIT_MS } from "@repo/contracts";
 import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { WORKFLOW_REFUSED } from "../integrations/prMerge.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -106,17 +107,24 @@ describe("merge_task_pr", () => {
 
   it("refuses while an agent is at work on the task or another merge of it is going, and says which", async () => {
     const task = await reviewTask({ autoMerge: true });
+    const sessionId = crypto.randomUUID();
     const session = h.services.links.add(
       task.id,
-      { agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/work/alpha" } },
+      { agentSession: { harness: "claude-code", sessionId, cwd: "/work/alpha" } },
       "agent",
     );
     h.services.links.setSnapshot(session.id, { status: "busy", inApp: false });
     const busy = await call("merge_task_pr", { task: `#${task.number}` });
     expect(busy.isError).toBe(true);
     expect(busy.text).toContain(
-      `Didn't merge #${task.number}'s pull request: An agent is at work on #${task.number}; merge it once that has finished`,
+      `Didn't merge #${task.number}'s pull request: An agent is at work on #${task.number} (Claude Code session ` +
+        `${sessionId}; if that is you, call again with your own session or thread id as self); merge it once that ` +
+        `has finished`,
     );
+    // Somebody else's id doesn't make that session the caller's.
+    const other = await call("merge_task_pr", { task: `#${task.number}`, self: crypto.randomUUID() });
+    expect(other.isError).toBe(true);
+    expect(merges()).toEqual([]);
 
     h.services.links.setSnapshot(session.id, { status: "not_running", inApp: false });
     const release = h.services.mergeClaims.claim(task.id, "the Merge button", `#${task.number}`);
@@ -125,6 +133,50 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([]);
     release();
     expect((await call("merge_task_pr", { task: `#${task.number}` })).isError).toBe(false);
+  });
+
+  it("merges for the task's own agent, which is mid-turn while it asks, once it names itself", async () => {
+    const task = await reviewTask({ autoMerge: true });
+    const sessionId = crypto.randomUUID();
+    const own = h.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId, cwd: "/work/alpha" } },
+      "agent",
+    );
+    h.services.links.setSnapshot(own.id, { status: "busy", inApp: false });
+    const result = await call("merge_task_pr", { task: `#${task.number}`, self: sessionId.toUpperCase() });
+    expect(result.isError).toBe(false);
+    expect(merges()).toHaveLength(1);
+  });
+
+  it("doesn't count a session left busy on a machine the task has moved from", async () => {
+    const task = await reviewTask({ autoMerge: true });
+    const stale = h.services.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: crypto.randomUUID(),
+          cwd: "/work/alpha",
+          machine: { id: crypto.randomUUID(), name: "engine" },
+        },
+      },
+      "agent",
+    );
+    // Nothing refreshes it once the task has left that machine, so its last word stands.
+    h.services.links.setSnapshot(stale.id, { status: "busy", inApp: false });
+    expect((await call("merge_task_pr", { task: `#${task.number}` })).isError).toBe(false);
+  });
+
+  it("says plainly when GitHub won't let the board's login change workflow files", async () => {
+    const task = await reviewTask({ autoMerge: true });
+    gh.failNextMerge(
+      "refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission",
+    );
+    const result = await call("merge_task_pr", { task: `#${task.number}` });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(WORKFLOW_REFUSED);
+    expect(h.services.tasks.summary(task.id).status).toBe("review");
   });
 
   it("finishes the task when the PR turns out merged already, from elsewhere", async () => {

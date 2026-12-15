@@ -25,7 +25,13 @@ import { Spinner } from "~/components/ui/spinner";
 import { useMergePr } from "~/state/mutations";
 import { useBoard, useMergeWarning } from "~/state/queries";
 import { useDialogs, useMergeMethods } from "~/state/ui";
-import { MERGE_METHOD_LABEL, mergeBusyWarning, mergeDialogCopy, mergeRepoKey } from "./merge.logic";
+import {
+  MERGE_BUSY_UNCHECKED,
+  MERGE_METHOD_LABEL,
+  mergeBusyWarning,
+  mergeDialogCopy,
+  mergeRepoKey,
+} from "./merge.logic";
 
 type PolledPr = Extract<TaskLink, { kind: "pr" }> & { ref: NonNullable<Extract<TaskLink, { kind: "pr" }>["ref"]> };
 
@@ -56,8 +62,10 @@ function MergeContent({ task, link, onDone }: { task: TaskSummary; link: PolledP
   const allowed = snapshot?.mergeMethods ?? [];
   const [method, setMethod] = useState<MergeMethod | null>(() => pickMergeMethod(allowed, lastPicked));
   const merge = useMergePr({ silent: true });
-  // Something at work on the task (its machine's agent, a Sail run) is said first; the merge still goes ahead.
-  const busy = useMergeWarning(link.id).data?.busy ?? null;
+  // Something at work on the task (its machine's agent, a Sail run) is said first; the merge still goes ahead. The
+  // button waits for that answer, so a quick tap on a slow phone can't merge past a warning it never saw.
+  const warning = useMergeWarning(link.id);
+  const busy = warning.data?.busy ?? (warning.isError ? MERGE_BUSY_UNCHECKED : null);
   const copy = mergeDialogCopy(action, busy !== null);
   const unavailable = !merge.isPending && !merge.isSuccess && (live === null || live === "armed");
 
@@ -125,7 +133,7 @@ function MergeContent({ task, link, onDone }: { task: TaskSummary; link: PolledP
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
-        <Button disabled={!method || unavailable || merge.isPending} onClick={confirm}>
+        <Button disabled={!method || unavailable || merge.isPending || warning.isPending} onClick={confirm}>
           {merge.isPending ? <Spinner className="size-4" /> : <GitMergeIcon className="size-4" />}
           {merge.isPending ? copy.pending : copy.confirm}
         </Button>

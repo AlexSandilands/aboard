@@ -4,6 +4,7 @@ import type { MergeClaims } from "../services/mergeClaims.ts";
 import type { LinksService, TasksService } from "../services/types.ts";
 import { toAppError, type DefaultBranchMergeInput, type EpicMergeInput, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
+import { messageOf } from "./util.ts";
 
 // The board's merges, on any git host: the panel's merge button, Sail's merges into an epic's branch and
 // merge_task_pr's into the default branch. The guards here are the board's own; the host only reads and merges.
@@ -100,6 +101,17 @@ export interface PrMerges {
   mergeIntoDefaultBranch(link: TaskLink, input: DefaultBranchMergeInput): Promise<void>;
 }
 
+/**
+ * GitHub's refusal to let a login write `.github/workflows` without the Workflows permission (an app) or the workflow
+ * scope (gh's token): merging such a PR writes them to the base branch. Whether Cortex's app asks for that permission
+ * is the owner's call (ADR 0034), so until then such a PR is merged by hand.
+ */
+const WORKFLOW_REFUSAL = /refusing to allow an? .+ to create or update workflow/i;
+export const WORKFLOW_REFUSED =
+  "GitHub won't let the board's GitHub login change workflow files, and this PR changes some under " +
+  ".github/workflows: merge it on GitHub, or give that login the Workflows permission (the server's GitHub App) " +
+  "or the workflow scope (gh)";
+
 /** Who each path's claim names, in the refusal a second merge gets. */
 const CLAIMED_BY = {
   button: "the Merge button",
@@ -150,6 +162,7 @@ export function createPrMerges(deps: {
     await deps.refresh(link).catch(() => {});
     const now = deps.links().get(link.id);
     if (now.kind === "pr" && now.snapshot?.state === "merged") throw new AlreadyMergedError(link.ref.number);
+    if (WORKFLOW_REFUSAL.test(messageOf(error))) throw new AppError("VALIDATION", WORKFLOW_REFUSED);
     throw toAppError(error);
   };
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeBusyWarning, mergeDialogCopy, mergeRepoKey } from "./merge.logic";
+import { MERGE_BUSY_UNCHECKED, mergeBusyWarning, mergeDialogCopy, mergeRepoKey } from "./merge.logic";
 
 describe("mergeRepoKey", () => {
   it("keys by host and repo, case-insensitively", () => {
@@ -14,6 +14,12 @@ describe("merging a busy task", () => {
     expect(mergeDialogCopy("merge", true).confirm).toBe("Merge anyway");
     expect(mergeBusyWarning("An agent is at work on #4 on engine")).toBe(
       "An agent is at work on #4 on engine. Merging now finishes the task under it: whatever it does next won't be in this pull request.",
+    );
+  });
+
+  it("says so when it couldn't check, rather than letting the merge look safe", () => {
+    expect(mergeBusyWarning(MERGE_BUSY_UNCHECKED)).toBe(
+      "Couldn't check whether anything is at work on the task. If an agent or a Sail run is, merging now finishes the task under it.",
     );
   });
 });

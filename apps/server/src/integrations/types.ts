@@ -210,9 +210,14 @@ export interface Integrations {
   mergeWarning(linkId: string): string | null;
   /**
    * merge_task_pr: merges a task flagged for auto-merge's one open PR into the default branch once the merge gate
-   * passes, then moves it to Done. Throws AppError with the reason it won't (see mergeTaskPr.ts).
+   * passes, then moves it to Done. Throws AppError with the reason it won't (see mergeTaskPr.ts). `self` is the caller's
+   * own session or thread id, which isn't counted as an agent at work on the task (mergeBusy.ts).
    */
-  mergeTaskPr(taskId: string, input: { method?: MergeMethod | undefined }, actor: string): Promise<MergeTaskPrResult>;
+  mergeTaskPr(
+    taskId: string,
+    input: { method?: MergeMethod | undefined; self?: string | undefined },
+    actor: string,
+  ): Promise<MergeTaskPrResult>;
   /**
    * Sets an epic's delivery. Switching to integration first makes sure its branch (`epic/<n>-<slug>`) is on origin,
    * creating it from origin's default branch and pushing it; a git failure refuses the switch.

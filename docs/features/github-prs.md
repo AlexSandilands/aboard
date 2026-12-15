@@ -317,8 +317,15 @@ below are `autoMergeVerdict`, which both share.
   clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
 - **Busy.** The tool, not Sail's Into main (which runs as its own Sail run), also refuses while anything else is at
-  work on the task (`mergeBusy`): "Didn't merge #N's pull request: An agent is at work on #N on engine; merge it once
-  that has finished". A second merge of the task is refused by the [claim](#merging).
+  work on the task (`mergeBusy`): "Didn't merge #N's pull request: An agent is at work on #N on engine (Claude Code
+  session …; if that is you, call again with your own session or thread id as self); merge it once that has
+  finished". `self` leaves the caller's own session or thread out: the task's own agent is mid-turn while it asks, so
+  it would otherwise never merge. Only sessions and threads where the task's code is now count (the holding machine's,
+  or the board's own): one left busy on a machine the task moved from isn't refreshed any more. A second merge of the
+  task is refused by the [claim](#merging).
+- **Workflow files.** GitHub refuses a login that may not write `.github/workflows` (an app without the Workflows
+  permission, a `gh` token without the `workflow` scope) a merge that changes them. `WORKFLOW_REFUSED` (`prMerge.ts`)
+  says so instead of GitHub's raw error, on every merge path.
 - **Merging.** `mergeIntoDefaultBranch` (`integrations/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
   `into: "default"` (the base must be GitHub's default branch, and still the one the snapshot showed), stops with a
   `CONFLICT` and refreshes the link if the head moved, refuses unless GitHub's `mergeStateStatus` is `CLEAN`,

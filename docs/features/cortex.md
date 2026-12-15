@@ -333,8 +333,13 @@ the merge at its next look and finishes its copy. Nothing is sent to the machine
   confirmed, and a machine refuses to give up a task its own Sail is merging. After a restart there is no claim, and
   GitHub's head check (`expectedHeadOid`) still merges a head once.
 - **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, or an agent at work on
-  the task. The Merge button warns and offers **Merge anyway**, since the owner may be merging from a phone because the
-  machine is away; `merge_task_pr` refuses and says which.
+  the task where its code is now, other than `merge_task_pr`'s caller (`self`). The Merge button waits for that answer,
+  then warns and offers **Merge anyway**, since the owner may be merging from a phone because the machine is away;
+  `merge_task_pr` refuses and says which.
+- **Workflow files:** the app doesn't ask for the Workflows permission
+  ([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)), so GitHub may refuse it a pull request
+  that changes `.github/workflows`; the merge then says so in plain words (`WORKFLOW_REFUSED`), and that one is merged
+  on GitHub or from a machine.
 - **A pull request found merged** when a merge fails is finished, not failed: the task moves to Done, and the result says
   it was merged already.
 - **A pull request nobody holds that gets stuck** (a conflict, failing checks) has **Hand to <machine>** on its flag, for a

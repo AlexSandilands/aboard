@@ -36,8 +36,13 @@ export function mergeDialogCopy(
 }
 
 /** The dialog's warning when something is at work on the task: what the server said, and what merging now means. */
+/** What the dialog warns with when it couldn't ask the server what is at work on the task. */
+export const MERGE_BUSY_UNCHECKED = "Couldn't check whether anything is at work on the task";
+
 export const mergeBusyWarning = (busy: string): string =>
-  `${busy}. Merging now finishes the task under it: whatever it does next won't be in this pull request.`;
+  busy === MERGE_BUSY_UNCHECKED
+    ? `${busy}. If an agent or a Sail run is, merging now finishes the task under it.`
+    : `${busy}. Merging now finishes the task under it: whatever it does next won't be in this pull request.`;
 
 /** Label of the panel row's merge button. */
 export const mergeButtonLabel = (action: Exclude<PrMergeAction, "armed">): string =>

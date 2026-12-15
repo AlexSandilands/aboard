@@ -39,6 +39,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
   let noCiAnswer: () => unknown = () => ({ data: { repository: null } });
   /** An error for the next review post, which GitHub may or may not have created before answering with it. */
   let failNextReview: { message: string; landed: boolean } | null = null;
+  let failNextMerge: string | null = null;
   /** The reviews the signed-in account has posted, by PR key. */
   const reviews = new Map<
     string,
@@ -268,6 +269,9 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         REBASE: settings.rebaseMergeAllowed ? null : "Rebase merges are not allowed on this repository.",
       }[String(input.mergeMethod) as "MERGE" | "SQUASH" | "REBASE"];
       if (refusal) return { data: null, errors: [{ type: "UNPROCESSABLE", message: refusal }] };
+      const failed = failNextMerge;
+      failNextMerge = null;
+      if (failed) return { data: null, errors: [{ type: "FORBIDDEN", message: failed }] };
       // As GitHub: a merge names the head it checked, and a push since then refuses it.
       if (input.expectedHeadOid && input.expectedHeadOid !== pr.headRefOid) {
         return {
@@ -325,6 +329,10 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     /** The next review post answers with this error; with `landed`, GitHub created the review all the same. */
     failNextReview(message: string, how: { landed: boolean }) {
       failNextReview = { message, landed: how.landed };
+    },
+    /** The next merge is refused with this message, and nothing merges. */
+    failNextMerge(message: string) {
+      failNextMerge = message;
     },
     reviews,
   };
