@@ -316,7 +316,9 @@ The server reads and merges pull requests through a GitHub App of its own, not `
   projects names, so a board can't reach another's. They are kept in memory and asked for again five minutes before their
   hour ends. Which installation has a repository is looked up live, so one removed on GitHub shows at once.
 - **Settings lists each project's repository**: **Can merge**, **Read only** (the app wasn't granted contents and pull
-  requests to write), **Not installed** with a link to install it, or the error. Pull requests on a repository the app
+  requests to write), **Not installed** with a link to install it, or the error. Each row is read from GitHub afresh,
+  never from the remembered token or installation, since Settings is where the owner comes back to from installing the
+  app or changing its grant; what it reads replaces what was remembered. Pull requests on a repository the app
   isn't installed on say so, and so do the results agents get.
 - **Who it is.** Merges, reviews and comments from the server show as `<slug>[bot]`. Whether the server may merge comes
   from what the app was granted on the repository, not from the account that read the pull request last (a held task's
@@ -332,8 +334,8 @@ the merge at its next look and finishes its copy. Nothing is sent to the machine
   second is refused, naming the first. A hand-over is refused while a merge is claimed, when it starts and again when it is
   confirmed, and a machine refuses to give up a task its own Sail is merging. After a restart there is no claim, and
   GitHub's head check (`expectedHeadOid`) still merges a head once.
-- **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, or an agent at work on
-  the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
+- **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, a machine the task was
+  taken back from that hasn't let go of it yet, or an agent at work on the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
   then warns and offers **Merge anyway**, since the owner may be merging from a phone because the machine is away;
   `merge_task_pr` refuses and says which.
 - **Workflow files:** the app doesn't ask for the Workflows permission

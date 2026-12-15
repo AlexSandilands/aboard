@@ -42,7 +42,16 @@ export type AutoMergeVerdict =
 /** The verdict's reason when the signed-in account can't merge; merge_task_pr names the host in its refusal. */
 const CANT_MERGE = "the signed-in account can't merge it";
 
-export function autoMergeVerdict(services: Services, task: TaskSummary, now: number): AutoMergeVerdict {
+/**
+ * `canMerge`, when given, is the host's own answer to whether it may merge (GitHost.mergeAllowed) and stands in for the
+ * snapshot's: a held task's snapshot is the machine's reading, with the machine's account, not the server's app.
+ */
+export function autoMergeVerdict(
+  services: Services,
+  task: TaskSummary,
+  now: number,
+  canMerge?: boolean,
+): AutoMergeVerdict {
   if (task.kind === "epic") return { kind: "yours", reason: "an epic has no pull request of its own", link: null };
   if (task.autoMerge !== true) {
     return {
@@ -103,7 +112,7 @@ export function autoMergeVerdict(services: Services, task: TaskSummary, now: num
     };
   }
   // Before the review check: a PR that also needs an approval would otherwise hide this from the user as a wait.
-  if (snapshot?.canMerge === false) {
+  if ((canMerge ?? snapshot?.canMerge) === false) {
     return { kind: "yours", reason: CANT_MERGE, link };
   }
   // Waiting for an approval is how a PR normally ends, so it is a wait: no hold, no attention flag.
@@ -129,7 +138,7 @@ export async function mergeTaskPr(
   deps: {
     services: Services;
     merges: Pick<PrMerges, "mergeIntoDefaultBranch">;
-    hosts: Pick<GitHosts, "resolve">;
+    hosts: Pick<GitHosts, "resolve" | "forHost">;
     busy?: (taskId: string) => string | null;
   },
   taskId: string,
@@ -138,7 +147,13 @@ export async function mergeTaskPr(
 ): Promise<MergeTaskPrResult> {
   const { services, merges, hosts } = deps;
   const task = services.tasks.summary(taskId);
-  const verdict = autoMergeVerdict(services, task, Date.now());
+  const now = Date.now();
+  let verdict = autoMergeVerdict(services, task, now);
+  // Only once the snapshot's checks pass (or only its account stops it), so a refusal never needs the host.
+  const judged = verdict.kind === "ready" || verdict.reason === CANT_MERGE ? verdict.link : null;
+  const host = judged ? hosts.forHost(judged.ref.host) : null;
+  if (judged && host?.mergeAllowed)
+    verdict = autoMergeVerdict(services, task, now, await host.mergeAllowed(judged.ref));
   if (verdict.kind !== "ready") {
     if (verdict.reason === CANT_MERGE && verdict.link) {
       const label = (await hosts.resolve(verdict.link.ref.host))?.definition.label ?? "git host";

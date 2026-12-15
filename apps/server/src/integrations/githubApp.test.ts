@@ -214,6 +214,24 @@ describe("the status", () => {
     expect(JSON.stringify(status)).not.toContain("PRIVATE KEY");
   });
 
+  it("reads GitHub afresh for the owner back from installing the app or changing its grant", async () => {
+    const { app, connect, github } = setup(["kay/board"]);
+    await connect();
+    const row = async () => {
+      const status = await app.status();
+      return status.state === "connected" ? status.repositories[0] : null;
+    };
+    expect(await row()).toMatchObject({ state: "not_installed" });
+    // Back from GitHub at once, inside the half minute a miss is otherwise remembered.
+    github.install({ id: 7, account: "kay", repositories: ["board"] });
+    expect(await row()).toMatchObject({ state: "ok", canMerge: true });
+    // Its grant changed on GitHub, well inside the hour a token is kept: merging goes by the new one too.
+    github.uninstall(7);
+    github.install({ id: 8, account: "kay", repositories: ["board"], permissions: { contents: "read" } });
+    expect(await row()).toMatchObject({ state: "ok", canMerge: false });
+    expect(await app.canMerge("kay/board")).toBe(false);
+  });
+
   it("says when the key was sealed with another cookie secret", async () => {
     const { app, secrets } = setup();
     secrets.get = () => ({ state: "unreadable" });

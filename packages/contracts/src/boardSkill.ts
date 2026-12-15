@@ -153,7 +153,8 @@ makes, renames, archives or deletes one.
    \`"off"\` or \`"default"\` takes it back): then \`merge_task_pr(task)\` may merge its one open PR into the default
    branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
    Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
-   and it merges cleanly, and while another agent, a Sail run or a hand-over is at work on the task (it names which).
+   and it merges cleanly, and while another agent, a Sail run, a hand-over or a machine the task was taken back from is
+   still at work on the task (it names which).
    Pass \`self\` with every id you linked yourself by (your session id and, in T3 Code, your thread id), or your own
    turn counts as an agent at work. Only ever your own ids.
    Fix what it names or wait; never merge with \`gh\` or \`git\` instead. When several flagged

@@ -348,8 +348,15 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
   const canMergeWith = (permissions: Record<string, string>) =>
     permissions.contents === "write" && permissions.pull_requests === "write";
 
+  /**
+   * Read afresh, never from the caches: Settings is where the owner comes back to from installing the app on GitHub or
+   * changing what it may do, and a remembered "not installed" or old grant would still show. The new token and
+   * installation replace the remembered ones, so merging goes by them too.
+   */
   const repositoryState = async (a: StoredApp, repo: string): Promise<GithubAppRepository> => {
     try {
+      installations.delete(repoKey(repo));
+      tokens.delete(repoKey(repo));
       const { entry } = await tokenFor(a, repo);
       return { repository: repo, state: "ok", canMerge: canMergeWith(entry.permissions), message: null };
     } catch (error) {

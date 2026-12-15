@@ -19,8 +19,8 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
         "running and none of Sail's review points left to fix, no changes requested, checks passing, and merges " +
         "cleanly. With no checks reported, that counts as passing 10 minutes after the push, or about 1 minute in a " +
         "repository with no CI: the refusal and get_task's PR line say when. It also refuses while anything else is at work " +
-        "on the task: another agent, a Sail run (on any of the user's machines too), a hand-over to a machine or " +
-        "another merge; it names it, so merge once that has finished. Pass self with every id you linked yourself to " +
+        "on the task: another agent, a Sail run (on any of the user's machines too), a machine the task was taken back " +
+        "from that hasn't let go of it yet, a hand-over to a machine or another merge; it names it, so merge once that has finished. Pass self with every id you linked yourself to " +
         "the task by (your session id and, in T3 Code, your thread id too), or your own turn counts as an agent at work. A task a machine holds merges the same way, and a PR " +
         "merged meanwhile from elsewhere just moves the task to Done. A refusal is not an error to work " +
         "around: fix what it names, wait, or leave the merge to the user. Never merge with gh or git instead. You choose which task's PR to merge and when: merge one at a time and let " +

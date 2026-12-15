@@ -101,7 +101,8 @@ return says which model to start the reviewer on.
 which lets `merge_task_pr` merge the task's PR into the default branch. Agents set it only when the user says so; the server can't enforce that
 ([why](../decisions/0008-autopilot-engine.md)).
 `get_task` shows an "Auto-merge:" line when it is set. An epic can't have it. `merge_task_pr` also refuses while
-anything else is at work on the task (an agent, a Sail run, a hand-over or another merge) and names it. Its `self`
+anything else is at work on the task (an agent, a Sail run, a hand-over, a machine the task was taken back from that
+hasn't let go of it yet, or another merge) and names it. Its `self`
 argument is every id the caller linked itself by (session and T3 thread), left out of that check: the task's own agent
 is mid-turn while it asks. See
 [github-prs.md](github-prs.md#merge_task_pr).

@@ -1471,7 +1471,8 @@ forgotten; nothing is heard from it after that, so there its unsent changes are 
 may still be at work on it. Until it lets go, the board's Sail leaves the task alone (`boardPlacement.owns` asks
 `holds.lettingGo`), and the task's `lettingGo` names the machine: the panel says "Waiting for engine to let go", with
 **Merge now** when the task's PR is ready and **Remove engine…**. Once that is all that stops a merge, the task is also
-flagged (`machine_letting_go`). The wait is the `lost_holds` row, which ends when the machine's log releases the task
+flagged (`machine_letting_go`). The Merge button warns while it waits, and `merge_task_pr` refuses
+([GitHub PRs](github-prs.md#merge_task_pr)). The wait is the `lost_holds` row, which ends when the machine's log releases the task
 after it [gives its copy up](#the-old-machine-gives-up), when its log, read to the end, no longer lists the task (its
 database was replaced), when it is [replaced](#replacing-a-machine), or when it is removed. Never by time: silence doesn't
 say whether its agent stopped, so the [five-minute disconnect](#disconnected-machines) doesn't end it.

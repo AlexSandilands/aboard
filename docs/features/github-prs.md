@@ -264,9 +264,9 @@ ordinary PR.
 the task first (`services/mergeClaims.ts`, in memory) and refuse a second while one is going, naming the first. A hand-over
 to a machine is refused while one is claimed ([Fleet](fleet.md#held-tasks)). Before the dialog merges, it asks
 `GET /api/links/:id/merge` what else is at work on the task (`integrations/mergeBusy.ts`: a hand-over, a Sail run on any
-machine, an agent) and warns, with **Merge anyway**. A task a machine holds merges the same way; the machine finishes its
+machine, a machine the task was [taken back from that hasn't let go](fleet.md#taking-a-task-back), an agent) and warns, with **Merge anyway**. A task a machine holds merges the same way; the machine finishes its
 copy when it next reads the PR. Whether the account may merge comes from `GitHost.mergeAllowed` where the host has it (a
-cloud server's app), else the snapshot's `canMerge`.
+cloud server's app), else the snapshot's `canMerge`; `merge_task_pr` asks it too, once the snapshot's other checks pass.
 
 Merging is UI only, with one exception for agents: [`merge_task_pr`](#merge_task_pr).
 
@@ -322,7 +322,9 @@ below are `autoMergeVerdict`, which both share.
   finished". `self` leaves out the caller's own links, all of them (an agent in T3 Code links its thread and its CLI
   session): the task's own agent is mid-turn while it asks, so it would otherwise never merge. It is the caller's word,
   like `actor`, so the refusal names only the kind of agent, never an id another agent could copy. Only sessions and threads where the task's code is now count (the holding machine's,
-  or the board's own): one left busy on a machine the task moved from isn't refreshed any more. A second merge of the
+  or the board's own): one left busy on a machine the task moved from isn't refreshed any more. A machine the task was
+  taken back from by force that hasn't let go of it yet counts too, whatever the board sees of its agents: "#N was taken
+  back from engine, which hasn't let go of it yet: an agent there may still be at work on it". A second merge of the
   task is refused by the [claim](#merging).
 - **Workflow files.** GitHub refuses a login that may not write `.github/workflows` (an app without the Workflows
   permission, a `gh` token without the `workflow` scope) a merge that changes them. `WORKFLOW_REFUSED` (`prMerge.ts`)

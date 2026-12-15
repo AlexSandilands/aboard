@@ -103,6 +103,43 @@ describe("a cloud server's poll", () => {
     expect(h.services.tasks.summary(task.id).status).toBe("done");
   });
 
+  it("judges merge_task_pr by the app's grant too, not by the account that read the PR last", async () => {
+    const ready = async (permissions?: Record<string, string>) => {
+      const c = cloud();
+      c.gh.prs.set("kay/board#7", fakePr());
+      await c.connect();
+      c.github.install({ id: 1, account: "kay", repositories: ["board"], ...(permissions ? { permissions } : {}) });
+      c.h.services.plans.setPlan(
+        c.task.id,
+        { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+        "test",
+      );
+      const added = c.link();
+      await c.h.integrations.refreshLink(added.id);
+      c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
+      c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
+      // As a machine holding the task would have read it, with its own account.
+      const machineRead = (canMerge: boolean) => {
+        const read = c.h.services.links.get(added.id);
+        c.h.services.links.setSnapshot(added.id, { ...(read.kind === "pr" ? read.snapshot! : never()), canMerge });
+      };
+      return { ...c, machineRead };
+    };
+
+    const allowed = await ready();
+    allowed.machineRead(false);
+    await allowed.h.integrations.mergeTaskPr(allowed.task.id, {}, "agent");
+    expect(allowed.gh.mutations.map((m) => m.operation)).toEqual(["MergePullRequest"]);
+    expect(allowed.h.services.tasks.summary(allowed.task.id).status).toBe("done");
+
+    const readOnly = await ready({ contents: "read", pull_requests: "write" });
+    readOnly.machineRead(true);
+    await expect(readOnly.h.integrations.mergeTaskPr(readOnly.task.id, {}, "agent")).rejects.toThrow(
+      "the signed-in GitHub account can't merge it",
+    );
+    expect(readOnly.gh.mutations).toEqual([]);
+  });
+
   it("counts the app's and its owner's comments as the board's own, and nobody else's", async () => {
     const { gh, github, connect, h } = cloud();
     const review = (login: string, viewer: boolean, id: number) => ({

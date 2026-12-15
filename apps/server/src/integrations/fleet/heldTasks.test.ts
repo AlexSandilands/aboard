@@ -350,7 +350,7 @@ describe("a task taken back by force from a machine that is away", () => {
     expect(owns()).toBe(true);
   });
 
-  it("is flagged once the wait is all that stops a merge, and the Merge button still merges", async () => {
+  it("is flagged once the wait is all that stops a merge; merge_task_pr refuses it, and the Merge button warns and merges", async () => {
     const gh = createFakeGithub();
     gh.prs.set("acme/app#5", fakePr());
     let prLink = "";
@@ -362,11 +362,18 @@ describe("a task taken back by force from a machine that is away", () => {
       );
       prLink = t.board.services.links.add(t.task.id, { value: "https://github.com/acme/app/pull/5" }, "agent").id;
       await t.board.integrations.refreshLink(prLink);
+      t.board.services.tasks.update(t.task.id, { autoMerge: true, autoReview: false }, "user");
       t.board.services.tasks.move(t.task.id, { status: "review" }, "agent");
     });
     expect(board.services.tasks.summary(task.id).attention).toMatchObject([
       { kind: "machine_letting_go", message: "Waiting for engine to let go" },
     ]);
+
+    // Its agent there may still be at work, out of the board's sight: an agent may not merge under it.
+    const busy = /taken back from engine, which hasn't let go of it yet: an agent there may still be at work on it/;
+    await expect(board.integrations.mergeTaskPr(task.id, {}, "agent")).rejects.toThrow(busy);
+    expect(gh.mutations.filter((m) => m.operation === "MergePullRequest")).toEqual([]);
+    expect(board.integrations.mergeWarning(prLink)).toMatch(busy);
 
     await board.integrations.mergePr(prLink, { action: "merge", method: "squash" });
     expect(board.services.tasks.summary(task.id).status).toBe("done");
