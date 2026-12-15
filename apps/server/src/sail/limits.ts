@@ -126,13 +126,23 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
  */
 export function machineAgentHold(s: Services, machineId: string, at: Date): AgentHold | null {
   const usage = usageAt(s, at, machineId);
-  return holdOf(
-    s.sail.machineLimits(machineId).here,
-    { ...usage, active: usage.active + machineWorkingAgents(s, machineId, at) },
-    at,
-    zoneOf(s, machineId),
-  );
+  const active = usage.active + machineWorkingAgents(s, machineId, at);
+  const own = holdOf(s.sail.machineLimits(machineId).here, { ...usage, active }, at, zoneOf(s, machineId));
+  if (own) return own;
+  // A machine that works for several boards: what the others have taken of it counts too.
+  const share = s.sail.machineShareOn(machineId, at);
+  if (!share) return null;
+  if (roomOnMachine(share, active) <= 0) return "concurrency";
+  return capHold(share.totals, {
+    active: active + share.active,
+    started: usage.started + share.started,
+    spendUsd: usage.spendUsd + share.spendUsd,
+  });
 }
+
+/** A board's runs on a machine today, by the machine's day. */
+export const machineUsageToday = (s: Services, machineId: string, at: Date): { started: number; spendUsd: number } =>
+  usageAt(s, at, machineId);
 
 /**
  * The daily cap reached on `at`'s day, or null. Apart from agentHold, so a full concurrency slot doesn't hide it: a

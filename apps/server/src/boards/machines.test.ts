@@ -13,6 +13,8 @@ import { CAPABILITIES } from "../http/routes/fleetApi.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
+import { machineRoom } from "../sail/automations/startPlanned.ts";
+import { machineAgentHold } from "../sail/limits.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore } from "./store.ts";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
@@ -429,5 +431,62 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
 
     other.integrations.fleet.setForBoard(machine.id, side, { limits: null });
     expect(other.services.sail.machineLimits(machine.id).here.maxConcurrent).toBe(3);
+  });
+
+  it("fills its limit for all boards with any board's work, and a board that wants more waits its turn", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home).services;
+    const other = boardCtx(server, side).services;
+    const machine = await until(() => {
+      const [found] = machinesOn(boardCtx(server, side));
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    main.sail.setMachineLimits(machine.id, { maxConcurrent: 2, dailyRunCap: 3 });
+    const at = new Date();
+
+    // What the machine's own Sail runs for a board, as the board read it from the machine's log.
+    const runOn = (services: typeof main, key: string) => {
+      const task = services.tasks.create({ projectId: services.projects.general().id, title: key });
+      const run = services.sail.record({
+        automation: "review_prs",
+        candidate: { dedupeKey: key, summary: "review", taskId: task.id },
+        dryRun: false,
+      })!;
+      services.sail.keepFromMachine(
+        { ...run, id: randomUUID(), status: "running", startedAt: at.toISOString() },
+        { id: machine.id, name: machine.name },
+      );
+      services.sail.finish(run.id, { status: "skipped", summary: "on the machine" });
+    };
+
+    expect(machineRoom(other, machine.id, at)).toBe(2);
+    runOn(main, "one");
+    expect(other.sail.machineShareOn(machine.id, at)).toMatchObject({ active: 1, started: 1 });
+    expect(machineRoom(other, machine.id, at)).toBe(1);
+    expect(machineAgentHold(other, machine.id, at)).toBeNull();
+    runOn(main, "two");
+    // The main board's two fill it, though the side board has none there.
+    expect(machineRoom(other, machine.id, at)).toBe(0);
+    expect(machineAgentHold(other, machine.id, at)).toBe("concurrency");
+
+    // A board's own lower limit holds it back first.
+    other.sail.setMachineLimits(machine.id, { maxConcurrent: 4 });
+    boardCtx(server, side).integrations.fleet.setForBoard(machine.id, side, { limits: { maxConcurrent: 1 } });
+    expect(machineRoom(other, machine.id, at)).toBe(1);
+    runOn(other, "three");
+    expect(machineRoom(other, machine.id, at)).toBe(0);
+    // The machine still has room for the main board, under its total of four.
+    expect(machineRoom(main, machine.id, at)).toBe(1);
+    // The day's runs count across both boards: three started, the machine's cap, though the main board started two.
+    expect(machineAgentHold(main, machine.id, at)).toBe("daily run cap");
   });
 });

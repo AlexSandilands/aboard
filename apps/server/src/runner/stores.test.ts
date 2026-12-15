@@ -19,6 +19,7 @@ import { agentHold, roomOnMachine } from "../sail/limits.ts";
 import type { Services } from "../services/types.ts";
 import { SAIL_MACHINE_TOTALS_KEY } from "../services/sailKeys.ts";
 import { withoutProcesses } from "../test/harness.ts";
+import type { StoreContext } from "./stores.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 
 // A runner's stores (ADR 0037): one for each board of the server it works for, behind one front door.
@@ -55,7 +56,7 @@ async function paired(server: RunningServer): Promise<string> {
 const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 /** The machine's limits for every board, as a board's Sail config leaves them in a store. */
 const setTotals = (ctx: AppContext, totals: SailLimits) =>
-  createSettingsRepo(createSql(ctx.db)).set(SAIL_MACHINE_TOTALS_KEY, totals);
+  createSettingsRepo(createSql((ctx as StoreContext).db)).set(SAIL_MACHINE_TOTALS_KEY, totals);
 
 const call = (server: RunningServer, path: string, token?: string) =>
   fetch(`${server.url}${path}`, token ? { headers: { authorization: `Bearer ${token}` } } : {});

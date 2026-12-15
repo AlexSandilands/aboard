@@ -201,6 +201,11 @@ export interface SailService {
    * other stores use; null anywhere else, and before the board has sent the limits.
    */
   machineShare(at: Date): (OthersOnMachine & { totals: SailLimits }) | null;
+  /**
+   * On a board: the same for a connected machine that works for several boards of this server, by what the other
+   * boards have taken of it; null for a machine of this board alone.
+   */
+  machineShareOn(machineId: string, at: Date): (OthersOnMachine & { totals: SailLimits }) | null;
   updateEngine(input: UpdateSailEngineInput): SailEngineSettings;
   /** Pause Sail: no new runs start; runs already going finish. */
   setPaused(paused: boolean): SailStatus;
@@ -482,6 +487,8 @@ export function createSailService(
     agentsElsewhere?: () => number;
     /** On a runner with several boards' stores: what the other stores use of the machine. */
     othersOnMachine?: (at: Date) => OthersOnMachine;
+    /** On a server with several boards: what the other boards have taken of a machine they share. */
+    otherBoardsOn?: (machineId: string, at: Date) => OthersOnMachine;
     notifications: NotificationsService;
     /**
      * An automation just started applying to these projects: its switch went on for them, or Pause Sail was lifted.
@@ -1228,6 +1235,11 @@ export function createSailService(
       if (!deps.othersOnMachine) return null;
       const totals = SailLimitsSchema.safeParse(repos.settings.get(SAIL_MACHINE_TOTALS_KEY)).data;
       return totals ? { totals, ...deps.othersOnMachine(at) } : null;
+    },
+    machineShareOn(machineId, at) {
+      if (!deps.otherBoardsOn) return null;
+      const limits = machineLimitsOf(machineId);
+      return limits.shared ? { totals: limits.limits, ...deps.otherBoardsOn(machineId, at) } : null;
     },
     updateEngine(input) {
       const current = loadSailEngine(repos);

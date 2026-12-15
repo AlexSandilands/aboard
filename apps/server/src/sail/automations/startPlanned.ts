@@ -158,11 +158,10 @@ export const agentsAtWork = (services: Services, now: Date): number =>
   services.sail.usage(agentKeys(services), new Date(0).toISOString()).active + workingAgents(services, now);
 
 /**
- * How many more tasks a machine can start now, as far as the board knows: its limit, less its runs and agents at work,
- * the tasks it was handed and hasn't started, and those on their way to it. Quiet hours and the daily caps are left to
- * the machine, which goes by its own clock: it then keeps at most this many waiting there.
+ * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
+ * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
  */
-export function machineRoom(services: Services, machineId: string, now: Date): number {
+export function machineTaken(services: Services, machineId: string, now: Date): { taken: number; wanting: boolean } {
   const { sail, tasks, holds } = services;
   const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
   const planned = tasks.summaries({ status: "planned" });
@@ -186,7 +185,24 @@ export function machineRoom(services: Services, machineId: string, now: Date): n
   );
   const { active } = sail.usage(agentKeys(services), new Date(0).toISOString(), machineId);
   const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
-  return Math.max(0, sail.machineLimits(machineId).here.maxConcurrent - taken);
+  const wanting =
+    waiting.length > 0 ||
+    planned.some(
+      (task) => !holds.get(task.id) && task.kind !== "epic" && taskRunsOn(services, task.id).machineId === machineId,
+    );
+  return { taken, wanting };
+}
+
+/**
+ * How many more tasks a machine can start now, as far as the board knows: its limit, less what the board has taken of
+ * it (machineTaken). On a machine that works for several boards, also the machine's limit for all of them, less what
+ * the others have taken, with boards taking turns (roomOnMachine). Quiet hours and the daily caps are left to the
+ * machine, which goes by its own clock: it then keeps at most this many waiting there.
+ */
+export function machineRoom(services: Services, machineId: string, now: Date): number {
+  const { taken } = machineTaken(services, machineId, now);
+  const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
+  return Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
 }
 
 /** The first of `candidates` each machine has room for, in their order. */

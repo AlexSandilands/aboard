@@ -31,6 +31,7 @@ import { newPriceList } from "../integrations/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
+import { otherBoardsOn } from "./machineShare.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/appSignIn.ts";
 import { createFailureLimit, type FailureLimit } from "../services/failureLimit.ts";
@@ -253,6 +254,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       }
     },
     agentsElsewhere: () => running().reduce((sum, b) => (b.record.id === id ? sum : sum + atWork(b.ctx)), 0),
+    otherBoardsOn: (machineId, at) => otherBoardsOn(running(), id, machineId, at),
     wrongCodes,
     failedSignIns,
     appSignIns,

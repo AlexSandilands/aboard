@@ -5,6 +5,7 @@ import type { ServerData } from "../services/core.ts";
 import type { AppSignInCodes } from "../services/appSignIn.ts";
 import type { FailureLimit } from "../services/failureLimit.ts";
 import type { SharedMachines } from "./machines.ts";
+import type { OthersOnMachine } from "../sail/limits.ts";
 
 // What a board knows of the server it is on (ADR 0033). A board needs none of it to do its own work; what has to look
 // across boards goes through `AppContext.server`, which a runner and a test of one board have none of.
@@ -68,6 +69,8 @@ export interface BoardScope extends ServerData {
   listCopyProblem: () => string | null;
   zoneSet: (zone: string, moved: boolean) => void;
   agentsElsewhere: () => number;
+  /** What the other boards here have taken of a machine they share. */
+  otherBoardsOn: (machineId: string, at: Date) => OthersOnMachine;
   wrongCodes: FailureLimit;
   failedSignIns: FailureLimit;
   appSignIns: AppSignInCodes;

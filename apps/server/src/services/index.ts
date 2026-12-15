@@ -157,6 +157,8 @@ export interface ServiceDeps {
     readOnly: () => string | null;
     /** The agents the other boards here have at work, which count against this one's limit too. */
     agentsElsewhere: () => number;
+    /** What the other boards here have taken of a machine they share (ADR 0037). */
+    otherBoardsOn?: (machineId: string, at: Date) => OthersOnMachine;
     /** The wrong join codes every board here counts together. */
     wrongCodes: FailureLimit;
     /** The server's machines, which work for every board here (ADR 0037). */
@@ -394,6 +396,7 @@ export function createServices(deps: ServiceDeps): Services {
     automations,
     agents: !inCloud,
     ...(shared ? { agentsElsewhere: shared.agentsElsewhere } : {}),
+    ...(shared?.otherBoardsOn ? { otherBoardsOn: shared.otherBoardsOn } : {}),
     ...(deps.othersOnMachine ? { othersOnMachine: deps.othersOnMachine } : {}),
     ...(sharedMachines
       ? {
