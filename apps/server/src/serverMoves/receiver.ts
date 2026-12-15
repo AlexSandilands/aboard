@@ -142,6 +142,8 @@ export interface ServerMoveReceiver {
   sweep(): void;
   /** The move that brought the server here, while it is the one in charge: for the panel and Move back. */
   arrived(): ServerMoveRecord | null;
+  /** The copy runs here and waits for the old Cortex to let go: this Cortex's own runner stays where it connects. */
+  waiting(): boolean;
   /** The old copy of the move that brought the server here was deleted. */
   oldDeleted(moveId: string): void;
 }
@@ -544,6 +546,8 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     arrived() {
       return store.serverMoves.all("to").find((m) => m.state === "on") ?? null;
     },
+
+    waiting: () => store.serverMoves.all("to").some((m) => m.state === "arrived"),
 
     oldDeleted(moveId) {
       const move = store.serverMoves.get(moveId);

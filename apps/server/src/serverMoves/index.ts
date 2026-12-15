@@ -23,6 +23,8 @@ export interface ServerMoves {
   sender: ServerMoveSender;
   receiver: ServerMoveReceiver;
   setHooks(hooks: Partial<ServerMoveHooks>): void;
+  /** The server is moving away, from the copy to the confirm: machines stay connected to it, its boards read-only. */
+  leaving(): boolean;
   start(): void;
   close(): void;
 }
@@ -75,6 +77,7 @@ export function createServerMoves(
     sender,
     receiver,
     setHooks: (next) => void Object.assign(hooks, next),
+    leaving: () => sender.leaving(),
     start() {
       receiver.resume();
       sender.resume();

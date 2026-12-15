@@ -15,6 +15,7 @@ import {
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import type { Boards } from "./boards/types.ts";
+import { signInFileEnv } from "./serverMoves/signInFile.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
 import { PROXIES, loadProxy, loadSignIn, publicOrigin, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
 
@@ -323,7 +324,12 @@ export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): {
         [brandEnv("PORT")]: named("BOARD", "PORT"),
         [brandEnv("BIND")]: named("BOARD", "BIND"),
       }),
-    cortex: () => loadConfig(localCortexEnv(shared, { home: runner.homeDir, port: runner.port })),
+    // A Cortex a server move brought here signs in as the move's wizard said (serverMoves/signInFile.ts).
+    cortex: () =>
+      loadConfig({
+        ...localCortexEnv(shared, { home: runner.homeDir, port: runner.port }),
+        ...signInFileEnv(runner.homeDir),
+      }),
   };
 }
 

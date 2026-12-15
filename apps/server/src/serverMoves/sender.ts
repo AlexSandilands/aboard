@@ -118,6 +118,8 @@ export interface ServerMoveSender {
   /** The new Cortex's answer, as the owner's browser brings it back. Starts the move on a yes. */
   allowed(answer: { state?: string; code?: string; error?: string }): Promise<ServerMoveView | null>;
   current(): CurrentServerMove;
+  /** A move away is under way, before the owner finishes or rolls it back. */
+  leaving(): boolean;
   retry(id: string): ServerMoveView;
   cancel(id: string): Promise<ServerMoveView>;
   /** The owner checked the new host: the move is done, and the old copy stays for a week. */
@@ -225,7 +227,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
     let res: Response;
     try {
-      if (data.targetKind === "machine" && !direct) {
+      // Over the machine's connection until the switch; after it at the new address, unless that is the machine's own
+      // (a Move back to a Cortex with `local` sign-in), which only its runner reaches.
+      if (data.targetKind === "machine" && (!direct || data.signIn?.kind === "local")) {
         res = await requestMachine(
           host,
           machineOf(data.machineId),
@@ -480,7 +484,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   async function reachable(id: string): Promise<void> {
     const move = recordOf(id);
     const data = dataOf(move);
-    if (data.targetKind !== "machine") return;
+    if (data.targetKind !== "machine" || data.signIn?.kind === "local") return;
     let res: Response;
     try {
       res = await doFetch(`${data.address}${SERVER_MOVE_HELLO_PATH}`, {
@@ -959,6 +963,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         arrived: arrivedView(),
         movedTo: movedToView(),
       };
+    },
+
+    leaving() {
+      const move = underway();
+      return Boolean(move && dataOf(move).stage !== "allowing");
     },
 
     retry(id) {

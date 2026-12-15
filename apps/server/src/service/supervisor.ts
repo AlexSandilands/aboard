@@ -81,6 +81,11 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   const parts: ServiceParts = {
     runner: () => running.runner,
     server: () => running.server,
+    cortexConfig: () => deps.cortex(),
+    switchToCortex: () => {
+      writeSwitches(deps.runner.homeDir, { ...readFile(), cortex: true, server: false });
+      void enqueue(check);
+    },
     runnerOn: () => {
       // A runner inside Cortex holds the runner's port and data dir as the service's would: the local server hosts none.
       if (switches?.cortex) return { problem: null };

@@ -22,6 +22,7 @@ import { acceptsPeer } from "./http/addresses.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
 import type { ServerMoveHooks, ServerMoves } from "./serverMoves/index.ts";
+import { createServerMoveHosting, tailnetNameOfThisMachine } from "./serverMoves/hosting.ts";
 import { removeServerFile, runningServer, writeServerFile } from "./serverFile.ts";
 import { SETUP_COMMAND } from "./http/routes/passkey.ts";
 import { publicOrigin } from "./signInConfig.ts";
@@ -53,6 +54,8 @@ export interface RunningServer {
   /** The bound port (differs from `config.port` when that was 0). */
   port: number;
   url: string;
+  /** Its app, for a call this process makes to it (a server move's, relayed by the runner it runs in). */
+  fetch: BoardFetch;
   /** Stops pollers, closes the HTTP server (dropping open SSE streams) and the databases. */
   close(): Promise<void>;
   /**
@@ -80,6 +83,15 @@ export interface ServiceParts {
   server: () => RunningServer | null;
   /** Set while the runner is switched on, whether or not it runs yet; `problem` says why it can't start. */
   runnerOn: () => { problem: string | null } | null;
+  /** The config the service starts this computer's Cortex with: a server move to this machine starts it so first. */
+  cortexConfig?: () => Config;
+  /** Switches the service to running the Cortex, its runner inside it: a server move here just switched to the copy. */
+  switchToCortex?: () => void;
+}
+
+/** A runner inside a Cortex (ADR 0041): that Cortex's app, which a Move back reaches through it (ADR 0043). */
+export interface InsideCortex {
+  cortex: () => BoardFetch | null;
 }
 
 /** What a server answers with and does by itself, whichever role it has. */
@@ -107,11 +119,14 @@ export async function startServer(
   config: Config,
   overrides?: IntegrationOverrides,
   service?: ServiceParts,
+  inside?: InsideCortex,
 ): Promise<RunningServer> {
   // Copied because the Origin guard reads the port per request and port 0 is only known after listen.
   const runtime: Config = { ...config };
   const served =
-    runtime.role === "runner" ? serveRunner(runtime, overrides, service) : serveBoards(runtime, overrides, service);
+    runtime.role === "runner"
+      ? serveRunner(runtime, overrides, service, inside)
+      : serveBoards(runtime, overrides, service);
 
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
@@ -178,6 +193,7 @@ export async function startServer(
   return {
     port: runtime.port,
     url,
+    fetch: served.fetch,
     homeDir: runtime.homeDir,
     onRestart: (restart) => served.ctx().integrations.runnerHost.onRestart(restart),
     onServerMove: (hooks) => served.serverMoves?.setHooks(hooks),
@@ -214,13 +230,32 @@ export async function startServer(
 }
 
 /** A runner: a store for each board of the server it works for (runner/stores.ts), the machine API and the connection. */
-function serveRunner(runtime: Config, overrides?: IntegrationOverrides, service?: ServiceParts): Served {
+function serveRunner(
+  runtime: Config,
+  overrides?: IntegrationOverrides,
+  service?: ServiceParts,
+  inside?: InsideCortex,
+): Served {
+  const log = overrides?.log ?? console;
+  const hosting = createServerMoveHosting({
+    runnerHome: runtime.homeDir,
+    cortexConfig: () => service?.cortexConfig?.() ?? null,
+    // The same fakes as this runner, so a test's Cortex reaches nothing real.
+    start: (config) => startServer(config, overrides),
+    switchToCortex: () => service?.switchToCortex?.(),
+    ...(inside ? { cortexHere: inside.cortex } : {}),
+    tailnetName: overrides?.tailnetName ?? tailnetNameOfThisMachine,
+    ...(overrides?.moveFetch ? { fetch: overrides.moveFetch } : {}),
+    log,
+    now: () => overrides?.now?.() ?? new Date(),
+  });
   const stores = createRunnerStores({
     config: runtime,
     overrides,
     app: (store) => createApp(store).fetch,
     prepare: (ctx, all) => {
       const { fleetAuth } = ctx.services;
+      ctx.serverMoveHosting = hosting;
       if (service) {
         ctx.integrations.runnerHost.besideBoard(() => {
           const contexts = service.server()?.contexts() ?? [];
@@ -256,7 +291,10 @@ function serveRunner(runtime: Config, overrides?: IntegrationOverrides, service?
   return {
     fetch: (request, env) => stores.fetch(request, env),
     start: () => stores.start(),
-    close: () => stores.close(),
+    close: () => {
+      void hosting.close();
+      stores.close();
+    },
     contexts: () => stores.contexts(),
     ctx: () => ctx,
     boards: null,
@@ -312,6 +350,7 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     // The boards were opened before it was there to show.
     host.withHostedRunner();
   }
+  const front = createFront(host, withWeb);
   // A Cortex on this computer runs this computer's tasks in a runner of its own, joined to it like any other (ADR 0041).
   const localRunner = runnerHere
     ? createLocalRunner({
@@ -324,7 +363,8 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
             .find((ctx) => ctx.instanceId === instanceId)
             ?.services.devices.verify(token)?.kind === "runner",
         joinCodes: () => current().services.joinCodes,
-        start: (config) => startServer(config, overrides),
+        serverMoveWaiting: () => host.serverMoves?.receiver.waiting() ?? false,
+        start: (config) => startServer(config, overrides, undefined, { cortex: () => front }),
         otherRunner: async () => {
           const found = await runningServer(runnerHere.homeDir);
           return found?.health.role === "runner" ? found.url : null;
@@ -332,7 +372,7 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
       })
     : null;
   return {
-    fetch: createFront(host, withWeb),
+    fetch: front,
     start: host.start,
     close: host.close,
     endConnections: () => host.scope(host.defaultId()).machines.connections.close(),

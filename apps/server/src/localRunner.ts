@@ -46,6 +46,11 @@ export interface LocalRunnerDeps {
   verifiesHere(instanceId: string, token: string): boolean;
   /** The join codes of the board a machine joins at Cortex's own address, its default one. */
   joinCodes: () => JoinCodesService;
+  /**
+   * A server move's copy runs in Cortex and waits for the old one to let go (ADR 0043): the runner keeps connecting where
+   * it did, as that is how a Move back's old Cortex reaches this one, and follows when it is told the server is here.
+   */
+  serverMoveWaiting?: () => boolean;
   /** startServer, passed in so this module needn't import the server that imports it. */
   start(config: Config): Promise<RunningServer>;
   /** The address of a runner that runs in this runner's data dir already, in another process. */
@@ -73,10 +78,11 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
    * What to do with the connection the runner's home has: keep it (at Cortex's address now), join afresh, or leave the
    * runner alone because it works for another server. Read before the runner starts, so that it never connects there.
    */
-  function connectionPlan(): { keep: StoredConnection } | { join: true } | { elsewhere: string } {
+  function connectionPlan(): { keep: StoredConnection; stay?: true } | { join: true } | { elsewhere: string } {
     const file = createConnectionFile(deps.runner.homeDir);
     const current = file.read();
     if (!current) return { join: true };
+    if (deps.serverMoveWaiting?.()) return { keep: current, stay: true };
     if (deps.verifiesHere(current.board.instanceId, current.token)) return { keep: current };
     // Ours, or at our own address, and refused: revoked, or Cortex's data started again. Nobody can follow "run the
     // connect command" for a runner inside Cortex, so it joins again by itself.
@@ -135,7 +141,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       }
       // Started on another port this time: the same credential, at the address it has now.
       const address = boardAddress(cortexUrl());
-      if ("keep" in plan && plan.keep.url !== address) {
+      if ("keep" in plan && !plan.stay && plan.keep.url !== address) {
         createConnectionFile(config.homeDir).write({ ...plan.keep, url: address });
       }
       // Its lines go to Cortex's log, so they carry a prefix: everything the runner starts inherits it.

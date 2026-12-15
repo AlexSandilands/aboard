@@ -35,9 +35,11 @@ import type { SignInProvider } from "./integrations/signIn/types.ts";
 import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
 import { registerFleetJoinRoutes } from "./http/routes/fleetJoin.ts";
 import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
+import { registerServerMoveHostingRoutes } from "./http/routes/serverMoveHosting.ts";
 import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
 import type { HostedRunner } from "./hostedRunner.ts";
 import type { Outward } from "./integrations/fleet/outward.ts";
+import type { ServerMoveHosting } from "./serverMoves/hosting.ts";
 import type { RunnerScope } from "./runner/types.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
@@ -71,6 +73,8 @@ export interface AppContext {
   server?: BoardScope;
   /** A runner's: the connection it opens to its board, when its user gave it one to connect to. */
   outward?: Outward;
+  /** A runner's: what it does when the server it works for moves, to this machine or elsewhere (ADR 0043). */
+  serverMoveHosting?: ServerMoveHosting;
   /** A runner's store: what it knows of the runner's other stores, one for each board of the server (ADR 0038). */
   runner?: RunnerScope;
   /** A cloud server's sign-in service, when a test brings its own; made from the config unless set. */
@@ -216,6 +220,7 @@ export function createApp(ctx: AppContext): Hono {
     return device === null || isLocalOwner(device) || ctx.services.devices.active(device.id);
   });
   registerFleetApiRoutes(app, ctx);
+  registerServerMoveHostingRoutes(app, ctx);
   registerApiRoutes(app, ctx);
   registerMcp(app, ctx);
   registerRunMcp(app, ctx);
