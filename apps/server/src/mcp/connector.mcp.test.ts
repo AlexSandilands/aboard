@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { randomUUID } from "node:crypto";
+import { DEVICES_PATH } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { asRequester } from "../services/requester.ts";
@@ -195,6 +196,22 @@ describe("the tools the connector is offered", () => {
       );
       expect(await (await mcpClient(h, h.credential)).names()).not.toContain("stop_task");
     });
+  });
+
+  it("signs an app in and leaves it the board's tools only: no transcripts, no devices", async () => {
+    const h = cortex();
+    const { access_token: key } = await connectApp(h);
+    const app = await mcpClient(h, key);
+    expect(await app.names()).toContain("stop_task");
+    expect(await app.names()).not.toContain("get_session_transcript");
+    const transcript = await app.call("get_session_transcript", { task: "#1" });
+    expect(transcript.isError).toBe(true);
+    const headers = { host: "127.0.0.1:4317", authorization: `Bearer ${key}` };
+    expect((await h.app.request(DEVICES_PATH, { headers })).status).toBe(403);
+    const device = h.services.devices.list().find((d) => d.kind === "connector");
+    const revoke = await h.app.request(`${DEVICES_PATH}/${device!.id}`, { method: "DELETE", headers });
+    expect(revoke.status).toBe(403);
+    expect(h.services.devices.list().some((d) => d.id === device!.id)).toBe(true);
   });
 
   it("refuses a left-out tool by name", async () => {
