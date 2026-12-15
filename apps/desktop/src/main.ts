@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import {
   BRAND,
   BRAND_REPOSITORY,
+  HOSTING_GUIDE_URL,
+  JOIN_CODES_PATH,
+  NewJoinCode,
   brandEnv,
   readDesktopSandbox,
   SIGN_OUT_PATH,
@@ -82,7 +85,9 @@ import {
   UPDATE_STATE_CHANNEL,
 } from "./ipc.ts";
 import { loginItem } from "./loginItem.ts";
-import { ServerStartError, connectServer, type BoardServer, type ServerOptions } from "./server.ts";
+import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
+import { localCortexUrl, managedServer, runnerPlace, type DesktopSetup } from "./localServer.logic.ts";
+import { createOwnRunner } from "./ownRunner.ts";
 import {
   allowSubFrameNavigation,
   appUpdateRepo,
@@ -105,7 +110,7 @@ import {
   updateNotification,
 } from "./shell.logic.ts";
 import { ReleaseFeed, fetchGitHubReleases } from "./releases.ts";
-import { shellActionOf, shellPageUrl, type ShellAction, type ShellPage } from "./shellPage.logic.ts";
+import { shellActionOf, shellFormAddress, shellPageUrl, type ShellAction, type ShellPage } from "./shellPage.logic.ts";
 import { createThisComputer } from "./thisComputer.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
@@ -141,7 +146,13 @@ const bundle = app.isPackaged
   : join(here, "../../server/dist/server.mjs");
 const webDist = app.isPackaged ? join(process.resourcesPath, "web") : null;
 
+/**
+ * The process of this computer's that the app looks after (docs/features/desktop.md#where-the-server-runs): the old board, this
+ * computer's Cortex, or this computer's runner alone, as `serverSetup` says. Null while none runs.
+ */
 let server: BoardServer | null = null;
+/** What `server` was started for; another choice stops it first. */
+let serverSetup: DesktopSetup | null = null;
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
@@ -185,6 +196,31 @@ let groups: Record<DesktopServer, DesktopBoardGroup> = {
 let signIn: { status: DesktopSignInStatus; error: string | null } = { status: "idle", error: null };
 let pendingSignIn: BrowserSignIn | null = null;
 const NO_BADGE: DesktopBadge = { count: 0, description: "", overlay: null };
+
+/**
+ * Where the server runs, as the first run chose; null until it has. `pnpm desktop` and the sandbox shell stay on the
+ * board role (`pnpm dev` runs it) until moving a board into Cortex exists (#399).
+ */
+const chosenSetup = (): DesktopSetup | null => (devUrl !== null ? "board" : prefs.setup);
+
+/** The data dir of this computer's board from before Cortex, when it holds one: the first run says so. */
+function findOldBoard(): string | null {
+  if (devUrl !== null) return null;
+  const dir = process.env[brandEnv("HOME")] || join(homedir(), `.${BRAND.id}`);
+  return existsSync(join(dir, "data.sqlite")) ? dir : null;
+}
+const oldBoard = findOldBoard();
+
+/**
+ * Which process the app looks after: the chosen one's, or until there is a choice the old board's, so nothing that used
+ * it (agents' MCP among them) stops before the user has chosen.
+ */
+const runningSetup = (): DesktopSetup | null => chosenSetup() ?? (oldBoard ? "board" : null);
+/** Whether the app shows this computer's old board beside Cortex, as it did before the first run. */
+const boardMode = () => runningSetup() === "board";
+
+/** This computer's runner: the one inside this computer's Cortex, or the one the app runs alone for a Cortex elsewhere. */
+const runner = runnerPlace(process.env, homedir());
 
 /** Off in dev and sandbox shells and builds from source; see `updateMode`. */
 const updates = updateMode({
@@ -276,7 +312,7 @@ function withToken(url: string, form: "hash" | "query"): string {
   return form === "hash" ? `${url.endsWith("/") ? url : `${url}/`}#token=${value}` : `${url}?token=${value}`;
 }
 
-const origins = () => ({ local: boardUrl(), cortex: prefs.cortexUrl });
+const origins = () => ({ local: boardMode() ? boardUrl() : null, cortex: prefs.cortexUrl });
 
 /** The origin of the server whose board is on screen; what navigation and IPC checks are made against. */
 function shownOrigin(): string {
@@ -299,9 +335,32 @@ const cortexFetch: ServerFetch = (url, init) => session.defaultSession.fetch(url
 /** Anything else: no cookie, no token. */
 const plainFetch: ServerFetch = (url, init) => netFetch(url, { ...init, credentials: "omit" });
 
+/** This computer's runner when the app shows a Cortex: inside this computer's Cortex, or the app's own (ownRunner.ts). */
+const ownRunner = createOwnRunner({
+  url: () => {
+    if (!server) return null;
+    return serverSetup === "elsewhere" ? server.url : `http://127.0.0.1:${runner.port}`;
+  },
+  problem: () => localProblem,
+  fetch: localFetch,
+  instanceId: () => {
+    try {
+      return readFileSync(join(runner.home, "instance-id"), "utf8").trim() || null;
+    } catch {
+      return null;
+    }
+  },
+  connect: (args) =>
+    runBundleCommand(bundle, ["connect", ...args], {
+      [brandEnv("HOME")]: runner.home,
+      [brandEnv("PORT")]: String(runner.port),
+    }),
+});
+
 /** Use this computer, for a Cortex page: the question is the app's own dialog, never the page's. */
 const thisComputer = createThisComputer({
-  localUrl: () => server?.url ?? null,
+  backend: () => (boardMode() ? null : ownRunner),
+  localUrl: () => (boardMode() ? (server?.url ?? null) : null),
   localProblem: () => localProblem,
   fetch: localFetch,
   cortexUrl: () => prefs.cortexUrl,
@@ -369,7 +428,7 @@ function createWindow(show: boolean): BrowserWindow {
     const action = shellPage ? shellActionOf(url) : null;
     if (action) {
       event.preventDefault();
-      void runShellAction(action);
+      void runShellAction(action, url);
       return;
     }
     // Cortex's sign-in never opens in here, where a passkey may not work: the app signs in through the browser.
@@ -405,7 +464,7 @@ function createWindow(show: boolean): BrowserWindow {
     if (!isMainFrame || code === -3 || shown.server !== "cortex" || choiceOfUrl(url, origins())?.server !== "cortex") {
       return;
     }
-    showShellPage({ kind: "unreachable", cortexUrl: prefs.cortexUrl!, error: description });
+    showShellPage({ kind: "unreachable", cortexUrl: prefs.cortexUrl!, error: description, hasLocal: boardMode() });
   });
   // The board never uses WebRTC, which CSP doesn't cover; this keeps a piece of art that gets hold of it off UDP.
   win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
@@ -447,11 +506,14 @@ function boardsState(fromLocal: boolean): DesktopBoards {
   return {
     shown,
     cortexUrl: prefs.cortexUrl,
-    groups: [groups.local, groups.cortex],
+    // One Cortex once the first run chose one; the old board is listed beside it only while the app runs that.
+    groups: shownGroups(),
     signIn,
-    canChangeCortex: fromLocal,
+    canChangeCortex: fromLocal && boardMode(),
   };
 }
+
+const shownGroups = (): DesktopBoardGroup[] => (boardMode() ? [groups.local, groups.cortex] : [groups.cortex]);
 
 /** Tells the page and the tray that the list, the board on screen or the sign-in changed. */
 function publishBoards(): void {
@@ -471,7 +533,7 @@ function refreshBoards(): Promise<void> {
   refreshing ??= (async () => {
     const cortexUrl = prefs.cortexUrl;
     const [local, cortex] = await Promise.all([
-      server
+      server && serverSetup === "board"
         ? readBoards("local", server.url, localFetch, shown.server === "local" ? shown.board : null)
         : emptyGroup("local", localProblem ? "stopped" : "loading", localProblem),
       cortexUrl
@@ -494,6 +556,8 @@ let loads = 0;
 /** Switches the window to a board. The pop-ups and the unread count were the last board's, so they go. */
 async function showBoard(choice: DesktopBoardChoice): Promise<void> {
   if (choice.server === "cortex" && !prefs.cortexUrl) return;
+  // There is no board on this computer once a Cortex was chosen.
+  if (choice.server === "local" && !boardMode()) return;
   if (!sameChoice(choice, shown)) forgetBoardSignals();
   remember(choice);
   await loadShown();
@@ -508,6 +572,18 @@ async function loadShown(): Promise<void> {
   const win = window;
   if (!win) return;
   publishBoards();
+  // The first run until a choice is made, staying on its address step if that is on screen.
+  if (chosenSetup() === null) {
+    if (shellPage?.kind !== "first-run" && shellPage?.kind !== "cortex-address") showShellPage(firstRunPage());
+    return;
+  }
+  // This computer's Cortex shows once it answers; until then, that it is starting or why it didn't.
+  if (runningSetup() === "this-computer" && !server) {
+    showShellPage(
+      localProblem ? { kind: "cortex-stopped", error: localProblem, canRestart: true } : { kind: "cortex-starting" },
+    );
+    return;
+  }
   if (shown.server === "local") {
     if (!server) {
       if (localProblem) showShellPage(localStoppedPage());
@@ -524,18 +600,18 @@ async function loadShown(): Promise<void> {
   if (load !== loads) return;
   if (!reach.ok) {
     groups = { ...groups, cortex: emptyGroup("cortex", "unreachable", reach.error) };
-    showShellPage({ kind: "unreachable", cortexUrl, error: reach.error });
+    showShellPage({ kind: "unreachable", cortexUrl, error: reach.error, hasLocal: boardMode() });
     return;
   }
   const signedIn = await cortexSignedIn(cortexUrl, cortexFetch);
   if (load !== loads) return;
   if (signedIn === "no") {
-    showShellPage({ kind: "sign-in", cortexUrl, status: signIn.status, error: signIn.error });
+    showShellPage({ kind: "sign-in", cortexUrl, status: signIn.status, error: signIn.error, hasLocal: boardMode() });
     void refreshBoards();
     return;
   }
   if (signedIn === "unreachable") {
-    showShellPage({ kind: "unreachable", cortexUrl, error: null });
+    showShellPage({ kind: "unreachable", cortexUrl, error: null, hasLocal: boardMode() });
     return;
   }
   shellPage = null;
@@ -576,11 +652,33 @@ function showSignInPage(why: "sign-in" | "signed-out"): void {
   const cortexUrl = prefs.cortexUrl;
   if (!cortexUrl) return;
   const status = signIn.status === "idle" && why === "signed-out" ? "signed-out" : signIn.status;
-  showShellPage({ kind: "sign-in", cortexUrl, status, error: signIn.error });
+  showShellPage({ kind: "sign-in", cortexUrl, status, error: signIn.error, hasLocal: boardMode() });
 }
 
-async function runShellAction(action: ShellAction): Promise<void> {
+const firstRunPage = (): ShellPage => ({ kind: "first-run", oldBoard, platform: process.platform });
+
+async function runShellAction(action: ShellAction, url: string): Promise<void> {
   switch (action) {
+    case "choose-this-computer":
+      return chooseThisComputer();
+    case "choose-cloud":
+    case "choose-elsewhere":
+      return showShellPage({
+        kind: "cortex-address",
+        cloud: action === "choose-cloud",
+        address: "",
+        error: null,
+        checking: false,
+      });
+    case "connect":
+      return chooseElsewhere(shellFormAddress(url) ?? "");
+    case "choose-again":
+      return showShellPage(firstRunPage());
+    case "keep-board":
+      return keepBoard();
+    case "open-hosting-guide":
+      if (HOSTING_GUIDE_URL) void shell.openExternal(HOSTING_GUIDE_URL);
+      return;
     case "retry":
       return loadShown();
     case "show-local":
@@ -657,6 +755,8 @@ async function startSignIn(): Promise<void> {
   setSignIn("idle");
   showWindow();
   await showBoard(shown.server === "cortex" ? shown : { server: "cortex", board: null });
+  // A Cortex elsewhere: this computer's runner joins it now that the app may ask it for a code.
+  void joinChosenCortex();
 }
 
 function cancelSignIn(): void {
@@ -666,6 +766,13 @@ function cancelSignIn(): void {
 
 /** Signs the app out of Cortex: its session is revoked there, and its cookie dropped here either way. */
 async function signOutOfCortex(cortexUrl: string): Promise<void> {
+  await endCortexSession(cortexUrl);
+  if (shown.server === "cortex") await loadShown();
+  else void refreshBoards();
+}
+
+/** Revokes the app's session on a Cortex and drops its cookie, without showing anything else. */
+async function endCortexSession(cortexUrl: string): Promise<void> {
   pendingSignIn?.cancel();
   try {
     // A write with the session cookie must say where it came from (publicGuard.ts).
@@ -680,8 +787,102 @@ async function signOutOfCortex(cortexUrl: string): Promise<void> {
   }
   await session.defaultSession.clearStorageData({ origin: cortexUrl, storages: ["cookies"] });
   signIn = { status: "idle", error: null };
-  if (shown.server === "cortex") await loadShown();
-  else void refreshBoards();
+}
+
+/**
+ * Stops the process the app looks after when it was started for another choice than `next`, so the next one can start.
+ * One the app only attached to (the service's, or `pnpm dev`'s) isn't the app's to stop, and stays.
+ */
+async function leaveServer(next: DesktopSetup): Promise<void> {
+  if (!server || serverSetup === next) return;
+  if (restart) await restart;
+  const old = server;
+  server = null;
+  serverSetup = null;
+  ownsServer = false;
+  localProblem = null;
+  if (old?.owned) await old.stop();
+}
+
+/** Saves where the server runs and the Cortex the app shows, and shows that Cortex's default board next. */
+async function settleOn(setup: DesktopSetup, cortexUrl: string): Promise<void> {
+  if (prefs.cortexUrl && prefs.cortexUrl !== cortexUrl) await endCortexSession(prefs.cortexUrl);
+  shown = { server: "cortex", board: null };
+  savePrefs({ ...prefs, setup, cortexUrl, shown }, "choice of where the server runs");
+  groups = { local: emptyGroup("local", "loading"), cortex: emptyGroup("cortex", "loading") };
+  signIn = { status: "idle", error: null };
+}
+
+/** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
+async function chooseThisComputer(): Promise<void> {
+  await leaveServer("this-computer");
+  await settleOn("this-computer", localCortexUrl(process.env));
+  forgetBoardSignals();
+  showShellPage({ kind: "cortex-starting" });
+  await startLocal();
+  await loadShown();
+}
+
+/** A Cortex elsewhere: check the address, keep it, start this computer's runner and go on to sign in. */
+async function chooseElsewhere(address: string): Promise<void> {
+  const cloud = shellPage?.kind === "cortex-address" && shellPage.cloud;
+  const asked = { kind: "cortex-address", cloud, address, error: null, checking: false } as const;
+  showShellPage({ ...asked, checking: true });
+  const checked = await checkCortexAddress(address, plainFetch);
+  let error = checked.ok ? null : checked.error;
+  if (checked.ok && checked.url === localCortexUrl(process.env)) {
+    error = "That is this computer's own Cortex: choose This computer for it.";
+  }
+  if (!checked.ok || error) {
+    showShellPage({ ...asked, error });
+    return;
+  }
+  await leaveServer("elsewhere");
+  await settleOn("elsewhere", checked.url);
+  // The runner doesn't hold up signing in: it joins once both are done (joinChosenCortex).
+  void startLocal().then(() => joinChosenCortex());
+  await loadShown();
+}
+
+/** Keeps the old board for now, as before the first run, until moving it into Cortex comes (#399). */
+async function keepBoard(): Promise<void> {
+  await leaveServer("board");
+  shown = { server: "local", board: null };
+  savePrefs({ ...prefs, setup: "board", shown }, "choice of where the server runs");
+  shellPage = null;
+  if (!server) await startLocal();
+  await loadShown();
+}
+
+let joining = false;
+
+/**
+ * Joins this computer's runner to the Cortex elsewhere the app shows, with a code the app makes there with its own
+ * session, as the first run promised. Once it has joined, or works for that Cortex already, nothing happens. Why it
+ * didn't is logged, and the Cortex page's Use this computer row shows where it stands.
+ */
+async function joinChosenCortex(): Promise<void> {
+  const cortexUrl = prefs.cortexUrl;
+  if (runningSetup() !== "elsewhere" || !cortexUrl || !server || joining) return;
+  if ((await cortexSignedIn(cortexUrl, cortexFetch)) !== "yes") return;
+  joining = true;
+  try {
+    const problem = await ownRunner.joinCortex(cortexUrl, async () => {
+      // A write with the session cookie must say where it came from (publicGuard.ts), as the page's own would.
+      const response = await cortexFetch(`${cortexUrl}${JOIN_CODES_PATH}`, {
+        method: "POST",
+        headers: { origin: cortexUrl },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error(`it answered ${response.status}`);
+      const made = NewJoinCode.safeParse(await response.json().catch(() => null));
+      if (!made.success) throw new Error("its answer wasn't a code");
+      return made.data.code;
+    });
+    if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't join ${cortexUrl}: ${problem}`);
+  } finally {
+    joining = false;
+  }
 }
 
 /** Checks the address is a Cortex and keeps it; null forgets it. A new address signs the app out of the old one. */
@@ -804,10 +1005,11 @@ function installUpdate(): void {
     async () => {
       if (!ownsServer || server || quitting) return;
       try {
-        server = await connectServer(serverOptions);
+        server = await connectServer(serverOptions());
+        serverSetup = runningSetup();
         ownsServer = server.owned;
         localProblem = null;
-        if (shown.server === "local") void loadShown();
+        if (shown.server === "local" || runningSetup() === "this-computer") void loadShown();
       } catch (error) {
         localProblem = startProblem(error);
         if (shown.server === "local" && !quitting && (await reportStartFailure(error)) === 0) app.quit();
@@ -844,7 +1046,7 @@ const PAGE_LISTENING_MS = 1_500;
  * listen, so the window goes to this computer's board first.
  */
 function openSettingsAt(target: string): void {
-  if (!server) return;
+  if (!server || !boardMode()) return;
   const switching = shown.server !== "local" || shellPage !== null;
   // Switched before the window is made, so a new window loads this computer's board, not the one it is replacing.
   if (switching) void showBoard({ server: "local", board: null });
@@ -882,7 +1084,7 @@ function buildTrayMenu(): Menu {
   return Menu.buildFromTemplate([
     { label: `Open ${productName}`, icon: menuIcon("app-window", dark), click: showWindow },
     {
-      label: shownName(shown, [groups.local, groups.cortex]) ?? SERVER_LABELS[shown.server],
+      label: shownName(shown, shownGroups()) ?? SERVER_LABELS[shown.server],
       icon: menuIcon("layout-grid", dark),
       submenu: boardMenuItems(dark),
     },
@@ -895,12 +1097,23 @@ function buildTrayMenu(): Menu {
         if (url) void clipboard.writeText(url);
       },
     },
-    {
-      label: "Run tasks for another board…",
-      icon: menuIcon("server", dark),
-      enabled: server !== null,
-      click: () => openSettingsAt(RUNNER_SETTINGS_TARGET),
-    },
+    boardMode() && chosenSetup() === "board"
+      ? {
+          label: "Run tasks for another board…",
+          icon: menuIcon("server", dark),
+          enabled: server !== null,
+          click: () => openSettingsAt(RUNNER_SETTINGS_TARGET),
+        }
+      : {
+          label: "Where the server runs…",
+          icon: menuIcon("server", dark),
+          // `pnpm desktop` stays on `pnpm dev`'s board.
+          enabled: devUrl === null,
+          click: () => {
+            showWindow();
+            showShellPage(firstRunPage());
+          },
+        },
     { type: "separator" },
     {
       label: "Tray icon",
@@ -982,7 +1195,7 @@ function refreshTrayMenu(): void {
 
 /** The tray's tooltip: the app, the board on screen, and a server that isn't running. */
 function trayToolTip(): string {
-  const name = shownName(shown, [groups.local, groups.cortex]);
+  const name = shownName(shown, shownGroups());
   const where = name ? ` · ${name}${shown.server === "cortex" ? " (Cortex)" : ""}` : "";
   return `${productName}${where}${localProblem && !server ? " · this computer's server isn't running" : ""}`;
 }
@@ -990,14 +1203,15 @@ function trayToolTip(): string {
 /** The MCP address of the server whose board is on screen; one `/mcp` serves all of a server's boards. */
 function mcpUrl(): string | null {
   // The API server's URL even in dev, where the window shows the Vite server instead.
-  return mcpAddress(shown.server, { localApi: server?.url ?? null, token, cortex: prefs.cortexUrl });
+  const localApi = serverSetup === "board" ? (server?.url ?? null) : null;
+  return mcpAddress(shown.server, { localApi, token, cortex: prefs.cortexUrl });
 }
 
 /** The tray's board list: each server's boards, or a line saying why there are none, with what to do about it. */
 function boardMenuItems(dark: boolean): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = [];
-  for (const where of ["local", "cortex"] as const) {
-    const group = groups[where];
+  for (const group of shownGroups()) {
+    const where = group.server;
     if (items.length) items.push({ type: "separator" });
     items.push({ label: SERVER_LABELS[where], enabled: false });
     for (const board of group.boards) {
@@ -1084,24 +1298,30 @@ async function reportStartFailure(error: unknown, offerCortex = false): Promise<
   return response;
 }
 
-const serverOptions: ServerOptions = {
-  port,
+/** How to start, or attach to, the process the app looks after for what was chosen (localServer.logic.ts). */
+const serverOptions = (): ServerOptions => ({
+  server: managedServer(runningSetup() ?? "board", { env: process.env, home: homedir(), boardPort: port }),
   bundle,
   webDist,
   attachOnly: devUrl !== null,
   onUnexpectedExit(details) {
-    // With Cortex on screen the app goes on: the tray says this computer's server stopped, and starts it again.
-    if (shown.server === "cortex") {
-      server = null;
-      ownsServer = false;
-      localProblem = `The server stopped.\n\n${details}`;
-      void refreshBoards();
+    // The old board on screen was the app: without it there is nothing to show. Anything else, the app goes on: its
+    // page or the tray says the server stopped, and starts it again.
+    if (serverSetup === "board" && shown.server === "local" && shellPage === null) {
+      dialog.showErrorBox(`${productName} server stopped`, details);
+      app.exit(1);
       return;
     }
-    dialog.showErrorBox(`${productName} server stopped`, details);
-    app.exit(1);
+    const setup = serverSetup;
+    server = null;
+    serverSetup = null;
+    ownsServer = false;
+    localProblem = `The server stopped.\n\n${details}`;
+    if (setup === "this-computer" && chosenSetup() === "this-computer") void loadShown();
+    else void refreshBoards();
+    refreshTrayMenu();
   },
-};
+});
 
 /** Stops the server we run and starts it again, then reloads the window onto the new one. */
 function restartServer(): void {
@@ -1112,7 +1332,7 @@ function restartServer(): void {
   restart = (async () => {
     try {
       await old?.stop();
-      const next = await connectServer(serverOptions);
+      const next = await connectServer(serverOptions());
       // Attaching means something still answers on the port (the old server not gone yet); there is nothing of ours to
       // run. Unless the background service was given the local server meanwhile, which has taken over.
       if (!next.owned && !next.fromService && !quitting) {
@@ -1123,8 +1343,9 @@ function restartServer(): void {
         return;
       }
       server = next;
+      serverSetup = runningSetup();
       ownsServer = next.owned;
-      if (shown.server === "local") void loadShown();
+      if (shown.server === "local" || runningSetup() === "this-computer") void loadShown();
     } catch (error) {
       localProblem = startProblem(error);
       // Quitting mid-restart isn't a failure to report. Otherwise the tray stays, so Restart server can try again.
@@ -1153,8 +1374,17 @@ async function clearCacheAfterVersionChange(): Promise<void> {
 
 /** Starts this computer's server, or attaches to it. The error, when it didn't, is also kept as `localProblem`. */
 async function startLocal(): Promise<unknown> {
+  const setup = runningSetup();
+  if (!setup) return null;
   try {
-    server = await connectServer(serverOptions);
+    const started = await connectServer(serverOptions());
+    // Another choice was made while it started: it isn't the one wanted any more.
+    if (runningSetup() !== setup) {
+      if (started.owned) await started.stop();
+      return null;
+    }
+    server = started;
+    serverSetup = setup;
     ownsServer = server.owned;
     localProblem = null;
     return null;
@@ -1175,7 +1405,7 @@ function startLocalAgain(): Promise<void> {
     // Narrowed to null above, but startLocal has set it since.
     const started = server as BoardServer | null;
     if (quitting && started?.owned) await started.stop();
-    else if (shown.server === "local") await loadShown();
+    else if (shown.server === "local" || runningSetup() === "this-computer") await loadShown();
   })().finally(() => {
     restart = null;
     refreshTrayMenu();
@@ -1200,7 +1430,12 @@ async function start(): Promise<void> {
   // Before the server, not alongside it: a tray click or second launch opens a window as soon as it may.
   await clearCacheAfterVersionChange();
   const local = startLocal();
-  if (shown.server === "cortex") {
+  if (chosenSetup() !== "board") {
+    // The first run, this computer's Cortex or one elsewhere: the window opens at once on what to show meanwhile (the
+    // first run, or that Cortex is starting), and moves on once the process has started.
+    openWindow();
+    void local.then(() => (runningSetup() === "elsewhere" ? joinChosenCortex() : loadShown()));
+  } else if (shown.server === "cortex") {
     // Cortex doesn't wait for this computer's server, and opens whether or not it starts.
     openWindow();
     await local;

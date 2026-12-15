@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   SHELL_ACTION_ORIGIN,
   shellActionOf,
+  shellFormAddress,
   shellPageContent,
   shellPageUrl,
   type ShellPage,
@@ -51,5 +52,87 @@ describe("their buttons", () => {
     expect(shellActionOf(`${SHELL_ACTION_ORIGIN}/rm-rf`)).toBeNull();
     expect(shellActionOf("https://cortex.example.com/retry")).toBeNull();
     expect(shellActionOf("not a url")).toBeNull();
+  });
+});
+
+describe("the first run", () => {
+  const firstRun = (over: Partial<Extract<ShellPage, { kind: "first-run" }>> = {}): ShellPage => ({
+    kind: "first-run",
+    oldBoard: null,
+    platform: "linux",
+    ...over,
+  });
+
+  it("offers three places, This computer first and recommended, and nothing else on a new computer", () => {
+    const content = shellPageContent(firstRun());
+    expect(content.choices?.map((c) => [c.action, c.recommended ?? false])).toEqual([
+      ["choose-this-computer", true],
+      ["choose-cloud", false],
+      ["choose-elsewhere", false],
+    ]);
+    expect(content.notice).toBeNull();
+    expect(content.buttons).toEqual([]);
+    expect(html(firstRun())).toContain(`href="${SHELL_ACTION_ORIGIN}/choose-this-computer"`);
+  });
+
+  it("says on Windows that Cortex here runs only while the app is open", () => {
+    const text = (platform: string) => shellPageContent(firstRun({ platform })).choices![0]!.text;
+    expect(text("win32")).toContain("runs while the app is open");
+    expect(text("win32")).toContain("always on");
+    expect(text("linux")).not.toContain("always on");
+  });
+
+  it("says the board from before stays as it is, and offers to keep using it", () => {
+    const content = shellPageContent(firstRun({ oldBoard: "/home/u/.board" }));
+    expect(content.notice).toContain("/home/u/.board");
+    expect(content.notice).toContain("stays as it is");
+    expect(content.buttons.map((b) => b.action)).toEqual(["keep-board"]);
+  });
+
+  it("asks a Cortex elsewhere's address in a form that needs no script, with the guide for the cloud", () => {
+    const page = { kind: "cortex-address", cloud: true, address: "", error: null, checking: false } as const;
+    expect(shellPageContent(page).buttons.map((b) => b.action)).toEqual(["open-hosting-guide", "choose-again"]);
+    expect(shellPageContent({ ...page, cloud: false }).buttons.map((b) => b.action)).toEqual(["choose-again"]);
+    const form = html(page);
+    expect(form).toContain(`<form action="${SHELL_ACTION_ORIGIN}/connect" method="get">`);
+    expect(form).toContain(`form-action ${SHELL_ACTION_ORIGIN}`);
+    expect(form).not.toContain("<script");
+  });
+
+  it("keeps what was typed and says why an address wasn't taken", () => {
+    const page = {
+      kind: "cortex-address",
+      cloud: false,
+      address: '"><img src=x>',
+      error: "Nothing answered at https://nope.example.com.",
+      checking: false,
+    } as const;
+    expect(shellPageContent(page).form?.error).toContain("Nothing answered");
+    expect(html(page)).toContain('aria-describedby="address-error"');
+    expect(html(page)).toContain('value="&#34;&#62;&#60;img src=x&#62;"');
+    const checking = shellPageContent({ ...page, checking: true });
+    expect(checking.form).toMatchObject({ disabled: true, submit: "Checking…" });
+    expect(checking.busy).toBe(true);
+  });
+
+  it("reads the address back from the form's submission, and only from it", () => {
+    expect(shellFormAddress(`${SHELL_ACTION_ORIGIN}/connect?address=cortex.example.com`)).toBe("cortex.example.com");
+    expect(shellActionOf(`${SHELL_ACTION_ORIGIN}/connect?address=x`)).toBe("connect");
+    expect(shellFormAddress(`${SHELL_ACTION_ORIGIN}/retry?address=x`)).toBeNull();
+    expect(shellFormAddress("https://cortex.example.com/connect?address=x")).toBeNull();
+  });
+
+  it("shows this computer's Cortex starting, and what to do when it didn't", () => {
+    expect(shellPageContent({ kind: "cortex-starting" })).toMatchObject({ busy: true, buttons: [] });
+    const stopped = shellPageContent({ kind: "cortex-stopped", error: "Port 4319 is in use.", canRestart: true });
+    expect(stopped.detail).toBe("Port 4319 is in use.");
+    expect(stopped.buttons.map((b) => b.action)).toEqual(["restart-server", "choose-again", "open-logs"]);
+  });
+
+  it("offers choosing again where there is no board on this computer to switch to", () => {
+    const unreachable = { kind: "unreachable", cortexUrl, error: "timed out", hasLocal: false } as const;
+    expect(shellPageContent(unreachable).buttons.map((b) => b.action)).toEqual(["retry", "choose-again"]);
+    const cancelled = { kind: "sign-in", cortexUrl, status: "cancelled", error: null, hasLocal: false } as const;
+    expect(shellPageContent(cancelled).buttons.map((b) => b.action)).toEqual(["sign-in", "choose-again"]);
   });
 });

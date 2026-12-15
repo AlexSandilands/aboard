@@ -18,6 +18,7 @@ const DEFAULTS = {
   showReleaseNotes: true,
   insiders: false,
   cacheVersion: null,
+  setup: null,
   cortexUrl: null,
   shown: { server: "local", board: null },
 };
@@ -78,6 +79,7 @@ describe("readPrefs and writePrefs", () => {
       showReleaseNotes: false,
       insiders: true,
       cacheVersion: "1.4.0",
+      setup: "elsewhere",
       cortexUrl: "https://cortex.example.com",
       shown: { server: "cortex", board: "k3f9x2ab" },
     } as const;
@@ -125,6 +127,22 @@ describe("the Cortex address and the board shown", () => {
       board: null,
     });
     expect(parsePrefs({ shown: "cortex" }).shown).toEqual({ server: "local", board: null });
+  });
+
+  it("keeps where the server runs, and shows only Cortex once one was chosen", () => {
+    const cortexUrl = "http://127.0.0.1:4319";
+    for (const setup of ["this-computer", "elsewhere", "board"]) expect(parsePrefs({ setup }).setup).toBe(setup);
+    expect(parsePrefs({ setup: "cloud" }).setup).toBeNull();
+    expect(
+      parsePrefs({ setup: "this-computer", cortexUrl, shown: { server: "local", board: "k3f9x2ab" } }).shown,
+    ).toEqual({
+      server: "cortex",
+      board: null,
+    });
+    // The old board beside a Cortex keeps both.
+    expect(parsePrefs({ setup: "board", cortexUrl, shown: { server: "local", board: null } }).shown.server).toBe(
+      "local",
+    );
   });
 
   it("writes and reads them back", () => {

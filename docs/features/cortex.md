@@ -65,8 +65,9 @@ desktop app's sign-in and a board move's allow page) takes a page of this server
 request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
 it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
 (nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner. So `local` is only ever chosen,
-never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): the first run on this
-computer sets it (#397), as the sandbox and the tests do. Cortex logs a warning at every start with it, and a Cortex
+never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): choosing this
+computer at the [first run](../guide/install.md) sets it (`localCortexEnv` in contracts, for the desktop app, the
+background service's `cortex` part and `<id>-server --cortex`), as the sandbox and the tests do. Cortex logs a warning at every start with it, and a Cortex
 behind a proxy is started with `SIGN_IN=workos` and `PROXY`.
 
 There is nothing to sign in or out of: `/api/session` answers `local: true`, the web app shows no **Sign out**, and
@@ -557,7 +558,8 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
   starts none and logs which. Nor does it start one whose connection file names another server, or that a board paired
   with over SSH: the file or pairing is left alone, and Cortex's log says how to end it (`<id>-server connect stop`,
   `<id>-server pair revoke --all`) to use it here. Why it isn't running is in
-  the log only for now; the first run (#397) is to show it.
+  the log only for now. The desktop app keeps one runner per computer anyway: with this computer's Cortex chosen it
+  runs none of its own, and moving to a Cortex elsewhere ends the old connection first ([desktop](desktop.md#where-the-server-runs)).
 - **It joins again when its credential stops working here.** Cortex checks the kept credential itself before the runner
   starts. Revoked, or Cortex's data started again (a file naming a board it doesn't have, at its own address), the
   file is dropped and the runner joins afresh, as nobody can run `connect` for a runner inside Cortex.

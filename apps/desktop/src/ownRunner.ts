@@ -1,0 +1,135 @@
+import { CONNECTION_PATH, OutwardStatus, type DesktopThisComputer } from "@repo/contracts";
+import type { ServerFetch } from "./boardServers.ts";
+import type { RunnerBackend } from "./thisComputer.ts";
+
+// This computer's runner when the app shows a Cortex (docs/features/desktop.md#where-the-server-runs): the one inside the
+// local Cortex, or the one the app (or the background service) runs alone for a Cortex elsewhere. It answers for itself
+// at its own address, and joins a Cortex with `<id>-server connect`, which the app runs from its bundle, so the app and
+// the command line keep the same connection file.
+
+export interface OwnRunnerDeps {
+  /** The runner's API, or null while it isn't running. */
+  url: () => string | null;
+  /** Why it isn't running, when it failed to start. */
+  problem: () => string | null;
+  fetch: ServerFetch;
+  /** The runner's instance id, read from its data dir; null before it first started. */
+  instanceId: () => string | null;
+  /** `<id>-server connect …` on the runner's data dir. */
+  connect: (args: string[]) => Promise<{ code: number | null; output: string }>;
+}
+
+export interface OwnRunner extends RunnerBackend {
+  /** Its connection as it says, or why it can't be asked. */
+  connection(): Promise<Asked>;
+  /**
+   * Joins it to the Cortex at `cortexUrl` with a code `makeCode` makes there, unless it works for it already. One that
+   * works for this computer's own Cortex (after the first run's choice changed) stops doing so first; one that works for
+   * another Cortex elsewhere is left alone. Resolves to what happened, in a sentence, or null when it joined or had.
+   */
+  joinCortex(cortexUrl: string, makeCode: () => Promise<string>): Promise<string | null>;
+}
+
+type Asked = { ok: true; status: OutwardStatus } | { ok: false; error: string };
+
+const TIMEOUT_MS = 8_000;
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const originOf = (url: string | null): string | null => {
+  try {
+    return url ? new URL(url).origin : null;
+  } catch {
+    return null;
+  }
+};
+
+const isLoopback = (url: string | null): boolean => {
+  try {
+    return url !== null && LOOPBACK.has(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
+/** The last line `connect` printed, which says why it didn't. */
+const lastLine = (output: string): string => output.split("\n").findLast(Boolean) ?? "The runner couldn't join.";
+
+const stopped = (error: string): DesktopThisComputer => ({
+  status: "stopped",
+  instanceId: null,
+  name: null,
+  board: null,
+  notConnected: null,
+  error,
+});
+
+/** The runner's own status as Use this computer shows it. */
+export function ownRunnerView(status: OutwardStatus, instanceId: string | null): DesktopThisComputer {
+  const down = status.board && status.state !== "connected";
+  return {
+    status: "ok",
+    instanceId,
+    name: null,
+    board: status.board ? { name: status.board.name, instanceId: status.board.instanceId } : null,
+    notConnected: down ? (status.error ?? "Connecting.") : null,
+    error: null,
+  };
+}
+
+export function createOwnRunner(deps: OwnRunnerDeps): OwnRunner {
+  async function connection(): Promise<Asked> {
+    const url = deps.url();
+    if (!url) {
+      const why = deps.problem()?.split("\n")[0]?.trim().replace(/\.$/, "");
+      return { ok: false, error: `This computer's runner isn't running${why ? `: ${why}` : ""}.` };
+    }
+    try {
+      const response = await deps.fetch(`${url}${CONNECTION_PATH}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!response.ok) return { ok: false, error: `This computer's runner answered ${response.status}.` };
+      const status = OutwardStatus.safeParse(await response.json().catch(() => null));
+      return status.success
+        ? { ok: true, status: status.data }
+        : { ok: false, error: "This computer's runner is of another version: update the app." };
+    } catch (error) {
+      return { ok: false, error: `This computer's runner didn't answer (${messageOf(error)}).` };
+    }
+  }
+
+  async function read(): Promise<DesktopThisComputer> {
+    const asked = await connection();
+    return asked.ok ? ownRunnerView(asked.status, deps.instanceId()) : stopped(asked.error);
+  }
+
+  async function join(cortexUrl: string, code: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    const { code: exit, output } = await deps.connect([cortexUrl, code]);
+    // Joined once the credential is kept, which it says, even when the runner hasn't connected with it yet.
+    return exit === 0 || output.includes("from now on") ? { ok: true } : { ok: false, error: lastLine(output) };
+  }
+
+  async function joinCortex(cortexUrl: string, makeCode: () => Promise<string>): Promise<string | null> {
+    const asked = await connection();
+    if (!asked.ok) return asked.error;
+    const { status } = asked;
+    if (status.board) {
+      if (originOf(status.url) === originOf(cortexUrl)) return null;
+      // This computer's own Cortex, which the app no longer shows: the runner moves to the one it does.
+      if (!isLoopback(status.url) || isLoopback(cortexUrl)) {
+        return `This computer's runner runs tasks for ${status.board.name}, and a machine serves one Cortex.`;
+      }
+      const stop = await deps.connect(["stop"]);
+      if (stop.code !== 0) return lastLine(stop.output);
+    }
+    let code: string;
+    try {
+      code = await makeCode();
+    } catch (error) {
+      return `Cortex didn't make a code for this computer (${messageOf(error)}).`;
+    }
+    const joined = await join(cortexUrl, code);
+    return joined.ok ? null : joined.error;
+  }
+
+  return { read, join, connection, joinCortex };
+}

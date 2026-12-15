@@ -1,0 +1,113 @@
+import { CONNECTION_PATH, type OutwardStatus } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { createOwnRunner } from "./ownRunner.ts";
+import { createThisComputer } from "./thisComputer.ts";
+
+const RUNNER = "http://127.0.0.1:4318";
+const CORTEX = "https://cortex.example.com";
+const LOCAL_CORTEX = "http://127.0.0.1:4319";
+const ID = "3f0c7c1e-5f43-4b8e-9d1a-2f4f7d1b9a10";
+
+const status = (over: Partial<OutwardStatus> = {}): OutwardStatus => ({
+  state: "off",
+  url: null,
+  credential: null,
+  board: null,
+  error: null,
+  retryAt: null,
+  since: null,
+  ...over,
+});
+const board = (name: string) => ({ name, instanceId: "8d7c2b6e-4a1f-4c3e-9b2d-1e0f9a8b7c6d" });
+
+function setup(opts: { status?: OutwardStatus; url?: string | null; connect?: { code: number; output: string } } = {}) {
+  const ran: string[][] = [];
+  let current = opts.status ?? status();
+  const runner = createOwnRunner({
+    url: () => (opts.url === undefined ? RUNNER : opts.url),
+    problem: () => "Port 4318 is in use.\n\nlog",
+    fetch: (url) =>
+      url === `${RUNNER}${CONNECTION_PATH}`
+        ? Promise.resolve(new Response(JSON.stringify(current)))
+        : Promise.reject(new Error(`unexpected ${url}`)),
+    instanceId: () => ID,
+    connect: async (args) => {
+      ran.push(args);
+      if (args[0] === "stop") current = status();
+      return opts.connect ?? { code: 0, output: "This machine connects to Cortex from now on, as bridge.\nConnected." };
+    },
+  });
+  return { runner, ran };
+}
+
+describe("this computer's runner beside a Cortex", () => {
+  it("says who it is and the Cortex it works for, or why it can't be asked", async () => {
+    expect(await setup().runner.read()).toMatchObject({
+      status: "ok",
+      instanceId: ID,
+      board: null,
+      notConnected: null,
+    });
+    const waiting = status({ state: "waiting", board: board("Cortex"), url: CORTEX, error: "Refused." });
+    expect(await setup({ status: waiting }).runner.read()).toMatchObject({
+      board: { name: "Cortex" },
+      notConnected: "Refused.",
+    });
+    expect(await setup({ url: null }).runner.read()).toMatchObject({
+      status: "stopped",
+      error: "This computer's runner isn't running: Port 4318 is in use.",
+    });
+  });
+
+  it("joins the Cortex the app shows with a code made there, once", async () => {
+    const { runner, ran } = setup();
+    expect(await runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toBeNull();
+    expect(ran).toEqual([[CORTEX, "K7P4-9QXM"]]);
+    const joined = setup({ status: status({ state: "connected", board: board("Cortex"), url: `${CORTEX}/` }) });
+    expect(await joined.runner.joinCortex(CORTEX, async () => "unused")).toBeNull();
+    expect(joined.ran).toEqual([]);
+  });
+
+  it("moves from this computer's own Cortex to the one chosen, but never from another Cortex elsewhere", async () => {
+    const local = setup({ status: status({ state: "connected", board: board("Here"), url: LOCAL_CORTEX }) });
+    expect(await local.runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toBeNull();
+    expect(local.ran).toEqual([["stop"], [CORTEX, "K7P4-9QXM"]]);
+
+    const other = setup({
+      status: status({ state: "connected", board: board("Work"), url: "https://work.example.com" }),
+    });
+    expect(await other.runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toContain("runs tasks for Work");
+    expect(other.ran).toEqual([]);
+  });
+
+  it("says why it didn't join: no code, or connect refused", async () => {
+    const { runner } = setup();
+    expect(
+      await runner.joinCortex(CORTEX, async () => {
+        throw new Error("it answered 403");
+      }),
+    ).toContain("it answered 403");
+    const refused = setup({ connect: { code: 1, output: "Checking…\nThat code has expired." } });
+    expect(await refused.runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toBe("That code has expired.");
+  });
+
+  it("is what Use this computer joins on a Cortex page, after the app's own question", async () => {
+    const { runner, ran } = setup();
+    const asked: string[] = [];
+    const computer = createThisComputer({
+      backend: () => runner,
+      localUrl: () => null,
+      localProblem: () => null,
+      fetch: () => Promise.reject(new Error("the old board isn't asked")),
+      cortexUrl: () => CORTEX,
+      ask: async (question) => {
+        asked.push(question.detail);
+        return true;
+      },
+    });
+    expect(await computer.use("K7P4-9QXM")).toMatchObject({ outcome: "joined" });
+    expect(ran).toEqual([[CORTEX, "K7P4-9QXM"]]);
+    expect(asked[0]).toContain("remove the machine on Cortex");
+    expect(asked[0]).not.toContain("switch to this computer's board");
+  });
+});
