@@ -1,5 +1,12 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { standaloneRunner, type ServicePart, type ServiceSwitches } from "@repo/contracts";
+import {
+  SERVER_MOVED_FILE,
+  standaloneRunner,
+  type ServiceMovedNotice,
+  type ServicePart,
+  type ServiceSwitches,
+} from "@repo/contracts";
 import type { Config } from "../config.ts";
 import { unknownMigrations } from "../db/database.ts";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
@@ -172,7 +179,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
         retryAt.cortex = 0;
         await startPart("cortex");
       }),
-    stopHere: () => {
+    stopHere: (url: string) => {
+      // For the desktop app, which this process can't tell: it shows the server at its new address.
+      const notice: ServiceMovedNotice = { url, at: new Date().toISOString() };
+      writeFileSync(join(deps.runner.homeDir, SERVER_MOVED_FILE), `${JSON.stringify(notice)}\n`);
       writeSwitches(deps.runner.homeDir, { ...readFile(), cortex: false, runner: true, now: ["cortex"] });
       void enqueue(check);
     },

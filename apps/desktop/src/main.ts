@@ -87,7 +87,7 @@ import {
 import { loginItem } from "./loginItem.ts";
 import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
 import { localCortexUrl, managedServer, runnerPlace, serviceHandover, type DesktopSetup } from "./localServer.logic.ts";
-import { serviceRuns } from "./service.ts";
+import { forgetMovedServer, movedServer, serviceRuns } from "./service.ts";
 import { createOwnRunner } from "./ownRunner.ts";
 import {
   allowSubFrameNavigation,
@@ -1425,17 +1425,36 @@ const serverOptions = (): ServerOptions => ({
 
 /**
  * This computer's Cortex moved away to `url` and stopped (ADR 0043): the app shows it there now, as if the user had
- * chosen a Cortex elsewhere, and runs this computer's runner alone, which the move pointed at it already.
+ * chosen a Cortex elsewhere, and runs this computer's runner alone, which the move pointed at it already. Resolves to
+ * whether it did; otherwise the address page says why.
  */
-async function followMovedServer(url: string): Promise<void> {
+async function followMovedServer(url: string): Promise<boolean> {
   const checked = await checkCortexAddress(url, plainFetch);
   if (!checked.ok) {
     showShellPage({ kind: "cortex-address", cloud: false, address: url, error: checked.error, checking: false });
-    return;
+    return false;
   }
   await switchTo("elsewhere", checked.url);
   void startLocal().then(() => joinChosenCortex());
   await loadShown();
+  return true;
+}
+
+/**
+ * The background service's Cortex says where the server went when a move stopped it, as a notice in the runner's data
+ * dir: the app is attached to that Cortex, not its parent, or was closed then. Followed once, then forgotten. Until it
+ * is, This computer starts no Cortex of its own on the copy the server left.
+ */
+async function followServiceMove(): Promise<boolean> {
+  const url = movedServer();
+  if (!url || chosenSetup() !== "this-computer") return false;
+  if (serverSetup === "this-computer") {
+    server = null;
+    serverSetup = null;
+    ownsServer = false;
+  }
+  if (await followMovedServer(url)) forgetMovedServer();
+  return true;
 }
 
 /** Stops the server we run and starts it again, then reloads the window onto the new one. */
@@ -1497,6 +1516,10 @@ async function clearCacheAfterVersionChange(): Promise<void> {
 async function startLocal(): Promise<unknown> {
   const setup = runningSetup();
   if (!setup) return null;
+  if (setup === "this-computer" && movedServer()) {
+    void followServiceMove();
+    return null;
+  }
   // Already running for this choice, as when the first run is answered again with the same: keep the handle the app
   // has, which knows whether the app owns it.
   if (server && serverSetup === setup) return null;
@@ -1548,6 +1571,8 @@ function openWindow(): void {
 
 /** How often the list is read again while nothing else asks: a board made or renamed elsewhere shows up. */
 const BOARDS_REFRESH_MS = 2 * 60 * 1000;
+/** How often the app looks for a notice that a server move stopped the service's Cortex it is attached to. */
+const SERVICE_MOVE_CHECK_MS = 5000;
 
 async function start(): Promise<void> {
   tray = createTray();
@@ -1578,6 +1603,10 @@ async function start(): Promise<void> {
   }
   refreshTrayMenu();
   setInterval(() => void refreshBoards(), BOARDS_REFRESH_MS).unref();
+  // Attached to the service's Cortex, nothing else says when a server move stops it.
+  setInterval(() => {
+    if (serverSetup === "this-computer" && server?.fromService) void followServiceMove();
+  }, SERVICE_MOVE_CHECK_MS).unref();
   // An AppImage update moves the app to a file named for the new version; point Start at login at this one.
   if (process.platform === "linux" && process.env.APPIMAGE && startAtLogin.get()) startAtLogin.set(true);
   updater.start();

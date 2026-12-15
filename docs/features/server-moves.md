@@ -91,7 +91,8 @@ inside it.
   address into `connection.json`. While the server is leaving, its machines stay connected through its archived boards,
   so they can be told. A machine that was off is told when it comes back, within the week.
 - **The desktop app**: when the Cortex it runs on this computer moves away, that Cortex stops (`stopHere`), tells the app
-  the new address, and the service keeps only the runner. The app checks the address and switches to it as **Somewhere
+  the new address (or, run by the service, leaves it in `server-moved.json` for the app), and the service keeps only
+  the runner. The app checks the address and switches to it as **Somewhere
   else** ([Desktop](desktop.md#where-the-server-runs)).
 - **Connected apps** ([Connecting an app](cortex.md#connecting-an-app)): the new host's inbox says to connect them again
   at its `/mcp`, as their grants belong to the address.

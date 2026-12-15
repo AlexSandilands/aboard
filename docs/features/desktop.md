@@ -63,6 +63,12 @@ address (`server-moved` from the server's process, `onServerMoved` in `server.ts
 checks one typed in, then switches to it as **Somewhere else** and opens it; an address that doesn't answer shows the
 Cortex address page with the error. The service keeps this computer's runner, connected to the new host.
 
+When the background service runs that Cortex, the app is attached to it and isn't the process it would tell. The
+service leaves the new address in `server-moved.json` in the runner's data dir (`SERVER_MOVED_FILE`) as it stops
+that Cortex. The app looks for it every five seconds while attached, and before it starts this computer's Cortex,
+so one closed at the time doesn't start a Cortex of its own on the copy the server left. It follows it as above, then
+removes it (`followServiceMove` in `main.ts`).
+
 ### Attach or spawn
 
 On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes the server of the [setup](#where-the-server-runs),
