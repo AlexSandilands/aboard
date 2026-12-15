@@ -78,7 +78,8 @@ export const CLOUD_STANDS = {
   mergePr: HERE,
   mergeWarning: HERE,
   mergeTaskPr: HERE,
-  setEpicDelivery: PARTLY,
+  // The branch is made with the server's GitHub App rather than git (index.ts).
+  setEpicDelivery: HERE,
   t3LaunchOptions: PARTLY,
   moveCheck: PARTLY,
   chooseRunOn: HERE,
@@ -200,10 +201,6 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       if (kind === "agent_session") throw needsRunner("Reading an agent session's state");
       if (kind === "t3_thread") throw needsRunner("Reading a T3 Code thread's state");
       await all.refreshLink(linkId);
-    },
-    async setEpicDelivery(epicId, delivery, actor) {
-      if (delivery === "integration") throw needsRunner("Making an epic's integration branch");
-      return all.setEpicDelivery(epicId, delivery, actor);
     },
     async resolveLinkInput(input) {
       if (input.agentSession) throw needsRunner("Linking an agent session");

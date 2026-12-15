@@ -320,6 +320,9 @@ The server reads and merges pull requests through a GitHub App of its own, not `
   never from the remembered token or installation, since Settings is where the owner comes back to from installing the
   app or changing its grant; what it reads replaces what was remembered. Pull requests on a repository the app
   isn't installed on say so, and so do the results agents get.
+- **An epic's integration branch** is made with the app too, from the default branch's newest commit, when the epic is
+  switched to it ([Epics](epics.md#delivery)). The `contents` write it already has covers it. A refusal says why (not
+  connected, not installed, an empty repository, a branch rule) and leaves the delivery as it was.
 - **Who it is.** Merges, reviews and comments from the server show as `<slug>[bot]`. Whether the server may merge comes
   from what the app was granted on the repository, not from the account that read the pull request last (a held task's
   machine reads it with its own). The board's own comments are the app's, and also the owner's, since a machine's Sail and
@@ -383,7 +386,7 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 
 | Where | What it refuses |
 | ----- | --------------- |
-| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, terminals, transcripts, plan limits, agent apps and their models, an epic's integration branch, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
+| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, terminals, transcripts, plan limits, agent apps and their models, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
 | Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, saving a custom automation that brings a skill |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, the local review prompt |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript` and `start_review`, before their own checks, which would blame T3 Code or the task |
@@ -405,8 +408,9 @@ imports, recurring tasks, auto-archive, digests, notifications and backups. Thos
 [GitHub App](#github), so they need it connected and installed on the repository.
 
 Some things are quietly off rather than refused, since nobody asked for them: auto-review opens no round when a task
-moves to Review, and results don't ask an agent to link its own session, to attach screenshots (the instructions
-say to put them in the PR) or to have the user choose an epic's delivery, since an integration branch can't be made.
+moves to Review, and results don't ask an agent to link its own session or to attach screenshots (the instructions
+say to put them in the PR), and ask it to have the user choose an epic's delivery only once GitHub is connected, since
+the integration branch is made with the [GitHub App](#github).
 
 The review and planning skills aren't offered for [suggested changes](suggestions.md) either, since accepting one saves
 a skill file. The prompts of custom automations are, as they are stored on the board.
@@ -430,7 +434,8 @@ on a computer nothing below applies. On a cloud server:
 - **A CLI session** can't be opened or resumed, with a machine connected or without: it opens in a terminal on the
   server's computer, which nobody sits at. Its entry says so, and **Copy prompt** and **Copy resume command** stay.
 - **Local review** shows only the rounds a task already has, with no way to start another.
-- **An epic's delivery** can't be switched to an integration branch, **Plan limits** is left out of Stats, a Sail run's
+- **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
+  (`/api/integrations/status`, which any device may read). **Plan limits** is left out of Stats, a Sail run's
   session has no **Open session**, and a suggested change to a skill can be rejected but not accepted.
 - **Run on** has **No machine** where a board has This machine. A task with no machine says **Choose a machine**, one whose
   machine can't take it now **Waiting for <machine>**. The picker offers machines that are offline too, and shows each
