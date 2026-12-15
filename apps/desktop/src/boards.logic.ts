@@ -175,3 +175,16 @@ export function cortexAuthPage(
   if (pathname !== SIGN_IN_PAGE_PATH && !pathname.startsWith(`${SIGN_IN_PAGE_PATH}/`)) return null;
   return pathname === `${SIGN_IN_PAGE_PATH}/signed-out` || boardWasOpen ? "signed-out" : "sign-in";
 }
+
+/**
+ * The MCP address the tray copies: that of the server whose board is on screen, as one `/mcp` serves all of a server's
+ * boards. This computer's carries its token; Cortex's never does, as an agent there needs a credential of its own.
+ */
+export function mcpAddress(
+  server: DesktopServer,
+  { localApi, token, cortex }: { localApi: string | null; token: string | null; cortex: string | null },
+): string | null {
+  if (server === "cortex") return cortex ? `${cortex}/mcp` : null;
+  if (!localApi) return null;
+  return token ? `${localApi}/mcp?token=${encodeURIComponent(token)}` : `${localApi}/mcp`;
+}

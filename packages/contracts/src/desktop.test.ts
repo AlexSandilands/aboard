@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { brandEnv } from "./brand.ts";
 import {
   DESKTOP_SANDBOX_ENV,
+  DesktopBoards,
   desktopSandboxEnv,
   parseCortexAddress,
   readDesktopSandbox,
@@ -143,5 +144,26 @@ describe("parseCortexAddress", () => {
     expect(parseCortexAddress("https://me:secret@cortex.example.com")).toHaveProperty("error");
     expect(parseCortexAddress("ftp://cortex.example.com")).toHaveProperty("error");
     expect(parseCortexAddress("https://")).toHaveProperty("error");
+  });
+});
+
+describe("DesktopBoards between a page and a shell of other versions", () => {
+  const boards = {
+    shown: { server: "local", board: null },
+    cortexUrl: null,
+    groups: [{ server: "local", status: "ok", boards: [], error: null }],
+    signIn: { status: "idle", error: null },
+  };
+  it("reads a shell's answer without what an older shell doesn't send", () => {
+    expect(DesktopBoards.parse(boards).canChangeCortex).toBe(false);
+  });
+
+  it("keeps what a newer shell sends besides", () => {
+    expect(DesktopBoards.safeParse({ ...boards, somethingNew: 1, canChangeCortex: true }).success).toBe(true);
+  });
+
+  it("refuses a state it doesn't know, rather than showing it wrong", () => {
+    const groups = [{ server: "local", status: "teleporting", boards: [], error: null }];
+    expect(DesktopBoards.safeParse({ ...boards, groups }).success).toBe(false);
   });
 });

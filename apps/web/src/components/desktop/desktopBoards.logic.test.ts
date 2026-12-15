@@ -1,6 +1,6 @@
-import type { DesktopBoards } from "@repo/contracts";
+import type { DesktopBoards, DesktopBridge } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { choiceOf, choiceValue, groupProblem, pickerGroups, shownValue } from "./desktopBoards.logic";
+import { boardsBridgeOf, choiceOf, choiceValue, groupProblem, pickerGroups, shownValue } from "./desktopBoards.logic";
 
 const boards: DesktopBoards = {
   shown: { server: "cortex", board: "bbbbbbbb" },
@@ -60,5 +60,33 @@ describe("the board picker", () => {
       "Can't be reached: timed out",
     );
     expect(groupProblem({ ...signedOut, status: "not-set" })).toBeNull();
+  });
+});
+
+describe("a shell of another version", () => {
+  const older: DesktopBridge = {
+    setTheme: () => {},
+    notify: () => {},
+    setBadge: () => {},
+    onNotificationClick: () => () => {},
+  };
+  it("from before Cortex has no board methods, and the page shows no rows for them", () => {
+    expect(boardsBridgeOf(older)).toBeNull();
+    expect(boardsBridgeOf(null)).toBeNull();
+    expect(boardsBridgeOf({ ...older, getBoards: async () => boards })).toBeNull();
+  });
+
+  it("with all of them is used", () => {
+    const newer: DesktopBridge = {
+      ...older,
+      getBoards: async () => boards,
+      onBoards: () => () => {},
+      showBoard: () => {},
+      setCortexAddress: async () => ({ ok: true, cortexUrl: null }),
+      signInToCortex: () => {},
+      cancelCortexSignIn: () => {},
+      signOutOfCortex: () => {},
+    };
+    expect(boardsBridgeOf(newer)).toBe(newer);
   });
 });

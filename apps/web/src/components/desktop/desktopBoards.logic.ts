@@ -1,4 +1,10 @@
-import type { DesktopBoardChoice, DesktopBoardGroup, DesktopBoards, DesktopServer } from "@repo/contracts";
+import type {
+  DesktopBoardChoice,
+  DesktopBoardGroup,
+  DesktopBoards,
+  DesktopBridge,
+  DesktopServer,
+} from "@repo/contracts";
 
 // What Settings › Desktop app shows of the app's boards (docs/features/desktop.md#boards-on-a-cortex): the list the
 // tray has too, and where the app stands with Cortex.
@@ -67,3 +73,23 @@ export const cortexHost = (url: string): string => {
     return url;
   }
 };
+
+export type BoardsBridge = Required<
+  Pick<
+    DesktopBridge,
+    | "getBoards"
+    | "onBoards"
+    | "showBoard"
+    | "setCortexAddress"
+    | "signInToCortex"
+    | "cancelCortexSignIn"
+    | "signOutOfCortex"
+  >
+>;
+
+/** The shell's board methods, or null in a browser or a shell from before Cortex, which then shows no board rows. */
+export function boardsBridgeOf(bridge: DesktopBridge | null): BoardsBridge | null {
+  if (!bridge?.getBoards || !bridge.onBoards || !bridge.showBoard || !bridge.setCortexAddress) return null;
+  if (!bridge.signInToCortex || !bridge.cancelCortexSignIn || !bridge.signOutOfCortex) return null;
+  return bridge as BoardsBridge;
+}

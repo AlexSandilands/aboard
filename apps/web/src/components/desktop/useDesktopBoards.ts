@@ -1,11 +1,7 @@
-import {
-  DesktopBoards,
-  DesktopCortexAddressResult,
-  type DesktopBoardChoice,
-  type DesktopBridge,
-} from "@repo/contracts";
+import { DesktopBoards, DesktopCortexAddressResult, type DesktopBoardChoice } from "@repo/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { desktopBridge } from "~/lib/desktopBridge";
+import { boardsBridgeOf } from "./desktopBoards.logic";
 
 export interface DesktopBoardsControl {
   boards: DesktopBoards;
@@ -14,27 +10,6 @@ export interface DesktopBoardsControl {
   signIn: () => void;
   cancelSignIn: () => void;
   signOut: () => void;
-}
-
-type BoardsBridge = Required<
-  Pick<
-    DesktopBridge,
-    | "getBoards"
-    | "onBoards"
-    | "showBoard"
-    | "setCortexAddress"
-    | "signInToCortex"
-    | "cancelCortexSignIn"
-    | "signOutOfCortex"
-  >
->;
-
-/** The shell's board methods, or null in a browser or a shell from before Cortex. */
-function boardsBridge(): BoardsBridge | null {
-  const bridge = desktopBridge();
-  if (!bridge?.getBoards || !bridge.onBoards || !bridge.showBoard || !bridge.setCortexAddress) return null;
-  if (!bridge.signInToCortex || !bridge.cancelCortexSignIn || !bridge.signOutOfCortex) return null;
-  return bridge as BoardsBridge;
 }
 
 /** What the shell sent, read so a shell newer or older than the page can't hand it a shape it doesn't know. */
@@ -48,7 +23,7 @@ const parse = (value: unknown): DesktopBoards | null => {
  * outside the desktop shell, in one from before Cortex, and until it has answered.
  */
 export function useDesktopBoards(): DesktopBoardsControl | null {
-  const bridge = useMemo(() => boardsBridge(), []);
+  const bridge = useMemo(() => boardsBridgeOf(desktopBridge()), []);
   const [boards, setBoards] = useState<DesktopBoards | null>(null);
   useEffect(() => {
     if (!bridge) return;

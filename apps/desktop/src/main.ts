@@ -46,6 +46,7 @@ import {
   fromBoardOnScreen,
   groupNote,
   isShown,
+  mcpAddress,
   originFor,
   resolveChoice,
   sameChoice,
@@ -948,9 +949,8 @@ function trayToolTip(): string {
 
 /** The MCP address of the server whose board is on screen; one `/mcp` serves all of a server's boards. */
 function mcpUrl(): string | null {
-  if (shown.server === "cortex") return prefs.cortexUrl ? `${prefs.cortexUrl}/mcp` : null;
   // The API server's URL even in dev, where the window shows the Vite server instead.
-  return server ? withToken(`${server.url}/mcp`, "query") : null;
+  return mcpAddress(shown.server, { localApi: server?.url ?? null, token, cortex: prefs.cortexUrl });
 }
 
 /** The tray's board list: each server's boards, or a line saying why there are none, with what to do about it. */

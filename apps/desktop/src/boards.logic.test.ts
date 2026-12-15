@@ -7,6 +7,7 @@ import {
   fromBoardOnScreen,
   groupNote,
   healthVerdict,
+  mcpAddress,
   isShown,
   listedBoards,
   notACortex,
@@ -164,5 +165,20 @@ describe("Cortex's sign-in pages in the window", () => {
     expect(cortexAuthPage(`${cortex}/b/k3f9x2ab/`, cortex, true)).toBeNull();
     expect(cortexAuthPage("http://127.0.0.1:4317/auth", cortex, true)).toBeNull();
     expect(cortexAuthPage(`${cortex}/auth`, null, true)).toBeNull();
+  });
+});
+
+describe("Copy MCP URL", () => {
+  const servers = { localApi: "http://127.0.0.1:4317", token: "s3cret", cortex: "https://cortex.example.com" };
+  it("gives the address of the server whose board is on screen", () => {
+    expect(mcpAddress("local", servers)).toBe("http://127.0.0.1:4317/mcp?token=s3cret");
+    expect(mcpAddress("local", { ...servers, token: null })).toBe("http://127.0.0.1:4317/mcp");
+    expect(mcpAddress("cortex", servers)).toBe("https://cortex.example.com/mcp");
+  });
+
+  it("never puts this computer's token on Cortex's, and has none for a server that isn't there", () => {
+    expect(mcpAddress("cortex", servers)).not.toContain("s3cret");
+    expect(mcpAddress("local", { ...servers, localApi: null })).toBeNull();
+    expect(mcpAddress("cortex", { ...servers, cortex: null })).toBeNull();
   });
 });
