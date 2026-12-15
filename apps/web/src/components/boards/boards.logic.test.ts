@@ -8,6 +8,9 @@ import {
   boardPlace,
   deleteText,
   isClosed,
+  movedHref,
+  movedLine,
+  movedRestoreWarning,
   nameProblem,
   newBoardColor,
   pageBoard,
@@ -126,6 +129,39 @@ describe("the Boards page", () => {
     // An archived board that can't be read either can still be deleted.
     const unread = { ...old, error: "It isn't there" };
     expect(can(unread, list([main, unread]))).toEqual(["restore", "delete"]);
+  });
+
+  describe("a board a move archived", () => {
+    const moving = {
+      ...old,
+      moved: { state: "moving" as const, to: "https://cortex.example.com", at: NOON_ON_THE_10TH },
+    };
+    const moved = {
+      ...old,
+      moved: { state: "moved" as const, to: "https://cortex.example.com/b/abc/", at: NOON_ON_THE_10TH },
+    };
+
+    it("says where it went in place of when it was archived", () => {
+      expect(boardFacts(moving, "en-GB").at(-1)).toBe("Moving to https://cortex.example.com");
+      expect(boardFacts(moved, "en-GB").at(-1)).toBe("Moved to https://cortex.example.com/b/abc/");
+      expect(movedLine(moved.moved, "en-GB")).toBe(
+        "Moved to https://cortex.example.com/b/abc/ on 10 Dec 2026. This copy is read-only: use the board there.",
+      );
+      expect(movedLine(moving.moved)).toMatch(/^Being moved to https:\/\/cortex.example.com\. It is read-only until/);
+    });
+
+    it("links an address, and not a computer's name", () => {
+      expect(movedHref("https://cortex.example.com/b/abc/")).toBe("https://cortex.example.com/b/abc/");
+      expect(movedHref("studio-mac")).toBeNull();
+    });
+
+    it("isn't deleted while it moves, and warns before it is turned back on", () => {
+      const boards = list([main, moving, moved]);
+      expect(can(moving, boards)).toEqual(["open", "restore"]);
+      expect(can(moved, boards)).toEqual(["open", "restore", "delete"]);
+      expect(movedRestoreWarning(moved.moved)).toMatch(/changes on either copy don't reach the other/);
+      expect(movedRestoreWarning(moving.moved)).toMatch(/^This board is being moved to .+ the move stops/);
+    });
   });
 
   it("keeps the last board that runs", () => {

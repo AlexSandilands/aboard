@@ -62,6 +62,23 @@ export function withBoardNote(prompt: string, board: BoardRef | null): string {
 export const BoardState = z.enum(["open", "archived", "failed"]);
 export type BoardState = z.infer<typeof BoardState>;
 
+/** Where a moved board went, as its server's list says. */
+export const BoardMove = z.object({
+  /** `moving` while the copy is under way, `moved` once the new board is on. */
+  state: z.enum(["moving", "moved"]),
+  /** The address of the board it moved to, or the name of the computer. */
+  to: z.string(),
+  at: z.string(),
+});
+export type BoardMove = z.infer<typeof BoardMove>;
+
+/** The refusal an archived board's changes get once it moved. */
+export function movedRefusal(name: string, move: BoardMove): string {
+  return move.state === "moving"
+    ? `The board "${name}" is being moved to ${move.to}, so nothing on it can be changed until the move ends.`
+    : `The board "${name}" moved to ${move.to} on ${move.at.slice(0, 10)}. This copy is read-only: use the board there.`;
+}
+
 export const ListedBoard = z.object({
   id: BoardId,
   name: z.string(),
@@ -81,6 +98,8 @@ export const ListedBoard = z.object({
   folder: z.string(),
   /** Where it is opened, on this server: `/` for the default board. */
   path: z.string(),
+  /** Where it moved to, for a board archived by a move (ADR 0037). Absent from a server that doesn't move boards. */
+  moved: BoardMove.nullable().optional(),
 });
 export type ListedBoard = z.infer<typeof ListedBoard>;
 

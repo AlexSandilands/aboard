@@ -90,6 +90,27 @@ const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX connector_tokens_device ON connector_tokens (device_id);
   `,
+  // Moving a board between a computer and a cloud server (ADR 0037): both keep where each move stands, so an answer
+  // lost or a restart on either side still ends with one board in charge.
+  `
+  CREATE TABLE moves (
+    id TEXT PRIMARY KEY,
+    -- Which end this server is: 'computer', which makes every call, or 'cortex', which answers.
+    side TEXT NOT NULL CHECK (side IN ('computer', 'cortex')),
+    direction TEXT NOT NULL CHECK (direction IN ('to-cortex', 'from-cortex')),
+    state TEXT NOT NULL,
+    -- The board of this server that leaves, and the one being built here.
+    board_id TEXT,
+    new_board_id TEXT,
+    -- On a cloud server, the move key's hash: the key itself is only the computer's.
+    key_hash TEXT UNIQUE,
+    data_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  ) STRICT;
+  -- Where a board went, for one a move archived.
+  ALTER TABLE boards ADD COLUMN moved_json TEXT;
+  `,
 ];
 
 const versionOf = (db: Db): number =>
