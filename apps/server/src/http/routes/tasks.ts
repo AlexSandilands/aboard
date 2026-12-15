@@ -211,6 +211,11 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
       return c.json(await integrations.moveCheck(taskId(c), to, kind));
     }),
   );
+  // Where a task on Any machine would go if it started now, or why no machine can take it (fleet.md#any-machine).
+  app.get(
+    "/api/tasks/:id/machine-pick",
+    handle((c) => c.json({ pick: integrations.machinePickNow(taskId(c)) })),
+  );
   app.post(
     "/api/tasks/:id/t3-thread",
     handle(async (c) => {

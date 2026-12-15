@@ -1,8 +1,16 @@
-import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, HANDOVER_KEY_PREFIX, type MachineWait } from "@repo/contracts";
+import {
+  SAIL_START_PLANNED,
+  SAIL_TASK_SESSIONS,
+  HANDOVER_KEY_PREFIX,
+  type MachinePick,
+  type MachineWait,
+} from "@repo/contracts";
 import { HandedOverError, MachineWaitError, type Runner, type RunnerRequest } from "../../sail/types.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
+import { messageOf } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
+import { pickFor, type PickFleet } from "./picking.ts";
 import type { FleetSync } from "./sync.ts";
 
 // A task set to run on a connected machine goes there when it starts (docs/features/fleet.md#choosing-the-machine).
@@ -41,22 +49,50 @@ export async function handOverAtStart(
   sync: Pick<FleetSync, "handOver">,
   request: Pick<RunnerRequest, "run">,
   runsSail: (machineId: string) => boolean | null = () => null,
+  pick?: (taskId: string) => MachinePick,
 ): Promise<HandedOver | null> {
   const { run } = request;
   const begins =
     run.automation === SAIL_START_PLANNED || (run.automation === SAIL_TASK_SESSIONS && !services.sail.runsAgents());
   if (!begins || !run.taskId || run.dryRun) return null;
+  const taskId = run.taskId;
   if (services.holds.get(run.taskId)) return null;
   const where = taskRunsOn(services, run.taskId);
-  if (!where.machineId) return null;
-  const machineName = where.machineName ?? services.fleet.get(where.machineId).name;
-  const sail = runsSail(where.machineId) !== false;
+  // On Any machine, the machine is picked now, with the latest word of each (ADR 0039). None can take it: the task
+  // waits, and the attempt isn't spent.
+  const picked = where.any && !where.machineId && pick ? pick(run.taskId) : null;
+  if (picked && !picked.machineId) throw new MachineWaitError(picked.reason);
+  const machineId = picked?.machineId ?? where.machineId;
+  if (!machineId) return null;
+  const machineName = picked?.name ?? where.machineName ?? services.fleet.get(machineId).name;
+  const sail = runsSail(machineId) !== false;
   const handOverKey = `${HANDOVER_KEY_PREFIX}${run.taskId}:${run.id}`;
-  await sync.handOver(run.taskId, where.machineId, START_ACTOR, {
-    forRun: run.id,
-    ...(sail ? { onHeld: () => void services.sail.rekey(run.id, handOverKey) } : {}),
-  });
-  return { machineId: where.machineId, machineName, sail };
+  // Recorded only once this start is the one handing the task over: one that lost the race leaves the winner's pick.
+  let recorded = false;
+  try {
+    await sync.handOver(run.taskId, machineId, START_ACTOR, {
+      forRun: run.id,
+      ...(sail ? { onHeld: () => void services.sail.rekey(run.id, handOverKey) } : {}),
+      ...(picked
+        ? {
+            owned: () => {
+              services.machinePicks.picked(taskId, { id: machineId, name: machineName }, picked.reason, {
+                actor: START_ACTOR,
+              });
+              recorded = true;
+            },
+          }
+        : {}),
+    });
+  } catch (error) {
+    if (!picked) throw error;
+    // Another start took it first: what it says is why this one waits.
+    if (!recorded) throw new MachineWaitError(messageOf(error));
+    // The next pass picks again, this machine too if it can take the task by then.
+    services.machinePicks.failed(run.taskId, machineId);
+    throw new MachineWaitError(`${machineName} couldn't take it (${messageOf(error)}); the board picks again`);
+  }
+  return { machineId, machineName, sail };
 }
 
 /**
@@ -64,13 +100,11 @@ export async function handOverAtStart(
  * (cloudPlacement). False with no machine, and for one that hasn't said which projects it has yet, since a hand-over
  * would only be refused.
  */
-export function canTakeNow(
-  services: Services,
-  fleet: Pick<FleetIntegration, "waitFor" | "can" | "checkouts" | "updatesWithApp">,
-  taskId: string,
-): boolean {
+export function canTakeNow(services: Services, fleet: PickFleet, taskId: string): boolean {
   if (services.holds.get(taskId)) return false;
-  const { machineId } = taskRunsOn(services, taskId);
+  const { machineId, any } = taskRunsOn(services, taskId);
+  // On Any machine: whether some machine can take it now.
+  if (!machineId && any) return pickFor(services, fleet, taskId, new Date()).machineId !== null;
   if (!machineId) return false;
   const project = services.projects.get(services.tasks.summary(taskId).projectId);
   if (fleet.waitFor(machineId, project) !== null || fleet.can(machineId, "sail") === null) return false;
@@ -105,13 +139,16 @@ export function handOverFirst(
     sync: Pick<FleetSync, "handOver">;
     runsSail: (machineId: string) => boolean | null;
     waitOn?: (taskId: string, machineId: string) => Promise<MachineWait | null>;
+    /** A cloud server's pick for a task on Any machine (picking.ts). */
+    pick?: (taskId: string) => MachinePick;
   },
   next: Runner,
 ): Runner {
   return {
     async start(request, update) {
-      const handed = await handOverAtStart(deps.services(), deps.sync, request, deps.runsSail).catch(
+      const handed = await handOverAtStart(deps.services(), deps.sync, request, deps.runsSail, deps.pick).catch(
         async (error: unknown) => {
+          if (error instanceof MachineWaitError) throw error;
           const { taskId } = request.run;
           const machineId = deps.waitOn && taskId ? taskRunsOn(deps.services(), taskId).machineId : null;
           // Deleted or unreadable meanwhile: the hand-over's own error says it.

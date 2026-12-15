@@ -12,7 +12,7 @@ const ANSWER_WITHIN_MS = 15_000;
  * What a run the board sent here asks: only the board can answer it, so it waits out a short break in the connection,
  * and a tool may take a while itself (a message to a thread in a machine's T3 Code).
  */
-const RUN_METHODS: ReadonlySet<BridgeRequestMethod> = new Set(["callRunTool", "findRunPr"]);
+const RUN_METHODS: ReadonlySet<BridgeRequestMethod> = new Set(["callRunTool", "findRunPr", "goAhead"]);
 const RUN_ANSWER_WITHIN_MS = 60_000;
 
 export class BridgeUnreachableError extends Error {

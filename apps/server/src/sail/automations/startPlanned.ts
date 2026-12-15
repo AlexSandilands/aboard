@@ -173,7 +173,11 @@ export function wouldStart(services: Services, task: TaskSummary): boolean {
  * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
  * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
  */
-export function machineTaken(services: Services, machineId: string, now: Date): { taken: number; wanting: boolean } {
+export function machineTaken(
+  services: Services,
+  machineId: string,
+  now: Date,
+): { taken: number; wanting: boolean; pending: number } {
   const { sail, tasks, holds } = services;
   const planned = tasks.summaries({ status: "planned" });
   // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
@@ -198,7 +202,7 @@ export function machineTaken(services: Services, machineId: string, now: Date): 
       (task) =>
         !holds.get(task.id) && taskRunsOn(services, task.id).machineId === machineId && wouldStart(services, task),
     );
-  return { taken, wanting };
+  return { taken, wanting, pending: waiting.length + onTheWay.length };
 }
 
 /**
@@ -208,18 +212,37 @@ export function machineTaken(services: Services, machineId: string, now: Date): 
  * machine, which goes by its own clock: it then keeps at most this many waiting there.
  */
 export function machineRoom(services: Services, machineId: string, now: Date): number {
-  const { taken } = machineTaken(services, machineId, now);
-  const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
-  return Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
+  return machineRoomOf(services, machineId, now).room;
 }
 
-/** The first of `candidates` each machine has room for, in their order. */
-function withinRoom(services: Services, candidates: Candidate[], now: Date): Candidate[] {
+/**
+ * machineRoom, with how many of the tasks it counts the machine holds or is being handed without having started them
+ * (`pending`): what the machine's own count of its free slots doesn't know of yet (picking.ts).
+ */
+export function machineRoomOf(services: Services, machineId: string, now: Date): { room: number; pending: number } {
+  const { taken, pending } = machineTaken(services, machineId, now);
+  const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
+  const room = Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
+  return { room, pending };
+}
+
+/**
+ * The first of `candidates` each machine has room for, in their order. A task on Any machine takes the room of the
+ * machine the board would pick for it with what is left (`picksFor`); the start picks again with the latest word.
+ */
+function withinRoom(
+  services: Services,
+  candidates: Candidate[],
+  now: Date,
+  picksFor?: (taskId: string, roomOf: (machineId: string) => number) => string | null,
+): Candidate[] {
   const room = new Map<string, number>();
+  const roomOf = (machineId: string) => room.get(machineId) ?? machineRoom(services, machineId, now);
   return candidates.filter((c) => {
-    const { machineId } = taskRunsOn(services, c.taskId!);
+    const where = taskRunsOn(services, c.taskId!);
+    const machineId = where.machineId ?? (where.any && picksFor ? picksFor(c.taskId!, roomOf) : null);
     if (!machineId) return false;
-    const left = room.get(machineId) ?? machineRoom(services, machineId, now);
+    const left = roomOf(machineId);
     room.set(machineId, left - 1);
     return left > 0;
   });
@@ -318,7 +341,7 @@ export const startPlanned = defineAutomation({
   schema: ConfigSchema,
   fields: FIELDS,
   defaults: DEFAULTS,
-  check: ({ services, projects, engine, now, handsOver, handsOverByRoom, ownsTask }) => {
+  check: ({ services, projects, engine, now, handsOver, handsOverByRoom, picksFor, ownsTask }) => {
     const self = services.sail.automations().find((a) => a.key === SAIL_START_PLANNED);
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
@@ -374,7 +397,7 @@ export const startPlanned = defineAutomation({
       .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
     const handedOver = fresh.filter((c) => c.startsNoAgent);
-    const handOvers = handsOverByRoom ? withinRoom(services, handedOver, now) : handedOver;
+    const handOvers = handsOverByRoom ? withinRoom(services, handedOver, now, picksFor) : handedOver;
     const starts = fresh.filter((c) => !c.startsNoAgent);
     if (starts.length === 0) return [...handOvers, ...previewed];
     // The engine's cap counts runs, which for T3 end once the thread starts: leave room for the threads still working.

@@ -56,6 +56,12 @@ export type WorkWaitReason = z.infer<typeof WorkWaitReason>;
 /** What the Sail page says where no machine is chosen. */
 export const CHOOSE_A_MACHINE = "Choose a machine";
 
+/**
+ * What work without a task says in a project whose tasks run on Any machine: it doesn't follow that choice (ADR 0039),
+ * so it needs a machine of its own.
+ */
+export const ANY_MACHINE_IS_FOR_TASKS = "Choose a machine for it: Any machine picks one only for tasks";
+
 /** What it says of a project no machine can be chosen for: the General project, or one added without its address. */
 export const NO_REPOSITORY = "No repository, so no machine can work on it";
 

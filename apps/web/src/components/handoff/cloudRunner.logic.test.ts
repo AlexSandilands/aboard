@@ -35,6 +35,13 @@ const hint = (
 };
 
 describe("cloudThreadHint", () => {
+  it("says why no machine can take a task on Any machine now", () => {
+    const none = { machineId: null, reason: "engine is offline", skipped: [] };
+    expect(cloudThreadHint(task(), project, [machine], none)).toBe(
+      "Needs a runner: no machine can take it now (engine is offline)",
+    );
+  });
+
   it("asks for a machine when none is connected, whatever the task is", () => {
     for (const over of [{}, { status: "backlog" }, { status: "in_progress" }, { kind: "epic" }] as const) {
       expect(hint(over, { machines: [] })).toContain("connect a machine");

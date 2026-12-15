@@ -8,6 +8,7 @@ import {
   type BoardFrame,
   type Device,
   type MachineDescriptor,
+  type MachineLoad,
   type PairedBoard,
 } from "@repo/contracts";
 import { messageOf, logInfo, type Logger } from "../util.ts";
@@ -55,7 +56,7 @@ export interface ConnectionsDeps {
   /** The connection is in place: make it the machine's route and use it. */
   joined: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => void;
   /** The machine connected as `deviceId` said it is online and ready. Not called for a connection another one replaced. */
-  heartbeat?: (deviceId: string) => void;
+  heartbeat?: (deviceId: string, load: MachineLoad | null) => void;
   pingEveryMs?: number;
   log?: Logger;
 }
@@ -68,7 +69,7 @@ interface Connection {
   ended: Promise<string>;
 }
 
-function createConnection(socket: WebSocket, onHeartbeat: () => void): Connection {
+function createConnection(socket: WebSocket, onHeartbeat: (load: MachineLoad | null) => void): Connection {
   let lastId = 0;
   const waiting = new Map<number, { resolve: (res: Response) => void; reject: (error: Error) => void }>();
   const write = (head: BoardFrame, body?: Uint8Array) => socket.send(encodeFrame(head, body));
@@ -77,7 +78,7 @@ function createConnection(socket: WebSocket, onHeartbeat: () => void): Connectio
     const frame = decodeFrame(MachineFrame, bytesOf(data));
     // Nothing else is a machine's to send; one that does isn't speaking our protocol.
     if (!frame) return socket.terminate();
-    if (frame.head.type === "heartbeat") return onHeartbeat();
+    if (frame.head.type === "heartbeat") return onHeartbeat(frame.head.load ?? null);
     const { id, status, headers } = frame.head;
     const call = waiting.get(id);
     // Its asker gave up waiting.
@@ -163,8 +164,8 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
     async accept(device, socket) {
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
-      const connection = createConnection(socket, () => {
-        if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id);
+      const connection = createConnection(socket, (load) => {
+        if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id, load);
       });
       keepAlive(socket, deps.pingEveryMs ?? PING_EVERY_MS, () => {
         if (!deps.active(device.id)) connection.end(connected.get(device.id) === connection ? REVOKED : NOT_IN_TIME);

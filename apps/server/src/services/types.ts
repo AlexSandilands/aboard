@@ -75,6 +75,7 @@ import type { FleetService } from "./fleet.ts";
 import type { MergeClaims } from "./mergeClaims.ts";
 import type { HoldsService } from "./holds.ts";
 import type { DisconnectsService } from "./disconnects.ts";
+import type { MachinePicksService } from "./machinePicks.ts";
 import type { ReplacementsService } from "./replacements.ts";
 import type { HeldIntentsService } from "./heldIntents.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
@@ -142,6 +143,8 @@ export interface Services {
   mergeClaims: MergeClaims;
   /** What follows when a machine isn't heard from any more, and when it is again. */
   disconnects: DisconnectsService;
+  /** A cloud board's picks of a machine for tasks on Any machine, and their go-ahead (ADR 0039). */
+  machinePicks: MachinePicksService;
   /** A new install in a wiped machine's place. */
   replacements: ReplacementsService;
   /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */

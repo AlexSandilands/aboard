@@ -6,6 +6,7 @@ import {
   repositoryAddressOf,
   repositoryName,
   RUN_HERE,
+  ANY_MACHINE,
   workspaceBasename,
   type MachineProjectState,
   type Project,
@@ -94,8 +95,8 @@ const GENERAL_TITLE = "General";
 
 /** Projects: lanes on the board, optionally bound to a workspace folder. */
 /**
- * A machine choice as it is stored (contracts runOn.ts): a connected machine's id, or null for this machine. Throws
- * VALIDATION for a machine the board doesn't have.
+ * A machine choice as it is stored (contracts runOn.ts): a connected machine's id, `any` (a cloud board's Any machine),
+ * or null for this machine. Throws VALIDATION for a machine the board doesn't have.
  */
 export function machineChoice(
   repos: Core["repos"],
@@ -103,6 +104,10 @@ export function machineChoice(
   setUp?: { project: Project; checkout: MachineCheckoutLookup },
 ): string | null {
   if (runOn === null || runOn === RUN_HERE) return null;
+  if (runOn === ANY_MACHINE) {
+    if (!repos.inCloud) throw new AppError("VALIDATION", "Any machine is for a board in the cloud; choose a machine");
+    return ANY_MACHINE;
+  }
   const machine = repos.fleet.get(runOn);
   if (!machine) throw new AppError("VALIDATION", `No connected machine has the id ${runOn}`);
   // Only a machine known to lack the project's folder is refused (ADR 0019): one that can't say yet is left to the
