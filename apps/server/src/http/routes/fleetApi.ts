@@ -17,6 +17,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
+  FLEET_STORES_PATH,
   FLEET_UPDATE_PATH,
   FLEET_ATTACHMENTS_PATH,
   MACHINE_ATTACHMENT_FILENAME_HEADER,
@@ -30,6 +31,11 @@ import {
   MAX_ATTACHMENT_BYTES,
   FLEET_SAIL_PATH,
   FLEET_PROJECTS_PATH,
+  FLEET_BOARDS_PATH,
+  CreateBoardInput,
+  DeleteBoardInput,
+  UpdateBoardInput,
+  type MachineBoardsReport,
   MachineSailConfig,
   MachineProjectsQuery,
   MachineProjectT3Query,
@@ -69,6 +75,7 @@ import { CONNECTION_PAIRING_ID } from "../../integrations/fleet/outward.ts";
 import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/fleet/projectFolders.ts";
 import { machinePairingOf, peerAddress } from "../guard.ts";
 import { AppError } from "../../errors.ts";
+import type { LocalBoards } from "../../runner/localBoards.ts";
 import { elapsed, logInfo } from "../../integrations/util.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
@@ -81,7 +88,8 @@ export const BOARD_POLL_GAP_MS = 2 * 60_000;
 /** How long a status answer waits for the login checks, which start programs and may reach for the network. */
 const STATUS_LOGINS_WAIT_MS = 4_000;
 
-const CAPABILITIES: MachineCapability[] = [
+/** What a runner says it can do. Exported for tests that play an older one. */
+export const CAPABILITIES: MachineCapability[] = [
   "pairing",
   "status",
   "update",
@@ -103,6 +111,8 @@ const CAPABILITIES: MachineCapability[] = [
   "reassign",
   "projectWork",
   "detachedSessions",
+  "boards",
+  "manageBoards",
 ];
 
 /**
@@ -112,7 +122,7 @@ const CAPABILITIES: MachineCapability[] = [
  */
 export function registerFleetApiRoutes(
   app: Hono,
-  { services, integrations, config, instanceId, outward }: AppContext,
+  { services, integrations, config, instanceId, outward, runner }: AppContext,
 ): void {
   const role = config.role ?? "board";
   const hosted = Boolean(config.hostedBy);
@@ -188,6 +198,70 @@ export function registerFleetApiRoutes(
       path: checkout ? shortenHome(checkout, folders.home) : null,
       state: checkout === null ? "not-set-up" : existsSync(checkout) ? "ready" : "missing",
     }));
+  // A board the server deleted: its store here goes too (ADR 0038).
+  app.delete(
+    `${FLEET_STORES_PATH}/:boardId`,
+    handle((c) => {
+      const why = runner?.dropStore(c.req.param("boardId") ?? "") ?? null;
+      if (why) throw new AppError("CONFLICT", why);
+      return noContent(c);
+    }),
+  );
+  // The boards on this computer, which the server's owner manages from there (ADR 0038). Each change goes through
+  // their own server's rules, and every answer is the boards as they are then.
+  const localBoards = () => integrations.runnerHost.localBoards();
+  const boardsReport = async (): Promise<MachineBoardsReport> => {
+    const boards = await localBoards();
+    return { boards: boards ? await boards.list() : null };
+  };
+  const changeBoards = async (what: string, change: (boards: LocalBoards) => Promise<void>) => {
+    const boards = await localBoards();
+    if (!boards) throw new AppError("CONFLICT", "No board server runs on this computer now: open the app there first.");
+    await change(boards);
+    logInfo(console, "fleet", `the server it works for ${what}`);
+    return boardsReport();
+  };
+  app.get(
+    FLEET_BOARDS_PATH,
+    handle(async (c) => c.json(await boardsReport())),
+  );
+  app.post(
+    FLEET_BOARDS_PATH,
+    handle(async (c) => {
+      const input = await parseBody(c, CreateBoardInput);
+      return c.json(await changeBoards(`made the board ${input.name} here`, (boards) => boards.create(input)));
+    }),
+  );
+  app.patch(
+    `${FLEET_BOARDS_PATH}/:id`,
+    handle(async (c) => {
+      const input = await parseBody(c, UpdateBoardInput);
+      const id = idParam(c);
+      return c.json(await changeBoards(`changed the board ${id} here`, (boards) => boards.update(id, input)));
+    }),
+  );
+  app.post(
+    `${FLEET_BOARDS_PATH}/:id/archive`,
+    handle(async (c) => {
+      const id = idParam(c);
+      return c.json(await changeBoards(`archived the board ${id} here`, (boards) => boards.archive(id)));
+    }),
+  );
+  app.post(
+    `${FLEET_BOARDS_PATH}/:id/restore`,
+    handle(async (c) => {
+      const id = idParam(c);
+      return c.json(await changeBoards(`restored the board ${id} here`, (boards) => boards.restore(id)));
+    }),
+  );
+  app.delete(
+    `${FLEET_BOARDS_PATH}/:id`,
+    handle(async (c) => {
+      const { name } = await parseBody(c, DeleteBoardInput);
+      const id = idParam(c);
+      return c.json(await changeBoards(`deleted the board ${name} here`, (boards) => boards.delete(id, name)));
+    }),
+  );
   // What the board shows of this machine, read every half minute while it is connected.
   app.get(
     FLEET_STATUS_PATH,
@@ -200,7 +274,7 @@ export function registerFleetApiRoutes(
       return c.json({
         version: BRAND.version,
         platform: serverPlatformOf(process.platform, process.arch) ?? `${process.platform}-${process.arch}`,
-        runsInFlight: integrations.runnerHost.workInFlight(),
+        runsInFlight: integrations.runnerHost.machineWorkInFlight(),
         logins: found,
         update: updater.state(),
         selfUpdate: updater.available(),

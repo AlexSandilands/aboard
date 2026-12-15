@@ -134,6 +134,7 @@ files under each app.
 - [0035 Any MCP app may connect to a cloud server once the owner signs in and allows it, as one connector device](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md)
 - [0036 The desktop app signs in to Cortex through the browser, as a browser device of its own](decisions/0036-the-desktop-app-signs-in-through-the-browser.md)
 - [0037 A board moves between a computer and Cortex as a new board, and the old one goes off before the new one comes on](decisions/0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md)
+- [0038 A machine works for every board of one server, with a store for each, and its owner manages the boards there](decisions/0038-a-machine-works-for-every-board-of-one-server.md)
 
 ### Reference
 

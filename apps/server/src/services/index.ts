@@ -9,6 +9,7 @@ import {
   effectiveVariables,
   epicArmKey,
   type MachineCapability,
+  type SailLimits,
   type MachineProjectState,
   type NotifyInput,
   type ServerRole,
@@ -24,6 +25,7 @@ import { AUTOMATIONS } from "../sail/automations/index.ts";
 import { createCheckRuns, customAutomation } from "../sail/custom.ts";
 import { runsFromCloud } from "../sail/placement.ts";
 import type { Automation } from "../sail/types.ts";
+import type { OthersOnMachine } from "../sail/limits.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { createRepoUrls } from "../integrations/gitRemote.ts";
 import { runScript, type RunScript, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
@@ -56,7 +58,8 @@ import type { FailureLimit } from "./failureLimit.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
 import { createWorkPlacesService } from "./workPlaces.ts";
-import { createFleetService } from "./fleet.ts";
+import { createFleetService, shareMachineChanges } from "./fleet.ts";
+import type { SharedMachines } from "../boards/machines.ts";
 import { createReplacementsService } from "./replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
 import { createPlans, type PlansModule } from "./plans.ts";
@@ -154,9 +157,15 @@ export interface ServiceDeps {
     readOnly: () => string | null;
     /** The agents the other boards here have at work, which count against this one's limit too. */
     agentsElsewhere: () => number;
+    /** What the other boards here have taken of a machine they share (ADR 0038). */
+    otherBoardsOn?: (machineId: string, at: Date) => OthersOnMachine;
     /** The wrong join codes every board here counts together. */
     wrongCodes: FailureLimit;
+    /** The server's machines, which work for every board here (ADR 0038). */
+    machines?: Pick<SharedMachines, "changedOn" | "ready" | "limitsOf" | "setTotals">;
   };
+  /** On a runner with a store for each of several boards: what the other stores use of the machine (ADR 0038). */
+  othersOnMachine?: (at: Date) => OthersOnMachine;
   /** The repository a folder's `origin` names, read on the spot; a runner uses it for projects made there. */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
 }
@@ -368,8 +377,16 @@ export function createServices(deps: ServiceDeps): Services {
   projects.update = rearmingVariables(updateProject, (_id, input) => input.variables !== undefined);
   settings.update = rearmingVariables(updateSettings, (input) => input.automationVariables !== undefined);
 
-  const devices = createDevicesService(core, { boardId: shared?.boardId ?? null });
+  const devices = createDevicesService(core, {
+    boardId: shared?.boardId ?? null,
+    machinesShared: () => shared?.machines?.ready() ?? false,
+  });
   const fleet = createFleetService(core);
+  const sharedMachines = shared?.machines;
+  if (sharedMachines)
+    shareMachineChanges(core, (machines) =>
+      sharedMachines.changedOn({ id: shared.boardId, instanceId: deps.instanceId ?? "" }, machines),
+    );
   const joinCodes = createJoinCodesService(core, {
     devices,
     fleet,
@@ -379,6 +396,17 @@ export function createServices(deps: ServiceDeps): Services {
     automations,
     agents: !inCloud,
     ...(shared ? { agentsElsewhere: shared.agentsElsewhere } : {}),
+    ...(shared?.otherBoardsOn ? { otherBoardsOn: shared.otherBoardsOn } : {}),
+    ...(deps.othersOnMachine ? { othersOnMachine: deps.othersOnMachine } : {}),
+    ...(sharedMachines
+      ? {
+          sharedLimits: {
+            ready: () => sharedMachines.ready(),
+            of: (machineId: string) => sharedMachines.limitsOf(machineId, shared.boardId),
+            setTotals: (machineId: string, limits: SailLimits | null) => sharedMachines.setTotals(machineId, limits),
+          },
+        }
+      : {}),
     notifications,
     workPlaces,
     services: () => all!,

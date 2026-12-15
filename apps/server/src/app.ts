@@ -34,6 +34,7 @@ import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
 import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
 import type { HostedRunner } from "./hostedRunner.ts";
 import type { Outward } from "./integrations/fleet/outward.ts";
+import type { RunnerScope } from "./runner/types.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
 export interface AppContext {
@@ -65,6 +66,8 @@ export interface AppContext {
   server?: BoardScope;
   /** A runner's: the connection it opens to its board, when its user gave it one to connect to. */
   outward?: Outward;
+  /** A runner's store: what it knows of the runner's other stores, one for each board of the server (ADR 0038). */
+  runner?: RunnerScope;
   /** A cloud server's sign-in service, when a test brings its own; made from the config unless set. */
   signInProvider?: SignInProvider;
   /** Reads an app's metadata document, when a test brings its own. */

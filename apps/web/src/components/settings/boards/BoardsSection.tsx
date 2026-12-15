@@ -21,6 +21,9 @@ import { useArchiveBoard, useBoards, useDeleteBoard, useRestoreBoard, useUpdateB
 import { useCloudBackups, useInCloud } from "~/state/queries";
 import { Callout, Part, ToneBadge } from "../fleet/parts";
 import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader } from "../settingsLayout";
+import { machinePlaces } from "~/components/boards/machineBoards.logic";
+import { useFleet } from "~/state/fleet";
+import { MachineBoardsSection } from "./MachineBoards";
 import { NewBoardDialog } from "./NewBoardDialog";
 
 /** The name as a field, saved with Enter or on leaving it. Escape leaves it as it was. */
@@ -347,6 +350,20 @@ export function BoardsSection() {
         </SettingsGroup>
       )}
       {making && boards.data ? <NewBoardDialog list={boards.data} onClose={() => setMaking(false)} /> : null}
+      {boards.data ? <OtherMachines canManage={boards.data.canManage} /> : null}
     </section>
+  );
+}
+
+/** The boards on each connected machine's own computer, a group for each, as the machine last said (ADR 0038). */
+function OtherMachines({ canManage }: { canManage: boolean }) {
+  const places = machinePlaces(useFleet().data?.machines ?? []);
+  if (places.length === 0) return null;
+  return (
+    <div id="integrations.boards.machines" className="flex scroll-mt-4 flex-col gap-5 pt-3">
+      {places.map((place) => (
+        <MachineBoardsSection key={place.id} place={place} canManage={canManage} />
+      ))}
+    </div>
   );
 }

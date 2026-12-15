@@ -111,6 +111,38 @@ const MIGRATIONS: readonly string[] = [
   -- Where a board went, for one a move archived.
   ALTER TABLE boards ADD COLUMN moved_json TEXT;
   `,
+  // The machines connected to the server, each working for all of its boards (ADR 0038). Every board keeps a row of
+  // its own with the same id in its `fleet` table, for what it holds there and what it last heard.
+  `
+  CREATE TABLE machines (
+    id TEXT PRIMARY KEY,
+    instance_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    -- The prefix of the tasks it numbers, as first given: a board it is new to takes it if no machine has it there.
+    -- Each board keeps its own in its row, as two boards may each have tasks of another machine with this one.
+    prefix TEXT NOT NULL,
+    routes_json TEXT NOT NULL,
+    note TEXT,
+    -- The id the machine knows the server by: that of the board it was paired with before boards shared machines,
+    -- else the server's own.
+    known_as TEXT NOT NULL,
+    -- Its limits on Sail, for all boards together; null while it has none of its own.
+    sail_limits_json TEXT,
+    replaced_at TEXT,
+    created_at TEXT NOT NULL,
+    -- The boards stored on it, as it last reported them (FleetBoardsReport), and when.
+    boards_json TEXT,
+    boards_at TEXT
+  ) STRICT;
+  -- What a board has of its own on a machine: switched off for it, or limits lower than the machine's.
+  CREATE TABLE machine_boards (
+    machine_id TEXT NOT NULL REFERENCES machines (id) ON DELETE CASCADE,
+    board_id TEXT NOT NULL,
+    off_at TEXT,
+    sail_limits_json TEXT,
+    PRIMARY KEY (machine_id, board_id)
+  ) STRICT;
+  `,
 ];
 
 const versionOf = (db: Db): number =>

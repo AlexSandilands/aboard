@@ -33,6 +33,11 @@ export interface ReplacementsService {
    * an install already in that place, it answers as the first time and changes nothing. Throws CONFLICT with `refusal`.
    */
   replace(oldId: string, fresh: { id: string; instanceId: string }, actor: string): Replaced;
+  /**
+   * Another board of the server replaced the machine (ADR 0038), whose record here has taken over the new install as it
+   * followed the server's list: what the old install held for this board comes back, and its runs end.
+   */
+  followed(machineId: string, actor: string): void;
 }
 
 const connectsItself = (machine: MachineRecord): boolean => machine.routes.some((r) => r.kind === "socket");
@@ -74,8 +79,24 @@ export function createReplacementsService(
     return null;
   };
 
+  /** What the old install of a replaced machine held comes back, and its runs end: nothing will ever end them now. */
+  const settleOld = (old: MachineRecord, actor: string): void => {
+    deps.holds().comeBackReplaced(old.id, actor);
+    deps.sail().endMachineRuns(old.id, `${old.name} was replaced by a new install before this run finished`);
+    repos.sailRuns.forgetUnreachable(old.id);
+  };
+
   return {
     refusal,
+
+    followed(machineId, actor) {
+      core.write((fx) => {
+        const old = repos.fleet.get(machineId);
+        if (!old) return;
+        settleOld(old, actor);
+        for (const task of repos.tasks.list({ status: "planned" })) fx.task(task.id);
+      });
+    },
 
     candidate(fresh) {
       const base = /^(.+) \d+$/.exec(fresh.name)?.[1]?.toLowerCase();
@@ -105,9 +126,7 @@ export function createReplacementsService(
         if (why) throw new AppError("CONFLICT", why);
 
         // The old install first, while the record still says which one that is.
-        deps.holds().comeBackReplaced(old.id, actor);
-        deps.sail().endMachineRuns(old.id, `${old.name} was replaced by a new install before this run finished`);
-        repos.sailRuns.forgetUnreachable(old.id);
+        settleOld(old, actor);
         const revoked = new Set([
           ...old.routes.flatMap((r) => (r.kind === "socket" ? [r.deviceId] : [])),
           ...deps.devices.ofInstance(old.instanceId).map((d) => d.id),

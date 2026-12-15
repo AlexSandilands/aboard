@@ -765,6 +765,13 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const taskId = task.id;
     const project = services().projects.get(task.projectId);
     const machine = services().fleet.get(machineId);
+    // Switched off for this board, it takes nothing new from it (ADR 0038).
+    if (deps.fleet.list().machines.find((m) => m.id === machineId)?.worksHere === false) {
+      throw new AppError(
+        "CONFLICT",
+        `${machine.name} doesn't work for this board. Switch it on for this board in its card under Fleet to hand it tasks.`,
+      );
+    }
     await settleLoss(taskId, machineId);
     const fork = takeOver?.fork ?? (await forkFromLost(task, machine));
     const repository = await repositoryOf(project, deps.runGit);

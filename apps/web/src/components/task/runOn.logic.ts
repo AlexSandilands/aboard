@@ -309,6 +309,7 @@ export function runOnOptions(
 const noteOf = (machine: MachineLike): { note?: string } => (machine.note ? { note: machine.note } : {});
 
 const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
+  "not-for-board": "Doesn't work for this board",
   offline: "Offline",
   update: "Needs an update",
   "not-set-up": "Not set up",

@@ -9,6 +9,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import type { MachineRecord } from "../db/repos/fleet.ts";
+import { sharedFieldsOf, type ServerMachineRecord } from "../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 
@@ -51,6 +52,45 @@ export interface FleetService {
   freeName(name: string): string;
   /** A prefix no machine has, from `name`. */
   suggestPrefix(name: string): string;
+  /**
+   * Takes up a machine of the server's list (boards/machines.ts, ADR 0038): what is the server's goes over this board's
+   * row, which keeps what it heard and its own prefix. One new here gets the list's prefix if no machine has it here.
+   */
+  mirror(machine: ServerMachineRecord): MachineRecord;
+}
+
+/**
+ * Tells the server's list of machines (boards/machines.ts) of every machine this board wrote, once the write has
+ * committed: whichever service wrote it, and also a row it only stamped, which the list sees is unchanged.
+ */
+export function shareMachineChanges(
+  core: Pick<Core, "repos" | "afterCommit">,
+  changedOn: (machines: Array<{ id: string; record: MachineRecord | null }>) => void,
+): void {
+  const repo = core.repos.fleet;
+  const touched = new Set<string>();
+  const insert = repo.insert.bind(repo);
+  const update = repo.update.bind(repo);
+  const remove = repo.delete.bind(repo);
+  repo.insert = (machine) => {
+    insert(machine);
+    touched.add(machine.id);
+  };
+  repo.update = (machine) => {
+    update(machine);
+    touched.add(machine.id);
+  };
+  repo.delete = (id) => {
+    touched.add(id);
+    return remove(id);
+  };
+  core.afterCommit(() => {
+    if (touched.size === 0) return;
+    // Rows of a write that rolled back are read as they are, which the list finds unchanged.
+    const ids = [...touched];
+    touched.clear();
+    changedOn(ids.map((id) => ({ id, record: repo.get(id) })));
+  });
 }
 
 export function createFleetService(core: Pick<Core, "repos" | "now" | "write">): FleetService {
@@ -191,5 +231,32 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
     },
 
     suggestPrefix: (name) => suggestMachinePrefix(name, prefixes()),
+
+    mirror(listed) {
+      const { prefix } = listed;
+      const shared = sharedFieldsOf(listed);
+      return core.write(() => {
+        const here = repo.get(shared.id);
+        if (here) {
+          const next: MachineRecord = { ...here, ...shared };
+          if (JSON.stringify(next) !== JSON.stringify(here)) repo.update(next);
+          return next;
+        }
+        const machine: MachineRecord = {
+          ...shared,
+          prefix: prefixes().includes(prefix) ? suggestMachinePrefix(shared.name, prefixes()) : prefix,
+          prefixFixed: false,
+          version: null,
+          protocolVersion: null,
+          platform: null,
+          logins: null,
+          lastSeenAt: null,
+          disconnectedAt: null,
+          timeZone: null,
+        };
+        repo.insert(machine);
+        return machine;
+      });
+    },
   };
 }

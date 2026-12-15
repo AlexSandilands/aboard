@@ -447,6 +447,7 @@ async function start(argv: string[]): Promise<void> {
   delete env[brandEnv("TOKEN")];
   delete env[brandEnv("HOME")];
   delete env[brandEnv("USER_HOME")];
+  delete env[brandEnv("BOARD_HOME")];
   env[brandEnv("PORT")] = String(serverPort);
   env[brandEnv("WEB_PORT")] = String(webPort);
   if (hostedRunnerPort !== null) env[brandEnv("RUNNER_PORT")] = String(hostedRunnerPort);
@@ -559,6 +560,9 @@ async function start(argv: string[]): Promise<void> {
         [brandEnv("PORT")]: String(runnerPort),
         [brandEnv("HOME")]: join(runnerHome, "data"),
         [brandEnv("USER_HOME")]: join(runnerHome, "user"),
+        // The board on "its computer" is the sandbox's own, never the user's desktop app at `~/.<id>`: the runner
+        // reports that board's boards, and the owner can change them from a cloud server.
+        [brandEnv("BOARD_HOME")]: dataDir,
         [brandEnv("ROLE")]: "runner",
       };
       delete runnerEnv[brandEnv("DEMO")];

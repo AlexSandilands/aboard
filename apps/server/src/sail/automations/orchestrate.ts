@@ -110,7 +110,7 @@ function lookPlace(services: Services, projectId: string): LookPlace {
     machineId,
     machineName,
     zone: services.fleet.get(machineId).timeZone ?? here.zone,
-    limits: services.sail.machineLimits(machineId).limits,
+    limits: services.sail.machineLimits(machineId).here,
   };
 }
 

@@ -16,7 +16,7 @@ import { messageOf } from "../../integrations/util.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineAgentHold, machineWorkingAgents, STARTS_AGENTS, type AgentHold } from "../limits.ts";
+import { machineAgentHold, machineWorkingAgents, roomOnMachine, STARTS_AGENTS, type AgentHold } from "../limits.ts";
 import {
   defineAutomation,
   HandedOverError,
@@ -158,21 +158,26 @@ export const agentsAtWork = (services: Services, now: Date): number =>
   services.sail.usage(agentKeys(services), new Date(0).toISOString()).active + workingAgents(services, now);
 
 /**
- * How many more tasks a machine can start now, as far as the board knows: its limit, less its runs and agents at work,
- * the tasks it was handed and hasn't started, and those on their way to it. Quiet hours and the daily caps are left to
- * the machine, which goes by its own clock: it then keeps at most this many waiting there.
+ * Whether Start planned would start `task` once there is room: it can be started, its attempt isn't spent, and the
+ * automation is on for it, not in preview and not paused there.
  */
-export function machineRoom(services: Services, machineId: string, now: Date): number {
-  const { sail, tasks, holds } = services;
+export function wouldStart(services: Services, task: TaskSummary): boolean {
+  const { sail } = services;
+  if (notStartable(task) !== null || sail.hasRun(SAIL_START_PLANNED, startKey(task), false)) return false;
   const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
+  const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
+  return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
+}
+
+/**
+ * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
+ * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
+ */
+export function machineTaken(services: Services, machineId: string, now: Date): { taken: number; wanting: boolean } {
+  const { sail, tasks, holds } = services;
   const planned = tasks.summaries({ status: "planned" });
-  const waiting = planned.filter((task) => {
-    if (holds.get(task.id)?.machineId !== machineId) return false;
-    // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
-    if (notStartable(task) !== null || sail.hasRun(SAIL_START_PLANNED, startKey(task), false)) return false;
-    const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
-    return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
-  });
+  // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
+  const waiting = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
   const onTheWay = planned.filter(
     (task) =>
       !holds.get(task.id) &&
@@ -186,7 +191,26 @@ export function machineRoom(services: Services, machineId: string, now: Date): n
   );
   const { active } = sail.usage(agentKeys(services), new Date(0).toISOString(), machineId);
   const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
-  return Math.max(0, sail.machineLimits(machineId).limits.maxConcurrent - taken);
+  // Only a task Start planned would start takes a turn: one that is blocked, say, would hold the other boards back.
+  const wanting =
+    waiting.length > 0 ||
+    planned.some(
+      (task) =>
+        !holds.get(task.id) && taskRunsOn(services, task.id).machineId === machineId && wouldStart(services, task),
+    );
+  return { taken, wanting };
+}
+
+/**
+ * How many more tasks a machine can start now, as far as the board knows: its limit, less what the board has taken of
+ * it (machineTaken). On a machine that works for several boards, also the machine's limit for all of them, less what
+ * the others have taken, with boards taking turns (roomOnMachine). Quiet hours and the daily caps are left to the
+ * machine, which goes by its own clock: it then keeps at most this many waiting there.
+ */
+export function machineRoom(services: Services, machineId: string, now: Date): number {
+  const { taken } = machineTaken(services, machineId, now);
+  const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
+  return Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
 }
 
 /** The first of `candidates` each machine has room for, in their order. */
@@ -355,14 +379,12 @@ export const startPlanned = defineAutomation({
     if (starts.length === 0) return [...handOvers, ...previewed];
     // The engine's cap counts runs, which for T3 end once the thread starts: leave room for the threads still working.
     const running = services.sail.usage(agentKeys(services), new Date(0).toISOString()).active;
-    return [
-      ...handOvers,
-      ...starts.slice(
-        0,
-        Math.max(0, engine.maxConcurrent - running - workingAgents(services, now) - services.sail.agentsElsewhere()),
-      ),
-      ...previewed,
-    ];
+    const atWork = running + workingAgents(services, now);
+    const room = Math.min(
+      engine.maxConcurrent - atWork - services.sail.agentsElsewhere(),
+      roomOnMachine(services.sail.machineShare(now), atWork),
+    );
+    return [...handOvers, ...starts.slice(0, Math.max(0, room)), ...previewed];
   },
   act: async (candidate, { services, runner, run, config, boardUrl }) => {
     const task = services.tasks.summary(candidate.taskId!);

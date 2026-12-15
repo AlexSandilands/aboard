@@ -30,9 +30,11 @@ export function registerFleetConnectRoute(app: Hono, { services, integrations, i
     }),
     handle((c) => {
       const { id, name } = deviceOf(c)!;
+      const own = { instanceId, name: boardLabel(services.settings.get().machineName, server) };
       return c.json({
         id: BRAND.id,
-        board: { instanceId, name: boardLabel(services.settings.get().machineName, server) },
+        // A machine on the server's list knows it by the board it first joined (ADR 0038).
+        board: server?.machines.ready() ? server.machines.identityFor(services.devices.madeFor(id), own) : own,
         protocolVersion: MACHINE_PROTOCOL_VERSION,
         device: { id, name },
       } satisfies FleetConnectInfo);
