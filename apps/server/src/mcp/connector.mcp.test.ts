@@ -1,7 +1,10 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppError } from "../errors.ts";
+import { asRequester } from "../services/requester.ts";
 import { connectApp, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { READ_TOOLS } from "./boardRouting.ts";
@@ -123,6 +126,75 @@ describe("the tools the connector is offered", () => {
       .map((e) => e.actor);
     expect(actors.length).toBeGreaterThan(1);
     expect(new Set(actors)).toEqual(new Set(["Test App"]));
+  });
+
+  describe("stopping a task", () => {
+    const heldTask = (h: Harness, branch: string | null = "t3/ship-it") => {
+      const routes = [{ kind: "direct" as const, url: "http://bridge.test:4318" }];
+      const machine = h.services.fleet.add({ instanceId: randomUUID(), name: "bridge", routes });
+      const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
+      const task = h.services.tasks.create({ projectId: project.id, title: "Ship it" });
+      h.services.tasks.update(task.id, { sail: true }, "user");
+      const { id: connectorId } = h.services.devices.add({ kind: "connector", name: "approver" }).device;
+      asRequester({ kind: "connector", id: connectorId, name: "approver" }, () =>
+        h.services.approvals.approve(task.id, h.services.tasks.summary(task.id).gate!.version ?? ""),
+      );
+      h.services.holds.confirm(task.id, machine.id, h.services.holds.prepare(task.id, machine.id, null).state, 0, "u");
+      if (branch) h.services.holds.seenOnBranch(task.id, machine.id, branch);
+      return task;
+    };
+
+    it("turns Sail off first, then says what the machine stopped, what it left and where the work is", async () => {
+      const h = cortex();
+      const task = heldTask(h);
+      const asked: string[] = [];
+      // As fleetSync.stopHeld answers for the machine that holds it (integrations/fleet/sync.ts).
+      vi.spyOn(h.integrations, "stopTask").mockImplementation((id) => {
+        asked.push(id);
+        // Sail is already off by the time the machine is asked.
+        expect(h.services.tasks.summary(id).sail).toBe(false);
+        return Promise.resolve({ stopped: ["Sail's run", "the T3 Code thread"], left: ["a session in ~/work"] });
+      });
+      const app = await mcpClient(h, (await connectApp(h)).access_token);
+      const { isError, text } = await app.call("stop_task", { task: "#1" });
+      expect([isError, text]).toEqual([false, expect.any(String)]);
+      expect(asked).toEqual([task.id]);
+      expect(text).toContain("Stopped on bridge for #1 Ship it: Sail's run; the T3 Code thread.");
+      expect(text).toContain("Left running: a session in ~/work.");
+      expect(text).toContain("Sail is now off for #1");
+      expect(text).toContain("on the branch t3/ship-it, uncommitted changes included");
+      expect(h.services.holds.get(task.id)?.machineId).toBeDefined();
+      const sailOff = h.services.tasks
+        .detail(task.id)
+        .events.find((e) => e.type === "updated" && e.actor === "Test App");
+      expect(sailOff).toBeDefined();
+    });
+
+    it("says nothing was stopped when the machine can't be reached, and that Sail is off", async () => {
+      const h = cortex();
+      heldTask(h, null);
+      vi.spyOn(h.integrations, "stopTask").mockRejectedValue(
+        new AppError("CONFLICT", "bridge can't be reached, so nothing was stopped: bridge is offline"),
+      );
+      const app = await mcpClient(h, (await connectApp(h)).access_token);
+      const { isError, text } = await app.call("stop_task", { task: "#1" });
+      expect([isError, text]).toEqual([true, expect.any(String)]);
+      expect(text).toContain("bridge can't be reached, so nothing was stopped: bridge is offline.");
+      expect(text).toContain("Sail is now off for #1");
+    });
+
+    it("answers plainly for a task that runs nowhere, and isn't offered to a coding agent", async () => {
+      const h = cortex();
+      const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
+      h.services.tasks.create({ projectId: project.id, title: "Idle" });
+      const app = await mcpClient(h, (await connectApp(h)).access_token);
+      const { isError, text } = await app.call("stop_task", { task: "#1" });
+      expect(isError).toBe(false);
+      expect(text).toBe(
+        "Nothing is running #1 Idle: no machine holds it. Sail is now off for #1, so it won't start again by itself.",
+      );
+      expect(await (await mcpClient(h, h.credential)).names()).not.toContain("stop_task");
+    });
   });
 
   it("refuses a left-out tool by name", async () => {

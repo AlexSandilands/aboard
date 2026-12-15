@@ -32,6 +32,7 @@ export const CONNECTOR_TOOLS: ReadonlySet<string> = new Set([
   "update_step",
   "approve_task",
   "merge_task_pr",
+  "stop_task",
   "retry_sail_run",
   "draft_automation",
   "get_automation",
