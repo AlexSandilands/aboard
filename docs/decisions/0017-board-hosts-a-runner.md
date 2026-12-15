@@ -2,7 +2,9 @@
 
 Status: Accepted, amended by [0027](0027-runners-connect-outward.md) for a machine that runs the background service,
 by [0033](0033-a-server-holds-several-boards.md) for a server with several boards, and by
-[0038](0038-a-machine-works-for-every-board-of-one-server.md): the runner keeps a store per board of the one server it works for
+[0038](0038-a-machine-works-for-every-board-of-one-server.md): the runner keeps a store per board of the one server it works for.
+Retired by [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md): Cortex starts this computer's runner in its process instead, as a normal runner joined with a code;
+the board's hosted runner goes with the board role (#401)
 
 Amends [0015](0015-machine-api-auth.md), which stays the rule for every runner and for a board on its own.
 

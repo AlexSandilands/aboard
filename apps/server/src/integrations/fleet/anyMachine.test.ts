@@ -275,7 +275,7 @@ describe("what a machine says of its free slots", () => {
     waitFor: (id, project) => fleet.waitFor(id, project),
     can: (id, what) => fleet.can(id, what),
     checkouts: (id) => fleet.checkouts(id),
-    updatesWithApp: (id) => fleet.updatesWithApp(id),
+    clonesProjects: (id) => fleet.clonesProjects(id),
     reading: () => ({ reading: { ...LOAD, freeSlots }, ageMs }),
   });
 

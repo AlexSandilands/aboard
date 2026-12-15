@@ -138,6 +138,7 @@ files under each app.
 - [0038 A machine works for every board of one server, with a store for each, and its owner manages the boards there](decisions/0038-a-machine-works-for-every-board-of-one-server.md)
 - [0039 On a cloud board a task can run on any machine: the board picks one when it starts, and the machine asks before it does](decisions/0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md)
 - [0040 A project moves to another board of its server whole, by a journal, and leaves only pointers](decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md)
+- [0041 Cortex is the only server, and every computer, its own included, is a runner of it](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)
 
 ### Reference
 

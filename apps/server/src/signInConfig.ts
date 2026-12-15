@@ -6,11 +6,12 @@ import { SIGN_IN_CALLBACK_PATH, brandEnv } from "@repo/contracts";
 
 export interface SignInConfig {
   /**
-   * Who says who is at the browser. `stand-in` (tests, the sandbox) is a page that lets anyone in as the owner, so it
-   * runs only on a server that nothing but this computer reaches.
+   * Who says who is at the browser. `local`: nobody signs in, and a caller on this computer is the owner (ADR 0041), so
+   * it never runs on an exposed address. `stand-in` (tests, the sandbox) is a page that lets anyone in as the owner, so
+   * it runs only on a server that nothing but this computer reaches.
    */
-  provider: { kind: "workos"; apiKey: string; clientId: string } | { kind: "stand-in" };
-  /** The one account let in, by its verified address, in lower case. */
+  provider: { kind: "workos"; apiKey: string; clientId: string } | { kind: "local" } | { kind: "stand-in" };
+  /** The one account let in, by its verified address, in lower case. Empty with `local`, where nobody signs in. */
   ownerEmail: string;
   /** Where the sign-in service sends the browser back. Null with the stand-in: this server's own address. */
   redirectUrl: string | null;
@@ -25,6 +26,9 @@ export const PROXIES = ["railway", "caddy", "tailscale"] as const;
 export type TrustedProxy = (typeof PROXIES)[number] | null;
 
 export const STAND_IN_OWNER = "owner@example.com";
+
+/** What `brandEnv("SIGN_IN")` may name. */
+const SIGN_IN_KINDS = ["local", "workos", "stand-in"] as const;
 
 const MIN_COOKIE_SECRET = 32;
 const LOOPBACK_NAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -57,30 +61,50 @@ function redirectUrlOf(value: string): string {
   return url.href;
 }
 
-/** The sign-in of a server in the cortex role. Throws, naming every variable that is missing, rather than run without. */
-export function loadSignIn(env: NodeJS.ProcessEnv, { exposed }: { exposed: boolean }): SignInConfig {
+/**
+ * The sign-in of a server in the cortex role. Throws, naming every variable that is missing, rather than run without.
+ * `exposed`: it listens on a public address or behind a proxy. `network`: other computers can reach it at all.
+ */
+export function loadSignIn(
+  env: NodeJS.ProcessEnv,
+  { exposed, network = exposed }: { exposed: boolean; network?: boolean },
+): SignInConfig {
   // Trimmed: a value pasted into a host's form easily brings a line break.
   const read = (key: string): string => env[brandEnv(key)]?.trim() ?? "";
+  // Unset, it is WorkOS, which won't start without its variables: `local` lets in whoever is on this computer, so it is
+  // only ever chosen (the first run on this computer sets it), never assumed.
   const kind = read("SIGN_IN") || "workos";
-  if (kind !== "workos" && kind !== "stand-in") {
-    throw new Error(`${brandEnv("SIGN_IN")} must be workos or stand-in, not "${kind}"`);
-  }
-  if (kind === "stand-in") {
+  const known = SIGN_IN_KINDS.find((name) => name === kind);
+  if (!known) throw new Error(`${brandEnv("SIGN_IN")} must be ${SIGN_IN_KINDS.join(", ")}, not "${kind}"`);
+  const anyCookieSecret = () => read(KEYS.cookieSecret) || randomBytes(32).toString("base64url");
+  if (known === "local") {
     if (exposed) {
-      throw new Error(`${brandEnv("SIGN_IN")}=stand-in lets anyone in, so it can't be used with a public address`);
+      throw new Error(
+        `${brandEnv("SIGN_IN")}=local lets in whoever is on this computer, and behind a public address or a proxy ` +
+          `everyone looks as if they were. Use ${brandEnv("SIGN_IN")}=workos there`,
+      );
+    }
+    return { provider: { kind: known }, ownerEmail: "", redirectUrl: null, cookieSecret: anyCookieSecret() };
+  }
+  if (known === "stand-in") {
+    if (network) {
+      throw new Error(
+        `${brandEnv("SIGN_IN")}=stand-in lets anyone in, so it can't be used with a public address or another ` +
+          "computer's",
+      );
     }
     return {
-      provider: { kind },
+      provider: { kind: known },
       ownerEmail: STAND_IN_OWNER,
       redirectUrl: null,
-      cookieSecret: read(KEYS.cookieSecret) || randomBytes(32).toString("base64url"),
+      cookieSecret: anyCookieSecret(),
     };
   }
   const missing = Object.values(KEYS).filter((key) => !read(key));
   if (missing.length > 0) {
     throw new Error(
       `A cloud server needs sign-in. Set ${missing.map(brandEnv).join(", ")} (docs/features/cortex.md), ` +
-        `or ${brandEnv("SIGN_IN")}=stand-in to try it on this computer`,
+        `or ${brandEnv("SIGN_IN")}=local for a server only this computer reaches`,
     );
   }
   const cookieSecret = read(KEYS.cookieSecret);
@@ -94,7 +118,7 @@ export function loadSignIn(env: NodeJS.ProcessEnv, { exposed }: { exposed: boole
   if (!/^[^\s@,]+@[^\s@,]+$/.test(ownerEmail))
     throw new Error(`${brandEnv(KEYS.ownerEmail)} must be one email address`);
   return {
-    provider: { kind, apiKey: read(KEYS.apiKey), clientId: read(KEYS.clientId) },
+    provider: { kind: known, apiKey: read(KEYS.apiKey), clientId: read(KEYS.clientId) },
     ownerEmail,
     redirectUrl: redirectUrlOf(read(KEYS.redirectUrl)),
     cookieSecret,

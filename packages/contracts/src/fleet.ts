@@ -658,6 +658,11 @@ export const Machine = z.object({
   fixes: z.object({ sudo: MachineSudo.nullable() }).nullable(),
   /** Part of the board install on that machine, which updates it (MachineDescriptor.updatesWithApp); never asked to. */
   updatesWithApp: z.boolean(),
+  /**
+   * A board's own runner (ADR 0017): it clones the projects it is given and uses that board's T3 Code connection. A
+   * Cortex's runner updates with its app too, but has folders the user chose and a T3 Code connection of its own.
+   */
+  clonesProjects: z.boolean(),
   /** The update this board asked for, as the runner last reported it; null when none was asked. */
   update: MachineUpdateState.nullable(),
   /** `older`: the board will update it. `newer`: the board is the one behind. Null when not known. */

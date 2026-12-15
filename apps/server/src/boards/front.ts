@@ -9,7 +9,7 @@ import {
 import type { Hono } from "hono";
 import { guardedApp, registerSignIn, type GuardedBy } from "../app.ts";
 import { AppError } from "../errors.ts";
-import { deviceOf } from "../http/caller.ts";
+import { deviceOf, isLocalOwner } from "../http/caller.ts";
 import { errorResponse, handle } from "../http/respond.ts";
 import { registerBoardRoutes } from "../http/routes/boards.ts";
 import { registerDeviceRoutes } from "../http/routes/devices.ts";
@@ -133,7 +133,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
       SESSION_PATH,
       handle((c) => {
         const device = deviceOf(c)!;
-        return c.json({ device, owner: device.kind === "browser" } satisfies SessionInfo);
+        return c.json({ device, owner: device.kind === "browser", local: isLocalOwner(device) } satisfies SessionInfo);
       }),
     );
   }

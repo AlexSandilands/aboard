@@ -4,7 +4,9 @@ Status: Accepted. Sign-in and devices are built in [0026](0026-cortex-sign-in-an
 connection from runners, with the opt-in for a board to listen on the user's network, in [0027](0027-runners-connect-outward.md).
 Amended by [0033](0033-a-server-holds-several-boards.md): one process holds several boards, and by
 [0035](0035-any-mcp-app-connects-after-the-owners-sign-in.md): the server, not WorkOS, signs the connector in, for any MCP app, and by
-[0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md): a computer's board can be moved to it
+[0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md): a computer's board can be moved to it.
+"Local boards stay" is superseded by [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md): Cortex is the only server, and every computer, its own included, is a
+runner of it
 
 Records the design of Cortex (epic #357, design task #334). Amends no ADR yet: [0003](0003-localhost-guard.md) and
 [0015](0015-machine-api-auth.md) hold for the new role too, until the ADRs named under

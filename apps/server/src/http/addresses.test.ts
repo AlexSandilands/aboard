@@ -57,11 +57,18 @@ describe("acceptsPeer", () => {
 describe("joinAddressOf", () => {
   const onTailnet = () => "100.101.102.103";
   it("is a cloud server's public address, which always answers", () => {
-    const signIn = { redirectUrl: "https://board.example.com/auth/callback" } as never;
+    const signIn = { provider: { kind: "workos" }, redirectUrl: "https://board.example.com/auth/callback" } as never;
     expect(joinAddressOf({ signIn, port: 8080, bind: "public" }, onTailnet)).toEqual({
       url: "https://board.example.com",
       listens: true,
     });
+  });
+
+  it("is a Cortex with local sign-in's address on the tailnet, as a board's is", () => {
+    const signIn = { provider: { kind: "local" }, redirectUrl: null } as never;
+    const url = "http://100.101.102.103:4319";
+    expect(joinAddressOf({ signIn, port: 4319, bind: "private" }, onTailnet)).toEqual({ url, listens: true });
+    expect(joinAddressOf({ signIn, port: 4319, bind: "loopback" }, onTailnet)).toEqual({ url, listens: false });
   });
 
   it("is a board's address on the tailnet, answered there only when it is told to listen", () => {

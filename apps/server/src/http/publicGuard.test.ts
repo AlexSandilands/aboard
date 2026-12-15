@@ -1,10 +1,12 @@
 import {
   ACTOR_HEADER,
+  APP_SIGN_IN_PATH,
   DEVICES_PATH,
   FLEET_CONNECT_PATH,
   JOIN_CODES_PATH,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
+  SIGN_OUT_PATH,
   SIGN_IN_PATH,
   type BoardEvent,
 } from "@repo/contracts";
@@ -400,6 +402,162 @@ describe.each(["caddy", "tailscale"] as const)("a cloud server behind %s", (prox
     ["the client's own forwarded", { forwarded: "for=127.0.0.1" }],
   ])("refuses a request with %s", async (_, headers) => {
     expect(await status(headers)).toBe(403);
+  });
+});
+
+const LOCAL_SIGN_IN: SignInConfig = {
+  provider: { kind: "local" },
+  ownerEmail: "",
+  redirectUrl: null,
+  cookieSecret: "a cookie secret that only tests use",
+};
+
+/** A Cortex for this computer (ADR 0041), and requests from a peer of the test's choosing, with no credential. */
+function localCortex(bind: "loopback" | "private" = "loopback") {
+  const h = createTestHarness({ role: "cortex", bind, signIn: LOCAL_SIGN_IN });
+  const ask = (
+    path: string,
+    {
+      peer = "127.0.0.1",
+      headers = {},
+      method = "GET",
+    }: { peer?: string; headers?: Record<string, string>; method?: string } = {},
+    body?: string,
+  ) =>
+    h.app.request(
+      path,
+      { method, headers: { host: "127.0.0.1:4317", ...headers }, ...(body === undefined ? {} : { body }) },
+      { incoming: { socket: { remoteAddress: peer } } },
+    );
+  return { h, ask };
+}
+
+describe("a Cortex with local sign-in", () => {
+  it("lets in whoever is on this computer as the owner, a browser and an agent alike, with no credential", async () => {
+    const { ask } = localCortex();
+    expect((await ask("/api/board")).status).toBe(200);
+    expect(
+      (await ask("/api/settings", { method: "PATCH", headers: { origin: "http://127.0.0.1:4317" } })).status,
+    ).not.toBe(403);
+    const session = await ask(SESSION_PATH);
+    expect(await session.json()).toMatchObject({ device: { kind: "browser" }, owner: true, local: true });
+    // What only the owner's browser may do, from a page of this server.
+    expect((await ask(DEVICES_PATH, { headers: { "sec-fetch-site": "same-origin" } })).status).toBe(200);
+    const mcp = await ask("/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    });
+    expect(mcp.status).not.toBe(401);
+    expect(mcp.status).not.toBe(403);
+    // Asked to sign in, it goes back where it came from.
+    const signIn = await ask(`${SIGN_IN_PAGE_PATH}?returnTo=%2Fstats`, { headers: { "sec-fetch-site": "none" } });
+    expect(signIn.status).toBe(302);
+    expect(signIn.headers.get("location")).toBe("http://127.0.0.1:4317/stats");
+    // Nor is there anything to sign out of: no credential to revoke, and back to the board.
+    const signOut = await ask(SIGN_OUT_PATH, { method: "POST", headers: { origin: "http://127.0.0.1:4317" } });
+    expect(signOut.status).toBe(303);
+    expect(signOut.headers.get("location")).toBe("/");
+  });
+
+  it("refuses an agent here what only the owner at a browser does, which a page of this server still does", async () => {
+    const { ask } = localCortex();
+    // A browser sends Origin with every write and Sec-Fetch-Site with every request; curl and an agent send neither.
+    const page = { origin: "http://127.0.0.1:4317" };
+    const json = { "content-type": "application/json" };
+    // Devices and join codes: their credentials let another computer in, with `bind` private.
+    expect((await ask(DEVICES_PATH)).status).toBe(403);
+    expect((await ask(JOIN_CODES_PATH, { method: "POST" })).status).toBe(403);
+    expect((await ask(JOIN_CODES_PATH, { method: "POST", headers: page })).status).toBe(201);
+    // What a start is made of.
+    expect((await ask("/api/settings", { method: "PATCH", headers: json })).status).toBe(403);
+    expect((await ask("/api/settings", { method: "PATCH", headers: { ...json, ...page } })).status).not.toBe(403);
+    // Letting the desktop app in.
+    const challenge = createHash("sha256").update("a secret only the app holds").digest("base64url");
+    const fields = { challenge, port: "51234", state: "a".repeat(43), computer: "bridge", decision: "allow" };
+    const form = { "content-type": "application/x-www-form-urlencoded" };
+    const letIn = (headers: Record<string, string>) =>
+      ask(
+        APP_SIGN_IN_PATH,
+        { method: "POST", headers: { ...form, ...headers } },
+        new URLSearchParams(fields).toString(),
+      );
+    expect((await letIn({})).status).toBe(403);
+    expect((await letIn(page)).status).toBe(303);
+    // Its own work is the owner's as before: the board and MCP.
+    expect((await ask("/api/board")).status).toBe(200);
+  });
+
+  it("holds this computer to the localhost guard's checks: its own Host and Origin, and no proxy's headers", async () => {
+    const { ask } = localCortex();
+    expect((await ask("/api/board", { headers: { host: "evil.example.com:4317" } })).status).toBe(403);
+    expect((await ask("/api/board", { headers: { host: "localhost.evil.example.com" } })).status).toBe(403);
+    expect((await ask("/api/board", { headers: { host: "localhost:9999" } })).status).toBe(403);
+    expect((await ask("/api/board", { method: "POST", headers: { origin: "https://evil.example.com" } })).status).toBe(
+      403,
+    );
+    expect((await ask("/api/board", { method: "POST", headers: { origin: "http://localhost:9999" } })).status).toBe(
+      403,
+    );
+    // The localhost guard's names for this computer, at this server's port, as on a board.
+    for (const name of ["localhost", "[::1]"]) {
+      const headers = { host: `${name}:4317`, origin: `http://${name}:4317` };
+      expect([name, (await ask("/api/board", { headers })).status]).toEqual([name, 200]);
+    }
+    for (const header of ["x-forwarded-for", "x-real-ip", "forwarded", "x-forwarded-host"]) {
+      expect([header, (await ask("/api/board", { headers: { [header]: "203.0.113.7" } })).status]).toEqual([
+        header,
+        403,
+      ]);
+    }
+  });
+
+  it("still checks a credential that comes along: a runner's opens the machine API alone", async () => {
+    const { h, ask } = localCortex();
+    const { device, token } = h.services.devices.add({ kind: "runner", name: "engine" });
+    const authorization = `Bearer ${token}`;
+    const session = await ask(SESSION_PATH, { headers: { authorization } });
+    expect(await session.json()).toMatchObject({ device: { id: device.id }, owner: false, local: false });
+    expect((await ask("/api/board", { headers: { authorization } })).status).toBe(403);
+    expect((await ask("/api/board", { headers: { authorization: "Bearer nonsense" } })).status).toBe(401);
+  });
+
+  it("asks another computer on the network for a device's credential, and tells a browser there what would let it in", async () => {
+    const { h, ask } = localCortex("private");
+    const peer = "100.64.0.9";
+    const elsewhere = { host: "engine.tailnet.ts.net:4317" };
+    const page = await ask("/", { peer, headers: { ...elsewhere, accept: "text/html" } });
+    expect(page.status).toBe(403);
+    expect(await page.text()).toContain("SIGN_IN=workos");
+    expect((await ask("/api/board", { peer, headers: elsewhere })).status).toBe(403);
+    expect((await ask("/mcp", { peer, method: "POST", headers: elsewhere })).status).toBe(403);
+    // A machine joins with a code from anywhere it reaches the server, by any name.
+    expect((await ask("/fleet/join", { peer, headers: elsewhere })).status).toBe(200);
+    // An agent there with a credential gets what its credential opens.
+    expect(
+      (await ask("/api/board", { peer, headers: { ...elsewhere, authorization: `Bearer ${h.credential}` } })).status,
+    ).toBe(200);
+    const runner = h.services.devices.add({ kind: "runner", name: "engine" }).token;
+    expect(
+      (await ask(SESSION_PATH, { peer, headers: { ...elsewhere, authorization: `Bearer ${runner}` } })).status,
+    ).toBe(200);
+    // A page of another computer is never ours, credential or not.
+    const fromPage = {
+      ...elsewhere,
+      origin: "http://engine.tailnet.ts.net:4317",
+      authorization: `Bearer ${h.credential}`,
+    };
+    expect((await ask("/api/board", { peer, method: "POST", headers: fromPage })).status).toBe(403);
+    // Nobody from the internet, whatever it holds.
+    expect(
+      (await ask("/api/board", { peer: "203.0.113.7", headers: { authorization: `Bearer ${h.credential}` } })).status,
+    ).toBe(403);
+  });
+
+  it("keeps a live update open for the owner on this computer", async () => {
+    const { ask } = localCortex();
+    const res = await ask("/events");
+    expect(res.status).toBe(200);
+    await res.body?.cancel();
   });
 });
 

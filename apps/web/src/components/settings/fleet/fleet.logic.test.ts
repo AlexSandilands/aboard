@@ -51,6 +51,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   ssh: null,
   fixes: null,
   updatesWithApp: false,
+  clonesProjects: false,
   update: null,
   versionState: "same",
   note: null,
@@ -250,10 +251,16 @@ describe("the machine's T3 Code", () => {
   });
 
   it("sends a machine that is itself a board to that board's Settings", () => {
-    const line = t3Line(machine({ updatesWithApp: true }));
+    const line = t3Line(machine({ updatesWithApp: true, clonesProjects: true }));
     expect(line.connect).toBe(false);
     expect(line.badge?.label).toBe("Connected");
     expect(line.text).toMatch(/^engine runs tasks inside .+ there, which shares its T3 Code connection/);
+  });
+
+  it("treats a Cortex's runner, which updates with its app, as any runner", () => {
+    const line = t3Line(machine({ updatesWithApp: true, clonesProjects: false }));
+    expect(line.text).not.toContain("shares its T3 Code connection");
+    expect(line).toEqual(t3Line(machine()));
   });
 });
 

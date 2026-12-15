@@ -105,8 +105,11 @@ export type AddDeviceResult = z.infer<typeof AddDeviceResult>;
 export const RenameDeviceInput = z.object({ name: DeviceName });
 export type RenameDeviceInput = z.infer<typeof RenameDeviceInput>;
 
-/** `GET /api/session`. `owner`: whether this credential may manage devices. */
-export const SessionInfo = z.object({ device: Device, owner: z.boolean() });
+/**
+ * `GET /api/session`. `owner`: whether this credential may manage devices. `local`: let in for being on the server's own
+ * computer, with no sign-in to leave (ADR 0041).
+ */
+export const SessionInfo = z.object({ device: Device, owner: z.boolean(), local: z.boolean().default(false) });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 
 // The desktop app signs in through the browser (ADR 0036): it makes a secret, opens the browser at `APP_SIGN_IN_PATH`

@@ -39,8 +39,8 @@ function setup() {
     list: () => ({ machines: [machine] }),
     can: () => true,
     checkouts: () => [checkout],
-    updatesWithApp: () => false,
-  } as unknown as Pick<FleetIntegration, "list" | "can" | "checkouts" | "updatesWithApp">;
+    clonesProjects: () => false,
+  } as unknown as Pick<FleetIntegration, "list" | "can" | "checkouts" | "clonesProjects">;
   const sent: string[][] = [];
   const gate = { open: Promise.resolve(), release: () => {} };
   const hold = () => {

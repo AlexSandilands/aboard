@@ -36,7 +36,7 @@ import {
   takeSigningInCookie,
 } from "../authCookies.ts";
 import { browserName } from "../browserName.ts";
-import { clientAddressOf } from "../caller.ts";
+import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts";
 import { SIGNED_OUT_PATH } from "../publicGuard.ts";
 
 const random = () => randomBytes(32).toString("base64url");
@@ -168,6 +168,9 @@ export function registerAuthRoutes(
 
   /** The browser this request's cookie belongs to. */
   const browserOf = async (c: Context): Promise<Device | null> => {
+    // The owner `local` sign-in let in from this computer has no cookie (ADR 0041): at a page, not an agent there.
+    const owner = deviceOf(c);
+    if (isLocalOwner(owner)) return fromPage(c) ? owner : null;
     const token = await readSessionCookie(c, signIn);
     const device = token ? devices.verify(token) : null;
     return device?.kind === "browser" ? device : null;
@@ -264,6 +267,8 @@ export function registerAuthRoutes(
 
   app.post(SIGN_OUT_PATH, async (c) => {
     const device = await browserOf(c);
+    // This computer under `local` has no credential to revoke, and is let in again on the next page anyway.
+    if (device && isLocalOwner(device)) return c.redirect("/", 303);
     if (device) devices.revoke(device.id);
     clearSessionCookie(c);
     return c.redirect(SIGNED_OUT_PATH, 303);
