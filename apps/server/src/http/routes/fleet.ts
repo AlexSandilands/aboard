@@ -21,6 +21,8 @@ import {
   ReplaceMachineInput,
   RequestMachineUpdateInput,
   UpdateMachineInput,
+  MachineBoardInput,
+  LocalBoardChange,
   type ConnectMachineResult,
   type FleetResponse,
 } from "@repo/contracts";
@@ -29,12 +31,13 @@ import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import type { HostedRunner } from "../../hostedRunner.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
+import { boardsOwnerOnly } from "./boards.ts";
 
 /**
  * The machines a board is connected to (docs/features/fleet.md#connecting-a-machine), for Settings. A
  * board's routes only: a runner connects to no machines. Nothing here returns a pairing code or a token.
  */
-export function registerFleetRoutes(app: Hono, { integrations, hostedRunner }: AppContext): void {
+export function registerFleetRoutes(app: Hono, { config, integrations, hostedRunner }: AppContext): void {
   if (hostedRunner) registerHostedRunnerRoutes(app, hostedRunner);
   const { fleet } = integrations;
   app.get(
@@ -58,6 +61,19 @@ export function registerFleetRoutes(app: Hono, { integrations, hostedRunner }: A
   app.patch(
     "/api/fleet/:id",
     handle(async (c) => c.json(fleet.update(idParam(c), await parseBody(c, UpdateMachineInput)))),
+  );
+  // Which boards of the server the machine works for (ADR 0038).
+  app.put(
+    "/api/fleet/:id/boards/:boardId",
+    handle(async (c) =>
+      c.json(fleet.setForBoard(idParam(c), c.req.param("boardId") ?? "", await parseBody(c, MachineBoardInput))),
+    ),
+  );
+  // The boards on the machine's own computer (ADR 0038): only the owner changes them, never a program's credential.
+  app.post(
+    "/api/fleet/:id/local-boards",
+    boardsOwnerOnly(config),
+    handle(async (c) => c.json(await fleet.manageBoards(idParam(c), await parseBody(c, LocalBoardChange)))),
   );
   app.delete(
     "/api/fleet/:id",

@@ -64,6 +64,8 @@ import type {
 import type { DigestStart } from "../sail/digest.ts";
 import type { SailRecovery } from "../services/sail.ts";
 import type { RunToolsContext } from "../mcp/runTools.ts";
+import type { Boards } from "../boards/types.ts";
+import type { LocalBoards } from "../runner/localBoards.ts";
 import type { PrAgentHints } from "./gitHost.ts";
 import type { FleetIntegration } from "./fleet/index.ts";
 import type { BridgeChannel } from "./fleet/bridgeChannel.ts";
@@ -97,6 +99,8 @@ export interface LocalBoard {
   workInFlight(): number;
   /** Why an agent on this machine couldn't reach the runner's tasks through that board's MCP; null when it can. */
   agentMcp(): Promise<string | null>;
+  /** Its boards, which the runner reports to the server it works for (ADR 0038). */
+  boards: Boards | null;
 }
 
 /** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */
@@ -105,6 +109,11 @@ export interface RunnerHost {
   localBoard(): LocalBoard | null;
   /** Tells the runner of it, when a service runs both (service/supervisor.ts). */
   besideBoard(board: () => LocalBoard | null): void;
+  /**
+   * The boards on this computer: of the board server in this process, or of the desktop app's in its own. Null while none
+   * runs (ADR 0038).
+   */
+  localBoards(): Promise<LocalBoards | null>;
   logins: LoginDetector;
   /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
   readiness: ReadinessDetector;
@@ -123,6 +132,8 @@ export interface RunnerHost {
    * commands and scripts the board started, which an update or a restart would cut short just the same.
    */
   workInFlight(): number;
+  /** The same for every store of the machine (ADR 0038): what an update or a restart waits for. */
+  machineWorkInFlight(): number;
   /** Registers how the server is stopped so its service starts it again, after an update. */
   onRestart(restart: () => void): void;
   /** Threads in this machine's T3 Code and the folders of CLI sessions, for tasks it holds. */

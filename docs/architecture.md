@@ -81,7 +81,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md); `cortex` the cloud server, which is what `apps/cortex` sets (features/cortex.md) |
 | `brandEnv("RUNNER_PORT")` | `4318`                      | Board only: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). The sandbox gives it a free port |
 | `brandEnv("BIND")`        | `loopback`                  | Runner: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). Board: `private` does the same for the one path machines connect at (features/fleet.md#a-board-on-the-users-network). Cortex only: `public` listens on every interface behind `brandEnv("PROXY")` |
-| `brandEnv("BOARD_HOME")`, `brandEnv("BOARD_PORT")`, `brandEnv("BOARD_BIND")` | `~/.<id>`, `4317`, `loopback` | The service only: `HOME`, `PORT` and `BIND` of its local server, since the plain names are its runner's (features/fleet.md#the-service) |
+| `brandEnv("BOARD_HOME")`, `brandEnv("BOARD_PORT")`, `brandEnv("BOARD_BIND")` | `~/.<id>`, `4317`, `loopback` | The service only: `HOME`, `PORT` and `BIND` of its local server, since the plain names are its runner's (features/fleet.md#the-service). A runner also finds the desktop app's server by `BOARD_HOME`'s `server.json`, to report its boards (features/fleet.md#the-boards-on-a-machines-computer) |
 | `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | Board and desktop: where this machine's own runner keeps its data, to find out that one runs (features/fleet.md#a-board-that-is-also-a-runner) and what the service has switched on |
 | `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, `caddy` or `tailscale`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
 | `brandEnv("BUCKET")`, `brandEnv("BUCKET_…")` | none | Cortex only: the S3 bucket. Litestream copies the database to it, and the server the pasted images ([the image](features/cortex.md#the-image)) |
@@ -140,7 +140,9 @@ On a board that hosts a runner, a request the guard let through that names a tas
 it again (`http/hostedForward.ts`, [ADR 0017](decisions/0017-board-hosts-a-runner.md)).
 
 A runner's machine API, `/fleet/*` and the three routes kept under `/machine/*`, is what a board on another machine calls
-([ADR 0015](decisions/0015-machine-api-auth.md), [Fleet](features/fleet.md#the-machine-api)):
+([ADR 0015](decisions/0015-machine-api-auth.md), [Fleet](features/fleet.md#the-machine-api)). A server with several boards
+calls it under `/b/<board id>/` for every board but the one the machine knows it by, and the runner gives each its own
+store ([ADR 0038](decisions/0038-a-machine-works-for-every-board-of-one-server.md)):
 
 - **Origin** must be absent: a browser is never a client.
 - **Host** must be an IP address, a local name or a `*.ts.net` name.

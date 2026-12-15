@@ -258,6 +258,9 @@ On the computer that runs the desktop app, click **Use this computer** in **Sett
 4. In **Settings → Integrations → Fleet**, set up your projects on the machine and sign its agents in
    ([how](fleet.md#projects)).
 
+With several boards on the server, a machine you connect once works for all of them
+([Several boards](boards.md#machines)), and the Boards page also lists the boards on its own computer.
+
 ## Choosing where a task runs
 
 Every task on the server needs one of your machines. Pick it under **Run on** in the task, or set one for a whole project

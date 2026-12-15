@@ -28,12 +28,18 @@ function forNewBoard(key: string, value: unknown): unknown {
   return value;
 }
 
-export function copySettings(from: Db, to: Db): void {
+/**
+ * What a runner's store for another board takes from its first store, and keeps in step with it (runner/stores.ts): what
+ * the user set on the machine itself. The board's own settings come from the board (`PUT /fleet/settings`).
+ */
+export const MACHINES_SETTINGS: readonly string[] = ["machineName", ...THIS_COMPUTERS];
+
+export function copySettings(from: Db, to: Db, keys: ReadonlySet<string> = COPIED_SETTINGS): void {
   const source = createSettingsRepo(createSql(from));
   const target = createSettingsRepo(createSql(to));
   transaction(to, () => {
     for (const [key, value] of source.all()) {
-      if (!COPIED_SETTINGS.has(key)) continue;
+      if (!keys.has(key)) continue;
       target.set(key, forNewBoard(key, value));
     }
   });

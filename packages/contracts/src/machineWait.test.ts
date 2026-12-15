@@ -21,6 +21,11 @@ describe("why a machine can't take a task now", () => {
     expect(reasonOf({})).toBeNull();
   });
 
+  it("says first that it doesn't work for this board, whatever else holds it up", () => {
+    expect(reasonOf({ worksHere: false, connection: "unreachable" })).toBe("not-for-board");
+    expect(reasonOf({ worksHere: true })).toBeNull();
+  });
+
   it("names what is missing, its connection first", () => {
     const out = { logins: [{ name: "claude" as const, state: "logged-out" as const, detail: null }] };
     expect(reasonOf({ connection: "unreachable", ...out, projectsSetUp: [] })).toBe("offline");

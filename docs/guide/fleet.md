@@ -103,6 +103,11 @@ open it. A machine that needs something from you opens by itself.
 | Needs updating     | It runs a version the board can't talk to. Nothing is exchanged until it has updated   |
 | Not paired         | It no longer accepts this board. Run `aboard-server pair` on it and enter the new code |
 
+### Boards
+
+On a server with several boards, an open machine has a table: the machine's limits first, then each board with a switch
+and the limits it sets for itself. See [Several boards](boards.md#machines).
+
 ### Projects
 
 A task runs on a machine in **that project's folder on the machine**, which you choose. The machine never clones a

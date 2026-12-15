@@ -1,5 +1,5 @@
 import { BOARDS_PATH, CreateBoardInput, DeleteBoardInput, UpdateBoardInput, type BoardList } from "@repo/contracts";
-import type { Context, Hono } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppContext } from "../../app.ts";
 import type { BoardScope } from "../../boards/types.ts";
 import { AppError } from "../../errors.ts";
@@ -27,6 +27,22 @@ export function registerBoardRules(app: Hono, server: BoardScope): void {
 }
 
 /**
+ * Lets only the owner change boards, this server's or those on a machine's computer (ADR 0038): on a cloud server the
+ * signed-in browser, on a computer a page of this server. The guard has checked that an `Origin` is this server's own;
+ * a browser sends one with every write, and curl and an agent don't.
+ */
+export function boardsOwnerOnly(config: AppContext["config"]): MiddlewareHandler {
+  const cloudOwner = ownerOnlyTo("make, change and delete boards");
+  return async (c, next) => {
+    if (config.role === "cortex") return cloudOwner(c, next);
+    if (c.req.header("origin") === undefined) {
+      return forbidden(c, "Only the user makes, changes and deletes boards, in Settings under Boards");
+    }
+    return next();
+  };
+}
+
+/**
  * The server's boards (docs/features/boards.md), the same at every board's address. Everybody who may use the server sees
  * them; only its owner changes them, so no agent's credential or tool does: on a cloud server the signed-in browser, on
  * a computer a page of this server, which a script on it can't pass for without meaning to.
@@ -39,17 +55,10 @@ export function registerBoardRoutes(
   const cloud = config.role === "cortex";
   const manages = (c: Context): boolean =>
     cloud ? deviceOf(c)?.kind === "browser" : c.req.header("origin") !== undefined || fromPage(c);
-  const cloudOwner = ownerOnlyTo("make, change and delete boards");
-
-  app.use(`${BOARDS_PATH}/*`, async (c, next) => {
-    if (c.req.method === "GET" || c.req.method === "HEAD") return next();
-    if (cloud) return cloudOwner(c, next);
-    // The guard has checked that it is this server's own. A browser sends it with every write; curl and an agent don't.
-    if (c.req.header("origin") === undefined) {
-      return forbidden(c, "Only the user makes, changes and deletes boards, in Settings under Boards");
-    }
-    return next();
-  });
+  const owners = boardsOwnerOnly(config);
+  app.use(`${BOARDS_PATH}/*`, async (c, next) =>
+    c.req.method === "GET" || c.req.method === "HEAD" ? next() : owners(c, next),
+  );
   app.get(
     BOARDS_PATH,
     handle((c) => c.json({ boards: boards.list(), current: boardId, canManage: manages(c) } satisfies BoardList)),

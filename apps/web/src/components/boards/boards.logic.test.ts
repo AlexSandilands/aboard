@@ -185,6 +185,10 @@ describe("the Boards page", () => {
     const cloud = deleteText({ taskCount: 1 }, { inCloud: true, bucket: true });
     expect(cloud).toContain("The bucket keeps its copy for seven more days");
     expect(cloud).not.toContain("worktrees");
+    // Its machines stay, for the other boards; a board on another computer leaves its machines to that server.
+    expect(cloud).toContain("Its machines keep working for the other boards here");
+    expect(deleteText({ taskCount: 1 }, { ...local, elsewhere: true })).not.toContain("machines");
+    expect(cloud).not.toContain("disconnects");
   });
 
   it("refuses a name another board has, whatever its case", () => {

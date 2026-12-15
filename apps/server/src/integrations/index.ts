@@ -15,6 +15,7 @@ import {
   repositoryAt,
   planningSessionLabel,
   type SailRun,
+  type SailLimitsOverride,
   type StartSessionInput,
   type Project,
   type T3ThreadRef,
@@ -71,7 +72,9 @@ import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecuto
 import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
+import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
+import type { RunnerScope } from "../runner/types.ts";
 import { createFleetSecrets, createMemoryFleetSecrets, type FleetSecrets } from "./fleetSecrets.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
@@ -129,6 +132,9 @@ import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import { inTheCloud } from "./cortex.ts";
 import type { Integrations, LocalBoard, RunnerHost } from "./types.ts";
+import { boardsAt, boardsHere } from "../runner/localBoards.ts";
+import type { LocalBoardsReport } from "../boards/machines.ts";
+import { runningServer } from "../serverFile.ts";
 import type { Logger } from "./util.ts";
 import { AppError } from "../errors.ts";
 import { isOwner } from "../services/requester.ts";
@@ -157,6 +163,8 @@ export interface IntegrationDeps {
         | "role"
         | "releaseUrl"
         | "hostedBy"
+        | "besideServer"
+        | "boardHome"
         | "signIn"
         | "bind"
         | "bucket"
@@ -190,7 +198,10 @@ export interface IntegrationDeps {
     | "otherBackupRemote"
     | "readOnly"
     | "listCopyProblem"
-  >;
+  > &
+    Partial<Pick<BoardScope, "machines">>;
+  /** A store's view of the runner it is in (runner/stores.ts); none for a board. */
+  runner?: RunnerScope;
 }
 
 /** Test seams: replace process spawning and network access. */
@@ -817,22 +828,31 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  // On a server with several boards the machines are the server's: one token or credential and one connection each,
+  // whichever board uses them (ADR 0038).
+  const shared = deps.server?.machines;
   const fleetSecrets =
     overrides.fleet?.secrets ??
+    shared?.secrets ??
     (deps.config.fleetSecretsPath ? createFleetSecrets(deps.config.fleetSecretsPath) : createMemoryFleetSecrets());
-  const thisBoard = () => ({
-    instanceId: deps.config.instanceId,
-    name: boardLabel(deps.services().settings.get().machineName, deps.server),
-  });
-  const connections = createMachineConnections({
-    board: thisBoard,
-    active: (deviceId) => deps.services().devices.active(deviceId),
-    readDescriptor,
-    admit: (device, descriptor) => fleet.admit(device, descriptor),
-    joined: (device, descriptor) => fleet.joined(device, descriptor),
-    heartbeat: (deviceId) => fleet.heartbeat(deviceId),
-    ...(overrides.log ? { log: overrides.log } : {}),
-  });
+  const thisBoard = (instanceId?: string) => {
+    const own = {
+      instanceId: deps.config.instanceId,
+      name: boardLabel(deps.services().settings.get().machineName, deps.server),
+    };
+    return shared ? shared.identityFor(instanceId, own) : own;
+  };
+  const connections =
+    shared?.connections ??
+    createMachineConnections({
+      board: () => thisBoard(),
+      active: (deviceId) => deps.services().devices.active(deviceId),
+      readDescriptor,
+      admit: (device, descriptor) => fleet.admit(device, descriptor),
+      joined: (device, descriptor) => fleet.joined(device, descriptor),
+      heartbeat: (deviceId) => fleet.heartbeat(deviceId),
+      ...(overrides.log ? { log: overrides.log } : {}),
+    });
   const contact = createMachineContact({
     services: deps.services,
     ...overrides.fleet?.contact,
@@ -845,6 +865,27 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bus: deps.bus,
     secrets: fleetSecrets,
     connections,
+    ownsConnections: !shared,
+    ...(shared && deps.server
+      ? {
+          addressOn: (machine: MachineRecord) =>
+            shared.addressOn(machine.instanceId, { id: deps.server!.boardId, instanceId: deps.config.instanceId }),
+          localBoards: {
+            get: (machineId: string) => shared.localBoardsOf(machineId),
+            set: (machineId: string, report: LocalBoardsReport, at: string) =>
+              shared.setLocalBoards(machineId, report, at),
+          },
+          boards: {
+            worksHere: (machineId: string) => shared.worksFor(machineId, deps.server!.boardId),
+            list: (machineId: string) => shared.boardsOf(machineId),
+            set: (machineId: string, boardId: string, on: boolean) => shared.setWorksFor(machineId, boardId, on),
+            setLimits: (machineId: string, boardId: string, limits: SailLimitsOverride | null) =>
+              shared.setOverride(machineId, boardId, limits),
+            replace: <T>(oldId: string, freshId: string, actor: string, run: () => T): T =>
+              shared.replace(deps.server!.boardId, oldId, freshId, actor, run),
+          },
+        }
+      : {}),
     client: createFleetClient({
       secrets: fleetSecrets,
       connections,
@@ -1006,10 +1047,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
   });
   let localBoard: () => LocalBoard | null = () => null;
+  const machineWorkInFlight = () => deps.runner?.workInFlight() ?? workInFlight();
   const runnerHost: RunnerHost = {
-    localBoard: () => localBoard(),
+    localBoard: () => deps.runner?.machine?.localBoard() ?? localBoard(),
     besideBoard: (board) => {
       localBoard = board;
+    },
+    localBoards: async () => {
+      const here = deps.config.besideServer?.() ?? runnerHost.localBoard()?.boards ?? null;
+      if (here) return boardsHere(here);
+      // The desktop app's, which runs its own server: the service's local server waits while it does.
+      const other = deps.config.boardHome ? await runningServer(deps.config.boardHome) : null;
+      return other?.health.role === "board" ? boardsAt(other.url, deps.config.token ?? null) : null;
     },
     folders,
     jobs,
@@ -1031,6 +1080,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
     stopper,
     workInFlight,
+    machineWorkInFlight,
     work: createRunnerWork({
       services: deps.services,
       jobs,
@@ -1059,14 +1109,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     checkouts,
     logins: runnerLogins,
     readiness: runnerReadiness,
-    updater: createSelfUpdater({
-      // The restart takes the board beside it down too.
-      runsInFlight: () => workInFlight() + (localBoard()?.workInFlight() ?? 0),
-      ...(deps.config.hostedBy ? { withApp: true } : {}),
-      restart: () => restartRunner?.(),
-      ...(overrides.log ? { log: overrides.log } : {}),
-      ...overrides.runnerHost?.update,
-    }),
+    // One for the machine, the first store's: the others' calls to update come to it.
+    updater:
+      deps.runner?.machine?.updater ??
+      createSelfUpdater({
+        // The restart takes the board beside it down too, and every store's work.
+        runsInFlight: () => machineWorkInFlight() + (localBoard()?.workInFlight() ?? 0),
+        ...(deps.config.hostedBy ? { withApp: true } : {}),
+        restart: () => restartRunner?.(),
+        ...(overrides.log ? { log: overrides.log } : {}),
+        ...overrides.runnerHost?.update,
+      }),
     onRestart: (restart) => {
       restartRunner = restart;
     },
@@ -1091,7 +1144,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         machine: () => thisMachine().name,
         log: overrides.log ?? console,
       },
-      mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
+      // A store of another board on this machine (ADR 0038) gives its sessions its own address.
+      mcpUrl: () => boardMcpUrl(deps.config),
       // The desktop app's server has a token, and the runner it hosts has the same.
       mcpToken: () => deps.config.token ?? null,
       ...(deps.config.hostedBy ? { hosted: true } : {}),
@@ -1190,7 +1244,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       sailSync.stop();
       projectChecks.stop();
       repositoryAddresses.stop();
-      runnerHost.updater.stop();
+      // The machine's, which the first store stops.
+      if (!deps.runner?.machine) runnerHost.updater.stop();
       // A board's read of the log held open here ends now, rather than when its wait runs out on a closed database.
       bridge.wake();
     },

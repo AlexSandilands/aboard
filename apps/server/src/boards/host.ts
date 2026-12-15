@@ -1,13 +1,14 @@
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   boardBasePath,
   boardMachineName,
   isMoveOver,
   linkedAgents,
+  limitsOf,
   linkMachineOf,
   machineNameFrom,
   movedRefusal,
@@ -34,6 +35,7 @@ import { newPriceList } from "../integrations/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
+import { otherBoardsOn } from "./machineShare.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
 import { moveRefusals, refusalText } from "../moves/checks.ts";
 import { createComputerMoves } from "../moves/computerSide.ts";
@@ -45,6 +47,8 @@ import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
 import { boardConfig, boardFolder, removeBoardFiles } from "./folders.ts";
+import { boardLabel } from "./label.ts";
+import { createSharedMachines, type MachineBoard } from "./machines.ts";
 import { createMirror, takeIn } from "./mirror.ts";
 import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
@@ -231,11 +235,34 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const atWork = (ctx: BoardContext): number => agentsAtWork(ctx.services, new Date());
   const changed = (): void => {
     for (const { ctx } of runtimes.values()) ctx?.bus.publish({ type: "boards.changed" });
+    machines.boardsChanged();
   };
   const pagePath = (id: string): string => {
     const record = store.boards.get(id);
     return record?.first && record.archivedAt === null ? "" : boardBasePath(id);
   };
+
+  const machineBoards = (): MachineBoard[] => running().map(({ record, ctx }) => ({ id: record.id, ctx }));
+  const machines = createSharedMachines({
+    store,
+    homeDir: inMemory ? null : config.homeDir,
+    boardFolders: () => records().map((record) => dirname(boardConfig(config, record).dbPath)),
+    running: machineBoards,
+    boardOfDevice(deviceId) {
+      const boardId = store.devices.get(deviceId)?.boardId;
+      return machineBoards().find((board) => board.id === boardId) ?? null;
+    },
+    nameOf: (id) => store.boards.get(id)?.name ?? id,
+    identityOf: ({ id, ctx }) => ({
+      instanceId: ctx.instanceId,
+      name: boardLabel(ctx.services.settings.get().machineName, scope(id)),
+    }),
+    defaultLimits() {
+      const first = machineBoards().find((board) => board.id === defaultId());
+      return first ? limitsOf(first.ctx.services.sail.engine()) : null;
+    },
+    log,
+  });
 
   const usedAt = new Map<string, number>();
   const scope = (id: string): BoardScope => ({
@@ -285,10 +312,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       }
     },
     agentsElsewhere: () => running().reduce((sum, b) => (b.record.id === id ? sum : sum + atWork(b.ctx)), 0),
+    otherBoardsOn: (machineId, at) => otherBoardsOn(running(), id, machineId, at),
     wrongCodes,
     failedSignIns,
     appSignIns,
     priceList,
+    machines,
     moves: () => host.moves,
     used() {
       const now = Date.now();
@@ -332,6 +361,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       ctx = createContext(boards, overrides, scope(record.id));
       // Behind the refusals: whatever writes without asking first is stopped by the database.
       if (record.archivedAt !== null) ctx.db.exec("PRAGMA query_only = ON");
+      // Machines added or removed while it was archived, couldn't be opened or wasn't made yet.
+      else machines.follow({ id: record.id, ctx });
       showHostedRunner(ctx);
       return { id: record.id, ctx, error: null, fetch: deps.app(ctx), stop: null };
     } catch (cause) {
@@ -576,7 +607,11 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     several: () => records().filter((b) => b.archivedAt === null).length > 1,
     fetchOf: (id) => runtimes.get(id)?.fetch ?? null,
-    boardOfCredential: (token) => store.devices.get(token.split(".")[0]!)?.boardId ?? null,
+    // One whose board is archived works for the others (ADR 0038).
+    boardOfCredential: (token) => {
+      const boardId = store.devices.get(token.split(".")[0]!)?.boardId;
+      return running().some(({ record }) => record.id === boardId) ? (boardId ?? null) : null;
+    },
     boardOfJoinCode: (code) => running().find(({ ctx }) => ctx.services.joinCodes.issued(code))?.record.id ?? null,
 
     create: ({ name, color }, from) =>
@@ -634,7 +669,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
 
     archive: (id) =>
-      inTurn(() => {
+      inTurn(async () => {
         const record = recordOf(id);
         if (record.archivedAt !== null) return listed(record);
         if (running().every((b) => b.record.id === id)) {
@@ -649,6 +684,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             `Agents are at work for "${record.name}"${on}. Wait for them to finish, or stop them first.`,
           );
         }
+        if (ctx) await takeBackHeld(ctx, record.name);
         store.write(() => store.boards.setArchived(id, new Date().toISOString()));
         reopen(id);
         logInfo(log, "boards", `archived ${record.name}`);
@@ -727,8 +763,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         if (record.first) mirror.flush();
         store.write(() => {
           store.boards.delete(record, new Date().toISOString());
-          // Its machines have nothing to connect to any more.
-          store.devices.deleteOfBoard(id);
+          // Its machines work for the other boards too, with the same credentials.
+          if (machines.ready()) store.devices.moveOfBoard(id, defaultId());
+          else store.devices.deleteOfBoard(id);
         });
         // By git, so that their repositories don't keep the branches for folders that are gone. The branches stay.
         for (const path of worktrees) {
@@ -736,6 +773,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             log.warn(`[boards] git still lists the worktree ${path}: ${messageOf(error)}`),
           );
         }
+        machines.boardDeleted(id);
         const left = removeBoardFiles(config, record);
         store.boards.setFilesLeft(id, left);
         if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
@@ -778,6 +816,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       mirror.flush();
       for (const close of closing) close();
       for (const runtime of runtimes.values()) shut(runtime);
+      machines.connections.close();
       store.close();
     },
   };
@@ -874,6 +913,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const failed = records().find((b) => b.archivedAt === null) ?? records()[0]!;
       throw runtimes.get(failed.id)?.cause ?? new Error("No board could be opened");
     }
+    const firstCtx = first ? runtimes.get(first.id)?.ctx : null;
+    const readable = [...runtimes.values()].flatMap(({ id, ctx }) => (ctx ? [{ id, ctx }] : []));
+    machines.takeIn(readable, first && firstCtx ? { id: first.id, ctx: firstCtx } : null);
     mirror.changed();
   }
 
@@ -913,6 +955,29 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       return record;
     } finally {
       db?.close();
+    }
+  }
+}
+
+/**
+ * Takes back the tasks the board's machines hold, before it is archived: an archived board reads no machine's log, and
+ * its machines would work on for nobody. Refuses, naming them, while a machine that holds some can't be reached.
+ */
+async function takeBackHeld({ services, integrations }: BoardContext, name: string): Promise<void> {
+  const holding = integrations.fleet
+    .list()
+    .machines.filter((machine) => services.holds.forMachine(machine.id).length > 0);
+  const away = holding.filter((machine) => machine.connection !== "connected").map((machine) => machine.name);
+  if (away.length > 0) {
+    throw new AppError(
+      "CONFLICT",
+      `${away.join(" and ")} ${away.length === 1 ? "holds" : "hold"} tasks of "${name}" and can't be reached now. ` +
+        "Take them back on their cards, by force if a machine is gone for good, then archive it.",
+    );
+  }
+  for (const machine of holding) {
+    for (const hold of services.holds.forMachine(machine.id)) {
+      await integrations.fleetSync.release(hold.taskId, {}, "user");
     }
   }
 }

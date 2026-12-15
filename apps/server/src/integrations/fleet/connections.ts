@@ -41,7 +41,8 @@ export interface MachineConnections {
 }
 
 export interface ConnectionsDeps {
-  board: () => PairedBoard;
+  /** Who the board is to the machine that just said who it is. */
+  board: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => PairedBoard;
   /** Whether the credential still stands: asked before each request and with each ping, since revoking is elsewhere. */
   active: (deviceId: string) => boolean;
   /** Reads a descriptor answer; throws for one that isn't a runner's of ours. */
@@ -180,7 +181,13 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
         return;
       }
       if (socket.readyState !== socket.OPEN) return;
-      socket.send(encodeFrame({ type: "welcome", board: deps.board(), protocolVersion: MACHINE_PROTOCOL_VERSION }));
+      socket.send(
+        encodeFrame({
+          type: "welcome",
+          board: deps.board(device, descriptor),
+          protocolVersion: MACHINE_PROTOCOL_VERSION,
+        }),
+      );
       const earlier = connected.get(device.id);
       connected.set(device.id, connection);
       // The machine lost the earlier one before the board did: its own end is closed already.

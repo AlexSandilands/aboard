@@ -23,6 +23,7 @@ import { sailPlace } from "./workWait.ts";
 const stops: Array<() => void> = [];
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
+  vi.useRealTimers();
 });
 
 type Pair = Awaited<ReturnType<typeof createBoardAndRunner>>;
@@ -95,6 +96,10 @@ async function setup(own: { hosted?: boolean; clone?: PairOptions["clone"] } = {
   const hold: { agent: Promise<void> | null } = { agent: null };
   /** What the machine's scripts print. */
   const printed = { stdout: "" };
+  // What the services stamp is the real time, so it is faked. It starts just past the hour: each sync moves the clocks
+  // on a minute, and a test started near the hour would reach its next hourly slot a step early.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-05T10:05:00.000Z"));
   const pair = await createBoardAndRunner({
     boardRole: "cortex",
     runner: overridesFor(did, hold, printed),
@@ -103,7 +108,7 @@ async function setup(own: { hosted?: boolean; clone?: PairOptions["clone"] } = {
   });
   stops.push(pair.stop);
   const { board, runner, machine, clock, setUpFor } = pair;
-  // What the services stamp is the real time: the engines' clocks run on from it.
+  // The engines' clocks run on from the time the services stamp.
   clock.now = new Date();
   const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
   if (!own.hosted) await setUpFor({ id: project.id, ...COPIED });
