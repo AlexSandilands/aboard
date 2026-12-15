@@ -52,6 +52,11 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
           })?.id
         : undefined;
     // A link to a task by its number is from when there was one board, or is the first board's: the others' have theirs.
+    // One whose project moved on to another board since goes to the page of its task there.
+    if (task && !holder && first) {
+      const now = host.projectMoves.whereIs(first.id, task)?.now;
+      if (now) return now.path;
+    }
     const board = holder ?? (task && first ? first.id : host.defaultId());
     const base = host.scope(board).pagePath();
     return base === "" ? null : `${base}${url.pathname}${url.search}`;
@@ -68,6 +73,10 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
         // One slash in front: two would be the address of another site.
         return moved(`${path.replace(/^\/+/, "/")}${url.search}`);
       }
+      // A task whose project moved on to another board since opens there.
+      const task = opensPage ? url.searchParams.get("task") : null;
+      const now = task ? host.projectMoves.whereIs(board, task)?.now : null;
+      if (now) return moved(now.path);
       return of(board)(request, env);
     }
     if (opensPage) {

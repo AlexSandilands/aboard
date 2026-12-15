@@ -1,4 +1,4 @@
-import { PROJECT_MOVES_PATH, ProjectMoveInput, ProjectMovePreviewInput } from "@repo/contracts";
+import { MOVED_TASKS_PATH, PROJECT_MOVES_PATH, ProjectMoveInput, ProjectMovePreviewInput } from "@repo/contracts";
 import type { Hono } from "hono";
 import type { AppContext } from "../../app.ts";
 import type { BoardScope } from "../../boards/types.ts";
@@ -13,6 +13,11 @@ export function registerProjectMoveRoutes(
   app: Hono,
   { config, server }: { config: AppContext["config"]; server: Pick<BoardScope, "boardId" | "projectMoves"> },
 ): void {
+  // Where this board's tasks went: anyone who can read the board may follow its old numbers.
+  app.get(
+    MOVED_TASKS_PATH,
+    handle((c) => c.json(server.projectMoves().movedAway(server.boardId))),
+  );
   const owners = boardsOwnerOnly(config);
   app.use(PROJECT_MOVES_PATH, owners);
   app.use(`${PROJECT_MOVES_PATH}/*`, owners);

@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  MOVED_TASKS_PATH,
   PROJECT_MOVES_PATH,
   SAIL_START_PLANNED,
+  type MovedAwayNow,
   type ProjectMovePreview,
   type ProjectMoveResult,
 } from "@repo/contracts";
@@ -467,6 +469,70 @@ describe("a moved project and the backup", () => {
         /moved with its project to the board "Personal"/,
       );
       expect(count(A.db, "SELECT count(*) AS n FROM tasks WHERE id = ?", task.id)).toBe(0);
+    },
+    TIMEOUT.timeout,
+  );
+});
+
+/** A tool's answer over the server's `/mcp`; a refusal starts with "! ". */
+async function tool(s: BoardsServer, name: string, args: Record<string, unknown>): Promise<string> {
+  const res = await fetch(`${s.server.url}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const { result } = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+  return `${result.isError ? "! " : ""}${result.content.map((part) => part.text).join("\n")}`;
+}
+
+describe("finding a task that moved", () => {
+  it(
+    "leads old links, numbers and agents to the task's new place",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, epic, task } = seed(A);
+      // Personal has a #1 of its own, so the epic gets a new number there.
+      const theirs = B.services.tasks.create({ projectId: B.services.projects.general().id, title: "Buy milk" });
+      expect([epic.number, task.number, theirs.number]).toEqual([1, 2, 1]);
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      const epicThere = B.services.tasks.summary(epic.id);
+      expect(epicThere.number).not.toBe(1);
+      expect(epicThere.movedFrom).toMatchObject({ board: "Main", number: 1 });
+      const page = `${s.host.scope(personal).pagePath()}/?task=`;
+
+      // An old address of the first board, by number or by id, opens the task's page on its new board.
+      const byNumber = await s.request("/?task=2");
+      expect([byNumber.status, byNumber.headers.get("location")]).toEqual([302, `${page}${task.id}`]);
+      const byId = await s.request(`/?task=${task.id}`);
+      expect(byId.headers.get("location")).toContain(`/?task=${task.id}`);
+      expect(byId.headers.get("location")).toContain(personal);
+
+      // The old board's API says where it went, for the web app to lead there.
+      const api = await s.request("/api/tasks/1");
+      expect(api.status).toBe(404);
+      const { error } = (await api.json()) as { error: { message: string; details: { movedAway: MovedAwayNow } } };
+      expect(error.message).toBe(
+        `#1 moved with its project to the board "Personal", where it is #${epicThere.number}.`,
+      );
+      expect(error.details.movedAway.now).toMatchObject({
+        boardId: personal,
+        taskId: epic.id,
+      });
+      // And lists what left it, for searching by the old numbers.
+      const away = await s.json<MovedAwayNow[]>(MOVED_TASKS_PATH);
+      expect(away.map((m) => m.pointer.number)).toEqual([1, 2, 3]);
+      expect(away[0]!.now?.number).toBe(epicThere.number);
+
+      // An agent with an old number: a number kept reaches the task, one that now names two tasks asks for the id.
+      expect(await tool(s, "get_task", { task: "#2" })).toContain("Build it");
+      const clash = await tool(s, "get_task", { task: "#1" });
+      expect(clash).toMatch(/^! CONFLICT: #1 names two tasks: #1 moved with its project to the board "Personal"/);
+      expect(clash).toContain(epic.id);
+      expect(clash).toContain(theirs.id);
     },
     TIMEOUT.timeout,
   );

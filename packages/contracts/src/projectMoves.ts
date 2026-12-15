@@ -7,6 +7,8 @@ import { taskLabel, type NumberedTask } from "./taskNumbers.ts";
 
 /** The owner's: `POST …/preview` and `POST` (the move itself), on the board the project is on. */
 export const PROJECT_MOVES_PATH = "/api/project-moves";
+/** `GET`: the tasks that moved away from this board with their projects, and where each is now (MovedAwayNow[]). */
+export const MOVED_TASKS_PATH = "/api/moved-tasks";
 
 export const ProjectMoveRefusalKind = z.enum([
   "running",
@@ -123,6 +125,36 @@ export const MovedAway = z.object({
   at: z.string(),
 });
 export type MovedAway = z.infer<typeof MovedAway>;
+
+/** A task that moved away, and where it is now: the board that has it, its number there and the page that opens it. */
+export const MovedAwayNow = z.object({
+  pointer: MovedAway,
+  /** Null when the board that has it now can't be read (archived, deleted). */
+  now: z
+    .object({
+      boardId: BoardId,
+      boardName: z.string(),
+      taskId: z.string(),
+      number: z.number().int(),
+      numberPrefix: z.string(),
+      path: z.string(),
+    })
+    .nullable(),
+});
+export type MovedAwayNow = z.infer<typeof MovedAwayNow>;
+
+/** What a NOT_FOUND for a task that moved away carries in its details, for the web app to lead on. */
+export const MovedAwayDetails = z.object({ movedAway: MovedAwayNow });
+
+/**
+ * Why a number or link names no task here: where the task went, by where it is now when that board can be read.
+ * "#12 moved with its project to the board "Personal", where it is #57."
+ */
+export function movedAwayMessage({ pointer, now }: MovedAwayNow): string {
+  const was = taskLabel(pointer);
+  if (!now) return movedAwayText(pointer);
+  return `${was} moved with its project to the board "${now.boardName}", where it is ${taskLabel(now)}.`;
+}
 
 /** "#12 moved to Personal as #57 on 2026-12-15." */
 export function movedAwayText(moved: MovedAway): string {

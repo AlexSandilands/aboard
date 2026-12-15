@@ -7,7 +7,7 @@ import {
   isAttachmentPathId,
   linkedAgents,
   taskLabel,
-  type MovedAway,
+  type MovedAwayNow,
   type ProjectMoveInput,
   type ProjectMovePreview,
   type ProjectMovePreviewInput,
@@ -22,7 +22,7 @@ import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { collectProject, type ProjectRows, type Row } from "./collect.ts";
-import { pointerOf } from "./pointers.ts";
+import { pointerOf, pointersById } from "./pointers.ts";
 import { flagsOff, lostLinks, named, planMove, planRefusals, type MovePlan } from "./plan.ts";
 import { loadInto, removeFrom, switchesTurned, type MoveSides } from "./write.ts";
 
@@ -47,20 +47,8 @@ export interface ProjectMoves {
    * `ref` (an id, or a number) names no task that moved away from there.
    */
   whereIs(board: string, ref: string): MovedAwayNow | null;
-}
-
-/** A task that moved away, and where it is now: the board that has it and its number there. */
-export interface MovedAwayNow {
-  pointer: MovedAway;
-  /** The board that has the task now, and its number there; null when the board that has it can't be read. */
-  now: {
-    boardId: string;
-    boardName: string;
-    taskId: string;
-    number: number;
-    numberPrefix: string;
-    path: string;
-  } | null;
+  /** Every task that moved away from `board`, and where each is now. */
+  movedAway(board: string): MovedAwayNow[];
 }
 
 const IN = "IN (SELECT value FROM json_each(?))";
@@ -601,8 +589,20 @@ export function createProjectMoves(
     }
   };
 
+  const movedAway: ProjectMoves["movedAway"] = (board) => {
+    const ctx = host.moving.contextOf(board);
+    if (!ctx) return [];
+    return [...pointersById(ctx.db).values()]
+      .sort((a, b) => a.numberPrefix.localeCompare(b.numberPrefix) || a.number - b.number)
+      .flatMap((pointer) => {
+        const found = whereIs(board, pointer.taskId);
+        return found ? [found] : [];
+      });
+  };
+
   return {
     preview,
+    movedAway,
     move: (fromBoard, input, opts = {}) => inTurn(() => finishMove(fromBoard, input, opts.actor ?? ACTOR)),
     recover,
     whereIs,

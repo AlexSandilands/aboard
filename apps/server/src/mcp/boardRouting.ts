@@ -1,4 +1,12 @@
-import { boardBasePath, splitBoardPath, taskLabel, type ListedBoard } from "@repo/contracts";
+import {
+  boardBasePath,
+  movedAwayMessage,
+  MovedAwayDetails,
+  splitBoardPath,
+  taskLabel,
+  type ListedBoard,
+  type MovedAwayNow,
+} from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -76,6 +84,17 @@ const idOf = ({ ctx }: ReadableBoard, ref: string): string | null => {
     return ctx.services.tasks.resolveId(ref);
   } catch {
     return null;
+  }
+};
+
+/** Where the task `ref` names went, when it moved away from `board` with its project; null otherwise. */
+const movedFrom = ({ ctx }: ReadableBoard, ref: string): MovedAwayNow | null => {
+  try {
+    ctx.services.tasks.resolveId(ref);
+    return null;
+  } catch (error) {
+    const details = error instanceof AppError ? MovedAwayDetails.safeParse(error.details) : null;
+    return details?.success ? details.data.movedAway : null;
   }
 };
 
@@ -166,6 +185,23 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
   const found = taskRefs(args)
     .map((ref) => ({ ref, on: readable.filter((b) => idOf(b, ref) !== null) }))
     .filter(({ on }) => on.length > 0);
+  // A number from before a project moved to another board: where it is now, or that it now names two tasks.
+  for (const ref of taskRefs(args).filter((r) => !isId(r))) {
+    const moved = readable.map((b) => movedFrom(b, ref)).find((m) => m !== null);
+    if (!moved) continue;
+    const others = readable.flatMap((b) => {
+      const id = idOf(b, ref);
+      return id && id !== moved.pointer.taskId ? [{ board: b, task: b.ctx.services.tasks.summary(id) }] : [];
+    });
+    if (others.length === 0 && found.some((f) => f.ref === ref)) continue;
+    const alsoNamed = others.map(({ board, task }) => `"${task.title}" on "${board.name}" (id ${task.id})`).join("; ");
+    return {
+      refused: others.length
+        ? `CONFLICT: ${ref} names two tasks: ${movedAwayMessage(moved)} (id ${moved.pointer.taskId}), and ${alsoNamed}. ` +
+          "Call again with the id of the one you mean."
+        : `NOT_FOUND: ${movedAwayMessage(moved)} Call again with its id, ${moved.pointer.taskId}.`,
+    };
+  }
   if (found.length > 0) {
     const common = readable.filter((b) => found.every(({ on }) => on.includes(b)));
     if (common.length === 0) {

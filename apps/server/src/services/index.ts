@@ -79,6 +79,7 @@ import { createDisconnectsService } from "./disconnects.ts";
 import type { T3ThreadUsage } from "../integrations/t3Usage.ts";
 import { createSuggestionsService } from "./suggestions.ts";
 import { createTemplatesService } from "./templates.ts";
+import type { ProjectMoves } from "../projectMoves/index.ts";
 import { createTasksService, syncEpicStatus } from "./tasks.ts";
 import type { ReviewsService, Services } from "./types.ts";
 
@@ -163,6 +164,8 @@ export interface ServiceDeps {
     wrongCodes: FailureLimit;
     /** The server's machines, which work for every board here (ADR 0038). */
     machines?: Pick<SharedMachines, "changedOn" | "ready" | "limitsOf" | "setTotals">;
+    /** Moves of projects between the boards here: where a task that went is now (ADR 0039). */
+    projectMoves?: () => Pick<ProjectMoves, "whereIs">;
   };
   /** On a runner with a store for each of several boards: what the other stores use of the machine (ADR 0038). */
   othersOnMachine?: (at: Date) => OthersOnMachine;
@@ -254,6 +257,7 @@ export function createServices(deps: ServiceDeps): Services {
     resolved = (match, changed) => workingCopies.logResolve(match, changed);
   }
   const tasks = createTasksService(core, {
+    ...(shared?.projectMoves ? { whereIs: (ref: string) => shared.projectMoves!().whereIs(shared.boardId, ref) } : {}),
     projects,
     plans: () => plans!,
     links: () => links!,
