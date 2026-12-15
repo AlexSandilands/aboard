@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import { defaultHomeDir } from "../config.ts";
 import { runConnectCommand } from "../connectCli.ts";
+import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { runServiceCommand } from "./cli.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
@@ -42,6 +43,8 @@ export interface SetupDeps {
   setSwitches: (switches: ServiceSwitches) => void;
   /** The data dir of this computer's old board (the board role), when it has one. */
   oldBoard: () => string | null;
+  /** The board or Cortex this machine's runner connects to (its connection file), if any. */
+  connectedTo: () => { name: string; url: string } | null;
 }
 
 const serviceRuns = (platform: NodeJS.Platform) => platform === "linux" || platform === "darwin";
@@ -77,7 +80,25 @@ async function choose(args: string[], deps: SetupDeps): Promise<{ choice: SetupC
   return { choice };
 }
 
+/** Whether `url` is on this computer, as this computer's own Cortex is. */
+function onThisComputer(url: string): boolean {
+  try {
+    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 async function thisMachine(deps: SetupDeps): Promise<number> {
+  // Cortex here runs its runner on the same data dir, which starts none while it works for a Cortex elsewhere.
+  const connected = deps.connectedTo();
+  if (connected && !onThisComputer(connected.url)) {
+    throw new SetupError(
+      `This machine's runner works for ${connected.name} at ${connected.url}, and a machine serves one Cortex. ` +
+        `To run Cortex here instead, end that first: \`${SERVER_LAUNCHER_NAME} connect stop\`, and remove the ` +
+        "machine there. Nothing was changed.",
+    );
+  }
   if (!serviceRuns(deps.platform)) {
     deps.out(
       `There's no background service on ${deps.platform}, so Cortex runs while a terminal runs it: ` +
@@ -157,6 +178,10 @@ function defaultDeps(): SetupDeps {
     out: (line) => console.log(line),
     service: (args) => runServiceCommand(args),
     connect: (args) => runConnectCommand(args),
+    connectedTo: () => {
+      const connection = createConnectionFile(runnerHome).read();
+      return connection ? { name: connection.board.name, url: connection.url } : null;
+    },
     switches: () => readSwitches(runnerHome),
     setSwitches: (switches) => writeSwitches(runnerHome, switches),
     oldBoard: () => (existsSync(join(boardHome, "data.sqlite")) ? boardHome : null),

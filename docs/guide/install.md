@@ -48,7 +48,8 @@ aboard-server setup
 
 1. **This machine**: installs the [background service](fleet.md#a-board-on-a-machine-without-the-app) with Cortex in
    it, at `http://127.0.0.1:4319`, and this machine's runner inside Cortex. It keeps running after you log out, and
-   starts again after a reboot.
+   starts again after a reboot. If this machine already runs tasks for a Cortex elsewhere, `setup` says so and changes
+   nothing: end that first with `aboard-server connect stop`, and remove the machine there.
 2. **In the cloud**: prints the address of the hosting guide, then goes on as 3.
 3. **Somewhere else**: asks for Cortex's address and a code from **Add machine** in its **Settings → Integrations →
    Fleet**, connects this machine to it, and installs the background service to keep it connected.

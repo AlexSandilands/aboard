@@ -20,7 +20,9 @@ const status = (over: Partial<OutwardStatus> = {}): OutwardStatus => ({
 });
 const board = (name: string) => ({ name, instanceId: "8d7c2b6e-4a1f-4c3e-9b2d-1e0f9a8b7c6d" });
 
-function setup(opts: { status?: OutwardStatus; url?: string | null; connect?: { code: number; output: string } } = {}) {
+type Ran = { code: number; output: string };
+
+function setup(opts: { status?: OutwardStatus; url?: string | null; connect?: Ran | ((args: string[]) => Ran) } = {}) {
   const ran: string[][] = [];
   let current = opts.status ?? status();
   const runner = createOwnRunner({
@@ -34,6 +36,7 @@ function setup(opts: { status?: OutwardStatus; url?: string | null; connect?: { 
     connect: async (args) => {
       ran.push(args);
       if (args[0] === "stop") current = status();
+      if (typeof opts.connect === "function") return opts.connect(args);
       return opts.connect ?? { code: 0, output: "This machine connects to Cortex from now on, as bridge.\nConnected." };
     },
   });
@@ -91,7 +94,19 @@ describe("this computer's runner beside a Cortex", () => {
     const free = setup();
     expect(await free.runner.leaveCortex(CORTEX)).toBeNull();
     expect([...other.ran, ...free.ran]).toEqual([]);
-    expect(await setup({ url: null }).runner.leaveCortex(CORTEX)).toContain("isn't running");
+    // Not running (it crashed, or didn't start): its connection file still says where it would connect.
+    const down = setup({
+      url: null,
+      connect: (args) =>
+        args[0] === "status"
+          ? { code: 1, output: `Board: Work at ${CORTEX}/\nRunner: not running here` }
+          : { code: 0, output: "This machine no longer connects to Work." },
+    });
+    expect(await down.runner.leaveCortex(CORTEX)).toBeNull();
+    expect(down.ran).toEqual([["status"], ["stop"]]);
+    const downElsewhere = setup({ url: null, connect: { code: 1, output: "This machine connects to no board." } });
+    expect(await downElsewhere.runner.leaveCortex(CORTEX)).toBeNull();
+    expect(downElsewhere.ran).toEqual([["status"]]);
   });
 
   it("says why it didn't join: no code, or connect refused", async () => {

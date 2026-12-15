@@ -819,16 +819,18 @@ async function settleOn(setup: DesktopSetup, cortexUrl: string): Promise<void> {
 }
 
 /**
- * Before another choice: this computer's runner stops working for the Cortex elsewhere the user is leaving, so the next
- * one gets it (a machine serves one Cortex), and the background service, where it is installed, runs what the choice
- * needs on the runner's home rather than something beside it.
+ * Moves off the current choice onto `setup`, in this order: this computer's runner stops working for the Cortex
+ * elsewhere the user is leaving, so the next one gets it (a machine serves one Cortex); the server the app started for
+ * the old choice stops; then the background service, where it is installed, runs what the choice needs on the runner's
+ * home, which is free by then, rather than something beside it.
  */
-async function prepareFor(setup: DesktopSetup, cortexUrl: string): Promise<void> {
+async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
   const leaving = serverSetup === "elsewhere" ? prefs.cortexUrl : null;
   if (leaving && leaving !== cortexUrl) {
     const problem = await ownRunner.leaveCortex(leaving);
     if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't leave ${leaving}: ${problem}`);
   }
+  await leaveServer(setup);
   for (const args of serviceHandover(setup, (part) => serviceRuns(part))) {
     const { code, output } = await runBundleCommand(bundle, args, runnerEnv());
     if (code !== 0) console.warn(`[${BRAND.id}] \`${args.join(" ")}\` failed: ${output.trim()}`);
@@ -837,8 +839,7 @@ async function prepareFor(setup: DesktopSetup, cortexUrl: string): Promise<void>
 
 /** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
 async function chooseThisComputer(): Promise<void> {
-  await prepareFor("this-computer", localCortexUrl(process.env));
-  await leaveServer("this-computer");
+  await switchTo("this-computer", localCortexUrl(process.env));
   await settleOn("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
@@ -860,8 +861,7 @@ async function chooseElsewhere(address: string): Promise<void> {
     showShellPage({ ...asked, error });
     return;
   }
-  await prepareFor("elsewhere", checked.url);
-  await leaveServer("elsewhere");
+  await switchTo("elsewhere", checked.url);
   await settleOn("elsewhere", checked.url);
   // The runner doesn't hold up signing in: it joins once both are done (joinChosenCortex).
   void startLocal().then(() => joinChosenCortex());
@@ -878,7 +878,7 @@ async function keepBoard(): Promise<void> {
   await loadShown();
 }
 
-let joining: Promise<void> | null = null;
+let joining: Promise<void> = Promise.resolve();
 
 /**
  * Joins this computer's runner to the Cortex elsewhere the app shows, with a code the app makes there with its own
@@ -886,8 +886,9 @@ let joining: Promise<void> | null = null;
  * didn't is logged, and the Cortex page's Use this computer row shows where it stands.
  */
 function joinChosenCortex(): Promise<void> {
-  // Set before the first await, so a second call (after sign-in, and once the runner started) waits for this one.
-  joining ??= joinOnce().finally(() => (joining = null));
+  // One at a time, and none dropped: a call made while one runs (after sign-in, once the runner started, after a new
+  // address) runs after it, and finds the runner joined already or joins it to the Cortex chosen since.
+  joining = joining.then(joinOnce).catch((error: unknown) => console.warn(`[${BRAND.id}] joining Cortex:`, error));
   return joining;
 }
 

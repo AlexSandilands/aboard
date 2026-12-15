@@ -137,10 +137,18 @@ export function createOwnRunner(deps: OwnRunnerDeps): OwnRunner {
     return joined.ok ? null : joined.error;
   }
 
-  async function leaveCortex(cortexUrl: string): Promise<string | null> {
+  /** Where the runner connects to, from its own API, or while it isn't answering from its connection file. */
+  async function connectedTo(): Promise<string | null> {
     const asked = await connection();
-    if (!asked.ok) return asked.error;
-    if (!asked.status.board || originOf(asked.status.url) !== originOf(cortexUrl)) return null;
+    if (asked.ok) return asked.status.board ? asked.status.url : null;
+    // `connect status` reads the file, which is what a runner started later would use, and prints "Board: <name> at <url>".
+    const { output } = await deps.connect(["status"]);
+    return /^Board: .* at (\S+)$/m.exec(output)?.[1] ?? null;
+  }
+
+  async function leaveCortex(cortexUrl: string): Promise<string | null> {
+    const url = await connectedTo();
+    if (!url || originOf(url) !== originOf(cortexUrl)) return null;
     const stop = await deps.connect(["stop"]);
     return stop.code === 0 ? null : lastLine(stop.output);
   }

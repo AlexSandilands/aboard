@@ -28,6 +28,7 @@ function fakeSetup(overrides: Partial<SetupDeps> & { answers?: string[]; connect
     switches: () => switches,
     setSwitches: (next) => (switches = next),
     oldBoard: () => null,
+    connectedTo: () => null,
     ...rest,
   };
   return { deps, lines, ran, switches: () => switches };
@@ -40,6 +41,18 @@ describe("setup", () => {
     expect(lines.some((line) => line.includes("This machine (recommended)"))).toBe(true);
     expect(ran).toEqual(["service install --cortex"]);
     expect(switches().cortex).toBe(true);
+  });
+
+  it("won't run Cortex here while this machine's runner works for a Cortex elsewhere", async () => {
+    const { deps, ran, lines } = fakeSetup({
+      connectedTo: () => ({ name: "Work", url: "https://cortex.example.com" }),
+    });
+    expect(await runSetupCommand(["this-machine"], deps)).toBe(1);
+    expect(ran).toEqual([]);
+    expect(lines.join("\n")).toContain("connect stop");
+    const own = fakeSetup({ connectedTo: () => ({ name: "Mine", url: "http://127.0.0.1:4319" }) });
+    expect(await runSetupCommand(["this-machine"], own.deps)).toBe(0);
+    expect(own.ran).toEqual(["service install --cortex"]);
   });
 
   it("says how to run Cortex where there is no service, and that it runs only while it is run", async () => {
