@@ -218,6 +218,7 @@ ORM.
 | `label_colors`    | Label colour overrides (a hue); labels without a row take a hue hashed from their name                                        |
 | `task_reviews`    | Local review rounds: round, cycle, status, reviewer, summary                                                                  |
 | `review_findings` | A round's findings: severity, location, status, resolution note                                                               |
+| `project_moves`, `moved_tasks` | This board's side of each project that moved to or from another board of the server (`in` or `out`), and a pointer for each task that moved away: where it went and its number there ([project moves](features/project-moves.md)). A renumbered task keeps its old number in `tasks.moved_from_json`. In a backup |
 | `counters`        | `task_number`, the high-water mark for task numbers, and `machine_task_number:<prefix>`, the same for each connected machine's prefixed numbers |
 | `sail_settings` | A Sail automation's mode and config at one scope (board, project) ([sail](features/sail.md))               |
 | `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
@@ -234,6 +235,10 @@ attention, an epic's roll-up) are computed when summaries are built, never store
 request for attention (`attention_*` columns on the task, [notifications](features/notifications.md#agent-requests)) and an epic's
 status, derived from its tasks but stored so lists and filters treat it like any status
 ([ADR 0007](decisions/0007-epic-is-a-task-kind.md)).
+
+The server also has `server.sqlite` ([Boards](features/boards.md)), with the boards list and the journal of
+project moves (`project_moves`), which a start reads to finish or undo a move a crash cut short
+([ADR 0039](decisions/0039-a-project-moves-between-boards-whole-by-a-journal.md)).
 
 Where the rules live: [task lifecycle](features/task-lifecycle.md), [plans](features/plans.md),
 [local review](features/local-review.md), [labels](features/labels.md), [relations](features/relations.md), [issue import](features/issue-import.md),

@@ -75,6 +75,31 @@ Only you can do this, from the page: an agent's or a machine's credential can't.
 If a board's file is missing or damaged, the page says what is wrong and your other boards go on working. Put the file
 back, such as from a backup, and click **Try again**.
 
+## Move a project to another board
+
+To split a board, say into a personal board and a work board, move a project with all of its tasks to another board of
+the same server:
+
+1. Open the project's settings (right-click it in the sidebar) and find **Danger zone → Move to another board**. Only the
+   owner sees it, and General can't move.
+2. Pick a board, or **New board…** with a name and a colour.
+3. Check what it says will happen:
+   - Tasks whose number is taken there get a new one, and show **was #12 on Main**.
+   - Links to tasks of other projects (blocks, blocked by, closed by) are dropped. A task that loses a blocker that
+     isn't done has its Sail flag turned off.
+   - Its recurring tasks and the project's own Sail switches are turned off there, and custom automations it uses arrive
+     in Preview.
+4. If something is in the way, it says what: a task that is running, a machine that holds one of its tasks and can't be
+   reached, or tasks that are on that board already.
+5. If the other board has a project with the same folder or repository, it asks whether to put the tasks into it.
+6. Click **Move project**, then **Open** the board.
+
+The old board keeps a note of each task, so an old link, number or search leads to the task where it is now, and agents
+that use an old number are told where it went. Tasks keep their ids. To undo a move, move the project back; tasks get their
+old numbers again.
+
+A project can't move to a server you host this way. Move it to a new board, then move that board (below).
+
 ## Move a board to a server you host, or back
 
 A board can move between your computer and [a server you host](hosting.md) (Cortex), whichever way. The whole board is

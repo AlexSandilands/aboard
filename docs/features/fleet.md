@@ -2503,6 +2503,12 @@ A run's own MCP address is its store's.
 holds tasks or has a run going for any board, and each other board then gives back what the old install held for it
 (`replacements.followed`). The place answers to the server's id the new install joined with (`known_as`).
 
+**A project that moves to another board** ([Moving a project](project-moves.md)) has its folder on each machine set up
+for the other board's store by the server after the move (`carryFolders`), with the same check as choosing it on the
+machine's card. A machine that can't be reached or refuses is listed in the move's result, and the folder is chosen again
+on its card. The old board's store keeps its mapping of the folder, so a call there that names only that folder is
+refused as shared by two boards, as after deleting a project.
+
 #### The boards on a machine's computer
 
 A machine also reports the boards on its own computer: those of the desktop app's server, of its service's local

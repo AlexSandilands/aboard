@@ -495,6 +495,10 @@ API under `/moves/<id>/` takes only that key. Projects keep their repository and
 approved by the owner's move, and the new board starts with Sail paused. Cortex cancels a move not committed within the
 hour.
 
+A single project doesn't move between a computer and Cortex: it [moves to a new board](project-moves.md) of its server
+first, and that board moves. On Cortex a project moving to another board whose project has the same repository can only
+go into it, since Cortex keeps one project per repository.
+
 ### What needs a runner
 
 Anything that uses the user's own computer answers `NEEDS_RUNNER` (HTTP 409), and the message names what was asked

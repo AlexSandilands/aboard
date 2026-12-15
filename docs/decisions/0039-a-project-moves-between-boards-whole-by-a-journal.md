@@ -24,7 +24,7 @@ span both: a crash between the two writes could leave the project on both boards
 - **A whole project, from one board of a server to another of the same server.** Between a computer and Cortex the
   project moves to a new board first, and that board moves with 0037. Single tasks don't move this way, and neither does
   General, since every board has its own.
-- **Only the owner moves one**, from the project's settings or its lane menu: no tool does it. Moving it back is the
+- **Only the owner moves one**, from the project's settings: no tool does it. Moving it back is the
   undo.
 - **It keeps every id**: the project's, the tasks' and the epics', the steps', links' and images'. So old addresses
   given by id find the task, and approvals stay valid (below).
