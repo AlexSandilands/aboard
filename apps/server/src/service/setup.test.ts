@@ -29,6 +29,7 @@ function fakeSetup(overrides: Partial<SetupDeps> & { answers?: string[]; connect
     setSwitches: (next) => (switches = next),
     oldBoard: () => null,
     connectedTo: () => null,
+    cortexPort: 4319,
     ...rest,
   };
   return { deps, lines, ran, switches: () => switches };
@@ -50,6 +51,10 @@ describe("setup", () => {
     expect(await runSetupCommand(["this-machine"], deps)).toBe(1);
     expect(ran).toEqual([]);
     expect(lines.join("\n")).toContain("connect stop");
+    // A tunnel to a Cortex elsewhere is on loopback too, at another port.
+    const tunnel = fakeSetup({ connectedTo: () => ({ name: "Work", url: "http://127.0.0.1:9000" }) });
+    expect(await runSetupCommand(["this-machine"], tunnel.deps)).toBe(1);
+    expect(tunnel.ran).toEqual([]);
     const own = fakeSetup({ connectedTo: () => ({ name: "Mine", url: "http://127.0.0.1:4319" }) });
     expect(await runSetupCommand(["this-machine"], own.deps)).toBe(0);
     expect(own.ran).toEqual(["service install --cortex"]);

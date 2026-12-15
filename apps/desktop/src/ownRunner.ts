@@ -17,6 +17,8 @@ export interface OwnRunnerDeps {
   instanceId: () => string | null;
   /** `<id>-server connect …` on the runner's data dir. */
   connect: (args: string[]) => Promise<{ code: number | null; output: string }>;
+  /** This computer's own Cortex, whose runner the app may move elsewhere: loopback alone could be a tunnel to another. */
+  ownCortexUrl: string;
 }
 
 export interface OwnRunner extends RunnerBackend {
@@ -39,7 +41,6 @@ export interface OwnRunner extends RunnerBackend {
 type Asked = { ok: true; status: OutwardStatus } | { ok: false; error: string };
 
 const TIMEOUT_MS = 8_000;
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -48,14 +49,6 @@ const originOf = (url: string | null): string | null => {
     return url ? new URL(url).origin : null;
   } catch {
     return null;
-  }
-};
-
-const isLoopback = (url: string | null): boolean => {
-  try {
-    return url !== null && LOOPBACK.has(new URL(url).hostname);
-  } catch {
-    return false;
   }
 };
 
@@ -121,7 +114,8 @@ export function createOwnRunner(deps: OwnRunnerDeps): OwnRunner {
     if (status.board) {
       if (originOf(status.url) === originOf(cortexUrl)) return null;
       // This computer's own Cortex, which the app no longer shows: the runner moves to the one it does.
-      if (!isLoopback(status.url) || isLoopback(cortexUrl)) {
+      const own = originOf(deps.ownCortexUrl);
+      if (originOf(status.url) !== own || originOf(cortexUrl) === own) {
         return `This computer's runner runs tasks for ${status.board.name}, and a machine serves one Cortex.`;
       }
       const stop = await deps.connect(["stop"]);

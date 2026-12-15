@@ -355,6 +355,7 @@ const ownRunner = createOwnRunner({
     }
   },
   connect: (args) => runBundleCommand(bundle, ["connect", ...args], runnerEnv()),
+  ownCortexUrl: localCortexUrl(process.env),
 });
 
 /** Use this computer, for a Cortex page: the question is the app's own dialog, never the page's. */
@@ -662,10 +663,23 @@ const firstRunPage = (): ShellPage => {
   return { kind: "first-run", oldBoard, platform: process.platform, back };
 };
 
+/** A choice under way: a second click while it runs would start the server twice and lose the app's hold on one. */
+let choosing = false;
+
+async function oneChoice(choose: () => Promise<void>): Promise<void> {
+  if (choosing) return;
+  choosing = true;
+  try {
+    await choose();
+  } finally {
+    choosing = false;
+  }
+}
+
 async function runShellAction(action: ShellAction, url: string): Promise<void> {
   switch (action) {
     case "choose-this-computer":
-      return chooseThisComputer();
+      return oneChoice(chooseThisComputer);
     case "choose-cloud":
     case "choose-elsewhere":
       return showShellPage({
@@ -676,11 +690,11 @@ async function runShellAction(action: ShellAction, url: string): Promise<void> {
         checking: false,
       });
     case "connect":
-      return chooseElsewhere(shellFormAddress(url) ?? "");
+      return oneChoice(() => chooseElsewhere(shellFormAddress(url) ?? ""));
     case "choose-again":
       return showShellPage(firstRunPage());
     case "keep-board":
-      return keepBoard();
+      return oneChoice(keepBoard);
     case "open-hosting-guide":
       if (HOSTING_GUIDE_URL) void shell.openExternal(HOSTING_GUIDE_URL);
       return;
@@ -818,32 +832,42 @@ async function settleOn(setup: DesktopSetup, cortexUrl: string): Promise<void> {
   signIn = { status: "idle", error: null };
 }
 
+/** While a new choice of where the server runs is being made (switchTo). */
+let switchingSetup = false;
+
 /**
  * Moves off the current choice onto `setup`, in this order: this computer's runner stops working for the Cortex
  * elsewhere the user is leaving, so the next one gets it (a machine serves one Cortex); the server the app started for
  * the old choice stops; then the background service, where it is installed, runs what the choice needs on the runner's
- * home, which is free by then, rather than something beside it.
+ * home, which is free by then, rather than something beside it; and last the choice is saved.
  */
 async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
-  // From the saved choice, not the running server: a runner that crashed or didn't start still has its connection file.
-  const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
-  if (leaving && leaving !== cortexUrl) {
-    // A join under way finishes first, so leaving sees the connection it made.
-    await joining;
-    const problem = await ownRunner.leaveCortex(leaving);
-    if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't leave ${leaving}: ${problem}`);
-  }
-  await leaveServer(setup);
-  for (const args of serviceHandover(setup, (part) => serviceRuns(part))) {
-    const { code, output } = await runBundleCommand(bundle, args, runnerEnv());
-    if (code !== 0) console.warn(`[${BRAND.id}] \`${args.join(" ")}\` failed: ${output.trim()}`);
+  // Until the choice is saved, prefs still name the Cortex being left: a join queued meanwhile (a sign-in finishing,
+  // the runner starting) would join the runner back to it, so joins wait it out, and the new choice asks for its own.
+  switchingSetup = true;
+  try {
+    // From the saved choice, not the running server: a runner that crashed or didn't start still has its connection file.
+    const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
+    if (leaving && leaving !== cortexUrl) {
+      // A join under way finishes first, so leaving sees the connection it made.
+      await joining;
+      const problem = await ownRunner.leaveCortex(leaving);
+      if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't leave ${leaving}: ${problem}`);
+    }
+    await leaveServer(setup);
+    for (const args of serviceHandover(setup, (part) => serviceRuns(part))) {
+      const { code, output } = await runBundleCommand(bundle, args, runnerEnv());
+      if (code !== 0) console.warn(`[${BRAND.id}] \`${args.join(" ")}\` failed: ${output.trim()}`);
+    }
+    await settleOn(setup, cortexUrl);
+  } finally {
+    switchingSetup = false;
   }
 }
 
 /** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
 async function chooseThisComputer(): Promise<void> {
   await switchTo("this-computer", localCortexUrl(process.env));
-  await settleOn("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
   await startLocal();
@@ -865,7 +889,6 @@ async function chooseElsewhere(address: string): Promise<void> {
     return;
   }
   await switchTo("elsewhere", checked.url);
-  await settleOn("elsewhere", checked.url);
   // The runner doesn't hold up signing in: it joins once both are done (joinChosenCortex).
   void startLocal().then(() => joinChosenCortex());
   await loadShown();
@@ -897,7 +920,7 @@ function joinChosenCortex(): Promise<void> {
 
 async function joinOnce(): Promise<void> {
   const cortexUrl = prefs.cortexUrl;
-  if (runningSetup() !== "elsewhere" || !cortexUrl || !server) return;
+  if (switchingSetup || runningSetup() !== "elsewhere" || !cortexUrl || !server) return;
   if ((await cortexSignedIn(cortexUrl, cortexFetch)) !== "yes") return;
   const problem = await ownRunner.joinCortex(cortexUrl, async () => {
     // A write with the session cookie must say where it came from (publicGuard.ts), as the page's own would.

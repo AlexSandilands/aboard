@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   BRAND,
+  DEFAULT_CORTEX_PORT,
   HOSTING_GUIDE_URL,
   SERVER_LAUNCHER_NAME,
   brandEnv,
@@ -45,6 +46,8 @@ export interface SetupDeps {
   oldBoard: () => string | null;
   /** The board or Cortex this machine's runner connects to (its connection file), if any. */
   connectedTo: () => { name: string; url: string } | null;
+  /** The port this computer's own Cortex listens on, the only address its runner's connection may name. */
+  cortexPort: number;
 }
 
 const serviceRuns = (platform: NodeJS.Platform) => platform === "linux" || platform === "darwin";
@@ -80,10 +83,11 @@ async function choose(args: string[], deps: SetupDeps): Promise<{ choice: SetupC
   return { choice };
 }
 
-/** Whether `url` is on this computer, as this computer's own Cortex is. */
-function onThisComputer(url: string): boolean {
+/** Whether `url` is this computer's own Cortex: loopback alone could be a tunnel to a Cortex elsewhere. */
+function ownCortex(url: string, port: number): boolean {
   try {
-    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+    const parsed = new URL(url);
+    return ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname) && Number(parsed.port) === port;
   } catch {
     return false;
   }
@@ -92,7 +96,7 @@ function onThisComputer(url: string): boolean {
 async function thisMachine(deps: SetupDeps): Promise<number> {
   // Cortex here runs its runner on the same data dir, which starts none while it works for a Cortex elsewhere.
   const connected = deps.connectedTo();
-  if (connected && !onThisComputer(connected.url)) {
+  if (connected && !ownCortex(connected.url, deps.cortexPort)) {
     throw new SetupError(
       `This machine's runner works for ${connected.name} at ${connected.url}, and a machine serves one Cortex. ` +
         `To run Cortex here instead, end that first: \`${SERVER_LAUNCHER_NAME} connect stop\`, and remove the ` +
@@ -182,6 +186,7 @@ function defaultDeps(): SetupDeps {
       const connection = createConnectionFile(runnerHome).read();
       return connection ? { name: connection.board.name, url: connection.url } : null;
     },
+    cortexPort: Number(env[brandEnv("CORTEX_PORT")]) || DEFAULT_CORTEX_PORT,
     switches: () => readSwitches(runnerHome),
     setSwitches: (switches) => writeSwitches(runnerHome, switches),
     oldBoard: () => (existsSync(join(boardHome, "data.sqlite")) ? boardHome : null),

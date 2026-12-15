@@ -39,6 +39,7 @@ function setup(opts: { status?: OutwardStatus; url?: string | null; connect?: Ra
       if (typeof opts.connect === "function") return opts.connect(args);
       return opts.connect ?? { code: 0, output: "This machine connects to Cortex from now on, as bridge.\nConnected." };
     },
+    ownCortexUrl: LOCAL_CORTEX,
   });
   return { runner, ran };
 }
@@ -81,6 +82,12 @@ describe("this computer's runner beside a Cortex", () => {
     });
     expect(await other.runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toContain("runs tasks for Work");
     expect(other.ran).toEqual([]);
+    // A tunnel to a Cortex elsewhere is on loopback too, but isn't this computer's own.
+    const tunnel = setup({
+      status: status({ state: "connected", board: board("Work"), url: "http://127.0.0.1:9000" }),
+    });
+    expect(await tunnel.runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toContain("runs tasks for Work");
+    expect(tunnel.ran).toEqual([]);
   });
 
   it("leaves the Cortex the user moved away from, and only that one", async () => {
