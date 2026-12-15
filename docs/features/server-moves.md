@@ -107,6 +107,10 @@ again on the old copy (`backFrom`).
   Finish and Roll back have to work there; it is shown only on Cortex.
 - **Machines are told before a rolled-back host archives its boards.** Archiving the last board closes the connections
   they would be told over.
+- **A rolled-back host keeps taking machines for a week, to send them back.** A machine that followed the server there
+  but was off, or still reconnecting, when the owner rolled back would otherwise stay on an archived host. Its
+  connections stay open as while it moves (`sendingBack` in `receiver.ts`); it tries every 2 seconds for a minute after
+  the rollback, then at each minute's sweep.
 - **The wizard checks the sign-in form**, but the new host decides: the address has to be https, and every way but
   passkeys needs the owner's email.
 

@@ -172,9 +172,6 @@ function writeMarker(homeDir: string, marker: SwitchMarker): void {
   renameSync(`${path}.tmp`, path);
 }
 
-/** Whether a switch is waiting for the server to start again. */
-export const switchPending = (homeDir: string): boolean => existsSync(join(homeDir, SWITCH_FILE));
-
 /**
  * Puts the copy in place of the data in use, before the server opens anything: the data in use goes into the move's
  * `before` folder, then the copy's files take its place. Run again after a crash, it carries on where it stopped.

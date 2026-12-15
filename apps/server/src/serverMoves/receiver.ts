@@ -25,7 +25,7 @@ import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { writePrivateJson } from "../privateFile.ts";
 import { publicOrigin } from "../signInConfig.ts";
-import { machinesOf, repointMachines } from "./runners.ts";
+import { machinesOf, repointMachines, type Repointed } from "./runners.ts";
 import { assemble, removeIncoming, serverMoveDir, stillMissing, writePart } from "./snapshot.ts";
 import { checkStaged, prepareStaged, requestSwitch, setupLinkOf, stagedDir } from "./staged.ts";
 
@@ -59,6 +59,8 @@ export interface ReceiverData {
   backFrom?: string | null;
   /** The old copy was deleted, after the week. */
   oldDeleted?: boolean;
+  /** When the owner rolled back: for a week after, a machine that turns up here is sent back to `from`. */
+  rolledBackAt?: string;
 }
 
 interface PendingCode {
@@ -69,6 +71,9 @@ interface PendingCode {
 }
 
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
+/** Right after a rollback, how often and how long machines that hadn't connected here yet are tried again. */
+const SEND_BACK_EVERY_MS = 2_000;
+const SEND_BACK_FOR_MS = 60_000;
 /** The General project's id, from its setting as stored: a JSON string. */
 const generalIdOf = (value: string | undefined): string => {
   try {
@@ -144,6 +149,14 @@ export interface ServerMoveReceiver {
   arrived(): ServerMoveRecord | null;
   /** The copy runs here and waits for the old Cortex to let go: this Cortex's own runner stays where it connects. */
   waiting(): boolean;
+  /**
+   * A move here rolled back within the week: machines still connect, to be sent back to the old Cortex. One that
+   * followed the server here but hadn't connected again when the owner rolled back would otherwise stay.
+   */
+  sendingBack(): ServerMoveRecord | null;
+  /** Sends the machines connected here back to the old Cortex of a move that rolled back. */
+  sendBack(): Promise<void>;
+  close(): void;
   /** The old copy of the move that brought the server here was deleted. */
   oldDeleted(moveId: string): void;
 }
@@ -159,7 +172,33 @@ export interface ReceiverDeps {
 export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverDeps): ServerMoveReceiver {
   const { store, config } = host;
   const codes = new Map<string, PendingCode>();
+  let sendBackTimer: NodeJS.Timeout | undefined;
+  let closed = false;
   const dataOf = (move: ServerMoveRecord) => move.data as unknown as ReceiverData;
+  /** Sends every machine connected here back to the old Cortex of a move that rolled back within the week. */
+  const sendBackNow = async (): Promise<Repointed[]> => {
+    const move = receiver.sendingBack();
+    if (!move) return [];
+    const from = dataOf(move).from;
+    const moved = await repointMachines(host, from);
+    for (const machine of moved.filter((m) => m.state === "moved")) {
+      logInfo(log, "server-moves", `sent ${machine.name} back to ${from}`);
+    }
+    return moved;
+  };
+  const sendBackSoon = (until: number) => {
+    clearTimeout(sendBackTimer);
+    const again = async () => {
+      if (closed) return;
+      try {
+        const moved = await sendBackNow();
+        if (moved.some((m) => m.state === "unreached") && now().getTime() < until) sendBackSoon(until);
+      } catch (error) {
+        log.warn(`[server-moves] ${messageOf(error)}`);
+      }
+    };
+    sendBackTimer = setTimeout(() => void again(), SEND_BACK_EVERY_MS).unref();
+  };
   const fresh = (move: ServerMoveRecord): ServerMoveRecord => store.serverMoves.get(move.id) ?? move;
   const save = (move: ServerMoveRecord, change: Partial<ServerMoveRecord> & { data?: ReceiverData }) => {
     const next = { ...move, ...change, updatedAt: now().toISOString() };
@@ -499,8 +538,13 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         host.moving.left(board.id, data.from);
       }
       host.contexts()[0]?.services.serverSecrets.remove(RETURN_KEY_SECRET);
-      const back = save(fresh(move), { state: "rolled-back", data: { ...dataOf(fresh(move)), why: "Rolled back" } });
+      const back = save(fresh(move), {
+        state: "rolled-back",
+        data: { ...dataOf(fresh(move)), why: "Rolled back", rolledBackAt: now().toISOString() },
+      });
       logInfo(log, "server-moves", `rolled back: the server is at ${data.from} again`);
+      // A machine that was still connecting here is sent back once it does; the sweep keeps at it for the week.
+      if (moved.some((m) => m.state === "unreached")) sendBackSoon(now().getTime() + SEND_BACK_FOR_MS);
       return receiver.status(back);
     },
 
@@ -549,6 +593,25 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     },
 
     waiting: () => store.serverMoves.all("to").some((m) => m.state === "arrived"),
+
+    sendingBack() {
+      const at = now().getTime();
+      return (
+        store.serverMoves.all("to").find((m) => {
+          const since = dataOf(m).rolledBackAt;
+          return m.state === "rolled-back" && since !== undefined && Date.parse(since) + SERVER_MOVE_KEEP_MS > at;
+        }) ?? null
+      );
+    },
+
+    async sendBack() {
+      await sendBackNow();
+    },
+
+    close() {
+      closed = true;
+      clearTimeout(sendBackTimer);
+    },
 
     oldDeleted(moveId) {
       const move = store.serverMoves.get(moveId);

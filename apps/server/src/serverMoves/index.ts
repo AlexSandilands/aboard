@@ -23,7 +23,10 @@ export interface ServerMoves {
   sender: ServerMoveSender;
   receiver: ServerMoveReceiver;
   setHooks(hooks: Partial<ServerMoveHooks>): void;
-  /** The server is moving away, from the copy to the confirm: machines stay connected to it, its boards read-only. */
+  /**
+   * The server is moving away, from the copy to the confirm, or a move here rolled back within the week: machines stay
+   * connected to it, its boards read-only, so a move or a Move back reaches them.
+   */
   leaving(): boolean;
   start(): void;
   close(): void;
@@ -71,13 +74,14 @@ export function createServerMoves(
   let timer: NodeJS.Timeout | undefined;
   const sweep = () => {
     receiver.sweep();
+    void receiver.sendBack().catch((error: unknown) => log.warn(`[server-moves] ${String(error)}`));
     void sender.sweep().catch((error: unknown) => log.warn(`[server-moves] ${String(error)}`));
   };
   return {
     sender,
     receiver,
     setHooks: (next) => void Object.assign(hooks, next),
-    leaving: () => sender.leaving(),
+    leaving: () => sender.leaving() || receiver.sendingBack() !== null,
     start() {
       receiver.resume();
       sender.resume();
@@ -87,6 +91,7 @@ export function createServerMoves(
     close() {
       clearInterval(timer);
       sender.close();
+      receiver.close();
     },
   };
 }

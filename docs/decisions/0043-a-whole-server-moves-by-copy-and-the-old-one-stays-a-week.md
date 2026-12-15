@@ -96,7 +96,8 @@ it runs on, and a passkey is bound to the address it was made at.
   and nothing was re-pointed.
 - **After the switch the owner checks it**: the runners reconnected, and the owner signed in on the new host. Until they
   say it is done, **Roll back** has the new Cortex send its runners back and go read-only, and the old one turns back
-  on. What changed on the new one in between is lost, which the wizard says.
+  on. What changed on the new one in between is lost, which the wizard says. A runner that reaches the new Cortex only
+  after the rollback is still let in for a week and sent back.
 - **The old copy stays archived and read-only for a week**, saying where it went, with **Move back** on the new Cortex:
   another server move, to the old host, with a return key the old one made for it, so it needs no new allow. It replaces
   the old copy, which is the one exception to "the target is empty". After the week, the new Cortex offers to delete

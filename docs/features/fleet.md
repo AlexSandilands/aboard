@@ -588,7 +588,8 @@ board's tailnet address or a cloud server's public one, and whether it listens t
 When the Cortex a machine connects to [moves](server-moves.md), the old one calls `POST /fleet/server-moved {url}` over
 the connection. The runner (`followServer` in `serverMoves/hosting.ts`) asks the new address who it is with its own
 credential (`GET /fleet/connect`), and only if it answers as the same server, with the board the file names, rewrites
-`connection.json` with the new address; the credential stays. A rollback sends it back the same way.
+`connection.json` with the new address; the credential stays. A rollback sends it back the same way, and a machine that
+reaches the new host only after the rollback is sent back when it connects there, for a week.
 
 A machine in the background service can also be where the server goes: its runner answers
 `GET /fleet/server-move` (its tailnet name from `tailscale status --json`, the service's Cortex port, what that Cortex's

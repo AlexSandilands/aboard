@@ -297,6 +297,45 @@ describe("moving the whole server to another Cortex", () => {
     rmSync(runnerHome, { recursive: true, force: true });
   }, 45_000);
 
+  it("sends back a machine that only reaches the new address after the rollback", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const runnerConfig = serverConfig({ role: "runner" });
+    const runnerDeps = () =>
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+      });
+    let runner = await startServer(runnerConfig, runnerDeps());
+    const runnerHome = runnerConfig.homeDir;
+    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
+    const oldUrl = old.now().server.url;
+    createConnectionFile(runnerHome).write({
+      url: oldUrl,
+      token,
+      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
+    });
+    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
+
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url, token });
+    // The machine is off when the owner rolls back, so the new host can't tell it then.
+    await runner.close();
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST" });
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url });
+
+    // It comes back and connects to the rolled-back host, which still takes it, and sends it back.
+    runner = await startServer(runnerConfig, runnerDeps());
+    await vi.waitFor(() => expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: oldUrl, token }), {
+      timeout: 15_000,
+    });
+    await runner.close();
+    rmSync(runnerHome, { recursive: true, force: true });
+  }, 60_000);
+
   it("refuses a Cortex that isn't empty, and changes nothing", async () => {
     const [old, full] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());
