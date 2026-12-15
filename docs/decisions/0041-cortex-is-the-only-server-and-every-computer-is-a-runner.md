@@ -83,7 +83,8 @@ server over one protocol, and each board lives on exactly one server.
 
 With this ADR (#E8): `local` sign-in, `BIND=private` for Cortex, this computer's runner inside Cortex joined to it over
 loopback, and the sandbox's `--cortex` running both ([Cortex](../features/cortex.md#this-computers-runner)). The
-follow-up tasks above are not built.
+follow-up tasks above are not built, except #395:
+runners of a Cortex pass every call through to it and keep no copies ([0042](0042-runners-pass-every-call-through-to-cortex.md)).
 
 ## Consequences
 
