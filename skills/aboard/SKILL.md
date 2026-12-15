@@ -149,7 +149,8 @@ makes, renames, archives or deletes one.
    `"off"` or `"default"` takes it back): then `merge_task_pr(task)` may merge its one open PR into the default
    branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
    Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
-   and it merges cleanly. Fix what it names or wait; never merge with `gh` or `git` instead. When several flagged
+   and it merges cleanly, and while an agent, a Sail run or a hand-over is at work on the task (it names which).
+   Fix what it names or wait; never merge with `gh` or `git` instead. When several flagged
    tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Sail's
    **Merge ready PRs** with **Into main**, Sail merges flagged tasks by itself once they pass that same check,
    so you needn't call it.

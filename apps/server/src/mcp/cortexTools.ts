@@ -24,6 +24,10 @@ export const CORTEX_INSTRUCTIONS =
   "- Custom automations work differently here than on a board at home: draft_automation saves a new one switched off, with no " +
   "draft and no import page, and it runs nothing until the user says yes to it on its page or to their connector. A change " +
   "to one waits beside it in the same way. get_automation reads them. They run on the user's machines.\n" +
+  "- This server reaches GitHub through a GitHub App of its own, which the user connects in Settings: pull requests " +
+  "show its reading, and merge_task_pr merges as the app, a task one of the user's machines holds as well. When a " +
+  "result says the app isn't installed on a repository, tell the user to install it from Settings, under GitHub; " +
+  "don't work around it.\n" +
   "- What needs the user's computer answers NEEDS_RUNNER: starting or messaging threads, reading session " +
   "transcripts, local review rounds, importing a ticket by its key, an epic's integration branch, and update_step's " +
   "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +
