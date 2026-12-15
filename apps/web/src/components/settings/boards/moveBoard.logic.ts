@@ -83,7 +83,7 @@ export function moveActions(move: Pick<MoveView, "stage">): MoveActions {
 export function oldCopyLine(direction: MoveDirection, deleteOld: boolean): string {
   const where = direction === "to-cortex" ? "here" : "on Cortex";
   return deleteOld
-    ? `The board ${where} is deleted once the new one is checked, with its images. A backup is taken first.`
+    ? `The board ${where} is deleted once the new one is checked, with its images, after its last backup if it has one.`
     : `The board ${where} stays, archived and read-only, and says where it went. You can delete it later.`;
 }
 

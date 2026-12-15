@@ -21,6 +21,8 @@ export function useMovePreview(direction: MoveDirection, enabled = true) {
     queryKey: queryKeys.movePreview(direction),
     queryFn: ({ signal }) => api<MovePreview>(`${LOCAL_MOVES_PATH}/preview?direction=${direction}`, { signal }),
     enabled,
+    // What stands in the way changes as agents start and stop: read it again each time the dialog opens.
+    refetchOnMount: "always",
   });
 }
 

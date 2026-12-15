@@ -7,7 +7,7 @@ import {
   type MoveView,
 } from "@repo/contracts";
 import { ArrowRightLeftIcon, ExternalLinkIcon, PlusIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useDesktopBoards } from "~/components/desktop/useDesktopBoards";
 import { Button } from "~/components/ui/button";
 import {
@@ -119,6 +119,7 @@ function MoveBoardDialog({ onClose, onStarted }: { onClose: () => void; onStarte
   const [typedName, setTypedName] = useState("");
   const start = useStartMove();
   const urlId = useId();
+  const urlRef = useRef<HTMLInputElement>(null);
   const nameId = useId();
   const deleteId = useId();
   // The last move's address, else the Cortex the desktop app shows boards from.
@@ -143,7 +144,8 @@ function MoveBoardDialog({ onClose, onStarted }: { onClose: () => void; onStarte
   };
   return (
     <Dialog open onOpenChange={(next) => !next && !start.isPending && onClose()}>
-      <DialogPopup className="max-w-lg">
+      {/* The address is what is typed first; the way is picked by a click. */}
+      <DialogPopup className="max-w-lg" initialFocus={urlRef}>
         <DialogHeader>
           <DialogTitle>Move a board</DialogTitle>
           <DialogDescription>
@@ -168,6 +170,7 @@ function MoveBoardDialog({ onClose, onStarted }: { onClose: () => void; onStarte
               Cortex address
             </label>
             <Input
+              ref={urlRef}
               id={urlId}
               size="sm"
               autoComplete="url"
