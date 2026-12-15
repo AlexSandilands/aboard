@@ -19,6 +19,7 @@ import { deviceOf } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
 import { internalRequester, publicGuard } from "./http/publicGuard.ts";
 import { registerAuthRoutes } from "./http/routes/auth.ts";
+import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
 import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
@@ -73,6 +74,8 @@ export interface GuardedBy {
   signInProvider?: SignInProvider;
   /** The server's count of them, which its boards share; one of its own unless set. */
   failedSignIns?: FailureLimit;
+  /** The codes the owner's yes makes for the desktop app, which every board of the server takes. */
+  appSignIns?: AppSignInCodes;
 }
 
 /**
@@ -103,7 +106,10 @@ export function guardedApp({ config, devices, verifyFleetToken }: GuardedBy): Ho
 }
 
 /** The sign-in pages, on a cloud server. */
-export function registerSignIn(app: Hono, { config, devices, signInProvider, failedSignIns }: GuardedBy): void {
+export function registerSignIn(
+  app: Hono,
+  { config, devices, signInProvider, failedSignIns, appSignIns }: GuardedBy,
+): void {
   const { signIn } = config;
   if (!signIn) return;
   registerAuthRoutes(
@@ -113,6 +119,7 @@ export function registerSignIn(app: Hono, { config, devices, signInProvider, fai
       signIn,
       provider: signInProvider ?? createSignInProvider(signIn),
       failures: failedSignIns ?? createFailureLimit(() => new Date()),
+      appCodes: appSignIns ?? createAppSignInCodes(),
     },
   );
 }
@@ -125,7 +132,7 @@ export function createApp(ctx: AppContext): Hono {
     devices,
     verifyFleetToken: (token) => fleetAuth.verify(token),
     ...(ctx.signInProvider ? { signInProvider: ctx.signInProvider } : {}),
-    ...(ctx.server ? { failedSignIns: ctx.server.failedSignIns } : {}),
+    ...(ctx.server ? { failedSignIns: ctx.server.failedSignIns, appSignIns: ctx.server.appSignIns } : {}),
   };
   const app = guardedApp(by);
   registerSignIn(app, by);

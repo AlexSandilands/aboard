@@ -44,6 +44,9 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
       section("board.notifications", "Notifications", ["pop-ups", "alerts", "quiet hours"]),
       section("board.time-zone", "Time zone", ["timezone", "clock", "utc", "local time", "schedule", "travel"]),
       section("board.desktop", "Desktop app", [
+        "cortex",
+        "board on screen",
+        "switch board",
         "updates",
         "update",
         "version",

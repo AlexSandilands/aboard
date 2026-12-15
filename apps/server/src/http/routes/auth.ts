@@ -1,9 +1,15 @@
 import {
+  APP_SIGN_IN_PATH,
+  APP_SIGN_IN_TOKEN_PATH,
+  AppSignInExchange,
+  AppSignInRequest,
   BRAND,
   SIGN_IN_CALLBACK_PATH,
   SIGN_IN_PAGE_PATH,
   SIGN_IN_PATH,
   SIGN_OUT_PATH,
+  appDeviceName,
+  type AppSignInSession,
   type Device,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
@@ -14,12 +20,14 @@ import { STAND_IN_PATH, standInCode, type StandInAccount } from "../../integrati
 import type { SignInProvider } from "../../integrations/signIn/types.ts";
 import { logInfo, messageOf } from "../../integrations/util.ts";
 import { scrub } from "../../logging.ts";
+import type { AppSignInCodes } from "../../services/appSignIn.ts";
 import type { DevicesService } from "../../services/devices.ts";
 import type { FailureLimit } from "../../services/failureLimit.ts";
 import { publicOrigin, type SignInConfig } from "../../signInConfig.ts";
 import {
   clearSessionCookie,
   readSessionCookie,
+  sessionCookieFor,
   setSessionCookie,
   setSigningInCookie,
   takeSigningInCookie,
@@ -56,10 +64,23 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${cha
 const PAGE_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
+/**
+ * The desktop app's question posts to this server, which answers with a redirect to the app on the owner's computer.
+ * A browser holds that redirect to `form-action` too, so the question's page allows the one address it ever goes to.
+ */
+const APP_QUESTION_CSP = PAGE_CSP.replace("form-action 'self'", "form-action 'self' http://127.0.0.1:*");
+
 /** A small page of the server's own: the web app isn't there before sign-in. `actions` is HTML. */
-function page(c: Context, status: 200 | 400 | 403 | 429 | 502, title: string, text: string, actions = ""): Response {
+function page(
+  c: Context,
+  status: 200 | 400 | 403 | 429 | 502,
+  title: string,
+  text: string,
+  actions = "",
+  csp = PAGE_CSP,
+): Response {
   c.header("cache-control", "no-store");
-  c.header("content-security-policy", PAGE_CSP);
+  c.header("content-security-policy", csp);
   return c.html(
     `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${title} · ${BRAND.name}`)}</title>
@@ -90,11 +111,14 @@ export function registerAuthRoutes(
     signIn,
     provider,
     failures,
+    appCodes,
   }: {
     signIn: SignInConfig;
     provider: SignInProvider;
     /** Each failure is a call to the sign-in service that anyone can cause, and it limits how many we may make. */
     failures: FailureLimit;
+    /** The codes the owner's yes makes for the desktop app; the server's, as a code may come back to any board. */
+    appCodes: AppSignInCodes;
   },
 ): void {
   const origin = () => publicOrigin(signIn, config.port);
@@ -204,6 +228,8 @@ export function registerAuthRoutes(
     page(c, 200, "Signed out", "This browser can't open the board until you sign in again.", signInAgain("Sign in")),
   );
 
+  registerAppSignIn(app, { origin, browserOf, devices, signIn, failures, appCodes });
+
   if (signIn.provider.kind === "stand-in") {
     app.get(STAND_IN_PATH, (c) => {
       const { state = "", code_challenge: challenge = "" } = c.req.query();
@@ -233,4 +259,103 @@ export function registerAuthRoutes(
       ),
     );
   }
+}
+
+/**
+ * Where the desktop app's answer goes: the app, listening on the owner's computer. Only ever 127.0.0.1, whatever the
+ * request asked, so the code can't be sent anywhere else.
+ */
+const appAnswerUrl = (request: AppSignInRequest, answer: { code: string } | { error: "cancelled" }): string =>
+  `http://127.0.0.1:${request.port}/?${new URLSearchParams({ state: request.state, ...answer }).toString()}`;
+
+const hidden = (request: AppSignInRequest) =>
+  Object.entries<string | number>(request)
+    .map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(String(value))}">`)
+    .join("");
+
+/**
+ * Signing the desktop app in through the browser (ADR 0034, docs/features/cortex.md#the-desktop-app). The owner's browser
+ * is asked, and says yes with its own session; the app gets a session of its own, a `browser` device revoked by itself.
+ */
+function registerAppSignIn(
+  app: Hono,
+  {
+    origin,
+    browserOf,
+    devices,
+    signIn,
+    failures,
+    appCodes,
+  }: {
+    origin: () => string;
+    browserOf: (c: Context) => Promise<Device | null>;
+    devices: DevicesService;
+    signIn: SignInConfig;
+    failures: FailureLimit;
+    appCodes: AppSignInCodes;
+  },
+): void {
+  const notTheAppsLink = (c: Context) =>
+    page(
+      c,
+      400,
+      "This link isn't the app's",
+      `The ${BRAND.name} app makes this link when you sign it in. Start again from the app.`,
+    );
+
+  app.get(APP_SIGN_IN_PATH, async (c) => {
+    const request = AppSignInRequest.safeParse(c.req.query());
+    if (!request.success) return notTheAppsLink(c);
+    // Signed in or not, the owner is asked: a browser that was signed in already says yes to nothing by itself.
+    if (!(await browserOf(c))) {
+      const returnTo = `${APP_SIGN_IN_PATH}?${new URLSearchParams(c.req.query()).toString()}`;
+      c.header("cache-control", "no-store");
+      return c.redirect(`${origin()}${SIGN_IN_PAGE_PATH}?${new URLSearchParams({ returnTo }).toString()}`);
+    }
+    const name = appDeviceName(BRAND.name, request.data.computer);
+    return page(
+      c,
+      200,
+      "Let the desktop app on this computer sign in?",
+      `It gets a session of its own, called “${name}”, for 90 days. Revoke it any time in Settings, under Devices. Say yes only if you just asked for this in the app.`,
+      `<form method="post" action="${APP_SIGN_IN_PATH}">${hidden(request.data)}` +
+        `<button class="primary" name="decision" value="allow">Let the app sign in</button></form>` +
+        `<form method="post" action="${APP_SIGN_IN_PATH}">${hidden(request.data)}` +
+        `<button name="decision" value="cancel">Cancel</button></form>`,
+      APP_QUESTION_CSP,
+    );
+  });
+
+  app.post(APP_SIGN_IN_PATH, async (c) => {
+    const form = await c.req.parseBody();
+    const request = AppSignInRequest.safeParse(form);
+    if (!request.success) return notTheAppsLink(c);
+    c.header("cache-control", "no-store");
+    if (form.decision !== "allow") return c.redirect(appAnswerUrl(request.data, { error: "cancelled" }), 303);
+    if (!(await browserOf(c))) {
+      return page(c, 403, "Sign in first", "Only the owner's browser can let the app in.", signInAgain("Sign in"));
+    }
+    const code = appCodes.issue({ challenge: request.data.challenge, computer: request.data.computer });
+    logInfo(console, "sign-in", "the owner let the desktop app sign in");
+    return c.redirect(appAnswerUrl(request.data, { code }), 303);
+  });
+
+  app.post(APP_SIGN_IN_TOKEN_PATH, async (c) => {
+    c.header("cache-control", "no-store");
+    const address = clientAddressOf(c);
+    if (failures.exceeded(address)) return c.json({ error: "Too many tries. Wait a minute." }, 429);
+    const input = AppSignInExchange.safeParse(await c.req.json().catch(() => null));
+    const redeemed = input.success ? appCodes.redeem(input.data.code, input.data.secret) : null;
+    if (!redeemed) {
+      failures.failed(address);
+      return c.json({ error: "That code is used, expired or not this app's." }, 400);
+    }
+    const { device, token } = devices.add({ kind: "browser", name: appDeviceName(BRAND.name, redeemed.computer) });
+    const cookie = await sessionCookieFor(signIn, token, device.expiresAt!);
+    logInfo(console, "sign-in", `the desktop app signed in (${device.name})`);
+    return c.json({
+      cookie: { ...cookie, expiresAt: device.expiresAt! },
+      device: { id: device.id, name: device.name },
+    } satisfies AppSignInSession);
+  });
 }

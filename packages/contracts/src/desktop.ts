@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { BoardId } from "./boards.ts";
 import { brandEnv } from "./brand.ts";
+import { LabelHue } from "./labels.ts";
 
 /** The web app's theme choice; the desktop shell styles the native window controls to match. */
 export type DesktopTheme = "light" | "dark" | "system";
@@ -166,6 +168,119 @@ export interface DesktopBadge {
   overlay: string | null;
 }
 
+/**
+ * Where the boards the app shows are kept (docs/features/desktop.md#boards-on-a-cortex): the server on this computer, or
+ * the one Cortex the app was given the address of.
+ */
+export const DesktopServer = z.enum(["local", "cortex"]);
+export type DesktopServer = z.infer<typeof DesktopServer>;
+
+/** The board on screen, or to show: a board of one of the two servers; `board` null is that server's default board. */
+export const DesktopBoardChoice = z.object({ server: DesktopServer, board: BoardId.nullable() });
+export type DesktopBoardChoice = z.infer<typeof DesktopBoardChoice>;
+
+/** A board of the list in the tray and in Settings. */
+export const DesktopListedBoard = z.object({
+  id: BoardId,
+  name: z.string(),
+  color: LabelHue,
+  /** Only the one on screen is listed while archived, as the board's own switcher does. */
+  archived: z.boolean(),
+  isDefault: z.boolean(),
+});
+export type DesktopListedBoard = z.infer<typeof DesktopListedBoard>;
+
+/**
+ * Why a group lists no boards, or `ok`.
+ * - `loading`: not asked yet.
+ * - `not-set`: the app has no Cortex address.
+ * - `signed-out`: Cortex wants the app to sign in.
+ * - `unreachable`: no answer, or not a server of ours.
+ * - `stopped`: this computer's server didn't start (`error` says why).
+ */
+export const DesktopGroupStatus = z.enum(["ok", "loading", "not-set", "signed-out", "unreachable", "stopped"]);
+export type DesktopGroupStatus = z.infer<typeof DesktopGroupStatus>;
+
+/** The boards of one server, as the app last read them. */
+export const DesktopBoardGroup = z.object({
+  server: DesktopServer,
+  status: DesktopGroupStatus,
+  boards: z.array(DesktopListedBoard),
+  /** What went wrong, in a sentence; null when nothing did. */
+  error: z.string().nullable(),
+});
+export type DesktopBoardGroup = z.infer<typeof DesktopBoardGroup>;
+
+/**
+ * Signing the app in to Cortex through the browser (ADR 0034). `waiting`: the browser is open at Cortex's question.
+ * `cancelled`: the owner said no there, or here. `expired`: no answer in time. `failed`: `error` says why.
+ */
+export const DesktopSignInStatus = z.enum(["idle", "waiting", "cancelled", "expired", "failed"]);
+export type DesktopSignInStatus = z.infer<typeof DesktopSignInStatus>;
+
+/** Everything the tray's and Settings' board list shows. Defaults keep a page newer than its shell working. */
+export const DesktopBoards = z.object({
+  shown: DesktopBoardChoice,
+  /** The Cortex address, as an origin (`https://cortex.example.com`); null until one is given. */
+  cortexUrl: z.string().nullable(),
+  /** This computer's first, then Cortex's. */
+  groups: z.array(DesktopBoardGroup),
+  signIn: z.object({ status: DesktopSignInStatus, error: z.string().nullable() }),
+  /** Whether the page asking may change the Cortex address and sign the app out: only this computer's pages may. */
+  canChangeCortex: z.boolean().default(false),
+});
+export type DesktopBoards = z.infer<typeof DesktopBoards>;
+
+/** `setCortexAddress`'s answer: the address was checked and saved, or why it wasn't. */
+export const DesktopCortexAddressResult = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), cortexUrl: z.string().nullable() }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+export type DesktopCortexAddressResult = z.infer<typeof DesktopCortexAddressResult>;
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** The parts of a WHATWG URL read here; contracts are built without the DOM's or Node's types. */
+interface ParsedUrl {
+  protocol: string;
+  hostname: string;
+  username: string;
+  password: string;
+  pathname: string;
+  search: string;
+  hash: string;
+  origin: string;
+}
+
+function parseUrl(text: string): ParsedUrl | null {
+  try {
+    return new (globalThis as unknown as { URL: new (text: string) => ParsedUrl }).URL(text);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A Cortex address as typed (`cortex.example.com`, `https://cortex.example.com/`) as the origin the app keeps, or why it
+ * can't be one. https only, except on this computer, to try one; and the server's own address, not a page of it.
+ */
+export function parseCortexAddress(text: string): { url: string } | { error: string } {
+  const typed = text.trim();
+  if (!typed) return { error: "Type the address of your Cortex." };
+  const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`;
+  const url = parseUrl(withScheme);
+  if (!url) return { error: "That isn't a web address." };
+  if (url.username || url.password) return { error: "Leave the name and password out of the address." };
+  if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname)) {
+    return { error: "Cortex is reached over https; plain http is only for one on this computer." };
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return { error: "Cortex is reached over https." };
+  if ((url.pathname !== "/" && url.pathname !== "") || url.search || url.hash) {
+    return { error: "Give the server's address only, without a page or a board in it." };
+  }
+  return { url: url.origin };
+}
+
 /** API the desktop shell's preload exposes as `window.desktopBridge`. Absent in a plain browser. */
 export interface DesktopBridge {
   setTheme(theme: DesktopTheme): void;
@@ -211,6 +326,25 @@ export interface DesktopBridge {
    */
   dismissWhatsNew?(stopShowing: boolean): void;
   setShowReleaseNotes?(enabled: boolean): void;
+  /**
+   * The boards the app can show, on this computer and on Cortex (`DesktopBoards`). Optional, like the rest: a shell from
+   * before Cortex has none, and the page then shows no list. `getBoards` asks both servers again.
+   */
+  getBoards?(): Promise<DesktopBoards>;
+  /** Returns the unsubscribe function. */
+  onBoards?(listener: (boards: DesktopBoards) => void): () => void;
+  /** Shows that board in the window. A board that isn't in the list is the server's default. */
+  showBoard?(choice: DesktopBoardChoice): void;
+  /**
+   * Checks that the address is a Cortex and saves it; null forgets it, and signs the app out of it. Only this computer's
+   * pages may (`canChangeCortex`); the answer says why when it isn't saved.
+   */
+  setCortexAddress?(address: string | null): Promise<DesktopCortexAddressResult>;
+  /** Opens the browser at Cortex's question to let the app sign in, and waits for its answer. */
+  signInToCortex?(): void;
+  cancelCortexSignIn?(): void;
+  /** Signs the app out of Cortex and revokes its session. Only this computer's pages may. */
+  signOutOfCortex?(): void;
 }
 
 /** The ports the user's own board runs on (`pnpm dev`, the desktop app). A sandbox never uses them. */

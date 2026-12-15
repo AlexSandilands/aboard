@@ -4,6 +4,7 @@ import {
   Health,
   INSIDERS_PACKAGE_TYPE,
   splitReleaseNotes,
+  DesktopBoardChoice,
   type DesktopBadge,
   type DesktopNotification,
   type DesktopRelease,
@@ -91,6 +92,12 @@ export function parseDesktopNotification(value: unknown): DesktopNotification | 
   const checked = { id: text(id, 100), taskId: taskId === null ? null : text(taskId, 100) };
   if (checked.id === null || (taskId !== null && checked.taskId === null)) return null;
   return { id: checked.id, title: title.slice(0, 300), body: body.slice(0, 1000), taskId: checked.taskId };
+}
+
+/** Validates a board the page asks to show; whether it is in the list is the server's to say. */
+export function parseDesktopBoardChoice(value: unknown): DesktopBoardChoice | null {
+  const parsed = DesktopBoardChoice.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;

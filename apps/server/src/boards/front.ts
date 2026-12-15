@@ -105,7 +105,13 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
 export function createClosedApp(host: BoardHost, { id, why }: { id: string; why: string }): Hono {
   const { config } = host;
   const devices = createDevicesService({ server: host.store, now: () => new Date() });
-  const by: GuardedBy = { config, devices, verifyFleetToken: () => null, failedSignIns: host.failedSignIns };
+  const by: GuardedBy = {
+    config,
+    devices,
+    verifyFleetToken: () => null,
+    failedSignIns: host.failedSignIns,
+    appSignIns: host.appSignIns,
+  };
   const app = guardedApp(by);
   registerSignIn(app, by);
   registerBoardRoutes(app, { config, server: { boardId: id, boards: host } });

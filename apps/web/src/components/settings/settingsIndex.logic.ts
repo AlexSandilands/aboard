@@ -220,6 +220,18 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   // Board › Desktop app (only in the desktop shell)
   draft(
+    "board.desktop.board",
+    "Board on screen",
+    "The board the desktop app shows, from this computer or from Cortex. The tray has the same list.",
+    ["switch board", "cortex", "cloud", "this computer", "local", "boards", "which board"],
+  ),
+  draft(
+    "board.desktop.cortex",
+    "Cortex",
+    "The address of your Cortex, the board in the cloud, and signing the desktop app in to it through your browser.",
+    ["cortex", "cloud", "server", "address", "url", "sign in", "sign out", "passkey", "remote board"],
+  ),
+  draft(
     "board.desktop.version",
     "Version",
     "The desktop app's version, and its updates from the project's GitHub releases: check now, restart to update, release notes.",

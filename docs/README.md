@@ -128,6 +128,7 @@ files under each app.
 - [0031 A machine joins with a short code, and a new install takes an old machine's place only when the user says so](decisions/0031-a-machine-joins-with-a-short-code.md)
 - [0032 On a cloud board, work without a task runs on the project's machine, and one server acts on each piece of it](decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)
 - [0033 A server holds several boards, each a database and folder of its own](decisions/0033-a-server-holds-several-boards.md)
+- [0034 The desktop app signs in to Cortex through the browser, as a browser device of its own](decisions/0034-the-desktop-app-signs-in-through-the-browser.md)
 
 ### Reference
 

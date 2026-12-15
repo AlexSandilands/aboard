@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { brandEnv } from "./brand.ts";
-import { DESKTOP_SANDBOX_ENV, desktopSandboxEnv, readDesktopSandbox, splitReleaseNotes } from "./desktop.ts";
+import {
+  DESKTOP_SANDBOX_ENV,
+  desktopSandboxEnv,
+  parseCortexAddress,
+  readDesktopSandbox,
+  splitReleaseNotes,
+} from "./desktop.ts";
 
 const sandbox = { home: "/tmp/sandbox-wt", serverPort: 51_234, webPort: 51_235 };
 const realHome = "/home/me/.board";
@@ -114,5 +120,28 @@ describe("splitReleaseNotes", () => {
       highlights: "### Details of the fix\n- One",
       details: "",
     });
+  });
+});
+
+describe("parseCortexAddress", () => {
+  it("keeps the origin of an https address, typed with or without the scheme", () => {
+    expect(parseCortexAddress("cortex.example.com")).toEqual({ url: "https://cortex.example.com" });
+    expect(parseCortexAddress(" https://cortex.example.com/ ")).toEqual({ url: "https://cortex.example.com" });
+    expect(parseCortexAddress("https://cortex.example.com:8443")).toEqual({ url: "https://cortex.example.com:8443" });
+  });
+
+  it("takes plain http only for this computer", () => {
+    expect(parseCortexAddress("http://127.0.0.1:4319")).toEqual({ url: "http://127.0.0.1:4319" });
+    expect(parseCortexAddress("http://localhost:4319/")).toEqual({ url: "http://localhost:4319" });
+    expect(parseCortexAddress("http://cortex.example.com")).toHaveProperty("error");
+  });
+
+  it("refuses what isn't a server's own address", () => {
+    expect(parseCortexAddress("")).toHaveProperty("error");
+    expect(parseCortexAddress("https://cortex.example.com/b/k3f9x2ab/")).toHaveProperty("error");
+    expect(parseCortexAddress("https://cortex.example.com/?task=1")).toHaveProperty("error");
+    expect(parseCortexAddress("https://me:secret@cortex.example.com")).toHaveProperty("error");
+    expect(parseCortexAddress("ftp://cortex.example.com")).toHaveProperty("error");
+    expect(parseCortexAddress("https://")).toHaveProperty("error");
   });
 });
