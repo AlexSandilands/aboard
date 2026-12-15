@@ -558,6 +558,9 @@ that adds your passkey there: passkeys belong to an address. Sign in there and l
 For a week the old server keeps its copy, read-only, and the new one offers **Move back**. Changes you made on the new
 one come back with you.
 
+A server with a bucket stops once to take the move's copy, and its host starts it again: keep `restart: unless-stopped`
+in Docker Compose. Railway does this by itself.
+
 ## Upgrading
 
 The server brings the board up to date when a new version starts. It can't go back to an older version after that, so

@@ -109,7 +109,10 @@ it runs on, and a passkey is bound to the address it was made at.
 
 - One move takes everything, so the owner never re-joins a machine or re-creates a device to change hosts.
 - Cortex can start again in-process on new data (`relaunch`), for this move: whatever runs it (the service, the desktop
-  app, the image, `--cortex`) has to let it.
+  app, the image, `--cortex`) has to let it. The image with a bucket can't: Litestream watches the files the copy
+  replaces. There the Cortex exits with the restart code, and the entrypoint switches to the copy before Litestream
+  starts, so its host has to start the container again on a failure (Compose's `restart: unless-stopped`, Railway's
+  default).
 - The receiving side of a joined machine is a runner that hosts a Cortex for the length of the copy, the only time a
   runner does.
 - A server move can't run beside a board move or a project move, and none of those can start while one runs.

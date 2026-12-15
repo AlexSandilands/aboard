@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND, PASSKEY_NEW_PATH, type ServerMoveManifest, type ServerMoveSecrets } from "@repo/contracts";
-import { SERVER_DB_FILE } from "../boards/onDisk.ts";
+import { BOARD_DB_FILE, SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { openServerStore } from "../boards/store.ts";
 import { openDatabase } from "../db/database.ts";
 import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
@@ -151,6 +151,12 @@ export const setupLinkOf = (address: string, code: string): string => `${address
 
 // --- The switch ---
 
+/**
+ * What Litestream keeps of each database beside it, on a Cortex with a bucket: it belongs to the data in use, so it goes
+ * aside with it. The boards' folders take theirs along.
+ */
+const LITESTREAM_STATE = [`.${SERVER_DB_FILE}-litestream`, `.${BOARD_DB_FILE}-litestream`] as const;
+
 /** In the data dir while a switch is under way: which move, and how far it got. */
 const SWITCH_FILE = "server-move-switch.json";
 
@@ -174,7 +180,8 @@ function writeMarker(homeDir: string, marker: SwitchMarker): void {
 
 /**
  * Puts the copy in place of the data in use, before the server opens anything: the data in use goes into the move's
- * `before` folder, then the copy's files take its place. Run again after a crash, it carries on where it stopped.
+ * `before` folder, then the copy's files take its place. Run again after a crash, it carries on where it stopped. On a
+ * Cortex with a bucket the image's entrypoint runs it, before Litestream opens the databases it would replace.
  * Returns the move it switched to, or null when none was waiting.
  */
 export function applySwitch(homeDir: string): string | null {
@@ -185,7 +192,7 @@ export function applySwitch(homeDir: string): string | null {
   const before = replacedDir(homeDir, marker.moveId);
   if (marker.step === "out") {
     mkdirSync(before, { recursive: true });
-    for (const item of SERVER_DATA_ITEMS) {
+    for (const item of [...SERVER_DATA_ITEMS, ...LITESTREAM_STATE]) {
       const from = join(homeDir, item);
       if (!existsSync(from)) continue;
       rmSync(join(before, item), { recursive: true, force: true });

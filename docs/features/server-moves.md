@@ -111,6 +111,20 @@ again on the old copy (`backFrom`).
   but was off, or still reconnecting, when the owner rolled back would otherwise stay on an archived host. Its
   connections stay open as while it moves (`sendingBack` in `receiver.ts`); it tries every 2 seconds for a minute after
   the rollback, then at each minute's sweep.
+- **The old host takes its machines for the move's week after Finish too.** A machine that was off during the move
+  connects to the archived boards when it comes back, and the minute's sweep sends it to the new address
+  (`sendingOn` in `sender.ts`), matched by its id.
+- **Once the confirm is sent, the old host never turns its boards back on by itself.** The new one may be running them
+  already, with the answer lost on the way. It waits for it, and a confirm sent again keeps the newest return key.
+- **A Cortex with a bucket switches by stopping.** Litestream runs above the server and watches the files the copy
+  replaces, so the new host exits with the restart code instead of starting again in-process. The host starts the
+  container again, and the image's entrypoint puts the copy in before Litestream opens anything. Litestream's state of
+  the data in use goes aside with it, so the copy is backed up afresh.
+- **Move back to a joined machine keeps that machine's sign-in.** The Cortex goes back onto its own data as it signed in
+  there (`cortex-sign-in.json` in the runner's data dir); only without that file, a computer's own Cortex, is it `local`.
+  A machine that keeps a copy a server left is offered to no other move.
+- **The runner's relay passes the move API only**: the hello and a move's own calls, each with its key. It goes past
+  the Cortex's guard, so anything else would open that Cortex to whoever reaches the runner's machine API.
 - **The wizard checks the sign-in form**, but the new host decides: the address has to be https, and every way but
   passkeys needs the owner's email.
 

@@ -52,6 +52,12 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
         void (async () => {
           const { port } = server;
           await server.close();
+          if (config.bucket) {
+            // Litestream, above this process, watches the files the copy replaces: the image's entrypoint puts the copy
+            // in before it starts it again, once the host has started the container again on this exit.
+            console.log(`[${BRAND.id}] stopping to start again on the server move's copy, with its backups`);
+            process.exit(RESTART_EXIT_CODE);
+          }
           // On the port it had: the old Cortex finds it there.
           server = await startServer({ ...config, port });
           server.onRestart(() => void shutdown(RESTART_EXIT_CODE));
