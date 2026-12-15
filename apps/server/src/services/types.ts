@@ -169,6 +169,12 @@ export interface ProjectsService {
   list(opts?: { includeArchived?: boolean }): Project[];
   get(id: string): Project;
   /**
+   * While it moves to another board (ADR 0040), every change to the project or its tasks is refused with `why`; null
+   * lets them through again. The move writes past it.
+   */
+  lockForMove(id: string, why: string | null): void;
+  lockedForMove(id: string): string | null;
+  /**
    * Finds a project by id, workspace path or repository. With autoCreate, an unknown path creates a project (title =
    * folder name) and a match on an archived project unarchives it. In the cloud only the id and the repository name
    * one: a path alone throws NEEDS_RUNNER. On a board a path wins, and a repository several projects have is refused

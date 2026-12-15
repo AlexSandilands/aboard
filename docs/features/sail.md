@@ -81,6 +81,10 @@ drops every candidate whose task doesn't resolve to on, using the task's own epi
 config, while `act` gets the task's effective config, epic keys included; a config key that changes what a `check`
 finds can't be tuned per epic.
 
+A project that [moves to another board](project-moves.md) takes its own and its epics' switches along, turned off there
+(built-in ones keep their last on-mode), with its Sail runs and their dedupe keys, so nothing reviewed is reviewed again.
+Its recurring rules arrive switched off, and custom automations it uses that the other board lacks arrive in Preview.
+
 ### Preview
 
 Preview is a per-automation dry run: try one new automation while the others keep working. `resolveSail` counts
@@ -452,6 +456,8 @@ for `task.sail === true` on top of its scope being on. The flag does nothing by 
 - Backups carry the column (the dump is `SELECT *` and the restore inserts by column name); a dump from before
   the column restores with every task at Default.
 - Agents can flag tasks but still can't change any Sail setting.
+- A task that [moves with its project](project-moves.md) to another board keeps its flag, unless the move drops a blocker of
+  it that isn't done: then the flag is turned off, so it can't start early.
 - On a [cloud board](cortex.md#approval) the flag isn't enough: the owner has to approve the task too, and the Sail
   section says whether they have. Start planned, task sessions, Review PRs, Fix PRs, the board's reviewer and
   custom agents leave an unapproved task alone until then.

@@ -12,7 +12,7 @@ the server's. With one board nothing shows that there could be more, apart from 
 
 | Where                                | What                                                                                  |
 | ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `<data dir>/server.sqlite`           | The list of boards, devices, machines (ADR 0038) and the server's settings (`SERVER_SETTINGS`) |
+| `<data dir>/server.sqlite`           | The list of boards, devices, machines (ADR 0038), the server's settings (`SERVER_SETTINGS`) and the journal of [project moves](project-moves.md) |
 | `<data dir>/data.sqlite`, and beside it | The first board: the one the server had before it could hold several               |
 | `<data dir>/boards/<id>/`            | Every other board, with the same files                                                |
 
@@ -24,6 +24,9 @@ file stops the start, and so does a list that can't be read: starting without it
 
 The first board's database keeps a copy of the devices and the server's settings, for a version from before this
 (`boards/mirror.ts`). The copy also notes what it held, so the next start can tell what an older version changed.
+
+A project moves from one board to another whole, with its tasks, and the board it leaves keeps a pointer per task
+([Moving a project](project-moves.md), ADR 0040). It is the one thing that writes to two boards.
 
 ### The boards of a running server
 

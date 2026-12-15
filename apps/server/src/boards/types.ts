@@ -2,6 +2,7 @@ import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoar
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
 import type { BoardMoves } from "./host.ts";
+import type { ProjectMoves } from "../projectMoves/index.ts";
 import type { ServerData } from "../services/core.ts";
 import type { AppSignInCodes } from "../services/appSignIn.ts";
 import type { FailureLimit } from "../services/failureLimit.ts";
@@ -80,6 +81,8 @@ export interface BoardScope extends ServerData {
   machines: SharedMachines;
   /** Moves of a board between this server and another (ADR 0037). */
   moves: () => BoardMoves;
+  /** Moves of a project from one board here to another (ADR 0040). */
+  projectMoves: () => ProjectMoves;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
 }

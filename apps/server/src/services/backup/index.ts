@@ -1,4 +1,5 @@
 import {
+  movedAwayText,
   taskNumberValue,
   readTaskNumberValue,
   TASK_BUNDLE_TABLES,
@@ -9,6 +10,7 @@ import {
   type TaskNumberValue,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import { pointerOf, pointersById } from "../../projectMoves/pointers.ts";
 import type { ApprovalsService } from "../approvals.ts";
 import type { Core } from "../core.ts";
 import { isOwner } from "../requester.ts";
@@ -95,6 +97,7 @@ export function createBackupService(
       const backup = upgradeDump(dump);
       const board = dumpBoard(db);
       const onBoard = new Map(board.tasks.map((b) => [String(b.task.id), bundleKey(b)]));
+      const movedAway = pointersById(db);
       const boardProjects = new Set(board.projects.map((p) => String(p.id)));
       const projectNames = new Map(
         [...backup.projects, ...board.projects].map((p) => [String(p.id), String(p.title)] as const),
@@ -117,6 +120,7 @@ export function createBackupService(
             projectName: projectNames.get(projectId) ?? null,
             projectOnBoard: boardProjects.has(projectId),
             change: current === undefined ? "missing" : "changed",
+            movedAway: current === undefined ? (movedAway.get(id) ?? null) : null,
           },
         ];
       });
@@ -155,6 +159,10 @@ export function createBackupService(
       if (!bundle || !wanted) throw new AppError("NOT_FOUND", `Task #${number} is not in this backup`);
       assertOwnRows(bundle);
       const taskId = String(bundle.task.id);
+      // A second copy here would put one task on two boards; its project's backup is the other board's to restore.
+      const moved = repos.tasks.getAny(taskId) ? null : pointerOf(db, taskId);
+      if (moved)
+        throw new AppError("CONFLICT", `${movedAwayText(moved)} It lives there now, so it isn't restored here.`);
       const events = current.logbook_entries.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event);
 
       return core.write((fx) => {

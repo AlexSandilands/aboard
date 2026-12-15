@@ -231,11 +231,12 @@ describe("setting the time zone", () => {
       filled: boolean;
       settings: { timeZone: string };
     }>;
-    expect(results.map((r) => [r.filled, r.settings.timeZone])).toEqual([
-      [true, LONDON],
-      [false, LONDON],
-    ]);
-    expect(localTimeZone()).toBe(LONDON);
+    // The two race: either may be handled first, and the other is told the zone is set already, and to what.
+    const winner = results.find((r) => r.filled)?.settings.timeZone;
+    expect([LONDON, NEW_YORK]).toContain(winner);
+    expect(results.filter((r) => r.filled)).toHaveLength(1);
+    expect(results.map((r) => r.settings.timeZone)).toEqual([winner, winner]);
+    expect(localTimeZone()).toBe(winner);
     // Changing it is something else.
     expect((await two.request("/api/settings", set(NEW_YORK))).status).toBe(200);
     expect(localTimeZone()).toBe(NEW_YORK);

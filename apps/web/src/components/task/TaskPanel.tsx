@@ -1,5 +1,12 @@
-import { storageKey, type Project, type TaskDetail } from "@repo/contracts";
-import { ClockIcon, FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
+import {
+  movedAwayMessage,
+  MovedAwayDetails,
+  storageKey,
+  type MovedAwayNow,
+  type Project,
+  type TaskDetail,
+} from "@repo/contracts";
+import { ArrowRightLeftIcon, ClockIcon, FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -260,6 +267,8 @@ export function TaskPanelContent({
   if (detail.isPending && !neverOpened) return <PanelSkeleton layout={layout} onClose={onClose} />;
   if (!detail.data) {
     const notFound = detail.error instanceof ApiError && detail.error.code === "NOT_FOUND";
+    const moved = notFound ? MovedAwayDetails.safeParse((detail.error as ApiError).details) : null;
+    if (moved?.success) return <MovedAwayNotice moved={moved.data.movedAway} onClose={onClose} />;
     return (
       <Empty>
         <EmptyHeader>
@@ -611,5 +620,35 @@ function HeldOfflineCallout({ task }: { task: TaskDetail }) {
     <div className="shrink-0 px-3 pt-2">
       <MachineOfflineCallout placement={placement} sail={task.sail === true} />
     </div>
+  );
+}
+
+/** An old link or number of a task whose project moved to another board: where it is now, and the way there. */
+function MovedAwayNotice({ moved, onClose }: { moved: MovedAwayNow; onClose: () => void }) {
+  const { now } = moved;
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ArrowRightLeftIcon />
+        </EmptyMedia>
+        <EmptyTitle>Moved to another board</EmptyTitle>
+        <EmptyDescription>{movedAwayMessage(moved)}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <div className="flex gap-2">
+          {now ? (
+            // Another board's page: a page load, as switching boards is.
+            <Button size="sm" onClick={() => window.location.assign(now.path)}>
+              Open it on {now.boardName}
+            </Button>
+          ) : null}
+          <Button size="sm" variant="outline" onClick={onClose}>
+            <XIcon />
+            Close
+          </Button>
+        </div>
+      </EmptyContent>
+    </Empty>
   );
 }

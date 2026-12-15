@@ -17,11 +17,14 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
 import { useCancelProjectWaiting, useDeleteProject, useUpdateProject } from "~/state/mutations";
+import { useBoards } from "~/state/boards";
 import { useBoard, useInCloud, useSettings } from "~/state/queries";
 import { ProjectReviewerRow } from "../agents/OperationsSection";
 import { FolderPicker } from "../FolderPicker";
 import { ProjectPlanSkillRow } from "../PlanSkillSection";
 import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
+import { MoveProjectDialog } from "../MoveProjectDialog";
+import { canMoveProject } from "../moveProject.logic";
 import { useSettingsScope } from "../SettingsScope";
 import {
   SettingsGroup,
@@ -53,6 +56,10 @@ const ProjectIconPickerDialog = lazy(() =>
 export function ProjectSettingsPage() {
   const board = useBoard();
   const { project, projects } = useSettingsScope();
+  const boards = useBoards().data;
+  // Held here, not in the project's sections: once it has moved the project is gone from this board, and the dialog
+  // still says how the move went.
+  const [moving, setMoving] = useState<Project | null>(null);
   return (
     <>
       <SettingsTopBar group="project" />
@@ -84,15 +91,17 @@ export function ProjectSettingsPage() {
         ) : (
           // Keyed so per-project drafts (the name field, the folder browser) start fresh on a switch.
           <EditingControls key={project.id} className="space-y-8">
-            <ProjectSections project={project} />
+            <ProjectSections project={project} onMove={boards ? () => setMoving(project) : null} />
           </EditingControls>
         )}
       </SettingsScroller>
+      {moving && boards ? <MoveProjectDialog project={moving} list={boards} onClose={() => setMoving(null)} /> : null}
     </>
   );
 }
 
-function ProjectSections({ project }: { project: Project }) {
+/** `onMove`: null when it can't move to another board. */
+function ProjectSections({ project, onMove }: { project: Project; onMove: (() => void) | null }) {
   const updateProject = useUpdateProject();
   const inCloud = useInCloud();
   const deleteProject = useDeleteProject();
@@ -103,6 +112,8 @@ function ProjectSections({ project }: { project: Project }) {
   const [browsing, setBrowsing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const board = useBoard();
+  const boards = useBoards().data;
+  const movable = onMove !== null && canMoveProject(boards, board.data?.generalProjectId === project.id);
   const settings = useSettings().data;
   const taskCount = board.data?.tasks.filter((t) => t.projectId === project.id).length ?? 0;
   const held = heldInProject(board.data?.tasks ?? [], project.id);
@@ -292,6 +303,18 @@ function ProjectSections({ project }: { project: Project }) {
               </Button>
             }
           />
+          {movable ? (
+            <SettingsRow
+              id="project.danger-zone.move"
+              title="Move to another board"
+              description="Moves the project and all of its tasks to another board of this server, or to a new one."
+              control={
+                <Button size="sm" variant="outline" disabled={!!waiting} onClick={() => onMove?.()}>
+                  Move…
+                </Button>
+              }
+            />
+          ) : null}
           <SettingsRow
             id="project.danger-zone.delete"
             title="Delete project"

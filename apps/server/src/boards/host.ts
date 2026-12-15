@@ -40,6 +40,7 @@ import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktre
 import { moveRefusals, refusalText } from "../moves/checks.ts";
 import { createComputerMoves } from "../moves/computerSide.ts";
 import { createCortexMoves } from "../moves/cortexSide.ts";
+import { createProjectMoves, type ProjectMoves } from "../projectMoves/index.ts";
 import { partsDir, partsFolders, removeParts } from "../moves/parts.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/appSignIn.ts";
 import { createFailureLimit, type FailureLimit } from "../services/failureLimit.ts";
@@ -110,6 +111,8 @@ export interface BoardHost extends Boards {
   moving: MovingBoards;
   /** The moves themselves: a computer's, which it drives, or a cloud server's, which answers. */
   moves: BoardMoves;
+  /** Moves of a project from one board here to another (ADR 0040). */
+  projectMoves: ProjectMoves;
 }
 
 export interface BoardMoves {
@@ -319,6 +322,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     priceList,
     machines,
     moves: () => host.moves,
+    projectMoves: () => host.projectMoves,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -571,6 +575,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const host: BoardHost = {
     moving,
     moves: { computer: null, cortex: null },
+    projectMoves: null as unknown as ProjectMoves,
     store,
     config,
     failedSignIns,
@@ -855,6 +860,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             port: () => config.port,
           }),
         };
+  host.projectMoves = createProjectMoves(host, {
+    log,
+    ...(overrides?.projectMoveCrash ? { crash: overrides.projectMoveCrash } : {}),
+  });
   moving.onRestoreMoving = (id) => {
     host.moves.computer?.restoredWhileMoving(id);
     host.moves.cortex?.restoredWhileMoving(id);
@@ -862,6 +871,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   try {
     prepare();
+    // Before any board starts its work: a project a stopped move left on two boards, or half on one, is settled.
+    host.projectMoves.recover();
   } catch (error) {
     for (const runtime of runtimes.values()) shut(runtime);
     store.close();

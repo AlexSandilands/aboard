@@ -10,6 +10,7 @@ import {
 } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -26,6 +27,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { api } from "~/lib/api";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { movedAwayBoards, movedAwayNote, movedAwayWarning } from "./restoreDialog.logic";
 
 type Tab = "tasks" | "board";
 
@@ -201,7 +203,7 @@ function TasksTab({ diff, loading, source }: { diff: BackupDiff | undefined; loa
                 aria-label={`Restore #${task.number}`}
                 className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
                 checked={selected.has(task.number)}
-                disabled={!task.projectOnBoard || restore.isPending}
+                disabled={!task.projectOnBoard || Boolean(task.movedAway) || restore.isPending}
                 onChange={(event) => toggle(task.number, event.currentTarget.checked)}
               />
               <span className="flex min-w-0 flex-1 flex-col">
@@ -210,8 +212,9 @@ function TasksTab({ diff, loading, source }: { diff: BackupDiff | undefined; loa
                 </span>
                 <span className="text-muted-foreground">
                   {task.change === "missing" ? "Missing" : "Changed"} · {task.projectName ?? "Unknown project"}
-                  {task.projectOnBoard ? "" : " (not on the board)"}
+                  {task.projectOnBoard || task.movedAway ? "" : " (not on the board)"}
                 </span>
+                {task.movedAway ? <span className="text-muted-foreground">{movedAwayNote(task.movedAway)}</span> : null}
                 {result ? (
                   <span className={result.ok ? "text-success-foreground" : "text-destructive-foreground"}>
                     {result.ok ? `Restored as #${result.boardNumber}` : result.error}
@@ -268,6 +271,7 @@ function BoardTab({ diff, source, onDone }: { diff: BackupDiff | undefined; sour
     );
   }
   const needsChoice = diff?.otherMachine === true;
+  const elsewhere = diff ? movedAwayBoards(diff.tasks) : [];
   return (
     <div className="flex flex-col gap-3">
       <p>
@@ -279,6 +283,11 @@ function BoardTab({ diff, source, onDone }: { diff: BackupDiff | undefined; sour
         The board as it is now is first copied beside the database as{" "}
         <span className="font-mono">.before-restore-…</span>, so the restore can be undone by hand.
       </p>
+      {elsewhere.length > 0 ? (
+        <Alert variant="warning">
+          <AlertDescription>{movedAwayWarning(elsewhere)}</AlertDescription>
+        </Alert>
+      ) : null}
       {needsChoice ? (
         <div className="flex flex-col gap-2">
           <p>{diff.folder}/ is another machine's backup. Is this the same board on new hardware?</p>

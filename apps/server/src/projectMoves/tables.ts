@@ -1,0 +1,89 @@
+// What a move of a project to another board (ADR 0040) does with each table of a board. Every table is in this list: a
+// test fails for one that isn't, so a new table is sorted when it is made.
+
+export type TableRule =
+  /** The project's rows, or its tasks', go along and leave the board. */
+  | "moves"
+  /** The board's own, and stays; what the project uses of it is copied over where the other board lacks it. */
+  | "copied"
+  /** The board's own, and stays. */
+  | "stays";
+
+export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
+  projects: "moves",
+  tasks: "moves",
+  plan_phases: "moves",
+  plan_steps: "moves",
+  task_links: "moves",
+  task_attachments: "moves",
+  task_labels: "moves",
+  task_reviews: "moves",
+  review_findings: "moves",
+  attention_dismissals: "moves",
+  // Between two tasks that move; one with a task that stays is dropped.
+  task_relations: "moves",
+  logbook_entries: "moves",
+  notifications: "moves",
+  task_imports: "moves",
+  task_session_requests: "moves",
+  // The project's own; one of no project that a task or recurring task uses is copied.
+  task_templates: "moves",
+  sail_recurring: "moves",
+  // The project's and its epics' switches.
+  sail_settings: "moves",
+  sail_runs: "moves",
+  sail_auto_pauses: "moves",
+  sail_machines: "moves",
+  sail_work: "moves",
+  repo_pr_reviews: "moves",
+  // What a machine knows of tasks it lost or was replaced on: the machine works for both boards (ADR 0038).
+  lost_holds: "moves",
+  replaced_holds: "moves",
+  // Usage of the sessions and threads only the project's tasks link, and of its runs.
+  session_usage: "moves",
+  session_usage_cursor: "moves",
+  session_usage_thread: "moves",
+
+  label_colors: "copied",
+  sail_custom: "copied",
+
+  // Held tasks are taken back before a move, so none of the project's is in these.
+  task_holds: "stays",
+  held_edits: "stays",
+  held_intents: "stays",
+  // A runner's: a board has none.
+  working_copies: "stays",
+  change_log: "stays",
+  applied_edits: "stays",
+  copied_projects: "stays",
+  runner_state: "stays",
+  // A cloud board's Any machine (ADR 0039): its own pick for a task is of no use to the other board, which picks again
+  // when the task next starts (deleting the task drops it, as a transfer does); and each machine's time online here.
+  machine_picks: "stays",
+  machine_uptime: "stays",
+  // Moves through a git backup: what this board's folder in the repository says, read by other machines.
+  task_transfers: "stays",
+  applied_transfers: "stays",
+  // Moves of projects: each board's own record, and its pointers.
+  project_moves: "stays",
+  moved_tasks: "stays",
+  settings: "stays",
+  counters: "stays",
+  fleet: "stays",
+  fleet_sync: "stays",
+  fleet_tokens: "stays",
+  fleet_pairing_codes: "stays",
+  devices: "stays",
+  oauth_clients: "stays",
+  oauth_codes: "stays",
+  connector_grants: "stays",
+  connector_tokens: "stays",
+  secrets: "stays",
+  image_copies: "stays",
+  sail_digests: "stays",
+  sail_drafts: "stays",
+  suggestions: "stays",
+  social_posts: "stays",
+  migrations: "stays",
+  sqlite_sequence: "stays",
+};
