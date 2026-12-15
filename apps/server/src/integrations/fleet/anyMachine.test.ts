@@ -104,6 +104,36 @@ async function setup() {
   return { ...pair, project, task, pick, start, askGoAhead, startSession, processes, addSpare };
 }
 
+/** One pass of a cloud board's Start planned, as its engine runs it, with nothing started on the board itself. */
+function sailPass(board: Awaited<ReturnType<typeof setup>>["board"]) {
+  const s = board.services;
+  const { fleet, fleetSync } = board.integrations;
+  const pick = (taskId: string, roomOf?: (machineId: string) => number) =>
+    pickFor(s, fleet, taskId, new Date(), roomOf);
+  const sail = createSailEngine({
+    services: () => s,
+    bus: board.bus,
+    runner: handOverFirst(
+      { services: () => s, sync: fleetSync, runsSail: () => true, pick },
+      { start: () => Promise.reject(new Error("nothing starts here")) },
+    ),
+    placement: cloudPlacement(
+      boardPlacement(
+        () => s,
+        () => true,
+      ),
+      (taskId) => canTakeNow(s, fleet, taskId),
+      { services: () => s, pick, takesWork: () => true },
+    ),
+    log: { warn: () => {} },
+  });
+  const pass = async () => {
+    await sail.pass();
+    await sail.idle();
+  };
+  return pass;
+}
+
 describe("Any machine on a cloud board", () => {
   it("picks the machine as Start planned starts the task, and the machine asks before it first starts it", async () => {
     const { board, runner, machine, task, start, askGoAhead } = await setup();
@@ -178,35 +208,12 @@ describe("Any machine on a cloud board", () => {
   it("gives a machine no more tasks than it has room for in one pass of Start planned", async () => {
     const { board, machine, project, task } = await setup();
     const s = board.services;
-    const { fleet, fleetSync } = board.integrations;
     const other = asOwner(() => s.tasks.create({ projectId: project.id, title: "And this", plan: PLAN }));
     asOwner(() => s.tasks.setRunOn(other.id, ANY_MACHINE, "user"));
     for (const t of [task, other]) asOwner(() => s.tasks.update(t.id, { sail: true }, "user"));
     s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
     s.sail.setMachineLimits(machine.id, { maxConcurrent: 1 });
-    const pick = (taskId: string, roomOf?: (machineId: string) => number) =>
-      pickFor(s, fleet, taskId, new Date(), roomOf);
-    const sail = createSailEngine({
-      services: () => s,
-      bus: board.bus,
-      runner: handOverFirst(
-        { services: () => s, sync: fleetSync, runsSail: () => true, pick },
-        { start: () => Promise.reject(new Error("nothing starts here")) },
-      ),
-      placement: cloudPlacement(
-        boardPlacement(
-          () => s,
-          () => true,
-        ),
-        (taskId) => canTakeNow(s, fleet, taskId),
-        { services: () => s, pick, takesWork: () => true },
-      ),
-      log: { warn: () => {} },
-    });
-    const pass = async () => {
-      await sail.pass();
-      await sail.idle();
-    };
+    const pass = sailPass(board);
     await pass();
     const held = [task, other].filter((t) => s.holds.get(t.id));
     expect(held.length).toBe(1);
@@ -215,6 +222,22 @@ describe("Any machine on a cloud board", () => {
     expect(s.sail.runsForTask(waiting.id)).toEqual([]);
     await pass();
     expect(s.holds.get(waiting.id)).toBeNull();
+  });
+
+  it("leaves a task no machine can take in Planned, spending no attempt, and starts it once one can", async () => {
+    const { board, machine, project, task, link } = await setup();
+    const s = board.services;
+    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
+    s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
+    const pass = sailPass(board);
+    await link(false);
+    await pass();
+    expect(s.sail.runsForTask(task.id)).toEqual([]);
+    expect(s.tasks.summary(task.id)).toMatchObject({ status: "planned", hold: null, attention: [] });
+    expect(board.integrations.machinePickNow(task.id)).toMatchObject({ machineId: null, reason: "engine is offline" });
+    await link(true);
+    await pass();
+    expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
   });
 
   it("leaves the task waiting, the attempt not spent, when no machine can take it", async () => {

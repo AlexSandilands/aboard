@@ -143,9 +143,12 @@ export function machineLine(ctx: AppContext, task: TaskSummary): string | null {
     return `Machine: ${machineName}, picked by the board as it started the task on Any machine (${whose}${picked.reason}). ${change}`;
   }
   if (any) {
+    // Why it waits, when no machine could take it now: what the user needs to fix, not something to choose around.
+    const now = ctx.integrations.machinePickNow(task.id);
+    const waits = now && !now.machineId ? ` It waits, as no machine can take it now: ${now.reason}.` : "";
     return (
       `Machine: Any machine (${whose}the board picks a ready machine with room when Sail or a session starts the task, ` +
-      `and stays on the board until then. ${change}`
+      `and stays on the board until then. ${change}${waits}`
     );
   }
   if (!machineName) return null;

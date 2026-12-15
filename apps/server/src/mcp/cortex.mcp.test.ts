@@ -138,9 +138,10 @@ describe("MCP on a cloud server", () => {
       const created = await call("create_task", { repository, title: "First", phases, machine: "any" });
       expect(runOnOf("#1")).toBe("any");
       expect(created.text).not.toContain("No machine");
-      expect((await call("get_task", { task: "#1" })).text).toContain(
-        "Machine: Any machine (the user's choice; the board picks a ready machine with room",
-      );
+      const got = (await call("get_task", { task: "#1" })).text;
+      expect(got).toContain("Machine: Any machine (the user's choice; the board picks a ready machine with room");
+      // bridge is offline, so it says why the task waits.
+      expect(got).toContain("It waits, as no machine can take it now: bridge is offline.");
 
       await call("create_epic", { repository, title: "Epic" });
       await call("create_task", { repository, title: "In it", phases, epic: "#2" });

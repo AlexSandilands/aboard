@@ -73,7 +73,7 @@ describe("pickMachine: who can't be picked", () => {
     ]);
     expect(pick).toEqual({
       machineId: null,
-      reason: "No machine can take it now: devbox is offline; laptop has no free slot",
+      reason: "devbox is offline; laptop has no free slot",
       skipped: [
         { id: "id-devbox", name: "devbox", skip: "wait", detail: "devbox is offline" },
         { id: "id-laptop", name: "laptop", skip: "full", detail: "laptop has no free slot" },
@@ -83,7 +83,7 @@ describe("pickMachine: who can't be picked", () => {
 
   it("gives the one reason when there is one machine, and says so when there are none", () => {
     expect(pickMachine([machine("devbox", { freeSlots: 0 })]).reason).toBe("devbox has no free slot");
-    expect(pickMachine([]).reason).toBe("No machine works for this board yet");
+    expect(pickMachine([]).reason).toBe("no machine works for this board yet");
   });
 });
 

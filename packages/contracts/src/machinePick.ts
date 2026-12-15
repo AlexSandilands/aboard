@@ -125,9 +125,8 @@ function reasonOf(winner: PickCandidate, next: PickCandidate | undefined): strin
 
 /** Why none of `skipped` can take the task, in a sentence. */
 function noneReason(skipped: Array<{ name: string; detail: string }>): string {
-  if (skipped.length === 0) return "No machine works for this board yet";
-  if (skipped.length === 1) return skipped[0]!.detail;
-  return `No machine can take it now: ${skipped.map((s) => s.detail).join("; ")}`;
+  if (skipped.length === 0) return "no machine works for this board yet";
+  return skipped.map((s) => s.detail).join("; ");
 }
 
 /**
