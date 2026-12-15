@@ -395,6 +395,20 @@ describe("moving back", () => {
     const moving = fresh.now().host.moving.contextOf(fresh.now().host.defaultId())!;
     moving.services.tasks.update(task.id, { title: "Changed on the new host" }, "owner");
 
+    // A first try the owner cancels: Move back is still open after it, with the same return key.
+    const first = await there.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "back" } },
+    });
+    await there.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${first.move.id}/cancel`, { method: "POST" });
+    await until(there, "cancelled");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "archived"),
+    ).toBe(true);
+
     const back = await there.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
       method: "POST",
       json: { target: { kind: "back" } },

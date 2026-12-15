@@ -18,6 +18,7 @@ import type { BoardFetch } from "../boards/host.ts";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
 import type { Config } from "../config.ts";
 import { AppError } from "../errors.ts";
+import { isServerMoveApiPath } from "../http/movePaths.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { RunningServer } from "../server.ts";
@@ -217,6 +218,14 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
     },
 
     async relay(request, path) {
+      // The move API only: the call goes past the Cortex's guard, and only the move's key may open what it reaches.
+      // Whoever reaches this runner's machine API (its server, a pairing token) gets nothing else of that Cortex.
+      if (!isServerMoveApiPath(path)) {
+        return Response.json(
+          { error: { code: "NOT_FOUND", message: "Only the server move's calls pass here" } },
+          { status: 404 },
+        );
+      }
       // The Cortex this runner started for the move, or, for a runner inside a Cortex, that one (a Move back to it).
       const target = hosted ? hosted.server.fetch : (deps.cortexHere?.() ?? null);
       if (!target) {

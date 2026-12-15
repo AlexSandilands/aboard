@@ -81,3 +81,32 @@ describe("the copy a server left when it moved away", () => {
     expect((await machine.info()).dataDir).toBe("empty");
   });
 });
+
+describe("the relay to the Cortex here", () => {
+  it("passes the move API only, never the rest of that Cortex", async () => {
+    const reached: string[] = [];
+    const machine = createServerMoveHosting({
+      runnerHome: temp("runner"),
+      cortexConfig: () => serverConfig({ role: "cortex", homeDir: temp("cortex"), port: 4400 }),
+      start: () => Promise.reject(new Error("no Cortex starts in these tests")),
+      switchToCortex: () => {},
+      cortexHere: () => (request) => {
+        reached.push(new URL(request.url).pathname);
+        return Response.json({ ok: true });
+      },
+      log: quiet,
+      now: () => new Date(),
+    });
+    const relay = (path: string, method = "GET") =>
+      machine.relay(new Request(`http://runner.test/fleet/server-move/relay${path}`, { method }), path);
+
+    const refused = ["/api/tasks", "/mcp", "/server-moves/back", "/server-moves/short/build", "/api/server-moves"];
+    const statuses = await Promise.all(refused.map(async (path) => [path, (await relay(path, "POST")).status]));
+    expect(statuses).toEqual(refused.map((path) => [path, 404]));
+    expect(reached).toEqual([]);
+
+    expect((await relay("/server-moves/hello")).status).toBe(200);
+    expect((await relay("/server-moves/abcdefgh12345678/build", "POST")).status).toBe(200);
+    expect(reached).toEqual(["/server-moves/hello", "/server-moves/abcdefgh12345678/build"]);
+  });
+});

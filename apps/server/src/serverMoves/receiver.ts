@@ -266,9 +266,19 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     };
     store.write(() => {
       for (const old of store.serverMoves.all("to")) {
+        // Every Move back comes with the same return key: an earlier try with it (cancelled, refused, rolled back) lets
+        // go of it, so the key opens this one alone.
+        const keyHash = old.keyHash === input.keyHash ? null : old.keyHash;
         if (old.state === "allowed" || old.state === "built") {
-          store.serverMoves.put({ ...old, state: "cancelled", data: { ...old.data, why: "Another move replaced it" } });
+          store.serverMoves.put({
+            ...old,
+            state: "cancelled",
+            keyHash,
+            data: { ...old.data, why: "Another move replaced it" },
+          });
           rmSync(serverMoveDir(config.homeDir, old.id), { recursive: true, force: true });
+        } else if (keyHash !== old.keyHash) {
+          store.serverMoves.put({ ...old, keyHash });
         }
       }
       store.serverMoves.put(move);
