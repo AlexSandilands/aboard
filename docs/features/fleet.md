@@ -1595,7 +1595,8 @@ goes with the machine's `released` entry, or once the machine no longer lists th
 
 `integrations/stopTask.ts` ends what works on a task on this computer and answers what it stopped and what it couldn't
 (`StoppedWork`). A give-up uses it, and `POST /fleet/tasks/:id/stop` alone, which leaves the task held
-(`fleetSync.stopHeld` on the board; no button calls it yet).
+(`fleetSync.stopHeld` on the board). On a Cortex the connected app's `stop_task` calls it, once it has turned Sail off for
+the task ([cortex.md](cortex.md#what-the-app-is-offered)); no button does yet.
 
 | What | How it is stopped |
 | ---- | ----------------- |

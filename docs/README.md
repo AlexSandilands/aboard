@@ -48,6 +48,7 @@ files under each app.
 - [Digest of what changed](guide/digest.md): a daily summary of the board, plain or written by an agent
 - [Importing issues](guide/importing-issues.md): a task from a ticket or GitHub issue URL
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
+- [Connecting an assistant app](guide/connect-an-app.md): adding a board in the cloud to Claude, ChatGPT or another app you talk to
 - [Local review](guide/local-review.md): turning on the review loop
 - [Your Fleet](guide/fleet.md): running tasks on other machines, adding a machine over SSH or by a pairing code, logins, routes, updates
 - [Hosting a board in the cloud](guide/hosting.md): Cortex on Railway or any machine with Docker, sign-in, machines, Sail, backups, upgrading
