@@ -69,8 +69,10 @@ carries on:
 | `waiting`      | The new host can't be reached: asked again, less often each time                                                               |
 
 The new host (`serverMoves/receiver.ts`) keeps its own row: `allowed`, `built`, `switching`, `arrived` (running on the
-copy, read-only until confirmed), `on`, `rolled-back`, `cancelled`. A move not built within the hour is cancelled there,
-and its copy deleted.
+copy, read-only until confirmed), `on`, `rolled-back`, `cancelled`. A move copies while the old Cortex keeps sending: the
+owner's allow gives it an hour, each manifest, part or secrets the old one sends moves the deadline to half an hour on,
+and a built copy waits two hours for the switch, as the owner may still be putting its address in front of it. A move
+that runs out of time is cancelled there, and its copy deleted (`copyUntil`, `keepCopying` in `receiver.ts`).
 
 ### A joined machine as the target
 

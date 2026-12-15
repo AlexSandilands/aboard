@@ -71,6 +71,10 @@ interface PendingCode {
 }
 
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
+/** How long a copy waits for the old Cortex's next step before it is cancelled. */
+const COPY_IDLE_MS = 30 * 60_000;
+/** How long a built copy waits for the switch, which may wait for the owner to put the address in front of it. */
+const BUILT_FOR_MS = 2 * 60 * 60_000;
 /** Right after a rollback, how often and how long machines that hadn't connected here yet are tried again. */
 const SEND_BACK_EVERY_MS = 2_000;
 const SEND_BACK_FOR_MS = 60_000;
@@ -220,8 +224,21 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
   };
   const copying = (move: ServerMoveRecord) => {
     if (Date.parse(dataOf(move).copyUntil) <= now().getTime()) {
-      throw new AppError("CONFLICT", "The move's hour is over. Start it again on the old Cortex.");
+      throw new AppError(
+        "CONFLICT",
+        "The move waited too long for the old Cortex, and was cancelled here: start it again there",
+      );
     }
+  };
+  /**
+   * The copy goes on while the old Cortex keeps sending: each step it takes moves the deadline on, so a big server on a
+   * slow line has the time it needs, and one that stops is cancelled half an hour later. Saved at most once a minute.
+   */
+  const keepCopying = (move: ServerMoveRecord, forMs: number): void => {
+    const current = fresh(move);
+    const until = now().getTime() + forMs;
+    if (until - Date.parse(dataOf(current).copyUntil) < 60_000) return;
+    save(current, { data: { ...dataOf(current), copyUntil: new Date(until).toISOString() } });
   };
   const manifestOf = (move: ServerMoveRecord): ServerMoveManifest => {
     const manifest = dataOf(move).manifest;
@@ -438,6 +455,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       const unchanged = before && JSON.stringify(before.files) === JSON.stringify(parsed.files);
       if (before && !unchanged) removeIncoming(dir(move));
       const next = save(fresh(move), { data: { ...dataOf(fresh(move)), manifest: parsed } });
+      keepCopying(next, COPY_IDLE_MS);
       return stillMissing(dir(next), parsed);
     },
 
@@ -445,6 +463,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       requireState(move, "allowed");
       copying(move);
       writePart(dir(move), manifestOf(move), fileIndex, index, bytes);
+      keepCopying(move, COPY_IDLE_MS);
     },
 
     secrets(move, secrets) {
@@ -452,6 +471,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       copying(move);
       mkdirSync(dir(move), { recursive: true });
       writePrivateJson(join(dir(move), "secrets.json"), ServerMoveSecrets.parse(secrets));
+      keepCopying(move, COPY_IDLE_MS);
     },
 
     build(move) {
@@ -472,7 +492,10 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       }
       removeIncoming(dir(move));
       logInfo(log, "server-moves", `built the copy from ${dataOf(move).from} apart, and checked it`);
-      return receiver.status(save(fresh(move), { state: "built" }));
+      // The switch has a window of its own: the owner may still be putting the new address in front of it.
+      const built = save(fresh(move), { state: "built" });
+      keepCopying(built, BUILT_FOR_MS);
+      return receiver.status(fresh(built));
     },
 
     commit(move) {
@@ -590,7 +613,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         const data = dataOf(move);
         if ((move.state === "allowed" || move.state === "built") && Date.parse(data.copyUntil) <= at) {
           try {
-            receiver.cancel(move, "It wasn't finished within the hour");
+            receiver.cancel(move, "Nothing came from the old Cortex for too long");
           } catch (error) {
             log.warn(`[server-moves] couldn't cancel a move that ran out of time: ${messageOf(error)}`);
           }

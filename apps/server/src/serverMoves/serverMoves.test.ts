@@ -500,6 +500,26 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
+  it("goes on past an hour while the parts keep coming, as a big server on a slow line does", async () => {
+    let clock = Date.now();
+    let parts = 0;
+    // Each part takes twenty minutes on the new host's clock.
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (init?.method === "PUT" && /\/files\/\d+\/\d+$/.test(url)) {
+        parts += 1;
+        clock += 20 * 60_000;
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex({ now: () => new Date(clock) })]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    expect(parts * 20).toBeGreaterThan(60);
+  }, 45_000);
+
   it("refuses a Cortex that isn't empty, and changes nothing", async () => {
     const [old, full] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());

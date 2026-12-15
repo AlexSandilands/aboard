@@ -44,8 +44,9 @@ it runs on, and a passkey is bound to the address it was made at.
   `/auth/server-move` with a challenge, a state and its own address. The new Cortex asks its signed-in owner, names the
   address the move comes from and says to allow it only if the owner just asked for it there, and sends the browser
   back to that address with a code good once for a minute. The old Cortex trades the code and its secret for the key.
-- **The key opens only `/server-moves/<that move>/`**, copies for an hour, and then only finishes, rolls back or says
-  where the move stands, for a week. No device's credential opens those paths.
+- **The key opens only `/server-moves/<that move>/`**, copies while the old Cortex keeps sending (an hour from the
+  allow, each step half an hour on, two hours for the switch once built, so a big server on a slow line fits), and then
+  only finishes, rolls back or says where the move stands, for a week. No device's credential opens those paths.
 
 ### In what order
 
