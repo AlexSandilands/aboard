@@ -186,6 +186,8 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     expect(cortex.localRunner!.server()).toBeNull();
     expect(runnerDevices(cortex)).toEqual([]);
     expect(createConnectionFile(homes.runner).read()).toBeNull();
+    const again = await start(serverConfig({ role: "runner", homeDir: homes.runner }));
+    expect(again.ctx.services.fleetAuth.pairings().map((p) => p.board.name)).toEqual(["bridge"]);
   });
 
   it("starts none beside a runner that already runs in its data dir", async () => {

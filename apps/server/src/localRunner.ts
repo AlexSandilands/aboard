@@ -1,5 +1,7 @@
+import { existsSync } from "node:fs";
 import { BRAND, SERVER_LAUNCHER_NAME } from "@repo/contracts";
 import { localRunnerConfig, type Config, type LocalRunnerConfig } from "./config.ts";
+import { createContext } from "./context.ts";
 import { createConnectionFile, type StoredConnection } from "./integrations/fleet/connectionFile.ts";
 import { joinBoard as joinBoardAt } from "./integrations/fleet/join.ts";
 import { boardAddress } from "./integrations/fleetClient.ts";
@@ -116,6 +118,15 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       const config = localRunnerConfig(deps.cortex, deps.runner);
       const plan = connectionPlan();
       if ("elsewhere" in plan) throw new Error(plan.elsewhere);
+      // A board paired with this home over SSH keeps no connection file: its pairing is in the runner's database.
+      // Serving it from here would run that board's tasks, so step aside as for a connection elsewhere, before it starts.
+      const paired = "join" in plan ? pairedBoard(config) : null;
+      if (paired) {
+        throw new Error(
+          `This computer's runner (${config.homeDir}) is paired with ${paired}, so ${BRAND.name} starts none of its ` +
+            `own. Unpair it (\`${SERVER_LAUNCHER_NAME} pair revoke --all\`) and start Cortex again to use it here.`,
+        );
+      }
       // Started on another port this time: the same credential, at the address it has now.
       const address = boardAddress(cortexUrl());
       if ("keep" in plan && plan.keep.url !== address) {
@@ -127,16 +138,6 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
         await started.close();
         state = "off";
         return;
-      }
-      // A board paired with this home over SSH keeps no connection file: its pairing is in the runner's database.
-      // Serving it from here would run that board's tasks, so step aside as for a connection elsewhere.
-      const [paired] = "join" in plan ? started.ctx.services.fleetAuth.pairings() : [];
-      if (paired) {
-        await started.close();
-        throw new Error(
-          `This computer's runner (${config.homeDir}) is paired with ${paired.board.name}, so ${BRAND.name} starts ` +
-            `none of its own. Unpair it (\`${SERVER_LAUNCHER_NAME} pair revoke --all\`) and start Cortex again to use it here.`,
-        );
       }
       server = started;
       log.info(`[runner] running this computer's tasks on ${started.url} (data: ${config.homeDir})`);
@@ -169,4 +170,16 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       await current?.close();
     },
   };
+}
+
+/** The board a runner in this home is paired with, read from its database without starting it, as `connect` reads it. */
+function pairedBoard(config: Config): string | null {
+  // A home with no database has no pairing, and opening one would make it.
+  if (!existsSync(config.dbPath)) return null;
+  const ctx = createContext({ ...config, pollers: false });
+  try {
+    return ctx.services.fleetAuth.pairings()[0]?.board.name ?? null;
+  } finally {
+    ctx.db.close();
+  }
 }
