@@ -527,7 +527,7 @@ describe("a Cortex with local sign-in", () => {
     const elsewhere = { host: "engine.tailnet.ts.net:4317" };
     const page = await ask("/", { peer, headers: { ...elsewhere, accept: "text/html" } });
     expect(page.status).toBe(403);
-    expect(await page.text()).toContain("SIGN_IN=workos");
+    expect(await page.text()).toContain("SIGN_IN=passkey, tailscale, oidc or workos");
     expect((await ask("/api/board", { peer, headers: elsewhere })).status).toBe(403);
     expect((await ask("/mcp", { peer, method: "POST", headers: elsewhere })).status).toBe(403);
     // A machine joins with a code from anywhere it reaches the server, by any name.

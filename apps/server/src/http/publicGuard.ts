@@ -263,7 +263,7 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
 /** What a browser on another computer is told by a server with `local` sign-in: the providers that would let it in. */
 const otherComputerRefusal = (): string =>
   "This server lets in its own computer only, and has no sign-in for another. To open it from here, start it " +
-  `with ${brandEnv("SIGN_IN")}=workos. An agent or a machine here needs a credential from it.`;
+  `with ${brandEnv("SIGN_IN")}=passkey, tailscale, oidc or workos. An agent or a machine here needs a credential from it.`;
 
 /** The Host a call on this computer may name a `local` Cortex by: the localhost guard's names, at its port. */
 const localHosts = (port: number): Set<string> =>
