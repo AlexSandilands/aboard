@@ -11,6 +11,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
+import { pastedMcpName } from "~/lib/serverRole";
 import {
   ChevronDownIcon,
   ClipboardCopyIcon,
@@ -30,7 +31,7 @@ import { copyPrompt } from "~/components/task/InlineInput";
 import { useRunOn } from "~/components/task/RunOn";
 import { sessionMachine } from "~/components/task/runOn.logic";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
-import { CLOUD_SESSION_HINT, cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
+import { cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
 import { canStartProjectT3Thread } from "./handoff.logic";
 import { t3InMenus } from "./machineT3.logic";
 import { useHeldT3Entry } from "./useHeldT3Entry";
@@ -79,6 +80,7 @@ export function copyHandoffPrompt(
     boardUrl: boardUrl(),
     mode,
     epicBranch,
+    mcpName: pastedMcpName(),
     ...(modelSettings ? { modelTiers: modelSettings.modelTiers, modelProfiles: modelSettings.modelProfiles } : {}),
   });
   copyPrompt(
@@ -95,7 +97,7 @@ export function copyHandoffPrompt(
 
 /** Copies the project's "Suggest epics" prompt (see suggestEpicsPrompt). */
 export function copySuggestEpicsPrompt(project: Pick<Project, "id" | "title">) {
-  copyPrompt(suggestEpicsPrompt({ project, boardUrl: boardUrl() }), "prompt");
+  copyPrompt(suggestEpicsPrompt({ project, boardUrl: boardUrl(), mcpName: pastedMcpName() }), "prompt");
 }
 
 /**
@@ -236,7 +238,7 @@ function HintedItem({ icon, label, hint }: { icon: ReactNode; label: string; hin
 
 /** Copies a short pointer to the task (see taskReferenceLine), for a new session on any task status. */
 export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "title">) {
-  copyPrompt(taskReferenceLine({ task, boardUrl: boardUrl() }), `${BRAND.id} link`);
+  copyPrompt(taskReferenceLine({ task, boardUrl: boardUrl(), mcpName: pastedMcpName() }), `${BRAND.id} link`);
 }
 
 /**
@@ -260,7 +262,8 @@ export function HandoffMenu({
   const runOn = useRunOn(task);
   const sessionOn = sessionMachine(runOn.placement);
   const inCloud = useInCloud();
-  const { clis: taskClis, machine } = useTaskHandoffClis({ hold: inCloud ? null : sessionOn });
+  // In the cloud a session starts only on that machine, which starts it by itself in tmux there.
+  const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn, inCloud });
   // What custom hand-offs and the prefetch go by: the CLIs a session can start in.
   const sessionClis = taskClis.filter((cli) => !cli.unavailable).map((cli) => cli.harness);
   // A held task's thread starts in its machine's T3 Code, whatever the board's own (HeldT3Item).
@@ -319,11 +322,11 @@ export function HandoffMenu({
             hint={cloudThreadHint(task, runOn.project, runOn.machines)}
           />
         ) : null}
-        {inCloud ? (
+        {inCloud && !sessionOn ? (
           <HintedItem
             icon={<SquareTerminalIcon className="self-start" />}
             label="New CLI session…"
-            hint={CLOUD_SESSION_HINT}
+            hint={cloudThreadHint(task, runOn.project, runOn.machines)}
           />
         ) : null}
         <SessionLaunchItems

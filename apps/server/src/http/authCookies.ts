@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
+import { deleteCookie, generateSignedCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import type { CookieOptions } from "hono/utils/cookie";
 import { BRAND } from "@repo/contracts";
 import { z } from "zod";
@@ -41,6 +41,24 @@ export type SigningIn = z.infer<typeof SigningIn>;
 
 export const setSessionCookie = (c: Context, keys: Keys, token: string, expiresAt: string) =>
   setSignedCookie(c, SESSION, token, sessionKey(keys), { ...OPTIONS, expires: new Date(expiresAt) });
+
+/**
+ * The session cookie as a header would set it, for the desktop app to set in its own window (ADR 0036): it trades a code
+ * for it from outside that window, so a Set-Cookie header wouldn't reach the window's cookies.
+ */
+export async function sessionCookieFor(
+  keys: Keys,
+  token: string,
+  expiresAt: string,
+): Promise<{ name: string; value: string }> {
+  const header = await generateSignedCookie(SESSION, token, sessionKey(keys), {
+    ...OPTIONS,
+    expires: new Date(expiresAt),
+  });
+  const pair = header.split(";")[0]!;
+  const at = pair.indexOf("=");
+  return { name: pair.slice(0, at), value: pair.slice(at + 1) };
+}
 
 export const readSessionCookie = async (c: Context, keys: Keys): Promise<string | null> =>
   (await getSignedCookie(c, sessionKey(keys), SESSION, "host")) || null;

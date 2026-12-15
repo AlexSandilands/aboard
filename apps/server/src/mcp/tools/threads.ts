@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  boardMcpName,
   taskLabel,
   defaultHandoffMode,
   HANDOFF_MODES,
@@ -163,7 +164,15 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx, acto
           );
         }
         const epicBranch = mode === "followup" ? epicBranchOf(services, task) : null;
-        const prompt = taskHandoffPrompt({ task, boardUrl: boardUrl(ctx), mode, linkedThread: true, epicBranch });
+        // The thread runs on the user's own setup, where the board goes by the name they registered.
+        const prompt = taskHandoffPrompt({
+          task,
+          boardUrl: boardUrl(ctx),
+          mode,
+          linkedThread: true,
+          epicBranch,
+          mcpName: boardMcpName(inCloud(ctx)),
+        });
         let launch: TaskThreadLaunch;
         try {
           launch = await ctx.integrations.launchT3TaskThread(

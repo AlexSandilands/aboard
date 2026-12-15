@@ -88,6 +88,8 @@ describe("the tools on a machine", () => {
     const read = await withBoard(agent.callTool({ name: "get_task", arguments: { task: `#${other.number}` } }));
     expect(read.isError).toBeFalsy();
     expect(text(read)).toContain(`#${other.number} Stays on the board [Planned]`);
+    // The board answers, and says it isn't the computer the agent runs on.
+    expect(text(read)).toMatch(/\nBoard: the user's board on [^\n]+, not on this machine \(engine\)\n/);
   });
 
   it("say why when the board can't be reached", async () => {
@@ -240,6 +242,7 @@ describe("a task made on a machine", () => {
     // Any spelling names it, on the machine and later on the board.
     const read = await agent.callTool({ name: "get_task", arguments: { task: "e2" } });
     expect(text(read)).toContain("#E2 And again");
+    expect(text(read)).toMatch(/\nBoard: [^\n]+, which handed the task to this machine \([^)]+\)\n/);
 
     await sync();
     const onBoard = board.services.tasks.summary(board.services.tasks.resolveId("#E1"));

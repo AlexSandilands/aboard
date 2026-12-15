@@ -26,6 +26,7 @@ import {
   FLEET_T3_PATH,
   FLEET_T3_CONNECT_PATH,
   FLEET_SESSIONS_PATH,
+  FLEET_DETACHED_SESSIONS_PATH,
   MAX_ATTACHMENT_BYTES,
   FLEET_SAIL_PATH,
   FLEET_PROJECTS_PATH,
@@ -101,6 +102,7 @@ const CAPABILITIES: MachineCapability[] = [
   "attachmentsBack",
   "reassign",
   "projectWork",
+  "detachedSessions",
 ];
 
 /**
@@ -559,10 +561,15 @@ export function registerFleetApiRoutes(
       return c.json(await integrations.runnerHost.interactive.connectT3(await c.req.json()));
     }),
   );
-  // The folder and link of a CLI session the board opens here over SSH.
+  // The folder and link of a CLI session the board opens here over SSH, or that this machine starts for a cloud board.
   app.post(
     FLEET_SESSIONS_PATH,
     handle(async (c) => c.json(await integrations.runnerHost.interactive.session(await c.req.json()))),
+  );
+  // A cloud board's launch dialog options here, and opening a session this machine started for it again.
+  app.post(
+    FLEET_DETACHED_SESSIONS_PATH,
+    handle(async (c) => c.json(await integrations.runnerHost.interactive.detached(await c.req.json()))),
   );
   // One of a held task's pasted images, so the paths in the board's prompts resolve here.
   app.put(

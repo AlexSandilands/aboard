@@ -12,7 +12,7 @@ import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { MenuItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from "~/components/ui/menu";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import { useBoard, useSettingsSelect } from "~/state/queries";
+import { useBoard, useInCloud, useProviders, useSettingsSelect } from "~/state/queries";
 import { runCustomHandoff } from "./customHandoffLaunch";
 
 /** Where a flyout has no room, or no hover to open it: a phone-width window, or a touch screen. */
@@ -50,6 +50,9 @@ export function CustomHandoffItems({
 }) {
   const settings = useSettingsSelect(selectHandoffSettings);
   const t3 = useBoard().data?.integrations.t3;
+  // What a CLI here calls the board, for a hand-off that starts without its dialog (none on a cloud board).
+  const inCloud = useInCloud();
+  const providers = useProviders(!inCloud).data;
   const inline = useMediaQuery(INLINE_SUBMENU);
   const [open, setOpen] = useState(false);
   const openSettings = useOpenSettings();
@@ -59,7 +62,10 @@ export function CustomHandoffItems({
   const items = (
     <>
       {handoffs.map((handoff) => (
-        <MenuItem key={handoff.id} onClick={() => runCustomHandoff(task, handoff, { t3, settings })}>
+        <MenuItem
+          key={handoff.id}
+          onClick={() => runCustomHandoff(task, handoff, { t3, settings, providers: inCloud ? undefined : providers })}
+        >
           <HandoffTargetIcon target={handoff.target} />
           <span className="min-w-0 truncate">
             {handoff.name}

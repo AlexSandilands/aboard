@@ -10,6 +10,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
+import { pastedMcpName } from "~/lib/serverRole";
 import { ArrowUpIcon } from "lucide-react";
 import { useState } from "react";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
@@ -36,6 +37,7 @@ import { planSkillOf } from "./handoff.logic";
 import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchImages";
 import { effortAfterModelChange } from "./cliEffort.logic";
 import { announceSession } from "./announceSession";
+import { useSessionMcpName } from "./useSessionMcpName";
 import { ComposerStrip } from "./T3LaunchPickers";
 import { BypassCheckoutHint, SessionPermissionsPicker, usePickedPermissions } from "./SessionPermissionsPicker";
 import { harnessLabel, modelError } from "./sessionLaunch.logic";
@@ -44,7 +46,8 @@ import { harnessLabel, modelError } from "./sessionLaunch.logic";
 export function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
   const settings = useSettings().data;
   // `harness`: the CLI a board-started session runs in; one that picks its own session id is told to link itself.
-  return (linked: boolean, harness?: AgentHarness) =>
+  // `mcpName`: what that agent calls the board's MCP server; a pasted prompt or a T3 thread gets the suggested name.
+  return (linked: boolean, harness?: AgentHarness, mcpName: string = pastedMcpName()) =>
     planTasksPrompt({
       project,
       tasks,
@@ -52,6 +55,7 @@ export function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
       boardUrl: boardUrl(),
       linked,
       ...(harness ? { harness } : {}),
+      mcpName,
     });
 }
 
@@ -204,7 +208,9 @@ function PlanSession({
 }) {
   const [tasks] = useState(initialTasks);
   const promptFor = usePlanPrompt(project, tasks);
-  const [prompt, setPrompt] = useState(() => promptFor(true, harness));
+  // Planning runs in the project's checkout here, on the user's own setup.
+  const mcp = useSessionMcpName(harness, false);
+  const [prompt, setPrompt] = useState(() => promptFor(true, harness, mcp.name));
   // Planning keeps the CLI's default model: a task's suggested tier is about implementing it.
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState<CliEffort | null>(null);
@@ -235,6 +241,7 @@ function PlanSession({
         effort: levels.length > 0 ? effort : null,
         permissions,
         taskIds: tasks.map((t) => t.id),
+        ...mcp.launch,
       },
       {
         onSuccess: (result) => {

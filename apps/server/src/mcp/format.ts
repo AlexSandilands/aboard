@@ -996,6 +996,8 @@ export function renderTaskDetail(
     startsOn?: { machineName: string; source: "task" | "project" } | null;
     /** On a cloud server, the line that says where the task runs instead (mcp/machines.ts). */
     machineLine?: string | null;
+    /** Which board the task is on (boardWhere), under its project. */
+    boardLine?: string | null;
     /** The caller is the user's connector, which may record their approval (approvalLine). */
     canApprove?: boolean;
   } = {},
@@ -1005,6 +1007,7 @@ export function renderTaskDetail(
   const status = epic ? `Epic · ${statusLabel(task.status)}` : statusLabel(task.status);
   lines.push(`${taskLabel(task)} ${task.title} [${status}]${task.archivedAt ? " (archived)" : ""}`);
   lines.push(`Project: ${projectLabel(project)}  ·  task id: ${task.id}`);
+  if (opts.boardLine) lines.push(opts.boardLine);
   if (task.parent) lines.push(`Epic: ${taskLabel(task.parent)} ${task.parent.title}`);
   // A Done task's work is finished, so the "start from / open your PR against" advice no longer applies: while the
   // epic's branch is unmerged its code is only there, and after that it is on the default branch with the epic.

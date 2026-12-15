@@ -25,6 +25,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
+import { pastedMcpName } from "~/lib/serverRole";
 import { AlertCircleIcon, ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { copyPrompt } from "~/components/task/InlineInput";
@@ -278,11 +279,11 @@ function TaskLaunchContent({
       ? {
           label: `${taskLabel(task)} ${task.title}`,
           // The hand-off's own text: it has no planning variant, so there is no Plan with me.
-          promptFor: () => renderCustomHandoffPrompt(preset, task, boardUrl()),
+          promptFor: () => renderCustomHandoffPrompt(preset, task, boardUrl(), pastedMcpName()),
           planToggle: false,
           initialPlan: false,
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
-          copyPrompt: () => copyPrompt(renderCustomHandoffPrompt(preset, task, boardUrl()), "prompt"),
+          copyPrompt: () => copyPrompt(renderCustomHandoffPrompt(preset, task, boardUrl(), pastedMcpName()), "prompt"),
           offerOpen: false,
           integrationBranch: task.integrationBranch,
           workspace: preset.workspace,
@@ -297,6 +298,8 @@ function TaskLaunchContent({
               mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
               linkedThread: true,
               epicBranch,
+              // A T3 Code thread runs on the user's own setup.
+              mcpName: pastedMcpName(),
             }),
           planToggle: !epic && !followup,
           // An epic has no suggested model, so it starts on T3's default model, which is also what planning uses.
@@ -333,7 +336,7 @@ function ProjectLaunch({ project, onDone }: { project: Project; onDone: () => vo
   const mutation = useStartProjectT3Thread({ silent: true });
   const subject: LaunchSubject = {
     label: `Suggest epics for ${project.title}`,
-    promptFor: () => suggestEpicsPrompt({ project, boardUrl: boardUrl() }),
+    promptFor: () => suggestEpicsPrompt({ project, boardUrl: boardUrl(), mcpName: pastedMcpName() }),
     planToggle: false,
     initialPlan: false,
     successDescription: `The new thread will propose epics for ${project.title}.`,

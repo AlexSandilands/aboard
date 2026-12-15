@@ -34,12 +34,6 @@ export const TOKEN_PATH = "/oauth/token";
 export const REGISTER_PATH = "/oauth/register";
 
 /**
- * What an agent app calls a cloud board's MCP server when the board gives it the command: not the name the board on this
- * computer goes by there, as an app can have both.
- */
-export const CLOUD_MCP_NAME = "cortex";
-
-/**
  * - `browser`: a browser the owner signed in with. The only kind that may manage devices.
  * - `client`: an app or an agent, which sends its credential as a bearer token. It uses the board, not the devices.
  * - `connector`: the assistant the owner talks to. A `client` that may also pass on their spoken approval of a task.
@@ -114,3 +108,42 @@ export type RenameDeviceInput = z.infer<typeof RenameDeviceInput>;
 /** `GET /api/session`. `owner`: whether this credential may manage devices. */
 export const SessionInfo = z.object({ device: Device, owner: z.boolean() });
 export type SessionInfo = z.infer<typeof SessionInfo>;
+
+// The desktop app signs in through the browser (ADR 0036): it makes a secret, opens the browser at `APP_SIGN_IN_PATH`
+// with the secret's hash, and listens on this computer for the answer. The owner, signed in there, says yes; the browser
+// is sent to `http://127.0.0.1:<port>/` with a one-minute code, which the app trades with the secret for a session.
+
+/** GET: the question to the owner. POST: their answer. */
+export const APP_SIGN_IN_PATH = "/auth/app";
+/** POST `AppSignInExchange`: the code and the secret, for the app's session (`AppSignInSession`). */
+export const APP_SIGN_IN_TOKEN_PATH = "/auth/app/token";
+/** How long a code lasts once the owner said yes: the app is listening, so it is traded at once. */
+export const APP_SIGN_IN_CODE_MS = 60_000;
+
+/** A secret's hash as the app sends it: SHA-256, base64url. The secret itself is 32 random bytes, base64url too. */
+const Base64Url43 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
+/** The query of `GET APP_SIGN_IN_PATH`, and the fields of its form. */
+export const AppSignInRequest = z.object({
+  challenge: Base64Url43,
+  /** Where the app listens on 127.0.0.1. Only that address is ever sent to. */
+  port: z.coerce.number().int().min(1024).max(65_535),
+  /** Echoed back to the app, which ignores an answer to a request it didn't make. */
+  state: Base64Url43,
+  /** The computer's name, which the session is named after. */
+  computer: z.string().trim().min(1).max(60),
+});
+export type AppSignInRequest = z.infer<typeof AppSignInRequest>;
+
+export const AppSignInExchange = z.object({ code: z.string().min(1).max(100), secret: Base64Url43 });
+export type AppSignInExchange = z.infer<typeof AppSignInExchange>;
+
+/** The app's session: the cookie it sets in its own window, as the server would have set it. */
+export const AppSignInSession = z.object({
+  cookie: z.object({ name: z.string(), value: z.string(), expiresAt: z.string() }),
+  device: z.object({ id: z.string(), name: z.string() }),
+});
+export type AppSignInSession = z.infer<typeof AppSignInSession>;
+
+/** What the app's session is called among the owner's devices. */
+export const appDeviceName = (app: string, computer: string): string => `${app} app on ${computer}`.slice(0, 80);

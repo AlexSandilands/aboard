@@ -7,6 +7,8 @@ import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayo
 import { useNow } from "~/hooks/useNow";
 import { useDialogs } from "~/state/ui";
 import { updateStatusView } from "./desktopUpdate.logic";
+import { DesktopBoardRows } from "./DesktopBoardRows";
+import { useDesktopBoards, type DesktopBoardsControl } from "./useDesktopBoards";
 import { useDesktopUpdate, type DesktopUpdate } from "./useDesktopUpdate";
 import { useReleaseNotes, type ReleaseNotes } from "./useReleaseNotes";
 
@@ -15,11 +17,21 @@ export function DesktopAppSection() {
   const update = useDesktopUpdate();
   // Null in a shell from before release notes, which then has no rows for them.
   const notes = useReleaseNotes();
+  // Null in a shell from before Cortex, which then has no board rows.
+  const boards = useDesktopBoards();
   if (!update) return null;
-  return <DesktopAppRows update={update} notes={notes} />;
+  return <DesktopAppRows update={update} notes={notes} boards={boards} />;
 }
 
-function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: ReleaseNotes | null }) {
+function DesktopAppRows({
+  update,
+  notes,
+  boards,
+}: {
+  update: DesktopUpdate;
+  notes: ReleaseNotes | null;
+  boards: DesktopBoardsControl | null;
+}) {
   const openReleaseNotes = useDialogs((s) => s.openReleaseNotes);
   const { state } = update;
   // Keeps "Checked 12 minutes ago" current while the page is open.
@@ -35,6 +47,7 @@ function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: Relea
   };
   return (
     <SettingsSection id="board.desktop.settings" title="Desktop app">
+      {boards ? <DesktopBoardRows control={boards} /> : null}
       <SettingsRow
         id="board.desktop.version"
         title={

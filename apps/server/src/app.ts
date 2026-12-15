@@ -21,6 +21,7 @@ import { internalRequester, publicGuard } from "./http/publicGuard.ts";
 import { registerAuthRoutes, signInStarter } from "./http/routes/auth.ts";
 import { registerConnectRoutes } from "./http/routes/connect.ts";
 import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/clientMetadata.ts";
+import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.ts";
 import type { ConnectorAccess } from "./services/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
 import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
@@ -78,6 +79,8 @@ export interface GuardedBy {
   signInProvider?: SignInProvider;
   /** The server's count of them, which its boards share; one of its own unless set. */
   failedSignIns?: FailureLimit;
+  /** The codes the owner's yes makes for the desktop app, which every board of the server takes. */
+  appSignIns?: AppSignInCodes;
   /** What apps connected by signing in hold (ADR 0035). */
   connectorAccess: ConnectorAccess;
   /** Reads an app's metadata document; the process's own unless a test brings one. */
@@ -119,13 +122,26 @@ export function guardedApp({ config, devices, verifyFleetToken, connectorAccess 
 /** The sign-in pages, on a cloud server. */
 export function registerSignIn(
   app: Hono,
-  { config, devices, signInProvider, failedSignIns, connectorAccess, readClientMetadata, boardName }: GuardedBy,
+  {
+    config,
+    devices,
+    signInProvider,
+    failedSignIns,
+    appSignIns,
+    connectorAccess,
+    readClientMetadata,
+    boardName,
+  }: GuardedBy,
 ): void {
   const { signIn } = config;
   if (!signIn) return;
   const provider = signInProvider ?? createSignInProvider(signIn);
   const failures = failedSignIns ?? createFailureLimit(() => new Date());
-  registerAuthRoutes(app, { config, devices }, { signIn, provider, failures });
+  registerAuthRoutes(
+    app,
+    { config, devices },
+    { signIn, provider, failures, appCodes: appSignIns ?? createAppSignInCodes() },
+  );
   // An app the owner talks to connects by signing in (ADR 0035): only a server that has sign-in, which is a cloud one.
   if (config.role === "cortex") {
     registerConnectRoutes(app, {
@@ -153,6 +169,7 @@ export function createApp(ctx: AppContext): Hono {
     ...(ctx.server
       ? {
           failedSignIns: ctx.server.failedSignIns,
+          appSignIns: ctx.server.appSignIns,
           boardName: (id: string) => ctx.server!.boards.list().find((board) => board.id === id)?.name ?? null,
         }
       : {}),

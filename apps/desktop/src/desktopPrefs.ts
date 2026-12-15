@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BOARD_ID_PATTERN, parseCortexAddress, type DesktopBoardChoice } from "@repo/contracts";
 
 /** Colour is the app's own icon; white and black are single-colour glyphs for a panel that wants one. */
 export const TRAY_ICON_STYLES = ["colour", "white", "black"] as const;
@@ -23,6 +24,10 @@ export interface DesktopPrefs {
    * builds record, so a cache from any other version is cleared before its old page can load (desktop.md).
    */
   cacheVersion: string | null;
+  /** The Cortex the app shows boards of too, as an origin; checked to be one before it was saved. */
+  cortexUrl: string | null;
+  /** The board last shown, on either server, which the app opens again at start. */
+  shown: DesktopBoardChoice;
 }
 
 const DEFAULTS: DesktopPrefs = {
@@ -33,10 +38,27 @@ const DEFAULTS: DesktopPrefs = {
   lastSeenVersion: null,
   showReleaseNotes: true,
   cacheVersion: null,
+  cortexUrl: null,
+  shown: { server: "local", board: null },
 };
 
 const version = (value: unknown): string | null => (typeof value === "string" && value.length <= 50 ? value : null);
 const FILE = "prefs.json";
+
+/** A Cortex address is kept only as `parseCortexAddress` gives it, so a hand-edited one can't point the app elsewhere. */
+function cortexUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const parsed = parseCortexAddress(value);
+  return "url" in parsed && parsed.url === value ? parsed.url : null;
+}
+
+/** A Cortex board is shown only while there is a Cortex address; otherwise this computer's default board. */
+function shown(value: unknown, cortex: string | null): DesktopBoardChoice {
+  const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  const server = raw.server === "cortex" && cortex ? "cortex" : "local";
+  const board = typeof raw.board === "string" && BOARD_ID_PATTERN.test(raw.board) ? raw.board : null;
+  return server === raw.server ? { server, board } : { server, board: null };
+}
 
 /** Keeps what is valid and defaults the rest, so a hand-edited or older file never stops the shell starting. */
 export function parsePrefs(value: unknown): DesktopPrefs {
@@ -50,6 +72,8 @@ export function parsePrefs(value: unknown): DesktopPrefs {
     lastSeenVersion: version(raw.lastSeenVersion),
     showReleaseNotes: typeof raw.showReleaseNotes === "boolean" ? raw.showReleaseNotes : DEFAULTS.showReleaseNotes,
     cacheVersion: version(raw.cacheVersion),
+    cortexUrl: cortexUrl(raw.cortexUrl),
+    shown: shown(raw.shown, cortexUrl(raw.cortexUrl)),
   };
 }
 
@@ -58,7 +82,7 @@ export function readPrefs(dir: string): DesktopPrefs {
   try {
     return parsePrefs(JSON.parse(readFileSync(join(dir, FILE), "utf8")));
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, shown: { ...DEFAULTS.shown } };
   }
 }
 

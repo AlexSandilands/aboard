@@ -3,6 +3,8 @@ import { AgentHarness, AgentSessionRef, LaunchToken } from "./agentSessions.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { ProviderId } from "./providers.ts";
 import { SuggestedModel } from "./modelTiers.ts";
+import { CliEffort } from "./modelTiers.ts";
+import { AgentCliStatus, CliModel, SessionPermissions } from "./sessionLaunch.ts";
 import { StartT3ThreadInput, T3LaunchWorkspace, T3RuntimeMode } from "./t3Launch.ts";
 
 // Work a board has a connected machine do for a task it holds (docs/features/fleet.md#work-on-the-machine):
@@ -218,6 +220,7 @@ export type MachineT3Request = z.infer<typeof MachineT3Request>;
  * `POST /fleet/sessions`: the board starting a CLI session in a terminal of its own that reaches the machine over
  * SSH. The machine makes the session's folder (a worktree, or its checkout of the project) and links the session to
  * its copy of the task; the board then opens `ssh` and tmux there (docs/features/agent-sessions.md#on-a-machine).
+ * With `start`, a cloud board's, the machine starts the CLI itself in a detached tmux session (`detachedSessions`).
  */
 export const FLEET_SESSIONS_PATH = "/fleet/sessions";
 export const MachineSessionRequest = z.object({
@@ -239,6 +242,18 @@ export const MachineSessionRequest = z.object({
     z.object({ mode: z.literal("current") }),
   ]),
   actor: z.string(),
+  /**
+   * Has the machine start the CLI itself, in the tmux session `tmux` names, detached, for a board with no terminal to
+   * open it in (a cloud board). The machine builds the command from these, with its own CLI on its own PATH.
+   */
+  start: z
+    .object({
+      model: CliModel.nullable(),
+      effort: CliEffort.nullable(),
+      permissions: SessionPermissions,
+      prompt: z.string().min(1).max(110_000),
+    })
+    .optional(),
 });
 export type MachineSessionRequest = z.infer<typeof MachineSessionRequest>;
 
@@ -250,3 +265,35 @@ export const MachineSessionResult = z.object({
   linkId: z.string().nullable(),
 });
 export type MachineSessionResult = z.infer<typeof MachineSessionResult>;
+
+/**
+ * `POST /fleet/sessions/detached`, for a board with no terminal (a cloud board), from a machine with
+ * `detachedSessions`: what its launch dialog offers on the machine, and opening a session the machine started again.
+ */
+export const FLEET_DETACHED_SESSIONS_PATH = "/fleet/sessions/detached";
+export const MachineDetachedSessionRequest = z.discriminatedUnion("op", [
+  /**
+   * The project's folder on the machine and its branches, and whether each CLI can start there. By the board's
+   * project id, as a task the machine doesn't hold yet is handed over only once the session starts (ADR 0020).
+   */
+  z.object({ op: z.literal("options"), projectId: z.string().min(1) }),
+  /** Opens a session it holds the task of again: left as it is while it runs in tmux, resumed there once it ended. */
+  z.object({ op: z.literal("open"), taskId: z.string().min(1), linkId: z.string().min(1) }),
+]);
+export type MachineDetachedSessionRequest = z.infer<typeof MachineDetachedSessionRequest>;
+
+export const MachineSessionOptions = z.object({
+  workspaceRoot: z.string(),
+  isRepo: z.boolean(),
+  branches: z.array(z.string()),
+  defaultBaseRef: z.string().nullable(),
+  clis: z.array(AgentCliStatus),
+});
+export type MachineSessionOptions = z.infer<typeof MachineSessionOptions>;
+
+export const MachineSessionOpened = z.object({
+  /** `running`: it was still going there; `resumed`: it had ended and runs again. */
+  state: z.enum(["running", "resumed"]),
+  tmux: z.string(),
+});
+export type MachineSessionOpened = z.infer<typeof MachineSessionOpened>;

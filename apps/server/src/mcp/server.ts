@@ -7,6 +7,9 @@ import {
   SELF_LINK_WHEN,
   sessionLinkLine,
   t3ThreadLinkLine,
+  boardMcpName,
+  CLOUD_MCP_NAME,
+  LOCAL_MCP_NAME,
 } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -52,6 +55,7 @@ import { registerTranscriptTools } from "./tools/transcripts.ts";
 const INSTRUCTIONS = `${BRAND.name} is the user's local kanban board for tracking work across projects. Columns: Backlog -> Planned -> In Progress -> Review -> Done, one swimlane per project. Identify the project by passing workspacePath (your cwd; a path inside a git worktree finds its main repo's project). A result that starts with "Created a NEW project" made a lane for that path: if the task belongs to a project the board already has, move it with update_task(moveToProjectId). Work that belongs to no code project (a document to update, something to review) goes in the General project: pass general: true to add_to_backlog or create_task instead of workspacePath. Never use it for work in a repo.
 - Orient with board_overview or list_tasks; ALWAYS call get_task before resuming an existing task. To look back over a period (what finished, failed or stalled), call board_logbook(since: "7d").
 - A link to the board names a task in its task parameter, by number or uuid: for <board>/?task=351, call get_task("351") instead of opening the link.
+- You may have two board servers: the boards on the user's computer (registered as ${LOCAL_MCP_NAME}, or ${BRAND.id} in older setups) and their boards in the cloud (${CLOUD_MCP_NAME}). Each task is on one of them, and get_task's Board line says which: call a task's tools on the server it came from, as a number on one names nothing on the other.
 - The backlog is cheap: add_to_backlog mid-task for anything worth doing later (an idea, a follow-up, a ticket), then carry on.
 - A task can't leave Backlog without a plan: set_plan (phases of 3-8 concrete, verifiable steps) before moving it to planned/in_progress. create_task makes a planned task in one call. When planning, also pass suggestedModel: the tier (light, standard or deep) the implementing session needs, judged by complexity and risk. If the result says the task has no labels, suggest 1-3 to the user (prefer labels already in use) and apply them with update_task once they agree.
 - Showing the user a draft plan: print it in full as its own message first, and only then ask your questions (a question dialog is never where the plan lives). Once it is saved, end the turn restating what was saved: some apps collapse everything but a turn's last message.
@@ -109,7 +113,8 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const instructions = connector
     ? `${CONNECTOR_INSTRUCTIONS}${boards ? connectorBoardsInstructions(ctx) : ""}`
     : `${INSTRUCTIONS}${extra}${boards ? boardsInstructions(ctx) : ""}`;
-  const server = new McpServer({ name: BRAND.id, version: "0.1.0" }, { instructions });
+  // What the server calls itself; agent apps show their own name for it, which `boardMcpName` suggests.
+  const server = new McpServer({ name: boardMcpName(cortex), version: "0.1.0" }, { instructions });
   const fallbackActor = actorFromUserAgent(request.headers.get("user-agent"));
   // A caller that sends the actor header is pinned to it, whatever `actor` argument its agent passes (apart from
   // `submit_review`, which keeps its own): Sail's runs use it so what a run writes can be told from the rest.
@@ -118,9 +123,11 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const appName = connector ? currentRequester()?.name : undefined;
   const pinnedActor =
     (appName ? appActor(appName) : undefined) || request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) || undefined;
+  const forMachine = machineCalls.get(request);
   const tc: ToolContext = {
     ctx,
     services: ctx.services,
+    ...(forMachine ? { forMachine } : {}),
     actor: (explicit) =>
       pinnedActor || explicit?.trim() || server.server.getClientVersion()?.name || fallbackActor || "agent",
     client: () => server.server.getClientVersion()?.name || fallbackActor,
@@ -174,6 +181,9 @@ const methodNotAllowed = () =>
  * (fleet.md#tools-on-a-machine). The call goes through the endpoint like any agent's, so the answer is the
  * one an agent here would get. Anything but a read is refused: a machine changes only what it holds.
  */
+/** Requests made for a machine's agent (createMachineToolCaller), by the machine's name: replies are worded for it. */
+const machineCalls = new WeakMap<Request, string>();
+
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
   return async ({ name, arguments: args, actor }, machineId) => {
     const changes = SENT_TASK_TOOLS.has(name);
@@ -193,6 +203,9 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
+    // Named for the Board line of get_task; a machine forgotten mid-call still gets its reply.
+    const machine = ctx.services.fleet.list().find((m) => m.id === machineId);
+    if (machine) machineCalls.set(request, machine.name);
     const res = await app.request(
       asInternal(request, changes ? machineRequester(ctx.services.fleet.get(machineId)) : null),
     );

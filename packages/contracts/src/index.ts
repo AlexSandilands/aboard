@@ -74,6 +74,7 @@ export * from "./usage.ts";
 export * from "./modelPricing.ts";
 export * from "./providerLimits.ts";
 export * from "./devices.ts";
+export * from "./connectors.ts";
 export * from "./approvals.ts";
 export * from "./fleet.ts";
 export * from "./fleetConnection.ts";

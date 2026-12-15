@@ -1,8 +1,25 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AGENT_HARNESSES, type AgentHarness, BRAND, mcpRuleOf, namesOneTool } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  type AgentHarness,
+  BRAND,
+  CLOUD_MCP_NAME,
+  LOCAL_MCP_NAME,
+  RUN_MCP_NAME,
+  mcpRuleOf,
+  namesOneTool,
+} from "@repo/contracts";
 import { claudeOutput } from "./claudeCli.ts";
-import { codexServerTable, geminiHome, parseClaudeMcpList } from "./providers.ts";
+import {
+  codexMcpEntries,
+  codexServerTable,
+  geminiHome,
+  mcpEntriesOf,
+  type McpEntry,
+  parseClaudeMcpList,
+  sameMcpUrl,
+} from "./providers.ts";
 
 // The user's own MCP servers, as each CLI keeps them (ADR 0022, docs/features/sail.md#your-own-mcp-servers). The
 // user sets a server up by hand in the CLI they want it in; the board only reads each CLI's own list, to say when a
@@ -72,6 +89,70 @@ export async function antigravityAcpServers(
     if (!acp) throw new Error(`The MCP server "${server}" in Antigravity's mcp_config.json has no command or URL`);
     return acp;
   });
+}
+
+/**
+ * The user's entries that would be a second board in a run or session the board starts, which has the board's own
+ * server under RUN_MCP_NAME (docs/features/mcp.md#connector-names): the names the board suggests registering a server
+ * under, wherever they point (another board on this computer, or Cortex), and any entry with the address of the board
+ * that started it. The run switches them off, so it works on exactly one board.
+ */
+export function otherBoardNames(entries: readonly McpEntry[], boardUrl: string): string[] {
+  const names = entries
+    .filter(
+      ({ name, url }) =>
+        mcpServerKey(name) !== RUN_MCP_NAME &&
+        (name === LOCAL_MCP_NAME || name === CLOUD_MCP_NAME || (url !== null && sameMcpUrl(url, boardUrl))),
+    )
+    .map(({ name }) => name);
+  return [...new Set(names)];
+}
+
+const readText = (path: string): Promise<string | null> => readFile(path, "utf8").catch(() => null);
+
+const jsonEntries = (text: string | null): McpEntry[] => {
+  try {
+    return text === null ? [] : mcpEntriesOf(JSON.parse(text));
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Claude Code's entries a run in `cwd` gets: the user's (~/.claude.json), the ones `claude mcp add` stored for that
+ * folder (its `projects` entry) and the folder's own `.mcp.json`.
+ */
+export async function claudeMcpEntries(userHome: string, cwd: string): Promise<McpEntry[]> {
+  const text = await readText(join(userHome, ".claude.json"));
+  let projects: unknown = null;
+  try {
+    projects = text === null ? null : (JSON.parse(text) as { projects?: unknown }).projects;
+  } catch {
+    projects = null;
+  }
+  const local = projects && typeof projects === "object" ? (projects as Record<string, unknown>)[cwd] : null;
+  return [...jsonEntries(text), ...mcpEntriesOf(local), ...jsonEntries(await readText(join(cwd, ".mcp.json")))];
+}
+
+/** Codex's entries, from `config.toml` under CODEX_HOME, else ~/.codex. */
+export async function codexConfigEntries(userHome: string): Promise<McpEntry[]> {
+  const toml = await readText(join(process.env.CODEX_HOME || join(userHome, ".codex"), "config.toml"));
+  return toml === null ? [] : codexMcpEntries(toml);
+}
+
+/**
+ * The user's other entries for a board in a CLI's config on this computer (otherBoardNames), for a session the runner
+ * starts in `cwd` with its own server at `url`: Claude Code's and Codex's; the others aren't started that way.
+ */
+export async function otherBoardsIn(
+  harness: AgentHarness,
+  userHome: string,
+  cwd: string,
+  url: string,
+): Promise<string[]> {
+  if (harness === "claude-code") return otherBoardNames(await claudeMcpEntries(userHome, cwd), url);
+  if (harness === "codex") return otherBoardNames(await codexConfigEntries(userHome), url);
+  return [];
 }
 
 /** Why a run can't use a server: it isn't set up in the provider that runs them. */

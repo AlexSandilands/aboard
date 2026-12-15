@@ -97,7 +97,7 @@ describe("a cloud server's integrations", () => {
     );
   });
 
-  it("says of a custom hand-off what it needs: a thread instead of a session, then a machine", async () => {
+  it("says of a custom hand-off, a session's or a thread's, that it needs a machine", async () => {
     const { integrations, services } = cloud();
     const handoff = { name: "Shape it", prompt: "{{task}}", skipDialog: true, model: "inherit" as const };
     services.settings.update({
@@ -111,8 +111,9 @@ describe("a cloud server's integrations", () => {
     const start = (target: string) => integrations.startCustomHandoff(task.id, target, {}, "user");
     await expect(start("cli")).rejects.toMatchObject({
       code: "NEEDS_RUNNER",
-      message: expect.stringContaining("start a T3 Code thread on a connected machine instead"),
+      message: expect.stringContaining("Starting an agent session needs"),
     });
+    await expect(start("cli")).rejects.toThrow("Choose a connected machine under Run on first");
     await expect(start("thread")).rejects.toMatchObject({
       code: "NEEDS_RUNNER",
       message: expect.stringContaining("Choose a connected machine under Run on first"),

@@ -4,6 +4,7 @@ import {
   Health,
   INSIDERS_PACKAGE_TYPE,
   splitReleaseNotes,
+  DesktopBoardChoice,
   type DesktopBadge,
   type DesktopNotification,
   type DesktopRelease,
@@ -60,6 +61,15 @@ export function allowSubFrameNavigation(target: string): boolean {
   return target === "about:srcdoc" || target === "about:blank";
 }
 
+/**
+ * Where a server's redirect may take a frame. will-navigate never sees a redirect, and a board on another computer may
+ * send the window anywhere: the top frame follows the board's own rule, and a sub-frame stays where it may load.
+ */
+export function decideRedirect(target: string, isMainFrame: boolean, boardUrl: string): NavigationDecision {
+  if (isMainFrame) return decideNavigation(target, boardUrl);
+  return allowSubFrameNavigation(target) ? "allow" : "block";
+}
+
 /** Keeps the last `max` lines of a stream of output chunks, for error reports. */
 export class LogTail {
   private lines: string[] = [];
@@ -91,6 +101,12 @@ export function parseDesktopNotification(value: unknown): DesktopNotification | 
   const checked = { id: text(id, 100), taskId: taskId === null ? null : text(taskId, 100) };
   if (checked.id === null || (taskId !== null && checked.taskId === null)) return null;
   return { id: checked.id, title: title.slice(0, 300), body: body.slice(0, 1000), taskId: checked.taskId };
+}
+
+/** Validates a board the page asks to show; whether it is in the list is the server's to say. */
+export function parseDesktopBoardChoice(value: unknown): DesktopBoardChoice | null {
+  const parsed = DesktopBoardChoice.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;

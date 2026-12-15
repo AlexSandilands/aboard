@@ -32,6 +32,7 @@ import {
 } from "../format.ts";
 import {
   boardUrl,
+  boardWhere,
   childLogbook,
   epicBranchOf,
   findProject,
@@ -91,7 +92,8 @@ function withOpenRoundPointer(detail: string, task: TaskDetail): string {
  * Orientation and lookup tools: board_overview, list_projects, list_tasks, get_task, epic_overview, and
  * get_handoff_prompt.
  */
-export const registerReadTools: ToolRegistrar = (server, { services, ctx, client }) => {
+export const registerReadTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx, client } = tc;
   server.registerTool(
     "board_overview",
     {
@@ -339,6 +341,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           modelSettings: services.settings.get(),
           epicBranch: epicBranchOf(services, task),
           canApprove: isConnector(),
+          boardLine: boardWhere(tc),
           ...(inCloud(ctx) ? { machineLine: machineLine(ctx, task) } : { startsOn: startsOnOf(services, task) }),
           selfLinkHints: !inCloud(ctx),
           ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),

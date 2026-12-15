@@ -1,5 +1,6 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { BRAND } from "./brand.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 import { REVIEW_PR_STEP, type ReviewSkillRef } from "./reviews.ts";
 import type { TaskSummary } from "./schemas.ts";
 
@@ -111,6 +112,11 @@ export interface ReviewPromptInput {
   skill: ReviewSkillRef;
   /** Which model the reviewer subagent runs on (`reviewerModelLine`); null or left out says nothing, so it inherits. */
   modelLine?: string | null;
+  /**
+   * What the agent reading it calls the board's MCP server, RUN_MCP_NAME by default: the implementing agent's own name
+   * for it when the instructions go to a thread on the user's setup (docs/features/mcp.md#connector-names).
+   */
+  mcpName?: string;
 }
 
 const skillLines = (skill: ReviewSkillRef): string[] =>
@@ -119,12 +125,17 @@ const skillLines = (skill: ReviewSkillRef): string[] =>
     : [`How to review: read the skill "${skill.name}" at ${skill.path} and follow it.`];
 
 /** What the reviewer subagent (or the board's headless reviewer) is given. Read-only: it records, never edits. */
-export function reviewerBrief({ task, round, skill }: Pick<ReviewPromptInput, "task" | "round" | "skill">): string {
+export function reviewerBrief({
+  task,
+  round,
+  skill,
+  mcpName = RUN_MCP_NAME,
+}: Pick<ReviewPromptInput, "task" | "round" | "skill" | "mcpName">): string {
   const ref = `"${taskLabel(task)}"`;
   return [
     `Review task ${taskLabel(task)} "${task.title}" from the ${BRAND.id} task board. This is review round ${round}.`,
     "",
-    `- Call get_task(${ref}) on the ${BRAND.id} MCP server for what the change should do and for earlier rounds' findings and resolutions.`,
+    `- Call get_task(${ref}) ${onBoardServer(mcpName)} for what the change should do and for earlier rounds' findings and resolutions.`,
     "- Review the changes on the current branch, including uncommitted work. Don't edit any files.",
     `- Record your result with submit_review(task: ${ref}, round: ${round}, summary, headSha: output of \`git rev-parse HEAD\`, findings: [{severity, title, file, line, body, suggestion}]). Submit an empty findings list if the change is clean.`,
     "- Then reply with one short paragraph: the number of findings by severity.",
@@ -142,11 +153,12 @@ export function reviewFixInstructions({
   round,
   cycleRound,
   maxRounds,
+  mcpName = RUN_MCP_NAME,
 }: Omit<ReviewPromptInput, "skill">): string {
   const ref = `"${taskLabel(task)}"`;
   return [
     `Review round ${round} of task ${taskLabel(task)} "${task.title}" found blocking or major issues. Before you open a pull request:`,
-    `1. Call get_task(${ref}) on the ${BRAND.id} MCP server and read the open findings.`,
+    `1. Call get_task(${ref}) ${onBoardServer(mcpName)} and read the open findings.`,
     `2. Fix every open blocking and major finding (minor and nit too when cheap), then mark each with resolve_finding (status fixed, or wont_fix with a note saying why). ${NEEDS_PERSON_FIX_RULE}`,
     cycleRound < maxRounds
       ? `3. Once none are open, the board opens the next round itself (when auto-review is on): call start_review(${ref}) and follow what it returns (it hands you that round's brief to run with a fresh reviewer), up to ${maxRounds} rounds.`

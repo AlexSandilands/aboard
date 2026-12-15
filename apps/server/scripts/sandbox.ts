@@ -332,6 +332,13 @@ async function openDesktop(state: SandboxState): Promise<void> {
     console.log("[sandbox] the desktop shell is already open");
     return;
   }
+  // With a cloud server, the shell starts knowing its address, so its board list has the Cortex group to sign in
+  // to (desktop.md#boards-on-a-cortex). Only a first open: a later one keeps what was changed in the app.
+  const profile = join(state.home, "desktop");
+  if (state.cortex && !existsSync(join(profile, "prefs.json"))) {
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(join(profile, "prefs.json"), JSON.stringify({ cortexUrl: state.cortex.url }));
+  }
   const logPath = join(state.home, "desktop.log");
   const log = openSync(logPath, "w");
   const child = spawn(process.execPath, [join(desktopDir, "scripts", "launch.ts")], {
