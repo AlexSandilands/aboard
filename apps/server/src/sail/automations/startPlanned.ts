@@ -213,13 +213,23 @@ export function machineRoom(services: Services, machineId: string, now: Date): n
   return Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
 }
 
-/** The first of `candidates` each machine has room for, in their order. */
-function withinRoom(services: Services, candidates: Candidate[], now: Date): Candidate[] {
+/**
+ * The first of `candidates` each machine has room for, in their order. A task on Any machine takes the room of the
+ * machine the board would pick for it with what is left (`picksFor`); the start picks again with the latest word.
+ */
+function withinRoom(
+  services: Services,
+  candidates: Candidate[],
+  now: Date,
+  picksFor?: (taskId: string, roomOf: (machineId: string) => number) => string | null,
+): Candidate[] {
   const room = new Map<string, number>();
+  const roomOf = (machineId: string) => room.get(machineId) ?? machineRoom(services, machineId, now);
   return candidates.filter((c) => {
-    const { machineId } = taskRunsOn(services, c.taskId!);
+    const where = taskRunsOn(services, c.taskId!);
+    const machineId = where.machineId ?? (where.any && picksFor ? picksFor(c.taskId!, roomOf) : null);
     if (!machineId) return false;
-    const left = room.get(machineId) ?? machineRoom(services, machineId, now);
+    const left = roomOf(machineId);
     room.set(machineId, left - 1);
     return left > 0;
   });
@@ -318,7 +328,7 @@ export const startPlanned = defineAutomation({
   schema: ConfigSchema,
   fields: FIELDS,
   defaults: DEFAULTS,
-  check: ({ services, projects, engine, now, handsOver, handsOverByRoom, ownsTask }) => {
+  check: ({ services, projects, engine, now, handsOver, handsOverByRoom, picksFor, ownsTask }) => {
     const self = services.sail.automations().find((a) => a.key === SAIL_START_PLANNED);
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
@@ -374,7 +384,7 @@ export const startPlanned = defineAutomation({
       .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
     const handedOver = fresh.filter((c) => c.startsNoAgent);
-    const handOvers = handsOverByRoom ? withinRoom(services, handedOver, now) : handedOver;
+    const handOvers = handsOverByRoom ? withinRoom(services, handedOver, now, picksFor) : handedOver;
     const starts = fresh.filter((c) => !c.startsNoAgent);
     if (starts.length === 0) return [...handOvers, ...previewed];
     // The engine's cap counts runs, which for T3 end once the thread starts: leave room for the threads still working.

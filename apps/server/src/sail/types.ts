@@ -95,6 +95,8 @@ export interface CheckContext<C> {
   handsOver?: (taskId: string) => boolean;
   /** Whether a machine is handed only as many tasks as it has room to start (Placement.handsOverByRoom). */
   handsOverByRoom?: boolean;
+  /** The machine the board would pick now for a task on Any machine (Placement.picksFor). Unset off a cloud server. */
+  picksFor?: (taskId: string, roomOf: (machineId: string) => number) => string | null;
   /**
    * Whether this server acts on the task's candidates (Placement.owns): false for a task a machine that runs Sail
    * holds. The engine drops the others anyway; a check that shares out room leaves them out first.

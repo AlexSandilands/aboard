@@ -341,6 +341,12 @@ export function createSailEngine(deps: {
       ...(standby ? { standby } : {}),
       ...(deps.placement?.handsOver ? { handsOver: (taskId: string) => deps.placement!.handsOver!(taskId) } : {}),
       ...(deps.placement?.handsOverByRoom ? { handsOverByRoom: true } : {}),
+      ...(deps.placement?.picksFor
+        ? {
+            picksFor: (taskId: string, roomOf: (machineId: string) => number) =>
+              deps.placement!.picksFor!(taskId, roomOf),
+          }
+        : {}),
       ...(deps.placement
         ? {
             ownsTask: (taskId: string) => deps.placement!.owns({ dedupeKey: "", summary: "", taskId }, automation),

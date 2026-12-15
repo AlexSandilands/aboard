@@ -18,6 +18,8 @@ import {
   fleetTaskGiveUpPath,
   fleetTaskStopPath,
   GaveUp,
+  GoAheadParams,
+  type GoAheadReply,
   linkBranches,
   StoppedWork,
   TaskCodeState,
@@ -302,6 +304,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     try {
       if (request.method === "allocateNumber") {
         reply = { id: request.id, ok: true, result: { number: services().holds.allocateNumber() } };
+      } else if (request.method === "goAhead") {
+        // Given or refused in one write: never both a go-ahead and a pick of another machine (ADR 0039).
+        const { taskId } = GoAheadParams.parse(request.params);
+        const said = services().machinePicks.goAhead(taskId, machineId);
+        const result: GoAheadReply = said.given ? { given: true } : { given: false, why: said.why };
+        reply = { id: request.id, ok: true, result };
       } else if (request.method === "callTool") {
         if (!callTool) throw new Error("This board can't run tools for a machine yet");
         reply = { id: request.id, ok: true, result: await callTool(CallToolParams.parse(request.params), machineId) };

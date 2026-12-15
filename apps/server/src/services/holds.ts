@@ -296,6 +296,12 @@ export function createHoldsService(
     repos.machinePicks.put({ ...pick, machineId: null, dropped });
   };
 
+  /** Whether the machine was picked for the task on Any machine and hasn't had its go-ahead (ADR 0039). */
+  const mustAskGoAhead = (taskId: string, machineId: string): boolean => {
+    const pick = repos.machinePicks.get(taskId);
+    return pick?.machineId === machineId && pick.goAheadAt === null;
+  };
+
   /** Ends a hold inside a write. Its waiting edits become the task's own state. False when there was none. */
   const endHold = (taskId: string, machine: MachineRecord, forced: boolean): boolean => {
     for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
@@ -558,6 +564,8 @@ export function createHoldsService(
           .map(({ machine: _machine, sentTo: _sentTo, ...run }) => run),
         // This board sets each project's folder on its machines (ADR 0019), and names the machine in what it says.
         checkouts: true,
+        // Picked for a task on Any machine: it asks before it first starts it (ADR 0039).
+        ...(mustAskGoAhead(taskId, machineId) ? { goAhead: true } : {}),
         machineName: machine.name,
         ...(approval !== undefined ? { approval } : {}),
         ...(opts.fork ? { fork: opts.fork } : {}),

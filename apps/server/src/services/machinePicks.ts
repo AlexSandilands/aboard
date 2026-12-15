@@ -47,6 +47,11 @@ export interface MachinePicksService {
   mustAsk(taskId: string, machineId: string): boolean;
   /** Whether the machine lost the task before its go-ahead, so that it can't have started anything on it. */
   lostBeforeGoAhead(taskId: string, machineId: string): boolean;
+  /**
+   * Whether the machine lost the task before its go-ahead and hasn't heard so yet: it still has its copy, so it isn't
+   * picked for the task again until it lets go.
+   */
+  stillHasCopy(taskId: string, machineId: string): boolean;
 }
 
 export function createMachinePicksService(core: Core): MachinePicksService {
@@ -126,6 +131,13 @@ export function createMachinePicksService(core: Core): MachinePicksService {
 
     lostBeforeGoAhead(taskId, machineId) {
       return repos.machinePicks.get(taskId)?.dropped.includes(machineId) ?? false;
+    },
+
+    stillHasCopy(taskId, machineId) {
+      return (
+        (repos.machinePicks.get(taskId)?.dropped.includes(machineId) ?? false) &&
+        repos.holds.lostOf(taskId).some((lost) => lost.machineId === machineId)
+      );
     },
   };
 }

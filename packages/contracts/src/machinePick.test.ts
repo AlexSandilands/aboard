@@ -35,10 +35,7 @@ const picked = (candidates: PickCandidate[]) => {
 
 describe("pickMachine: who can't be picked", () => {
   it("skips a machine that can't take a task now, with its reason", () => {
-    const pick = pickMachine([
-      machine("devbox", { wait: { reason: "offline", detail: "devbox is offline" } }),
-      machine("laptop"),
-    ]);
+    const pick = pickMachine([machine("devbox", { wait: { detail: "devbox is offline" } }), machine("laptop")]);
     expect(pick.machineId).toBe("id-laptop");
   });
 
@@ -71,7 +68,7 @@ describe("pickMachine: who can't be picked", () => {
 
   it("says why when no machine is left", () => {
     const pick = pickMachine([
-      machine("devbox", { wait: { reason: "offline", detail: "devbox is offline" } }),
+      machine("devbox", { wait: { detail: "devbox is offline" } }),
       machine("laptop", { freeSlots: 0 }),
     ]);
     expect(pick).toEqual({

@@ -30,8 +30,11 @@ export type MachineLoad = z.infer<typeof MachineLoad>;
 export interface PickCandidate {
   id: string;
   name: string;
-  /** Why it can't take the task now (machineWait), or null when it can. */
-  wait: MachineWait | null;
+  /**
+   * Why it can't take the task now, or null when it can: machineWait's, or the board's own (it hasn't said yet which
+   * projects it has, it hasn't let go of the task since it lost it).
+   */
+  wait: Pick<MachineWait, "detail"> | null;
   /** Whether it asks for the go-ahead before a first start: one too old to is never picked. */
   asksGoAhead: boolean;
   /** How many more tasks the board may give it now (its room across every board, and what it said itself). */
