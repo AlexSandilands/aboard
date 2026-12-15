@@ -147,10 +147,10 @@ export function createCustomHandoffLauncher(deps: {
     handoff: CustomHandoff,
     harness: AgentHarness,
     task: TaskSummary,
+    options: SessionLaunchOptions,
     prompt: string,
     actor: string,
   ): Promise<Started> => {
-    const options = await deps.sessionOptions(task.id);
     let workspace: SessionWorkspace = { mode: "current" };
     if (handoff.workspace !== "current" && options.isRepo) {
       const existing = handoff.workspace === "task_worktree" ? taskWorktree(options.taskBranches ?? []) : null;
@@ -206,17 +206,20 @@ export function createCustomHandoffLauncher(deps: {
       const harness = handoffTargetHarness(handoff.target);
       // A T3 Code thread and a CLI session on this computer run on the user's own setup, where the board goes by the
       // name they registered (the web app sends the CLI's); a session on a machine is given the board's server under
-      // RUN_MCP_NAME (docs/features/mcp.md#connector-names).
-      const onMachine = Boolean(deps.inCloud) || Boolean(task.hold);
+      // RUN_MCP_NAME (docs/features/mcp.md#connector-names). Where a CLI session runs is what its options say, as in
+      // the launch dialog: a task not handed over yet but set to run on a machine starts there too.
+      const options = harness ? await deps.sessionOptions(task.id) : null;
+      const onMachine = Boolean(deps.inCloud) || Boolean(task.hold) || Boolean(options?.machine);
       const mcpName = harness
         ? onMachine
           ? RUN_MCP_NAME
           : (input.mcpName ?? boardMcpName(false))
         : boardMcpName(deps.inCloud ?? false);
       const prompt = renderCustomHandoffPrompt(handoff, task, input.boardUrl ?? deps.boardUrl(), mcpName);
-      const started = harness
-        ? await startCli(handoff, harness, task, prompt, actor)
-        : await startThread(handoff, task, prompt, input.commandId ?? randomUUID(), actor);
+      const started =
+        harness && options
+          ? await startCli(handoff, harness, task, options, prompt, actor)
+          : await startThread(handoff, task, prompt, input.commandId ?? randomUUID(), actor);
       return {
         name: handoff.name,
         target: handoff.target,

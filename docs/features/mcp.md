@@ -43,7 +43,8 @@ space in them, which not every agent's `mcp add` takes. The MCP server's own nam
   own name for its role (`pastedMcpName`, `boardMcpName`); a session started on this computer the name the user's
   entry has, read from the provider check (`userMcpName`, sent as `mcpName`, which `McpServerName` keeps shell-safe),
   from its dialog and from a CLI custom hand-off that starts without one (`StartCustomHandoffInput.mcpName`);
-  a session on a machine, a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`.
+  a session on a machine (one the task is held on or set to run on, as its launch options say), a headless run, a
+  tool result and Sail's prompts `RUN_MCP_NAME`.
 - **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
   the user's other entries for a board are switched off (`otherBoardNames` in `integrations/userMcp.ts`): those named
   `LOCAL_MCP_NAME` or `CLOUD_MCP_NAME`, and any at the board's address. Each driver finds them where its CLI reads them

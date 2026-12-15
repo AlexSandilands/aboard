@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   BRAND,
   LOCAL_MCP_NAME,
+  RUN_MCP_NAME,
   type CustomHandoff,
   type SessionLaunchOptions,
   type StartCustomHandoffResult,
@@ -15,6 +16,7 @@ import { canonicalPath } from "../sail/worktrees.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import type { TaskThreadInput } from "./t3.ts";
 import type { LaunchSpec, TerminalHost } from "./terminal.ts";
 
@@ -189,6 +191,32 @@ describe("starting a custom hand-off as a CLI session", () => {
     const plain = await app.start("sandbox");
     expect(plain.body.prompt).toContain(`on the ${LOCAL_MCP_NAME} MCP server`);
     expect((await app.start("sandbox", app.task.id, { mcpName: "not a name" })).status).toBe(400);
+  });
+
+  it("names the board's own server when the session starts on a machine, though the task isn't handed over yet", async () => {
+    // A Backlog task set to run on engine: its options name engine, where the session starts and the board goes by
+    // RUN_MCP_NAME, whatever this computer's CLI calls it.
+    const app = appWith([handoff({ target: "claude-code" })]);
+    const real = app.integrations;
+    const prompts: string[] = [];
+    const launcher = createCustomHandoffLauncher({
+      services: () => app.services,
+      boardUrl: () => "http://127.0.0.1:4317",
+      launchThread: () => Promise.reject(new Error("not a thread")),
+      taskBranches: () => Promise.resolve([]),
+      sessionOptions: async (taskId) => ({
+        ...(await real.sessionLaunchOptions(taskId)),
+        machine: { name: "engine" },
+      }),
+      startSession: (taskId, input, actor) => {
+        prompts.push(input.prompt ?? "");
+        return real.startSession(taskId, input, actor);
+      },
+    });
+    const started = await launcher.start(app.task.id, "sandbox", { mcpName: "my-board" }, "test");
+    expect(started.prompt).toContain(`on the ${RUN_MCP_NAME} MCP server`);
+    expect(started.prompt).not.toContain("my-board");
+    expect(prompts).toEqual([started.prompt]);
   });
 
   it("runs in the checkout when the folder isn't a repository, whatever the hand-off asked", async () => {

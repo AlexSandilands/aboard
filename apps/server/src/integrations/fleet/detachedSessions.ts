@@ -97,8 +97,9 @@ export function cliStatuses(host: DetachedHost, found: Map<string, string>): Age
  *
  * The runner's token, when its server has one, never goes on the CLI's command line, which any local process can read
  * (as for headless runs, docs/features/sail.md#headless-drivers): Codex reads it from BOARD_TOKEN_ENV, set here, and
- * Claude Code from a config file only this user can read, beside the script, removed when the CLI exits. The values
- * pass through `printf`, a shell builtin, so they aren't on a command line on the way either.
+ * Claude Code from a config file only this user can read, beside the script, removed when the CLI exits or the
+ * tmux session is killed. The values pass through `printf`, a shell builtin, so they aren't on a command line on the
+ * way either.
  */
 export function detachedSessionScript(input: {
   cwd: string;
@@ -119,6 +120,8 @@ export function detachedSessionScript(input: {
     secret && harness === "claude-code"
       ? [
           `mcp_config="$0.mcp.json"`,
+          // A tmux session killed while the CLI runs hangs up on this shell: the file goes then too.
+          `trap 'rm -f -- "$mcp_config"; exit 129' HUP INT TERM`,
           `(umask 077; printf '%s' ${decode(ownMcpConfig(input.mcpUrl, token))} > "$mcp_config") || exit 5`,
         ]
       : secret
@@ -131,7 +134,11 @@ export function detachedSessionScript(input: {
     ...keepToken,
     [cli, ...(mcp ? [mcp] : []), ...args].join(" "),
     // The shell left for reading what the CLI printed doesn't keep the token.
-    ...(secret ? [harness === "claude-code" ? `rm -f -- "$mcp_config"` : `unset ${BOARD_TOKEN_ENV}`] : []),
+    ...(secret
+      ? harness === "claude-code"
+        ? [`rm -f -- "$mcp_config"`, "trap - HUP INT TERM"]
+        : [`unset ${BOARD_TOKEN_ENV}`]
+      : []),
     `tmux set-option -q ${ENDED_OPTION} 1`,
     `exec \${SHELL:-/bin/sh} -l`,
     "",

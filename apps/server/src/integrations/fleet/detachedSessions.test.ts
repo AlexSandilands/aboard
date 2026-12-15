@@ -95,7 +95,11 @@ describe("detachedSessionScript", () => {
         [BRAND.id]: { type: "http", url: base.mcpUrl, headers: { Authorization: "Bearer s3cret&x" } },
       },
     });
-    expect(claude.indexOf('rm -f -- "$mcp_config"')).toBeGreaterThan(claude.indexOf("claude --mcp-config"));
+    expect(claude.indexOf('\nrm -f -- "$mcp_config"\n')).toBeGreaterThan(claude.indexOf("claude --mcp-config"));
+    // Killing the tmux session while the CLI runs hangs up on the script, which removes the file then too.
+    expect(claude.indexOf(`trap 'rm -f -- "$mcp_config"; exit 129' HUP INT TERM`)).toBeLessThan(
+      claude.indexOf("umask 077"),
+    );
 
     // Codex: the variable it is told to send as the bearer token.
     const codex = detachedSessionScript({ ...base, argv: ["codex", "go"], mcpToken: "t" });
