@@ -38,7 +38,9 @@ and don't start the work another way. Only the user's connector has \`approve_ta
 came from, and calls the tool, with the version \`get_task\` gave, only once the user has said yes to that task.
 
 Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). A task made on one of the user's connected
-machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A link
+machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A machine can
+work for several boards, which may each have a \`#12\`: when a number is unclear there, the call is refused with each
+task's id, so call again with the id of the one you mean. A link
 to the board names a task in \`?task=\`, by number or uuid: for \`http://127.0.0.1:4317/?task=351\`, call \`get_task("351")\`
 instead of opening the link. A task
 can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\` before it goes there and \`Held by:
