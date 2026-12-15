@@ -1,4 +1,7 @@
 import {
+  APP_SIGN_IN_PATH,
+  AUTHORIZE_PATH,
+  CONNECT_CONFIRM_PATH,
   PASSKEY_NEW_OPTIONS_PATH,
   PASSKEY_NEW_PATH,
   PASSKEY_PATH,
@@ -16,6 +19,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SignInConfig } from "../signInConfig.ts";
 import { SETUP_CODE_MS } from "../services/passkeys.ts";
+import { authorizeQuery, challengeOf, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { testBrowser } from "../test/signIn.ts";
 import { softAuthenticator, type Bend } from "../test/softAuthenticator.ts";
@@ -41,7 +45,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const server = () => createTestHarness({ role: "cortex", signIn: PASSKEY_SIGN_IN });
+const server = () => createTestHarness({ role: "cortex", signIn: PASSKEY_SIGN_IN, readClientMetadata: testMetadata });
 type Harness = ReturnType<typeof server>;
 
 /** A browser at the server's public address, through a proxy on the same computer that adds nothing. */
@@ -299,5 +303,56 @@ describe("the owner's passkeys in Settings", () => {
     const [first] = h.services.passkeys.list();
     expect((await owner.request(`${PASSKEYS_PATH}/${first!.id}`, { method: "DELETE" })).status).toBe(204);
     expect((await signIn(browserOf(h), authenticator)).status).toBe(403);
+  });
+});
+
+describe("what signing in leads to, with a passkey", () => {
+  /** The passkey page's options, once something has sent the browser there to sign in. */
+  async function optionsAfter(browser: Browser, started: Response) {
+    expect(started.status).toBe(302);
+    const page = await (await browser.request(new URL(started.headers.get("location")!, ORIGIN).pathname)).text();
+    return JSON.parse(/id="passkey-options">(.*?)<\/script>/s.exec(page)![1]!) as PublicKeyCredentialRequestOptionsJSON;
+  }
+
+  it("an app connecting by signing in: the owner signs in with a passkey, then is asked", async () => {
+    const { h, authenticator } = await withPasskey();
+    const browser = browserOf(h);
+    const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery({ resource: `${ORIGIN}/mcp` })}`);
+    expect(started.headers.get("location")).toBe(PASSKEY_PATH);
+    const options = await optionsAfter(browser, started);
+    const signedIn = await browser.request(
+      PASSKEY_PATH,
+      form({ response: JSON.stringify(authenticator.get(options, ORIGIN)) }),
+    );
+    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}${CONNECT_CONFIRM_PATH}`);
+    const confirm = await browser.request(CONNECT_CONFIRM_PATH);
+    expect(confirm.status).toBe(200);
+    expect(await confirm.text()).toContain('name="nonce"');
+    // Signing in to connect an app leaves this browser as it was.
+    expect(h.services.devices.list().filter((d) => d.kind === "browser")).toHaveLength(1);
+  });
+
+  it("the desktop app's question comes back once the owner has signed in with a passkey", async () => {
+    const { h, authenticator } = await withPasskey();
+    const browser = browserOf(h);
+    const question = `${APP_SIGN_IN_PATH}?${new URLSearchParams({
+      challenge: challengeOf("a-secret-of-the-desktop-app-thirty-two-bytes"),
+      port: "49152",
+      state: challengeOf("the app's state"),
+      computer: "laptop",
+    }).toString()}`;
+    const asked = await browser.request(question);
+    const toSignIn = new URL(asked.headers.get("location")!);
+    expect(toSignIn.pathname).toBe(SIGN_IN_PAGE_PATH);
+    const started = await browser.request(
+      `${SIGN_IN_PATH}?${new URLSearchParams({ returnTo: toSignIn.searchParams.get("returnTo")! }).toString()}`,
+    );
+    const options = await optionsAfter(browser, started);
+    const signedIn = await browser.request(
+      PASSKEY_PATH,
+      form({ response: JSON.stringify(authenticator.get(options, ORIGIN)) }),
+    );
+    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}${question}`);
+    expect(await (await browser.request(question)).text()).toContain("Let the app sign in");
   });
 });

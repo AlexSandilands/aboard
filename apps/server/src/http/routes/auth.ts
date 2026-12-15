@@ -210,7 +210,11 @@ export function createSignInFlow({
         const account = provider.identify(c);
         if (!account) return nobodyNamed(c);
         if (!isOwner(account, signIn.ownerEmail)) return notTheTailnetOwner(c, account.email);
-        return finish(c, account, pending);
+        // Finished on the way back, as a redirect's is: an app's connecting cookie, set in this response, is only
+        // there on the next request.
+        const state = random();
+        await setSigningInCookie(c, signIn.cookieSecret, { state, codeVerifier: random(), ...pending });
+        return c.redirect(`${SIGN_IN_CALLBACK_PATH}?${new URLSearchParams({ state }).toString()}`);
       }
       case "ceremony":
         // The passkey's challenge is the verifier: random, and good for this browser's one sign-in.
@@ -317,7 +321,8 @@ export function registerAuthRoutes(
     const pending = await takeSigningInCookie(c, signIn.cookieSecret);
     const { state, code } = c.req.query();
     // Without this a link could sign someone into a session that another person started.
-    if (provider.kind !== "redirect" || !pending || !state || !same(state, pending.state)) {
+    const ours = (provider.kind === "redirect" || provider.kind === "header") && pending && state;
+    if (!ours || !same(state, pending.state)) {
       return page(
         c,
         400,
@@ -325,6 +330,13 @@ export function registerAuthRoutes(
         "This sign-in took too long or began in another tab.",
         signInAgain("Sign in"),
       );
+    }
+    if (provider.kind === "header") {
+      // Asked again: the request that set out is gone, and this one has to be the owner's too.
+      const account = provider.identify(c);
+      if (!account) return nobodyNamed(c);
+      if (!isOwner(account, signIn.ownerEmail)) return notTheTailnetOwner(c, account.email);
+      return flow.finish(c, account, pending);
     }
     if (!code) {
       return page(c, 400, "Not signed in", "The sign-in was cancelled or didn't finish.", signInAgain("Try again"));

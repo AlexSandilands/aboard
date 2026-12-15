@@ -1,5 +1,6 @@
-import { SESSION_PATH, SIGN_IN_PAGE_PATH, SIGN_IN_PATH } from "@repo/contracts";
+import { AUTHORIZE_PATH, CONNECT_CONFIRM_PATH, SESSION_PATH, SIGN_IN_PAGE_PATH, SIGN_IN_PATH } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { authorizeQuery, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { testBrowser } from "../test/signIn.ts";
 import type { SignInConfig } from "../signInConfig.ts";
@@ -31,7 +32,13 @@ const serve = (login?: string): Record<string, string> => ({
   ...(login === undefined ? {} : { "tailscale-user-login": login, "tailscale-user-name": "Alex" }),
 });
 
-const tailnet = () => createTestHarness({ role: "cortex", proxy: "tailscale", signIn: TAILSCALE_SIGN_IN });
+const tailnet = () =>
+  createTestHarness({
+    role: "cortex",
+    proxy: "tailscale",
+    signIn: TAILSCALE_SIGN_IN,
+    readClientMetadata: testMetadata,
+  });
 
 /** A browser on a tailnet device, signed in to Tailscale as `login`, reaching the server through `tailscale serve`. */
 const deviceAs = (h: ReturnType<typeof tailnet>, login?: string, peer = "127.0.0.1") =>
@@ -48,7 +55,12 @@ describe("signing in with Tailscale", () => {
     expect(page).toContain("Sign in as Alex@GitHub");
     expect(page).toContain(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
 
-    const signedIn = await browser.request(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
+    const started = await browser.request(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
+    expect(started.status).toBe(302);
+    // Through the callback, as a provider's redirect comes back: one request sets out, the next finishes.
+    const back = started.headers.get("location")!;
+    expect(back).toMatch(/^\/auth\/callback\?state=/);
+    const signedIn = await browser.request(back);
     expect(signedIn.status).toBe(302);
     expect(signedIn.headers.get("location")).toBe(`${ORIGIN}/?task=42`);
     const session = await (await browser.request(SESSION_PATH)).json();
@@ -68,6 +80,20 @@ describe("signing in with Tailscale", () => {
     }
     expect(browser.cookies.size).toBe(0);
     expect(h.services.devices.list().filter((d) => d.kind === "browser")).toEqual([]);
+  });
+
+  it("asks again on the way back: a link to the callback signs nobody else in", async () => {
+    const h = tailnet();
+    const started = await deviceAs(h, OWNER).request(SIGN_IN_PATH);
+    const back = started.headers.get("location")!;
+    // Another browser, with no signing-in cookie of its own.
+    expect((await deviceAs(h, OWNER).request(back)).status).toBe(400);
+    // The same browser, now as someone else on the tailnet.
+    const browser = deviceAs(h, OWNER);
+    const again = await browser.request(SIGN_IN_PATH);
+    const asGuest = testBrowser(h, { origin: ORIGIN, headers: serve("guest@example.com"), peer: "127.0.0.1" });
+    for (const [name, value] of browser.cookies) asGuest.cookies.set(name, value);
+    expect((await asGuest.request(again.headers.get("location")!)).status).toBe(403);
   });
 
   it("lets nobody in that Tailscale names no login for: a tagged device or Funnel", async () => {
@@ -117,5 +143,19 @@ describe("signing in with Tailscale", () => {
       { incoming: { socket: { remoteAddress: "100.64.0.2" } } },
     );
     expect(res.status).toBe(403);
+  });
+
+  it("asks the owner on the confirm page before an app connects: Tailscale can't ask them to sign in again", async () => {
+    const h = tailnet();
+    const browser = deviceAs(h, OWNER);
+    const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery({ resource: `${ORIGIN}/mcp` })}`);
+    expect(started.status).toBe(302);
+    const back = await browser.request(started.headers.get("location")!);
+    expect(back.headers.get("location")).toBe(`${ORIGIN}${CONNECT_CONFIRM_PATH}`);
+    const confirm = await browser.request(CONNECT_CONFIRM_PATH);
+    expect(confirm.status).toBe(200);
+    expect(await confirm.text()).toContain('name="decision" value="allow"');
+    // Nothing is connected, and no browser signed in, until the owner says so there.
+    expect(h.services.devices.list().filter((d) => d.kind !== "client")).toEqual([]);
   });
 });
