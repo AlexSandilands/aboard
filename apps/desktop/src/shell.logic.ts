@@ -61,6 +61,15 @@ export function allowSubFrameNavigation(target: string): boolean {
   return target === "about:srcdoc" || target === "about:blank";
 }
 
+/**
+ * Where a server's redirect may take a frame. will-navigate never sees a redirect, and a board on another computer may
+ * send the window anywhere: the top frame follows the board's own rule, and a sub-frame stays where it may load.
+ */
+export function decideRedirect(target: string, isMainFrame: boolean, boardUrl: string): NavigationDecision {
+  if (isMainFrame) return decideNavigation(target, boardUrl);
+  return allowSubFrameNavigation(target) ? "allow" : "block";
+}
+
 /** Keeps the last `max` lines of a stream of output chunks, for error reports. */
 export class LogTail {
   private lines: string[] = [];

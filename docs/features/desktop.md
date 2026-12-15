@@ -52,7 +52,9 @@ with a runner of its own, the app's server never starts a second ([Fleet](fleet.
   the server on screen: this computer's with `?token=` when set; for Cortex its address only, as an agent there needs a
   credential of its own), **Run tasks for another board…** (shows the
   window at Settings' "Let other machines run tasks here", where the pairing code is made: `openSettingsAt`, which
-  sends the page the same message a click on one of the shell's own notifications does), **Tray icon**, **Start at login**
+  sends the page the same message a click on one of the shell's own notifications does, after switching to this
+  computer's board when a Cortex board or one of the app's own pages is on screen, as only its Settings has the row),
+  **Tray icon**, **Start at login**
   (packaged only; starts hidden), **Check for updates automatically**, the update item ([updates](#updates)),
   **Restart server**, Quit. Every item has an icon. On Linux Start at login is a
   plain item whose icon is a ticked or empty square, because Qt menus put a real checkbox in a column left of the
@@ -79,7 +81,9 @@ with a runner of its own, the app's server never starts a second ([Fleet](fleet.
 - A single-instance lock brings the existing window forward. The dev app is named `<Name> Dev`, so its
   data folders and lock never clash with an installed copy.
 - Navigation: URLs on the origin of the server on screen load in the window; `http`, `https`, `mailto` and `t3code` links open in
-  the system; anything else is blocked (`decideNavigation` in `shell.logic.ts`).
+  the system; anything else is blocked (`decideNavigation` in `shell.logic.ts`). A server's redirect, which
+  will-navigate never sees, is held to the same rule, and a sub-frame's to its srcdoc (`decideRedirect`): a board on
+  another computer can't send the window elsewhere.
 
 ### Notifications and badges
 
@@ -118,7 +122,8 @@ The app shows one board at a time, from this computer's server or from a [Cortex
 choice is in the tray, in a submenu named after the board on screen, and in Settings › Board › Desktop app › **Board on
 screen**. Both list the boards in two groups, This computer and Cortex, each from its server's `GET /api/boards`
 (`readBoards` in `boardServers.ts`), archived ones left out but for the one on screen. A group that can't list says why
-in a line of its own: Connect to Cortex… (no address yet, opens Settings at the Cortex row), Sign in to Cortex…, Can't
+in a line of its own: Connect to Cortex… (no address yet, opens this computer's Settings at the Cortex row, so it is off while that server
+isn't running), Sign in to Cortex…, Can't
 be reached, or this computer's server isn't running (with Start it). **Look again** reads both lists again.
 
 - **The address.** One Cortex, saved in `prefs.json` as an origin (`cortexUrl`), after `/api/health` said it is one

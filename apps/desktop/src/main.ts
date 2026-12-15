@@ -87,6 +87,7 @@ import {
   allowSubFrameNavigation,
   appUpdateRepo,
   decideNavigation,
+  decideRedirect,
   dismissedPrefs,
   initialUpdateState,
   insidersChoice,
@@ -382,12 +383,18 @@ function createWindow(show: boolean): BrowserWindow {
     event.preventDefault();
     openExternally(url);
   });
-  // Signing out on a Cortex page posts there and is sent on to its signed-out page.
-  win.webContents.on("will-redirect", (event, url) => {
-    const auth = cortexAuthPage(url);
-    if (!auth) return;
+  // A server's redirect is checked like a navigation (decideRedirect). Signing out on a Cortex page posts there and is
+  // sent on to its signed-out page, which the app shows instead.
+  win.webContents.on("will-redirect", (event) => {
+    const auth = event.isMainFrame ? cortexAuthPage(event.url) : null;
+    if (auth) {
+      event.preventDefault();
+      showSignInPage(auth);
+      return;
+    }
+    if (decideRedirect(event.url, event.isMainFrame, shownOrigin()) === "allow") return;
     event.preventDefault();
-    showSignInPage(auth);
+    if (event.isMainFrame) openExternally(event.url);
   });
   win.webContents.on("did-navigate", (_event, url) => onNavigated(url));
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
@@ -831,9 +838,17 @@ const RUNNER_SETTINGS_TARGET = "integrations.fleet.runner";
 /** How long a page that has just loaded gets to start listening before it is told where to go. */
 const PAGE_LISTENING_MS = 1_500;
 
-/** Shows the window at a settings target, as clicking one of the shell's own notifications does. */
+/**
+ * Shows the window at a settings target of this computer's board, as clicking one of the shell's own notifications
+ * does. Both targets are only in this computer's Settings: a Cortex page hasn't got them and the app's own pages don't
+ * listen, so the window goes to this computer's board first.
+ */
 function openSettingsAt(target: string): void {
-  const loading = !window || window.webContents.isLoading();
+  if (!server) return;
+  const switching = shown.server !== "local" || shellPage !== null;
+  // Switched before the window is made, so a new window loads this computer's board, not the one it is replacing.
+  if (switching) void showBoard({ server: "local", board: null });
+  const loading = switching || !window || window.webContents.isLoading();
   showWindow();
   const open = () =>
     window?.webContents.send(NOTIFICATION_CLICK_CHANNEL, {
@@ -1014,6 +1029,8 @@ function groupMenuItem(group: DesktopBoardGroup, note: string, dark: boolean): M
       return {
         label: "Connect to Cortex…",
         icon: menuIcon("external-link", dark),
+        // The address is set in this computer's Settings, which its server serves.
+        enabled: server !== null,
         click: () => openSettingsAt(CORTEX_SETTINGS_TARGET),
       };
     case "signed-out":
