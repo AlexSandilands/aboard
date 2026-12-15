@@ -1354,10 +1354,15 @@ such choice: it refuses `any` (VALIDATION), and its epics have no Run on.
   processor and memory; the name. A reading older than three minutes (`READING_STALE_AFTER_MS`), or none, loses ties
   and never skips a machine: its free slots are left out, and the board's room decides alone. The pick comes with its reason ("always on, unlike laptop (2 free slots)").
 - **What a machine reports.** Its heartbeat over [its connection](#a-machine-that-connects-by-itself) carries `load`
-  (`MachineLoad`): processor busy and count, free and total memory, read by `runner/load.ts`, and its free slots, the
-  most any of its boards' stores could start now by their own limits, quiet hours and caps (`freeSlotsOnMachine` in
-  `runner/share.ts`). The board keeps the last one in memory with when it arrived, by its own clock (`integrations.fleet.reading`). A board before it ignores
-  `load`; a runner before it sends none.
+  (`MachineLoad`): processor busy and count, free and total memory, read by `runner/load.ts`, and each board's store's
+  free slots (`byBoard`): how many more tasks that store's Sail could start now by its own limits, quiet hours, caps
+  and pause, less its agents at work, T3 threads and terminal sessions whose run ended included (`workingAgents`),
+  within its turn of the machine's limit (`freeSlotsOnMachine` in `runner/share.ts`). They are keyed by board id, and
+  `FIRST_STORE` for the store at the machine's own address. Each board keeps only its own store's (`ownReading`, by
+  `addressOn`), so a machine whose Sail is held back for this board isn't picked for another board's room; with no
+  store of the board there yet, it has none, and the board's room decides. `freeSlots`, the most of them, is for a
+  board from before `byBoard`. The board keeps the last reading in memory with when it arrived, by its own clock
+  (`integrations.fleet.reading`). A board before it ignores `load`; a runner before it sends none.
 - **Always on.** `integrations/fleet/contact.ts` adds up, by the board's UTC day, how long each machine was heard from
   out of the time the board itself ran (`machine_uptime`, `fleet.noteUptime`). `alwaysOnFrom` counts a machine often
   offline when it was online for less than 22 of 24 hours on two of the last three days the board watched for at least

@@ -82,14 +82,16 @@ export function agentHold(s: Services, engine: SailEngineSettings, at: Date): Ag
 
 /**
  * How many more agents this board's Sail could start at `at`: none in its quiet hours, past a daily cap or while paused,
- * else its limit less those at work, and its turn of the machine's limit for all its boards (roomOnMachine). What a
- * runner reports with its heartbeat (runner/share.ts' freeSlotsOnMachine).
+ * else its limit less those at work, and its turn of the machine's limit for all its boards (roomOnMachine). `working`:
+ * its agents still at work whose run has ended (startPlanned.ts' workingAgents: T3 threads, terminal sessions), which
+ * fill a slot as Start planned counts them. What a runner reports with its heartbeat (runner/share.ts'
+ * freeSlotsOnMachine).
  */
-export function freeSlots(s: Services, engine: SailEngineSettings, at: Date): number {
+export function freeSlots(s: Services, engine: SailEngineSettings, at: Date, working = 0): number {
   if (s.sail.status().paused || agentHold(s, engine, at) !== null) return 0;
-  const usage = usageAt(s, at);
-  const own = engine.maxConcurrent - usage.active - s.sail.agentsElsewhere();
-  return Math.max(0, Math.min(own, roomOnMachine(s.sail.machineShare(at), usage.active)));
+  const atWork = usageAt(s, at).active + working;
+  const own = engine.maxConcurrent - atWork - s.sail.agentsElsewhere();
+  return Math.max(0, Math.min(own, roomOnMachine(s.sail.machineShare(at), atWork)));
 }
 
 /**

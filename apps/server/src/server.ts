@@ -217,7 +217,7 @@ function serveRunner(runtime: Config, overrides?: IntegrationOverrides, service?
         // How busy it is and the tasks it can start, for a board's pick on Any machine (ADR 0039).
         load: createLoadMeter(() =>
           freeSlotsOnMachine(
-            stores.contexts().map((store) => ({ services: store.services })),
+            stores.contexts().map((store) => ({ boardId: store.runner?.boardId ?? null, services: store.services })),
             new Date(),
           ),
         ),

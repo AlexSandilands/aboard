@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { RUN_HERE, type MachineRoute } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
+import { createRepos } from "../db/repos/index.ts";
 import { renderTaskDetail } from "../mcp/format.ts";
 import { taskRunsOn } from "./runOn.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -188,5 +189,20 @@ describe("on a board at home", () => {
     expect(codeOf(() => s.tasks.setRunOn(task.id, "any", "user"))).toBe("VALIDATION");
     expect(codeOf(() => s.projects.update(project.id, { runOn: "any" }))).toBe("VALIDATION");
     expect(taskRunsOn(s, task.id)).toMatchObject({ machineId: null, source: "board", any: false });
+  });
+
+  it("lets no epic steer its tasks: one made from a pinned task drops its machine, and an older one's is ignored", () => {
+    const { h, s, project, engine } = setup();
+    const pinned = s.tasks.create({ projectId: project.id, title: "Pinned", actor: "u" });
+    s.tasks.setRunOn(pinned.id, engine.id, "user");
+    expect(s.tasks.makeEpic(pinned.id, "user")).toBeNull();
+    expect(s.tasks.summary(pinned.id)).toMatchObject({ kind: "epic", runOn: null });
+
+    // An epic made so before this, still holding the machine of the task it was.
+    const repos = createRepos(h.db);
+    repos.tasks.update({ ...repos.tasks.get(pinned.id)!, runOn: engine.id });
+    const task = s.tasks.create({ projectId: project.id, title: "In it", epicId: pinned.id, actor: "u" });
+    expect(taskRunsOn(s, task.id)).toMatchObject({ machineId: null, source: "board" });
+    expect(s.tasks.summary(task.id).epicRunOn).toBeUndefined();
   });
 });

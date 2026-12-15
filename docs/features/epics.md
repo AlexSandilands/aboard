@@ -159,7 +159,10 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   ([Sail](sail.md#switches-and-scopes); the band's header has the same button).
 - On a cloud board, **Its tasks run on** in the top bar chooses where the epic's tasks run: a machine,
   [Any machine](fleet.md#any-machine), or none to follow the project. A task's own choice still wins. It saves the
-  choice only; nothing is handed over until a task starts.
+  choice only; nothing is handed over until a task starts. An epic starts with no choice: a task that becomes an
+  epic drops its own machine (`makeEpic`), and migration 082 cleared any an epic kept from before. Anywhere but a
+  cloud board an epic's `run_on` is never read (`taskRunsOn` follows the summary's `epicRunOn`, and approvals'
+  `epicMachine` checks `inCloud`).
 - The status in the top bar is read-only (`Epic · Backlog`), with the resolution beside it once closed. Plan and
   Local review are hidden; **Close as…** is offered, and **Reopen** once it is closed. The Done card shows the
   resolution after its roll-up.

@@ -31,10 +31,10 @@ function timesOf(cpus: readonly Pick<CpuInfo, "times">[]): Times {
 
 /**
  * Reads the machine's load: the processor's share busy since the previous reading (since the meter was made, for the
- * first), and its memory. `freeSlots` adds the tasks it can start now, across its boards, when it can say.
+ * first), and its memory. `freeSlots` adds the tasks each of its boards' stores can start now, when it can say.
  */
 export function createLoadMeter(
-  freeSlots: () => number | null = () => null,
+  freeSlots: () => Pick<MachineLoad, "freeSlots" | "byBoard"> | null = () => null,
   sources: LoadSources = SYSTEM,
 ): () => MachineLoad | null {
   let last = timesOf(sources.cpus());
@@ -51,7 +51,7 @@ export function createLoadMeter(
         cpus: Math.max(1, cpus.length),
         memoryFree: sources.freeMemory(),
         memoryTotal: sources.totalMemory(),
-        ...(slots === null ? {} : { freeSlots: Math.max(0, Math.floor(slots)) }),
+        ...slots,
       };
     } catch {
       // A reading is a help to the pick, never a reason for the heartbeat to fail.

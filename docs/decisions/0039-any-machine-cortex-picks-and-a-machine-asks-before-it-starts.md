@@ -76,8 +76,8 @@ prefer ones that are always on, and look again just before sending.
 ### What machines report
 
 - **With its heartbeat, every minute, a machine sends how busy its processor is, how many it has, and its free and total
-  memory**, and how many more tasks it can start across every board it works for, by its own clock (quiet hours, daily
-  caps). The board keeps the time it received them: two machines' clocks are never compared.
+  memory**, and how many more tasks each board's store there can start, by its own clock (quiet hours, daily caps,
+  pause, agents still at work), within its turn of the machine's limit. Each board reads its own store's. The board keeps the time it received them: two machines' clocks are never compared.
 - **Always on or often offline is the board's to work out** from when it heard from the machine: often offline when it
   was heard from for less than 22 of 24 hours on two of the last three days. Time the board itself wasn't running
   doesn't count against a machine. Until there are two such days, a machine counts as always on.

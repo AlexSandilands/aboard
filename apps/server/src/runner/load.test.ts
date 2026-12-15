@@ -15,7 +15,7 @@ function sources(samples: Array<Array<ReturnType<typeof core>>>, free = 4e9, tot
 describe("a machine's load", () => {
   it("is the processor's share busy since the last reading, over every core, with its memory", () => {
     const read = createLoadMeter(
-      () => 2,
+      () => ({ freeSlots: 2, byBoard: { "": 2 } }),
       sources([
         [core(100, 900), core(100, 900)],
         // 300 of 400 spent busy on the two cores since.
@@ -24,14 +24,21 @@ describe("a machine's load", () => {
         [core(250, 1950), core(250, 1950)],
       ]),
     );
-    expect(read()).toEqual({ cpuBusy: 0.75, cpus: 2, memoryFree: 4e9, memoryTotal: 16e9, freeSlots: 2 });
+    expect(read()).toEqual({
+      cpuBusy: 0.75,
+      cpus: 2,
+      memoryFree: 4e9,
+      memoryTotal: 16e9,
+      freeSlots: 2,
+      byBoard: { "": 2 },
+    });
     expect(read()).toMatchObject({ cpuBusy: 0 });
   });
 
   it("leaves out the free slots a machine can't count, and never fails a heartbeat", () => {
     const quiet = createLoadMeter(() => null, sources([[core(0, 100)], [core(0, 100)]]));
     expect(quiet()).toEqual({ cpuBusy: 0, cpus: 1, memoryFree: 4e9, memoryTotal: 16e9 });
-    const broken = createLoadMeter(() => 1, {
+    const broken = createLoadMeter(() => ({ freeSlots: 1 }), {
       ...sources([[core(0, 100)]]),
       freeMemory: () => {
         throw new Error("no /proc");

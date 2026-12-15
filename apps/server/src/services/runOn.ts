@@ -20,7 +20,9 @@ export function taskRunsOn(
   const task = services.tasks.summary(taskId);
   const project = services.projects.get(task.projectId);
   const machines = new Map(services.fleet.list().map((m) => [m.id, m.name]));
-  const epicRunOn = task.parent ? (services.tasks.summary(task.parent.id).runOn ?? null) : null;
+  // The summary carries the epic's choice on a cloud board only: elsewhere an epic has none, though one made from a
+  // pinned task may still hold that task's machine, which nothing shows.
+  const epicRunOn = task.epicRunOn ?? null;
   const resolved = resolveRunOn(task.runOn, project.runOn, (id) => machines.has(id), epicRunOn);
   const pick = resolved.any ? services.machinePicks.standing(taskId) : null;
   if (pick && machines.has(pick.machineId)) {

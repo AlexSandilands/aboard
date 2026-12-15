@@ -696,7 +696,8 @@ export function createTasksService(
                           ? "it is a manual task"
                           : null;
         if (reason) return reason;
-        repos.tasks.update({ ...task, kind: "epic", updatedAt: nowIso() });
+        // The task's own machine isn't a choice for the tasks it will have: an epic's is set as one (ADR 0039).
+        repos.tasks.update({ ...task, kind: "epic", runOn: null, updatedAt: nowIso() });
         fx.log(id, actor, "became_epic", {});
         // The status now follows its tasks (none yet: Backlog).
         syncEpic(id, actor, fx);

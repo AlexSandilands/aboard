@@ -172,6 +172,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
         memoryFree: expect.any(Number),
         memoryTotal: expect.any(Number),
         freeSlots: expect.any(Number),
+        byBoard: { "": expect.any(Number) },
       },
     });
   });

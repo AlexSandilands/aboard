@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ANY_MACHINE,
+  FIRST_STORE,
   READING_STALE_AFTER_MS,
   SAIL_START_PLANNED,
   type MachineLoad,
@@ -11,6 +13,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { MachineWaitError, RunAbandonedError, type Runner, type RunnerRequest } from "../../sail/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { createSailEngine } from "../../sail/engine.ts";
 import { boardPlacement, cloudPlacement } from "../../sail/placement.ts";
@@ -274,6 +277,26 @@ describe("what a machine says of its free slots", () => {
     checkouts: (id) => fleet.checkouts(id),
     updatesWithApp: (id) => fleet.updatesWithApp(id),
     reading: () => ({ reading: { ...LOAD, freeSlots }, ageMs }),
+  });
+
+  it("keeps the free slots of its own store there, not the most of the machine's boards", () => {
+    const h = createTestHarness({ role: "cortex" });
+    const engine = h.services.fleet.add({
+      instanceId: randomUUID(),
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "engine-device" }],
+    });
+    const { fleet } = h.integrations;
+    const said = (load: MachineLoad) => {
+      fleet.heartbeat("engine-device", load);
+      return fleet.reading(engine.id)?.reading.freeSlots;
+    };
+    // This board's store there is in its quiet hours; another board's has room.
+    expect(said({ ...LOAD, freeSlots: 3, byBoard: { [FIRST_STORE]: 0, k3f9x2ab: 3 } })).toBe(0);
+    // No store of this board there yet: it says nothing for it, and the board's room decides.
+    expect(said({ ...LOAD, freeSlots: 3, byBoard: { k3f9x2ab: 3 } })).toBeUndefined();
+    // A machine from before byBoard: the one number it has.
+    expect(said({ ...LOAD, freeSlots: 2 })).toBe(2);
   });
 
   it("takes what the board gave a machine off the free slots it says, so tasks spread", async () => {

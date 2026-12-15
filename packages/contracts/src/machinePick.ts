@@ -12,10 +12,15 @@ export const PICK_MIN_MEMORY_FREE = 0.05;
 /** A reading older than this (by the board's clock, when it came in) is stale: it loses ties and skips nothing. */
 export const READING_STALE_AFTER_MS = 3 * 60_000;
 
+/** The key in `MachineLoad.byBoard` of the store at the machine's own address: the board it knows the server by. */
+export const FIRST_STORE = "";
+
 /**
  * What a machine says of its computer with its heartbeat. `cpuBusy` is the share of the processor in use since its last
- * heartbeat, over every core (0 to 1). `freeSlots` is how many more tasks it can start now across every board it works
- * for, by its own clock (its quiet hours and daily caps count); absent from a machine that can't say.
+ * heartbeat, over every core (0 to 1). `byBoard` is how many more tasks each board's store there can start now, by the
+ * machine's own clock (its quiet hours, daily caps, pause and agents at work count): keyed by the board's id, and
+ * `FIRST_STORE` for the store at its own address. A board reads its own; `freeSlots`, the most of them, is for a board
+ * from before `byBoard`. Both absent from a machine that can't say.
  */
 export const MachineLoad = z.object({
   cpuBusy: z.number().min(0).max(1),
@@ -23,6 +28,7 @@ export const MachineLoad = z.object({
   memoryFree: z.number().nonnegative(),
   memoryTotal: z.number().positive(),
   freeSlots: z.number().int().nonnegative().optional(),
+  byBoard: z.record(z.string().max(64), z.number().int().nonnegative()).optional(),
 });
 export type MachineLoad = z.infer<typeof MachineLoad>;
 

@@ -3,6 +3,7 @@ import {
   ANY_MACHINE,
   isGated,
   notStartedYet,
+  RUN_HERE,
   taskLabel,
   type ApprovalHow,
   type CameFrom,
@@ -31,9 +32,15 @@ export function contentOf(repos: Repos, task: TaskRecord): string {
   return fingerprint([task.title, task.description ?? "", task.planContext ?? "", phases]);
 }
 
-/** The machine chosen for the task's epic, a cloud board's; null for none. */
-const epicMachine = (repos: Repos, task: Pick<TaskRecord, "parentId">): string | null =>
-  task.parentId ? (repos.tasks.getAny(task.parentId)?.runOn ?? null) : null;
+/**
+ * The machine chosen for the task's epic, a cloud board's; null for none, and always on any other board, where an epic
+ * has no choice. `here` is a task's alone, as resolveRunOn reads it.
+ */
+const epicMachine = (repos: Repos, task: Pick<TaskRecord, "parentId">): string | null => {
+  if (!repos.inCloud || !task.parentId) return null;
+  const runOn = repos.tasks.getAny(task.parentId)?.runOn ?? null;
+  return runOn === RUN_HERE ? null : runOn;
+};
 
 /**
  * The machine chosen for the task, or for its epic, or for its project; empty for none. Any machine is a choice (`any`):
