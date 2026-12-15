@@ -5,7 +5,7 @@ import { MenuItem } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 import { handoffClis, heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
 import { useFleet } from "~/state/fleet";
-import { useAgentClis, useSettings } from "~/state/queries";
+import { useAgentClis, useInCloud, useSettings } from "~/state/queries";
 import { harnessAvailable, type SessionLink } from "./sessions.logic";
 import { copyResumeCommand } from "./useSessionActions";
 import { useReadOnly } from "~/state/connection";
@@ -46,7 +46,11 @@ const ALWAYS: HandoffCli[] = [];
  * to one at launch, `hold` being that machine) those its session would run there, each with why it can't open there
  * when the machine's checks say so (heldHandoffClis). `machine` is that machine, for the menu to point at its card.
  */
-export function useTaskHandoffClis(task: { hold?: Pick<TaskHold, "machineId" | "machineName"> | null }): {
+export function useTaskHandoffClis(task: {
+  hold?: Pick<TaskHold, "machineId" | "machineName"> | null;
+  /** A cloud board, whose sessions start only on a machine, by itself (heldHandoffClis). */
+  inCloud?: boolean;
+}): {
   clis: HandoffCli[];
   machine: { id: string; name: string } | null;
 } {
@@ -54,11 +58,14 @@ export function useTaskHandoffClis(task: { hold?: Pick<TaskHold, "machineId" | "
   const settings = useSettings().data;
   const local = useHandoffClis();
   const machines = useFleet(held !== null).data?.machines;
-  if (!held)
+  if (!held) {
+    // A cloud board has no CLI of its own: without a machine there is nothing to start a session in.
+    if (task.inCloud) return { clis: ALWAYS, machine: null };
     return { clis: local.length ? local.map((harness) => ({ harness, unavailable: null })) : ALWAYS, machine: null };
+  }
   const machine = machines?.find((m) => m.id === held.machineId);
   return {
-    clis: heldHandoffClis(settings, machine),
+    clis: heldHandoffClis(settings, machine, undefined, { inCloud: task.inCloud ?? false }),
     machine: { id: held.machineId, name: machine?.name ?? held.machineName },
   };
 }
@@ -76,17 +83,21 @@ export function SessionMenuItems({
   onOpen: (mode: "resume" | "fork") => void;
   includeOpen?: boolean;
 }) {
-  const available = useHarnessAvailable(link.ref.harness);
+  const here = useHarnessAvailable(link.ref.harness);
+  const inCloud = useInCloud();
+  // A cloud board has no terminal: a session on a machine is opened there, in tmux, and forked by hand.
+  const onMachine = inCloud ? (link.ref.machine?.name ?? null) : null;
+  const available = inCloud ? onMachine !== null : here;
   const readOnly = useReadOnly();
   return (
     <>
       {includeOpen && available ? (
         <MenuItem disabled={readOnly} onClick={() => onOpen("resume")}>
           <SquareTerminalIcon />
-          Open in terminal
+          {onMachine ? `Open on ${onMachine}` : "Open in terminal"}
         </MenuItem>
       ) : null}
-      {available && canFork(link.ref.harness) ? (
+      {available && !inCloud && canFork(link.ref.harness) ? (
         <MenuItem disabled={readOnly} onClick={() => onOpen("fork")}>
           <GitForkIcon />
           Fork in terminal
@@ -94,7 +105,7 @@ export function SessionMenuItems({
       ) : null}
       <MenuItem disabled={readOnly} onClick={() => void copyResumeCommand(link.id)}>
         <CopyIcon />
-        Copy resume command
+        {onMachine && link.ref.tmux ? "Copy attach command" : "Copy resume command"}
       </MenuItem>
     </>
   );

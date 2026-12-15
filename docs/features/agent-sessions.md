@@ -540,12 +540,53 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
   on the command line, as headless runs there are: Claude Code's `--mcp-config` and Codex's
   `-c mcp_servers.<id>.url`, at `http://127.0.0.1:<runner port>/mcp` (the port from the SSH route's `remotePort`, else
   the direct route's). The value is decoded from base64 on the machine, so no double quote crosses the shells. Copilot
-  CLI relies on the user's config there.
+  CLI relies on the user's config there. The user's own entries for a board are switched off, so the session has one
+  board ([MCP](mcp.md#connector-names)): Claude Code always loses the tools of the two suggested names, and both CLIs those
+  of the entries the machine's own config has for a board.
 - The CLI that runs is the machine's own; the path set in Settings is this machine's.
 
 Not done: bringing back a named Windows Terminal window for a session on a machine (attaching does the same),
 images, and finding again the fork of a CLI that can't be given its id. tmux itself was not run in the tests: the
 scripts run against a stand-in `tmux` that answers as one would.
+
+### Started by a cloud board
+
+A [Cortex](cortex.md) has no terminal and no SSH, so the machine starts the session itself, detached, and the board says
+where it is (`detached` in `sessionLaunch.ts`, `integrations/fleet/detachedSessions.ts`).
+
+- **Which machine:** the one that holds the task, else the one it is set to run on, which is handed the task first, as
+  a T3 Code thread is. With neither the hand-off menu says what is missing. Planning sessions are refused: no one machine
+  has the project's tasks.
+- **Only the owner.** Starting one approves the task ([Approval](cortex.md#approval)), so it goes through
+  `approvals.start`, and any credential but the owner's browser gets `NEEDS_APPROVAL`.
+- **The dialog's options come from the machine:** `POST /fleet/sessions/detached` (`options`, by the board's project
+  id, so a task not yet handed over works too) gives the project's folder there, its branches and default base, and
+  whether each CLI can start (tmux and the CLI on a login shell's `PATH`; Windows has no tmux). Models, efforts and the
+  tier stay the board's settings. A machine that can't answer, or a runner without the `detachedSessions` capability
+  (asked to update), turns every CLI off with its reason.
+- **The start** (`MachineSessionRequest.start`: the CLI, model, effort, permissions and prompt) checks tmux and the CLI
+  before anything is made, makes the folder and the link as `POST /fleet/sessions` does, then runs a self-deleting
+  script that holds the prompt with `tmux new-session -d`. The CLI is given the runner's own MCP address. Where the
+  runner's server has a token (the desktop app's does), the token stays off the CLI's command line, which any local
+  process can read: Codex reads it from `<PREFIX>_BOARD_TOKEN`, which the script sets and unsets once the CLI exits,
+  and Claude Code from a `--mcp-config` file only the user can read, which the script writes beside itself and
+  removes once the CLI exits, or when the tmux session is killed while it runs. A Ctrl-C is left to the CLI (it
+  interrupts a Codex turn): the script traps it as a no-op, so in every `sh`, dash included, it still marks the
+  session ended and leaves a shell once the CLI is done. On Linux that runs inside `systemd-run --user --scope
+  --collect`, so a tmux server it starts isn't in the runner service's control group and outlives its restarts and
+  updates; without a user systemd it starts plainly and logs a warning. A failure removes the link again. The board's
+  answer is `{detached: {machine, tmux}}` with `command`, `tmux attach -t <name>`.
+- **Where it is.** Nobody sees a detached session, so the toast says it started on that machine, with **Copy
+  command**, to run there or over the user's own SSH. The session's row names the machine and its folder, and its
+  status comes from the CLI's own files on the machine, sent with the task's changes. An agent that stops to ask waits
+  there.
+- **Opening it again** (`open`): one still running is left as it is (`state: running`); one whose CLI ended is closed and
+  resumed in the same tmux name, also after a runner restart. One running outside tmux is a `CONFLICT`. Fork stays a
+  command to paste. **Copy resume command** gives the `tmux attach` line.
+- **A second start** of the same tmux name is a `CONFLICT`, "already running".
+
+A board at home doesn't use this: its sessions on a machine still open over SSH in a terminal
+([On a machine](#on-a-machine)).
 
 ### Ending a session
 

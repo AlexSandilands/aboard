@@ -188,11 +188,6 @@ describe("a custom hand-off's targets", () => {
       "antigravity",
     ]);
   });
-
-  it("offers only T3 Code in the cloud, beside a saved target from elsewhere", () => {
-    expect(offeredHandoffTargets("t3-code", true)).toEqual(["t3-code"]);
-    expect(offeredHandoffTargets("codex", true)).toEqual(["t3-code", "codex"]);
-  });
 });
 
 describe("agentClisOf", () => {

@@ -212,6 +212,27 @@ The app is the owner's assistant, not a coding agent, so `/mcp` answers it diffe
 
 It is a connector of its own, separate from Kaylee: neither reaches the other.
 
+#### The desktop app
+
+The desktop app shows a Cortex's boards beside this computer's ([Desktop](desktop.md#boards-on-a-cortex)). It signs in
+through the owner's browser, where the passkey works, and gets a `browser` device of its own, as only that kind may
+approve tasks and change what only the owner changes
+([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through-the-browser.md)).
+
+| Route | What it does |
+| ----- | ------------ |
+| `GET /auth/app?challenge&port&state&computer` | Sends a browser that isn't signed in to sign in, then asks **Let the desktop app on this computer sign in?**, also when it was signed in already |
+| `POST /auth/app` | The owner's yes or no. Yes makes a code (`services/appSignIn.ts`), good for a minute and once, bound to the challenge, and sends the browser to `http://127.0.0.1:<port>/` with it and the state; no sends `error=cancelled` there |
+| `POST /auth/app/token` `{code, secret}` | Trades a code and the secret whose hash was the challenge for the session cookie, as the server would have set it, for the app to set in its own window |
+
+- **Only a loopback address** is ever sent to: the port is all the request may choose, and the page's
+  `Content-Security-Policy` allows no other form target.
+- **A code without the secret is worth nothing**, and a wrong secret spends it. Wrong tries count with the server's
+  failed sign-ins: ten in a minute from one address, and it is refused.
+- **The device** is named `<app> app on <computer>`, lasts 90 days like any browser's, and is revoked under Devices.
+  The app's **Sign out** revokes it here too.
+- The codes are kept in memory for the whole server, so a restart ends a sign-in that is under way.
+
 #### What only the owner changes
 
 An approval is for a task, and a start is made of more than the task: the stored prompt of a custom hand-off, Sail's
@@ -468,12 +489,13 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 
 | Where | What it refuses |
 | ----- | --------------- |
-| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, terminals, transcripts, plan limits, agent apps and their models, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
+| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts, plan limits, agent apps and their models, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
 | Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, saving a custom automation that brings a skill |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, the local review prompt |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript` and `start_review`, before their own checks, which would blame T3 Code or the task |
 
-Some of it is allowed in part (`PARTLY`). A task's T3 Code thread, also by a custom hand-off, starts on the connected machine
+Some of it is allowed in part (`PARTLY`). A task's CLI session starts, and opens again, on the machine that holds the
+task or that it is set to run on ([Agent sessions](agent-sessions.md#started-by-a-cloud-board)). A task's T3 Code thread, also by a custom hand-off, starts on the connected machine
 that holds the task or that it is set to run on, and is refused when there is none. A session's resume command is given to
 paste on the computer it ran on, though the session can't be opened from here. A link's state is refreshed for a pull
 request or an issue, not for a session or a thread. [Orchestrate](#work-without-a-task) may message a task's thread on the
@@ -510,11 +532,17 @@ on a computer nothing below applies. On a cloud server:
 - **A T3 Code thread** starts on the machine that holds the task, as it does [on a board](agent-handoff.md), or on the one
   a task that hasn't started is set to run on. With neither, the hand-off menu's entry is off and says what is missing: a machine, the
   project's repository, or a choice under **Run on** (`cloudRunner.logic.ts`).
-- **Custom hand-offs** that start a T3 Code thread are offered on a task whose machine can start one, with the dialog or
-  without. Their settings show with no provider added, offer T3 Code as the only target, and leave the model out, since
-  there are no Models to pick from. One saved for a CLI says why the menus leave it out.
-- **A CLI session** can't be opened or resumed, with a machine connected or without: it opens in a terminal on the
-  server's computer, which nobody sits at. Its entry says so, and **Copy prompt** and **Copy resume command** stay.
+- **Custom hand-offs** are offered on a task whose machine can start their target, a T3 Code thread or a CLI session,
+  with the dialog or without. Their settings show with no provider added, offer every target the board offers, and leave
+  the model out, since there are no Models to pick from.
+- **A CLI session** starts on the machine that holds the task, or the one it is set to run on, which starts it itself in
+  a detached tmux session ([Agent sessions](agent-sessions.md#started-by-a-cloud-board)). The dialog fills its folder,
+  branches and CLIs from that machine; an entry that machine can't start (no tmux, Windows, no CLI, a runner too old) is
+  off and says why. Starting one approves the task, so only the owner's browser may. Opening it again attaches or
+  resumes it there, and **Copy command** gives the `tmux attach` line. **Planning sessions** stay refused: no single
+  machine has the project's tasks.
+- **Use this computer** in the Fleet, in the desktop app only, makes the computer the app runs on a machine of this
+  board ([Desktop](desktop.md#use-this-computer)).
 - **Local review** shows only the rounds a task already has, with no way to start another.
 - **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
   (`/api/integrations/status`, which any device may read). **Plan limits** is left out of Stats, a Sail run's

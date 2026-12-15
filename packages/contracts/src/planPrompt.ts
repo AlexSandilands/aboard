@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AgentHarness, startedSessionLine } from "./agentSessions.ts";
 import { LaunchAttachmentIds } from "./attachments.ts";
 import { BRAND } from "./brand.ts";
+import { McpServerName, onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 import type { PlanSkillRef } from "./reviews.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
@@ -114,6 +115,8 @@ export interface PlanTasksPromptInput {
   linked?: boolean;
   /** The CLI the board started the session in, with `linked`. */
   harness?: AgentHarness;
+  /** What the agent calls the board's MCP server, RUN_MCP_NAME by default (docs/features/mcp.md#connector-names). */
+  mcpName?: string;
 }
 
 /** "#3, #4 and #7". */
@@ -142,6 +145,7 @@ export function planTasksPrompt({
   boardUrl,
   linked = false,
   harness,
+  mcpName = RUN_MCP_NAME,
 }: PlanTasksPromptInput): string {
   const origin = boardUrl.replace(/\/+$/, "");
   const label = planningSessionLabel(tasks);
@@ -151,7 +155,7 @@ export function planTasksPrompt({
     "",
     ...tasks.map((task) => `- ${taskLabel(task)} "${task.title}": get_task("${task.id}")`),
     "",
-    `Read each with get_task on the ${BRAND.id} MCP server, then shape a plan for each with me and save it. Don't implement anything.`,
+    `Read each with get_task ${onBoardServer(mcpName)}, then shape a plan for each with me and save it. Don't implement anything.`,
     "",
     linked
       ? startedSessionLine(harness ?? null, label, "every task")
@@ -169,9 +173,11 @@ export const planTasksShortPrompt = (
   tasks: ReadonlyArray<Pick<TaskSummary, "number" | "numberPrefix">>,
   /** The CLI the session runs in: one that picks its own session id is told to link itself. */
   harness: AgentHarness | null = null,
+  /** What the agent calls the board's MCP server. */
+  mcpName: string = RUN_MCP_NAME,
 ): string =>
   `Let's plan ${taskNumberList(tasks)} from the ${BRAND.id} task board: call get_handoff_prompt(tasks: ` +
-  `[${tasks.map((task) => `"${taskLabel(task)}"`).join(", ")}], mode: "plan") on the ${BRAND.id} MCP server first and ` +
+  `[${tasks.map((task) => `"${taskLabel(task)}"`).join(", ")}], mode: "plan") ${onBoardServer(mcpName)} first and ` +
   `follow it. ${startedSessionLine(harness, planningSessionLabel(tasks), "every task")}`;
 
 /**
@@ -216,5 +222,10 @@ export const StartPlanningSessionInput = z.object({
   /** Absent runs the CLI on its user's own settings. */
   permissions: SessionPermissions.optional(),
   taskIds: PlanTaskIds,
+  /**
+   * What the CLI here calls the board's MCP server (userMcpName), for the short prompt used when the prompt doesn't fit
+   * on the command line. A session on a machine has the board's own server, under RUN_MCP_NAME, and ignores it.
+   */
+  mcpName: McpServerName.optional(),
 });
 export type StartPlanningSessionInput = z.infer<typeof StartPlanningSessionInput>;

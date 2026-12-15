@@ -97,6 +97,12 @@ export const MachineCapability = z.enum([
    * no held task (`MachineProjectJobRequest`).
    */
   "projectWork",
+  /**
+   * Starts a CLI session itself, in a detached tmux session of its own scope (`MachineSessionRequest.start`), and
+   * answers `POST /fleet/sessions/detached`: a cloud board's launch dialog options, and opening such a session again
+   * (docs/features/agent-sessions.md#started-by-a-cloud-board).
+   */
+  "detachedSessions",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -768,6 +774,8 @@ export type FleetResponse = z.infer<typeof FleetResponse>;
 
 export const HOSTED_RUNNER_PATH = "/api/runner";
 export const HOSTED_RUNNER_PAIRING_PATH = "/api/runner/pairing";
+/** `POST`: joins this computer's runner to a board elsewhere with that board's join code (the desktop's Use this computer). */
+export const HOSTED_RUNNER_JOIN_PATH = "/api/runner/join";
 
 /** Where the hosted runner listens: this machine only (enough for an SSH tunnel), or the tailnet and LAN too. */
 export const HostedRunnerBind = z.enum(["loopback", "private"]);
@@ -817,6 +825,16 @@ export const UpdateHostedRunnerInput = z.object({
   force: z.boolean().optional(),
 });
 export type UpdateHostedRunnerInput = z.infer<typeof UpdateHostedRunnerInput>;
+
+/**
+ * `POST /api/runner/join`: the board's address and a code from its Add machine (ADR 0031). The runner is switched on
+ * first when it is off; one that works for a board already is refused.
+ */
+export const JoinHostedRunnerInput = z.object({
+  url: z.string().trim().min(1).max(2048),
+  code: z.string().trim().min(1).max(40),
+});
+export type JoinHostedRunnerInput = z.infer<typeof JoinHostedRunnerInput>;
 
 /** `POST /api/runner/pairing`: a one-time code for another board's Add machine → By pairing code. */
 export const HostedRunnerPairingCode = z.object({

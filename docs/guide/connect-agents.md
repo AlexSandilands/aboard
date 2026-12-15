@@ -12,17 +12,21 @@ For a board on a server in the cloud, each agent needs a credential: see
 Each of these registers the server for your user, so every repo you open can use it:
 
 ```sh
-claude mcp add --scope user --transport http aboard http://127.0.0.1:4317/mcp      # Claude Code
-codex mcp add aboard --url http://127.0.0.1:4317/mcp                                # Codex
-code --add-mcp '{"name":"aboard","type":"http","url":"http://127.0.0.1:4317/mcp"}'  # GitHub Copilot in VS Code
-agy mcp add --type http aboard http://127.0.0.1:4317/mcp                            # Antigravity (agy)
+claude mcp add --scope user --transport http aboard-local http://127.0.0.1:4317/mcp      # Claude Code
+codex mcp add aboard-local --url http://127.0.0.1:4317/mcp                                # Codex
+code --add-mcp '{"name":"aboard-local","type":"http","url":"http://127.0.0.1:4317/mcp"}'  # GitHub Copilot in VS Code
+agy mcp add --type http aboard-local http://127.0.0.1:4317/mcp                            # Antigravity (agy)
 ```
 
 To share it with a single repo instead, VS Code also reads `.vscode/mcp.json` (note the `servers` key):
 
 ```json
-{ "servers": { "aboard": { "type": "http", "url": "http://127.0.0.1:4317/mcp" } } }
+{ "servers": { "aboard-local": { "type": "http", "url": "http://127.0.0.1:4317/mcp" } } }
 ```
+
+The name `aboard-local` tells this board apart from one in the cloud, which is added as `cortex`
+([Connecting an agent](hosting.md#connecting-an-agent)), so an agent with both knows which is which. An entry you
+added earlier as `aboard` keeps working; there is no need to change it.
 
 If you've set an [access token](configuration.md#access-token), the agent must send it as a bearer
 token.
@@ -48,7 +52,7 @@ other board's tasks to the runner, so agents there keep the address they have.
 On a machine with only the runner, run the [command for your agent](#add-the-server) there with 4318 in place of 4317:
 
 ```sh
-claude mcp add --scope user --transport http aboard http://127.0.0.1:4318/mcp   # Claude Code
+claude mcp add --scope user --transport http aboard-local http://127.0.0.1:4318/mcp   # Claude Code
 ```
 
 T3 Code threads, Antigravity sessions and sessions you start yourself on the machine need this, since they use that

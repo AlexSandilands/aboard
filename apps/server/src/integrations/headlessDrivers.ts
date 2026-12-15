@@ -15,7 +15,13 @@ import { antigravityAcpProfile } from "./acp/antigravity.ts";
 import { createAcpDriver } from "./acp/driver.ts";
 import { fromStrict, strictSchema } from "./strictSchema.ts";
 import { codexRunUsage } from "./runUsage.ts";
-import { antigravityAcpServers, codexServerIsCommand, codexUserMcpArgs } from "./userMcp.ts";
+import {
+  antigravityAcpServers,
+  codexConfigEntries,
+  codexServerIsCommand,
+  codexUserMcpArgs,
+  otherBoardNames,
+} from "./userMcp.ts";
 
 // Sail's headless runs on harnesses other than Claude Code: `codex exec`, the Copilot CLI and Antigravity's `agy acp`.
 // None can be held to as much as `claude -p` (the untrusted-input lockdown, tool rules, a budget): what each can do is
@@ -139,6 +145,11 @@ export function codexOwnMcpArgs(own: NonNullable<AgentArgsInput["ownMcp"]>): str
     `${server}.enabled=true`,
     "-c",
     `${server}.default_tools_approval_mode="approve"`,
+    // The user's other entries for a board. A key that isn't a bare TOML key is quoted.
+    ...(own.hidden ?? []).flatMap((name) => [
+      "-c",
+      `mcp_servers.${/^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name)}.enabled=false`,
+    ]),
   ];
 }
 
@@ -261,6 +272,7 @@ export const codexDriver: ArgvHeadlessDriver = {
   parse: parseCodexOutput,
   sessionIdOf: codexSessionId,
   ownMcpRefusal: codexOwnMcpRefusal,
+  otherBoards: async ({ userHome, url }) => otherBoardNames(await codexConfigEntries(userHome), url),
 };
 
 // ── Copilot CLI ──────────────────────────────────────────────────────────

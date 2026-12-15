@@ -1,4 +1,4 @@
-import { Health, type ServerRole } from "@repo/contracts";
+import { boardMcpName, Health, type ServerRole } from "@repo/contracts";
 
 // Which kind of server this page came from: the board on the user's computer, or one in the cloud
 // (docs/features/cortex.md). It can't change while the page is open, so it is asked once.
@@ -22,3 +22,9 @@ export function loadServerRole(): Promise<ServerRole> {
 
 /** Whether the page is known to come from a cloud server. False until `loadServerRole` has answered. */
 export const servedFromCloud = (): boolean => known === "cortex";
+
+/**
+ * What an agent the user pastes a prompt into calls this board's MCP server: the name the board suggests registering
+ * it under (docs/features/mcp.md#connector-names).
+ */
+export const pastedMcpName = (): string => boardMcpName(servedFromCloud());

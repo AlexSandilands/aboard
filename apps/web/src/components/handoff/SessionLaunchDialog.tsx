@@ -1,4 +1,5 @@
 import {
+  approvingFrom,
   taskNumberValue,
   taskLabel,
   AGENT_HARNESSES,
@@ -49,6 +50,7 @@ import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchIma
 import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { BranchPicker } from "./BranchPicker";
 import { announceSession } from "./announceSession";
+import { useSessionMcpName } from "./useSessionMcpName";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
 import { ComposerControl } from "./T3LaunchPickers";
@@ -230,11 +232,13 @@ function Composer({
   const followup = !fix && defaultHandoffMode(task) === "followup";
   const epicBranch = useFollowupEpicBranch(task);
   const mode = fix ? "fix" : epic ? "orchestrate" : followup ? "followup" : null;
+  // A session on a machine has the board's own server; one here, the user's entry for it.
+  const mcp = useSessionMcpName(harness, Boolean(rawOptions?.machine));
   const promptFor = (plan: boolean) =>
     fix
       ? fix.prompt
       : preset
-        ? renderCustomHandoffPrompt(preset, task, boardUrl())
+        ? renderCustomHandoffPrompt(preset, task, boardUrl(), mcp.name)
         : taskHandoffPrompt({
             task,
             boardUrl: boardUrl(),
@@ -243,10 +247,15 @@ function Composer({
             // Codex picks its own session id, so its prompt asks it to link itself.
             sessionHarness: harness,
             epicBranch,
+            mcpName: mcp.name,
           });
   // A hand-off's own text has no planning variant, so its dialog has no Plan with me.
   const [plan, setPlan] = useState(!fix && !preset && defaultHandoffMode(task) === "plan");
   const [prompt, setPrompt] = useState(() => promptFor(plan));
+  // On a cloud board the start approves the task as it was when the dialog opened (cortex.md#approval): one an agent
+  // changed meanwhile is refused.
+  const [read] = useState(task.gate?.version);
+  const approving = approvingFrom(read, task.gate?.version);
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
   // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
@@ -365,7 +374,9 @@ function Composer({
         effort: levels.length > 0 ? ready.effort : null,
         workspace,
         permissions,
+        ...mcp.launch,
         ...(move.moveTo ? { moveTo: move.moveTo } : {}),
+        ...(approving ? { approving } : {}),
       },
       {
         onSuccess: (result) => {

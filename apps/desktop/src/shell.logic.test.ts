@@ -4,6 +4,7 @@ import {
   LogTail,
   allowSubFrameNavigation,
   decideNavigation,
+  decideRedirect,
   isDesktopTheme,
   isOwnHealth,
   linuxAutostartEntry,
@@ -54,6 +55,25 @@ describe("allowSubFrameNavigation", () => {
     expect(allowSubFrameNavigation("data:text/html,<script>fetch('//x')</script>")).toBe(false);
     expect(allowSubFrameNavigation("javascript:alert(1)")).toBe(false);
     expect(allowSubFrameNavigation("about:srcdoc#x")).toBe(false);
+  });
+});
+
+describe("decideRedirect", () => {
+  const cortex = "https://cortex.example.com";
+
+  it("holds a redirect of the window to the board's own rule", () => {
+    expect(decideRedirect("https://cortex.example.com/?board=abc", true, cortex)).toBe("allow");
+    // A board on another computer sending the window to another site, or back to a page on this computer.
+    expect(decideRedirect("https://evil.example/", true, cortex)).toBe("external");
+    expect(decideRedirect("http://127.0.0.1:4317/", true, cortex)).toBe("external");
+    expect(decideRedirect("file:///etc/passwd", true, cortex)).toBe("block");
+  });
+
+  it("keeps a redirected sub-frame on its srcdoc or a blank page", () => {
+    expect(decideRedirect("about:blank", false, cortex)).toBe("allow");
+    // Never opened outside either: the frame is an agent's art.
+    expect(decideRedirect("https://cortex.example.com/", false, cortex)).toBe("block");
+    expect(decideRedirect("https://example.com/", false, cortex)).toBe("block");
   });
 });
 

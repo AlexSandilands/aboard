@@ -4,7 +4,9 @@ import {
   canFork,
   isT3ThreadId,
   resumeArgv,
+  tmuxAttachCommand,
   type CustomHandoff,
+  type ResumeResult,
   type TaskLink,
 } from "@repo/contracts";
 import { AppError, needsRunner } from "../errors.ts";
@@ -94,7 +96,7 @@ export const CLOUD_STANDS = {
   testT3: { rejects: T3 },
   connectT3: { rejects: T3 },
   resumeCommand: PARTLY,
-  resumeSession: { rejects: REOPEN },
+  resumeSession: PARTLY,
   terminalInfo: { throws: "Opening a terminal" },
   providers: { rejects: "Checking for agent apps" },
   repairT3AntigravityLink: { throws: T3 },
@@ -102,10 +104,11 @@ export const CLOUD_STANDS = {
   providerLimits: { rejects: "Reading plan limits" },
   demoProviderLimits: HERE,
   userMcpServers: { rejects: "Reading an agent app's MCP servers" },
-  sessionLaunchOptions: { rejects: SESSION },
+  sessionLaunchOptions: PARTLY,
   startCustomHandoff: PARTLY,
-  startSession: { rejects: SESSION },
-  startPlanningSession: { rejects: SESSION },
+  startSession: PARTLY,
+  // It plans several tasks in the project's checkout, which no one machine holding a task has.
+  startPlanningSession: { rejects: "Starting a planning session" },
   modelPrices: HERE,
   t3ThreadUsage: PARTLY,
   sessionTranscript: { rejects: "Reading a session's transcript" },
@@ -163,28 +166,37 @@ const usesDeployKey = () =>
     ),
   );
 
-const USE_A_THREAD =
-  "Sessions open in a terminal on your computer; start a T3 Code thread on a connected machine instead.";
 const CHOOSE_MACHINE = "Choose a connected machine under Run on first, and it starts there.";
+const PASTE_IT = "Copy its command and run it on the machine the session ran on.";
 
 /** What `inTheCloud` asks about a task to tell what a connected machine would do from what the server would. */
 export interface CloudLookups {
   link: (linkId: string) => TaskLink;
-  /** Whether a thread started on the task now would run in a connected machine's T3 Code (`moveTo` as at a launch). */
-  threadOnMachine: (taskId: string, moveTo?: string | null) => boolean;
+  /**
+   * Whether a thread or session started on the task now would run on a connected machine: the one holding it, or the
+   * one it is set to run on (`moveTo` as at a launch).
+   */
+  onMachine: (taskId: string, moveTo?: string | null) => boolean;
   /** Whether the thread only asks about finished work, which never moves the task. */
   isFollowUp: (taskId: string, followUp: boolean | undefined) => boolean;
   handoffTarget: (handoffId: string) => CustomHandoff["target"];
   /**
-   * Refuses a thread to anyone but the owner, whose start approves the task as they saw it (services/approvals.ts).
+   * Refuses a thread or session to anyone but the owner, whose start approves the task as they saw it
+   * (services/approvals.ts).
    */
   approveStart: (taskId: string, seen: string | undefined) => void;
+  /** Opens a session a connected machine started by itself again, there (fleet/detachedSessions.ts). */
+  openOnMachine: (link: Extract<TaskLink, { kind: "agent_session" }>) => Promise<ResumeResult>;
 }
 
 /** `all` as the cortex role has it: what needs a computer goes to a connected machine, or answers NEEDS_RUNNER. */
 export function inTheCloud(all: Integrations, look: CloudLookups): Integrations {
   const assertThreadOnMachine = (taskId: string, moveTo?: string | null) => {
-    if (!look.threadOnMachine(taskId, moveTo)) throw needsRunner(THREAD, CHOOSE_MACHINE);
+    if (!look.onMachine(taskId, moveTo)) throw needsRunner(THREAD, CHOOSE_MACHINE);
+  };
+  /** A session starts on the machine with the task, which starts it by itself in tmux there. */
+  const assertSessionOnMachine = (taskId: string, moveTo?: string | null) => {
+    if (!look.onMachine(taskId, moveTo)) throw needsRunner(SESSION, CHOOSE_MACHINE);
   };
   const partly: Pick<Integrations, PartlyKey> = {
     // The server can't reach a computer at home, nor log in to one over SSH: a machine opens the connection (ADR 0027).
@@ -220,8 +232,8 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       return all.startT3Thread(taskId, input, actor);
     },
     async startCustomHandoff(taskId, handoffId, { approving, ...input }, actor) {
-      if (look.handoffTarget(handoffId) !== "t3-code") throw needsRunner(SESSION, USE_A_THREAD);
-      assertThreadOnMachine(taskId);
+      if (look.handoffTarget(handoffId) === "t3-code") assertThreadOnMachine(taskId);
+      else assertSessionOnMachine(taskId);
       look.approveStart(taskId, approving);
       return all.startCustomHandoff(taskId, handoffId, input, actor);
     },
@@ -230,11 +242,28 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       if (!link.ref.machine) throw needsRunner("Messaging a T3 Code thread that is on no connected machine");
       return all.messageT3Thread(link, text);
     },
-    // Only a thread can move a task to another machine: a session opens in a terminal, which the server hasn't got.
+    // A move goes to another connected machine; the server keeps no code of its own to move from or to.
     async moveCheck(taskId, to, kind) {
-      if (kind === "session") throw needsRunner(SESSION, USE_A_THREAD);
-      if (!look.threadOnMachine(taskId, to)) throw needsRunner(THREAD, CHOOSE_MACHINE);
+      if (!look.onMachine(taskId, to)) throw needsRunner(kind === "session" ? SESSION : THREAD, CHOOSE_MACHINE);
       return all.moveCheck(taskId, to, kind);
+    },
+    // On the machine with the task, which starts it by itself: the server has no terminal to open it in.
+    async sessionLaunchOptions(taskId, handoffId, moveTo) {
+      assertSessionOnMachine(taskId, moveTo);
+      return all.sessionLaunchOptions(taskId, handoffId, moveTo);
+    },
+    async startSession(taskId, { approving, ...input }, actor) {
+      assertSessionOnMachine(taskId, input.moveTo);
+      look.approveStart(taskId, approving);
+      return all.startSession(taskId, input, actor);
+    },
+    // Asked of the machine: left as it is while it runs in tmux there, resumed there once it ended. A fork, or a
+    // session started on the machine itself, is pasted there instead (resumeCommand).
+    async resumeSession(linkId, input) {
+      const link = look.link(linkId);
+      if (link.kind !== "agent_session") throw new AppError("VALIDATION", "Not an agent session link");
+      if ((input.mode ?? "resume") !== "resume") throw needsRunner(REOPEN, PASTE_IT);
+      return look.openOnMachine(link);
     },
     // To paste on the computer the session ran on, which is where its folder and its history are.
     resumeCommand(linkId, mode) {
@@ -244,6 +273,8 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       if (mode === "fork" && !canFork(ref.harness)) {
         throw new AppError("VALIDATION", `${AGENT_HARNESSES[ref.harness].label} sessions can't be forked`);
       }
+      // One the machine started by itself runs in tmux there: attaching shows it, running or ended.
+      if (mode === "resume" && ref.machine && ref.tmux) return { command: tmuxAttachCommand(ref.tmux), cwd: ref.cwd };
       return { command: copyCommand("sh", resumeArgv(ref, mode), ref.cwd), cwd: ref.cwd };
     },
     createBackupRepo: usesDeployKey,

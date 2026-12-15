@@ -2,6 +2,7 @@ import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoar
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
 import type { ServerData } from "../services/core.ts";
+import type { AppSignInCodes } from "../services/appSignIn.ts";
 import type { FailureLimit } from "../services/failureLimit.ts";
 
 // What a board knows of the server it is on (ADR 0033). A board needs none of it to do its own work; what has to look
@@ -68,6 +69,7 @@ export interface BoardScope extends ServerData {
   agentsElsewhere: () => number;
   wrongCodes: FailureLimit;
   failedSignIns: FailureLimit;
+  appSignIns: AppSignInCodes;
   priceList: PriceListState;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;

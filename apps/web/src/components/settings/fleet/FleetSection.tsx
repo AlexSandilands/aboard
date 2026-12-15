@@ -48,6 +48,7 @@ import { AddMachineDialog } from "./AddMachineDialog";
 import { MachineProjectsPart } from "./MachineProjectsPart";
 import { Callout, Hint, Part, ToneBadge } from "./parts";
 import { RemoveMachineCallout } from "./RemoveMachine";
+import { ThisComputerRow } from "./ThisComputerRow";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
 import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
 import { asSentence, directRouteFrom, machineSummary, moveRoute, t3Line, untilLabel, versionLine } from "./fleet.logic";
@@ -755,6 +756,7 @@ export function FleetSection() {
           ) : null
         }
       />
+      {data && inCloud ? <ThisComputerRow data={data} /> : null}
       {data ? (
         <MachineList data={data} asOf={machines.dataUpdatedAt} onAdd={open} />
       ) : (

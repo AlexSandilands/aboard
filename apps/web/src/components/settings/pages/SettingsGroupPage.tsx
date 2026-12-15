@@ -175,8 +175,8 @@ function IntegrationsContent() {
         <SettingsSubsection id="integrations.terminal">
           {inCloud ? (
             <NeedsRunnerSection title="Terminal">
-              Needs a computer of yours. A session opens in a terminal, which a board in the cloud hasn&apos;t got: copy
-              its prompt or its resume command instead.
+              Needs a computer of yours. A session starts on the machine that has the task, in tmux, so there is no
+              terminal to choose here: Copy command gives the line that attaches to it there.
             </NeedsRunnerSection>
           ) : (
             <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>

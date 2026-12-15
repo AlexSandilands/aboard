@@ -19,7 +19,42 @@ The server sends short **instructions** (`INSTRUCTIONS` in `server.ts`) that sum
 the task has none, and whether to flag it for Sail), keep
 steps current, group large features into epics, link the task's ticket and the T3 thread, finish with `add_note`.
 A cloud server appends `CORTEX_INSTRUCTIONS`: name a project by its repository, what waits for the user's approval, what
-answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cortex.md)).
+answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cortex.md)). The instructions also name the
+two servers an agent may have, and say to call a task's tools on the one it came from ([Connector names](#connector-names)).
+
+### Connector names
+
+An agent may have two board servers: the boards on this computer and a [Cortex](cortex.md). Each has a name of its
+own, from one place (`packages/contracts/src/connectors.ts`):
+
+| Server | Name | Constant |
+| ------ | ---- | -------- |
+| The boards on this computer | `<brand>-local` | `LOCAL_MCP_NAME` |
+| A Cortex | `cortex` | `CLOUD_MCP_NAME` |
+| What a run or session the board starts is given | `<brand>` | `RUN_MCP_NAME` |
+
+One name per server, not per board: a server picks the board of each call ([Several boards](#several-boards)). There's no
+space in them, which not every agent's `mcp add` takes. The MCP server's own name follows its role
+(`boardMcpName`), Settings' register commands use `LOCAL_MCP_NAME`, and Cortex's Add credential `CLOUD_MCP_NAME`.
+
+- **Nothing has to change.** A registration under the old name, `<brand>`, keeps working: the board is found by its
+  address, and the instructions and skill mention both.
+- **Prompts name the server the agent will use** (`onBoardServer`): a pasted prompt and a T3 Code thread the board's
+  own name for its role (`pastedMcpName`, `boardMcpName`); a session started on this computer the name the user's
+  entry has, read from the provider check (`userMcpName`, sent as `mcpName`, which `McpServerName` keeps shell-safe),
+  from its dialog and from a CLI custom hand-off that starts without one (`StartCustomHandoffInput.mcpName`);
+  a session on a machine (one the task is held on or set to run on, as its launch options say), a headless run, a
+  tool result and Sail's prompts `RUN_MCP_NAME`.
+- **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
+  the user's other entries for a board are switched off (`otherBoardNames` in `integrations/userMcp.ts`): those named
+  `LOCAL_MCP_NAME` or `CLOUD_MCP_NAME`, and any at the board's address. Each driver finds them where its CLI reads them
+  (its `otherBoards` hook): Claude Code in `~/.claude.json`, its entry for the folder and the folder's `.mcp.json`, and
+  takes their tools away with `--disallowedTools mcp__<name>`; Codex in its `config.toml`, with
+  `-c mcp_servers.<name>.enabled=false`, only for names it has, as a key for one it hasn't got breaks its config;
+  Antigravity leaves them out of the `mcp_config.json` it copies. Copilot CLI is left to the user's config, as before.
+  Sessions on a machine do the same there ([Agent sessions](agent-sessions.md#on-a-machine)).
+
+A task says which board it is on: `get_task` has a **Board** line ([Results](#results)).
 
 ### Tools
 
@@ -270,6 +305,12 @@ text when both are present.
   labels, progress, current step, description, plan context, the plan with step ids
   (`1.2 [x] Title  (id: …)   <- current`), step notes, review state, links and **Missing links**. `add_to_backlog`, `link` and `add_note`
   return one line; `start_review` and `submit_review` return the review brief or result.
+- `get_task` has a **Board** line under the Project line (`boardWhere` in `mcp/shared.ts`): `Board: this computer
+  (<machine>)` or `Board: Cortex`, with the board's name when the server has several. A runner answering for a task it
+  holds names the board that handed it over (the one it connects out to, else the one paired with it),
+  `Board: "<board>", which handed the task to this machine (<machine>)`, and a
+  board answering a read a runner passed on (`createMachineToolCaller`) says it isn't the agent's computer:
+  `Board: the user's board on <machine>, not on this machine (<runner>)`. Other results' short form has none.
 - `get_task` returns the same render plus the newest Logbook entries (`logbook`, default 10) and a pointer when a
   review round is waiting. An open PR's link line ends with its unanswered review threads, who spoke last on them and
   which of those have no repository access ("3 unanswered review threads (@coderabbitai, @bob; no repo access:

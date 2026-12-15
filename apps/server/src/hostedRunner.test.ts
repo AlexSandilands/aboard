@@ -3,9 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, type HostedRunnerPairingCode, type HostedRunnerStatus } from "@repo/contracts";
+import {
+  BRAND,
+  JOIN_CODES_PATH,
+  type FleetResponse,
+  type HostedRunnerPairingCode,
+  type HostedRunnerStatus,
+  type NewJoinCode,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Config } from "./config.ts";
+import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
 import { createHostedRunner, type CallNames, type HostedServer } from "./hostedRunner.ts";
 import { startServer, type RunningServer } from "./server.ts";
 import type { Services } from "./services/types.ts";
@@ -340,6 +348,56 @@ describe("a board that also runs tasks for another board", { timeout: DISK_TEST_
     expect(JSON.stringify(await res.json())).toContain("board's own machine");
   });
 
+  it("joins its runner to another board with that board's code, switching it on", async () => {
+    const a = await startBoard();
+    const b = await startBoard();
+    const { code } = await json<NewJoinCode>(send(`${b.url}${JOIN_CODES_PATH}`, "POST"));
+    const status = await json<HostedRunnerStatus>(send(`${a.url}/api/runner/join`, "POST", { url: b.url, code }));
+    expect(status).toMatchObject({ enabled: true, state: "running" });
+    expect(status.board?.instanceId).toBe(b.ctx.instanceId);
+    // The runner reads the file it was given and connects, as after `connect`.
+    await expect
+      .poll(async () => (await json<FleetResponse>(fetch(`${b.url}/api/fleet`))).machines.map((m) => m.connection), {
+        timeout: 15_000,
+      })
+      .toEqual(["connected"]);
+    expect((await json<FleetResponse>(fetch(`${b.url}/api/fleet`))).machines[0]?.instanceId).toBe(status.instanceId);
+
+    // A machine serves one board: a second join is refused before any code is sent.
+    const again = await send(`${a.url}/api/runner/join`, "POST", { url: b.url, code: "K7P4-9QXM" });
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(await again.json())).toContain("already runs tasks for");
+  });
+
+  it("puts the switch back when a runner switched off still works for another board", async () => {
+    const a = await startBoard();
+    const b = await startBoard();
+    const { code } = await json<NewJoinCode>(send(`${b.url}${JOIN_CODES_PATH}`, "POST"));
+    await json(send(`${a.url}/api/runner/join`, "POST", { url: b.url, code }));
+    await json(send(`${a.url}/api/runner`, "PATCH", { enabled: false }));
+
+    const again = await send(`${a.url}/api/runner/join`, "POST", { url: b.url, code: "K7P4-9QXM" });
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(await again.json())).toContain("already runs tasks for");
+    // Left on, it would go back to work for B.
+    expect(await json<HostedRunnerStatus>(fetch(`${a.url}/api/runner`))).toMatchObject({
+      enabled: false,
+      state: "off",
+    });
+  });
+
+  it("puts the switch back and says why when the board refuses the code", async () => {
+    const a = await startBoard();
+    const b = await startBoard();
+    const res = await send(`${a.url}/api/runner/join`, "POST", { url: b.url, code: "K7P4-9QXM" });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toMatch(/code/i);
+    expect(await json<HostedRunnerStatus>(fetch(`${a.url}/api/runner`))).toMatchObject({
+      enabled: false,
+      state: "off",
+    });
+  });
+
   it("unpairs the board it works for", async () => {
     const { a } = await pairedBoards();
     const status = await json<HostedRunnerStatus>(send(`${a.url}/api/runner/pairing`, "DELETE"));
@@ -485,5 +543,89 @@ describe("which board a call belongs to", () => {
     hosted.syncT3Token();
     expect(runner.settings.t3Token()).toBe("second");
     expect(runner.settings.t3Access()).toBe("operate");
+  });
+});
+
+describe("Use this computer: joining the runner this machine has", () => {
+  const boardId = "8d7c2b6e-4a1f-4c3e-9b2d-1e0f9a8b7c6d";
+  const runnerServices = () =>
+    ({
+      settings: { get: () => ({ machineName: "bridge" }), t3Token: () => null, t3Access: () => null },
+      fleetAuth: { pairings: () => [] },
+      workingCopies: { heldIds: () => [] },
+    }) as unknown as Services;
+  const server = (homeDir: string): HostedServer =>
+    ({
+      url: "http://127.0.0.1:1",
+      port: 1,
+      homeDir,
+      ctx: {
+        services: runnerServices(),
+        instanceId: "3f0c7c1e-5f43-4b8e-9d1a-2f4f7d1b9a10",
+        config: { bind: "loopback" },
+        integrations: { runnerHost: { workInFlight: () => 0 } },
+      },
+      close: () => Promise.resolve(),
+    }) as unknown as HostedServer;
+  const joined = (url: string, { machine }: { machine: { instanceId: string; name: string } }) => {
+    expect(machine).toEqual({ instanceId: "3f0c7c1e-5f43-4b8e-9d1a-2f4f7d1b9a10", name: "bridge" });
+    expect(url).toBe("https://cortex.example.com");
+    return Promise.resolve({
+      token: "dev1.secret",
+      board: { id: BRAND.id, instanceId: boardId, name: "Cortex" },
+      name: "bridge",
+      protocolVersion: 1,
+    });
+  };
+
+  it("joins the service's runner where it runs, and leaves the board's own switch alone", async () => {
+    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-service-runner-`));
+    dirs.push(home);
+    const board = stubServices([]);
+    board.settings.setHostedRunner({ enabled: false, bind: "loopback" });
+    let started = 0;
+    const hosted = createHostedRunner({
+      board: { homeDir: mkdtempSync(join(tmpdir(), `${BRAND.id}-route-`)) } as Config,
+      boardInstanceIds: () => [],
+      boardServices: () => board,
+      start: () => {
+        started += 1;
+        return Promise.reject(new Error("the service runs it"));
+      },
+      changed: () => {},
+      serviceRunner: () => server(home),
+      joinBoard: joined,
+      log: { info: () => {}, warn: () => {} },
+    });
+    const status = await hosted.join({ url: "https://cortex.example.com", code: "K7P4-9QXM" });
+    expect(status).toMatchObject({ service: true, board: { name: "Cortex", instanceId: boardId } });
+    expect(started).toBe(0);
+    expect(board.settings.hostedRunner()).toEqual({ enabled: false, bind: "loopback" });
+    // In the service runner's data dir, where it looks every 2 seconds, and still there after a restart.
+    expect(createConnectionFile(home).read()).toMatchObject({
+      url: "https://cortex.example.com",
+      token: "dev1.secret",
+      board: { name: "Cortex" },
+    });
+  });
+
+  it("switches the app's own runner on and keeps it on, so it comes back with the app", async () => {
+    const boardHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-route-`));
+    dirs.push(boardHome);
+    const board = stubServices([]);
+    board.settings.setHostedRunner({ enabled: false, bind: "loopback" });
+    const hosted = createHostedRunner({
+      board: { homeDir: boardHome } as Config,
+      boardInstanceIds: () => [],
+      boardServices: () => board,
+      start: (config) => Promise.resolve(server(config.homeDir)),
+      changed: () => {},
+      joinBoard: joined,
+      log: { info: () => {}, warn: () => {} },
+    });
+    const status = await hosted.join({ url: "https://cortex.example.com", code: "K7P4-9QXM" });
+    expect(status).toMatchObject({ service: false, state: "running", board: { name: "Cortex" } });
+    expect(board.settings.hostedRunner()).toEqual({ enabled: true, bind: "loopback" });
+    expect(createConnectionFile(join(boardHome, "runner")).read()?.board.name).toBe("Cortex");
   });
 });

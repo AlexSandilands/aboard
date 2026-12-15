@@ -113,6 +113,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     devices,
     verifyFleetToken: () => null,
     failedSignIns: host.failedSignIns,
+    appSignIns: host.appSignIns,
     connectorAccess,
   };
   const app = guardedApp(by);

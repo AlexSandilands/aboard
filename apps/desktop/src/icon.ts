@@ -28,7 +28,10 @@ export type MenuIconName =
   | "server"
   | "download"
   | "rocket"
-  | "external-link";
+  | "external-link"
+  | "check"
+  | "layout-grid"
+  | "log-in";
 
 /** A menu item's icon, drawn for a light or a dark menu; the `@2x` file next to it serves high-DPI displays. */
 export function menuIcon(name: MenuIconName, dark: boolean): NativeImage {
