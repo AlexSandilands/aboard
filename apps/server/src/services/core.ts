@@ -10,6 +10,7 @@ import { generateKeyBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
 import type { EventBus } from "../bus.ts";
 import { nowIso, parseJson, transaction, type Db } from "../db/database.ts";
+import type { ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
 import type { DevicesRepo } from "../db/repos/devices.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { SettingsRepo } from "../db/repos/settings.ts";
@@ -98,6 +99,8 @@ interface Pending {
  */
 export interface ServerData {
   devices: DevicesRepo;
+  /** What apps connected by signing in hold (ADR 0034). */
+  connectors: ConnectorAccessRepo;
   settings: SettingsRepo;
   /** Runs `fn` in a transaction of its own database, which an archived board may write to as well. */
   write: <T>(fn: () => T) => T;
@@ -352,7 +355,12 @@ export function createCore(deps: {
   return {
     db,
     repos,
-    server: deps.server ?? { devices: repos.devices, settings: repos.settings, write: (fn) => write(() => fn()) },
+    server: deps.server ?? {
+      devices: repos.devices,
+      connectors: repos.connectors,
+      settings: repos.settings,
+      write: (fn) => write(() => fn()),
+    },
     bus,
     t3Status: deps.t3Status,
     now,

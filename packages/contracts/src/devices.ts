@@ -18,6 +18,21 @@ export const DEVICES_PATH = "/api/devices";
 /** POST: signs out every browser but the one that asks. Agents and machines keep their credentials. */
 export const SIGN_OUT_OTHERS_PATH = `${DEVICES_PATH}/sign-out-others`;
 
+// How an assistant app connects by signing in (ADR 0034): OAuth, with this server as its own authorization server.
+
+/** The protected resource's metadata (RFC 9728). The resource's path follows it: `…/mcp`, `…/b/<id>/mcp`. */
+export const PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource";
+/** The authorization server's metadata (RFC 8414). */
+export const AUTHORIZATION_SERVER_PATH = "/.well-known/oauth-authorization-server";
+/** Where the app sends the owner's browser to connect. */
+export const AUTHORIZE_PATH = "/oauth/authorize";
+/** The page that asks the owner to allow the app, after signing in, and where Allow and Cancel are posted. */
+export const CONNECT_CONFIRM_PATH = "/oauth/confirm";
+/** Where the app trades a code, or renews its access. */
+export const TOKEN_PATH = "/oauth/token";
+/** Where an app with no metadata document registers itself (RFC 7591). */
+export const REGISTER_PATH = "/oauth/register";
+
 /**
  * What an agent app calls a cloud board's MCP server when the board gives it the command: not the name the board on this
  * computer goes by there, as an app can have both.

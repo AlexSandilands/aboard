@@ -18,7 +18,10 @@ import { guard } from "./http/guard.ts";
 import { deviceOf } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
 import { internalRequester, publicGuard } from "./http/publicGuard.ts";
-import { registerAuthRoutes } from "./http/routes/auth.ts";
+import { registerAuthRoutes, signInStarter } from "./http/routes/auth.ts";
+import { registerConnectRoutes } from "./http/routes/connect.ts";
+import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/clientMetadata.ts";
+import type { ConnectorAccess } from "./services/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
 import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
@@ -62,6 +65,8 @@ export interface AppContext {
   outward?: Outward;
   /** A cloud server's sign-in service, when a test brings its own; made from the config unless set. */
   signInProvider?: SignInProvider;
+  /** Reads an app's metadata document, when a test brings its own. */
+  readClientMetadata?: ClientMetadataReader;
 }
 
 /** What lets a request in, and what signs an owner in: the same for every board of a server. */
@@ -73,19 +78,26 @@ export interface GuardedBy {
   signInProvider?: SignInProvider;
   /** The server's count of them, which its boards share; one of its own unless set. */
   failedSignIns?: FailureLimit;
+  /** What apps connected by signing in hold (ADR 0034). */
+  connectorAccess: ConnectorAccess;
+  /** Reads an app's metadata document; the process's own unless a test brings one. */
+  readClientMetadata?: ClientMetadataReader;
 }
+
+/** One for the process: what it keeps is about apps, not boards. */
+let processMetadataReader: ClientMetadataReader | null = null;
 
 /**
  * An app behind the guard of its role, with nothing in it yet. The board in front of a path is taken off before any route
  * or rule looks at it, so `/b/<id>/api/tasks` is `/api/tasks` to all of them: the server picked this app by it.
  */
-export function guardedApp({ config, devices, verifyFleetToken }: GuardedBy): Hono {
+export function guardedApp({ config, devices, verifyFleetToken, connectorAccess }: GuardedBy): Hono {
   const app = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path });
   const { signIn } = config;
   if (config.role === "cortex") {
     // It is made to be reached from anywhere, so it never runs on the localhost guard.
     if (!signIn) throw new Error("A cloud server needs sign-in");
-    app.use("*", publicGuard({ config, signIn, devices }));
+    app.use("*", publicGuard({ config, signIn, devices, connections: connectorAccess }));
     // What a request changes is put down to its credential, whatever name it gives itself (cortex.md#approval).
     app.use("*", (c, next) => asRequester(internalRequester(c.req.raw) ?? requesterOf(deviceOf(c)), next));
   } else {
@@ -103,18 +115,26 @@ export function guardedApp({ config, devices, verifyFleetToken }: GuardedBy): Ho
 }
 
 /** The sign-in pages, on a cloud server. */
-export function registerSignIn(app: Hono, { config, devices, signInProvider, failedSignIns }: GuardedBy): void {
+export function registerSignIn(
+  app: Hono,
+  { config, devices, signInProvider, failedSignIns, connectorAccess, readClientMetadata }: GuardedBy,
+): void {
   const { signIn } = config;
   if (!signIn) return;
-  registerAuthRoutes(
-    app,
-    { config, devices },
-    {
+  const provider = signInProvider ?? createSignInProvider(signIn);
+  const failures = failedSignIns ?? createFailureLimit(() => new Date());
+  registerAuthRoutes(app, { config, devices }, { signIn, provider, failures });
+  // An app the owner talks to connects by signing in (ADR 0034): only a server that has sign-in, which is a cloud one.
+  if (config.role === "cortex") {
+    registerConnectRoutes(app, {
+      port: config.port,
       signIn,
-      provider: signInProvider ?? createSignInProvider(signIn),
-      failures: failedSignIns ?? createFailureLimit(() => new Date()),
-    },
-  );
+      access: connectorAccess,
+      startSignIn: signInStarter({ signIn, provider, port: config.port }),
+      failures,
+      readMetadata: readClientMetadata ?? (processMetadataReader ??= createClientMetadataReader()),
+    });
+  }
 }
 
 /** Composes the HTTP app of one board. Exported separately from main.ts so tests can drive it via app.request(). */
@@ -124,6 +144,8 @@ export function createApp(ctx: AppContext): Hono {
     config: ctx.config,
     devices,
     verifyFleetToken: (token) => fleetAuth.verify(token),
+    connectorAccess: ctx.services.connectorAccess,
+    ...(ctx.readClientMetadata ? { readClientMetadata: ctx.readClientMetadata } : {}),
     ...(ctx.signInProvider ? { signInProvider: ctx.signInProvider } : {}),
     ...(ctx.server ? { failedSignIns: ctx.server.failedSignIns } : {}),
   };

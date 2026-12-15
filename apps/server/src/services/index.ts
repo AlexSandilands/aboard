@@ -49,6 +49,7 @@ import { createDigestsService } from "./digests.ts";
 import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
+import { createConnectorAccess } from "./connectorAccess.ts";
 import { createDevicesService } from "./devices.ts";
 import type { FailureLimit } from "./failureLimit.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
@@ -424,6 +425,7 @@ export function createServices(deps: ServiceDeps): Services {
     attention,
     fleetAuth: createFleetAuthService(core),
     devices,
+    connectorAccess: createConnectorAccess(core, devices),
     fleet,
     workPlaces,
     joinCodes,
