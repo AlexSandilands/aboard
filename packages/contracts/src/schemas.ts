@@ -647,6 +647,15 @@ export const MovedTo = z.object({
 });
 export type MovedTo = z.infer<typeof MovedTo>;
 
+/** A task that came with its project from another board and took a new number here: "was #12 on Main" (ADR 0039). */
+export const MovedFrom = z.object({
+  board: z.string(),
+  number: z.number().int(),
+  numberPrefix: z.string(),
+  at: z.string(),
+});
+export type MovedFrom = z.infer<typeof MovedFrom>;
+
 /**
  * What only the board can do to a held task, so it waits for the task to come back
  * (fleet.md#archiving-deleting-and-moving-a-held-task).
@@ -844,6 +853,8 @@ export const TaskSummary = z.object({
   import: TaskImport.nullable(),
   /** Set on the archived copy of a task that was moved to another machine; null otherwise. */
   movedTo: MovedTo.nullable(),
+  /** Its number on the board it came from with its project, when it had to take another here; null otherwise. */
+  movedFrom: MovedFrom.nullable().optional(),
   /** Where it came from and whether the owner approved it (approvals.ts); absent on a board without the gate. */
   gate: TaskGate.nullable().optional(),
 });

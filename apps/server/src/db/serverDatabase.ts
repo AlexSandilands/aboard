@@ -143,6 +143,24 @@ const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (machine_id, board_id)
   ) STRICT;
   `,
+  // Moving a project from one board here to another (ADR 0039). Each board records its own side of a move, which is
+  // what counts after a crash; this says which moves to look at.
+  `
+  CREATE TABLE project_moves (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    project_title TEXT NOT NULL,
+    from_board TEXT NOT NULL,
+    to_board TEXT NOT NULL,
+    into_project_id TEXT,
+    -- started, until it is done or undone.
+    state TEXT NOT NULL CHECK (state IN ('started', 'done', 'undone')),
+    -- Why it was undone.
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
 
 const versionOf = (db: Db): number =>

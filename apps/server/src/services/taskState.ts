@@ -328,6 +328,7 @@ export function blankTask(
     integrationBranch: null,
     integrationMergedAt: null,
     movedTo: null,
+    movedFrom: null,
     deletedAt: null,
     runOn: null,
     ranOn: null,

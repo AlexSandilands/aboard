@@ -150,6 +150,21 @@ export function createProjectsService(
     return project;
   };
 
+  // Projects being moved to another board (ADR 0039), with why: nothing else changes them or their tasks meanwhile.
+  const locked = new Map<string, string>();
+  core.beforeCommit((marks) => {
+    if (locked.size === 0) return;
+    const projects = new Set(marks.projects);
+    for (const id of marks.tasks) {
+      const task = repos.tasks.getAny(id);
+      if (task) projects.add(task.projectId);
+    }
+    for (const id of projects) {
+      const why = locked.get(id);
+      if (why) throw new AppError("CONFLICT", why);
+    }
+  });
+
   const assertKeyFree = (key: string | null, selfId?: string) => {
     if (!key) return;
     const existing = repos.projects.byKey(key);
@@ -267,6 +282,11 @@ export function createProjectsService(
   const service: ProjectsService = {
     list: (opts) => repos.projects.list(opts?.includeArchived ?? false),
     get,
+    lockForMove(id, why) {
+      if (why === null) locked.delete(id);
+      else locked.set(id, why);
+    },
+    lockedForMove: (id) => locked.get(id) ?? null,
 
     general() {
       return core.write(() => {

@@ -1,0 +1,673 @@
+import { randomUUID } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { cp } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import {
+  attachmentExtension,
+  isAttachmentPathId,
+  linkedAgents,
+  taskLabel,
+  type MovedAway,
+  type ProjectMoveInput,
+  type ProjectMovePreview,
+  type ProjectMovePreviewInput,
+  type ProjectMoveRefusal,
+  type ProjectMoveResult,
+} from "@repo/contracts";
+import type { AppContext } from "../app.ts";
+import { copySettings } from "../boards/copySettings.ts";
+import type { BoardHost } from "../boards/host.ts";
+import { openDatabase, transaction, type Db } from "../db/database.ts";
+import { AppError } from "../errors.ts";
+import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
+import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
+import { collectProject, type ProjectRows, type Row } from "./collect.ts";
+import { flagsOff, lostLinks, named, planMove, planRefusals, type MovePlan } from "./plan.ts";
+import { loadInto, removeFrom, switchesTurned, type MoveSides } from "./write.ts";
+
+// Moving a project to another board of this server (ADR 0039, docs/features/project-moves.md). The server's journal
+// says which moves were started; each board's own record (`project_moves`) says how far one got, which is what a start
+// after a crash goes by.
+
+type BoardContext = AppContext & { db: Db };
+
+/** Where a move stops in a test, as if the process died there: nothing after it runs, nothing is undone. */
+export type MovePoint = "started" | "images" | "loaded" | "removed";
+
+export class SimulatedCrash extends Error {}
+
+export interface ProjectMoves {
+  preview(fromBoard: string, input: ProjectMovePreviewInput): ProjectMovePreview;
+  move(fromBoard: string, input: ProjectMoveInput, opts?: { actor?: string }): Promise<ProjectMoveResult>;
+  /** At start, before the boards run: finishes or undoes each move the journal hasn't closed. */
+  recover(): void;
+  /**
+   * Where a task that moved away from `board` with its project is now, following it when it moved on again; null when
+   * `ref` (an id, or a number) names no task that moved away from there.
+   */
+  whereIs(board: string, ref: string): MovedAwayNow | null;
+}
+
+/** A task that moved away, and where it is now: the board that has it and its number there. */
+export interface MovedAwayNow {
+  pointer: MovedAway;
+  /** The board that has the task now, and its number there; null when the board that has it can't be read. */
+  now: {
+    boardId: string;
+    boardName: string;
+    taskId: string;
+    number: number;
+    numberPrefix: string;
+    path: string;
+  } | null;
+}
+
+const IN = "IN (SELECT value FROM json_each(?))";
+const ACTOR = "user";
+
+export function createProjectMoves(
+  host: BoardHost,
+  deps: { log?: Logger; crash?: (point: MovePoint) => void } = {},
+): ProjectMoves {
+  const log = deps.log ?? console;
+  const cloud = host.config.role === "cortex";
+  let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const result = queue.then(work, work);
+    queue = result.catch(() => undefined);
+    return result;
+  };
+  const crashAt = (point: MovePoint) => deps.crash?.(point);
+
+  const recordOf = (id: string) => host.store.boards.get(id);
+  /** A board a move may use: on the list, running. Throws CONFLICT naming why not. */
+  const openBoard = (id: string, what: "from" | "to"): { ctx: BoardContext; name: string } => {
+    const record = recordOf(id);
+    if (!record) throw new AppError("NOT_FOUND", `There's no board ${id} on this server`);
+    const ctx = host.moving.contextOf(id);
+    if (record.archivedAt !== null || !ctx) {
+      const state = record.archivedAt !== null ? "archived" : "can't be opened";
+      throw new AppError(
+        "CONFLICT",
+        what === "from"
+          ? `"${record.name}" ${state}, so nothing can be moved from it`
+          : `"${record.name}" ${state}. Restore it first, or move the project to another board.`,
+      );
+    }
+    return { ctx, name: record.name };
+  };
+
+  const generalOf = (db: Db): string | null => {
+    const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(GENERAL_PROJECT_KEY) as
+      | { value_json: string }
+      | undefined;
+    try {
+      return row ? (JSON.parse(row.value_json) as string) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Agents at work for the project's tasks, or for the project itself, with the task and where. */
+  const running = (ctx: BoardContext, rows: ProjectRows): string[] => {
+    const { services } = ctx;
+    const projectId = String(rows.project.id);
+    const now = Date.now();
+    const tasks = new Map(services.tasks.summaries({ projectId }).map((task) => [task.id, task]));
+    const lines: string[] = [];
+    const seen = new Set<string>();
+    for (const run of services.sail.status().active) {
+      const mine = run.taskId ? rows.taskIds.has(run.taskId) : run.projectId === projectId;
+      if (!mine) continue;
+      const task = run.taskId ? tasks.get(run.taskId) : undefined;
+      const where = run.machine ? `on ${run.machine.name}` : "on this server";
+      lines.push(
+        `${task ? `${taskLabel(task)} ${task.title}` : "Work without a task"}: Sail's ${run.automation}, ${where}`,
+      );
+      if (run.taskId) seen.add(run.taskId);
+    }
+    for (const task of tasks.values()) {
+      if (seen.has(task.id)) continue;
+      for (const link of linkedAgents(task, now)) {
+        const what = link.kind === "t3_thread" ? "a T3 Code thread" : "an agent session";
+        const machine = link.ref.machine?.name;
+        lines.push(`${taskLabel(task)} ${task.title}: ${what}${machine ? ` on ${machine}` : ""}`);
+      }
+    }
+    return lines;
+  };
+
+  /** The project's tasks machines hold: those whose machine can't be reached stand in the way. */
+  const held = (
+    ctx: BoardContext,
+    rows: ProjectRows,
+  ): { all: string[]; away: string[]; byMachine: Map<string, string[]> } => {
+    const machines = new Map(ctx.integrations.fleet.list().machines.map((m) => [m.id, m]));
+    const byId = new Map(rows.rows.tasks.map((t) => [String(t.id), t]));
+    const all: string[] = [];
+    const away: string[] = [];
+    const byMachine = new Map<string, string[]>();
+    for (const id of rows.taskIds) {
+      const hold = ctx.services.holds.get(id);
+      if (!hold) continue;
+      const machine = machines.get(hold.machineId);
+      const line = `${named(byId.get(id)!)}: held by ${machine?.name ?? "a machine that was removed"}`;
+      all.push(line);
+      if (machine?.connection !== "connected") away.push(line);
+      byMachine.set(hold.machineId, [...(byMachine.get(hold.machineId) ?? []), id]);
+    }
+    return { all, away, byMachine };
+  };
+
+  /** Why the project can't leave its board now, whatever board it goes to. */
+  const ownRefusals = (ctx: BoardContext, rows: ProjectRows): ProjectMoveRefusal[] => {
+    const refusals: ProjectMoveRefusal[] = [];
+    const projectId = String(rows.project.id);
+    if (generalOf(ctx.db) === projectId) {
+      refusals.push({
+        kind: "general",
+        message: "General can't move: every board has its own. Move its tasks to another project first.",
+        items: [],
+      });
+    }
+    const atWork = running(ctx, rows);
+    if (atWork.length > 0) {
+      refusals.push({
+        kind: "running",
+        message: "Agents are at work on its tasks. Stop them, or wait for them to finish, then move it.",
+        items: atWork,
+      });
+    }
+    const { away } = held(ctx, rows);
+    if (away.length > 0) {
+      refusals.push({
+        kind: "held",
+        message:
+          "Machines that can't be reached now hold some of its tasks. Take each back in its panel, by force if the machine is gone for good, then move it.",
+        items: away,
+      });
+    }
+    const why = ctx.services.projects.lockedForMove(projectId);
+    if (why) refusals.push({ kind: "moving", message: why, items: [] });
+    return refusals;
+  };
+
+  /** A board as a new one starts: the settings of the board it is made from, and nothing else. */
+  const scratchBoard = (from: Db): Db => {
+    const db = openDatabase(":memory:");
+    copySettings(from, db);
+    return db;
+  };
+
+  const preview: ProjectMoves["preview"] = (fromBoard, input) => {
+    const from = openBoard(fromBoard, "from");
+    const rows = collectProject(from.ctx.db, input.projectId);
+    const refusals = ownRefusals(from.ctx, rows);
+    let to: { id: string; name: string } | null = null;
+    let target: Db;
+    let scratch = false;
+    if (input.board === null) {
+      target = scratchBoard(from.ctx.db);
+      scratch = true;
+    } else if (input.board === fromBoard) {
+      refusals.push({ kind: "same-board", message: "The project is on this board already.", items: [] });
+      target = scratchBoard(from.ctx.db);
+      scratch = true;
+    } else {
+      try {
+        const there = openBoard(input.board, "to");
+        to = { id: input.board, name: there.name };
+        target = there.ctx.db;
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        refusals.push({ kind: "board", message: error.message, items: [] });
+        target = scratchBoard(from.ctx.db);
+        scratch = true;
+      }
+    }
+    try {
+      const at = new Date().toISOString();
+      const plan = planMove(from.ctx.db, target, rows, { into: input.into, fromBoard: from.name, cloud, at });
+      refusals.push(...planRefusals(plan, to?.name ?? "the new board"));
+      const tasks = rows.rows.tasks;
+      const images = rows.rows.task_attachments;
+      const dir = host.moving.attachmentsDirOf(fromBoard);
+      return {
+        project: { id: String(rows.project.id), title: String(rows.project.title) },
+        from: { id: fromBoard, name: from.name },
+        to,
+        refusals,
+        counts: {
+          tasks: tasks.length,
+          epics: tasks.filter((t) => t.kind === "epic").length,
+          archived: tasks.filter((t) => t.archived_at !== null && t.deleted_at === null).length,
+          deleted: tasks.filter((t) => t.deleted_at !== null).length,
+          images: images.length,
+          templates: rows.rows.task_templates.length,
+          recurring: rows.rows.sail_recurring.length,
+        },
+        missingImages: images.filter((row) => !existsSync(imagePath(dir, row) ?? "")).length,
+        lostLinks: lostLinks(from.ctx.db, rows),
+        sailFlagsOff: flagsOff(from.ctx.db, rows).map((t) => t.label),
+        renumbered: rows.rows.tasks.flatMap((task) => {
+          const choice = plan.numbers.get(String(task.id))!;
+          if (choice.prefix === String(task.number_prefix) && choice.number === Number(task.number)) return [];
+          return [
+            {
+              taskId: String(task.id),
+              title: String(task.title),
+              from: taskLabel({ number: Number(task.number), numberPrefix: String(task.number_prefix) }),
+              to: taskLabel({ number: choice.number, numberPrefix: choice.prefix }),
+            },
+          ];
+        }),
+        existing: plan.existing,
+        copied: {
+          labels: plan.labelColors.map((r) => String(r.label)),
+          templates: plan.templates.map((r) => String(r.name)),
+          automations: plan.automations.map((r) => String(r.name)),
+        },
+        switchedOff: {
+          recurring: rows.rows.sail_recurring.filter((r) => r.enabled === 1).length,
+          switches: switchesTurned(rows, input.into),
+        },
+        fallbacks: plan.fallbacks,
+        takenBack: held(from.ctx, rows).all,
+      };
+    } finally {
+      if (scratch) target.close();
+    }
+  };
+
+  const sidesOf = (
+    moveId: string,
+    at: string,
+    from: { id: string; name: string },
+    to: { id: string; name: string },
+  ): MoveSides => ({
+    moveId,
+    at,
+    actor: ACTOR,
+    from,
+    to,
+  });
+
+  /** The task's images, copied to the other board's folder. Counts the rows whose file isn't there to copy. */
+  const copyImagesSync = (rows: ProjectRows, fromDir: string, toDir: string): { copied: number; missing: number } => {
+    let copied = 0;
+    let missing = 0;
+    for (const row of rows.rows.task_attachments) {
+      const from = imagePath(fromDir, row);
+      const to = imagePath(toDir, row);
+      if (!from || !to || !existsSync(from)) {
+        missing += 1;
+        continue;
+      }
+      if (!existsSync(to) || statSync(to).size !== statSync(from).size) {
+        mkdirSync(dirname(to), { recursive: true });
+        copyFileSync(from, to);
+      }
+      if (statSync(to).size !== statSync(from).size)
+        throw new AppError("INTERNAL", `An image didn't copy whole: ${to}`);
+      copied += 1;
+    }
+    return { copied, missing };
+  };
+
+  /** Removes the images of tasks the board doesn't have: a move that didn't happen there, or did from here. */
+  const dropImages = (db: Db, dir: string, taskIds: Iterable<string>) => {
+    for (const id of taskIds) {
+      if (!isAttachmentPathId(id) || db.prepare("SELECT 1 FROM tasks WHERE id = ?").get(id)) continue;
+      rmSync(join(dir, id), { recursive: true, force: true });
+    }
+  };
+
+  const finishMove = async (fromBoard: string, input: ProjectMoveInput, actor: string): Promise<ProjectMoveResult> => {
+    const from = openBoard(fromBoard, "from");
+    const moved = movedProject(from.ctx.db, input.projectId);
+    if (moved) throw new AppError("CONFLICT", moved);
+    const rows0 = collectProject(from.ctx.db, input.projectId);
+    const own = ownRefusals(from.ctx, rows0);
+    if (own.length > 0) throw new AppError("CONFLICT", refusalText(own), { refusals: own });
+
+    let toId: string;
+    if ("board" in input.to) {
+      if (input.to.board === fromBoard) throw new AppError("CONFLICT", "The project is on this board already.");
+      toId = input.to.board;
+      openBoard(toId, "to");
+    } else {
+      toId = (await host.create(input.to.newBoard, fromBoard)).id;
+    }
+    const to = openBoard(toId, "to");
+    const fromDir = host.moving.attachmentsDirOf(fromBoard);
+    const toDir = host.moving.attachmentsDirOf(toId);
+    {
+      const plan = planMove(from.ctx.db, to.ctx.db, rows0, { into: input.into, fromBoard: from.name, cloud, at: "" });
+      const refusals = planRefusals(plan, to.name);
+      if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
+    }
+
+    const projectId = String(rows0.project.id);
+    const moveId = randomUUID();
+    const started = new Date().toISOString();
+    host.store.write(() =>
+      host.store.projectMoves.add({
+        id: moveId,
+        projectId,
+        projectTitle: String(rows0.project.title),
+        fromBoard,
+        toBoard: toId,
+        intoProjectId: input.into,
+        createdAt: started,
+      }),
+    );
+    crashAt("started");
+    /** Back as it was on both boards; what to throw, saying why. */
+    const undo = (error: unknown): unknown => {
+      from.ctx.services.projects.lockForMove(projectId, null);
+      dropImages(to.ctx.db, toDir, rows0.taskIds);
+      host.store.write(() =>
+        host.store.projectMoves.settle(moveId, "undone", messageOf(error), new Date().toISOString()),
+      );
+      return error instanceof AppError
+        ? error
+        : new AppError("INTERNAL", `The move stopped, and the project stays where it was: ${messageOf(error)}`);
+    };
+
+    try {
+      // A machine's copy is the task until it is given back: take each back, then nothing goes out again meanwhile.
+      for (const [, ids] of held(from.ctx, rows0).byMachine) {
+        for (const id of ids) await from.ctx.integrations.fleetSync.release(id, {}, actor);
+      }
+      from.ctx.services.projects.lockForMove(
+        projectId,
+        `"${String(rows0.project.title)}" is being moved to "${to.name}", so it can't be changed until the move ends.`,
+      );
+      // The bulk of the images before the rest, without holding up the server; the rest copies with the rows.
+      for (const id of rows0.taskIds) {
+        if (!isAttachmentPathId(id) || !existsSync(join(fromDir, id))) continue;
+        await cp(join(fromDir, id), join(toDir, id), { recursive: true, force: true });
+      }
+      crashAt("images");
+    } catch (error) {
+      if (error instanceof SimulatedCrash) throw error;
+      throw undo(error);
+    }
+
+    // From here to the end nothing waits, so nothing else on the server writes in between.
+    const at = new Date().toISOString();
+    const sides = sidesOf(moveId, at, { id: fromBoard, name: from.name }, { id: toId, name: to.name });
+    let rows: ProjectRows;
+    let plan: MovePlan;
+    let images: { copied: number; missing: number };
+    try {
+      rows = collectProject(from.ctx.db, projectId);
+      // Again as it goes: something may have started since the owner looked.
+      const now = ownRefusals(from.ctx, rows).filter((r) => r.kind !== "moving");
+      const holding = held(from.ctx, rows).all;
+      if (holding.length > 0)
+        now.push({ kind: "held", message: "Machines took some of its tasks meanwhile.", items: holding });
+      if (now.length > 0) throw new AppError("CONFLICT", refusalText(now), { refusals: now });
+      plan = planMove(from.ctx.db, to.ctx.db, rows, { into: input.into, fromBoard: from.name, cloud, at });
+      const refusals = planRefusals(plan, to.name);
+      if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
+      images = copyImagesSync(rows, fromDir, toDir);
+      const off = new Set(flagsOff(from.ctx.db, rows).map((t) => t.id));
+      const numberOf = otherTasks(from.ctx.db, rows);
+      transaction(to.ctx.db, () => loadInto(to.ctx.db, rows, plan, sides, { flagsOff: off, numberOf }));
+    } catch (error) {
+      if (error instanceof SimulatedCrash) throw error;
+      throw undo(error);
+    }
+    crashAt("loaded");
+
+    try {
+      const off = new Set(flagsOff(from.ctx.db, rows).map((t) => t.id));
+      transaction(from.ctx.db, () => removeFrom(from.ctx.db, rows, plan, sides, { flagsOff: off }));
+    } catch (error) {
+      if (error instanceof SimulatedCrash) throw error;
+      // It is whole on the other board: it stays locked here until a start finishes the move, rather than be on both.
+      log.warn(
+        `[project moves] ${String(rows.project.title)} is on ${to.name} but couldn't be removed from ${from.name}: ${messageOf(error)}`,
+      );
+      throw new AppError(
+        "INTERNAL",
+        `"${String(rows.project.title)}" is on "${to.name}" now, but couldn't be taken off this board: ${messageOf(error)}. ` +
+          "It stays read-only here and is taken off when the server starts again.",
+      );
+    }
+    crashAt("removed");
+    settleDone(moveId, fromBoard, rows.taskIds);
+    from.ctx.services.projects.lockForMove(projectId, null);
+    from.ctx.bus.publish({ type: "board.reset" });
+    to.ctx.bus.publish({ type: "board.reset" });
+    logInfo(log, "boards", `moved the project ${String(rows.project.title)} from ${from.name} to ${to.name}`);
+
+    const targetProject = plan.into ?? projectId;
+    return {
+      moveId,
+      board: { id: toId, name: to.name, path: `${host.scope(toId).pagePath()}/` },
+      projectId: targetProject,
+      tasks: rows.taskIds.size,
+      renumbered: rows.rows.tasks.filter(
+        (t) =>
+          plan.numbers.get(String(t.id))!.number !== Number(t.number) ||
+          plan.numbers.get(String(t.id))!.prefix !== String(t.number_prefix),
+      ).length,
+      images,
+      folders: await carryFolders(from.ctx, to.ctx, projectId, targetProject),
+    };
+  };
+
+  /** The move is done on both boards: the old board's images go, and the journal is closed. */
+  const settleDone = (moveId: string, fromBoard: string, taskIds: Iterable<string>) => {
+    const ctx = host.moving.contextOf(fromBoard);
+    if (ctx) dropImages(ctx.db, host.moving.attachmentsDirOf(fromBoard), taskIds);
+    host.store.write(() => host.store.projectMoves.settle(moveId, "done", null, new Date().toISOString()));
+  };
+
+  /**
+   * The project's folder on each machine that had one set up for it, set up for the board it moved to. Machines that
+   * can't be reached keep it for the old board only: the folder is chosen again there, in the machine's card.
+   */
+  const carryFolders = async (
+    from: BoardContext,
+    to: BoardContext,
+    projectId: string,
+    targetProject: string,
+  ): Promise<ProjectMoveResult["folders"]> => {
+    const results: ProjectMoveResult["folders"] = [];
+    for (const machine of from.integrations.fleet.list().machines) {
+      const checkout = from.integrations.fleet.checkouts(machine.id)?.find((c) => c.projectId === projectId);
+      if (!checkout?.path || checkout.state !== "ready") continue;
+      const there = to.integrations.fleet.checkouts(machine.id)?.find((c) => c.projectId === targetProject);
+      if (there?.state === "ready") {
+        results.push({ machine: machine.name, done: true, note: null });
+        continue;
+      }
+      try {
+        await to.integrations.machineProjects.set(machine.id, targetProject, checkout.path);
+        results.push({ machine: machine.name, done: true, note: null });
+      } catch (error) {
+        results.push({
+          machine: machine.name,
+          done: false,
+          note: `${messageOf(error)} Choose its folder there again, under Settings › Fleet › ${machine.name} › Projects.`,
+        });
+      }
+    }
+    return results;
+  };
+
+  const recover = () => {
+    for (const move of host.store.projectMoves.open()) {
+      const from = host.moving.contextOf(move.fromBoard);
+      const to = host.moving.contextOf(move.toBoard);
+      if (!from || !to) {
+        log.warn(`[project moves] the move of ${move.projectTitle} waits for both boards to open`);
+        continue;
+      }
+      const side = (db: Db, which: "in" | "out") =>
+        db.prepare("SELECT 1 FROM project_moves WHERE id = ? AND side = ?").get(move.id, which) !== undefined;
+      const now = new Date().toISOString();
+      try {
+        const arrived = side(to.db, "in");
+        const left = side(from.db, "out");
+        if (!arrived) {
+          // It never committed there: the project is whole where it was.
+          const ids = from.db.prepare("SELECT id FROM tasks WHERE project_id = ?").all(move.projectId) as Array<{
+            id: string;
+          }>;
+          dropImages(
+            to.db,
+            host.moving.attachmentsDirOf(move.toBoard),
+            ids.map((r) => r.id),
+          );
+          host.store.write(() =>
+            host.store.projectMoves.settle(move.id, "undone", "The server stopped during the move", now),
+          );
+          logInfo(log, "boards", `undid the move of ${move.projectTitle}, which the server stopped in`);
+          continue;
+        }
+        if (!left) {
+          const rows = collectProject(from.db, move.projectId);
+          const numbers = new Map(
+            (
+              to.db
+                .prepare(`SELECT id, number, number_prefix FROM tasks WHERE id ${IN}`)
+                .all(JSON.stringify([...rows.taskIds])) as Row[]
+            ).map((t) => [
+              String(t.id),
+              { prefix: String(t.number_prefix), number: Number(t.number), movedFrom: null },
+            ]),
+          );
+          const plan = { into: move.intoProjectId, numbers } as MovePlan;
+          const toName = recordOf(move.toBoard)?.name ?? move.toBoard;
+          const fromName = recordOf(move.fromBoard)?.name ?? move.fromBoard;
+          const sides = sidesOf(
+            move.id,
+            now,
+            { id: move.fromBoard, name: fromName },
+            { id: move.toBoard, name: toName },
+          );
+          const off = new Set(flagsOff(from.db, rows).map((t) => t.id));
+          transaction(from.db, () => removeFrom(from.db, rows, plan, sides, { flagsOff: off }));
+          logInfo(log, "boards", `finished the move of ${move.projectTitle} to ${toName}, which the server stopped in`);
+        }
+        const ids = (
+          to.db
+            .prepare("SELECT id FROM tasks WHERE project_id = ?")
+            .all(move.intoProjectId ?? move.projectId) as Array<{ id: string }>
+        ).map((r) => r.id);
+        settleDone(move.id, move.fromBoard, ids);
+      } catch (error) {
+        log.warn(`[project moves] couldn't settle the move of ${move.projectTitle}: ${messageOf(error)}`);
+      }
+    }
+  };
+
+  const whereIs: ProjectMoves["whereIs"] = (board, ref) => {
+    let ctx = host.moving.contextOf(board);
+    let pointer = ctx ? pointerOf(ctx.db, ref) : null;
+    if (!pointer) return null;
+    const first = pointer;
+    const seen = new Set<string>([board]);
+    // Each board it moved on from kept a pointer too; the board that has it ends the walk.
+    for (;;) {
+      const next = pointer.board.id;
+      ctx = host.moving.contextOf(next);
+      if (!ctx || seen.has(next)) return { pointer: first, now: null };
+      seen.add(next);
+      const task = ctx.db.prepare("SELECT id, number, number_prefix FROM tasks WHERE id = ?").get(pointer.taskId) as
+        | Row
+        | undefined;
+      if (task) {
+        return {
+          pointer: first,
+          now: {
+            boardId: next,
+            boardName: recordOf(next)?.name ?? pointer.board.name,
+            taskId: String(task.id),
+            number: Number(task.number),
+            numberPrefix: String(task.number_prefix),
+            path: `${host.scope(next).pagePath()}/?task=${String(task.id)}`,
+          },
+        };
+      }
+      const further = pointerOf(ctx.db, pointer.taskId);
+      if (!further) return { pointer: first, now: null };
+      pointer = further;
+    }
+  };
+
+  return {
+    preview,
+    move: (fromBoard, input, opts = {}) => inTurn(() => finishMove(fromBoard, input, opts.actor ?? ACTOR)),
+    recover,
+    whereIs,
+  };
+}
+
+/** Where a board keeps a task's image: `<dir>/<task id>/<id>.<extension>`; null for a row that names no file. */
+function imagePath(dir: string, row: Row): string | null {
+  const ext = attachmentExtension(String(row.mime));
+  const id = row.id;
+  const taskId = row.task_id;
+  if (!ext || !isAttachmentPathId(id) || !isAttachmentPathId(taskId)) return null;
+  return join(dir, taskId, `${id}.${ext}`);
+}
+
+/** The tasks a moving task has a link with, which stay, by id. */
+function otherTasks(db: Db, rows: ProjectRows): (id: string) => Row | undefined {
+  const ids = JSON.stringify(rows.crossLinks.map((l) => l.otherId));
+  const found = new Map(
+    (db.prepare(`SELECT id, number, number_prefix, title FROM tasks WHERE id ${IN}`).all(ids) as Row[]).map((t) => [
+      String(t.id),
+      t,
+    ]),
+  );
+  return (id) => found.get(id);
+}
+
+/** A board's pointer to where a task that moved away went, by its id or its number there. */
+export function pointerOf(db: Db, ref: string): MovedAway | null {
+  const text = ref.trim();
+  const byId = db.prepare("SELECT * FROM moved_tasks WHERE task_id = ?").get(text) as Row | undefined;
+  let row = byId;
+  if (!row) {
+    const match = /^#?([A-Za-z][A-Za-z0-9]{0,2}?)?(\d+)$/.exec(text);
+    if (match) {
+      row = db
+        .prepare("SELECT * FROM moved_tasks WHERE number_prefix = ? AND number = ?")
+        .get((match[1] ?? "").toUpperCase(), Number(match[2])) as Row | undefined;
+    }
+  }
+  if (!row) return null;
+  return {
+    taskId: String(row.task_id),
+    number: Number(row.number),
+    numberPrefix: String(row.number_prefix),
+    title: String(row.title),
+    board: { id: String(row.to_board_id), name: String(row.to_board_name) },
+    toNumber: Number(row.to_number),
+    toNumberPrefix: String(row.to_number_prefix),
+    at: String(row.moved_at),
+  };
+}
+
+/** Why a project id names nothing here because it moved away: a sentence, or null. */
+function movedProject(db: Db, projectId: string): string | null {
+  if (db.prepare("SELECT 1 FROM projects WHERE id = ?").get(projectId)) return null;
+  const out = db
+    .prepare(
+      "SELECT project_title, other_board_name, at FROM project_moves WHERE project_id = ? AND side = 'out' ORDER BY at DESC",
+    )
+    .get(projectId) as Row | undefined;
+  return out
+    ? `"${String(out.project_title)}" moved to the board "${String(out.other_board_name)}" on ${String(out.at).slice(0, 10)}.`
+    : null;
+}
+
+/** One sentence for refusals thrown as an error. */
+export const refusalText = (refusals: readonly ProjectMoveRefusal[]): string =>
+  refusals.map((r) => (r.items.length > 0 ? `${r.message} ${r.items.join("; ")}.` : r.message)).join(" ");

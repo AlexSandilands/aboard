@@ -305,6 +305,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       suggestedModel: record.suggestedModel,
       import: issueImport,
       movedTo: record.movedTo,
+      movedFrom: record.movedFrom,
       ...(gate ? { gate } : {}),
     };
     result.set(record.id, { record, summary, phases, reviews: toTaskReviews(rounds, findings) });

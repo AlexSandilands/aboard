@@ -135,6 +135,7 @@ files under each app.
 - [0036 The desktop app signs in to Cortex through the browser, as a browser device of its own](decisions/0036-the-desktop-app-signs-in-through-the-browser.md)
 - [0037 A board moves between a computer and Cortex as a new board, and the old one goes off before the new one comes on](decisions/0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md)
 - [0038 A machine works for every board of one server, with a store for each, and its owner manages the boards there](decisions/0038-a-machine-works-for-every-board-of-one-server.md)
+- [0039 A project moves to another board of its server whole, by a journal, and leaves only pointers](decisions/0039-a-project-moves-between-boards-whole-by-a-journal.md)
 
 ### Reference
 

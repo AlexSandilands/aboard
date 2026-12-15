@@ -579,6 +579,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           working_branch_json: _wb,
           origin_json: _oj,
           approval_json: _aj,
+          moved_from_json: _mf,
           number_prefix: _np,
           attention_message: _atm,
           attention_actor: _aa,

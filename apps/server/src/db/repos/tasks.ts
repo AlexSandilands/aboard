@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  MovedFrom,
   MovedTo,
   TaskApproval,
   TaskOrigin,
@@ -26,6 +27,11 @@ import { jsonList, type Sql } from "./sql.ts";
 
 const parseMovedTo = (json: string | null): MovedTo | null => {
   const parsed = MovedTo.safeParse(parseJson(json));
+  return parsed.success ? parsed.data : null;
+};
+
+const parseMovedFrom = (json: string | null): MovedFrom | null => {
+  const parsed = MovedFrom.safeParse(parseJson(json));
   return parsed.success ? parsed.data : null;
 };
 
@@ -82,6 +88,8 @@ export interface TaskRecord {
   integrationMergedAt: string | null;
   /** Where the task was moved to on another machine, while this copy stays archived; null otherwise. */
   movedTo: MovedTo | null;
+  /** Its number on the board it came from with its project, when it had to take another here (ADR 0039). */
+  movedFrom: MovedFrom | null;
   /** When it went to the trash; null for a live task. Trashed tasks are hidden from every query but the trash's. */
   deletedAt: string | null;
   /** Where it runs: a connected machine's id or `here`; null follows its project (contracts runOn.ts). */
@@ -160,6 +168,7 @@ interface TaskRow {
   integration_branch: string | null;
   integration_merged_at: string | null;
   moved_to_json: string | null;
+  moved_from_json?: string | null;
   deleted_at: string | null;
   run_on: string | null;
   ran_on_machine_id: string | null;
@@ -214,6 +223,7 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   integrationBranch: r.integration_branch,
   integrationMergedAt: r.integration_merged_at,
   movedTo: parseMovedTo(r.moved_to_json),
+  movedFrom: parseMovedFrom(r.moved_from_json ?? null),
   deletedAt: r.deleted_at,
   runOn: r.run_on,
   ranOn:
@@ -264,6 +274,7 @@ const toRow = (t: TaskRecord): TaskRow => ({
   integration_branch: t.integrationBranch,
   integration_merged_at: t.integrationMergedAt,
   moved_to_json: t.movedTo ? JSON.stringify(t.movedTo) : null,
+  moved_from_json: t.movedFrom ? JSON.stringify(t.movedFrom) : null,
   deleted_at: t.deletedAt,
   run_on: t.runOn,
   ran_on_machine_id: t.ranOn?.machineId ?? null,
