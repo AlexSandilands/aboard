@@ -32,7 +32,7 @@ function setup(opts: { status?: HostedRunnerStatus; join?: Response; answer?: bo
   let release: (() => void) | null = null;
   const computer = createThisComputer({
     localUrl: () => (opts.local === undefined ? LOCAL : opts.local),
-    localProblem: () => "Port 4317 is taken.",
+    localProblem: () => "Port 4317 is taken.\n\n[server] listen EADDRINUSE 127.0.0.1:4317",
     cortexUrl: () => CORTEX,
     fetch: (url, init) => {
       calls.push({ url, body: init?.body ? JSON.parse(init.body as string) : null });
@@ -119,8 +119,10 @@ describe("Use this computer", () => {
       error: "That code doesn't work.",
     });
     const off = setup({ local: null, answer: true });
-    expect(await off.computer.use("K7P4-9QXM")).toEqual({ outcome: "failed", error: "Port 4317 is taken." });
-    expect(await off.computer.read()).toMatchObject({ status: "stopped", error: "Port 4317 is taken." });
+    // The first line of why, as a sentence of its own: the page shows it as it is.
+    const why = "This computer's server isn't running: Port 4317 is taken.";
+    expect(await off.computer.use("K7P4-9QXM")).toEqual({ outcome: "failed", error: why });
+    expect(await off.computer.read()).toMatchObject({ status: "stopped", error: why });
   });
 
   it("refuses what isn't a code before asking", async () => {

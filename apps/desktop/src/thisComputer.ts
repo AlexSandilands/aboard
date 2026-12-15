@@ -87,7 +87,11 @@ export function createThisComputer(deps: ThisComputerDeps) {
 
   async function read(): Promise<DesktopThisComputer> {
     const url = deps.localUrl();
-    if (!url) return stopped(deps.localProblem() ?? "This computer's server isn't running.");
+    if (!url) {
+      // A sentence of its own for the page's row: the first line of why it failed to start, not the server's log after it.
+      const why = deps.localProblem()?.split("\n")[0]?.trim().replace(/\.$/, "");
+      return stopped(`This computer's server isn't running${why ? `: ${why}` : ""}.`);
+    }
     try {
       const response = await deps.fetch(`${url}${HOSTED_RUNNER_PATH}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!response.ok) return stopped(await errorOf(response));

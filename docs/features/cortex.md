@@ -532,9 +532,9 @@ on a computer nothing below applies. On a cloud server:
 - **A T3 Code thread** starts on the machine that holds the task, as it does [on a board](agent-handoff.md), or on the one
   a task that hasn't started is set to run on. With neither, the hand-off menu's entry is off and says what is missing: a machine, the
   project's repository, or a choice under **Run on** (`cloudRunner.logic.ts`).
-- **Custom hand-offs** that start a T3 Code thread are offered on a task whose machine can start one, with the dialog or
-  without. Their settings show with no provider added, offer T3 Code as the only target, and leave the model out, since
-  there are no Models to pick from. One saved for a CLI says why the menus leave it out.
+- **Custom hand-offs** are offered on a task whose machine can start their target, a T3 Code thread or a CLI session,
+  with the dialog or without. Their settings show with no provider added, offer every target the board offers, and leave
+  the model out, since there are no Models to pick from.
 - **A CLI session** starts on the machine that holds the task, or the one it is set to run on, which starts it itself in
   a detached tmux session ([Agent sessions](agent-sessions.md#started-by-a-cloud-board)). The dialog fills its folder,
   branches and CLIs from that machine; an entry that machine can't start (no tmux, Windows, no CLI, a runner too old) is

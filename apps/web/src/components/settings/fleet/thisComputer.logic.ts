@@ -31,7 +31,8 @@ export function thisComputerView(
   machines: readonly Machine[],
   justJoined: boolean,
 ): ThisComputerView {
-  if (computer.status === "stopped") return { kind: "stopped", error: computer.error ?? "It isn't running." };
+  if (computer.status === "stopped")
+    return { kind: "stopped", error: computer.error ?? "This computer's server isn't running." };
   const machine = computer.instanceId ? machines.find((m) => m.instanceId === computer.instanceId) : undefined;
   if (machine) return { kind: "here", machine };
   if (justJoined) return { kind: "joining" };

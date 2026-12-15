@@ -32,7 +32,8 @@ function rowStatus(view: ThisComputerView): { status: string; tone: "success" | 
         tone: "muted",
       };
     case "stopped":
-      return { status: `This computer's server isn't running: ${view.error}`, tone: "danger" };
+      // The app says it in a sentence of its own: not running, of another version, or not answering.
+      return { status: view.error, tone: "danger" };
     case "offer":
       return { status: "Not one of this board's machines.", tone: "muted" };
   }
