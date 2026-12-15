@@ -286,6 +286,8 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const review = await agent.call("start_review", { task: task.id });
     expect(review.isError).toBe(true);
     expect(review.text).toContain(`${here} doesn't hold it`);
+    // On Cortex a pick alone hands nothing over (ADR 0029): the advice is to start the work there.
+    expect(review.text).toContain("start the work (a session, or Sail)");
     expect(review.text).not.toContain("NEEDS_RUNNER");
   });
 

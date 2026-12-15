@@ -6,8 +6,9 @@ those calls are answered on the copy, because the machine's jobs, sessions and r
 and its work](#where-a-task-runs-and-its-work) and [Upgrade](#upgrade) are #405.
 
 Carries out "Cortex is required" of [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md#cortex-is-required)
-(#395). Supersedes the held copies of [0016](0016-held-tasks-single-writer.md) and the hand-over of
-[0023](0023-picking-a-machine-hands-the-task-over.md) for a machine connected to a Cortex. Amends
+(#395). Supersedes the held copies of [0016](0016-held-tasks-single-writer.md), and with them the hand-over of
+[0023](0023-picking-a-machine-hands-the-task-over.md), for a machine connected to a Cortex, where 0029 already moved
+that hand-over from the pick to the start. Amends
 [0027](0027-runners-connect-outward.md) (the runner asks over its connection), [0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md)
 (what a machine that lost a task says) and [0029](0029-a-cloud-boards-pick-only-says-where.md) (what starting hands
 over). A machine a board on a computer dials or is connected to keeps all of them as they are until #401 removes that
