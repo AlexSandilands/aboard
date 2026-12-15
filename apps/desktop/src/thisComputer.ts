@@ -21,7 +21,18 @@ export interface ThisComputerQuestion {
   confirm: string;
 }
 
+/**
+ * This computer's runner where it isn't the one a local board hosts: the app's own, or the service's, when the app shows
+ * a Cortex elsewhere (ownRunner.ts). It answers for itself and joins with `connect`.
+ */
+export interface RunnerBackend {
+  read(): Promise<DesktopThisComputer>;
+  join(cortexUrl: string, code: string): Promise<{ ok: true } | { ok: false; error: string }>;
+}
+
 export interface ThisComputerDeps {
+  /** The runner to ask instead of the local board's hosted one; null or absent while the app shows a local board. */
+  backend?: () => RunnerBackend | null;
   /** This computer's server API, or null while it isn't running. */
   localUrl: () => string | null;
   /** Why it isn't running, when it failed to start. */
@@ -64,14 +75,21 @@ export function thisComputerOf(status: HostedRunnerStatus): DesktopThisComputer 
 }
 
 /** The dialog's words, naming the Cortex by its address: the page can't put anything of its own in them. */
-export function joinQuestion(cortexUrl: string, computer: DesktopThisComputer): ThisComputerQuestion {
+export function joinQuestion(
+  cortexUrl: string,
+  computer: DesktopThisComputer,
+  ownRunner = false,
+): ThisComputerQuestion {
   const host = new URL(cortexUrl).host;
+  const stop = ownRunner
+    ? "To stop, remove the machine on Cortex."
+    : "To stop, switch to this computer's board and turn it off under Settings › Fleet › This machine, or remove the " +
+      "machine on Cortex.";
   return {
     message: `Let ${host} run tasks on this computer?`,
     detail:
       `This computer's runner${computer.name ? ` (${computer.name})` : ""} joins the Cortex at ${cortexUrl}. Agents ` +
-      "it starts there will work in folders on this computer, as you, with your logins.\n\nTo stop, switch to this " +
-      "computer's board and turn it off under Settings › Fleet › This machine, or remove the machine on Cortex.",
+      `it starts there will work in folders on this computer, as you, with your logins.\n\n${stop}`,
     confirm: "Use this computer",
   };
 }
@@ -86,6 +104,8 @@ export function createThisComputer(deps: ThisComputerDeps) {
   let asking = false;
 
   async function read(): Promise<DesktopThisComputer> {
+    const own = deps.backend?.();
+    if (own) return own.read();
     const url = deps.localUrl();
     if (!url) {
       // A sentence of its own for the page's row: the first line of why it failed to start, not the server's log after it.
@@ -121,7 +141,14 @@ export function createThisComputer(deps: ThisComputerDeps) {
           error: `This computer already runs tasks for ${computer.board.name}, and a machine serves one board.`,
         };
       }
-      if (!(await deps.ask(joinQuestion(cortexUrl, computer)))) return { outcome: "declined" };
+      const own = deps.backend?.();
+      if (!(await deps.ask(joinQuestion(cortexUrl, computer, own != null)))) return { outcome: "declined" };
+      if (own) {
+        const joined = await own.join(cortexUrl, code.trim());
+        return joined.ok
+          ? { outcome: "joined", computer: await own.read() }
+          : { outcome: "failed", error: joined.error };
+      }
       const url = deps.localUrl();
       if (!url) return { outcome: "failed", error: "This computer's server stopped." };
       const response = await deps.fetch(`${url}${HOSTED_RUNNER_JOIN_PATH}`, {

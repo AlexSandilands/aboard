@@ -136,15 +136,17 @@ Running it again installs over what is there, which is also how a runner is upda
 A runner has to outlive the SSH session or terminal that started it, and the board that talks to it.
 `<id>-server service install` makes it a background service of the user's, with no root needed.
 
-**One process, two servers** ([ADR 0027](../decisions/0027-runners-connect-outward.md)). The service runs
-`<id>-server --service` (`runService`, `service/supervisor.ts`), which holds two `startServer`s with a data dir each:
+**One process, several servers** ([ADR 0027](../decisions/0027-runners-connect-outward.md)). The service runs
+`<id>-server --service` (`runService`, `service/supervisor.ts`), which holds a `startServer` for each part, with a data
+dir each:
 
 | Part           | What it is                                         | Data dir, port, listening                                        | Unless switched |
 | -------------- | -------------------------------------------------- | ---------------------------------------------------------------- | --------------- |
 | `runner`       | The runner, for the board this machine works for   | `brandEnv("HOME")`, `brandEnv("PORT")`, `brandEnv("BIND")`       | on              |
 | `server`       | The local server: a board for this machine's user  | `brandEnv("BOARD_HOME")`, `brandEnv("BOARD_PORT")`, `brandEnv("BOARD_BIND")`; by default `~/.<id>` and 4317 on loopback, as the desktop app's | off |
+| `cortex`       | This computer's Cortex, with the runner inside it  | `brandEnv("CORTEX_HOME")`, `brandEnv("CORTEX_PORT")`, `brandEnv("CORTEX_BIND")`; by default `~/.<id>-cortex` and 4319 on loopback | off |
 
-- **Switching.** `<id>-server service runner|server on|off` writes `service.json` in the runner's data dir
+- **Switching.** `<id>-server service runner|server|cortex on|off` writes `service.json` in the runner's data dir
   (`service/switches.ts`), which the service looks at every 2 seconds, so nothing restarts and the other part carries
   on. One switched off stops once its runs have ended; `--now` ends them.
 - **A part that can't start** is tried again every 15 seconds and leaves the other alone. One never starts on a data dir
@@ -161,6 +163,14 @@ A runner has to outlive the SSH session or terminal that started it, and the boa
 - **The runner won't work for the local server beside it** (`RunnerHost.localBoard`): the tasks are on this machine
   already, and each would have one number on both.
 - **Updates** restart the process, so one waits for the local server's runs as well as the runner's.
+- **This computer's Cortex** (`cortex`, [ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)) runs with
+  `local` sign-in and this computer's runner inside it, on the runner's own data dir and port (`localCortexEnv` in
+  contracts, `serviceConfigs().cortex`). So while it is switched on the `runner` part doesn't run on its own
+  (`standaloneRunner`): its switch is kept but moot, and `status` says the runner is inside the local Cortex. Cortex
+  waits for the runs of a runner the service still runs, as the runner waits for a local server's. Nothing updates
+  it by itself yet: the runner inside it is marked as inside Cortex, which updates with its app, so a reinstall (or
+  the package manager) is how it moves on. `service install --cortex` switches it on before installing, which is
+  what `<id>-server setup` does for [this computer](../guide/install.md#without-the-desktop-app).
 
 A service installed before this runs `--runner`, the runner alone, and keeps working. Installing again moves it over;
 `service server on` says so.
@@ -195,7 +205,8 @@ disables the unit and removes the file, a reinstall puts the previous file back 
 services may rely on. `status` prints the file, systemd's or launchd's state, linger, and for each part whether it is
 switched on and answers; it exits 0 only when the service is installed and what is switched on answers.
 
-Windows has no service; `service` says to run `<id>-server --runner` by hand.
+Windows has no service; `service` says to run `<id>-server --cortex` (this computer's Cortex) or
+`<id>-server --runner` by hand.
 
 ### Logs
 

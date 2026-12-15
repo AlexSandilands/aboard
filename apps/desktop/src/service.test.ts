@@ -21,7 +21,7 @@ const switches = (text: string) => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, SERVICE_SWITCHES_FILE), text);
 };
-const runs = (part: "runner" | "server", platform: NodeJS.Platform = "linux") =>
+const runs = (part: "runner" | "server" | "cortex", platform: NodeJS.Platform = "linux") =>
   serviceRuns(part, { env: {}, home, platform });
 
 describe("serviceRuns", () => {
@@ -44,5 +44,16 @@ describe("serviceRuns", () => {
     unit('"/opt/x" "--service"');
     switches("{ nonsense");
     expect(runs("server")).toBe(false);
+  });
+
+  it("is for this computer's Cortex when it is switched on, and not for the runner inside it", () => {
+    unit('"/opt/x" "--service"');
+    switches('{ "runner": true, "cortex": true }');
+    expect(runs("cortex")).toBe(true);
+    // The runner runs inside the service's Cortex: not one the app could use alone for a Cortex elsewhere.
+    expect(runs("runner")).toBe(false);
+    switches('{ "runner": true }');
+    expect(runs("cortex")).toBe(false);
+    expect(runs("runner")).toBe(true);
   });
 });

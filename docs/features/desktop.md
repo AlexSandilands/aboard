@@ -6,22 +6,76 @@ and the server's lifecycle; the board itself is the same web app and server as i
 
 ## How it works
 
+### Where the server runs
+
+The first time it starts, the app asks where the server runs (the `first-run` [page](#the-apps-own-pages)), and keeps
+the answer in `prefs.json` as `setup` ([ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md);
+the user's side is the [install guide](../guide/install.md)). Each answer is one server the app manages
+(`managedServer` in `localServer.logic.ts`) and one Cortex it shows:
+
+| `setup`         | Server the app runs or attaches to                                                                                                                             | Board on screen                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `this-computer` | This computer's Cortex (`localCortexEnv`: role `cortex`, `local` sign-in, the runner inside it on the runner's home and port), on 4319 in `~/.<id>-cortex` | It, at `http://127.0.0.1:4319` (`localCortexUrl`)    |
+| `elsewhere`     | The runner alone (`--runner`, `~/.<id>-runner` on 4318), joined to the Cortex chosen                                                                         | That Cortex, signed in [through the browser](#signing-in-to-cortex) |
+| `board`         | The old board on 4317, as before #E8                                                                                                                           | Both groups, [This computer and Cortex](#boards-on-a-cortex) |
+
+- **This computer** needs no question after the choice: the app saves its Cortex's address as `cortexUrl`, starts it
+  (Starting the server, then the board), and Cortex joins its own runner in-process
+  ([Cortex](cortex.md#this-computers-runner)). There is no sign-in: `local` sign-in lets the app's window in from
+  loopback.
+- **Cloud and Somewhere else** ask for the address on a page with a form (the only one with a form: it submits to
+  `https://app.invalid/connect?address=`, which `form-action` in its CSP allows and nothing else). Cloud also opens the
+  [hosting guide](../guide/hosting.md) (`HOSTING_GUIDE_URL`, from the repository in `package.json`). The address is
+  checked as Settings checks one (`checkCortexAddress`); this computer's own Cortex is refused, as that is the first
+  choice. The app then starts the runner, and the usual sign-in page follows.
+- **The runner joins the Cortex by itself** (`ownRunner.ts`). Once signed in, the app makes a join code on that Cortex
+  with its own session (`POST /api/fleet/join-codes`, with the Cortex's Origin, which owner-only calls need) and runs
+  `<id>-server connect <url> <code>` from its bundle (`runBundleCommand`) on the runner's home. It reads
+  `GET /api/connection` first: already that Cortex's, nothing to do; still connected to this computer's own Cortex, it
+  runs `connect stop` first; working for another remote Cortex, it leaves it alone and logs why, as a machine works for
+  one board. Use this computer on that Cortex's page goes through the same code, so its dialog says to stop by removing
+  the machine on Cortex.
+- **An old board.** When the old board's data is there (`data.sqlite` in `brandEnv("HOME")` or `~/.<id>`), the first
+  run says it stays as it is, and the app keeps running that board until a choice is made, so agents' MCP keeps
+  working. **Keep using this computer's board for now** saves `board`, and forgets this computer's own Cortex as the
+  Cortex address if it was that. Nothing here touches its data: moving it into a Cortex is #399.
+- **Windows** has no background service, so the first run says this computer's Cortex runs while the app is open, and to
+  put Cortex on an always-on machine for work overnight.
+- **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
+  two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
+  `service cortex on`, and Somewhere else or the old board, when the service runs this computer's Cortex,
+  `service cortex off` and `service runner on`. The app then attaches to the service's server.
+- **A runner that works for another server.** Before This computer starts anything, the app asks where the runner
+  connects (`ownRunner.worksElsewhere`: its API, or `connect status` while it is down). If that is a server other than
+  this computer's own Cortex or the Cortex elsewhere being left (a runner joined with `connect` before this version,
+  say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run Cortex here** runs
+  `connect stop` and goes on; **Cancel** changes nothing, as `setup this-machine` refuses then.
+- **Changing it.** The tray's **Where the server runs…** shows the first run again, with **Back** to leave it as it
+  was; so does **Choose where the server runs** on Can't reach Cortex and on the sign-in pages. A new choice first takes
+  the runner off the Cortex elsewhere the user leaves (`connect stop`, only when its connection names that Cortex), then
+  stops the server the app started, signs the app out of the Cortex it leaves, and starts the new one. The same choice
+  again keeps the server running, and the app's handle on it.
+- **In dev** (`pnpm desktop`, the sandbox's shell) the setup is always `board`, as `pnpm dev` runs the board role
+  until #401.
+
 ### Attach or spawn
 
-On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes
-`http://127.0.0.1:<port>/api/health`:
+On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes the server of the [setup](#where-the-server-runs),
+`http://127.0.0.1:<port>/api/health` (4317 for the board, 4319 for Cortex, 4318 for the runner):
 
 | Answer                              | Shell does                                                        |
 | ----------------------------------- | ----------------------------------------------------------------- |
-| Our board's health (`id` matches `BRAND.id`, `role` is `board` or missing) | Attaches. It never stops a server it didn't start |
-| Our runner's health (`role` is `runner`, [Fleet](fleet.md)) | Fails like something else: a runner has no board to show |
+| Our server's health in the role it wants (`id` matches `BRAND.id`; `role` is that role, and for the board `board` or missing) | Attaches. It never stops a server it didn't start |
+| Our server in another role (a runner on the board's port, the old board where Cortex should be) | Fails like something else, naming the old board when it is one |
 | Something else                      | Fails: the port is used by another app                            |
 | Nothing, in dev (`brandEnv("DEV_URL")` set) | Fails: start the app with `pnpm desktop`                  |
-| Nothing, with the machine's [background service](fleet.md#the-service) running the local server (Linux) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
+| Nothing, with the machine's [background service](fleet.md#the-service) running that part (Linux: `server`, `cortex`, or the runner on its own) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
 | Nothing                             | Spawns the server                                                 |
 
 Spawning forks the bundled server (`apps/server/dist/server.mjs`, from `pnpm --filter @repo/server bundle`)
-in an Electron `utilityProcess`, with no arguments, so in the board role. The same bundle, on a Node of its own,
+in an Electron `utilityProcess`: with no arguments for the board, `--runner` for the runner, and for Cortex with
+`localCortexEnv`'s variables. Its environment is the app's with the setup's variables over it, and a variable the
+setup unsets (the board's `HOME` and `TOKEN`, for Cortex) removed (`withEnv`). The same bundle, on a Node of its own,
 is the headless server for remote machines ([Fleet](fleet.md)). It gets the port through env vars (and, when packaged, the
 bundled web dist), plus `NODE_NO_WARNINGS`. Its output goes to `server.log` in the app's logs folder, each line stamped with the time in ISO UTC by the server
 (a runner it hosts marks its lines `[runner]`; [logs](fleet.md#logs)); startup failures show the
@@ -50,11 +104,11 @@ with a runner of its own, the app's server never starts a second ([Fleet](fleet.
   an owned server first.
 - The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (the `/mcp` of
   the server on screen: this computer's with `?token=` when set; for Cortex its address only, as an agent there needs a
-  credential of its own), **Run tasks for another board…** (shows the
+  credential of its own), **Run tasks for another board…** (with the old board kept only; shows the
   window at Settings' "Let other machines run tasks here", where the pairing code is made: `openSettingsAt`, which
   sends the page the same message a click on one of the shell's own notifications does, after switching to this
   computer's board when a Cortex board or one of the app's own pages is on screen, as only its Settings has the row),
-  **Tray icon**, **Start at login**
+  **Where the server runs…** ([the first run](#where-the-server-runs)), **Tray icon**, **Start at login**
   (packaged only; starts hidden), **Check for updates automatically**, the update item ([updates](#updates)),
   **Restart server**, Quit. Every item has an icon. On Linux Start at login is a
   plain item whose icon is a ticked or empty square, because Qt menus put a real checkbox in a column left of the
@@ -173,9 +227,11 @@ and shows the app's sign-in page instead.
 
 ### The app's own pages
 
-Pages the app shows instead of a board (`shellPage.logic.ts`): Can't reach Cortex (**Try again**, **Switch to this
-computer**, and the error), the sign-in pages above, and This computer's server isn't running (**Start it again**,
-**Switch to Cortex**, **Open log folder**). They are `data:` URLs without script: each button is a link to
+Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's Where should the server run? (three
+choices, This computer marked Recommended) and its address page, Starting the server, The server on this computer isn't running
+(**Start it again**, **Choose where the server runs**, **Open log folder**), Can't reach Cortex (**Try again**, **Switch
+to this computer** with the old board, else **Choose where the server runs**, and the error), the sign-in pages above,
+and This computer's server isn't running (**Start it again**, **Switch to Cortex**, **Open log folder**). They are `data:` URLs without script: each button is a link to
 `https://app.invalid/<action>`, which the window catches while one of these pages is on screen (`shellActionOf`) and
 nowhere else. A Cortex page that fails to load shows Can't reach Cortex too.
 
@@ -392,7 +448,9 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | File                                  | What it does                                                     |
 | ------------------------------------- | ---------------------------------------------------------------- |
 | `apps/desktop/src/main.ts`            | Window, tray, single instance, quit, theme IPC                   |
-| `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: tray icon style, auto-check, Insiders, last notified update, release notes seen and shown, cache version, Cortex address, board on screen |
+| `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: where the server runs, tray icon style, auto-check, Insiders, last notified update, release notes seen and shown, cache version, Cortex address, board on screen |
+| `apps/desktop/src/localServer.logic.ts`, `server.ts` | The server each setup runs (`managedServer`), attaching to it or spawning it, and running a command of the bundle |
+| `apps/desktop/src/ownRunner.ts`       | This computer's runner outside the old board: its connection, joining the chosen Cortex |
 | `apps/desktop/src/boards.logic.ts`, `boardServers.ts` | The board on screen, its origin, the IPC check, reading each server's boards and health |
 | `apps/desktop/src/cortexSignIn.ts`    | Signing in to Cortex through the browser: the loopback listener and the exchange |
 | `apps/desktop/src/shellPage.logic.ts` | The app's own pages and their actions                            |

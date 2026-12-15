@@ -40,6 +40,7 @@ function fakeDeps(
     readFile: (path) => files.get(path) ?? null,
     runnerUrl: async () => (started ? "http://127.0.0.1:4400" : null),
     serverUrl: async () => (switches.server ? "http://127.0.0.1:4300" : null),
+    cortexUrl: async () => (started && switches.cortex ? "http://127.0.0.1:4319" : null),
     switches: () => switches,
     setSwitches: (next) => (switches = next),
     sleep: async () => {},
@@ -218,6 +219,24 @@ describe("service install", () => {
     const { deps, lines } = fakeDeps({ platform: "win32" });
     expect(await runServiceCommand(["install"], deps)).toBe(1);
     expect(lines[0]).toContain("--runner");
+    expect(lines[0]).toContain("--cortex");
+  });
+
+  it("switches on this computer's Cortex with --cortex, and waits for it and the runner inside it", async () => {
+    const { deps, files, lines } = fakeDeps({ answers: { "loginctl show-user": { stdout: "yes" } } });
+    expect(await runServiceCommand(["install", "--cortex"], deps)).toBe(0);
+    expect(deps.switches()).toMatchObject({ cortex: true, runner: true });
+    expect(files.get(unitPath)).toContain(`"--service"`);
+    expect(lines).toContain(`The ${BRAND.name} local Cortex is running at http://127.0.0.1:4319.`);
+    expect(lines).toContain(`The ${BRAND.name} runner is running at http://127.0.0.1:4400, inside the local Cortex.`);
+  });
+
+  it("switches nothing with --cortex and --dry-run", async () => {
+    const { deps, files, lines } = fakeDeps();
+    expect(await runServiceCommand(["install", "--cortex", "--dry-run"], deps)).toBe(0);
+    expect(deps.switches().cortex).toBe(false);
+    expect(files.size).toBe(0);
+    expect(lines[0]).toContain("Would switch on the local Cortex");
   });
 });
 
@@ -254,7 +273,21 @@ describe("service uninstall and status", () => {
       "Linger: on",
       "Runner: switched on, answering at http://127.0.0.1:4400",
       "Local server: switched off, not answering",
+      "Local Cortex: switched off, not answering",
     ]);
+  });
+
+  it("reports the runner as inside the local Cortex while that is on", async () => {
+    const { deps, files, lines } = fakeDeps({
+      runnerUrl: async () => "http://127.0.0.1:4400",
+      cortexUrl: async () => null,
+      answers: { "systemctl --user is-active": { stdout: "active\n" }, "loginctl show-user": { stdout: "yes" } },
+    });
+    files.set(unitPath, "unit");
+    deps.setSwitches({ ...deps.switches(), cortex: true });
+    expect(await runServiceCommand(["status"], deps)).toBe(1);
+    expect(lines).toContain("Runner: inside the local Cortex, answering at http://127.0.0.1:4400");
+    expect(lines).toContain("Local Cortex: switched on, not answering");
   });
 
   it("rejects unknown commands and flags", async () => {
@@ -264,6 +297,8 @@ describe("service uninstall and status", () => {
     expect(await runServiceCommand(["server"], fakeDeps().deps)).toBe(2);
     expect(await runServiceCommand(["server", "on", "--now"], fakeDeps().deps)).toBe(2);
     expect(await runServiceCommand(["server", "on", "--dry-run"], fakeDeps().deps)).toBe(2);
+    expect(await runServiceCommand(["status", "--cortex"], fakeDeps().deps)).toBe(2);
+    expect(await runServiceCommand(["cortex", "on", "--cortex"], fakeDeps().deps)).toBe(2);
   });
 });
 
@@ -274,15 +309,15 @@ describe("switching the parts of the service", () => {
     const { deps, files, commands, lines } = fakeDeps({ answers: running });
     files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
     expect(await runServiceCommand(["server", "on"], deps)).toBe(0);
-    expect(deps.switches()).toEqual({ runner: true, server: true, now: [] });
+    expect(deps.switches()).toEqual({ runner: true, server: true, cortex: false, now: [] });
     expect(lines.at(-1)).toBe("The local server is running at http://127.0.0.1:4300.");
     expect(await runServiceCommand(["server", "off", "--now"], deps)).toBe(0);
-    expect(deps.switches()).toEqual({ runner: true, server: false, now: ["server"] });
+    expect(deps.switches()).toEqual({ runner: true, server: false, cortex: false, now: ["server"] });
     // Each part's is its own.
     await runServiceCommand(["runner", "off", "--now"], deps);
-    expect(deps.switches()).toEqual({ runner: false, server: false, now: ["server", "runner"] });
+    expect(deps.switches()).toEqual({ runner: false, server: false, cortex: false, now: ["server", "runner"] });
     await runServiceCommand(["server", "on"], deps);
-    expect(deps.switches()).toEqual({ runner: false, server: true, now: ["runner"] });
+    expect(deps.switches()).toEqual({ runner: false, server: true, cortex: false, now: ["runner"] });
     // It follows the file: the service is never restarted, which would end the other part's runs.
     expect(commands.filter((command) => !command.includes("is-active"))).toEqual([]);
   });
@@ -318,5 +353,22 @@ describe("switching the parts of the service", () => {
     files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
     expect(await runServiceCommand(["server", "on"], deps)).toBe(0);
     expect(lines.at(-1)).toContain("Another local server is running at http://127.0.0.1:4317");
+  });
+
+  it("switches this computer's Cortex on and off, and the runner with it", async () => {
+    const { deps, files, lines } = fakeDeps({
+      answers: running,
+      cortexUrl: async () => (deps.switches().cortex ? "http://127.0.0.1:4319" : null),
+    });
+    files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
+    expect(await runServiceCommand(["cortex", "on"], deps)).toBe(0);
+    expect(deps.switches().cortex).toBe(true);
+    expect(lines.at(-1)).toBe("The local Cortex is running at http://127.0.0.1:4319.");
+    // The runner's switch is kept, but says it is moot while Cortex holds the runner.
+    expect(await runServiceCommand(["runner", "off"], deps)).toBe(0);
+    expect(deps.switches()).toMatchObject({ runner: false, cortex: true });
+    expect(lines.at(-1)).toContain("inside the local Cortex");
+    expect(await runServiceCommand(["cortex", "off"], deps)).toBe(0);
+    expect(deps.switches().cortex).toBe(false);
   });
 });

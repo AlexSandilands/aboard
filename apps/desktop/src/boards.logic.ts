@@ -15,13 +15,17 @@ import {
 // Which board the window shows, of the two servers the app knows (docs/features/desktop.md#boards-on-a-cortex). Pure, so
 // it is tested without Electron; main.ts does the asking and the loading.
 
-/** The two servers' origins: this computer's as the window loads it (Vite's in dev), and Cortex's, if one was given. */
+/**
+ * The two servers' origins: this computer's as the window loads it (Vite's in dev), null once the first run chose a
+ * Cortex and there is no board on this computer; and Cortex's, if one was given.
+ */
 export interface BoardOrigins {
-  local: string;
+  local: string | null;
   cortex: string | null;
 }
 
-const originOf = (url: string): string | null => {
+const originOf = (url: string | null): string | null => {
+  if (url === null) return null;
   try {
     return new URL(url).origin;
   } catch {
@@ -50,8 +54,9 @@ export function choiceOfUrl(url: string, origins: BoardOrigins): DesktopBoardCho
   } catch {
     return null;
   }
+  const local = originOf(origins.local);
   const server: DesktopServer | null =
-    parsed.origin === originOf(origins.local) ? "local" : parsed.origin === origins.cortex ? "cortex" : null;
+    local !== null && parsed.origin === local ? "local" : parsed.origin === origins.cortex ? "cortex" : null;
   if (!server) return null;
   return { server, board: splitBoardPath(parsed.pathname).board };
 }

@@ -2,6 +2,7 @@ import { createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { BRAND, SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, brandEnv } from "@repo/contracts";
 import { app, utilityProcess } from "electron";
+import { withEnv, type ManagedServer } from "./localServer.logic.ts";
 import { serviceRuns, startService } from "./service.ts";
 import { LogTail, isOwnHealth } from "./shell.logic.ts";
 
@@ -16,7 +17,8 @@ export interface BoardServer {
 }
 
 export interface ServerOptions {
-  port: number;
+  /** Which server: this computer's board, its Cortex, or its runner alone (localServer.logic.ts). */
+  server: ManagedServer;
   /** Bundled server entry (`server.mjs`). */
   bundle: string;
   /** Built web app, or null to keep the server's own default (the repo's `apps/web/dist`). */
@@ -39,10 +41,10 @@ export class ServerStartError extends Error {
 const READY_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 5000;
 
-async function probe(url: string): Promise<"ours" | "other" | "none"> {
+async function probe(url: string, role: ManagedServer["role"]): Promise<"ours" | "other" | "none"> {
   try {
     const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1500) });
-    return isOwnHealth(await res.json().catch(() => null)) ? "ours" : "other";
+    return isOwnHealth(await res.json().catch(() => null), role) ? "ours" : "other";
   } catch {
     return "none";
   }
@@ -51,43 +53,47 @@ async function probe(url: string): Promise<"ours" | "other" | "none"> {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Connects to the board server: reuses one already answering on the port (two servers on one SQLite
- * file would fight), or the background service's when that runs one, otherwise runs the bundled server in an Electron utilityProcess.
+ * Connects to this computer's server (the board, Cortex or the runner, as `options.server` says): reuses one already
+ * answering on the port (two servers on one SQLite file would fight), or the background service's when that runs one,
+ * otherwise runs the bundled server in an Electron utilityProcess.
  */
 export async function connectServer(options: ServerOptions): Promise<BoardServer> {
-  const url = `http://127.0.0.1:${options.port}`;
-  const fromService = !options.attachOnly && serviceRuns("server");
+  const { port, role, servicePart, name } = options.server;
+  const url = `http://127.0.0.1:${port}`;
+  const fromService = !options.attachOnly && serviceRuns(servicePart);
   const attached: BoardServer = { url, owned: false, fromService, stop: async () => {} };
 
-  const found = await probe(url);
+  const found = await probe(url, role);
   if (found === "ours") return attached;
   if (found === "other") {
-    throw new ServerStartError(`Port ${options.port} is in use by another application.`, "");
+    const what =
+      (await probe(url, "board")) === "ours" && role !== "board" ? `${BRAND.name}'s old board` : "another application";
+    throw new ServerStartError(`Port ${port} is in use by ${what}, so the ${name} can't start there.`, "");
   }
   if (options.attachOnly) {
     throw new ServerStartError(`No ${BRAND.name} dev server on ${url}. Start the app with \`pnpm desktop\`.`, "");
   }
   if (fromService) {
-    await waitForService(url);
+    await waitForService(url, options.server);
     return attached;
   }
   return spawnServer(url, options);
 }
 
-/** Starts the service if it doesn't run, and waits for its local server. One of ours would be a second on its data. */
-async function waitForService(url: string): Promise<void> {
+/** Starts the service if it doesn't run, and waits for its server. One of ours would be a second on its data. */
+async function waitForService(url: string, { role, servicePart, name }: ManagedServer): Promise<void> {
   const error = await startService();
   const deadline = Date.now() + READY_TIMEOUT_MS;
   if (error === null) {
     while (Date.now() < deadline) {
-      if ((await probe(url)) === "ours") return;
+      if ((await probe(url, role)) === "ours") return;
       await sleep(250);
     }
   }
   throw new ServerStartError(
-    `This machine's background service runs the local server, which ${
+    `This machine's background service runs the ${name}, which ${
       error === null ? `isn't answering on ${url}` : "couldn't be started"
-    }. Look at its log, or switch it off there to let the app run its own: ${SERVER_LAUNCHER_NAME} service server off`,
+    }. Look at its log, or switch it off there to let the app run its own: ${SERVER_LAUNCHER_NAME} service ${servicePart} off`,
     error ?? `journalctl --user -u ${SYSTEMD_UNIT}`,
   );
 }
@@ -98,16 +104,15 @@ function spawnServer(url: string, options: ServerOptions): Promise<BoardServer> 
   const log = createWriteStream(logPath, { flags: "a" });
   log.write(`\n--- ${new Date().toISOString()} starting ${options.bundle}\n`);
 
-  const child = utilityProcess.fork(options.bundle, [], {
-    serviceName: `${BRAND.name} server`,
+  const child = utilityProcess.fork(options.bundle, options.server.args, {
+    serviceName: `${BRAND.name} ${options.server.name}`,
     stdio: "pipe",
-    env: {
-      ...process.env,
-      [brandEnv("PORT")]: String(options.port),
-      ...(options.webDist ? { [brandEnv("WEB_DIST")]: options.webDist } : {}),
+    env: withEnv(process.env, {
+      ...options.server.env,
+      ...(options.webDist && options.server.role !== "runner" ? { [brandEnv("WEB_DIST")]: options.webDist } : {}),
       // The server's own node:sqlite warning is noise in our log.
       NODE_NO_WARNINGS: "1",
-    },
+    }),
   });
   let logEnded = false;
   log.on("error", (error) => console.error(`[${BRAND.id}] server log:`, error));
@@ -171,6 +176,48 @@ Full log: ${logPath}`;
 `);
       if (!ready) fail(`The server exited during startup (code ${code}).`);
       else if (!stopping) options.onUnexpectedExit(report());
+    });
+  });
+}
+
+/** What a one-shot command of the bundled server printed, and how it ended. */
+export interface BundleCommandResult {
+  code: number | null;
+  output: string;
+}
+
+const COMMAND_TIMEOUT_MS = 60_000;
+
+/**
+ * Runs one of the bundled server's own commands, such as `connect <url> <code>`, and waits for it to end: the app joins
+ * this computer's runner as the command line would, so both keep the same file in the runner's data dir.
+ */
+export function runBundleCommand(
+  bundle: string,
+  args: string[],
+  env: Record<string, string | undefined>,
+): Promise<BundleCommandResult> {
+  const child = utilityProcess.fork(bundle, args, {
+    serviceName: `${BRAND.name} ${args[0] ?? "command"}`,
+    stdio: "pipe",
+    env: withEnv(process.env, { ...env, NODE_NO_WARNINGS: "1" }),
+  });
+  let output = "";
+  const capture = (chunk: Buffer) => (output += chunk.toString("utf8"));
+  child.stdout?.on("data", capture);
+  child.stderr?.on("data", capture);
+  // As for the server: "exit" can come before the last output, which callers read (`connect status`'s address).
+  const streamsClosed = Promise.all(
+    [child.stdout, child.stderr].map(
+      (stream) => new Promise<void>((resolve) => (stream ? stream.once("close", resolve) : resolve())),
+    ),
+  );
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => child.kill(), COMMAND_TIMEOUT_MS);
+    child.once("exit", async (code) => {
+      clearTimeout(timer);
+      await Promise.race([streamsClosed, sleep(1000)]);
+      resolve({ code, output: output.trim() });
     });
   });
 }
