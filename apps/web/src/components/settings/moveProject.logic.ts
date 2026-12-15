@@ -54,7 +54,11 @@ export function movesLine({ counts }: Pick<ProjectMovePreview, "counts">): strin
 
 /** Why a project there may be this one, for the question. */
 export const existingWhy = (why: NonNullable<ProjectMovePreview["existing"]>["why"]): string =>
-  ({ id: "is this project", folder: "has the same folder", repository: "has the same repository" })[why];
+  ({
+    id: "is this project",
+    folder: "has the same folder",
+    repository: "has the same repository",
+  })[why];
 
 /**
  * The refusals to show. The one about a project there that is this one is asked as a question instead, unless the
@@ -75,6 +79,7 @@ export interface PreviewNote {
 /** What else the move does, each with what it is about; empty parts are left out. */
 export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
   const board = preview.to ? `"${preview.to.name}"` : "the new board";
+  const Board = preview.to ? board : "The new board";
   const notes: PreviewNote[] = [
     {
       title:
@@ -98,7 +103,7 @@ export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
       items: preview.takenBack,
     },
     {
-      title: `${board} is given what it doesn't have.`,
+      title: `${Board} is given what it doesn't have.`,
       items: [
         ...(preview.copied.labels.length ? [`Label colours: ${preview.copied.labels.join(", ")}`] : []),
         ...(preview.copied.templates.length ? [`Templates: ${preview.copied.templates.join(", ")}`] : []),
@@ -115,7 +120,7 @@ export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
       ],
     },
     {
-      title: `${board} doesn't have these, so its defaults are used.`,
+      title: `${Board} doesn't have these, so its defaults are used.`,
       items: preview.fallbacks,
     },
   ];

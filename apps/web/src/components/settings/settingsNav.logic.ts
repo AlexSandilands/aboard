@@ -246,7 +246,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "review skill",
         "reviewer model",
       ]),
-      section("project.danger-zone", "Danger zone", ["archive", "delete"]),
+      section("project.danger-zone", "Danger zone", ["archive", "move", "board", "delete"]),
     ],
   },
 ];

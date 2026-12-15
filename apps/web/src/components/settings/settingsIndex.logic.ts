@@ -968,6 +968,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Hides the lane and its tasks. Restore it any time from Board settings.",
     ["hide", "remove", "restore"],
   ),
+  draft(
+    "project.danger-zone.move",
+    "Move to another board",
+    "Moves the project and all of its tasks to another board of this server, or to a new one.",
+    ["move project", "board", "split", "personal", "transfer", "new board"],
+  ),
   draft("project.danger-zone.delete", "Delete project", "Permanently deletes the project and all of its tasks.", [
     "remove",
     "destroy",
