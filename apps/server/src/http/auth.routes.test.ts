@@ -13,7 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
-import type { SignInProvider } from "../integrations/signIn/types.ts";
+import type { RedirectSignIn } from "../integrations/signIn/types.ts";
 import { createApp } from "../app.ts";
 import { STAND_IN_OWNER, type SignInConfig } from "../signInConfig.ts";
 import { safeReturnTo } from "./routes/auth.ts";
@@ -105,12 +105,16 @@ describe("signing in to a cloud server", () => {
   });
 
   it("stops asking the sign-in service for an address that keeps failing", async () => {
-    const exchange = vi.fn<SignInProvider["exchange"]>(() =>
+    const exchange = vi.fn<RedirectSignIn["exchange"]>(() =>
       Promise.reject(new Error("WorkOS answered 400 (invalid_grant)")),
     );
     const h = cloud({
       integrations: {
-        signInProvider: { authorizationUrl: ({ state }) => `https://sign-in.example/?state=${state}`, exchange },
+        signInProvider: {
+          kind: "redirect",
+          authorizationUrl: ({ state }) => `https://sign-in.example/?state=${state}`,
+          exchange,
+        },
       },
     });
     const browser = testBrowser(h);
@@ -127,14 +131,18 @@ describe("signing in to a cloud server", () => {
   it("counts tries made at once, and none that went well", async () => {
     let answer: (() => void) | undefined;
     const answered = new Promise<void>((resolve) => (answer = resolve));
-    const exchange = vi.fn<SignInProvider["exchange"]>(async ({ code }) => {
+    const exchange = vi.fn<RedirectSignIn["exchange"]>(async ({ code }) => {
       if (code === "good") return { email: STAND_IN_OWNER, emailVerified: true };
       await answered;
       throw new Error("WorkOS answered 400 (invalid_grant)");
     });
     const h = cloud({
       integrations: {
-        signInProvider: { authorizationUrl: ({ state }) => `https://sign-in.example/?state=${state}`, exchange },
+        signInProvider: {
+          kind: "redirect",
+          authorizationUrl: ({ state }) => `https://sign-in.example/?state=${state}`,
+          exchange,
+        },
       },
     });
     const start = async (code: string) => {
@@ -159,7 +167,7 @@ describe("signing in to a cloud server", () => {
     const signIn = (ownerEmail: string): SignInConfig => ({
       provider: { kind: "stand-in" },
       ownerEmail,
-      redirectUrl: null,
+      origin: null,
       cookieSecret: "a cookie secret that only tests use",
     });
     const h = cloud({ signIn: signIn(STAND_IN_OWNER) });
@@ -361,7 +369,7 @@ describe("the owner's devices", () => {
     const down = () => {
       throw new Error("The sign-in service is down");
     };
-    const h = cloud({ integrations: { signInProvider: { authorizationUrl: down, exchange: down } } });
+    const h = cloud({ integrations: { signInProvider: { kind: "redirect", authorizationUrl: down, exchange: down } } });
     const { token } = h.services.devices.add({ kind: "runner", name: "engine" });
     const headers = { authorization: `Bearer ${token}` };
     expect((await h.request(SESSION_PATH, { headers })).status).toBe(200);

@@ -28,9 +28,14 @@ describe("serverEnv", () => {
         HOME: "/app/data",
         PORT: "8080",
         PROXY: "railway",
-        WORKOS_REDIRECT_URL: "https://board.up.railway.app/auth/callback",
+        PUBLIC_URL: "https://board.up.railway.app",
       }),
     );
+    // WorkOS's redirect URL comes from the address, so a domain of the user's in PUBLIC_URL needs nothing else.
+    expect(serverEnv(railway)[brandEnv("WORKOS_REDIRECT_URL")]).toBeUndefined();
+    const own = serverEnv({ ...railway, ...branded({ PUBLIC_URL: "https://board.example.com" }) });
+    expect(own).toMatchObject(branded({ PUBLIC_URL: "https://board.example.com" }));
+    expect(own[brandEnv("WORKOS_REDIRECT_URL")]).toBeUndefined();
   });
 
   it("lets what is set by hand win, and takes a blank for unset", () => {
@@ -41,6 +46,8 @@ describe("serverEnv", () => {
       WORKOS_REDIRECT_URL: "https://board.example.com/auth/callback",
     });
     expect(serverEnv({ ...railway, ...own })).toMatchObject(own);
+    // The address is then the redirect URL's, not Railway's own.
+    expect(serverEnv({ ...railway, ...own })[brandEnv("PUBLIC_URL")]).toBeUndefined();
     // A blank port would be read as 0: any free one.
     expect(serverEnv(branded({ PORT: "", PROXY: " " }))).toMatchObject(branded({ PORT: undefined, PROXY: undefined }));
   });

@@ -20,6 +20,7 @@ export function Callout({ tone, children }: { tone: keyof typeof CALLOUT_TONES; 
 
 /** One titled part of an open machine. `ref` lets the row bring it into view; `info` opens from an icon after the title. */
 export function Part({
+  id,
   title,
   action,
   info,
@@ -27,6 +28,8 @@ export function Part({
   children,
   ref,
 }: {
+  /** The settings search's target, when it points here. */
+  id?: string;
   title: string;
   action?: ReactNode;
   info?: ReactNode;
@@ -36,6 +39,7 @@ export function Part({
 }) {
   return (
     <div
+      id={id}
       ref={ref}
       className="flex scroll-mt-4 flex-col gap-2 border-t border-border/50 px-3 py-3 first:border-t-0 sm:px-4"
     >

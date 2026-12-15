@@ -803,6 +803,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
   ),
   // Integrations › Devices (only in the cloud)
   draft(
+    "integrations.devices.sign-in",
+    "Sign-in",
+    "How you sign in to this server: passkeys, Tailscale, OpenID Connect, WorkOS or this computer. With passkeys, add, rename or revoke them here.",
+    ["passkey", "passkeys", "security key", "tailscale", "oidc", "openid connect", "workos", "log in", "login"],
+  ),
+  draft(
     "integrations.devices.list",
     "Devices",
     "Everything that may use this board: the browsers you are signed in with, your agents and your machines. Rename one, or revoke its access.",

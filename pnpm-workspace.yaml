@@ -18,3 +18,8 @@ minimumReleaseAgeExclude:
   - vitest@5.0.4
   - zod@4.6.7
   - electron@44.7.1
+
+overrides:
+  # One copy for everything: a schema registers with the copy its package imports, and @simplewebauthn/server parses
+  # signatures with its own, so two copies fail every passkey sign-in with "Cannot get schema for 'ECDSASigValue'".
+  "@peculiar/asn1-schema": ^2.11.1

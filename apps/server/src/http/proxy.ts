@@ -1,6 +1,8 @@
 import type { Context } from "hono";
 import { isIP } from "node:net";
 import type { TrustedProxy } from "../signInConfig.ts";
+import { addressKind } from "./addresses.ts";
+import { peerAddress } from "./guard.ts";
 
 // The headers a reverse proxy adds for the client it forwards (ADR 0026). Anyone can send them, so they say something
 // only where the server was told which proxy stands before it, and only those that proxy is known to set itself.
@@ -13,6 +15,12 @@ const FORWARDING_HEADERS = [
   "x-forwarded-port",
   "x-real-ip",
 ];
+
+/**
+ * Who `tailscale serve` says is at the browser (https://tailscale.com/kb/1312/serve#identity-headers). It sets them for a
+ * tailnet user and removes any a client sent, so they are believed behind it and nowhere else.
+ */
+const TAILSCALE_IDENTITY = ["tailscale-user-login", "tailscale-user-name", "tailscale-user-profile-pic"];
 
 export type Forwarding =
   /** `refused`: what is wrong with the headers, for the server's log. */
@@ -46,6 +54,11 @@ const CLIENT_HEADER: Record<NonNullable<TrustedProxy>, "x-real-ip" | "x-forwarde
  */
 export function readForwarding(c: Context, proxy: TrustedProxy, host: string): Forwarding {
   const header = (name: string) => c.req.header(name);
+  if (proxy !== "tailscale") {
+    // Only Tailscale sets them, so before anything else they came from the client, naming whoever it liked.
+    const named = TAILSCALE_IDENTITY.find((name) => header(name) !== undefined);
+    if (named) return refused(`it sent ${named}, and Tailscale isn't the proxy`);
+  }
   if (proxy === null) {
     const sent = FORWARDING_HEADERS.find((name) => header(name) !== undefined);
     return sent ? refused(`no proxy is trusted, and it sent ${sent}`) : { refused: null, clientAddress: null };
@@ -63,4 +76,16 @@ export function readForwarding(c: Context, proxy: TrustedProxy, host: string): F
   const sent = foreign.find((name) => header(name) !== undefined);
   if (sent) return refused(`it sent ${sent}, which this proxy never does`);
   return { refused: null, clientAddress: client };
+}
+
+/**
+ * The tailnet login `tailscale serve` named for this request, or null when it named nobody: a tagged device, or a
+ * request through Funnel. Only behind Tailscale (`proxy`), from this computer, where it connects from, and only once
+ * the guard has checked its other headers (`readForwarding`).
+ */
+export function tailnetLogin(c: Context, proxy: TrustedProxy): string | null {
+  if (proxy !== "tailscale") return null;
+  const peer = peerAddress(c);
+  if (peer === null || addressKind(peer) !== "loopback") return null;
+  return c.req.header("tailscale-user-login")?.trim() || null;
 }

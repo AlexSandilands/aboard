@@ -257,7 +257,7 @@ describe("where this computer's runner reaches Cortex", () => {
     const workos = {
       provider: { kind: "workos" as const, apiKey: "sk_test", clientId: "client_test" },
       ownerEmail: "owner@example.com",
-      redirectUrl: `${ORIGIN}/auth/callback`,
+      origin: ORIGIN,
       cookieSecret: "a cookie secret that only tests use",
     };
     expect(await joinedAt(workos)).toEqual({ joined: ORIGIN, stored: ORIGIN });

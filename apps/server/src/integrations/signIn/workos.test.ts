@@ -15,7 +15,13 @@ function answering(status: number, body: unknown) {
   const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
   return { fetchImpl, provider: createWorkosProvider(keys, fetchImpl) };
 }
-const exchange = { code: "the-code", codeVerifier: "the-verifier" };
+const exchange = {
+  code: "the-code",
+  codeVerifier: "the-verifier",
+  nonce: "n",
+  startedAt: Date.now(),
+  redirectUrl: "https://board.example.com/auth/callback",
+};
 
 describe("WorkOS AuthKit", () => {
   it("sends the browser to AuthKit's own page with PKCE, asking for the passkey each time", () => {
@@ -24,6 +30,7 @@ describe("WorkOS AuthKit", () => {
       provider.authorizationUrl({
         state: "the-state",
         codeChallenge: "the-challenge",
+        nonce: "the-nonce",
         redirectUrl: "https://board.example.com/auth/callback",
       }),
     );

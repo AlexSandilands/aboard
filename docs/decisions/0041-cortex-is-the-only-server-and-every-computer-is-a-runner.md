@@ -46,15 +46,36 @@ server over one protocol, and each board lives on exactly one server.
 
 ### Sign-in is the owner's choice
 
-- **`brandEnv("SIGN_IN")` names the provider**: `local`, `workos`, or `stand-in` (tests and the sandbox). `local` is
-  opt-in: left unset it is `workos`, which doesn't start without its variables, as before. The first run on this
-  computer (#397) sets `local`, as the sandbox and the tests do. Tailscale, OIDC and passkey come later (#394).
+- **`brandEnv("SIGN_IN")` names the provider**: `local`, `passkey`, `tailscale`, `oidc`, `workos`, or `stand-in`
+  (tests and the sandbox). WorkOS is never required. `local` is opt-in: left unset it is `workos`, which doesn't start
+  without its variables, as before. The first run on this computer (#397) sets `local`, as the sandbox and the tests do.
+- **One provider per server, of three kinds, ending in one place.** A redirect provider (`workos`, `oidc`) sends the
+  browser away and trades a code; a header provider (`tailscale`) is told who is there by the proxy before it; the
+  ceremony (`passkey`) runs on the server's own page. Each hands the account to the same finish: the owner check, then
+  the browser's device or an app's confirm page. So devices (0026), connecting an app (0035), the desktop app (0036) and
+  moving a board (0037) don't depend on the provider.
+- **The public address has its own variable, `PUBLIC_URL`**, which every provider but `local` needs. WorkOS's redirect
+  URL is still read when it isn't set, so a WorkOS Cortex keeps working, and the two have to agree when both are.
 - **`local`: a caller on this computer is the owner.** A request from loopback, with no forwarding header and the
   server's own Host, is let in as the owner with no credential, a browser and an agent's MCP alike, as 0003 lets them
   into a local board. A request with a credential is still checked as that device: a runner on this computer, or the
   desktop app, is what it says it is.
 - **`local` refuses to start on an exposed address** (`BIND=public`, or behind a proxy), and so does `stand-in`. Neither
   proves who is there.
+- **What each provider may face.** `local` and `stand-in` refuse any exposed address. `tailscale` starts only with
+  `PROXY=tailscale` and no `BIND`, so `tailscale serve` is the one way in, and the login it names is believed only from
+  it: from loopback, with serve's forwarding headers. A `Tailscale-User-*` header anywhere else is refused, like another
+  proxy's header. `passkey`, `oidc` and `workos` prove who is there, so they work at any address.
+- **Passkeys are the server's own, and a shell on its computer is the way back in.** The first passkey is added with a
+  one-time setup link that `<id>-server sign-in setup` prints on the server's computer (in the image, its entrypoint's
+  `sign-in setup`): the code is written to `server.sqlite` directly, so no request can make one, and it travels after
+  `#`, so no proxy logs it. It works once, for 30 minutes. More passkeys are added signed in; the last one can't be
+  revoked. Losing every passkey is mended the same way: whoever has a shell there is the owner, as 0003 has it.
+- **With Tailscale, the confirm page's click is the owner's yes** when an app connects (0035). Tailscale can't ask the
+  owner to sign in again, as `max_age=0` asks a redirect provider; the confirm page already needs a click of the owner's
+  own, after the sign-in.
+- **OpenID Connect asks for `max_age=0`, not `prompt=login`**, which Google refuses; the ID token is checked against the
+  provider's keys, with its issuer, audience, expiry and the sign-in's nonce, and its email has to be verified.
 - **`BIND=private` is allowed for Cortex**, as 0027 allows it for a board: it listens on loopback, private ranges and the
   tailnet. With `local`, callers off this computer need a device credential (a runner's, an agent's), and a browser
   from another computer is refused with a sentence naming the providers that would let it in.
@@ -89,6 +110,9 @@ Cortex runs in the app, as the background service's `cortex` part, or as `<id>-s
 ([install](../guide/install.md), [desktop](../features/desktop.md#where-the-server-runs)). The other follow-up tasks
 above are not built.
 
+With #394: the `passkey`, `tailscale` and `oidc` providers, `PUBLIC_URL`, the setup link and the passkeys on the
+Devices page ([Cortex](../features/cortex.md#sign-in-and-devices)).
+
 ## Consequences
 
 - One way to connect a machine and one server to reason about. A machine's card, its credential and its joining are
@@ -111,6 +135,12 @@ above are not built.
 - Code that tells the owner by a browser's cookie has to take the caller the guard let in as the owner as well
   (`deviceOf`), or `local` would lock the owner out of it.
 - Until #401 the board role and everything 0017 built still run, so a fix to the Fleet may have to hold in both.
+- The passkey pages run a script, the only pages of the server's own that do. It is the server's (`script-src 'self'`,
+  no package), so the rule that no one else's code runs where the owner signs in holds.
+- A passkey is bound to the public address's host name: moving Cortex to another address means adding passkeys again
+  there, with a setup link.
+- A Tailscale sign-in is as strong as the tailnet's own login, and a device signed in to the tailnet as the owner is the
+  owner. Revoking that device in Tailscale is how the owner shuts it out.
 
 ## Alternatives considered
 
@@ -121,4 +151,8 @@ above are not built.
 | Runner in Cortex's data dir | Moving Cortex to another machine would take this computer's runner and its folders with it |
 | Device keys or a pairing code for the owner on this computer | Something to set up before the board opens, for a caller 0003 already trusts on a local board |
 | `local` on a public address with a token | A token anyone could copy, and no way to tell the owner from whoever has it |
+| Register the first passkey from this computer (loopback) | A passkey is bound to the public host name, and behind a proxy the browser never reaches the server from loopback: it would work only for a Cortex nobody opens from elsewhere |
+| `@simplewebauthn/browser` served to the passkey pages | Someone else's code where the owner signs in; the conversion it does is twenty lines |
+| `prompt=login` for OpenID Connect | Google refuses it; `max_age=0` asks every provider that honours it |
+| Trust `Tailscale-User-Login` behind any proxy | Any client can send it; only `tailscale serve` on this computer replaces it |
 | `local` when `SIGN_IN` is unset and Cortex isn't exposed | A reverse proxy on this computer that adds no forwarding header would let everyone in as the owner, where an unset `SIGN_IN` refused to start before; whoever installs Cortex on this computer chooses `local` instead (Alex, 2026-12-16) |
