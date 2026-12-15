@@ -177,6 +177,17 @@ function comparable(dump: BoardDump) {
   };
 }
 
+/** An agent's tool call over MCP; a refusal starts with "! ". */
+async function mcpTool(s: BoardsServer, name: string, args: Record<string, unknown>): Promise<string> {
+  const res = await fetch(`${s.server.url}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const { result } = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+  return `${result.isError ? "! " : ""}${result.content.map((part) => part.text).join("\n")}`;
+}
+
 describe("moving a board to Cortex", () => {
   it("copies it whole, approves its tasks, and archives the board here", async () => {
     const [home, cloud] = await Promise.all([computer(), cortex()]);
@@ -207,6 +218,11 @@ describe("moving a board to Cortex", () => {
     const refused = await home.request("/api/projects", { method: "POST", json: { title: "More" } });
     expect(refused.status).toBe(409);
     expect(await refused.text()).toContain("moved to");
+
+    // An agent still connected here is told where the board went, and nothing it asks changes this copy.
+    const agent = await mcpTool(home, "add_note", { task: `#${task.number}`, text: "Still here?" });
+    expect(agent).toMatch(/^! CONFLICT: The board ".+" moved to http:\/\/127\.0\.0\.1:\d+\/b\/[a-z0-9]+\/ on /);
+    expect(await mcpTool(home, "get_task", { task: `#${task.number}` })).toContain("Do it");
 
     // There: a new board with the same tasks, numbers and image, approved by the move.
     const moved = cloud.host.list().find((b) => !cloud.host.first() || b.id !== cloud.host.first()!.id)!;
@@ -321,6 +337,21 @@ describe("moving a board to Cortex", () => {
     expect(res.status).toBe(409);
     expect(await res.text()).toContain("Update Cortex");
     await unchanged(home, cloud);
+  });
+
+  it("stops, changing nothing, when the last backup fails", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    await seed(home);
+    // A file where the backup's folder should be: git can't make a repository there.
+    const notAFolder = join(mkdtempSync(join(tmpdir(), `${BRAND.id}-move-backup-`)), "file");
+    writeFileSync(notAFolder, "x");
+    home.server.ctx.services.settings.update({ backupEnabled: true, backupDir: notAFolder });
+    await startToCortex(home, cloud);
+    const move = await current(home);
+    expect(move.stage).toBe("failed");
+    expect(move.error).toContain("The last backup failed");
+    expect((await home.list())[0]).toMatchObject({ state: "open" });
+    expect(cloud.host.list()).toHaveLength(1);
   });
 
   it("refuses a Cortex it can't reach, saying so", async () => {

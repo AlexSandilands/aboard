@@ -535,9 +535,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     first: firstRecord,
     list: () => records().map(listed),
     all: () =>
-      records().map(({ id, name, archivedAt }) => {
+      records().map(({ id, name, archivedAt, moved }) => {
         const error = runtimes.get(id)?.error ?? null;
-        return { id, name, error, state: archivedAt !== null ? "archived" : error === null ? "open" : "failed" };
+        const state = archivedAt !== null ? "archived" : error === null ? "open" : "failed";
+        return { id, name, error, state, moved: moved ?? null };
       }),
     contexts: () => [...runtimes.values()].flatMap(({ ctx }) => (ctx ? [ctx] : [])),
     readable() {

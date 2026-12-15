@@ -20,7 +20,7 @@ export interface ReadableBoard {
 }
 
 /** A board as a tool names it: cheap to read, whatever state it is in. */
-export interface BoardSummary extends Pick<ListedBoard, "id" | "name" | "state" | "error"> {}
+export interface BoardSummary extends Pick<ListedBoard, "id" | "name" | "state" | "error" | "moved"> {}
 
 /** The server's boards, for the routes and tools that act on more than their own. */
 export interface Boards {
