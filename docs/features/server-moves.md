@@ -120,7 +120,8 @@ again on the old copy (`backFrom`).
 - **The owner can take the server back from a new host that went quiet.** Otherwise a host that never comes back after
   the switch leaves every board archived, with nothing to roll back to. **Cancel move** does it (`takeBack` in
   `sender.ts`), only five minutes after the switch, and only while the new host doesn't answer as the moved server; if it
-  does, the move goes on instead. If the new host comes up on its copy later, the owner stops it there: the failed move
+  does, the move goes on instead. It first waits for an attempt already under way, which may be confirming the new host,
+  and no attempt starts while it decides. If the new host comes up on its copy later, the owner stops it there: the failed move
   says so.
 - **A Cortex with a bucket switches by stopping.** Litestream runs above the server and watches the files the copy
   replaces, so the new host exits with the restart code instead of starting again in-process. The host starts the

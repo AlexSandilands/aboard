@@ -425,6 +425,52 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
+  it("doesn't take the server back while an attempt is confirming the new host", async () => {
+    let clock = Date.now();
+    let mode: "pass" | "quiet" | "hold" = "pass";
+    let held: (() => void) | null = null;
+    let isHolding = () => {};
+    const holding = new Promise<void>((resolve) => (isHolding = resolve));
+    // Quiet from the commit on, then one attempt's call waits while the owner cancels; any other call meanwhile fails.
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (mode === "hold" && !held) {
+        const gate = new Promise<void>((resolve) => (held = resolve));
+        isHolding();
+        await gate;
+        return fetch(input, init);
+      }
+      if (mode !== "pass") throw new TypeError("connect ECONNREFUSED");
+      const res = await fetch(input, init);
+      if (String(input instanceof Request ? input.url : input).endsWith("/commit")) mode = "quiet";
+      return res;
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch, now: () => new Date(clock) }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "waiting");
+    await fresh.restarted();
+
+    mode = "hold";
+    clock += 6 * 60_000;
+    await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/retry`, { method: "POST" });
+    await holding;
+    const cancelled = atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST", json: {} });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    mode = "pass";
+    held!();
+
+    // The attempt found the new host on the copy and confirmed it: the owner rolls back from there instead.
+    expect((await cancelled).status).toBe(409);
+    await until(atOld, "verifying");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state !== "open"),
+    ).toBe(true);
+  }, 45_000);
+
   it("refuses a Cortex that isn't empty, and changes nothing", async () => {
     const [old, full] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());

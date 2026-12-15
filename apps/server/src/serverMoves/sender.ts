@@ -168,6 +168,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   const driving = new Map<string, Promise<void>>();
   const timers = new Map<string, NodeJS.Timeout>();
   const attempts = new Map<string, number>();
+  /** Moves the owner is taking back: no attempt starts on them meanwhile, or it could confirm the new host. */
+  const takingBack = new Set<string>();
   let verifyTimer: NodeJS.Timeout | null = null;
   let closed = false;
 
@@ -692,39 +694,52 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
    * again, knowing the new one may still come up on its copy.
    */
   async function takeBack(id: string): Promise<ServerMoveView> {
-    const move = recordOf(id);
-    const data = dataOf(move);
-    if (data.confirmed) throw new AppError("CONFLICT", "The server runs at the new address now: roll back instead");
-    if (Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) {
-      throw new AppError(
-        "CONFLICT",
-        "The new Cortex is switching to the copy: give it five minutes, then roll back once it has, or cancel if it hasn't",
-      );
-    }
-    let status: ServerMoveReceiverStatus | null;
+    if (takingBack.has(id)) throw new AppError("CONFLICT", "The move is being cancelled already");
+    takingBack.add(id);
     try {
-      status = await receiverStatus(move, true);
-    } catch (error) {
-      if (!(error instanceof Unreachable)) throw error;
-      status = null;
-    }
-    if (status?.state === "arrived" || status?.state === "on") {
-      void drive(id);
-      throw new AppError(
-        "CONFLICT",
-        "The new Cortex answers on the copy now: the move carries on, then roll back if you want",
+      clearTimeout(timers.get(id));
+      timers.delete(id);
+      // An attempt under way may be confirming the new host right now: what it ends with decides.
+      await driving.get(id);
+      const move = recordOf(id);
+      const data = dataOf(move);
+      if (isServerMoveOver(data.stage)) return viewOf(move);
+      if (data.confirmed) throw new AppError("CONFLICT", "The server runs at the new address now: roll back instead");
+      if (Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) {
+        throw new AppError(
+          "CONFLICT",
+          "The new Cortex is switching to the copy: give it five minutes, then roll back once it has, or cancel if it hasn't",
+        );
+      }
+      let status: ServerMoveReceiverStatus | null;
+      try {
+        status = await receiverStatus(move, true);
+      } catch (error) {
+        if (!(error instanceof Unreachable)) throw error;
+        status = null;
+      }
+      if (status?.state === "arrived" || status?.state === "on") {
+        throw new AppError(
+          "CONFLICT",
+          "The new Cortex answers on the copy now: the move carries on, then roll back if you want",
+        );
+      }
+      await turnBackOn(id);
+      fail(
+        id,
+        status
+          ? "You cancelled the move: the server runs here again"
+          : data.confirmSent
+            ? `You took the server back here while the new Cortex at ${data.address} didn't answer. It may have been told to run the boards there already: stop it there, as this one is the server now`
+            : `You took the server back here while the new Cortex at ${data.address} didn't answer. If it comes up on its copy, stop it there: this one is the server now`,
       );
+      return viewOf(recordOf(id));
+    } finally {
+      takingBack.delete(id);
+      // It answered on the copy, or the owner was refused: the move goes on.
+      const stage = store.serverMoves.get(id) ? dataOf(recordOf(id)).stage : null;
+      if (stage && !isServerMoveOver(stage) && !driving.has(id)) void drive(id);
     }
-    clearTimeout(timers.get(id));
-    timers.delete(id);
-    await turnBackOn(id);
-    fail(
-      id,
-      status
-        ? "You cancelled the move: the server runs here again"
-        : `You took the server back here while the new Cortex at ${data.address} didn't answer. If it comes up on its copy, stop it there: this one is the server now`,
-    );
-    return viewOf(recordOf(id));
   }
 
   async function rollBack(id: string): Promise<void> {
@@ -746,6 +761,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   function drive(id: string): Promise<void> {
     const going = driving.get(id);
     if (going) return going;
+    if (takingBack.has(id)) return Promise.resolve();
     clearTimeout(timers.get(id));
     timers.delete(id);
     const run = step(id)
