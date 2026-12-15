@@ -191,7 +191,7 @@ not a coding agent, and `/mcp` answers its `connector` credential differently (`
 - **Its instructions** are `CONNECTOR_INSTRUCTIONS`, in place of `INSTRUCTIONS` and `CORTEX_INSTRUCTIONS`, with
   `connectorBoardsInstructions` when the server has several boards.
 - **Every tool is marked** `readOnlyHint` (`READ_TOOLS`) or `destructiveHint` true (`ASK_FIRST`: `approve_task`,
-  `merge_task_pr`, `stop_task`, `set_plan`, `approve_automation`) or false, and only `merge_task_pr` `openWorldHint`.
+  `merge_task_pr`, `stop_task`, `set_plan`, `approve_automation`, `retry_sail_run`) or false, and only `merge_task_pr` `openWorldHint`.
   `ASK_FIRST` descriptions end by telling the app to ask the user first.
 - **No `actor` argument**: its actor is its device's name ([Who did it](#who-did-it)).
 - **A change names its board** when the server has several ([Several boards](#several-boards)).

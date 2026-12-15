@@ -416,6 +416,9 @@ describe("limits", () => {
     for (let i = 0; i < 11; i++) answers.push((await register()).status);
     expect(answers.slice(0, 10).every((status) => status === 201)).toBe(true);
     expect(answers[10]).toBe(429);
+    // Counted apart: the owner's app at the same address still connects and gets its keys.
+    const tokens = await connectApp(h);
+    expect(tokens.access_token).toBeTruthy();
   });
 
   it("makes room from the registrations idle longest, and never drops a live connection's", () => {

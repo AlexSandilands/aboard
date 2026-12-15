@@ -39,8 +39,8 @@ None of the three sends the user back to a loopback port, though desktop MCP cli
 - **The owner signs in with WorkOS every time**, with the passkey, as a browser does. WorkOS still only says who is at
   the browser. Signing in here makes no `browser` device: the app's browser window may be one the owner never uses again.
 - **Then a confirm page, every time**: the app's name, marked as given by the app and not checked, where it sends the
-  owner back, that it can approve tasks, start work and merge on every board of this server, and that a coding agent
-  should get a credential from the Devices page instead. Allow or Cancel.
+  owner back, that it can approve tasks, start work and merge on every board of this server (or, connecting to one
+  board's address, on that board), and that a coding agent should get a credential from the Devices page instead. Allow or Cancel.
 - **One connection is one `connector` device**, made when the app trades its code for tokens, so a connection that was
   allowed and never finished leaves nothing behind. It is on the Devices page under the app's name, and revoking it there
   ends its access key and its refresh token at once. It is used from the start, so the 10 minutes a new credential has

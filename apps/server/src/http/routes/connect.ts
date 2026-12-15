@@ -21,7 +21,7 @@ import {
 import { messageOf } from "../../integrations/util.ts";
 import { scrub } from "../../logging.ts";
 import { OAuthError, TooManyClientsError, type ConnectorAccess } from "../../services/connectorAccess.ts";
-import type { FailureLimit } from "../../services/failureLimit.ts";
+import { createFailureLimit, type FailureLimit } from "../../services/failureLimit.ts";
 import { publicOrigin, type SignInConfig } from "../../signInConfig.ts";
 import { clearConnectingCookie, readConnectingCookie, setConnectingCookie, type Connecting } from "../authCookies.ts";
 import { clientAddressOf } from "../caller.ts";
@@ -52,6 +52,18 @@ export interface ConnectRoutesDeps {
   /** A board's name by its id; null for one there isn't, or on a server of one board. */
   boardName: (id: string) => string | null;
 }
+
+/**
+ * Registrations counted apart from wrong codes and tokens, one count for each count of those (so shared by a server's
+ * boards as that is). An app maker's servers register for all its users from a few addresses, and their registrations
+ * mustn't use up what lets the owner's own app renew its access from the same address.
+ */
+const registrationLimits = new WeakMap<FailureLimit, FailureLimit>();
+const registrationLimitFor = (failures: FailureLimit): FailureLimit => {
+  let limit = registrationLimits.get(failures);
+  if (!limit) registrationLimits.set(failures, (limit = createFailureLimit(() => new Date())));
+  return limit;
+};
 
 export function registerConnectRoutes(
   app: Hono,
@@ -238,11 +250,14 @@ export function registerConnectRoutes(
     }
   });
 
+  const registrations = registrationLimitFor(failures);
   app.post(REGISTER_PATH, async (c) => {
     const address = clientAddressOf(c);
-    if (failures.exceeded(address)) return oauthError(c, "invalid_request", "Too many tries. Wait a minute.", 429);
+    if (registrations.exceeded(address)) {
+      return oauthError(c, "invalid_request", "Too many registrations. Wait a minute.", 429);
+    }
     // Each registration counts: a stranger can make them.
-    failures.failed(address);
+    registrations.failed(address);
     const text = await c.req.text().catch(() => "");
     const body: unknown = text.length <= 8192 ? parseJson(text) : null;
     const parsed = RegisterInput.safeParse(body);
