@@ -4,7 +4,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectApp, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { CONNECTOR_TOOLS, LEFT_OUT_OF_CONNECTOR } from "./connectorTools.ts";
+import { READ_TOOLS } from "./boardRouting.ts";
+import { ASK_FIRST, CONNECTOR_TOOLS, LEFT_OUT_OF_CONNECTOR } from "./connectorTools.ts";
 
 // The assistant the owner talks to, connected by signing in (ADR 0034), as it sees the board over /mcp.
 
@@ -82,6 +83,29 @@ describe("the tools the connector is offered", () => {
     expect(told).not.toMatch(/workspacePath \(your cwd|agentSession|NEEDS_RUNNER/);
     const agent = await mcpClient(h, h.credential);
     expect(agent.client.getInstructions()).toContain("workspacePath");
+  });
+
+  it("says of every tool whether it reads, changes or can't be undone, and to ask before the last", async () => {
+    const h = cortex();
+    const app = await mcpClient(h, (await connectApp(h)).access_token);
+    const { tools } = await app.client.listTools();
+    for (const tool of tools) {
+      const kind = tool.annotations?.readOnlyHint
+        ? "reads"
+        : tool.annotations?.destructiveHint === true
+          ? "ask first"
+          : tool.annotations?.destructiveHint === false
+            ? "changes"
+            : "unsaid";
+      expect([tool.name, kind]).toEqual([
+        tool.name,
+        READ_TOOLS.has(tool.name) ? "reads" : ASK_FIRST.has(tool.name) ? "ask first" : "changes",
+      ]);
+      expect(tool.annotations?.openWorldHint).toBe(tool.name === "merge_task_pr");
+    }
+    const unwarned = tools.filter((t) => ASK_FIRST.has(t.name) && !t.description?.includes("Ask the user first"));
+    expect(unwarned.map((t) => t.name)).toEqual([]);
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["merge_task_pr", "approve_task"]));
   });
 
   it("refuses a left-out tool by name", async () => {

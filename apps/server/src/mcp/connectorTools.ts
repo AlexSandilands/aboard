@@ -1,7 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { BRAND } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import { boardNames } from "./boardRouting.ts";
+import { boardNames, READ_TOOLS } from "./boardRouting.ts";
 
 // What the assistant the owner talks to is offered over a `connector` credential (ADR 0034, docs/features/mcp.md#the-connector):
 // the board's tools, minus those only a coding agent at work in a repository needs. Every tool is on one side or the other,
@@ -62,8 +63,53 @@ export const LEFT_OUT_OF_CONNECTOR: ReadonlyMap<string, string> = new Map([
  */
 export function offerConnectorTools(server: McpServer): void {
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
-  server.registerTool = ((name: string, ...rest: unknown[]) =>
-    CONNECTOR_TOOLS.has(name) ? register(name, ...rest) : undefined) as typeof server.registerTool;
+  server.registerTool = ((name: string, config: ToolConfig, ...rest: unknown[]) =>
+    CONNECTOR_TOOLS.has(name)
+      ? register(name, connectorConfig(name, config), ...rest)
+      : undefined) as typeof server.registerTool;
+}
+
+/**
+ * What can't be taken back, or lets work start, among the connector's tools: the app is told it changes something it
+ * should ask about (`destructiveHint`, which apps read to decide when to ask), and the description says to ask anyway,
+ * since not every app asks.
+ */
+export const ASK_FIRST: ReadonlySet<string> = new Set([
+  "approve_task",
+  "merge_task_pr",
+  "stop_task",
+  "set_plan",
+  "approve_automation",
+]);
+
+/** Only merging reaches past the board, to the repository's host. */
+const OUTSIDE_THE_BOARD: ReadonlySet<string> = new Set(["merge_task_pr"]);
+
+type ToolConfig = { description?: string; annotations?: ToolAnnotations };
+
+/**
+ * A tool's config as the connector sees it: every tool says whether it reads, changes or can't be undone, since an app
+ * that is told nothing takes every tool for one that can't. A read keeps its own.
+ */
+function connectorConfig(name: string, config: ToolConfig): ToolConfig {
+  const reads = READ_TOOLS.has(name);
+  const askFirst = ASK_FIRST.has(name);
+  return {
+    ...config,
+    ...(askFirst
+      ? {
+          description:
+            `${config.description ?? ""} Ask the user first, naming the task, and call it only once they have said ` +
+            "yes: the app you run in may not ask for you.",
+        }
+      : {}),
+    annotations: {
+      ...config.annotations,
+      readOnlyHint: reads,
+      ...(reads ? {} : { destructiveHint: askFirst }),
+      openWorldHint: OUTSIDE_THE_BOARD.has(name),
+    },
+  };
 }
 
 /**
