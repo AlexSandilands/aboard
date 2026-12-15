@@ -27,7 +27,7 @@ answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cor
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
 | `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_templates`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only) |
 | `tools/tasks.ts`   | `add_to_backlog`, `create_task`, `create_epic`, `move_task`, `close_task`, `update_task`, `add_note`, `request_attention` |
-| `tools/machines.ts` | `list_machines`: the connected machines, whether each is online and ready, and the user's note on it (read-only; see [Machines](#machines)) |
+| `tools/machines.ts` | `list_machines`: the connected machines, whether each is online and ready, what it has running and which tasks it holds, and the user's note on it (read-only; see [Machines](#machines)) |
 | `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                   |
 | `tools/links.ts`   | `link` (PR URL, ticket key or URL, URL, a T3 thread `{environmentId, threadId}` or bare thread ID, or the agent's own session, with the `launch` token the board's first message gave it, if any; idempotent), `unlink` (a link's URL, ticket key or id) |
 | `tools/merge.ts`   | `merge_task_pr`: merges a task flagged for auto-merge's PR into the default branch (see [github-prs.md](github-prs.md#merge_task_pr)) |
@@ -36,6 +36,7 @@ answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cor
 | `tools/threads.ts` | `start_task_thread`, `message_task_thread`: T3 Code threads for a task, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
 | `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)); `draft_automation`: keeps a custom automation, or with `replaces` a new version of one, as a draft for the user to import or apply (see [sail.md](sail.md#drafts)) |
 | `tools/approvals.ts` | `approve_task`: records the user's spoken yes on a cloud board's task, offered to the connector only (see [Approval](#approval)) |
+| `tools/stop.ts` | `stop_task`: turns Sail off for a task and stops what works on it on its machine, for the connector only (see [The connector](#the-connector)) |
 | `tools/automations.ts` | On a cloud board: its `draft_automation`, `get_automation`, and `approve_automation` for the connector only (see [Automations on a cloud board](#automations-on-a-cloud-board)) |
 | `tools/suggestions.ts` | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`: proposed changes to prompts and skills, for the user to accept (see [suggestions.md](suggestions.md)) |
 
@@ -139,9 +140,10 @@ machine the user named, and never picks one.
   is checked before anything is saved, so a name the board doesn't know creates no task. It only saves the choice:
   unlike a pick in the task panel, it never hands the task over, and a started task refuses it. An agent on a machine
   can't set it.
-- `list_machines` lists each machine with online or offline, ready or why not, the user's note, and, given a project, its
-  default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine)) and says
-  nothing of free slots.
+- `list_machines` lists each machine with online or offline, ready or why not, how many runs it last said it has going
+  (agents, Sail runs, reviews; unknown while it is offline), the board's tasks it holds, the user's note, and, given a
+  project, its default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
+  and says nothing of free slots.
 - On a cloud board, `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
   started has no machine and no default: ask the user, with the connected machines named. Otherwise they say which
   machine it runs on, or "Waiting for <machine>" with the reason. A project with no repository gets no hint, as no
@@ -178,6 +180,26 @@ and what stops a yes, and never that it is set up.
   when and where, and that it runs a command or script on the user's machine if it does.
 - A board at home registers neither, and its `draft_automation` is as before.
 
+### The connector
+
+On a cloud board, an app the owner [connected by signing in](cortex.md#connecting-an-app) is the assistant they talk to,
+not a coding agent, and `/mcp` answers its `connector` credential differently (`mcp/connectorTools.ts`,
+[what the app is offered](cortex.md#what-the-app-is-offered)):
+
+- **Its tools** are `CONNECTOR_TOOLS`; the rest are in `LEFT_OUT_OF_CONNECTOR` with why. `offerConnectorTools` wraps
+  `registerTool` last, so a left-out tool is never registered, and a new tool must go on one side or the other
+  (`connector.mcp.test.ts`).
+- **Its instructions** are `CONNECTOR_INSTRUCTIONS`, in place of `INSTRUCTIONS` and `CORTEX_INSTRUCTIONS`, with
+  `connectorBoardsInstructions` when the server has several boards.
+- **Every tool is marked** `readOnlyHint` (`READ_TOOLS`) or `destructiveHint` true (`ASK_FIRST`: `approve_task`,
+  `merge_task_pr`, `stop_task`, `set_plan`, `approve_automation`, `retry_sail_run`) or false, and only `merge_task_pr` `openWorldHint`.
+  `ASK_FIRST` descriptions end by telling the app to ask the user first.
+- **No `actor` argument**: its actor is its device's name ([Who did it](#who-did-it)).
+- **A change names its board** when the server has several ([Several boards](#several-boards)).
+- **`stop_task(task)`** sets the task's Sail flag off, then calls `integrations.stopTask` (the machine holding it), and
+  answers what was stopped, what was left, Sail's state and where the work is. A machine that can't be reached is an error
+  that says nothing was stopped; a task no machine holds is a plain answer.
+
 ### Projects
 
 Project-scoped tools take `projectId`, `workspacePath` (the agent's cwd; a path in a git worktree finds
@@ -210,6 +232,9 @@ of this: no `board` argument, no `list_boards`, the same results.
 - **An archived board** can be read. Nothing new goes there, but a number it has counts as taken for a write: the
   agent may still mean that task.
 - **A refusal lists the boards** and asks for `board`. It never guesses on a write.
+- **The connector names it.** An app the user talks to works in no folder, and the user may say "#12" of the board they
+  have in mind, which may not be the one with a #12. Its changes name `board`, or only task ids or a `projectId`, or are
+  refused with the boards listed (`chooseBoard(…, {strict})`). Its reads go as above.
 
 Each result ends with `Board: <name>`, or says that the board was the default. `READ_TOOLS` is the list of tools that
 only read; `boardRouting.test.ts` holds it to their annotations, so a new read-only tool goes there too. Several tool
@@ -227,7 +252,8 @@ first, at its own `/mcp` only and unless the call names a `board`. A board's own
 
 ### Who did it
 
-Each write is logged with an actor, resolved in this order: the `ACTOR_HEADER` header when the caller sends one (it pins
+Each write is logged with an actor, resolved in this order: for a cloud board's [connector](#the-connector), its
+device's name and nothing else; the `ACTOR_HEADER` header when the caller sends one (it pins
 the actor, whatever the agent passes: Sail's task-less runs use it, so what a run wrote can be told from the
 rest), the tool's `actor` argument, the client name
 from `initialize`, the first meaningful product token of the User-Agent (generic HTTP clients are
@@ -471,6 +497,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/tools/approvals.ts` | `approve_task`, and `cameFrom` on the tools that create a task     |
 | `apps/server/src/mcp/boardRouting.ts` | Which board a call is for, `list_boards` and the `board` argument     |
 | `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools a cloud server refuses           |
+| `apps/server/src/mcp/connectorTools.ts` | The connector's tools, instructions, hints and board line          |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |
 | `apps/server/src/mcp/mcp.test.ts`, `reviews.mcp.test.ts` | End-to-end tests through the MCP SDK client           |

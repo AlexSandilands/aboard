@@ -2,7 +2,8 @@ import type { Device, DeviceKind } from "@repo/contracts";
 import { notFound } from "../errors.ts";
 import type { DeviceRecord } from "../db/repos/devices.ts";
 import type { Core } from "./core.ts";
-import { TOUCH_INTERVAL_MS, newCredential, recordFor } from "./credentials.ts";
+import type { ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
+import { TOUCH_INTERVAL_MS, newCredential, recordFor, sha256 } from "./credentials.ts";
 
 // The credentials of a board in the cloud (docs/features/cortex.md#sign-in-and-devices, ADR 0026). This server issues
 // them itself: the sign-in service only says who is at the browser, and a credential works without it from then on.
@@ -16,9 +17,12 @@ export const UNUSED_CREDENTIAL_MS = 10 * 60 * 1000;
 export interface DevicesService {
   /**
    * Issues a credential. `token` is returned this once. A browser's expires; the others do too until `keep` says they
-   * are in use. With an `instanceId`, only that install can connect with it (ADR 0031).
+   * are in use, unless `inUse` says it already is. With an `instanceId`, only that install can connect with it (ADR 0031).
    */
-  add(input: { kind: DeviceKind; name: string; instanceId?: string }): { device: Device; token: string };
+  add(input: { kind: DeviceKind; name: string; instanceId?: string; inUse?: boolean }): {
+    device: Device;
+    token: string;
+  };
   /** The device a credential belongs to, or null for one that is malformed, unknown, expired or revoked. */
   verify(token: string): Device | null;
   /**
@@ -52,17 +56,32 @@ const deviceOf = ({ id, kind, name, createdAt, lastUsedAt, expiresAt }: DeviceRe
   expiresAt,
 });
 
+/**
+ * The device, with the hash of the access key `token` brings in place of its own, while that key is one of its
+ * connection's and current; null otherwise, so `recordFor` refuses it.
+ */
+function accessKeyOf(
+  device: DeviceRecord,
+  token: string,
+  connectors: ConnectorAccessRepo,
+  now: Date,
+): DeviceRecord | null {
+  const secretHash = sha256(token.slice(token.indexOf(".") + 1));
+  const key = connectors.token(device.id, secretHash);
+  return key?.kind === "access" && key.expiresAt > now.toISOString() ? { ...device, secretHash } : null;
+}
+
 /** `boardId` is this board, which a machine's credential is for; null on a server with no list of boards. */
 export function createDevicesService(
   core: Pick<Core, "server" | "now">,
   { boardId = null }: { boardId?: string | null } = {},
 ): DevicesService {
-  const { devices: repo, write } = core.server;
+  const { devices: repo, connectors, write } = core.server;
   const current = (record: DeviceRecord | null): record is DeviceRecord =>
     record !== null && (record.expiresAt === null || record.expiresAt > core.now().toISOString());
 
   return {
-    add({ kind, name, instanceId }) {
+    add({ kind, name, instanceId, inUse = false }) {
       const now = core.now();
       const { id, token, secretHash } = newCredential();
       const record: DeviceRecord = {
@@ -72,9 +91,10 @@ export function createDevicesService(
         secretHash,
         createdAt: now.toISOString(),
         lastUsedAt: null,
-        expiresAt: new Date(
-          now.getTime() + (kind === "browser" ? BROWSER_SESSION_MS : UNUSED_CREDENTIAL_MS),
-        ).toISOString(),
+        expiresAt:
+          inUse && kind !== "browser"
+            ? null
+            : new Date(now.getTime() + (kind === "browser" ? BROWSER_SESSION_MS : UNUSED_CREDENTIAL_MS)).toISOString(),
         instanceId: instanceId ?? null,
         boardId: kind === "runner" ? boardId : null,
       };
@@ -86,7 +106,13 @@ export function createDevicesService(
     },
 
     verify(token) {
-      const record = recordFor(token, (id) => repo.get(id));
+      // A connection an app made by signing in has keys that change (ADR 0035); the device's own secret is never handed out.
+      const record = recordFor(token, (id) => {
+        const found = repo.get(id);
+        return found?.kind === "connector" && connectors.grant(id)
+          ? accessKeyOf(found, token, connectors, core.now())
+          : found;
+      });
       if (!current(record)) return null;
       const now = core.now();
       if (!record.lastUsedAt || now.getTime() - Date.parse(record.lastUsedAt) > TOUCH_INTERVAL_MS) {
@@ -123,7 +149,11 @@ export function createDevicesService(
     },
 
     revoke(id) {
-      if (write(() => repo.delete(id)) === 0) throw notFound("Device", id);
+      const gone = write(() => {
+        connectors.deleteConnection(id);
+        return repo.delete(id);
+      });
+      if (gone === 0) throw notFound("Device", id);
     },
 
     signOutOthers(keeping) {

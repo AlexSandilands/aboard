@@ -1,5 +1,6 @@
 import {
   BRAND,
+  CONNECT_CONFIRM_PATH,
   SIGN_IN_CALLBACK_PATH,
   SIGN_IN_PAGE_PATH,
   SIGN_IN_PATH,
@@ -19,7 +20,9 @@ import type { FailureLimit } from "../../services/failureLimit.ts";
 import { publicOrigin, type SignInConfig } from "../../signInConfig.ts";
 import {
   clearSessionCookie,
+  readConnectingCookie,
   readSessionCookie,
+  setConnectingCookie,
   setSessionCookie,
   setSigningInCookie,
   takeSigningInCookie,
@@ -49,7 +52,7 @@ export function safeReturnTo(returnTo: string | undefined, origin: string): stri
   return url.origin === origin && encodeURIComponent(path).length <= MAX_RETURN_TO ? path : "/";
 }
 
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 // `connect-src` is for the owner at the browser's console, where a device can be added without a web app. The
 // pages run no script of their own.
@@ -57,9 +60,20 @@ const PAGE_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 /** A small page of the server's own: the web app isn't there before sign-in. `actions` is HTML. */
-function page(c: Context, status: 200 | 400 | 403 | 429 | 502, title: string, text: string, actions = ""): Response {
+export function page(
+  c: Context,
+  status: 200 | 400 | 403 | 429 | 502,
+  title: string,
+  text: string,
+  actions = "",
+  /** Where its forms may lead beside this server: a browser checks the redirect after a post too. */
+  formTo: readonly string[] = [],
+): Response {
   c.header("cache-control", "no-store");
-  c.header("content-security-policy", PAGE_CSP);
+  c.header(
+    "content-security-policy",
+    formTo.length ? PAGE_CSP.replace("form-action 'self'", `form-action 'self' ${formTo.join(" ")}`) : PAGE_CSP,
+  );
   return c.html(
     `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${title} · ${BRAND.name}`)}</title>
@@ -72,9 +86,43 @@ form,a.button{display:block;margin:0 0 .5rem}
 button,a.button{box-sizing:border-box;width:100%;padding:.55rem 1rem;border-radius:.5rem;border:1px solid light-dark(#d4d4d8,#3d3d42);background:transparent;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
 .primary{background:light-dark(#1c1c1f,#ececee)!important;color:light-dark(#fff,#161618)!important}
 :focus-visible{outline:2px solid #4c8dff;outline-offset:2px}
+ul{margin:0 0 1.25rem;padding-left:1.1rem;color:light-dark(#5c5c63,#a5a5ad)}li{margin:0 0 .35rem}
+strong{color:light-dark(#1c1c1f,#ececee);font-weight:600}.note{font-size:13px}.where{overflow-wrap:anywhere}
+.tag{display:inline-block;margin-left:.35rem;padding:0 .4rem;border-radius:.3rem;font-size:12px;background:light-dark(#efeff1,#2b2b2f);color:light-dark(#5c5c63,#a5a5ad)}
 </style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>${actions}</main></body></html>`,
     status,
   );
+}
+
+/**
+ * Sends the browser to the sign-in service, and back to `returnTo`. With `connect`, an app's request to connect, the
+ * callback goes on to its confirm page instead of signing this browser in (ADR 0035).
+ */
+export type StartSignIn = (c: Context, options: { returnTo: string; connect?: string }) => Promise<Response>;
+
+export function signInStarter({
+  signIn,
+  provider,
+  port,
+}: {
+  signIn: SignInConfig;
+  provider: SignInProvider;
+  port: number;
+}): StartSignIn {
+  const redirectUrl = signIn.redirectUrl ?? `${publicOrigin(signIn, port)}${SIGN_IN_CALLBACK_PATH}`;
+  return async (c, { returnTo, connect }) => {
+    const state = random();
+    const codeVerifier = random();
+    await setSigningInCookie(c, signIn.cookieSecret, {
+      state,
+      codeVerifier,
+      returnTo,
+      ...(connect ? { connect } : {}),
+    });
+    c.header("cache-control", "no-store");
+    const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
+    return c.redirect(provider.authorizationUrl({ state, codeChallenge, redirectUrl }));
+  };
 }
 
 const signInAgain = (label: string) => `<a class="button primary" href="${SIGN_IN_PATH}">${escapeHtml(label)}</a>`;
@@ -98,7 +146,8 @@ export function registerAuthRoutes(
   },
 ): void {
   const origin = () => publicOrigin(signIn, config.port);
-  const redirectUrl = () => signIn.redirectUrl ?? `${origin()}${SIGN_IN_CALLBACK_PATH}`;
+
+  const startSignIn = signInStarter({ signIn, provider, port: config.port });
 
   /** The browser this request's cookie belongs to. */
   const browserOf = async (c: Context): Promise<Device | null> => {
@@ -124,15 +173,7 @@ export function registerAuthRoutes(
     );
   });
 
-  app.get(SIGN_IN_PATH, async (c) => {
-    const state = random();
-    const codeVerifier = random();
-    const returnTo = safeReturnTo(c.req.query("returnTo"), origin());
-    await setSigningInCookie(c, signIn.cookieSecret, { state, codeVerifier, returnTo });
-    c.header("cache-control", "no-store");
-    const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
-    return c.redirect(provider.authorizationUrl({ state, codeChallenge, redirectUrl: redirectUrl() }));
-  });
+  app.get(SIGN_IN_PATH, (c) => startSignIn(c, { returnTo: safeReturnTo(c.req.query("returnTo"), origin()) }));
 
   app.get(SIGN_IN_CALLBACK_PATH, async (c) => {
     const pending = await takeSigningInCookie(c, signIn.cookieSecret);
@@ -178,6 +219,17 @@ export function registerAuthRoutes(
         "This board has one owner, and you signed in as someone else.",
         signInAgain("Use another account"),
       );
+    }
+    if (pending.connect !== undefined) {
+      // Signed in to connect an app: that request may go on to its confirm page, and this browser stays as it was.
+      const connecting = await readConnectingCookie(c, signIn.cookieSecret);
+      if (!connecting || connecting.nonce !== pending.connect) {
+        return page(c, 400, "Start again from the app", "This connection took too long or began in another tab.");
+      }
+      await setConnectingCookie(c, signIn.cookieSecret, { ...connecting, signedIn: true });
+      logInfo(console, "sign-in", "the owner signed in to connect an app");
+      c.header("cache-control", "no-store");
+      return c.redirect(`${origin()}${CONNECT_CONFIRM_PATH}`);
     }
     // A browser that signs in again gets a new credential, not a second row in the list.
     const before = await browserOf(c);
