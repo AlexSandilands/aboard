@@ -59,8 +59,11 @@ export function groupProblem(group: DesktopBoardGroup | undefined): string | nul
       return "Looking…";
     case "signed-out":
       return "The app isn't signed in to Cortex.";
-    case "unreachable":
-      return group.error ? `Can't be reached: ${group.error}` : "Can't be reached.";
+    case "unreachable": {
+      // Said under the board on screen, which may be the other server's: name the one that can't be reached.
+      const who = group.server === "cortex" ? "Cortex" : "This computer's server";
+      return group.error ? `${who} can't be reached: ${group.error}` : `${who} can't be reached.`;
+    }
     case "stopped":
       return "This computer's server isn't running.";
   }

@@ -57,7 +57,10 @@ describe("the board picker", () => {
     expect(pickerGroups({ ...boards, groups: [boards.groups[0]!, signedOut] }).map((g) => g.server)).toEqual(["local"]);
     expect(groupProblem(signedOut)).toMatch(/isn't signed in/);
     expect(groupProblem({ ...signedOut, status: "unreachable", error: "timed out" })).toBe(
-      "Can't be reached: timed out",
+      "Cortex can't be reached: timed out",
+    );
+    expect(groupProblem({ ...boards.groups[0]!, status: "unreachable", error: null })).toBe(
+      "This computer's server can't be reached.",
     );
     expect(groupProblem({ ...signedOut, status: "not-set" })).toBeNull();
   });
