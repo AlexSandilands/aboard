@@ -84,7 +84,8 @@ There is no tool to move a project: only the owner does it. An agent finds what 
 - Every tool that names a task (`resolveId`) answers an old number or id with where the task is now.
 - Across boards, `chooseBoard` (`apps/server/src/mcp/boardRouting.ts`) handles an old number:
   - when the number was kept, the call reaches the task on its new board;
-  - when it now names a task on each board, the call is refused with both tasks and their ids, and asks for the id;
+  - when it now names a task on each board, or two boards each left a different task with it, the call is refused with
+    every task and its id, and asks for the id;
   - unless the call's project or folder (or its session's folder) is another project on the board where the number is a
     task of its own: then it means that task, as it did before the move. A call that names the project that moved is
     still asked, since its agent may have the old numbers in mind;

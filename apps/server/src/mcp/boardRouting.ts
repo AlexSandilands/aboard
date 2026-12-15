@@ -212,25 +212,34 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict =
       return away ? [{ from: b, away }] : [];
     });
     if (pointers.length === 0) continue;
-    const { from, away: moved } = pointers[0]!;
+    // Several boards may have left a task with this number, each a different one; a task that moved twice leaves two
+    // pointers to itself.
+    const moved = [...new Map(pointers.map(({ away }) => [away.pointer.taskId, away])).values()];
+    const movedIds = new Set(moved.map((m) => m.pointer.taskId));
     const others = readable.flatMap((b) => {
       const id = idOf(b, ref);
-      return id && id !== moved.pointer.taskId ? [{ board: b, task: b.ctx.services.tasks.summary(id) }] : [];
+      return id && !movedIds.has(id) ? [{ board: b, task: b.ctx.services.tasks.summary(id) }] : [];
     });
-    if (others.length === 0 && found.some((f) => f.ref === ref)) continue;
-    // The project or folder the call names is on a board where the number is a task of its own, and is neither on the
-    // board the old number was left on nor the project the task moved with: it means that task, as it did before
-    // anything moved. An agent of the moved project still has the old numbers in mind, so it is asked which it means.
+    if (moved.length === 1 && others.length === 0 && found.some((f) => f.ref === ref)) continue;
+    // The project or folder the call names is on a board where the number is a task of its own, and is neither on a
+    // board the old number was left on nor a project a task moved with: it means that task, as it did before anything
+    // moved. An agent of a moved project still has the old numbers in mind, so it is asked which it means.
     const hint = placed.size > 0 ? placed : around;
     const hintRefs = placed.size > 0 ? places : cwd.map((workspacePath) => ({ workspacePath }));
-    const namesMoved = movedProjectNamed(readable, moved, hintRefs);
-    if (!namesMoved && !hint.has(from) && others.some(({ board }) => hint.has(board))) continue;
-    const alsoNamed = others.map(({ board, task }) => `"${task.title}" on "${board.name}" (id ${task.id})`).join("; ");
+    const namesMoved = moved.some((m) => movedProjectNamed(readable, m, hintRefs));
+    const leftHere = pointers.some(({ from }) => hint.has(from));
+    if (!namesMoved && !leftHere && others.some(({ board }) => hint.has(board))) continue;
+    const named = [
+      ...moved.map((m) => `${movedAwayMessage(m)} (id ${m.pointer.taskId})`),
+      ...others.map(({ board, task }) => `"${task.title}" on "${board.name}" (id ${task.id})`),
+    ];
+    const [only] = moved;
     return {
-      refused: others.length
-        ? `CONFLICT: ${ref} names two tasks: ${movedAwayMessage(moved)} (id ${moved.pointer.taskId}), and ${alsoNamed}. ` +
-          "Call again with the id of the one you mean."
-        : `NOT_FOUND: ${movedAwayMessage(moved)} Call again with its id, ${moved.pointer.taskId}.`,
+      refused:
+        named.length > 1
+          ? `CONFLICT: ${ref} names ${named.length === 2 ? "two" : named.length} tasks: ${named.slice(0, -1).join("; ")}, ` +
+            `and ${named.at(-1)}. Call again with the id of the one you mean.`
+          : `NOT_FOUND: ${movedAwayMessage(only!)} Call again with its id, ${only!.pointer.taskId}.`,
     };
   }
   if (found.length > 0) {

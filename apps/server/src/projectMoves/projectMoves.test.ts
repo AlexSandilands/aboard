@@ -582,6 +582,34 @@ describe("finding a task that moved", () => {
     },
     TIMEOUT.timeout,
   );
+
+  it(
+    "asks which task an old number means when two boards each left one with it",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const work = (await s.add("Work")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, epic } = seed(A);
+      const theirs = B.services.projects.create({ title: "Garden" });
+      const weed = B.services.tasks.create({ projectId: theirs.id, title: "Weed it" });
+      expect([epic.number, weed.number]).toEqual([1, 1]);
+      await moved(s, main, { projectId: project.id, to: { board: work } });
+      await moved(s, personal, { projectId: theirs.id, to: { board: work } });
+      // Work's #1 is the epic, which kept its number; the Garden task was #1 on Personal and has a new one.
+      expect(ctxOf(s, work).services.tasks.summary(weed.id).number).not.toBe(1);
+
+      for (const place of [{}, { projectId: theirs.id }, { projectId: project.id }]) {
+        const answer = await tool(s, "get_task", { task: "#1", ...place });
+        expect(answer).toMatch(/^! CONFLICT: #1 names two tasks/);
+        expect(answer).toContain(epic.id);
+        expect(answer).toContain(weed.id);
+      }
+    },
+    TIMEOUT.timeout,
+  );
 });
 
 describe("what stands in the way", () => {
