@@ -1123,7 +1123,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         machine: () => thisMachine().name,
         log: overrides.log ?? console,
       },
-      mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
+      // A store of another board on this machine (ADR 0037) gives its sessions its own address.
+      mcpUrl: () => boardMcpUrl(deps.config),
       // The desktop app's server has a token, and the runner it hosts has the same.
       mcpToken: () => deps.config.token ?? null,
       ...(deps.config.hostedBy ? { hosted: true } : {}),

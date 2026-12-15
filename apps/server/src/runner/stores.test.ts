@@ -182,4 +182,44 @@ describe("a runner's stores", () => {
     first!.sail.finish(three.id, { status: "succeeded", summary: "done" });
     expect(agentHold(second!, engine(second!), at)).toBe("daily run cap");
   });
+
+  it("gives an agent's call at the machine's one address to the store of the board it names, and refuses an unclear one", async () => {
+    const server = await runner();
+    const token = await paired(server);
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
+    const [first, second] = server.contexts().map((ctx) => ctx.services);
+    for (const store of [first!, second!]) store.workingCopies.setNumbering("E", 0);
+    const mine = first!.tasks.create({ title: "Mine", projectId: first!.projects.general().id });
+    const theirs = second!.tasks.create({ title: "Theirs", projectId: second!.projects.general().id });
+    const only = second!.tasks.create({ title: "Only theirs", projectId: second!.projects.general().id });
+
+    const tool = async (name: string, args: Record<string, unknown>, at = "") => {
+      const res = await fetch(`${server.url}${at}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const body = (await res.json()) as { result: { content: Array<{ text: string }>; isError?: boolean } };
+      return { text: body.result.content.map((c) => c.text).join("\n"), isError: body.result.isError === true };
+    };
+
+    // A number both boards use is never guessed: both ids, to call again with.
+    const unclear = await tool("get_task", { task: taskLabel(mine) });
+    expect(unclear.isError).toBe(true);
+    expect(unclear.text).toContain(mine.id);
+    expect(unclear.text).toContain(theirs.id);
+    // An id, or a number only one board has, is that board's.
+    expect((await tool("get_task", { task: theirs.id })).text).toContain("Theirs");
+    expect((await tool("get_task", { task: mine.id })).text).toContain("Mine");
+    expect((await tool("get_task", { task: taskLabel(only) })).text).toContain("Only theirs");
+    // A project of one board's store.
+    const project = second!.projects.create({ title: "Errands" });
+    expect((await tool("list_tasks", { projectId: project.id })).isError).toBe(false);
+    // At a store's own address, as its runs are given, nothing is routed: that board's alone.
+    expect((await tool("get_task", { task: taskLabel(mine) }, "/b/work1234")).text).toContain("Theirs");
+    // The REST route of a task, as a script on the machine calls it.
+    const rest = await fetch(`${server.url}/api/tasks/${theirs.id}`);
+    expect(((await rest.json()) as { title: string }).title).toBe("Theirs");
+    expect((await fetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`)).status).toBe(409);
+  });
 });

@@ -14,6 +14,8 @@ import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { MachinePairing } from "../services/fleetAuth.ts";
 import type { RunnerScope } from "./types.ts";
+import { routeAmongStores, type RoutedStore } from "./route.ts";
+import { callNames, fromBrowser, toolCallOf } from "../http/hostedForward.ts";
 
 // A runner's stores (ADR 0037): one per board of the server it works for. The first is the store it always had, in its data
 // dir, for the board it knows the server by; every other board's is in `boards/<board id>/`, and its calls come in under
@@ -158,6 +160,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
             worktreesDir: join(folder, "worktrees"),
             attachmentsDir: join(folder, "attachments"),
             basePath: boardBasePath(boardId),
+            // Its runs are given the store's own address, so their agents' calls come back to it and no other.
+            pagePath: () => boardBasePath(boardId),
           }),
           // One machine: what identifies it is the first store's.
           instanceId: first.instanceId,
@@ -218,6 +222,49 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     for (const boardId of found) open(boardId, false);
   }
 
+  const routedStores = (): RoutedStore[] =>
+    all().map((store) => ({
+      boardId: store.boardId,
+      services: store.ctx.services,
+      config:
+        store.boardId === null
+          ? config
+          : {
+              dbPath: inMemory ? ":memory:" : join(folderOf(store.boardId), BOARD_DB_FILE),
+              worktreesDir: join(folderOf(store.boardId), "worktrees"),
+            },
+    }));
+
+  /**
+   * The answer to an agent's call at the runner's own address that belongs to another board's store, or null for the
+   * first store's: an MCP tool call or a task's REST route, by the task, folder or project it names.
+   */
+  async function routeAgentCall(request: Request, path: string, env: unknown): Promise<Response | null> {
+    if (stores.size === 0 || request.method !== "POST" || path !== "/mcp") {
+      const ref = /^\/api\/tasks\/([^/]+)/.exec(path)?.[1];
+      if (stores.size === 0 || !ref || fromBrowser(request)) return null;
+      const route = routeAmongStores({ tasks: [decodeURIComponent(ref)], paths: [], projectIds: [] }, routedStores());
+      if (route.to === "ambiguous") {
+        return Response.json(
+          { error: { code: "CONFLICT", message: route.message.replace(/^CONFLICT: /, "") } },
+          { status: 409 },
+        );
+      }
+      return route.boardId ? (stores.get(route.boardId)?.fetch(request, env) ?? null) : null;
+    }
+    const call = await toolCallOf(request);
+    if (!call || call === "batch") return null;
+    const route = routeAmongStores(callNames(call.args), routedStores());
+    if (route.to === "ambiguous") {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: call.id ?? null,
+        result: { content: [{ type: "text", text: route.message }], isError: true },
+      });
+    }
+    return route.boardId ? (stores.get(route.boardId)?.fetch(request, env) ?? null) : null;
+  }
+
   const pairingOf = (request: Request): MachinePairing | null => {
     const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
     return token ? first.services.fleetAuth.verify(token) : null;
@@ -232,7 +279,12 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
 
     async fetch(request, env, pairing) {
       const { board, path } = splitBoardPath(new URL(request.url).pathname);
-      if (!board) return firstStore.fetch(pairing ? asConnected(request, pairing) : request, env);
+      if (!board) {
+        // An agent on this machine at its one address: the call goes to the store of the board it names.
+        const routed = pairing ? null : await routeAgentCall(request, path, env);
+        if (routed) return routed;
+        return firstStore.fetch(pairing ? asConnected(request, pairing) : request, env);
+      }
       if (isFleetPath(path)) {
         // Only the server this runner works for opens a store, and the guard of the store takes the server's word.
         const caller = pairing ?? pairingOf(request);
