@@ -594,4 +594,17 @@ describe("forgetting a project's folder on a machine", () => {
     expect(runner.services.tasks.summary(task.id).projectId).toBe(there!.id);
     expect(runner.services.workingCopies.checkouts()).toEqual([]);
   });
+
+  it("forgets nothing when the board can't read its projects, only when it doesn't have one", async () => {
+    const { board, machine, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    vi.spyOn(board.services.projects, "get").mockImplementation(() => {
+      throw new Error("database is closed");
+    });
+
+    await board.integrations.fleet.refresh(machine.id);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(rootedAt(runner)).toHaveLength(1);
+    expect(runner.services.workingCopies.checkouts()).toMatchObject([{ boardId: project.id }]);
+  });
 });

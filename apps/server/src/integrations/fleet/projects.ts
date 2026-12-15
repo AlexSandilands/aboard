@@ -87,13 +87,16 @@ export function createMachineProjects(deps: {
   /** When each machine last failed to forget a project; IN_FLIGHT while it is being asked. */
   const forgetTried = new Map<string, number>();
   const IN_FLIGHT = Number.POSITIVE_INFINITY;
+  /** What each machine last answered when it couldn't forget a project: logged once, not on every retry. */
+  const forgetNotes = new Map<string, string>();
   const now = () => (deps.now ?? (() => new Date()))().getTime();
   const boardHas = (projectId: string): boolean => {
     try {
       deps.services().projects.get(projectId);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      // Only a project the board doesn't have is forgotten: a database that can't be read says nothing of it.
+      return !(error instanceof AppError && error.code === "NOT_FOUND");
     }
   };
   const forgetGone = () => {
@@ -108,8 +111,12 @@ export function createMachineProjects(deps: {
           const note = await forget(machine.id, projectId);
           if (note) {
             forgetTried.set(key, now());
-            log.warn(`[fleet] ${note}`);
-          } else forgetTried.delete(key);
+            if (forgetNotes.get(key) !== note) log.warn(`[fleet] ${note}`);
+            forgetNotes.set(key, note);
+          } else {
+            forgetTried.delete(key);
+            forgetNotes.delete(key);
+          }
         })();
       }
     }
