@@ -529,6 +529,7 @@ export const AttentionReason = z.object({
     "agent_request",
     "machine_disconnected",
     "choose_machine",
+    "machine_letting_go",
   ]),
   severity: z.enum(["warning", "error"]),
   message: z.string(),
@@ -705,6 +706,18 @@ export const TaskHold = z.object({
 export type TaskHold = z.infer<typeof TaskHold>;
 
 /**
+ * A machine the task was taken back from by force while it was away (fleet.md#taking-a-task-back), on the task's
+ * summary until it reconnects and lets go of its copy, or is removed. Until then Sail leaves the task alone.
+ */
+export const TaskLettingGo = z.object({
+  machineId: z.string(),
+  machineName: z.string(),
+  /** When the board took the task back. */
+  since: IsoDate,
+});
+export type TaskLettingGo = z.infer<typeof TaskLettingGo>;
+
+/**
  * The last machine that held a task, kept once it is back (fleet.md#where-a-task-ran): the card keeps its
  * letter as history. `machineId` is null when the machine isn't this board's (a restore from another board).
  */
@@ -739,6 +752,8 @@ export const TaskSummary = z.object({
   hold: TaskHold.nullable().optional(),
   /** What waits to be done to this task (an epic) for held tasks of it to come back; absent when nothing does. */
   waitingOnHeld: z.array(WaitingOnHeld).optional(),
+  /** The machines the board waits for to let go of their copy of the task, oldest first; absent when none. */
+  lettingGo: z.array(TaskLettingGo).optional(),
   /** Where the task is to run: a connected machine's id or `here`; null follows its project's default (runOn.ts). */
   runOn: z.string().nullable().optional(),
   /** The last machine that held the task, also once it is back; null or absent for one that never ran on a machine. */

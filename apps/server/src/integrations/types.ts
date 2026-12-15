@@ -1,4 +1,5 @@
 import type { ModelPriceService } from "./modelPrices.ts";
+import type { GithubApp } from "./githubApp.ts";
 import type { T3ThreadUsage } from "./t3Usage.ts";
 import type {
   AgentHarness,
@@ -143,6 +144,8 @@ export interface Integrations {
   t3Status(): T3IntegrationStatus;
   /** Each git host kind's CLI and sign-in, as last read. */
   gitHostStatuses(): GitHostStatus[];
+  /** A cloud server's GitHub App (ADR 0034), which its GitHub calls go through; null in any other role. */
+  githubApp: GithubApp | null;
   /** Whether an unfinished PR on the host keeps a Review task from Done (see GitHost.holdsTasks). */
   prHostHoldsTasks(host: string): boolean;
   /** The commands an agent fixing the PR runs, in its host's CLI (GitHost.agentHints). */
@@ -201,10 +204,20 @@ export interface Integrations {
   /** Merges a Review task's GitHub PR, or turns auto-merge on or off, then refreshes its snapshot. */
   mergePr(linkId: string, input: MergePrInput): Promise<void>;
   /**
-   * merge_task_pr: merges a task flagged for auto-merge's one open PR into the default branch once the merge gate
-   * passes, then moves it to Done. Throws AppError with the reason it won't (see mergeTaskPr.ts).
+   * What is at work on the PR link's task (a hand-over, a Sail run, an agent), which the merge dialog warns about
+   * before the Merge button merges anyway; null when nothing is (mergeBusy.ts).
    */
-  mergeTaskPr(taskId: string, input: { method?: MergeMethod | undefined }, actor: string): Promise<MergeTaskPrResult>;
+  mergeWarning(linkId: string): string | null;
+  /**
+   * merge_task_pr: merges a task flagged for auto-merge's one open PR into the default branch once the merge gate
+   * passes, then moves it to Done. Throws AppError with the reason it won't (see mergeTaskPr.ts). `self` is every id the
+   * caller linked itself by, which isn't counted as an agent at work on the task (mergeBusy.ts).
+   */
+  mergeTaskPr(
+    taskId: string,
+    input: { method?: MergeMethod | undefined; self?: readonly string[] | undefined },
+    actor: string,
+  ): Promise<MergeTaskPrResult>;
   /**
    * Sets an epic's delivery. Switching to integration first makes sure its branch (`epic/<n>-<slug>`) is on origin,
    * creating it from origin's default branch and pushing it; a git failure refuses the switch.

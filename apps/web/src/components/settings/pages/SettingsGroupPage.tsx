@@ -14,7 +14,7 @@ import { ArchivedProjectsSection } from "../ArchivedProjectsSection";
 import { RecentlyDeletedSection } from "../RecentlyDeletedSection";
 import { BackupSection } from "../BackupSection";
 import { CloudBackupSection } from "../CloudBackupSection";
-import { GitHostsSection } from "../IntegrationsSections";
+import { GitHostsSection, GithubAppSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { BoardsSection } from "../boards/BoardsSection";
@@ -160,7 +160,13 @@ function IntegrationsContent() {
       <EditingControls className="space-y-8">
         <SettingsSubsection id="integrations.github">
           <WithSettings>
-            {(settings) => <GitHostsSection settings={settings} statuses={integrations.data?.gitHosts} />}
+            {(settings) =>
+              inCloud ? (
+                <GithubAppSection settings={settings} />
+              ) : (
+                <GitHostsSection settings={settings} statuses={integrations.data?.gitHosts} />
+              )
+            }
           </WithSettings>
         </SettingsSubsection>
         <SettingsSubsection id="integrations.tickets">

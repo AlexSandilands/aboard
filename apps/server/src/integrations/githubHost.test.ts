@@ -845,12 +845,10 @@ describe("review threads", () => {
         },
       ],
     });
-    await github.resolveReviewThread("github.com", "T1");
+    await github.resolveReviewThread(ref, "T1");
     expect(gh.mutations).toEqual([{ operation: "ResolveReviewThread", input: { threadId: "T1" } }]);
     expect((await github.reviewThreads(ref)).threads).toEqual([]);
-    await expect(github.resolveReviewThread("github.com", "nope")).rejects.toThrow(
-      /GitHub couldn't resolve the review thread/,
-    );
+    await expect(github.resolveReviewThread(ref, "nope")).rejects.toThrow(/GitHub couldn't resolve the review thread/);
   });
 });
 
@@ -954,7 +952,10 @@ describe("github merge", () => {
     const link = ready();
     const { gh, github } = setup([link]);
     gh.prs.set("o/r#7", fakePr({ messages: stackedCommits }));
+    // Opened again before each merge: GitHub refuses to merge a merged PR.
+    const reopen = () => (gh.prs.get("o/r#7")!.state = "OPEN");
     await github.merge(link, { action: "merge", method: "squash" });
+    reopen();
     await github.merge(link, { action: "auto", method: "squash" });
     expect(gh.mutations.map((m) => m.input)).toEqual([
       expect.objectContaining(stackedMessage),
@@ -962,6 +963,7 @@ describe("github merge", () => {
     ]);
 
     gh.mutations.length = 0;
+    reopen();
     await github.merge(link, { action: "merge", method: "merge" });
     expect(gh.mutations[0]!.input).not.toHaveProperty("commitHeadline");
     expect(gh.mutations[0]!.input).not.toHaveProperty("commitBody");

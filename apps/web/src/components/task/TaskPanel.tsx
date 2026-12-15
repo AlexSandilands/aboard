@@ -23,7 +23,7 @@ import { useReadOnly } from "~/state/connection";
 import { useBoard, useInCloud, useSailRuns, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
-import { usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
+import { useDialogs, usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
 import { cn } from "~/lib/utils";
 import { SailSection } from "~/components/sail/SailSection";
 import { LabelsSection } from "~/components/labels/LabelsSection";
@@ -61,7 +61,8 @@ import {
 } from "./sections.logic";
 import { TaskLayoutContext } from "./taskLayout";
 import { MachineNeedCallout, MachineOfflineCallout, WaitingStepsProvider, useRunOn } from "./RunOn";
-import { waitingOnHeldText } from "./runOn.logic";
+import { lettingGoView, waitingOnHeldText } from "./runOn.logic";
+import { RemoveMachineCallout } from "~/components/settings/fleet/RemoveMachine";
 import { useCancelWaiting } from "~/state/mutations";
 
 const MIN_WIDTH = 380;
@@ -303,6 +304,7 @@ export function TaskPanelContent({
         onOpenPlanEditor={openPlanEditor}
       />
       <HeldOfflineCallout task={task} />
+      <LettingGoCallout task={task} />
       <MachineNeedCallout task={task} />
       <WaitingOnHeldCallout task={task} />
       <div className="min-h-0 flex-1">
@@ -548,6 +550,55 @@ function WaitingOnHeldCallout({ task }: { task: TaskDetail }) {
           </Button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Under the header while the board waits for a machine the task was taken back from to let go of it
+ * (fleet.md#taking-a-task-back): Merge now when that is all that stops the PR, and Remove for a machine that is gone.
+ */
+function LettingGoCallout({ task }: { task: TaskDetail }) {
+  const readOnly = useReadOnly();
+  const openMergePr = useDialogs((s) => s.openMergePr);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const view = lettingGoView(task);
+  if (!view) return null;
+  const { mergeLinkId } = view;
+  const machine = view.machines.find((m) => m.machineId === removing);
+  return (
+    <div className="shrink-0 px-3 pt-2">
+      <div
+        role="status"
+        className="space-y-1.5 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-foreground/85"
+      >
+        <p className="flex items-start gap-2">
+          <ClockIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          <span>
+            <span className="font-medium text-foreground">{view.title}.</span> {view.detail}
+          </span>
+        </p>
+        {machine ? (
+          <RemoveMachineCallout
+            machine={{ id: machine.machineId, name: machine.machineName }}
+            onCancel={() => setRemoving(null)}
+            onRemoved={() => setRemoving(null)}
+          />
+        ) : readOnly ? null : (
+          <div className="flex flex-wrap gap-2">
+            {mergeLinkId ? (
+              <Button size="xs" onClick={() => openMergePr(task.id, mergeLinkId)}>
+                Merge now
+              </Button>
+            ) : null}
+            {view.machines.map((m) => (
+              <Button key={m.machineId} size="xs" variant="outline" onClick={() => setRemoving(m.machineId)}>
+                Remove {m.machineName}…
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

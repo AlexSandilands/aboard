@@ -10,7 +10,7 @@ function fakeApi(routes: Record<string, unknown>) {
   return {
     asked,
     api: {
-      async rest(_host: string, path: string, opts?: RestOptions) {
+      async rest(_at: unknown, path: string, opts?: RestOptions) {
         asked.push(opts ? { path, opts } : { path });
         const key = Object.keys(routes).find((k) => path.startsWith(k));
         if (!key) throw new Error(`no route for ${path}`);

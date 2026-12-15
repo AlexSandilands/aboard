@@ -23,6 +23,7 @@ import {
   type PostReviewInput,
   type PrAgentHints,
   type PrThreadState,
+  type RepoAt,
   type RepoPr,
 } from "./gitHost.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
@@ -105,7 +106,7 @@ export interface GitHostActions {
   setPrBody(ref: PrRef, body: string): Promise<void>;
   /** The PR's unresolved review threads and newest commits, read now. */
   reviewThreads(ref: PrRef): Promise<PrThreadState>;
-  resolveReviewThread(host: string, threadId: string): Promise<void>;
+  resolveReviewThread(at: RepoAt, threadId: string): Promise<void>;
   /** Review PRs' other people's PRs: the repository's open PRs, and one read in full. */
   listOpenPrs(host: string, repo: string): Promise<OpenPrListing[]>;
   readRepoPr(ref: PrRef): Promise<RepoPr>;
@@ -113,8 +114,8 @@ export interface GitHostActions {
   unchangedSince(ref: PrRef, base: string, head: string, baseRef: string): Promise<boolean>;
   /** A conversation comment on the PR, posted or edited (the hand-off comment), and a reply on a review thread. */
   postComment(ref: PrRef, body: string): Promise<PostedComment>;
-  editComment(host: string, nodeId: string, body: string): Promise<PostedComment>;
-  replyOnThread(host: string, threadId: string, body: string): Promise<void>;
+  editComment(at: RepoAt, nodeId: string, body: string): Promise<PostedComment>;
+  replyOnThread(at: RepoAt, threadId: string, body: string): Promise<void>;
   /** The commands an agent fixing the PR runs, in its host's CLI. */
   agentHints(pr: { host: string; repo: string; number: number }): PrAgentHints;
   /** What the host serving `host` is called and which CLI it uses, for prompts and notes. */
@@ -148,13 +149,13 @@ export function gitHostActions(
     ensureEpicPr: async (input) => (await on(input.host)).ensurePr(input),
     setPrBody: async (ref, body) => (await on(ref.host)).setPrBody(ref, body),
     reviewThreads: async (ref) => (await on(ref.host)).reviewThreads(ref),
-    resolveReviewThread: async (host, threadId) => (await on(host)).resolveReviewThread(host, threadId),
+    resolveReviewThread: async (at, threadId) => (await on(at.host)).resolveReviewThread(at, threadId),
     listOpenPrs: async (host, repo) => (await on(host)).listOpenPrs(host, repo),
     readRepoPr: async (ref) => (await on(ref.host)).readRepoPr(ref),
     unchangedSince: async (ref, base, head, baseRef) => (await on(ref.host)).unchangedSince(ref, base, head, baseRef),
     postComment: async (ref, body) => (await on(ref.host)).postComment(ref, body),
-    editComment: async (host, nodeId, body) => (await on(host)).editComment(host, nodeId, body),
-    replyOnThread: async (host, threadId, body) => (await on(host)).replyOnThread(host, threadId, body),
+    editComment: async (at, nodeId, body) => (await on(at.host)).editComment(at, nodeId, body),
+    replyOnThread: async (at, threadId, body) => (await on(at.host)).replyOnThread(at, threadId, body),
     agentHints: (pr) => hosts.agentHints(pr),
     definitionFor: (host) => (hosts.forHost(host) ?? hosts.all()[0]!).definition,
   };

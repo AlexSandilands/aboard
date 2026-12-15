@@ -295,6 +295,58 @@ cookie secret (`services/secrets.ts`). The table comes back with the database fr
 alone opens nothing. A secret isn't in a [backup](backup.md), an API answer or the log, which masks private keys. After the
 cookie secret changes it can't be read: Settings says so and offers a new key.
 
+### GitHub
+
+The server reads and merges pull requests through a GitHub App of its own, not `gh`
+([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)). A board on a computer keeps using `gh`.
+
+- **Connecting.** Settings › Integrations › GitHub has **Connect GitHub**, the owner's alone. `POST /api/github-app/start`
+  answers with a manifest and GitHub's address, which carries a one-time state; the browser posts the manifest there in a
+  form, and GitHub makes a private app on the owner's account. It sends the browser back to `/api/github-app/callback`
+  with a code, which the server trades for the app's id, slug and private key within the hour, then on to installing the
+  app on the repositories the owner chooses. GitHub's setup URL, `/api/github-app/installed`, lands back in Settings with
+  `?github=installed`; a failure lands there with `expired` or `failed`, which Settings shows once. A forged, reused or
+  late state is refused.
+- **What it may do**: read and write pull requests, contents, actions and issues, and read checks and commit statuses.
+  No webhooks: the board polls.
+- **One app for the server.** It is sealed in `server.sqlite`'s `secrets` as [secrets](#secrets) are, so every board has
+  it, and **Disconnect** in Settings forgets it for all of them (the app stays on GitHub, where its owner deletes it). A
+  new cookie secret makes it unreadable; Settings says to connect again.
+- **Tokens.** An installation token is asked for one repository at a time, and only for a repository one of the board's
+  projects names, so a board can't reach another's. They are kept in memory and asked for again five minutes before their
+  hour ends. Which installation has a repository is looked up live, so one removed on GitHub shows at once.
+- **Settings lists each project's repository**: **Can merge**, **Read only** (the app wasn't granted contents and pull
+  requests to write), **Not installed** with a link to install it, or the error. Each row is read from GitHub afresh,
+  never from the remembered token or installation, since Settings is where the owner comes back to from installing the
+  app or changing its grant; what it reads replaces what was remembered. Pull requests on a repository the app
+  isn't installed on say so, and so do the results agents get.
+- **Who it is.** Merges, reviews and comments from the server show as `<slug>[bot]`. Whether the server may merge comes
+  from what the app was granted on the repository, not from the account that read the pull request last (a held task's
+  machine reads it with its own). The board's own comments are the app's, and also the owner's, since a machine's Sail and
+  the owner's own hands post as them.
+
+#### Merging on the server
+
+The Merge button, `merge_task_pr` and the server's Sail merge through the app, a task a machine holds too: the machine sees
+the merge at its next look and finishes its copy. Nothing is sent to the machine.
+
+- **One merge per task at a time.** Each takes a claim on the task first (`services/mergeClaims.ts`, in memory), and a
+  second is refused, naming the first. A hand-over is refused while a merge is claimed, when it starts and again when it is
+  confirmed, and a machine refuses to give up a task its own Sail is merging. After a restart there is no claim, and
+  GitHub's head check (`expectedHeadOid`) still merges a head once.
+- **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, a machine the task was
+  taken back from that hasn't let go of it yet, or an agent at work on the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
+  then warns and offers **Merge anyway**, since the owner may be merging from a phone because the machine is away;
+  `merge_task_pr` refuses and says which.
+- **Workflow files:** the app doesn't ask for the Workflows permission
+  ([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)), so GitHub may refuse it a pull request
+  that changes `.github/workflows`; the merge then says so in plain words (`WORKFLOW_REFUSED`), and that one is merged
+  on GitHub or from a machine.
+- **A pull request found merged** when a merge fails is finished, not failed: the task moves to Done, and the result says
+  it was merged already.
+- **A pull request nobody holds that gets stuck** (a conflict, failing checks) has **Hand to <machine>** on its flag, for a
+  machine that can take the project now. The server never hands it over by itself: it can merge, but not fix.
+
 ### How the backups are doing
 
 `GET /api/backup/cloud` answers for both backups, and Settings warns when there is neither.
@@ -349,8 +401,8 @@ terminals, git) with the same refusal, so a path the table misses finds nothing 
 for its clone in the data dir.
 
 What only changes the board or asks a git host keeps working: PR state and merging, GitHub issue and milestone
-imports, recurring tasks, auto-archive, digests, notifications and backups. Those read GitHub through a `gh` on the
-host, so they need one that is logged in.
+imports, recurring tasks, auto-archive, digests, notifications and backups. Those reach GitHub through the server's
+[GitHub App](#github), so they need it connected and installed on the repository.
 
 Some things are quietly off rather than refused, since nobody asked for them: auto-review opens no round when a task
 moves to Review, and results don't ask an agent to link its own session, to attach screenshots (the instructions
@@ -485,6 +537,8 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
   PRs, Merge ready PRs and Task sessions work over tasks, and each machine runs them for the tasks it holds
   ([Fleet](fleet.md#sail-on-the-machine)). Start planned here only hands an [approved](#approval) task to the machine it is set to run on, or
   leaves it waiting ([Fleet](fleet.md#waiting-for-a-machine)). The rest is [work without a task](#work-without-a-task).
+- Merge ready PRs merges here, through the [app](#merging-on-the-server), the tasks nobody holds. A task taken back by force
+  from a machine that was away waits until that machine has let go of it ([Fleet](fleet.md#taking-a-task-back)).
 - **Blocked**, with the reason on the row: Improve automations, whose agent isn't sent to a machine. It can't be switched on,
   and isn't listed under **Needs you**, since nothing the user can set up unblocks it.
 
@@ -662,7 +716,7 @@ In Cortex the web app shows it in the project's settings, where it can be change
 
 - **An unreadable bucket stops the start.** Starting anyway would make an empty board on a new volume and copy it over the
   one in the bucket. A host that keeps restarting the container is louder than that.
-- **A deploy key signs the backup in, not the GitHub App** planned for pull requests. A leaked app key then can't reach
+- **A deploy key signs the backup in, not the [GitHub App](#github).** A leaked app key then can't reach
   the backup, and the backup works for an owner who never installs the app.
 - **The server runs under Litestream, not beside it.** One stop signal then ends both in the right order, and if either
   dies the container does, so the host starts both again.
@@ -704,6 +758,9 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/integrations/bucket/` | The S3 client, the images' copies and how far the database's is |
 | `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts` | The backup's keys, its git, and setting it up |
 | `apps/server/src/services/secrets.ts` | The encrypted store |
+| `apps/server/src/integrations/githubApp.ts`, `http/routes/githubApp.ts` | The GitHub App: the manifest flow, tokens, status |
+| `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts` | One merge per task, and what else is at work on it |
+| `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts` | GitHub in Settings (`GithubAppSection`) |
 | `apps/web/src/components/settings/CloudBackupSection.tsx`, `CloudBackupDialog.tsx` | Both backups in Settings; the wording is in `cloudBackup.logic.ts` |
 | `apps/server/src/http/proxy.ts` | Which forwarding headers are believed |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts` | Signing in and out, its pages and the two cookies |

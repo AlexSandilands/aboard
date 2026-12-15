@@ -17,9 +17,17 @@ import {
   type GitHost,
   type MergeTarget,
   type PostedReview,
+  type RepoAt,
   type ReviewComment,
 } from "./gitHost.ts";
-import { createGhTokens, createGithubApi, GithubApiError, type GithubApi, type GraphqlError } from "./githubApi.ts";
+import {
+  createGhTokens,
+  createGithubApi,
+  GithubApiError,
+  type GithubApi,
+  type GithubTokens,
+  type GraphqlError,
+} from "./githubApi.ts";
 import { createGithubCi } from "./githubCi.ts";
 import { hasNoCi, noCiQuery } from "./githubNoCi.ts";
 import { createGithubReads } from "./githubReads.ts";
@@ -30,12 +38,13 @@ import {
   GraphqlRepo,
   mapPrSnapshot,
   mapReviewThreadDetails,
+  type OwnLogins,
   pollQuery,
   THREAD_STATE_QUERY,
   ThreadState,
 } from "./githubSnapshot.ts";
 import { createGithubRateLimits, type GithubApiKind } from "./githubRateLimits.ts";
-import { createGhStatus, GH_STATUS_INTERVAL_MS } from "./githubStatus.ts";
+import { createGhStatus, GH_STATUS_INTERVAL_MS, type GhStatus } from "./githubStatus.ts";
 import type { FetchFn } from "./t3.ts";
 import { squashCommitMessage, type CommitMessage } from "./squashMessage.ts";
 import { messageOf, type Logger } from "./util.ts";
@@ -308,12 +317,36 @@ const GITHUB = "github.com";
 /** The API whose limit each of `gh api rate_limit`'s resources is. */
 const GH_RESOURCE_KIND: Partial<Record<string, GithubApiKind>> = { core: "rest", graphql: "graphql" };
 
-export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: Logger } = {}): GitHost {
+/**
+ * Whose login GitHub is reached with, in place of `gh`'s: a cloud server's own app (githubApp.ts, ADR 0034). Its status
+ * stands in for `gh auth status`, and what it may merge for the account's permission on the repository.
+ */
+export interface GithubLogin {
+  tokens: GithubTokens;
+  status: GhStatus;
+  /** What to do about a host it isn't signed in to. */
+  notSignedIn(host: string): string;
+  /** Whether it may merge in the repository; null when that can't be told now. */
+  canMerge(repo: string): Promise<boolean | null>;
+  /** Logins whose comments count as the board's own beside its own (githubSnapshot.ts). */
+  ownLogins(): OwnLogins;
+}
+
+export function createGithubHost(
+  deps: { runGh?: RunGh; fetch?: FetchFn; log?: Logger; login?: GithubLogin } = {},
+): GitHost {
   const runGh = deps.runGh ?? defaultRunGh;
-  const tokens = createGhTokens({ runGh });
+  const login = deps.login ?? null;
+  const tokens = login?.tokens ?? createGhTokens({ runGh });
   const rateLimits = createGithubRateLimits(deps.log ? { log: deps.log } : {});
-  const api: GithubApi = createGithubApi({ tokens, rateLimits, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
-  const gh = createGhStatus(runGh);
+  const api: GithubApi = createGithubApi({
+    tokens,
+    rateLimits,
+    ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    ...(login ? { refusedMessage: (host: string) => login.notSignedIn(host) } : {}),
+  });
+  const gh = login?.status ?? createGhStatus(runGh);
+  const ownLogins = (): OwnLogins => login?.ownLogins() ?? new Set();
   const repoPrs = createGithubRepoPrs(api);
   const reads = createGithubReads(api);
   const ci = createGithubCi(api);
@@ -336,7 +369,8 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     if (!polls(host)) {
       throw new AppError(
         "VALIDATION",
-        `GitHub CLI (gh) is not signed in to ${host}: run \`${GITHUB_HOST.cli.loginCommand(host)}\``,
+        login?.notSignedIn(host) ??
+          `GitHub CLI (gh) is not signed in to ${host}: run \`${GITHUB_HOST.cli.loginCommand(host)}\``,
       );
     }
     seedRateLimit(host);
@@ -395,7 +429,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     const { query, variables } = noCiQuery(asked.map((a) => a.number));
     let answer: Awaited<ReturnType<GithubApi["graphqlBatch"]>>;
     try {
-      answer = await api.graphqlBatch(host, query, { owner, name, ...variables });
+      answer = await api.graphqlBatch({ host, repo }, query, { owner, name, ...variables });
     } catch {
       return [...results];
     }
@@ -403,22 +437,35 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     return results.map((r, i) => (noCi.has(i) ? { ...r, noCi: true as const } : r));
   };
 
+  /**
+   * With an app's login, whether the server may merge comes from what the app was granted on the repository, not from
+   * `viewerPermission`, which GitHub may leave empty for an app (ADR 0034).
+   */
+  const withCanMerge = async <T extends PrSnapshot | { error: string }>(repo: string, results: T[]): Promise<T[]> => {
+    if (!login || !results.some((r) => "state" in r)) return results;
+    const can = (await login.canMerge(repo)) ?? false;
+    return results.map((r) => ("state" in r ? { ...r, canMerge: can } : r));
+  };
+
   const readSnapshot = async (ref: PrRef): Promise<PrSnapshot> => {
     const [owner, name] = splitRepo(ref.repo);
     const { query, variables } = pollQuery([ref.number]);
-    const data = await api.graphql(ref.host, query, { owner, name, ...variables });
+    const data = await api.graphql(ref, query, { owner, name, ...variables });
     const repository = (data as { repository?: Record<string, unknown> | null } | null)?.repository;
     const pr = GraphqlPr.safeParse(repository?.pr0);
     const repo = GraphqlRepo.safeParse(repository);
     if (!pr.success || !repo.success) throw new Error("GitHub returned an unexpected PR shape");
-    const [snapshot] = await withNoCi(ref.host, ref.repo, [ref.number], [mapPrSnapshot(pr.data, repo.data)]);
+    const [snapshot] = await withCanMerge(
+      ref.repo,
+      await withNoCi(ref.host, ref.repo, [ref.number], [mapPrSnapshot(pr.data, repo.data, ownLogins())]),
+    );
     return snapshot!;
   };
 
   const actionState = async (ref: PrRef) => {
     const [owner, name] = splitRepo(ref.repo);
     const parsed = ActionState.safeParse(
-      await api.graphql(ref.host, ACTION_STATE_QUERY, { owner, name, number: ref.number }),
+      await api.graphql(ref, ACTION_STATE_QUERY, { owner, name, number: ref.number }),
     );
     if (!parsed.success) throw new Error("GitHub returned an unexpected PR shape");
     return parsed.data.repository.pullRequest;
@@ -426,7 +473,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
 
   const readMergeTarget = async (ref: PrRef) => {
     const [owner, name] = splitRepo(ref.repo);
-    const raw = await api.graphql(ref.host, MERGE_TARGET_QUERY, { owner, name, number: ref.number });
+    const raw = await api.graphql(ref, MERGE_TARGET_QUERY, { owner, name, number: ref.number });
     const parsed = MergeTargetData.safeParse(raw);
     if (!parsed.success) throw new Error("GitHub returned an unexpected PR shape");
     return parsed.data;
@@ -444,7 +491,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     header?: string,
   ): Promise<{ id: number | null; url: string; body: string } | null> => {
     const [owner, name] = splitRepo(ref.repo);
-    const raw = await api.graphql(ref.host, VIEWER_REVIEWS_QUERY, { owner, name, number: ref.number });
+    const raw = await api.graphql(ref, VIEWER_REVIEWS_QUERY, { owner, name, number: ref.number });
     const parsed = ViewerReviews.safeParse(raw);
     if (!parsed.success) return null;
     // A reviewer's own header is its whole first line: "… review · Codex" mustn't match "… review · Codex · o3".
@@ -497,6 +544,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     claims,
     reaches: (host) => gh.signedInTo(host.toLowerCase()),
     requireSignedIn,
+    ...(login ? { mergeAllowed: async (at: RepoAt) => (await login.canMerge(at.repo)) ?? false } : {}),
     // The poll reads over GraphQL, which has a limit of its own.
     pollBudgetLow: (host) => rateLimits.low(host, "graphql"),
     holdsTasks: (host) => {
@@ -507,18 +555,18 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     async readSnapshots(host, repo, numbers) {
       const [owner, name] = splitRepo(repo);
       const { query, variables } = pollQuery(numbers);
-      const { data, errors } = await api.graphqlBatch(host, query, { owner, name, ...variables });
+      const { data, errors } = await api.graphqlBatch({ host, repo }, query, { owner, name, ...variables });
       const repository = (data as { repository?: Record<string, unknown> | null } | null)?.repository ?? null;
       const repoParsed = repository ? GraphqlRepo.safeParse(repository) : null;
       const results = numbers.map((_, i) => {
         const pr = repository?.[`pr${i}`];
         const parsed = pr ? GraphqlPr.safeParse(pr) : null;
-        if (parsed?.success && repoParsed?.success) return mapPrSnapshot(parsed.data, repoParsed.data);
+        if (parsed?.success && repoParsed?.success) return mapPrSnapshot(parsed.data, repoParsed.data, ownLogins());
         return {
           error: errorFor(errors, `pr${i}`) ?? (pr ? "GitHub returned an unexpected PR shape" : "PR not found"),
         };
       });
-      return withNoCi(host, repo, numbers, results);
+      return withCanMerge(repo, await withNoCi(host, repo, numbers, results));
     },
     readSnapshot,
 
@@ -526,7 +574,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       // Read fresh rather than from the snapshot: the merge queue decides which mutation a merge is.
       const state = await actionState(ref);
       if (input.action === "disable_auto") {
-        await api.graphql(ref.host, DISABLE_AUTO_MERGE_MUTATION, { pullRequestId: state.id });
+        await api.graphql(ref, DISABLE_AUTO_MERGE_MUTATION, { pullRequestId: state.id });
         return;
       }
       if (input.expectedHeadOid && input.expectedHeadOid !== state.headRefOid) {
@@ -540,7 +588,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       const message =
         mergeMethod === "SQUASH" ? squashMessageOf((await readMergeTarget(ref)).repository.pullRequest) : undefined;
       const fields = messageFields(mergeMethod, message);
-      await api.graphql(ref.host, auto ? ENABLE_AUTO_MERGE_MUTATION : MERGE_MUTATION, {
+      await api.graphql(ref, auto ? ENABLE_AUTO_MERGE_MUTATION : MERGE_MUTATION, {
         input: auto
           ? { pullRequestId: state.id, mergeMethod, ...fields }
           : { pullRequestId: state.id, mergeMethod, expectedHeadOid: state.headRefOid, ...fields },
@@ -565,7 +613,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       let refused: unknown;
       for (const method of methods) {
         try {
-          await api.graphql(ref.host, MERGE_MUTATION, {
+          await api.graphql(ref, MERGE_MUTATION, {
             input: {
               pullRequestId: target.id,
               mergeMethod: method.toUpperCase(),
@@ -596,7 +644,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
           throw new StaleReviewError(head, input.reviewedSha);
         }
         const post = (comments: readonly ReviewComment[], body: string) =>
-          api.graphql(ref.host, POST_REVIEW_MUTATION, {
+          api.graphql(ref, POST_REVIEW_MUTATION, {
             input: {
               pullRequestId: id,
               commitOID: head,
@@ -665,14 +713,14 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       const [owner, name] = splitRepo(ref.repo);
       return asAppError(async () => {
         const parsed = ThreadState.safeParse(
-          await api.graphql(ref.host, THREAD_STATE_QUERY, { owner, name, number: ref.number }),
+          await api.graphql(ref, THREAD_STATE_QUERY, { owner, name, number: ref.number }),
         );
         if (!parsed.success) throw new Error("GitHub returned an unexpected PR shape");
         const pr = parsed.data.repository.pullRequest;
         return {
           headOid: pr.headRefOid,
           commits: pr.commits.nodes.flatMap((n) => (n ? [n.commit.oid] : [])),
-          threads: mapReviewThreadDetails(pr.reviewThreads.nodes),
+          threads: mapReviewThreadDetails(pr.reviewThreads.nodes, ownLogins()),
         };
       });
     },
@@ -692,18 +740,18 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       await requireSignedIn(ref.host);
       return asAppError(() => repoPrs.postComment(ref, body), "GitHub couldn't post the comment: ");
     },
-    async editComment(host, nodeId, body) {
-      await requireSignedIn(host);
-      return asAppError(() => repoPrs.editComment(host, nodeId, body), "GitHub couldn't edit the comment: ");
+    async editComment(at, nodeId, body) {
+      await requireSignedIn(at.host);
+      return asAppError(() => repoPrs.editComment(at, nodeId, body), "GitHub couldn't edit the comment: ");
     },
-    async replyOnThread(host, threadId, body) {
-      await requireSignedIn(host);
-      await asAppError(() => repoPrs.replyOnThread(host, threadId, body), "GitHub couldn't reply on the thread: ");
+    async replyOnThread(at, threadId, body) {
+      await requireSignedIn(at.host);
+      await asAppError(() => repoPrs.replyOnThread(at, threadId, body), "GitHub couldn't reply on the thread: ");
     },
-    async resolveReviewThread(host, threadId) {
-      await requireSignedIn(host);
+    async resolveReviewThread(at, threadId) {
+      await requireSignedIn(at.host);
       try {
-        await api.graphql(host, RESOLVE_THREAD_MUTATION, { threadId });
+        await api.graphql(at, RESOLVE_THREAD_MUTATION, { threadId });
       } catch (error) {
         throw toAppError(error, "GitHub couldn't resolve the review thread: ");
       }
@@ -712,9 +760,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       await requireSignedIn(input.host);
       const [owner, name] = splitRepo(input.repo);
       return asAppError(async () => {
-        const parsed = EpicPrData.safeParse(
-          await api.graphql(input.host, EPIC_PR_QUERY, { owner, name, head: input.head }),
-        );
+        const parsed = EpicPrData.safeParse(await api.graphql(input, EPIC_PR_QUERY, { owner, name, head: input.head }));
         if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
         const repository = parsed.data.repository;
         const base = repository.defaultBranchRef?.name;
@@ -723,7 +769,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
         const open = repository.pullRequests.nodes.find((pr) => pr?.baseRefName === base);
         if (open) return { number: open.number, url: open.url, created: false };
         const created = CreatedPr.safeParse(
-          await api.graphql(input.host, CREATE_PR_MUTATION, {
+          await api.graphql(input, CREATE_PR_MUTATION, {
             input: {
               repositoryId: repository.id,
               baseRefName: base,
@@ -743,14 +789,14 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       const [owner, name] = splitRepo(ref.repo);
       return asAppError(async () => {
         const old = await reads.getPr(ref);
-        const parsed = EpicPrData.safeParse(await api.graphql(ref.host, EPIC_PR_QUERY, { owner, name, head }));
+        const parsed = EpicPrData.safeParse(await api.graphql(ref, EPIC_PR_QUERY, { owner, name, head }));
         if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
         const { repository } = parsed.data;
         const open = repository.pullRequests.nodes.find((pr) => pr?.baseRefName === old.baseRef);
         if (open) return { number: open.number, url: open.url, created: false };
         const carriesOn = `Carries on from #${old.number}, whose branch \`${old.headRef}\` is left as it is.`;
         const created = CreatedPr.safeParse(
-          await api.graphql(ref.host, CREATE_PR_MUTATION, {
+          await api.graphql(ref, CREATE_PR_MUTATION, {
             input: {
               repositoryId: repository.id,
               baseRefName: old.baseRef,
@@ -769,16 +815,16 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       await requireSignedIn(ref.host);
       const [owner, name] = splitRepo(ref.repo);
       await asAppError(async () => {
-        const parsed = PrId.safeParse(await api.graphql(ref.host, PR_ID_QUERY, { owner, name, number: ref.number }));
+        const parsed = PrId.safeParse(await api.graphql(ref, PR_ID_QUERY, { owner, name, number: ref.number }));
         if (!parsed.success) throw new Error("GitHub returned an unexpected PR shape");
-        await api.graphql(ref.host, UPDATE_PR_BODY_MUTATION, {
+        await api.graphql(ref, UPDATE_PR_BODY_MUTATION, {
           input: { pullRequestId: parsed.data.repository.pullRequest.id, body },
         });
       });
     },
     async getMilestone(ref) {
       const parsed = MilestoneJson.safeParse(
-        await api.rest(ref.host, `/repos/${encodedRepo(ref.repo)}/milestones/${ref.number}`),
+        await api.rest(ref, `/repos/${encodedRepo(ref.repo)}/milestones/${ref.number}`),
       );
       if (!parsed.success) throw new Error("GitHub's answer for the milestone wasn't in the expected shape");
       const milestone = parsed.data;
@@ -795,7 +841,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       const urls: string[] = [];
       // At most 1000: the import takes the first 50 and only counts the rest.
       for (let page = 1; page <= 10; page += 1) {
-        const body = await api.rest(ref.host, `${path}&per_page=100&page=${page}`);
+        const body = await api.rest(ref, `${path}&per_page=100&page=${page}`);
         const items = z.array(MilestoneIssueJson).safeParse(body);
         if (!items.success) throw new Error("GitHub's answer for the milestone's issues wasn't in the expected shape");
         urls.push(
@@ -813,7 +859,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       const urls: string[] = [];
       // GitHub serves at most 100 a page, and an issue holds at most 100 sub-issues.
       for (let page = 1; page <= 10; page += 1) {
-        const body = await api.rest(ref.host, `${path}?per_page=100&page=${page}`);
+        const body = await api.rest(ref, `${path}?per_page=100&page=${page}`);
         const items = z.array(SubIssueJson).safeParse(body);
         if (!items.success) throw new Error("GitHub's answer for the sub-issues wasn't in the expected shape");
         urls.push(...items.data.map((i) => i.html_url).filter((u) => /^https?:\/\//.test(u)));
