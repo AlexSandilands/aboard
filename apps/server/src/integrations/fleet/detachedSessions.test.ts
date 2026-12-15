@@ -117,13 +117,14 @@ describe("detachedSessionScript", () => {
   });
 });
 
-describe.skipIf(process.platform === "win32")("the token script under sh", () => {
+describe.skipIf(process.platform === "win32")("the session script under sh", () => {
   /**
-   * Runs the script for a fake `claude` that waits until it gets a signal, in a process group of its own as tmux's
-   * pane would, with a fake tmux and login shell that record their calls. `signal` goes to the whole group, as a
-   * Ctrl-C or a killed tmux session does, once the CLI runs.
+   * Runs the script for a fake CLI that waits until it gets a signal, in a process group of its own as tmux's pane
+   * would, with a fake tmux and login shell that record their calls. `signal` goes to the whole group, as a Ctrl-C or
+   * a killed tmux session does, once the CLI runs. (CI's Ubuntu runs it under dash, this computer's sh may be bash.)
    */
-  async function runScript(signal: NodeJS.Signals) {
+  async function runScript(signal: NodeJS.Signals, opts: { cli?: "claude" | "codex"; token?: string | null } = {}) {
+    const { cli = "claude", token = "t" } = opts;
     const home = mkdtempSync(join(tmpdir(), "detached-sh-"));
     const bin = join(home, ".local", "bin");
     mkdirSync(bin, { recursive: true });
@@ -132,14 +133,21 @@ describe.skipIf(process.platform === "win32")("the token script under sh", () =>
       writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
       chmodSync(join(bin, name), 0o755);
     };
-    // Like Claude Code, it quits by itself on a Ctrl-C.
-    fake("claude", `trap 'echo cli-quit >> ${log}; exit 0' INT\necho cli-ran >> ${log}\nwhile :; do sleep 0.05; done`);
+    // Like Claude Code, it quits by itself on a Ctrl-C. It notes the token Codex would read, to see it was set.
+    fake(
+      cli,
+      [
+        `trap 'echo cli-quit >> ${log}; exit 0' INT`,
+        `echo "cli-ran \${${BOARD_TOKEN_ENV}:-}" >> ${log}`,
+        "while :; do sleep 0.05; done",
+      ].join("\n"),
+    );
     fake("tmux", `echo "tmux $*" >> ${log}`);
-    fake("login-shell", `echo shell-left >> ${log}`);
+    fake("login-shell", `echo "shell-left \${${BOARD_TOKEN_ENV}:-}" >> ${log}`);
     const file = join(home, "session.sh");
     writeFileSync(
       file,
-      detachedSessionScript({ cwd: home, argv: [join(bin, "claude"), "go"], mcpUrl: "http://x/mcp", mcpToken: "t" }),
+      detachedSessionScript({ cwd: home, argv: [join(bin, cli), "go"], mcpUrl: "http://x/mcp", mcpToken: token }),
     );
     const child = spawn("sh", [file], {
       detached: true,
@@ -154,13 +162,29 @@ describe.skipIf(process.platform === "win32")("the token script under sh", () =>
     return { code: await exited, log: logged(), configWhileRunning, configAfter: existsSync(`${file}.mcp.json`) };
   }
 
-  it("goes on to mark the session ended and leave a shell after a Ctrl-C, with the token file gone", async () => {
+  it("goes on to mark the session ended and leave a shell after a Ctrl-C, with Claude Code's token file gone", async () => {
     const run = await runScript("SIGINT");
     expect(run.configWhileRunning).toBe(true);
     expect(run.log).toContain("cli-quit");
     expect(run.log).toContain("tmux set-option -q @ended 1");
     expect(run.log).toContain("shell-left");
     expect(run.configAfter).toBe(false);
+  });
+
+  it("does the same for Codex, with its token in the CLI's environment and not the shell left after it", async () => {
+    const run = await runScript("SIGINT", { cli: "codex", token: "s3cret" });
+    expect(run.log).toContain("cli-ran s3cret");
+    expect(run.log).toContain("cli-quit");
+    expect(run.log).toContain("tmux set-option -q @ended 1");
+    expect(run.log).toMatch(/^shell-left $/m);
+  });
+
+  it("does the same for a CLI on a runner with no token", async () => {
+    const run = await runScript("SIGINT", { token: null });
+    expect(run.configWhileRunning).toBe(false);
+    expect(run.log).toContain("cli-quit");
+    expect(run.log).toContain("tmux set-option -q @ended 1");
+    expect(run.log).toContain("shell-left");
   });
 
   it("removes the token file when its tmux session is killed", async () => {

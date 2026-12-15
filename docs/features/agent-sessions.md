@@ -570,7 +570,9 @@ where it is (`detached` in `sessionLaunch.ts`, `integrations/fleet/detachedSessi
   runner's server has a token (the desktop app's does), the token stays off the CLI's command line, which any local
   process can read: Codex reads it from `<PREFIX>_BOARD_TOKEN`, which the script sets and unsets once the CLI exits,
   and Claude Code from a `--mcp-config` file only the user can read, which the script writes beside itself and
-  removes once the CLI exits, or when the tmux session is killed while it runs. On Linux that runs inside `systemd-run --user --scope
+  removes once the CLI exits, or when the tmux session is killed while it runs. A Ctrl-C is left to the CLI (it
+  interrupts a Codex turn): the script traps it as a no-op, so in every `sh`, dash included, it still marks the
+  session ended and leaves a shell once the CLI is done. On Linux that runs inside `systemd-run --user --scope
   --collect`, so a tmux server it starts isn't in the runner service's control group and outlives its restarts and
   updates; without a user systemd it starts plainly and logs a warning. A failure removes the link again. The board's
   answer is `{detached: {machine, tmux}}` with `command`, `tmux attach -t <name>`.

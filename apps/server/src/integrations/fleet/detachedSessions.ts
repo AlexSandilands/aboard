@@ -120,11 +120,8 @@ export function detachedSessionScript(input: {
     secret && harness === "claude-code"
       ? [
           `mcp_config="$0.mcp.json"`,
-          // A tmux session killed while the CLI runs hangs up on this shell: the file goes then too. A Ctrl-C is the
-          // CLI's alone (Claude Code quits with two): trapped as a no-op, the shell goes on to mark the session ended
-          // and leave its shell, in every sh, rather than exiting (or dying, as dash would) once the CLI quits.
+          // A tmux session killed while the CLI runs hangs up on this shell: the file goes then too.
           `trap 'rm -f -- "$mcp_config"; exit 129' HUP TERM`,
-          "trap : INT",
           `(umask 077; printf '%s' ${decode(ownMcpConfig(input.mcpUrl, token))} > "$mcp_config") || exit 5`,
         ]
       : secret
@@ -135,11 +132,16 @@ export function detachedSessionScript(input: {
     `PATH=${EXTRA_PATH}:$PATH; export PATH`,
     `cd ${shQuote(input.cwd)} || exit 4`,
     ...keepToken,
+    // A Ctrl-C is the CLI's alone (it interrupts a Codex turn; Claude Code quits with two). Trapped as a no-op, this
+    // shell goes on to mark the session ended and leave its shell once the CLI is done, in every sh, rather than
+    // exiting with it (or dying at once, as dash does with SIGINT left as it was).
+    "trap : INT",
     [cli, ...(mcp ? [mcp] : []), ...args].join(" "),
+    "trap - INT",
     // The shell left for reading what the CLI printed doesn't keep the token.
     ...(secret
       ? harness === "claude-code"
-        ? [`rm -f -- "$mcp_config"`, "trap - HUP INT TERM"]
+        ? [`rm -f -- "$mcp_config"`, "trap - HUP TERM"]
         : [`unset ${BOARD_TOKEN_ENV}`]
       : []),
     `tmux set-option -q ${ENDED_OPTION} 1`,
