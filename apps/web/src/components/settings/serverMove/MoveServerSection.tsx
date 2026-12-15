@@ -43,7 +43,10 @@ import {
   machineChoices,
   moveActions,
   moveFraction,
+  namesOf,
   offersAlwaysOn,
+  platformName,
+  runnerLine,
   serverCounts,
   SIGN_IN_LABELS,
   signInOf,
@@ -135,7 +138,7 @@ function MachinePicker({
               {machine.why ??
                 (machine.host?.tailnetName
                   ? `On your tailnet as ${machine.host.tailnetName}`
-                  : `Runs the background service${machine.host ? ` on ${machine.host.platform}` : ""}`)}
+                  : `Runs the background service${machine.host ? ` on ${platformName(machine.host.platform)}` : ""}`)}
             </span>
           </button>
         );
@@ -143,6 +146,14 @@ function MachinePicker({
     </div>
   );
 }
+
+const BeforeTheMove = ({ before, command, after }: ReturnType<typeof beforeTheMove>) => (
+  <>
+    {before}
+    {command ? <code className="rounded bg-muted px-1 py-0.5 font-mono text-2xs select-all">{command}</code> : null}
+    {after}
+  </>
+);
 
 function SignInFields({
   form,
@@ -186,7 +197,7 @@ function SignInFields({
                 : "WorkOS AuthKit, with a client for the new address."}
         </Hint>
       </div>
-      <Field label="Its address" hint={beforeTheMove(form.kind, machine.host)}>
+      <Field label="Its address" hint={<BeforeTheMove {...beforeTheMove(form.kind, machine.host)} />}>
         {(id) => (
           <Input
             id={id}
@@ -299,6 +310,8 @@ function MoveServerDialog({
   const [where, setWhere] = useState<Where>("machine");
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [form, setForm] = useState<SignInForm | null>(null);
+  // Whether the owner has typed in a sign-in field, not just picked a kind: until then a missing email isn't an error.
+  const [typed, setTyped] = useState(false);
   const [typedUrl, setTypedUrl] = useState("");
   // The first machine that can take it, until the owner picks another.
   const picked = machines.find((m) => m.id === pickedId) ?? machines.find((m) => m.why === null) ?? null;
@@ -325,8 +338,7 @@ function MoveServerDialog({
       },
     );
   };
-  const problem =
-    checked && "problem" in checked && (where === "address" ? typedUrl : signIn?.publicUrl) ? checked.problem : null;
+  const problem = checked && "problem" in checked && (where === "address" ? typedUrl : typed) ? checked.problem : null;
   return (
     <Dialog open onOpenChange={(next) => !next && !start.isPending && onClose()}>
       <DialogPopup className="max-w-lg">
@@ -371,6 +383,7 @@ function MoveServerDialog({
                   onPick={(machine) => {
                     setPickedId(machine.id);
                     setForm(null);
+                    setTyped(false);
                     start.reset();
                   }}
                 />
@@ -379,6 +392,7 @@ function MoveServerDialog({
                     form={signIn}
                     machine={picked}
                     onChange={(next) => {
+                      if (next.kind === signIn.kind) setTyped(true);
                       setForm(next);
                       start.reset();
                     }}
@@ -459,13 +473,7 @@ function Runners({ move }: { move: ServerMoveView }) {
               )}
             />
             <span className="font-medium">{runner.name}</span>
-            <span className="text-muted-foreground">
-              {runner.connected
-                ? "connected there"
-                : runner.state === "moved"
-                  ? "took the new address, not connected yet"
-                  : (runner.why ?? (runner.state === "unreached" ? "wasn't connected" : "didn't take the new address"))}
-            </span>
+            <span className="text-muted-foreground">{runnerLine(runner)}</span>
           </li>
         ))}
       </ul>
@@ -833,7 +841,7 @@ export function AlwaysOnOffer() {
       <SettingsRow
         id="integrations.fleet.always-on"
         title="Put your server on an always-on machine"
-        description={`Your server runs on this computer, so your boards stop when it sleeps. ${names.join(", ")} can run it instead, with every board, device and machine.`}
+        description={`Your server runs on this computer, so your boards stop when it sleeps. ${namesOf(names, "disjunction")} can run it instead, with every board, device and machine.`}
         control={
           <Button
             size="sm"

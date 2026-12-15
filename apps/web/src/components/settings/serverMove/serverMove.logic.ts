@@ -7,6 +7,7 @@ import {
   type ServerMoveSignIn,
   type ServerMoveSignInKind,
   type ServerMoveStage,
+  type ServerMoveRunnerView,
   type ServerMoveView,
 } from "@repo/contracts";
 
@@ -93,12 +94,33 @@ export function signInOf(form: SignInForm): { signIn: ServerMoveSignIn } | { pro
   return { signIn: { ...base, oidc: null, workos: null } };
 }
 
-/** What the owner has to do on the machine before the move, for the sign-in they picked. */
-export function beforeTheMove(kind: NewSignInKind, host: Pick<ServerMoveHostInfo, "port"> | null): string {
+/**
+ * What the owner has to do on the machine before the move, for the sign-in they picked: a command to run there, with
+ * the words around it, or only words.
+ */
+export function beforeTheMove(
+  kind: NewSignInKind,
+  host: Pick<ServerMoveHostInfo, "port"> | null,
+): { before: string; command: string | null; after: string } {
   const port = host?.port ?? DEFAULT_CORTEX_PORT;
-  if (kind === "tailscale") return `On that machine, run \`tailscale serve --bg ${port}\` so your tailnet reaches it.`;
-  return `Put a proxy with https at that address in front of port ${port} on that machine.`;
+  if (kind === "tailscale") {
+    return {
+      before: "On that machine, run ",
+      command: `tailscale serve --bg ${port}`,
+      after: " so your tailnet reaches it.",
+    };
+  }
+  return {
+    before: `Put a proxy with https at that address in front of port ${port} on that machine.`,
+    command: null,
+    after: "",
+  };
 }
+
+const PLATFORMS: Record<string, string> = { linux: "Linux", darwin: "macOS", win32: "Windows" };
+
+/** A machine's platform as people write it. */
+export const platformName = (platform: string): string => PLATFORMS[platform] ?? platform;
 
 /** The machines that can take the server now, first, then the rest with why not. */
 export function machineChoices(preview: Pick<ServerMovePreview, "machines">): ServerMoveMachine[] {
@@ -198,13 +220,27 @@ export function moveActions(move: Pick<ServerMoveView, "stage">): ServerMoveActi
   };
 }
 
+/** "nuc", "nuc and pi", "nuc, pi and laptop". */
+export const namesOf = (names: string[], type: "conjunction" | "disjunction" = "conjunction"): string =>
+  new Intl.ListFormat("en", { type }).format(names);
+
+/** A machine's line under Machines, after its name. A machine that wasn't connected says so in its own words:
+ * its error names the machine again ("pi isn't connected."). */
+export function runnerLine(runner: Pick<ServerMoveRunnerView, "state" | "why" | "connected">): string {
+  if (runner.connected) return "connected there";
+  if (runner.state === "moved") return "took the new address, not connected yet";
+  if (runner.state === "unreached") return "wasn't connected";
+  if (!runner.why) return "didn't take the new address";
+  return `didn't take the new address: ${runner.why.charAt(0).toLowerCase()}${runner.why.slice(1)}`;
+}
+
 /** What still needs the owner's eye before they finish: runners that didn't connect, and their own sign-in there. */
 export function verifyProblems(move: Pick<ServerMoveView, "runners" | "ownerSignedIn">): string[] {
   const problems: string[] = [];
   const away = move.runners.filter((r) => !r.connected);
   if (away.length > 0) {
     problems.push(
-      `${away.map((r) => r.name).join(", ")} ${away.length === 1 ? "hasn't" : "haven't"} connected to the new host yet.`,
+      `${namesOf(away.map((r) => r.name))} ${away.length === 1 ? "hasn't" : "haven't"} connected to the new host yet.`,
     );
   }
   if (!move.ownerSignedIn) problems.push("You haven't signed in on the new host yet.");

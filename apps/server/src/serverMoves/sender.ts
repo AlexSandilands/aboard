@@ -627,7 +627,14 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const moved = await repointMachines(host, dataOf(recordOf(id)).address!, {
       only: (machine) => machine.id !== own?.id,
     });
-    save(id, { stage: "verifying", runners: moved.map((m) => ({ ...m, connected: false })), progress: null });
+    const address = dataOf(recordOf(id)).address!;
+    save(id, {
+      stage: "verifying",
+      runners: moved.map((m) => ({ ...m, connected: false })),
+      // A machine that didn't take the new address joins it as any machine does.
+      connectCommand: moved.some((m) => m.state !== "moved") ? connectCommandFor(address) : null,
+      progress: null,
+    });
     await verify(id);
   }
 

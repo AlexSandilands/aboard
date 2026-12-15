@@ -196,6 +196,8 @@ describe("moving the whole server to another Cortex", () => {
     const verifying = await until(atOld, "verifying");
     await fresh.restarted();
     expect(verifying.runners).toEqual([expect.objectContaining({ name: "engine", state: "unreached" })]);
+    // The one that wasn't told joins the new host by hand.
+    expect(verifying.connectCommand).toContain(`connect ${fresh.now().server.url}`);
 
     // The old one's boards are archived, as moved to the new address.
     const oldBoards = old.now().host.list();

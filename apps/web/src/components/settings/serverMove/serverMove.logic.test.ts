@@ -8,9 +8,11 @@ import {
   moveActions,
   moveFraction,
   offersAlwaysOn,
+  platformName,
   serverCounts,
   signInOf,
   stageLine,
+  runnerLine,
   verifyProblems,
 } from "./serverMove.logic";
 
@@ -91,11 +93,19 @@ describe("signInOf", () => {
 
 describe("beforeTheMove", () => {
   it("gives the tailscale serve line for the machine's port", () => {
-    expect(beforeTheMove("tailscale", { port: 4400 })).toContain("tailscale serve --bg 4400");
+    expect(beforeTheMove("tailscale", { port: 4400 })).toMatchObject({ command: "tailscale serve --bg 4400" });
   });
 
   it("asks for a proxy for the rest", () => {
-    expect(beforeTheMove("passkey", { port: 4400 })).toContain("port 4400");
+    const proxy = beforeTheMove("passkey", { port: 4400 });
+    expect(proxy.command).toBeNull();
+    expect(proxy.before).toContain("port 4400");
+  });
+});
+
+describe("platformName", () => {
+  it("writes the platforms as people do, and leaves others as they are", () => {
+    expect(["linux", "darwin", "win32", "freebsd"].map(platformName)).toEqual(["Linux", "macOS", "Windows", "freebsd"]);
   });
 });
 
@@ -157,5 +167,20 @@ describe("a move under way", () => {
       "You haven't signed in on the new host yet.",
     ]);
     expect(verifyProblems({ runners: runners.slice(0, 1), ownerSignedIn: true })).toEqual([]);
+    const two = [...runners, { name: "pi", state: "moved" as const, why: null, connected: false }];
+    expect(verifyProblems({ runners: two, ownerSignedIn: true })).toEqual([
+      "laptop and pi haven't connected to the new host yet.",
+    ]);
+  });
+});
+
+describe("runnerLine", () => {
+  it("doesn't name an unreached machine twice, and puts a refusal's reason after what happened", () => {
+    expect(runnerLine({ state: "unreached", why: "pi isn't connected.", connected: false })).toBe("wasn't connected");
+    expect(runnerLine({ state: "refused", why: "Its version can't follow a move: update it", connected: false })).toBe(
+      "didn't take the new address: its version can't follow a move: update it",
+    );
+    expect(runnerLine({ state: "moved", why: null, connected: true })).toBe("connected there");
+    expect(runnerLine({ state: "moved", why: null, connected: false })).toBe("took the new address, not connected yet");
   });
 });
