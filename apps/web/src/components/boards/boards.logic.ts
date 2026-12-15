@@ -1,5 +1,5 @@
 // What the web app makes of the server's boards (docs/features/boards.md#the-web-app).
-import { nextBoardColor, type BoardList, type ListedBoard } from "@repo/contracts";
+import { nextBoardColor, type BoardList, type BoardMove, type ListedBoard } from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { dayLabel } from "../settings/devices/devices.logic";
 
@@ -53,8 +53,27 @@ export function boardFacts(board: ListedBoard, locale?: string): string[] {
     ...(board.taskCount === null ? [] : [taskCountLabel(board.taskCount)]),
     `Created ${dayLabel(board.createdAt, locale)}`,
     board.lastUsedAt ? `Last used ${formatRelativeTimeLabel(board.lastUsedAt)}` : "Not used yet",
-    ...(board.archivedAt ? [`Archived ${dayLabel(board.archivedAt, locale)}`] : []),
+    ...(board.moved
+      ? [board.moved.state === "moving" ? `Moving to ${board.moved.to}` : `Moved to ${board.moved.to}`]
+      : board.archivedAt
+        ? [`Archived ${dayLabel(board.archivedAt, locale)}`]
+        : []),
   ];
+}
+
+/** Where a moved board went: a link when it is an address, else the computer's name. */
+export const movedHref = (to: string): string | null => (/^https?:\/\//i.test(to) ? to : null);
+
+/** What the banner and the Boards page say of a board a move archived. */
+export function movedLine(moved: BoardMove, locale?: string): string {
+  return moved.state === "moving"
+    ? `Being moved to ${moved.to}. Nothing on it can be changed until the move ends.`
+    : `Moved to ${moved.to} on ${dayLabel(moved.at, locale)}. This copy is read-only: use the board there.`;
+}
+
+/** Asked before a moved board is turned back on: the two copies go their own ways from then. */
+export function movedRestoreWarning(moved: BoardMove): string {
+  return `This board moved to ${moved.to}. Turned back on, it carries on from where it was when it moved, and changes on either copy don't reach the other. Sail starts paused.`;
 }
 
 /** Where its files are: on this computer, or on the cloud server at `host`. */
@@ -75,12 +94,14 @@ export interface BoardActions {
 export function boardActions(board: ListedBoard, { boards, current, canManage }: BoardList): BoardActions {
   const others = boards.some(({ id, state }) => id !== board.id && state !== "archived");
   const archived = board.state === "archived";
+  // One that is leaving is the move's until it ends: Cancel it on the move screen.
+  const moving = board.moved?.state === "moving";
   return {
     open: board.id !== current && board.error === null,
     archive: canManage && board.state === "open" && others,
-    restore: canManage && archived,
+    restore: canManage && archived && !moving,
     retry: canManage && board.state === "failed",
-    delete: canManage && board.state !== "open" && others,
+    delete: canManage && board.state !== "open" && others && !moving,
   };
 }
 

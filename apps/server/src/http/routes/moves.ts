@@ -66,7 +66,7 @@ function registerComputerRoutes(app: Hono, server: BoardScope): void {
   app.use(`${LOCAL_MOVES_PATH}/*`, async (c, next) => {
     if (c.req.method === "GET" || c.req.method === "HEAD") return next();
     if (c.req.header("origin") === undefined) {
-      return forbidden(c, "Only the user moves a board, in Settings under Board, Data");
+      return forbidden(c, "Only the user moves a board, in Settings under Integrations, Boards");
     }
     return next();
   });

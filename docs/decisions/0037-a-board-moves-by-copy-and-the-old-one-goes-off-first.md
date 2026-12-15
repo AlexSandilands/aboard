@@ -24,8 +24,8 @@ Cortex.
 
 - **A move copies a board to a new board on the other server**, in either direction, and then turns the old one off. It
   never writes into a board that is there, or merges two.
-- **The computer starts it and makes every call**, from a page of its own board (Settings › Board › Data › **Move
-  board**), whichever way the board goes. Cortex answers.
+- **The computer starts it and makes every call**, from a page of its own board (Settings › Integrations › Boards ›
+  **Move board**), whichever way the board goes. Cortex answers.
 - **The old copy is always turned off.** It stays as an archived, read-only board that says where it went, or is deleted
   when the owner switched **Delete the old board** on. It is deleted only after the new one is checked.
 - **The owner can turn an archived copy back on**, after a warning that the two boards will no longer match. Sail is
