@@ -36,7 +36,7 @@ const FIRST_BOARDS_FILES = [
   "worktrees",
   "repos",
   "backup",
-  "machine-tokens.json",
+  // Not machine-tokens.json: the machines are the server's (ADR 0037).
   "instance-id",
 ];
 

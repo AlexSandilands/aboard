@@ -4,6 +4,7 @@ import type { PriceListState } from "../integrations/modelPrices.ts";
 import type { ServerData } from "../services/core.ts";
 import type { AppSignInCodes } from "../services/appSignIn.ts";
 import type { FailureLimit } from "../services/failureLimit.ts";
+import type { SharedMachines } from "./machines.ts";
 
 // What a board knows of the server it is on (ADR 0033). A board needs none of it to do its own work; what has to look
 // across boards goes through `AppContext.server`, which a runner and a test of one board have none of.
@@ -71,6 +72,8 @@ export interface BoardScope extends ServerData {
   failedSignIns: FailureLimit;
   appSignIns: AppSignInCodes;
   priceList: PriceListState;
+  /** The server's machines, which work for every board here (ADR 0037). */
+  machines: SharedMachines;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
 }

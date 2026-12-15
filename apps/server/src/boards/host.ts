@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   boardBasePath,
@@ -37,6 +37,8 @@ import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
 import { boardConfig, boardFolder, removeBoardFiles } from "./folders.ts";
+import { boardLabel } from "./label.ts";
+import { createSharedMachines, type MachineBoard } from "./machines.ts";
 import { createMirror, takeIn } from "./mirror.ts";
 import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
@@ -180,6 +182,23 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     return record?.first && record.archivedAt === null ? "" : boardBasePath(id);
   };
 
+  const machineBoards = (): MachineBoard[] => running().map(({ record, ctx }) => ({ id: record.id, ctx }));
+  const machines = createSharedMachines({
+    store,
+    homeDir: inMemory ? null : config.homeDir,
+    boardFolders: () => records().map((record) => dirname(boardConfig(config, record).dbPath)),
+    running: machineBoards,
+    boardOfDevice(deviceId) {
+      const boardId = store.devices.get(deviceId)?.boardId;
+      return machineBoards().find((board) => board.id === boardId) ?? null;
+    },
+    identityOf: ({ id, ctx }) => ({
+      instanceId: ctx.instanceId,
+      name: boardLabel(ctx.services.settings.get().machineName, scope(id)),
+    }),
+    log,
+  });
+
   const usedAt = new Map<string, number>();
   const scope = (id: string): BoardScope => ({
     boardId: id,
@@ -232,6 +251,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     failedSignIns,
     appSignIns,
     priceList,
+    machines,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -274,6 +294,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       ctx = createContext(boards, overrides, scope(record.id));
       // Behind the refusals: whatever writes without asking first is stopped by the database.
       if (record.archivedAt !== null) ctx.db.exec("PRAGMA query_only = ON");
+      // Machines added or removed while it was archived, couldn't be opened or wasn't made yet.
+      else machines.follow({ id: record.id, ctx });
       showHostedRunner(ctx);
       return { id: record.id, ctx, error: null, fetch: deps.app(ctx), stop: null };
     } catch (cause) {
@@ -403,7 +425,11 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     several: () => records().filter((b) => b.archivedAt === null).length > 1,
     fetchOf: (id) => runtimes.get(id)?.fetch ?? null,
-    boardOfCredential: (token) => store.devices.get(token.split(".")[0]!)?.boardId ?? null,
+    // One whose board is archived works for the others (ADR 0037).
+    boardOfCredential: (token) => {
+      const boardId = store.devices.get(token.split(".")[0]!)?.boardId;
+      return running().some(({ record }) => record.id === boardId) ? (boardId ?? null) : null;
+    },
     boardOfJoinCode: (code) => running().find(({ ctx }) => ctx.services.joinCodes.issued(code))?.record.id ?? null,
 
     create: ({ name, color }, from) =>
@@ -535,8 +561,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         if (record.first) mirror.flush();
         store.write(() => {
           store.boards.delete(record, new Date().toISOString());
-          // Its machines have nothing to connect to any more.
-          store.devices.deleteOfBoard(id);
+          store.machines.forgetBoard(id);
+          // Its machines work for the other boards too, with the same credentials.
+          if (machines.ready()) store.devices.moveOfBoard(id, defaultId());
+          else store.devices.deleteOfBoard(id);
         });
         // By git, so that their repositories don't keep the branches for folders that are gone. The branches stay.
         for (const path of worktrees) {
@@ -577,6 +605,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       mirror.flush();
       for (const close of closing) close();
       for (const runtime of runtimes.values()) shut(runtime);
+      machines.connections.close();
       store.close();
     },
   };
@@ -632,6 +661,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const failed = records().find((b) => b.archivedAt === null) ?? records()[0]!;
       throw runtimes.get(failed.id)?.cause ?? new Error("No board could be opened");
     }
+    const firstCtx = first ? runtimes.get(first.id)?.ctx : null;
+    const readable = [...runtimes.values()].flatMap(({ id, ctx }) => (ctx ? [{ id, ctx }] : []));
+    machines.takeIn(readable, first && firstCtx ? { id: first.id, ctx: firstCtx } : null);
     mirror.changed();
   }
 

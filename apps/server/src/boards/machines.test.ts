@@ -1,0 +1,220 @@
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { DEVICES_PATH, type AddDeviceResult, type Machine } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AppContext } from "../app.ts";
+import type { Config } from "../config.ts";
+import { openDatabase } from "../db/database.ts";
+import { createFleetRepo, type MachineRecord } from "../db/repos/fleet.ts";
+import { createSql } from "../db/repos/sql.ts";
+import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
+import { createFleetSecrets, fleetSecretsPath } from "../integrations/fleetSecrets.ts";
+import { startServer, type RunningServer } from "../server.ts";
+import { withoutProcesses } from "../test/harness.ts";
+import { serverConfig } from "../test/serverConfig.ts";
+import { SERVER_DB_FILE } from "./onDisk.ts";
+import { openServerStore } from "./store.ts";
+import { rmSync } from "node:fs";
+
+// The machines of a server with several boards (ADR 0037): one list, one connection, a store for each board there.
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
+});
+
+const quiet = { warn: () => {}, info: () => {} };
+
+async function start(config: Partial<Config>): Promise<RunningServer> {
+  const full = serverConfig(config);
+  const server = await startServer(
+    full,
+    withoutProcesses({
+      log: quiet,
+      runnerHost: { outward: { fileCheckMs: 50, retryDelay: (failures) => (failures > 100 ? 60_000 : 100) } },
+    }),
+  );
+  let closed = false;
+  cleanups.push(async () => {
+    if (!closed) await server.close();
+    if (!config.homeDir) rmSync(full.homeDir, { recursive: true, force: true });
+  });
+  const close = server.close.bind(server);
+  server.close = () => {
+    closed = true;
+    return close();
+  };
+  return server;
+}
+
+async function credential(board: RunningServer, name = "engine"): Promise<AddDeviceResult> {
+  const res = await fetch(`${board.url}${DEVICES_PATH}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "runner", name }),
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()) as AddDeviceResult;
+}
+
+const until = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 10_000, interval: 25 });
+const machinesOn = (ctx: AppContext): Machine[] => ctx.integrations.fleet.list().machines;
+const boardCtx = (server: RunningServer, id: string): AppContext =>
+  server.boards!.readable().find((b) => b.id === id)!.ctx;
+/** The runner's store of a board, by the board's id; its own first store for null. */
+const storeOf = (runner: RunningServer, boardId: string | null): AppContext =>
+  runner.contexts().find((ctx) => (ctx.config.basePath ?? "") === (boardId ? `/b/${boardId}` : ""))!;
+
+const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+
+describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
+  it("works for every board over one connection, each with a store of its own there", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const machine = await until(() => {
+      const [found] = machinesOn(main);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    // The same machine, by the same id, which the other board reaches over the same connection.
+    await until(() => expect(machinesOn(other)[0]).toMatchObject({ id: machine.id, connection: "connected" }));
+    expect(server.boards!.readable().map((b) => b.ctx.services.fleet.list().length)).toEqual([1, 1]);
+
+    const handOver = async (ctx: AppContext, title: string) => {
+      const project = ctx.services.projects.create({ title: "Errands" });
+      const task = ctx.services.tasks.create({ projectId: project.id, title, plan });
+      await ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
+      return task;
+    };
+    const ours = await handOver(main, "For the home board");
+    const theirs = await handOver(other, "For the side board");
+
+    // Each in the store of its own board, and in no other.
+    const first = storeOf(runner, null);
+    const sides = storeOf(runner, side);
+    expect(first.services.tasks.summary(ours.id).title).toBe("For the home board");
+    expect(sides.services.tasks.summary(theirs.id).title).toBe("For the side board");
+    expect(() => first.services.tasks.summary(theirs.id)).toThrow("not found");
+    expect(() => sides.services.tasks.summary(ours.id)).toThrow("not found");
+    // Both numbered the same way there, which only the store each is in tells apart.
+    expect(ours.number).toBe(theirs.number);
+  });
+
+  it("is removed from every board when one removes it, which gives its tasks back there too", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const machine = await until(() => {
+      const [found] = machinesOn(other);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    const project = other.services.projects.create({ title: "Errands" });
+    const task = other.services.tasks.create({ projectId: project.id, title: "Held there", plan });
+    await other.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    expect(other.services.holds.forMachine(machine.id)).toHaveLength(1);
+
+    await main.integrations.fleet.remove(machine.id);
+    expect(machinesOn(main)).toEqual([]);
+    expect(machinesOn(other)).toEqual([]);
+    expect(other.services.holds.forMachine(machine.id)).toEqual([]);
+    expect(server.boards!.readable().every((b) => b.ctx.services.fleet.list().length === 0)).toBe(true);
+  });
+
+  it("puts every board's machines on the server's list at the upgrade, each still known by the board it was paired with", async () => {
+    const config = serverConfig();
+    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    let server = await start({ homeDir: config.homeDir, dbPath: config.dbPath });
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const homeId = server.ctx.instanceId;
+    const sideId = boardCtx(server, side).instanceId;
+    await server.close();
+
+    // As a version before this left them: each board with a machine of its own, both called engine with prefix E, and
+    // the side board's token in its own folder.
+    const row = (instanceId: string): MachineRecord => ({
+      id: randomUUID(),
+      instanceId,
+      name: "engine",
+      prefix: "E",
+      prefixFixed: true,
+      routes: [{ kind: "direct", url: "http://127.0.0.1:1" }],
+      version: null,
+      protocolVersion: null,
+      platform: null,
+      logins: null,
+      lastSeenAt: null,
+      disconnectedAt: null,
+      note: null,
+      timeZone: null,
+      replacedAt: null,
+      createdAt: new Date().toISOString(),
+    });
+    const ours = row(randomUUID());
+    const theirs = row(randomUUID());
+    const sideDb = join(config.homeDir, "boards", side, "data.sqlite");
+    for (const [path, machine] of [
+      [config.dbPath, ours],
+      [sideDb, theirs],
+    ] as const) {
+      const db = openDatabase(path);
+      createFleetRepo(createSql(db)).insert(machine);
+      db.close();
+    }
+    createFleetSecrets(fleetSecretsPath(dirname(sideDb))).set(theirs.instanceId, {
+      token: "side-token",
+      tokenId: "t1",
+      pairedAt: new Date().toISOString(),
+    });
+    const list = openServerStore(join(config.homeDir, SERVER_DB_FILE));
+    list.settings.delete("machinesTakenIn");
+    list.close();
+
+    server = await start({ homeDir: config.homeDir, dbPath: config.dbPath });
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const listed = (ctx: AppContext) =>
+      ctx.services.fleet
+        .list()
+        .map((m) => ({ id: m.id, name: m.name, prefix: m.prefix }))
+        .toSorted((a, b) => a.id.localeCompare(b.id));
+    // Both on both boards, by the same ids. Two machines can't share a name; each board keeps its own prefix.
+    expect(listed(main).map((m) => m.id)).toEqual(listed(other).map((m) => m.id));
+    expect(
+      listed(main)
+        .map((m) => m.name)
+        .toSorted(),
+    ).toEqual(["engine", "engine 2"]);
+    expect(main.services.fleet.get(ours.id).prefix).toBe("E");
+    expect(other.services.fleet.get(theirs.id).prefix).toBe("E");
+    expect(main.services.fleet.get(theirs.id).prefix).not.toBe("E");
+    expect(other.services.fleet.get(ours.id).prefix).not.toBe("E");
+    // Each still knows the server by the board it was paired with, which reaches it as before; the other under its id.
+    const { machines } = main.server!;
+    expect(machines.identityFor(theirs.instanceId, { instanceId: homeId, name: "x" }).instanceId).toBe(sideId);
+    expect(machines.addressOn(ours.instanceId, { id: home, instanceId: homeId })).toBe("");
+    expect(machines.addressOn(ours.instanceId, { id: side, instanceId: sideId })).toBe(`/b/${side}`);
+    expect(machines.addressOn(theirs.instanceId, { id: side, instanceId: sideId })).toBe("");
+    // The side board's token is the server's now.
+    expect(machines.secrets.get(theirs.instanceId)?.token).toBe("side-token");
+  });
+});

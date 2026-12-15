@@ -71,6 +71,7 @@ import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecuto
 import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
+import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import type { RunnerScope } from "../runner/types.ts";
 import { createFleetSecrets, createMemoryFleetSecrets, type FleetSecrets } from "./fleetSecrets.ts";
@@ -191,7 +192,8 @@ export interface IntegrationDeps {
     | "otherBackupRemote"
     | "readOnly"
     | "listCopyProblem"
-  >;
+  > &
+    Partial<Pick<BoardScope, "machines">>;
   /** A store's view of the runner it is in (runner/stores.ts); none for a board. */
   runner?: RunnerScope;
 }
@@ -818,22 +820,31 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  // On a server with several boards the machines are the server's: one token or credential and one connection each,
+  // whichever board uses them (ADR 0037).
+  const shared = deps.server?.machines;
   const fleetSecrets =
     overrides.fleet?.secrets ??
+    shared?.secrets ??
     (deps.config.fleetSecretsPath ? createFleetSecrets(deps.config.fleetSecretsPath) : createMemoryFleetSecrets());
-  const thisBoard = () => ({
-    instanceId: deps.config.instanceId,
-    name: boardLabel(deps.services().settings.get().machineName, deps.server),
-  });
-  const connections = createMachineConnections({
-    board: thisBoard,
-    active: (deviceId) => deps.services().devices.active(deviceId),
-    readDescriptor,
-    admit: (device, descriptor) => fleet.admit(device, descriptor),
-    joined: (device, descriptor) => fleet.joined(device, descriptor),
-    heartbeat: (deviceId) => fleet.heartbeat(deviceId),
-    ...(overrides.log ? { log: overrides.log } : {}),
-  });
+  const thisBoard = (instanceId?: string) => {
+    const own = {
+      instanceId: deps.config.instanceId,
+      name: boardLabel(deps.services().settings.get().machineName, deps.server),
+    };
+    return shared ? shared.identityFor(instanceId, own) : own;
+  };
+  const connections =
+    shared?.connections ??
+    createMachineConnections({
+      board: () => thisBoard(),
+      active: (deviceId) => deps.services().devices.active(deviceId),
+      readDescriptor,
+      admit: (device, descriptor) => fleet.admit(device, descriptor),
+      joined: (device, descriptor) => fleet.joined(device, descriptor),
+      heartbeat: (deviceId) => fleet.heartbeat(deviceId),
+      ...(overrides.log ? { log: overrides.log } : {}),
+    });
   const contact = createMachineContact({
     services: deps.services,
     ...overrides.fleet?.contact,
@@ -846,6 +857,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bus: deps.bus,
     secrets: fleetSecrets,
     connections,
+    ownsConnections: !shared,
+    ...(shared && deps.server
+      ? {
+          addressOn: (machine: MachineRecord) =>
+            shared.addressOn(machine.instanceId, { id: deps.server!.boardId, instanceId: deps.config.instanceId }),
+        }
+      : {}),
     client: createFleetClient({
       secrets: fleetSecrets,
       connections,

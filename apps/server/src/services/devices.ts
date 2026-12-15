@@ -71,10 +71,14 @@ function accessKeyOf(
   return key?.kind === "access" && key.expiresAt > now.toISOString() ? { ...device, secretHash } : null;
 }
 
-/** `boardId` is this board, which a machine's credential is for; null on a server with no list of boards. */
+/**
+ * `boardId` is this board, which a machine's credential is for; null on a server with no list of boards. Once the
+ * machines are the server's (`machinesShared`, ADR 0037), a machine's credential is for every board, and `boardId` only
+ * says where it was made.
+ */
 export function createDevicesService(
   core: Pick<Core, "server" | "now">,
-  { boardId = null }: { boardId?: string | null } = {},
+  { boardId = null, machinesShared = () => false }: { boardId?: string | null; machinesShared?: () => boolean } = {},
 ): DevicesService {
   const { devices: repo, connectors, write } = core.server;
   const current = (record: DeviceRecord | null): record is DeviceRecord =>
@@ -132,13 +136,13 @@ export function createDevicesService(
     list: () => repo.list().filter(current).map(deviceOf),
     ofAnotherBoard: (id) => {
       const made = repo.get(id)?.boardId ?? null;
-      return made !== null && made !== boardId;
+      return made !== null && made !== boardId && !machinesShared();
     },
     madeFor: (id) => repo.get(id)?.instanceId ?? null,
     ofInstance: (instanceId) =>
       repo
         .list()
-        .filter((d) => d.instanceId === instanceId && d.boardId === boardId && current(d))
+        .filter((d) => d.instanceId === instanceId && (d.boardId === boardId || machinesShared()) && current(d))
         .map(deviceOf),
 
     rename(id, name) {

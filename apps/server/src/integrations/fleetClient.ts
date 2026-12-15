@@ -67,8 +67,8 @@ export interface MachineTarget {
 
 export interface FleetClientDeps {
   secrets: FleetSecrets;
-  /** Who this board is, sent when pairing. */
-  board: () => PairedBoard;
+  /** Who this board is to the machine with this instance id, sent when pairing. */
+  board: (instanceId: string) => PairedBoard;
   fetch?: typeof fetch;
   /** The connections machines opened to this board; without it there are none. */
   connections?: Pick<MachineConnections, "request">;
@@ -305,7 +305,7 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
       const { origin, descriptor } = await reach(url);
       if (expectedInstanceId) requireMachine(descriptor, expectedInstanceId, origin);
       requireCompatible(descriptor);
-      const input: PairMachineInput = { code, board: deps.board() };
+      const input: PairMachineInput = { code, board: deps.board(descriptor.instanceId) };
       const res = await send(origin, FLEET_PAIR_PATH, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -330,7 +330,9 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
     async request(target, path, init = {}, options = {}) {
       // As the runner will read it: `/fleet/../api/board` is not a machine path, and a token goes to no other.
       const { pathname, search, host } = new URL(path, "http://machine.invalid");
-      if (host !== "machine.invalid" || !(pathname.startsWith("/fleet/") || pathname === FLEET_UPDATE_PATH)) {
+      // A board's store there has its own address in front (ADR 0037).
+      const { path: onBoard } = splitBoardPath(pathname);
+      if (host !== "machine.invalid" || !(onBoard.startsWith("/fleet/") || onBoard === FLEET_UPDATE_PATH)) {
         throw new Error(`${path} is not a machine API path`);
       }
       // The machine opened a connection of its own with its credential, so there is no token to send over it.

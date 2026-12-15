@@ -67,6 +67,8 @@ export interface FleetDeps {
   open: OpenRoute;
   /** The connections machines opened to this board (ADR 0027). */
   connections: MachineConnections;
+  /** False when they are the server's, shared by its boards (ADR 0037): stopping this board leaves them open. */
+  ownsConnections?: boolean;
   spawnSsh?: SpawnSsh;
   /**
    * Check each connected machine's ssh login every few minutes by itself. Off where background work is (tests, the
@@ -167,6 +169,16 @@ export interface FleetIntegration {
    * without a machine in each. Null clears it.
    */
   demoReport(id: string, report: DemoMachineReport | null): Machine;
+  /**
+   * Another board here changed the server's machine `id`, or it connected there (ADR 0037): its link starts again
+   * when its routes or name changed, else checks them now, and the page is told.
+   */
+  machinesChanged(id: string): void;
+  /**
+   * Another board here removed the server's machine `id`: this board lets go of it as `remove` does, without telling
+   * the machine, which that board did.
+   */
+  dropHere(id: string): void;
   start(): void;
   stop(): void;
 }
@@ -181,6 +193,8 @@ export type DemoMachineReport = Partial<
 
 interface Live {
   link: MachineLink;
+  /** The routes and name the link was made with, to tell whether a change needs a new one. */
+  shape: string;
   status: MachineStatus | null;
   /** The update last asked for, as the runner answered: all that is known of it while the protocols differ. */
   update: MachineUpdateState | null;
@@ -287,8 +301,24 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
   const fleet = () => deps.services().fleet;
   /** The path of a call for this board's store on the machine. What is the machine's is never a board's. */
-  const addressed = (machine: MachineRecord, path: string): string =>
-    MACHINE_WIDE_PATHS.has(path.split("?")[0]!) ? path : `${deps.addressOn?.(machine) ?? ""}${path}`;
+  const addressed = (machine: MachineRecord, path: string): string => {
+    if (MACHINE_WIDE_PATHS.has(path.split("?")[0]!)) return path;
+    const why = notForThisBoard(machine);
+    if (why) throw new AppError("CONFLICT", why);
+    return `${deps.addressOn?.(machine) ?? ""}${path}`;
+  };
+  /**
+   * Why the machine can't work for this board, which it reaches under the board's own address: it runs a version from
+   * before a machine had a store for each board, and works for the board it was paired with only. Null when it can,
+   * or isn't known yet.
+   */
+  const notForThisBoard = (machine: MachineRecord): string | null => {
+    if (!deps.addressOn?.(machine)) return null;
+    const capabilities = live.get(machine.id)?.capabilities;
+    return capabilities && !capabilities.includes("boards")
+      ? `${machine.name} runs a version that works for one board only, the one it was paired with. Update it to work for this board too.`
+      : null;
+  };
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
   const targetOf = (machine: MachineRecord, url: string): MachineTarget => ({ instanceId: machine.instanceId, url });
 
@@ -428,7 +458,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     entry.capabilities = descriptor.capabilities;
     entry.updatesWithApp = descriptor.updatesWithApp;
     let status: MachineStatus | null = null;
-    if (found.state === "connected" && descriptor.capabilities.includes("status")) {
+    if (found.state === "connected" && descriptor.capabilities.includes("status") && !notForThisBoard(machine)) {
       try {
         const res = await deps.client.request(targetOf(machine, url), addressed(machine, FLEET_STATUS_PATH));
         status = res.ok ? (MachineStatus.safeParse(await res.json().catch(() => null)).data ?? null) : null;
@@ -517,9 +547,12 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     entry?.sshAbort?.abort();
   }
 
+  const shapeOf = (machine: MachineRecord): string => JSON.stringify([machine.routes, machine.name]);
+
   function startLink(machine: MachineRecord): void {
     closeLink(live.get(machine.id));
     const entry: Live = {
+      shape: shapeOf(machine),
       status: null,
       ssh: null,
       sshRunning: null,
@@ -703,6 +736,19 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     if (name !== device.name) deps.services().devices.rename(device.id, name);
     revokeEarlier(device, descriptor.instanceId, []);
     return machine;
+  }
+
+  /** What `remove` does on this board, once the machine is unpaired and its link closed. */
+  function forgetHere(machine: MachineRecord): void {
+    const { id } = machine;
+    // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
+    for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
+    // What waited for those tasks (an archive, a delete, a move) is due now, not at some later, unrelated pass.
+    deps.services().heldIntents.applyDue();
+    // And its runs going as the board last heard: nothing will end them now.
+    deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
+    fleet().remove(id);
+    changed();
   }
 
   function heartbeat(deviceId: string): void {
@@ -910,13 +956,27 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       for (const { id: deviceId } of deps.services().devices.ofInstance(machine.instanceId)) {
         revokeDevice(deviceId, "The board removed this machine.");
       }
-      // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
-      for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
-      // What waited for those tasks (an archive, a delete, a move) is due now, not at some later, unrelated pass.
-      deps.services().heldIntents.applyDue();
-      // And its runs going as the board last heard: nothing will end them now.
-      deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
-      fleet().remove(id);
+      forgetHere(machine);
+    },
+
+    dropHere(id) {
+      const machine = fleet()
+        .list()
+        .find((m) => m.id === id);
+      if (!machine) return;
+      closeLink(live.get(id));
+      live.delete(id);
+      forgetHere(machine);
+    },
+
+    machinesChanged(id) {
+      const machine = fleet()
+        .list()
+        .find((m) => m.id === id);
+      if (!machine) return;
+      const entry = live.get(id);
+      if (started && (!entry || entry.shape !== shapeOf(machine))) startLink(machine);
+      else void entry?.link.check().catch(() => {});
       changed();
     },
 
@@ -1049,7 +1109,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     waitFor: (id, project) => machineWait(compose(fleet().get(id)), project, providersInUse(deps.services())),
 
-    can: (id, capability) => live.get(id)?.capabilities?.includes(capability) ?? null,
+    can(id, capability) {
+      const machine = fleet()
+        .list()
+        .find((m) => m.id === id);
+      if (machine && notForThisBoard(machine)) return false;
+      return live.get(id)?.capabilities?.includes(capability) ?? null;
+    },
     // A machine with no link yet gets one with its first request.
     comingUp: (id) => (live.get(id)?.link.state().connection ?? "connecting") === "connecting",
 
@@ -1076,7 +1142,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       started = false;
       for (const entry of live.values()) closeLink(entry);
       live.clear();
-      deps.connections.close();
+      if (deps.ownsConnections !== false) deps.connections.close();
     },
   };
 }

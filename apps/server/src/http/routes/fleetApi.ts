@@ -103,6 +103,7 @@ const CAPABILITIES: MachineCapability[] = [
   "reassign",
   "projectWork",
   "detachedSessions",
+  "boards",
 ];
 
 /**

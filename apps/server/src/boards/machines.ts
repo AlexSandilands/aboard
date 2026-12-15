@@ -1,0 +1,227 @@
+import { existsSync } from "node:fs";
+import type { PairedBoard } from "@repo/contracts";
+import type { AppContext } from "../app.ts";
+import type { MachineRecord } from "../db/repos/fleet.ts";
+import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
+import { createMachineConnections, type MachineConnections } from "../integrations/fleet/connections.ts";
+import { readDescriptor } from "../integrations/fleetClient.ts";
+import {
+  createFleetSecrets,
+  createMemoryFleetSecrets,
+  fleetSecretsPath,
+  type FleetSecrets,
+} from "../integrations/fleetSecrets.ts";
+import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
+import type { ServerStore } from "./store.ts";
+
+// The machines of a server with several boards (ADR 0037). A machine is the server's: one list in server.sqlite, one
+// credential or token, one connection, and it works for every board. Each board keeps a row of its own with the same id
+// in its `fleet` table, which its held tasks, its sync position and its runs point at, and which has what it last heard
+// from the machine and the prefix it numbers its tasks there with. What is the server's is written by whichever board
+// changed it, then copied to the others here.
+
+/** Set once every board's machines are on the server's list. */
+const TAKEN_IN_KEY = "machinesTakenIn";
+
+/** A board that runs, as the list of machines needs it. */
+export interface MachineBoard {
+  id: string;
+  ctx: AppContext;
+}
+
+export interface SharedMachines {
+  /**
+   * Who the server is to a machine: the board it first joined or paired with, whose id it keeps. `board` is who to be to
+   * a machine that isn't on the list yet: the board it is joining or pairing with now.
+   */
+  identityFor(instanceId: string | null | undefined, board: PairedBoard): PairedBoard;
+  /**
+   * What goes in front of a board's calls to the machine: nothing for the board it knows the server by, which has the
+   * store it always had there, and `/b/<board id>` for every other.
+   */
+  addressOn(instanceId: string, board: { id: string; instanceId: string }): string;
+  secrets: FleetSecrets;
+  connections: MachineConnections;
+  /** A board wrote these machines (null: removed it): the list and every other board that runs follow. */
+  changedOn(
+    board: { id: string; instanceId: string },
+    machines: ReadonlyArray<{ id: string; record: MachineRecord | null }>,
+  ): void;
+  /** A board that is about to run takes the list as it is now. */
+  follow(board: MachineBoard): void;
+  /**
+   * Puts the machines of every board that can be read on the list, once, and every board that runs follows it. Boards
+   * open after that follow it as they open.
+   */
+  takeIn(boards: readonly MachineBoard[], firstBoard: MachineBoard | null): void;
+  /** Whether the list is the machines' place yet. Before, a board keeps its own. */
+  ready(): boolean;
+}
+
+export interface SharedMachinesDeps {
+  store: ServerStore;
+  /** The data dir; null keeps the tokens in memory. */
+  homeDir: string | null;
+  /** Each board's folder, for the tokens it kept before machines were the server's. */
+  boardFolders: () => string[];
+  /** The boards that run now. */
+  running: () => MachineBoard[];
+  /** The board a machine's credential was made on, if it runs. */
+  boardOfDevice: (deviceId: string) => MachineBoard | null;
+  /** Who a board is to a machine that joins it: its id, and its machine name with the board's after it. */
+  identityOf: (board: MachineBoard) => PairedBoard;
+  log?: Logger;
+}
+
+const sameShared = (a: SharedMachineFields, b: SharedMachineFields): boolean =>
+  JSON.stringify(sharedFieldsOf(a)) === JSON.stringify(sharedFieldsOf(b));
+
+export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
+  const log = deps.log ?? console;
+  const { store } = deps;
+  const repo = store.machines;
+  const secrets = deps.homeDir ? createFleetSecrets(fleetSecretsPath(deps.homeDir)) : createMemoryFleetSecrets();
+
+  const identityFor = (instanceId: string | null | undefined, board: PairedBoard): PairedBoard => {
+    const knownAs = instanceId ? repo.byInstance(instanceId)?.knownAs : undefined;
+    if (!knownAs || knownAs === board.instanceId) return board;
+    const known = deps.running().find((b) => b.ctx.instanceId === knownAs);
+    // Its name changes nothing there but what it shows.
+    return known ? deps.identityOf(known) : { instanceId: knownAs, name: board.name };
+  };
+
+  const anyBoard = (deviceId: string): MachineBoard => {
+    const board = deps.boardOfDevice(deviceId) ?? deps.running()[0];
+    if (!board) throw new Error("No board here runs, so no machine can connect.");
+    return board;
+  };
+  const connections = createMachineConnections({
+    board: (device, descriptor) => identityFor(descriptor.instanceId, deps.identityOf(anyBoard(device.id))),
+    active: (deviceId) => anyBoard(deviceId).ctx.services.devices.active(deviceId),
+    readDescriptor,
+    admit: (device, descriptor) => anyBoard(device.id).ctx.integrations.fleet.admit(device, descriptor),
+    joined(device, descriptor) {
+      const home = anyBoard(device.id);
+      home.ctx.integrations.fleet.joined(device, descriptor);
+      // The others use the connection from now on too.
+      const id = repo.byInstance(descriptor.instanceId)?.id;
+      if (!id) return;
+      for (const board of deps.running()) {
+        if (board.id !== home.id) board.ctx.integrations.fleet.machinesChanged(id);
+      }
+    },
+    heartbeat(deviceId) {
+      for (const { ctx } of deps.running()) ctx.integrations.fleet.heartbeat(deviceId);
+    },
+    log,
+  });
+
+  /** Copies the list's machine into a board, which takes it up. */
+  const mirrorInto = (board: MachineBoard, machine: ServerMachineRecord): void => {
+    try {
+      board.ctx.services.fleet.mirror(machine);
+      board.ctx.integrations.fleet.machinesChanged(machine.id);
+    } catch (error) {
+      log.warn(`[fleet] board ${board.id} couldn't take up ${machine.name}: ${messageOf(error)}`);
+    }
+  };
+  const dropFrom = (board: MachineBoard, id: string): void => {
+    try {
+      board.ctx.integrations.fleet.dropHere(id);
+    } catch (error) {
+      log.warn(`[fleet] board ${board.id} couldn't let go of machine ${id}: ${messageOf(error)}`);
+    }
+  };
+
+  /** Puts a board's row on the list, or brings the list's in line with it; the list's record, or null when unchanged. */
+  const put = (record: MachineRecord, knownAs: string): ServerMachineRecord | null => {
+    const listed = repo.get(record.id);
+    if (listed && sameShared(listed, record)) return null;
+    const next: ServerMachineRecord = {
+      ...sharedFieldsOf(record),
+      prefix: listed?.prefix ?? record.prefix,
+      knownAs: listed?.knownAs ?? knownAs,
+    };
+    store.write(() => repo.put(next));
+    return next;
+  };
+
+  const shared: SharedMachines = {
+    identityFor,
+    addressOn: (instanceId, board) => {
+      const knownAs = repo.byInstance(instanceId)?.knownAs;
+      return knownAs === undefined || knownAs === board.instanceId ? "" : `/b/${board.id}`;
+    },
+    secrets,
+    connections,
+
+    changedOn({ id: boardId, instanceId }, machines) {
+      if (!shared.ready()) return;
+      for (const { id, record } of machines) {
+        if (record) {
+          // A machine new to the list was told this board's id, as it joined or paired with it.
+          const next = put(record, instanceId);
+          if (!next) continue;
+          for (const board of deps.running()) if (board.id !== boardId) mirrorInto(board, next);
+        } else if (repo.get(id)) {
+          store.write(() => repo.delete(id));
+          for (const board of deps.running()) if (board.id !== boardId) dropFrom(board, id);
+        }
+      }
+    },
+
+    follow(board) {
+      if (!shared.ready()) return;
+      const listed = repo.all();
+      const ids = new Set(listed.map((m) => m.id));
+      for (const machine of listed) mirrorInto(board, machine);
+      // Removed while the board was archived or couldn't be opened.
+      for (const machine of board.ctx.services.fleet.list()) if (!ids.has(machine.id)) dropFrom(board, machine.id);
+    },
+
+    takeIn(boards, firstBoard) {
+      if (shared.ready()) return;
+      const ordered = firstBoard ? [firstBoard, ...boards.filter((b) => b.id !== firstBoard.id)] : boards;
+      store.write(() => {
+        for (const board of ordered) {
+          for (const machine of board.ctx.services.fleet.list()) {
+            const listed = repo.byInstance(machine.instanceId);
+            if (listed) {
+              // A second board's row for a machine that works for the first: it can't have worked for this one.
+              if (listed.id !== machine.id) {
+                log.warn(`[fleet] ${machine.name} was on two boards; it stays the ${listed.name} of the first`);
+              }
+              continue;
+            }
+            const taken = new Set(repo.all().map((m) => m.name.toLowerCase()));
+            let name = machine.name;
+            for (let n = 2; taken.has(name.toLowerCase()); n++)
+              name = `${machine.name.slice(0, 80 - ` ${n}`.length)} ${n}`;
+            repo.put({ ...sharedFieldsOf(machine), name, prefix: machine.prefix, knownAs: board.ctx.instanceId });
+          }
+        }
+        store.settings.set(TAKEN_IN_KEY, true);
+      });
+      // Each board kept the tokens of its own machines.
+      for (const folder of deps.boardFolders()) {
+        const path = fleetSecretsPath(folder);
+        if (!deps.homeDir || folder === deps.homeDir || !existsSync(path)) continue;
+        try {
+          const theirs = createFleetSecrets(path);
+          for (const machine of repo.all()) {
+            const token = theirs.get(machine.instanceId);
+            if (token && !secrets.get(machine.instanceId)) secrets.set(machine.instanceId, token);
+          }
+        } catch (error) {
+          log.warn(`[fleet] couldn't read the machine tokens in ${folder}: ${messageOf(error)}`);
+        }
+      }
+      const count = repo.all().length;
+      if (count > 0) logInfo(log, "fleet", `${count} machine${count === 1 ? "" : "s"} now work for every board here`);
+      for (const board of deps.running()) shared.follow(board);
+    },
+
+    ready: () => store.settings.get(TAKEN_IN_KEY) === true,
+  };
+  return shared;
+}

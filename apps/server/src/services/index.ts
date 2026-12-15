@@ -56,7 +56,8 @@ import type { FailureLimit } from "./failureLimit.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
 import { createWorkPlacesService } from "./workPlaces.ts";
-import { createFleetService } from "./fleet.ts";
+import { createFleetService, shareMachineChanges } from "./fleet.ts";
+import type { SharedMachines } from "../boards/machines.ts";
 import { createReplacementsService } from "./replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
 import { createPlans, type PlansModule } from "./plans.ts";
@@ -156,6 +157,8 @@ export interface ServiceDeps {
     agentsElsewhere: () => number;
     /** The wrong join codes every board here counts together. */
     wrongCodes: FailureLimit;
+    /** The server's machines, which work for every board here (ADR 0037). */
+    machines?: Pick<SharedMachines, "changedOn" | "ready">;
   };
   /** The repository a folder's `origin` names, read on the spot; a runner uses it for projects made there. */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
@@ -368,8 +371,16 @@ export function createServices(deps: ServiceDeps): Services {
   projects.update = rearmingVariables(updateProject, (_id, input) => input.variables !== undefined);
   settings.update = rearmingVariables(updateSettings, (input) => input.automationVariables !== undefined);
 
-  const devices = createDevicesService(core, { boardId: shared?.boardId ?? null });
+  const devices = createDevicesService(core, {
+    boardId: shared?.boardId ?? null,
+    machinesShared: () => shared?.machines?.ready() ?? false,
+  });
   const fleet = createFleetService(core);
+  const sharedMachines = shared?.machines;
+  if (sharedMachines)
+    shareMachineChanges(core, (machines) =>
+      sharedMachines.changedOn({ id: shared.boardId, instanceId: deps.instanceId ?? "" }, machines),
+    );
   const joinCodes = createJoinCodesService(core, {
     devices,
     fleet,

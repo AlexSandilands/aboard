@@ -103,6 +103,16 @@ export const MachineCapability = z.enum([
    * (docs/features/agent-sessions.md#started-by-a-cloud-board).
    */
   "detachedSessions",
+  /**
+   * Keeps a store for each board of the server it works for, and takes a call under `/b/<board id>/` to that board's
+   * (ADR 0037). Without it a machine works for the board it was paired with only.
+   */
+  "boards",
+  /**
+   * `/fleet/boards*`: lists the boards stored on that machine itself and lets the server's owner make, rename,
+   * archive, restore and delete them there (ADR 0037).
+   */
+  "manageBoards",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

@@ -78,6 +78,8 @@ interface Served {
   start(): void;
   /** Stops the work and closes the databases. */
   close(): void;
+  /** Ends the connections machines opened that are the server's and not one board's (ADR 0037). */
+  endConnections?(): void;
   contexts: () => AppContext[];
   ctx(): AppContext;
   boards: Boards | null;
@@ -171,6 +173,7 @@ export async function startServer(
             outward?.close();
             integrations.stop();
           }
+          served.endConnections?.();
           removeServerFile(runtime.homeDir);
           server.close(() => {
             served.close();
@@ -277,6 +280,7 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     fetch: createFront(host, withWeb),
     start: host.start,
     close: host.close,
+    endConnections: () => host.scope(host.defaultId()).machines.connections.close(),
     contexts: host.contexts,
     ctx: current,
     boards: host,

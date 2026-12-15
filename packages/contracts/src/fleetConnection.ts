@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { splitBoardPath } from "./boards.ts";
 import { FLEET_JOIN_PATH } from "./fleetJoin.ts";
 import { FLEET_DESCRIPTOR_PATH, FLEET_UPDATE_PATH, PairedBoard } from "./fleet.ts";
 
@@ -73,10 +74,12 @@ export type MachineFrame = z.infer<typeof MachineFrame>;
  * What a machine answers over the connection: the Fleet calls, who it is and its update. Not pairing, which is for a board
  * that has no credential yet, and nothing of the runner's own API. `pathname` as a URL parser gives it, without `..`.
  */
-export const servedOverConnection = (pathname: string): boolean =>
-  (pathname.startsWith("/fleet/") && pathname !== FLEET_CONNECT_PATH && pathname !== FLEET_JOIN_PATH) ||
-  pathname === FLEET_DESCRIPTOR_PATH ||
-  pathname === FLEET_UPDATE_PATH;
+export const servedOverConnection = (pathname: string): boolean => {
+  const { board, path } = splitBoardPath(pathname);
+  const fleetCall = path.startsWith("/fleet/") && path !== FLEET_CONNECT_PATH && path !== FLEET_JOIN_PATH;
+  // A call for one board's store there has the board's id in front (ADR 0037); who it is and its update are the machine's.
+  return board ? fleetCall : fleetCall || path === FLEET_DESCRIPTOR_PATH || path === FLEET_UPDATE_PATH;
+};
 
 // --- The machine's own side: `<id>-server connect`, and what its local API says of it ---
 
