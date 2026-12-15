@@ -16,11 +16,91 @@ You need three things:
 
 1. **An address with https**, which Railway gives you and [Tailscale](#over-tailscale) or [Caddy](#public-https-with-caddy)
    can give a machine of yours.
-2. **A [WorkOS](https://workos.com) account**, which is what signs you in, with a passkey.
+2. **A way to sign in**: [passkeys](#passkeys) the server keeps itself, your [tailnet login](#tailscale), an
+   [OpenID Connect](#openid-connect) provider you already use, or a [WorkOS](#workos) account.
 3. **A backup**: a bucket in any S3-compatible storage, a [private GitHub repository](#backing-up-to-github), or both.
    Without one, a lost disk is a lost board.
 
 ## Sign-in
+
+Choose how you sign in with `ABOARD_SIGN_IN`. Whichever you choose, only you get in.
+
+| `ABOARD_SIGN_IN` | You sign in with | Needs |
+| ---------------- | ---------------- | ----- |
+| `passkey` | A passkey the server keeps, on your phone, laptop or security key | Nothing else: no account anywhere |
+| `tailscale` | Your tailnet login, on a device in your tailnet | The server on a machine of yours, behind `tailscale serve` |
+| `oidc` | An OpenID Connect provider you already use: Google, Authentik, Pocket ID, Keycloak… | An app registered with it |
+| `workos` (unset) | [WorkOS](https://workos.com): a passkey, or a code by email | A WorkOS account |
+
+Every way needs these too, and the server names whatever is missing when it doesn't start:
+
+| Variable | Value |
+| -------- | ----- |
+| `ABOARD_PUBLIC_URL` | `https://<address>`, the address you open it at. The server answers at that one only. Not needed on Railway |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. The button and `.railway/railway.ts` make one for you |
+| `ABOARD_PROXY` | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
+
+**Settings → Integrations → Devices** says which way the server uses. To change it, change the variables and start the
+server again.
+
+### Passkeys
+
+Set `ABOARD_SIGN_IN=passkey`. Nothing else: the server keeps your passkeys itself.
+
+The first one is added with a link only the server's machine can make. Once the server is up, run on that machine:
+
+- with Docker: `docker compose exec cortex node /app/entrypoint.mjs sign-in setup`
+- on Railway: `railway ssh`, then `node /app/entrypoint.mjs sign-in setup`
+- installed with the app: `aboard-server sign-in setup`
+
+It prints a link. Open it on the device that is to keep the passkey, within 30 minutes; it works once. Your device asks
+you to unlock it, and you are signed in. Add more passkeys (your phone, a second laptop, a security key) in
+**Settings → Integrations → Devices**, under **Passkeys**, so that losing one device doesn't lock you out.
+
+If you lose every passkey, run the same command again: whoever can run commands on the server's machine is its owner.
+
+A passkey belongs to the address it was made at. If the server moves to another address, add your passkeys again there.
+
+### Tailscale
+
+For a server on a machine of yours that you open from your other devices over your tailnet. `tailscale serve` tells the
+server who is asking, and only your login is let in.
+
+```sh
+ABOARD_SIGN_IN=tailscale
+ABOARD_OWNER_EMAIL=you@github     # your tailnet login, as the Tailscale admin console shows it
+ABOARD_PROXY=tailscale
+ABOARD_BIND=loopback
+ABOARD_PUBLIC_URL=https://<machine>.<tailnet>.ts.net
+```
+
+The server has to be reachable through `tailscale serve` and nothing else, so it listens on the machine's loopback only.
+With Docker, that means the host's network: in `compose.yaml`, replace `ports` with `network_mode: host`. Then
+[`tailscale serve`](#over-tailscale) as below.
+
+Funnel and tagged devices carry no login, so they can't sign in. To shut a device out, remove it from your tailnet.
+
+### OpenID Connect
+
+Register an app with your provider (a "web application" or "confidential client"):
+
+- **Redirect URI:** `https://<address>/auth/callback`
+- **Scopes:** `openid` and `email`
+
+Then:
+
+| Variable | Value |
+| -------- | ----- |
+| `ABOARD_SIGN_IN` | `oidc` |
+| `ABOARD_OIDC_ISSUER` | The provider's issuer URL: `https://accounts.google.com`, or your Authentik application's, such as `https://auth.example.com/application/o/aboard/` |
+| `ABOARD_OIDC_CLIENT_ID` | The app's client ID |
+| `ABOARD_OIDC_CLIENT_SECRET` | The app's client secret |
+| `ABOARD_OWNER_EMAIL` | Your email address there. It has to be verified with the provider; nobody else is let in |
+
+The server reads the provider's settings from `<issuer>/.well-known/openid-configuration`, so the issuer has to be
+exactly what the provider calls itself. It asks you to sign in again each time, where the provider allows it.
+
+### WorkOS
 
 In the [WorkOS dashboard](https://dashboard.workos.com), with your server's address in place of `<address>`:
 
@@ -31,16 +111,14 @@ In the [WorkOS dashboard](https://dashboard.workos.com), with your server's addr
    `https://<address>/auth/sign-in` as the initiate login URI.
 4. Copy the **API key** (`sk_…`) and the **client ID** (`client_…`).
 
-The server gets them as variables, and doesn't start until it has them all:
-
 | Variable | Value |
 | -------- | ----- |
 | `ABOARD_WORKOS_API_KEY` | The API key |
 | `ABOARD_WORKOS_CLIENT_ID` | The client ID |
 | `ABOARD_OWNER_EMAIL` | Your email address in WorkOS. Nobody else is let in |
-| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. The button and `.railway/railway.ts` make one for you |
-| `ABOARD_WORKOS_REDIRECT_URL` | `https://<address>/auth/callback`. Not needed on Railway |
-| `ABOARD_PROXY` | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
+
+A server set up before `ABOARD_PUBLIC_URL` existed has `ABOARD_WORKOS_REDIRECT_URL` (`https://<address>/auth/callback`)
+instead, which still works.
 
 ## Railway
 
@@ -48,10 +126,13 @@ The server gets them as variables, and doesn't start until it has them all:
 
 1. Click the button. Fill in the WorkOS API key and client ID and your email address, and deploy.
 2. Open the service's **Settings → Networking** and copy its address.
-3. Add that address to WorkOS ([Sign-in](#sign-in), step 3).
+3. Add that address to WorkOS ([WorkOS](#workos), step 3).
 4. In the service's **Backups** tab, check that the **Daily** schedule is on, or switch it on. That is what you
    [go back to an earlier day](#going-back-to-an-earlier-time) with.
 5. Open the address and sign in.
+
+To sign in with [passkeys](#passkeys) or [OpenID Connect](#openid-connect) instead of WorkOS, set `ABOARD_SIGN_IN` and
+that way's variables under **Variables** (the WorkOS ones can then stay empty), and redeploy.
 
 The template sets up the server, a volume at `/data` and a bucket for the backups. The rest comes from Railway.
 
@@ -61,17 +142,17 @@ The template sets up the server, a volume at `/data` and a bucket for the backup
   1. In a checkout, after `pnpm install`: `railway login`, `railway init`, `railway config plan` to see what it makes, then
      `railway config apply`. The first deployment fails, since it has no address and no keys yet.
   2. Under the service's **Settings → Networking**, click **Generate Domain** with port 4319, and add the address to WorkOS
-     ([Sign-in](#sign-in), step 3).
-  3. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL`, then click
-     **Deploy**. A deployment keeps the address it started with, so after changing the domain, **Redeploy**.
+     ([WorkOS](#workos), step 3).
+  3. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL` (or
+     [another way's](#sign-in) variables), then click **Deploy**. A deployment keeps the address it started with, so after changing the domain, **Redeploy**.
 - **By hand.** Make a service from the Docker image, attach a volume at `/data`, set `PORT` to `4319`, set the health check
   path to `/api/health`, generate a domain with port 4319, then set the [sign-in variables](#sign-in), the cookie secret too, and deploy. For backups,
   switch on the **Daily** schedule in the service's **Backups** tab, add a bucket to the project, and set the
   [bucket variables](#backups), each as a reference to the bucket's own (`${{<bucket>.ACCESS_KEY_ID}}`). Set
   `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to `30`, so that the last changes reach the bucket when the server stops.
 
-With a domain of your own, set `ABOARD_WORKOS_REDIRECT_URL` to `https://<your domain>/auth/callback` yourself. The server
-answers at one address only.
+With a domain of your own, set `ABOARD_PUBLIC_URL` to `https://<your domain>` yourself (or, with WorkOS set up before it,
+`ABOARD_WORKOS_REDIRECT_URL` to `https://<your domain>/auth/callback`). The server answers at one address only.
 
 ## Any machine with Docker
 
@@ -93,13 +174,13 @@ volumes:
 and the settings beside it as `cortex.env`, which holds secrets, so keep it to yourself (`chmod 600 cortex.env`):
 
 ```sh
-ABOARD_WORKOS_API_KEY=sk_…
-ABOARD_WORKOS_CLIENT_ID=client_…
-ABOARD_WORKOS_REDIRECT_URL=https://<address>/auth/callback
-ABOARD_OWNER_EMAIL=you@example.com
+ABOARD_SIGN_IN=passkey
+ABOARD_PUBLIC_URL=https://<address>
 ABOARD_COOKIE_SECRET=<openssl rand -base64 32>
 ABOARD_PROXY=tailscale
 ```
+
+That signs you in with [passkeys](#passkeys); for [another way](#sign-in), add its variables instead.
 
 Then `docker compose up -d`. `docker compose ps` says `healthy` once it answers, and `docker compose logs cortex` says why
 when it doesn't.
@@ -116,8 +197,9 @@ Only your own devices can reach the server, and nothing is open to the internet.
 tailscale serve --bg 4319
 ```
 
-It prints the address, `https://<machine>.<tailnet>.ts.net`. Use that one in `ABOARD_WORKOS_REDIRECT_URL` and in WorkOS,
-with `ABOARD_PROXY=tailscale`. WorkOS never connects to the server, so it needn't be able to reach it.
+It prints the address, `https://<machine>.<tailnet>.ts.net`. Use that one as `ABOARD_PUBLIC_URL`, with
+`ABOARD_PROXY=tailscale`. To sign in with your tailnet login, see [Tailscale](#tailscale); passkeys, an OpenID Connect
+provider and WorkOS work here too, and none of them needs to reach the server.
 
 ### Public https with Caddy
 
@@ -136,7 +218,7 @@ volumes:
   caddy:
 ```
 
-Set `ABOARD_PROXY=caddy` and `ABOARD_WORKOS_REDIRECT_URL=https://board.example.com/auth/callback`. `cortex` no longer
+Set `ABOARD_PROXY=caddy` and `ABOARD_PUBLIC_URL=https://board.example.com`. `cortex` no longer
 needs its `ports`, as Caddy reaches it inside Docker. A Caddy you already run works the same:
 `reverse_proxy 127.0.0.1:4319` in the site's block.
 
@@ -243,6 +325,10 @@ there.
   stay in the Fleet; to take it off the board, **Remove** it there.
 - **Sign out all other browsers** is for a lost phone or a borrowed computer. Your agents and machines stay connected.
 - Look through the list after [going back to an earlier backup](#going-back-to-an-earlier-time): what you revoked since then is let in again.
+
+With [passkey sign-in](#passkeys), the page also lists your **Passkeys**. **Add a passkey** adds one on the device you are
+using, or on a phone or security key it offers; rename one so you know which is which, and **Revoke** one you no longer
+have. The last one can't be revoked, so that you can always sign in.
 
 ## Connecting a machine
 

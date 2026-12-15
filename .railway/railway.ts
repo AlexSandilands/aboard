@@ -13,10 +13,15 @@ const PORT = "4319";
  * a variable it neither has nor ignores.
  */
 const BY_HAND = [
+  "SIGN_IN",
+  "PUBLIC_URL",
   "WORKOS_API_KEY",
   "WORKOS_CLIENT_ID",
   "OWNER_EMAIL",
   "WORKOS_REDIRECT_URL",
+  "OIDC_ISSUER",
+  "OIDC_CLIENT_ID",
+  "OIDC_CLIENT_SECRET",
   "BUCKET_PATH",
   "BUCKET_PATH_STYLE",
 ].map(brandEnv);

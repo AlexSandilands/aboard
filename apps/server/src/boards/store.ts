@@ -1,6 +1,7 @@
 import { transaction, type Db } from "../db/database.ts";
 import { createBoardsRepo, type BoardsRepo } from "../db/repos/boards.ts";
 import { createConnectorAccessRepo, type ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
+import { createPasskeysRepo } from "../db/repos/passkeys.ts";
 import { createDevicesRepo, type DevicesRepo } from "../db/repos/devices.ts";
 import { createMovesRepo, type MovesRepo } from "../db/repos/moves.ts";
 import { createProjectMovesRepo, type ProjectMovesRepo } from "../db/repos/projectMoves.ts";
@@ -38,6 +39,7 @@ export function openServerStore(path: string): ServerStore {
     boards: createBoardsRepo(sql),
     devices: createDevicesRepo(sql, { inServer: true }),
     connectors: createConnectorAccessRepo(sql),
+    passkeys: createPasskeysRepo(sql),
     settings: createSettingsRepo(sql),
     secrets: createSecretsRepo(sql),
     machines: createServerMachinesRepo(sql),
