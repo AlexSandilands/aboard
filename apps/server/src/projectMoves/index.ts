@@ -22,6 +22,7 @@ import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { collectProject, type ProjectRows, type Row } from "./collect.ts";
+import { pointerOf } from "./pointers.ts";
 import { flagsOff, lostLinks, named, planMove, planRefusals, type MovePlan } from "./plan.ts";
 import { loadInto, removeFrom, switchesTurned, type MoveSides } from "./write.ts";
 
@@ -627,32 +628,6 @@ function otherTasks(db: Db, rows: ProjectRows): (id: string) => Row | undefined 
     ]),
   );
   return (id) => found.get(id);
-}
-
-/** A board's pointer to where a task that moved away went, by its id or its number there. */
-export function pointerOf(db: Db, ref: string): MovedAway | null {
-  const text = ref.trim();
-  const byId = db.prepare("SELECT * FROM moved_tasks WHERE task_id = ?").get(text) as Row | undefined;
-  let row = byId;
-  if (!row) {
-    const match = /^#?([A-Za-z][A-Za-z0-9]{0,2}?)?(\d+)$/.exec(text);
-    if (match) {
-      row = db
-        .prepare("SELECT * FROM moved_tasks WHERE number_prefix = ? AND number = ?")
-        .get((match[1] ?? "").toUpperCase(), Number(match[2])) as Row | undefined;
-    }
-  }
-  if (!row) return null;
-  return {
-    taskId: String(row.task_id),
-    number: Number(row.number),
-    numberPrefix: String(row.number_prefix),
-    title: String(row.title),
-    board: { id: String(row.to_board_id), name: String(row.to_board_name) },
-    toNumber: Number(row.to_number),
-    toNumberPrefix: String(row.to_number_prefix),
-    at: String(row.moved_at),
-  };
 }
 
 /** Why a project id names nothing here because it moved away: a sentence, or null. */

@@ -36,6 +36,8 @@ const TABLES = [
   "suggestions",
   "task_transfers",
   "applied_transfers",
+  "project_moves",
+  "moved_tasks",
   ...TASK_BUNDLE_TABLES,
   "logbook_entries",
   // After tasks: a board run's row names its task.
@@ -61,6 +63,8 @@ const rowsByTable = (dump: BoardDump): Record<Table, BackupRow[]> => ({
   suggestions: dump.suggestions,
   task_transfers: dump.task_transfers,
   applied_transfers: dump.applied_transfers,
+  project_moves: dump.project_moves,
+  moved_tasks: dump.moved_tasks,
   plan_phases: dump.tasks.flatMap((b) => b.plan_phases),
   plan_steps: dump.tasks.flatMap((b) => b.plan_steps),
   task_links: dump.tasks.flatMap((b) => b.task_links),

@@ -13,9 +13,12 @@ import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
 import { openDatabase } from "../db/database.ts";
 import { dumpBoard } from "../services/backup/dump.ts";
+import { readDumpDir, writeDumpDir } from "../services/backup/files.ts";
+import { loadDump } from "../services/backup/restore.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { MOVED_TABLES } from "./collect.ts";
 import { SimulatedCrash, type MovePoint } from "./index.ts";
+import { pointerOf } from "./pointers.ts";
 import { TABLE_RULES } from "./tables.ts";
 
 const TIMEOUT = { timeout: 60_000 };
@@ -423,6 +426,47 @@ describe("moving a project to another board", () => {
       ]);
       // The board it left keeps its own automation.
       expect(count(A.db, "SELECT count(*) AS n FROM sail_custom")).toBe(1);
+    },
+    TIMEOUT.timeout,
+  );
+});
+
+describe("a moved project and the backup", () => {
+  it(
+    "keeps the pointers in the backup, and an older backup doesn't bring a moved task back here",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      const before = A.services.backup.dump();
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+
+      // The pointers and the board's record of the move are in its dump, and survive the folder form and a restore.
+      const after = A.services.backup.dump();
+      expect(after.moved_tasks.map((row) => row.task_id)).toContain(task.id);
+      expect(after.project_moves).toMatchObject([{ side: "out", project_id: project.id }]);
+      const dir = mkdtempSync(join(tmpdir(), "moves-backup-"));
+      writeDumpDir(dir, after);
+      const read = readDumpDir(dir);
+      expect(read.moved_tasks).toEqual(after.moved_tasks);
+      expect(read.project_moves).toEqual(after.project_moves);
+      const restored = openDatabase(":memory:");
+      loadDump(restored, read);
+      expect(pointerOf(restored, task.id)?.board.id).toBe(personal);
+      restored.close();
+      // The board it went to records its side too.
+      expect(ctxOf(s, personal).services.backup.dump().project_moves).toMatchObject([{ side: "in" }]);
+
+      // A backup from before the move: its tasks are missing here, and the restore says where they are.
+      const diff = A.services.backup.diff(before);
+      const shown = diff.tasks.find((t) => t.taskId === task.id);
+      expect(shown?.movedAway?.board).toEqual({ id: personal, name: "Personal" });
+      expect(() => A.services.backup.restoreTask(before, task.number, { actor: "user" })).toThrow(
+        /moved with its project to the board "Personal"/,
+      );
+      expect(count(A.db, "SELECT count(*) AS n FROM tasks WHERE id = ?", task.id)).toBe(0);
     },
     TIMEOUT.timeout,
   );
