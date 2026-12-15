@@ -26,7 +26,7 @@ const ORIGIN = `https://${HOST}`;
 const PUBLIC_SIGN_IN: SignInConfig = {
   provider: { kind: "workos", apiKey: "sk_test", clientId: "client_test" },
   ownerEmail: "owner@example.com",
-  redirectUrl: `${ORIGIN}/auth/callback`,
+  origin: ORIGIN,
   cookieSecret: "a cookie secret that only tests use",
 };
 
@@ -408,7 +408,7 @@ describe.each(["caddy", "tailscale"] as const)("a cloud server behind %s", (prox
 const LOCAL_SIGN_IN: SignInConfig = {
   provider: { kind: "local" },
   ownerEmail: "",
-  redirectUrl: null,
+  origin: null,
   cookieSecret: "a cookie secret that only tests use",
 };
 

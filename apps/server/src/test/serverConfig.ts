@@ -55,7 +55,7 @@ export function localCortexConfig(
     signIn: {
       provider: { kind: "local" },
       ownerEmail: "",
-      redirectUrl: null,
+      origin: null,
       cookieSecret: "a cookie secret that only tests use",
     },
     localRunner: runner

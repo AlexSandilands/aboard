@@ -78,7 +78,7 @@ export function withoutProcesses(integrations: IntegrationOverrides = {}): Integ
 export const TEST_SIGN_IN: SignInConfig = {
   provider: { kind: "stand-in" },
   ownerEmail: STAND_IN_OWNER,
-  redirectUrl: null,
+  origin: null,
   cookieSecret: "a cookie secret that only tests use",
 };
 

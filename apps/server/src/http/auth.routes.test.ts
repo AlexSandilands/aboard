@@ -167,7 +167,7 @@ describe("signing in to a cloud server", () => {
     const signIn = (ownerEmail: string): SignInConfig => ({
       provider: { kind: "stand-in" },
       ownerEmail,
-      redirectUrl: null,
+      origin: null,
       cookieSecret: "a cookie secret that only tests use",
     });
     const h = cloud({ signIn: signIn(STAND_IN_OWNER) });

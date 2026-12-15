@@ -234,10 +234,7 @@ function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "sign
     );
   }
   return {
-    signIn: loadSignIn(env, {
-      exposed: bind === "public" || proxy !== null,
-      network: bind !== "loopback" || proxy !== null,
-    }),
+    signIn: loadSignIn(env, { bind, proxy }),
     proxy,
     bucket: loadBucket(env),
   };

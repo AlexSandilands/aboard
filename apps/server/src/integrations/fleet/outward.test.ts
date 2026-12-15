@@ -82,7 +82,7 @@ const startCortex = (overrides: IntegrationOverrides = {}, config: Partial<Confi
       signIn: {
         provider: { kind: "stand-in" },
         ownerEmail: STAND_IN_OWNER,
-        redirectUrl: null,
+        origin: null,
         cookieSecret: "a cookie secret that only tests use",
       },
     },
@@ -1262,7 +1262,7 @@ describe("a wiped machine of a board in the cloud", { timeout: 60_000 }, () => {
       signIn: {
         provider: { kind: "stand-in" },
         ownerEmail: STAND_IN_OWNER,
-        redirectUrl: null,
+        origin: null,
         cookieSecret: "a cookie secret that only tests use",
       },
     });
