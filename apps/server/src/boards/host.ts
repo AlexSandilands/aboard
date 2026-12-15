@@ -204,6 +204,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         .map((record) => runtimes.get(record.id)?.ctx?.services.settings.get().backupRemote)
         .find((remote) => remote) ?? null,
     devices: store.devices,
+    connectors: store.connectors,
     settings: store.settings,
     secrets: store.secrets,
     write: (fn) => store.write(fn),

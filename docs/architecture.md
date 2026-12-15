@@ -107,8 +107,9 @@ Which model each operation runs on is one of them, `operationModels` (`ModelChoi
 ## The guard
 
 A cloud server has a guard of its own, `http/publicGuard.ts`: every path needs a signed-in browser or a device's
-credential, except the health check and the sign-in pages ([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md),
-[Cortex](features/cortex.md#the-guard)). The rest of this section is about a board and a runner.
+credential, except the health check, the sign-in pages and the ones an app connects through
+([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md), [ADR 0035](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md),
+[Cortex](features/cortex.md#the-guard)). A `connector`, a connected app's key among them, opens `/mcp` alone. The rest of this section is about a board and a runner.
 
 `apps/server/src/http/guard.ts` runs before every route ([ADR 0003](decisions/0003-localhost-guard.md)). For
 everything but a runner's machine API:
@@ -209,6 +210,7 @@ ORM.
 | `working_copies`, `change_log`, `copied_projects`, `applied_edits`, `runner_state` | A runner's side: which of its task rows are held for the board or only referred to, the ordered log of every change to a held task, which repository each of its projects is, the board's edits it has dealt with, and its log's epoch and number prefix. Not part of a backup |
 | `fleet_pairing_codes`, `fleet_tokens` | A runner's pairing state: the one-time code not yet used and the paired board's token, both as SHA-256 hashes ([Fleet](features/fleet.md#pairing)). Not part of a backup |
 | `devices` | Cortex only: a credential per browser, app and machine, as a SHA-256 hash, with its kind, name and last use ([Cortex](features/cortex.md#devices)). Not part of a backup |
+| `oauth_clients`, `oauth_codes`, `connector_grants`, `connector_tokens` | Cortex only: [apps connected by signing in](features/cortex.md#connecting-an-app): the apps that registered, codes waiting to be traded, each connection's grant, and its keys, all keys and codes as SHA-256 hashes. Not part of a backup |
 | `secrets` | Cortex only: credentials the server holds, such as its backup's deploy key, encrypted with a key from the cookie secret ([Cortex](features/cortex.md#secrets)). Not part of a backup |
 | `image_copies` | Cortex only: which pasted images are in the bucket, and when one was deleted ([Pasted images](features/attachments.md#in-a-cloud-servers-bucket)). Not part of a backup |
 | `label_colors`    | Label colour overrides (a hue); labels without a row take a hue hashed from their name                                        |

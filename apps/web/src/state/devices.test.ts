@@ -10,6 +10,7 @@ const device = (id: string): ListedDevice => ({
   createdAt: "2026-12-15T12:00:00.000Z",
   lastUsedAt: null,
   expiresAt: "2026-12-15T12:10:00.000Z",
+  app: null,
   machine: null,
 });
 

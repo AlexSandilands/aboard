@@ -133,26 +133,27 @@ per repo.
 
 ## Learn more
 
-| Guide                                                  | What's in it                                                           |
-| ------------------------------------------------------ | ---------------------------------------------------------------------- |
-| [Using the board](docs/guide/using-the-board.md)       | Plans, closing and deleting tasks, links, labels, layout, shortcuts    |
-| [Several boards](docs/guide/boards.md)                 | A board of its own for personal things or another job                  |
-| [Settings](docs/guide/settings.md)                     | The settings page: its groups, sections and shortcuts                  |
-| [Templates](docs/guide/templates.md)                   | Bug, Spike, Feature and your own starting points for new tasks         |
-| [Recurring tasks](docs/guide/recurring-tasks.md)       | Tasks made from a template on a schedule                               |
-| [Digest of what changed](docs/guide/digest.md)         | A daily summary of the board, plain or written by an agent             |
-| [Custom automations](docs/guide/custom-automations.md) | Your own Sail triggers and actions: an agent or a command              |
-| [Importing issues](docs/guide/importing-issues.md)     | Create a task from a ticket, GitHub issue or milestone URL             |
-| [Connecting agents](docs/guide/connect-agents.md)      | MCP setup for Claude Code, Codex, VS Code and Antigravity              |
-| [Local review](docs/guide/local-review.md)             | Have agents' work reviewed on the board before they open a PR          |
-| [Sail](docs/guide/sail.md)                             | Let the board act on its own: switch automations on, set limits, pause |
-| [Fleet](docs/guide/fleet.md)                           | Add a server or second computer over SSH or by a pairing code          |
-| [Hosting](docs/guide/hosting.md)                       | The board as a server: Railway or Docker, backups, upgrading           |
-| [T3 Code](docs/guide/t3-code.md)                       | Thread links, live thread status, starting threads from a task         |
-| [Configuration](docs/guide/configuration.md)           | Data folder, ports, access token, the desktop app's tray               |
-| [Notifications](docs/guide/notifications.md)           | The inbox, pop-ups, the taskbar badge and what you're told about       |
-| [Stats](docs/guide/stats.md)                           | Weekly charts of tasks, cycle time, reviews, PRs and Sail              |
-| [Contributing](CONTRIBUTING.md)                        | Developing, checks, and where the design docs are                      |
+| Guide                                                       | What's in it                                                           |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [Using the board](docs/guide/using-the-board.md)            | Plans, closing and deleting tasks, links, labels, layout, shortcuts    |
+| [Several boards](docs/guide/boards.md)                      | A board of its own for personal things or another job                  |
+| [Settings](docs/guide/settings.md)                          | The settings page: its groups, sections and shortcuts                  |
+| [Templates](docs/guide/templates.md)                        | Bug, Spike, Feature and your own starting points for new tasks         |
+| [Recurring tasks](docs/guide/recurring-tasks.md)            | Tasks made from a template on a schedule                               |
+| [Digest of what changed](docs/guide/digest.md)              | A daily summary of the board, plain or written by an agent             |
+| [Custom automations](docs/guide/custom-automations.md)      | Your own Sail triggers and actions: an agent or a command              |
+| [Importing issues](docs/guide/importing-issues.md)          | Create a task from a ticket, GitHub issue or milestone URL             |
+| [Connecting agents](docs/guide/connect-agents.md)           | MCP setup for Claude Code, Codex, VS Code and Antigravity              |
+| [Connecting an assistant app](docs/guide/connect-an-app.md) | Claude, ChatGPT or another app you talk to, on a board in the cloud    |
+| [Local review](docs/guide/local-review.md)                  | Have agents' work reviewed on the board before they open a PR          |
+| [Sail](docs/guide/sail.md)                                  | Let the board act on its own: switch automations on, set limits, pause |
+| [Fleet](docs/guide/fleet.md)                                | Add a server or second computer over SSH or by a pairing code          |
+| [Hosting](docs/guide/hosting.md)                            | The board as a server: Railway or Docker, backups, upgrading           |
+| [T3 Code](docs/guide/t3-code.md)                            | Thread links, live thread status, starting threads from a task         |
+| [Configuration](docs/guide/configuration.md)                | Data folder, ports, access token, the desktop app's tray               |
+| [Notifications](docs/guide/notifications.md)                | The inbox, pop-ups, the taskbar badge and what you're told about       |
+| [Stats](docs/guide/stats.md)                                | Weekly charts of tasks, cycle time, reviews, PRs and Sail              |
+| [Contributing](CONTRIBUTING.md)                             | Developing, checks, and where the design docs are                      |
 
 <br>
 

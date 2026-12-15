@@ -196,6 +196,9 @@ Each agent app gets a credential of its own, which you can take back.
 
 T3 Code runs the same agent apps, so set up the one it runs.
 
+An assistant you talk to, such as Claude or ChatGPT, connects by signing in instead: see
+[Connecting an assistant app](connect-an-app.md).
+
 ## Your devices
 
 **Settings → Integrations → Devices** lists every browser, agent and machine that can use the server, and when each was last

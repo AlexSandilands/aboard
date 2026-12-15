@@ -140,10 +140,13 @@ describe("the devices of a cloud server", TIMEOUT, () => {
   it("lets the owner alone change boards, and every agent see them", async () => {
     const s = await boardsServer(CLOUD);
     const browser = await signIn(s);
-    const { token } = await read<{ token: string }>(
-      browser.request(DEVICES_PATH, { method: "POST", json: { kind: "connector", name: "assistant" } }),
-    );
-    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const credential = async (kind: "client" | "connector") => {
+      const { token } = await read<{ token: string }>(
+        browser.request(DEVICES_PATH, { method: "POST", json: { kind, name: kind } }),
+      );
+      return { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    };
+    const headers = await credential("client");
     const refused = await fetch(`${s.server.url}${BOARDS_PATH}`, {
       method: "POST",
       headers,
@@ -153,6 +156,8 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     expect(await read<BoardList>(fetch(`${s.server.url}${BOARDS_PATH}`, { headers }))).toMatchObject({
       canManage: false,
     });
+    // The assistant the owner talks to works over MCP alone, even with a credential made by hand.
+    expect((await fetch(`${s.server.url}${BOARDS_PATH}`, { headers: await credential("connector") })).status).toBe(403);
     expect(await read<BoardList>(browser.request(BOARDS_PATH))).toMatchObject({ canManage: true });
   });
 

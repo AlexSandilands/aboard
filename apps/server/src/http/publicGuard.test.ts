@@ -58,7 +58,7 @@ function railway(integrations: NonNullable<Parameters<typeof createTestHarness>[
 }
 
 describe("a cloud server's guard", () => {
-  it("answers no route without a credential but health, the sign-in pages and where a machine joins", async () => {
+  it("answers no route without a credential but health, the sign-in pages, where an app connects and where a machine joins", async () => {
     const h = createTestHarness({ role: "cortex" });
     const open = new Set<string>();
     const asked = h.app.routes.filter((route) => route.method !== "ALL" && !route.path.includes("*"));
@@ -69,6 +69,8 @@ describe("a cloud server's guard", () => {
       if (res.status !== 401) open.add(`${method} ${path}`);
     }
     expect([...open].toSorted()).toEqual([
+      "GET /.well-known/oauth-authorization-server",
+      "GET /.well-known/oauth-protected-resource",
       "GET /api/health",
       "GET /auth",
       "GET /auth/callback",
@@ -76,8 +78,13 @@ describe("a cloud server's guard", () => {
       "GET /auth/signed-out",
       "GET /auth/stand-in",
       "GET /fleet/join",
+      "GET /oauth/authorize",
+      "GET /oauth/confirm",
       "POST /auth/sign-out",
       "POST /fleet/join",
+      "POST /oauth/confirm",
+      "POST /oauth/register",
+      "POST /oauth/token",
     ]);
   });
 
