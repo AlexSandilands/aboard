@@ -9,6 +9,9 @@ import {
   BRAND,
   MACHINE_INSTALL_STEPS,
   MACHINE_PROTOCOL_VERSION,
+  FLEET_DESCRIPTOR_PATH,
+  FLEET_PAIR_PATH,
+  FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
   FLEET_UPDATE_PATH,
   MachineStatus,
@@ -81,6 +84,11 @@ export interface FleetDeps {
   onConnected?: (id: string) => void;
   /** The machine was heard from, over any route: its heartbeat, an answer, a check of its link (contact.ts). */
   onHeard?: (id: string) => void;
+  /**
+   * What goes in front of this board's calls to the machine (ADR 0037): nothing for the board it knows the server by, which
+   * has the store it always had there, and `/b/<board id>` for every other. Nothing for a board alone on its server.
+   */
+  addressOn?: (machine: MachineRecord) => string;
   log?: Logger;
 }
 
@@ -188,6 +196,15 @@ interface Live {
   sshAbort: AbortController | null;
 }
 
+/** The calls that are about the machine and not a board's store on it: who it is, its pairing, its update, its T3 Code. */
+const MACHINE_WIDE_PATHS: ReadonlySet<string> = new Set([
+  FLEET_DESCRIPTOR_PATH,
+  FLEET_PAIR_PATH,
+  FLEET_SESSION_PATH,
+  FLEET_UPDATE_PATH,
+  FLEET_T3_CONNECT_PATH,
+]);
+
 const MAX_INSTALLS = 10;
 /** How often the ssh login sessions need is checked while the machine is connected. */
 export const SSH_CHECK_EVERY_MS = 5 * 60_000;
@@ -269,6 +286,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     deps.releaseUrl !== null || (BRAND.version !== "0.0.0" && serverReleaseBaseUrl("0") !== null);
 
   const fleet = () => deps.services().fleet;
+  /** The path of a call for this board's store on the machine. What is the machine's is never a board's. */
+  const addressed = (machine: MachineRecord, path: string): string =>
+    MACHINE_WIDE_PATHS.has(path.split("?")[0]!) ? path : `${deps.addressOn?.(machine) ?? ""}${path}`;
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
   const targetOf = (machine: MachineRecord, url: string): MachineTarget => ({ instanceId: machine.instanceId, url });
 
@@ -410,7 +430,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     let status: MachineStatus | null = null;
     if (found.state === "connected" && descriptor.capabilities.includes("status")) {
       try {
-        const res = await deps.client.request(targetOf(machine, url), FLEET_STATUS_PATH);
+        const res = await deps.client.request(targetOf(machine, url), addressed(machine, FLEET_STATUS_PATH));
         status = res.ok ? (MachineStatus.safeParse(await res.json().catch(() => null)).data ?? null) : null;
       } catch (error) {
         log.warn(`[fleet] ${machine.name}: couldn't read its status: ${messageOf(error)}`);
@@ -539,7 +559,12 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       throw new AppError("CONFLICT", `${machine.name} isn't connected. ${state.error ?? ""}`.trim());
     }
     try {
-      const res = await deps.client.request(targetOf(machine, reachableUrl(machine, entry)), path, init, options);
+      const res = await deps.client.request(
+        targetOf(machine, reachableUrl(machine, entry)),
+        addressed(machine, path),
+        init,
+        options,
+      );
       deps.onHeard?.(id);
       return res;
     } catch (error) {

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { BOARD_ID_PATTERN, boardBasePath, splitBoardPath } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
+import { COPIED_SETTINGS, MACHINES_SETTINGS, copySettings } from "../boards/copySettings.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER } from "../boards/onDisk.ts";
 import { startWork } from "../boards/runtime.ts";
 import { configWith, type Config } from "../config.ts";
@@ -59,6 +60,36 @@ export interface RunnerStores {
   close(): void;
 }
 
+const MACHINE_KEYS: ReadonlySet<string> = new Set(MACHINES_SETTINGS);
+
+/**
+ * Keeps what is set on the machine the same in every store: its name, and how it reaches its T3 Code and terminals. The
+ * first store is where it is set (Settings, `/fleet/t3/connect`, the hosted runner taking its board's token).
+ */
+function followMachineSettings(first: StoreContext, others: () => StoreContext[]): void {
+  const { settings } = first.services;
+  const copy = () => {
+    for (const ctx of others()) {
+      try {
+        copySettings(first.db, ctx.db, MACHINE_KEYS);
+      } catch {
+        // One that is closing gets them at its next start.
+      }
+    }
+  };
+  const update = settings.update.bind(settings);
+  settings.update = (input) => {
+    const result = update(input);
+    copy();
+    return result;
+  };
+  const setT3Access = settings.setT3Access.bind(settings);
+  settings.setT3Access = (access) => {
+    setT3Access(access);
+    copy();
+  };
+}
+
 const isFleetPath = (path: string): boolean => path.startsWith("/fleet/") || path.startsWith("/machine/");
 
 const notFound = (message: string): Response =>
@@ -96,6 +127,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   });
 
   const first = createContext(config, overrides, undefined, scopeOf(null));
+  followMachineSettings(first, () => [...stores.values()].map((store) => store.ctx));
   const firstStore: Store = { boardId: null, ctx: first, fetch: () => notFound("Not ready"), stop: null };
 
   const folderOf = (boardId: string) => join(config.homeDir, BOARDS_FOLDER, boardId);
@@ -113,7 +145,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     if (closed) return null;
     const folder = folderOf(boardId);
     const dbPath = inMemory ? ":memory:" : join(folder, BOARD_DB_FILE);
-    if (!inMemory && !existsSync(dbPath) && !make) return null;
+    const made = inMemory || !existsSync(dbPath);
+    if (made && !make) return null;
     let ctx: StoreContext | null = null;
     try {
       if (!inMemory) mkdirSync(folder, { recursive: true });
@@ -134,6 +167,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       );
       // The server pairs with the machine once, and every board's calls come with that pairing.
       Object.assign(ctx.services, { fleetAuth: first.services.fleetAuth });
+      // What was set on the machine, at first the board's settings too until the board sends its own.
+      copySettings(first.db, ctx.db, made ? new Set([...COPIED_SETTINGS, ...MACHINES_SETTINGS]) : MACHINE_KEYS);
       const store: Store = { boardId, ctx, fetch: deps.app(ctx), stop: null };
       stores.set(boardId, store);
       failures.delete(boardId);
