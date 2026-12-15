@@ -94,10 +94,10 @@ function registerOwnersSide(app: Hono, server: BoardScope, moves: () => ServerMo
     }),
   );
   app.get(SERVER_MOVE_ALLOWED_PATH, async (c) => {
-    const back = `<a class="button primary" href="${escapeHtml(`${server.pagePath()}/settings/machines`)}">Back to Settings</a>`;
+    const back = `<a class="button primary" href="${escapeHtml(`${server.pagePath()}/settings/integrations#integrations.server`)}">Back to Settings</a>`;
     try {
       const move = await sender().allowed(c.req.query());
-      if (!move) return page(c, 400, "This move isn't waiting", "Start it again in Settings, under Machines.", back);
+      if (!move) return page(c, 400, "This move isn't waiting", "Start it again in Settings, under Move server.", back);
       if (move.stage === "cancelled") return page(c, 200, "The move was cancelled", "Nothing changed.", back);
       if (move.stage === "failed") return page(c, 200, "The move didn't start", move.error ?? "", back);
       return page(c, 200, "The server is moving", "Follow it in Settings, where each step shows.", back);

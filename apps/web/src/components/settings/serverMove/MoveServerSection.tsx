@@ -1,0 +1,849 @@
+import type {
+  ArrivedServerView,
+  BoardMoveRefusal,
+  CurrentServerMove,
+  ServerMoveMachine,
+  ServerMoveView,
+} from "@repo/contracts";
+import { CopyIcon, ExternalLinkIcon, ServerIcon, Undo2Icon } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Input } from "~/components/ui/input";
+import { Spinner } from "~/components/ui/spinner";
+import { toastManager } from "~/components/ui/toast";
+import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { openHref } from "~/lib/t3Links";
+import { cn } from "~/lib/utils";
+import { useBoards } from "~/state/boards";
+import {
+  useCurrentServerMove,
+  useDeleteOldServer,
+  useDismissServerMove,
+  useServerMoveAction,
+  useServerMovePreview,
+  useStartServerMove,
+} from "~/state/serverMoves";
+import { Callout, Hint } from "../fleet/parts";
+import { useOpenSettings } from "../settingsNavigation";
+import { SettingsGroup, SettingsNote, SettingsRow, SettingsSection } from "../settingsLayout";
+import {
+  beforeTheMove,
+  dayOf,
+  defaultSignIn,
+  httpsAddress,
+  machineChoices,
+  moveActions,
+  moveFraction,
+  offersAlwaysOn,
+  serverCounts,
+  SIGN_IN_LABELS,
+  signInOf,
+  stageLine,
+  verifyProblems,
+  type NewSignInKind,
+  type SignInForm,
+} from "./serverMove.logic";
+
+// Settings › Integrations › Move server (docs/features/server-moves.md#the-move-screen): the whole Cortex, every board
+// with its devices and machines, to a joined machine or to an empty Cortex at its address, with a week to move back.
+// The server's, so it works while every board is archived for the move.
+
+const copy = (text: string) => {
+  navigator.clipboard.writeText(text).then(
+    () => toastManager.add({ type: "success", title: "Copied", description: text }),
+    () => toastManager.add({ type: "error", title: "Couldn't copy it", description: text }),
+  );
+};
+
+const Refusals = ({ refusals }: { refusals: BoardMoveRefusal[] }) =>
+  refusals.map((refusal) => (
+    <Callout key={refusal.kind} tone="error">
+      <p className="font-medium">{refusal.message}</p>
+      {refusal.items.length > 0 ? (
+        <ul className="list-disc ps-5 text-xs">
+          {refusal.items.map((item) => (
+            <li key={item} className="break-words">
+              {item}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Callout>
+  ));
+
+function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label htmlFor={id} className="text-xs font-medium text-foreground/80">
+        {label}
+      </label>
+      {children(id)}
+      {hint ? <Hint>{hint}</Hint> : null}
+    </div>
+  );
+}
+
+function MachinePicker({
+  machines,
+  picked,
+  onPick,
+}: {
+  machines: ServerMoveMachine[];
+  picked: string | null;
+  onPick: (machine: ServerMoveMachine) => void;
+}) {
+  if (machines.length === 0) {
+    return (
+      <Hint>
+        No other machine has joined this server. Join one under Fleet with a code, then come back, or move to a Cortex
+        you installed, at its address.
+      </Hint>
+    );
+  }
+  return (
+    <div role="radiogroup" aria-label="Machine" className="flex flex-col gap-1.5">
+      {machines.map((machine) => {
+        const on = machine.id === picked;
+        return (
+          <button
+            key={machine.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={machine.why !== null}
+            onClick={() => onPick(machine)}
+            className={cn(
+              "flex flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-start transition-colors",
+              on ? "border-primary bg-primary/8" : "border-border hover:bg-accent/50",
+              "disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent",
+            )}
+          >
+            <span className="flex items-center gap-1.5 font-medium">
+              <ServerIcon className="size-3.5 text-muted-foreground" /> {machine.name}
+            </span>
+            <span className="text-xs break-words text-muted-foreground">
+              {machine.why ??
+                (machine.host?.tailnetName
+                  ? `On your tailnet as ${machine.host.tailnetName}`
+                  : `Runs the background service${machine.host ? ` on ${machine.host.platform}` : ""}`)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function SignInFields({
+  form,
+  onChange,
+  machine,
+}: {
+  form: SignInForm;
+  onChange: (next: SignInForm) => void;
+  machine: ServerMoveMachine;
+}) {
+  const set = (patch: Partial<SignInForm>) => onChange({ ...form, ...patch });
+  const tailnet = machine.host?.tailnetName ?? null;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-foreground/80">How you sign in there</span>
+        <ToggleGroup
+          aria-label="How you sign in there"
+          className="flex-wrap"
+          value={[form.kind]}
+          onValueChange={(next) => {
+            const kind = next[0] as NewSignInKind | undefined;
+            if (!kind) return;
+            // Tailscale's address is the machine's tailnet name; another way keeps what was typed.
+            set({ kind, ...(kind === "tailscale" && tailnet ? { publicUrl: `https://${tailnet}` } : {}) });
+          }}
+        >
+          {(Object.keys(SIGN_IN_LABELS) as NewSignInKind[]).map((kind) => (
+            <Toggle key={kind} value={kind}>
+              {SIGN_IN_LABELS[kind]}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+        <Hint>
+          {form.kind === "tailscale"
+            ? "Anyone signed in to your tailnet as you gets in. Nothing to set up beyond Tailscale."
+            : form.kind === "passkey"
+              ? "Passkeys belong to an address, so yours here don't work there: the move gives a one-time link that adds one."
+              : form.kind === "oidc"
+                ? "Your own identity provider, with a client for the new address."
+                : "WorkOS AuthKit, with a client for the new address."}
+        </Hint>
+      </div>
+      <Field label="Its address" hint={beforeTheMove(form.kind, machine.host)}>
+        {(id) => (
+          <Input
+            id={id}
+            size="sm"
+            inputMode="url"
+            autoComplete="url"
+            placeholder={tailnet ? `https://${tailnet}` : "https://cortex.example.com"}
+            value={form.publicUrl}
+            aria-invalid={form.publicUrl !== "" && "problem" in httpsAddress(form.publicUrl)}
+            onChange={(e) => set({ publicUrl: e.target.value })}
+          />
+        )}
+      </Field>
+      {form.kind === "passkey" ? null : (
+        <Field label="Your email">
+          {(id) => (
+            <Input
+              id={id}
+              size="sm"
+              type="email"
+              autoComplete="email"
+              value={form.ownerEmail}
+              onChange={(e) => set({ ownerEmail: e.target.value })}
+            />
+          )}
+        </Field>
+      )}
+      {form.kind === "oidc" ? (
+        <>
+          <Field label="Issuer">
+            {(id) => (
+              <Input
+                id={id}
+                size="sm"
+                inputMode="url"
+                placeholder="https://id.example.com"
+                value={form.oidcIssuer}
+                onChange={(e) => set({ oidcIssuer: e.target.value })}
+              />
+            )}
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Client id">
+              {(id) => (
+                <Input
+                  id={id}
+                  size="sm"
+                  value={form.oidcClientId}
+                  onChange={(e) => set({ oidcClientId: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="Client secret">
+              {(id) => (
+                <Input
+                  id={id}
+                  size="sm"
+                  type="password"
+                  autoComplete="off"
+                  value={form.oidcClientSecret}
+                  onChange={(e) => set({ oidcClientSecret: e.target.value })}
+                />
+              )}
+            </Field>
+          </div>
+        </>
+      ) : null}
+      {form.kind === "workos" ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="API key">
+            {(id) => (
+              <Input
+                id={id}
+                size="sm"
+                type="password"
+                autoComplete="off"
+                value={form.workosApiKey}
+                onChange={(e) => set({ workosApiKey: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field label="Client id">
+            {(id) => (
+              <Input
+                id={id}
+                size="sm"
+                value={form.workosClientId}
+                onChange={(e) => set({ workosClientId: e.target.value })}
+              />
+            )}
+          </Field>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type Where = "machine" | "address";
+
+function MoveServerDialog({
+  onClose,
+  onStarted,
+}: {
+  onClose: () => void;
+  onStarted: (allowUrl: string | null) => void;
+}) {
+  const preview = useServerMovePreview();
+  const start = useStartServerMove();
+  const machines = preview.data ? machineChoices(preview.data) : [];
+  const [where, setWhere] = useState<Where>("machine");
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [form, setForm] = useState<SignInForm | null>(null);
+  const [typedUrl, setTypedUrl] = useState("");
+  // The first machine that can take it, until the owner picks another.
+  const picked = machines.find((m) => m.id === pickedId) ?? machines.find((m) => m.why === null) ?? null;
+  const signIn = picked ? (form ?? defaultSignIn(picked.host)) : null;
+  const checked = where === "machine" ? (signIn ? signInOf(signIn) : null) : httpsAddress(typedUrl);
+  const blocked = !preview.data || preview.data.refusals.length > 0;
+  const ready = !blocked && checked !== null && !("problem" in checked) && !start.isPending;
+  const submit = () => {
+    if (!ready) return;
+    const target =
+      where === "machine" && picked && checked && "signIn" in checked
+        ? { kind: "machine" as const, machineId: picked.id, signIn: checked.signIn }
+        : checked && "url" in checked
+          ? { kind: "address" as const, url: checked.url }
+          : null;
+    if (!target) return;
+    start.mutate(
+      { target },
+      {
+        onSuccess: ({ allowUrl }) => {
+          if (allowUrl) openHref(allowUrl);
+          onStarted(allowUrl);
+        },
+      },
+    );
+  };
+  const problem =
+    checked && "problem" in checked && (where === "address" ? typedUrl : signIn?.publicUrl) ? checked.problem : null;
+  return (
+    <Dialog open onOpenChange={(next) => !next && !start.isPending && onClose()}>
+      <DialogPopup className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Move this server</DialogTitle>
+          <DialogDescription>
+            Every board, with its devices and machines, is copied whole to the new host, then this one is archived. For
+            a week it stays here, read-only, and you can move back.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-4 text-sm">
+          <ToggleGroup
+            aria-label="Where to"
+            value={[where]}
+            onValueChange={(next) => {
+              if (next[0] === "machine" || next[0] === "address") setWhere(next[0]);
+              start.reset();
+            }}
+          >
+            <Toggle value="machine">A joined machine</Toggle>
+            <Toggle value="address">A Cortex you installed</Toggle>
+          </ToggleGroup>
+          {preview.data ? (
+            <p>
+              <span className="font-medium">Moves:</span> {serverCounts(preview.data)}.
+            </p>
+          ) : preview.error ? (
+            <p role="alert" className="text-destructive-foreground">
+              Couldn&apos;t read the server. {preview.error.message}
+            </p>
+          ) : (
+            <p className="flex items-center gap-2 text-muted-foreground">
+              <Spinner className="size-3.5" /> Asking the machines…
+            </p>
+          )}
+          {where === "machine" ? (
+            preview.data ? (
+              <>
+                <MachinePicker
+                  machines={machines}
+                  picked={picked?.id ?? null}
+                  onPick={(machine) => {
+                    setPickedId(machine.id);
+                    setForm(null);
+                    start.reset();
+                  }}
+                />
+                {picked && signIn ? (
+                  <SignInFields
+                    form={signIn}
+                    machine={picked}
+                    onChange={(next) => {
+                      setForm(next);
+                      start.reset();
+                    }}
+                  />
+                ) : null}
+              </>
+            ) : null
+          ) : (
+            <Field
+              label="The new Cortex's address"
+              hint="Install Cortex there and sign in as its owner first. It has to be empty: you allow the move on it."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  size="sm"
+                  inputMode="url"
+                  autoComplete="url"
+                  placeholder="https://cortex.example.com"
+                  value={typedUrl}
+                  aria-invalid={problem !== null}
+                  onChange={(e) => {
+                    setTypedUrl(e.target.value);
+                    start.reset();
+                  }}
+                  onKeyDown={(e) => e.key === "Enter" && submit()}
+                />
+              )}
+            </Field>
+          )}
+          {problem ? (
+            <p role="alert" className="text-xs text-destructive-foreground">
+              {problem}
+            </p>
+          ) : null}
+          {preview.data ? <Refusals refusals={preview.data.refusals} /> : null}
+          <Hint>
+            While it moves, every board here is archived: agents can read but not change anything, and Sail waits. Your
+            machines and the desktop app follow the server to its new address.
+          </Hint>
+          {start.error ? (
+            <p role="alert" className="font-medium text-destructive-foreground">
+              {start.error.message}
+            </p>
+          ) : null}
+        </DialogPanel>
+        <DialogFooter>
+          <Button size="sm" variant="outline" disabled={start.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button size="sm" disabled={!ready} onClick={submit}>
+            {start.isPending
+              ? "Starting…"
+              : where === "machine"
+                ? `Move to ${picked?.name ?? "the machine"}`
+                : "Continue on the new Cortex"}
+            {where === "address" ? <ExternalLinkIcon /> : null}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function Runners({ move }: { move: ServerMoveView }) {
+  if (move.runners.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-foreground/80">Machines</span>
+      <ul className="flex flex-col gap-0.5 text-xs">
+        {move.runners.map((runner) => (
+          <li key={runner.name} className="flex flex-wrap items-baseline gap-x-1.5">
+            <span
+              aria-hidden
+              className={cn(
+                "inline-block size-2 shrink-0 rounded-full",
+                runner.connected ? "bg-success" : runner.state === "moved" ? "bg-warning" : "bg-destructive",
+              )}
+            />
+            <span className="font-medium">{runner.name}</span>
+            <span className="text-muted-foreground">
+              {runner.connected
+                ? "connected there"
+                : runner.state === "moved"
+                  ? "took the new address, not connected yet"
+                  : (runner.why ?? (runner.state === "unreached" ? "wasn't connected" : "didn't take the new address"))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {move.connectCommand && move.runners.some((r) => !r.connected) ? (
+        <div className="flex flex-col gap-1">
+          <Hint>A machine that didn&apos;t follow joins the new host with this, run on it:</Hint>
+          <div className="flex items-center gap-1.5">
+            <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
+              {move.connectCommand}
+            </code>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label="Copy the command"
+              onClick={() => copy(move.connectCommand!)}
+            >
+              <CopyIcon />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: string | null }) {
+  const retry = useServerMoveAction("retry");
+  const cancel = useServerMoveAction("cancel");
+  const finish = useServerMoveAction("finish");
+  const rollback = useServerMoveAction("rollback");
+  const dismiss = useDismissServerMove();
+  const can = moveActions(move);
+  const fraction = moveFraction(move);
+  const error = retry.error ?? cancel.error ?? finish.error ?? rollback.error ?? dismiss.error;
+  const busy = !can.finish && !can.dismiss && move.stage !== "done" && move.stage !== "allowing";
+  const problems = move.stage === "verifying" ? verifyProblems(move) : [];
+  return (
+    <SettingsRow
+      id="integrations.server.progress"
+      title={<span className="break-all">The server to {move.to}</span>}
+      description={
+        <span role="status" className="flex items-center gap-1.5">
+          {busy && move.stage !== "waiting" ? <Spinner className="size-3" /> : null}
+          {stageLine(move)}
+        </span>
+      }
+      control={
+        <>
+          {move.stage === "allowing" && allowUrl ? (
+            <Button size="sm" variant="outline" onClick={() => openHref(allowUrl)}>
+              Open it <ExternalLinkIcon />
+            </Button>
+          ) : null}
+          {can.retry ? (
+            <Button size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(move.id)}>
+              Try again now
+            </Button>
+          ) : null}
+          {can.cancel ? (
+            <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(move.id)}>
+              {cancel.isPending ? "Cancelling…" : "Cancel move"}
+            </Button>
+          ) : null}
+          {can.dismiss ? (
+            <Button size="sm" variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutate(move.id)}>
+              Dismiss
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <div className="mt-3 flex flex-col gap-3 text-sm">
+        {fraction !== null ? (
+          <div
+            role="progressbar"
+            aria-label="Copied"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(fraction * 100)}
+            className="h-1.5 overflow-hidden rounded-full bg-muted"
+          >
+            <div
+              className="h-full rounded-full bg-primary transition-[width]"
+              style={{ width: `${fraction * 100}%` }}
+            />
+          </div>
+        ) : null}
+        {move.error && move.stage !== "done" ? (
+          <Callout tone={move.stage === "waiting" ? "warning" : "error"}>
+            <p className="break-words">{move.error}</p>
+            {move.stage === "failed" ? (
+              <p className="text-xs">Every board here is on again, as it was. Fix what it says and move it again.</p>
+            ) : null}
+          </Callout>
+        ) : null}
+        <Refusals refusals={move.refusals} />
+        {move.stage === "allowing" ? (
+          <Hint>
+            Say yes on the new Cortex, signed in as its owner, within ten minutes. Your browser comes back here and the
+            copy starts.
+          </Hint>
+        ) : null}
+        {move.setupLink &&
+        !move.ownerSignedIn &&
+        !["done", "rolled-back", "failed", "cancelled"].includes(move.stage) ? (
+          <Callout tone="warning">
+            <p>
+              Your passkeys here don&apos;t work at {move.address ?? "the new address"}. Add one there with this link:
+              it works once, for 30 minutes.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="xs" onClick={() => openHref(move.setupLink!)}>
+                Add a passkey there <ExternalLinkIcon />
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => copy(move.setupLink!)}>
+                <CopyIcon /> Copy link
+              </Button>
+            </div>
+          </Callout>
+        ) : null}
+        {move.stage === "verifying" ? (
+          <>
+            <p>
+              The server runs at{" "}
+              <a
+                className="font-medium break-all underline"
+                href={move.address ?? "#"}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {move.address}
+              </a>
+              . Open it, sign in, and check your boards are there.
+            </p>
+            <Runners move={move} />
+            {problems.length > 0 ? (
+              <Callout tone="warning">
+                {problems.map((p) => (
+                  <p key={p}>{p}</p>
+                ))}
+              </Callout>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={finish.isPending || rollback.isPending}
+                onClick={() => finish.mutate(move.id)}
+              >
+                {finish.isPending ? "Finishing…" : "Finish the move"}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={finish.isPending || rollback.isPending}
+                onClick={() => rollback.mutate(move.id)}
+              >
+                <Undo2Icon /> {rollback.isPending ? "Rolling back…" : "Roll back"}
+              </Button>
+            </div>
+            <Hint>
+              Roll back turns this server on again and sends your machines back to it. Changes made on the new host are
+              lost.
+            </Hint>
+          </>
+        ) : null}
+        {move.stage === "done" ? (
+          <Callout tone="success">
+            <p>
+              The server is at{" "}
+              <a
+                className="font-medium break-all underline"
+                href={move.address ?? "#"}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {move.address}
+              </a>{" "}
+              now.
+            </p>
+            {move.keptUntil ? (
+              <p className="text-xs">
+                This copy stays here, archived and read-only, until {dayOf(move.keptUntil)}. Until then, Move back is in
+                the new host&apos;s settings.
+              </p>
+            ) : null}
+          </Callout>
+        ) : null}
+        {move.stage === "rolled-back" ? (
+          <Callout tone="success">
+            <p>The server is here again, with every board on. The new host is read-only.</p>
+          </Callout>
+        ) : null}
+        {move.stage === "done" ? <Runners move={move} /> : null}
+        {error ? (
+          <p role="alert" className="font-medium text-destructive-foreground">
+            {error.message}
+          </p>
+        ) : null}
+      </div>
+    </SettingsRow>
+  );
+}
+
+/** On the host the server moved to: Move back within the week, then deleting the copy it left. */
+function Arrived({ arrived, onStarted }: { arrived: ArrivedServerView; onStarted: (allowUrl: string | null) => void }) {
+  const start = useStartServerMove();
+  const deleteOld = useDeleteOldServer();
+  const [asking, setAsking] = useState(false);
+  const from = arrived.machine ?? arrived.from;
+  return (
+    <SettingsRow
+      id="integrations.server.arrived"
+      title={<span className="break-all">Moved here from {from}</span>}
+      description={
+        arrived.canMoveBack
+          ? `The copy it left stays there, archived, until ${dayOf(arrived.keptUntil)}. Until then you can move back.`
+          : arrived.oldDeleted
+            ? "The copy it left was deleted."
+            : `Its week ended ${dayOf(arrived.keptUntil)}.`
+      }
+      control={
+        arrived.canMoveBack ? (
+          <Button size="sm" variant="outline" disabled={start.isPending} onClick={() => setAsking(true)}>
+            <Undo2Icon /> Move back…
+          </Button>
+        ) : arrived.canDeleteOld ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={deleteOld.isPending}
+            onClick={() => deleteOld.mutate(arrived.moveId)}
+          >
+            {deleteOld.isPending ? "Deleting…" : "Delete the old copy"}
+          </Button>
+        ) : null
+      }
+    >
+      {(start.error ?? deleteOld.error) ? (
+        <p role="alert" className="mt-2 text-sm font-medium text-destructive-foreground">
+          {(start.error ?? deleteOld.error)!.message}
+        </p>
+      ) : null}
+      {asking ? (
+        <Dialog open onOpenChange={(next) => !next && !start.isPending && setAsking(false)}>
+          <DialogPopup className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Move back to {from}?</DialogTitle>
+              <DialogDescription>
+                The server, with everything that changed here since, is copied back over the copy it left there. This
+                host is archived and stays a week, like the first move.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button size="sm" variant="outline" disabled={start.isPending} onClick={() => setAsking(false)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                disabled={start.isPending}
+                onClick={() =>
+                  start.mutate(
+                    { target: { kind: "back" } },
+                    {
+                      onSuccess: ({ allowUrl }) => {
+                        setAsking(false);
+                        onStarted(allowUrl);
+                      },
+                    },
+                  )
+                }
+              >
+                {start.isPending ? "Starting…" : "Move back"}
+              </Button>
+            </DialogFooter>
+          </DialogPopup>
+        </Dialog>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function MovedAway({ movedTo }: { movedTo: NonNullable<CurrentServerMove["movedTo"]> }) {
+  return (
+    <SettingsRow
+      id="integrations.server.moved-away"
+      title={<span className="break-all">This server moved to {movedTo.address}</span>}
+      description={`It stays here, archived and read-only, until ${dayOf(movedTo.until)}. Move back is on the new host.`}
+      control={
+        <Button size="sm" variant="outline" onClick={() => openHref(movedTo.address)}>
+          Open it <ExternalLinkIcon />
+        </Button>
+      }
+    />
+  );
+}
+
+/** Moves the whole server to another host, follows the move once it has started, and offers Move back after one. */
+export function MoveServerSection() {
+  const boards = useBoards();
+  const owner = boards.data?.canManage === true;
+  const current = useCurrentServerMove(owner);
+  const preview = useServerMovePreview(owner);
+  const [open, setOpen] = useState(false);
+  // The address the owner allows the move at, kept to open again while it waits.
+  const [allowUrl, setAllowUrl] = useState<string | null>(null);
+  if (!owner) return null;
+  const { move = null, arrived = null, movedTo = null } = current.data ?? {};
+  const alwaysOn = preview.data ? offersAlwaysOn(preview.data) : false;
+  const showOffer = !move && !movedTo;
+  return (
+    <SettingsSection title="Move server">
+      {movedTo && !move ? <MovedAway movedTo={movedTo} /> : null}
+      {move ? <MoveProgress move={move} allowUrl={allowUrl} /> : null}
+      {arrived && !move ? <Arrived arrived={arrived} onStarted={setAllowUrl} /> : null}
+      {showOffer ? (
+        <SettingsRow
+          id="integrations.server.move"
+          title={alwaysOn ? "Put your server on an always-on machine" : "Move this server"}
+          description={
+            alwaysOn
+              ? "It runs on this computer, so your boards stop when it sleeps. Move it, with every board, device and machine, to one that stays on."
+              : "Every board, with its devices and machines, to a machine that joined it or to an empty Cortex you installed. Your machines follow it."
+          }
+          control={
+            <Button size="sm" variant={alwaysOn ? "default" : "outline"} onClick={() => setOpen(true)}>
+              <ServerIcon /> Move…
+            </Button>
+          }
+        />
+      ) : null}
+      {showOffer && preview.data?.signIn === "local" ? (
+        <SettingsNote>
+          You sign in here as this computer&apos;s own user. The new host needs a sign-in of its own: Tailscale, a
+          passkey, OpenID Connect or WorkOS.
+        </SettingsNote>
+      ) : null}
+      {open ? (
+        <MoveServerDialog
+          onClose={() => setOpen(false)}
+          onStarted={(url) => {
+            setAllowUrl(url);
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+/**
+ * Under Fleet, on a server that runs on this computer once a machine that could take it has joined: points at Move
+ * server, where the move starts. Nothing while a move is under way or after one.
+ */
+export function AlwaysOnOffer() {
+  const boards = useBoards();
+  const owner = boards.data?.canManage === true;
+  const preview = useServerMovePreview(owner);
+  const current = useCurrentServerMove(owner);
+  const openSettings = useOpenSettings();
+  if (!owner || !preview.data || !offersAlwaysOn(preview.data)) return null;
+  if (!current.data || current.data.move || current.data.movedTo) return null;
+  const names = preview.data.machines.filter((m) => m.why === null).map((m) => m.name);
+  return (
+    <SettingsGroup>
+      <SettingsRow
+        id="integrations.fleet.always-on"
+        title="Put your server on an always-on machine"
+        description={`Your server runs on this computer, so your boards stop when it sleeps. ${names.join(", ")} can run it instead, with every board, device and machine.`}
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => openSettings("integrations.server.move", { highlight: true })}
+          >
+            <ServerIcon /> Move server…
+          </Button>
+        }
+      />
+    </SettingsGroup>
+  );
+}

@@ -1,0 +1,217 @@
+import {
+  DEFAULT_CORTEX_PORT,
+  isServerMoveOver,
+  type ServerMoveHostInfo,
+  type ServerMoveMachine,
+  type ServerMovePreview,
+  type ServerMoveSignIn,
+  type ServerMoveSignInKind,
+  type ServerMoveStage,
+  type ServerMoveView,
+} from "@repo/contracts";
+
+// The server move's words and choices (docs/features/server-moves.md#the-move-screen). Pure, so they're tested.
+
+/** The ways the new host can let its owner in. `local` is never offered: it only ever comes back by Move back. */
+export type NewSignInKind = Exclude<ServerMoveSignInKind, "local">;
+
+export const SIGN_IN_LABELS: Record<NewSignInKind, string> = {
+  tailscale: "Tailscale",
+  passkey: "Passkey",
+  oidc: "OpenID Connect",
+  workos: "WorkOS",
+};
+
+/** What the sign-in part of the wizard holds, before it is checked. */
+export interface SignInForm {
+  kind: NewSignInKind;
+  publicUrl: string;
+  ownerEmail: string;
+  oidcIssuer: string;
+  oidcClientId: string;
+  oidcClientSecret: string;
+  workosApiKey: string;
+  workosClientId: string;
+}
+
+/**
+ * Where the wizard starts for a machine: Tailscale at its tailnet name when it is on the owner's tailnet, which needs no
+ * address or proxy of the owner's own; a passkey otherwise.
+ */
+export function defaultSignIn(host: Pick<ServerMoveHostInfo, "tailnetName"> | null): SignInForm {
+  const tailnet = host?.tailnetName ?? null;
+  return {
+    kind: tailnet ? "tailscale" : "passkey",
+    publicUrl: tailnet ? `https://${tailnet}` : "",
+    ownerEmail: "",
+    oidcIssuer: "",
+    oidcClientId: "",
+    oidcClientSecret: "",
+    workosApiKey: "",
+    workosClientId: "",
+  };
+}
+
+/** The address as an https origin, or why it isn't one. */
+export function httpsAddress(typed: string): { url: string } | { problem: string } {
+  const text = typed.trim();
+  if (!text) return { problem: "Enter the address browsers will open it at." };
+  let parsed: URL;
+  try {
+    parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return { problem: "That isn't an address." };
+  }
+  if (parsed.protocol !== "https:") return { problem: "Use an https:// address." };
+  return { url: parsed.origin };
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+$/;
+
+/** The sign-in to send, or the first thing missing from the form. */
+export function signInOf(form: SignInForm): { signIn: ServerMoveSignIn } | { problem: string } {
+  const address = httpsAddress(form.publicUrl);
+  if ("problem" in address) return address;
+  const email = form.ownerEmail.trim();
+  if (form.kind !== "passkey" && !EMAIL.test(email)) return { problem: "Enter the email you sign in with." };
+  const base = { kind: form.kind, publicUrl: address.url, ownerEmail: form.kind === "passkey" ? "" : email };
+  if (form.kind === "oidc") {
+    const oidc = {
+      issuer: form.oidcIssuer.trim(),
+      clientId: form.oidcClientId.trim(),
+      clientSecret: form.oidcClientSecret.trim(),
+    };
+    if (!oidc.issuer.startsWith("https://")) return { problem: "Enter the issuer's https:// address." };
+    if (!oidc.clientId || !oidc.clientSecret) return { problem: "Enter the client id and secret." };
+    return { signIn: { ...base, oidc, workos: null } };
+  }
+  if (form.kind === "workos") {
+    const workos = { apiKey: form.workosApiKey.trim(), clientId: form.workosClientId.trim() };
+    if (!workos.apiKey || !workos.clientId) return { problem: "Enter the API key and client id." };
+    return { signIn: { ...base, oidc: null, workos } };
+  }
+  return { signIn: { ...base, oidc: null, workos: null } };
+}
+
+/** What the owner has to do on the machine before the move, for the sign-in they picked. */
+export function beforeTheMove(kind: NewSignInKind, host: Pick<ServerMoveHostInfo, "port"> | null): string {
+  const port = host?.port ?? DEFAULT_CORTEX_PORT;
+  if (kind === "tailscale") return `On that machine, run \`tailscale serve --bg ${port}\` so your tailnet reaches it.`;
+  return `Put a proxy with https at that address in front of port ${port} on that machine.`;
+}
+
+/** The machines that can take the server now, first, then the rest with why not. */
+export function machineChoices(preview: Pick<ServerMovePreview, "machines">): ServerMoveMachine[] {
+  return [...preview.machines].sort((a, b) => Number(a.why !== null) - Number(b.why !== null));
+}
+
+/** Whether to offer putting the server on another machine: it runs here, and a machine that could take it has joined. */
+export function offersAlwaysOn(preview: Pick<ServerMovePreview, "onThisComputer" | "machines">): boolean {
+  return preview.onThisComputer && preview.machines.some((m) => m.why === null);
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "2 boards, 140 tasks, 3 devices, 1 machine, 12 images". */
+export function serverCounts({ counts }: Pick<ServerMovePreview, "counts">): string {
+  const parts = [
+    plural(counts.boards, "board"),
+    plural(counts.tasks, "task"),
+    plural(counts.devices, "device"),
+    plural(counts.machines, "machine"),
+  ];
+  if (counts.images > 0) parts.push(plural(counts.images, "image"));
+  return parts.join(", ");
+}
+
+const UNDER_WAY: Partial<Record<ServerMoveStage, string>> = {
+  checking: "Checking both sides",
+  starting: "Starting a Cortex on the machine",
+  archiving: "Archiving every board here",
+  building: "Building the copy on the new host",
+  switching: "The new host is starting on the copy",
+  confirming: "Handing over to the new host",
+  "rolling-back": "Rolling back to this server",
+};
+
+/** One line for where a move stands. */
+export function stageLine(move: Pick<ServerMoveView, "stage" | "progress" | "to">): string {
+  switch (move.stage) {
+    case "allowing":
+      return `Waiting for you to allow it on ${move.to}`;
+    case "copying":
+      return move.progress && move.progress.total > 0
+        ? `Copying, ${move.progress.done} of ${plural(move.progress.total, "part")}`
+        : "Copying";
+    case "verifying":
+      return "Moved: check it works there, then finish or roll back";
+    case "waiting":
+      return "The new host can't be reached, so it is asked again";
+    case "done":
+      return "Moved";
+    case "rolled-back":
+      return "Rolled back: the server is here again";
+    case "failed":
+      return "The move didn't finish";
+    case "cancelled":
+      return "Cancelled";
+    default:
+      return UNDER_WAY[move.stage] ?? move.stage;
+  }
+}
+
+/** The fraction copied, for a progress bar; null while there is nothing to measure. */
+export function moveFraction(move: Pick<ServerMoveView, "stage" | "progress">): number | null {
+  if (move.stage !== "copying" || !move.progress || move.progress.total === 0) return null;
+  return Math.min(1, move.progress.done / move.progress.total);
+}
+
+export interface ServerMoveActions {
+  retry: boolean;
+  cancel: boolean;
+  finish: boolean;
+  rollback: boolean;
+  dismiss: boolean;
+}
+
+const BEFORE_THE_SWITCH: ReadonlySet<ServerMoveStage> = new Set([
+  "allowing",
+  "checking",
+  "starting",
+  "archiving",
+  "copying",
+  "building",
+]);
+
+/**
+ * What the owner can do with a move now. Until the new host starts on the copy it can be cancelled; after, only finished
+ * or rolled back. Waiting may be either side of the switch, so it offers Cancel, which the server refuses with why if
+ * the switch was already asked for.
+ */
+export function moveActions(move: Pick<ServerMoveView, "stage">): ServerMoveActions {
+  return {
+    retry: move.stage === "waiting" || move.stage === "rolling-back",
+    cancel: BEFORE_THE_SWITCH.has(move.stage) || move.stage === "waiting",
+    finish: move.stage === "verifying",
+    rollback: move.stage === "verifying",
+    dismiss: isServerMoveOver(move.stage) && move.stage !== "done",
+  };
+}
+
+/** What still needs the owner's eye before they finish: runners that didn't connect, and their own sign-in there. */
+export function verifyProblems(move: Pick<ServerMoveView, "runners" | "ownerSignedIn">): string[] {
+  const problems: string[] = [];
+  const away = move.runners.filter((r) => !r.connected);
+  if (away.length > 0) {
+    problems.push(
+      `${away.map((r) => r.name).join(", ")} ${away.length === 1 ? "hasn't" : "haven't"} connected to the new host yet.`,
+    );
+  }
+  if (!move.ownerSignedIn) problems.push("You haven't signed in on the new host yet.");
+  return problems;
+}
+
+/** "Wed 23 Dec", in the browser's own way of writing a date. */
+export function dayOf(iso: string, locale?: string): string {
+  return new Date(iso).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
+}
