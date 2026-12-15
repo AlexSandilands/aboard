@@ -7,6 +7,7 @@ import { joinBoard as joinBoardAt } from "./integrations/fleet/join.ts";
 import { boardAddress } from "./integrations/fleetClient.ts";
 import { messageOf } from "./integrations/util.ts";
 import { withLogPrefix } from "./logging.ts";
+import { publicOrigin } from "./signInConfig.ts";
 import type { RunningServer } from "./server.ts";
 import type { JoinCodesService } from "./services/joinCodes.ts";
 
@@ -61,7 +62,12 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
   let error: string | null = null;
   let closed = false;
   let starting: Promise<void> | null = null;
-  const cortexUrl = () => `http://127.0.0.1:${deps.cortex.port}`;
+  // Where the runner reaches Cortex: the address Cortex's guard answers. With `local` that is this computer's; with
+  // another sign-in it is the public one, through the proxy in front of it, as for a runner anywhere else.
+  const cortexUrl = () => {
+    const { signIn, port } = deps.cortex;
+    return signIn && signIn.provider.kind !== "local" ? publicOrigin(signIn, port) : `http://127.0.0.1:${port}`;
+  };
 
   /**
    * What to do with the connection the runner's home has: keep it (at Cortex's address now), join afresh, or leave the

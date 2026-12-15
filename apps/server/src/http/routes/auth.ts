@@ -36,7 +36,7 @@ import {
   takeSigningInCookie,
 } from "../authCookies.ts";
 import { browserName } from "../browserName.ts";
-import { clientAddressOf, deviceOf, isLocalOwner } from "../caller.ts";
+import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts";
 import { SIGNED_OUT_PATH } from "../publicGuard.ts";
 
 const random = () => randomBytes(32).toString("base64url");
@@ -168,9 +168,9 @@ export function registerAuthRoutes(
 
   /** The browser this request's cookie belongs to. */
   const browserOf = async (c: Context): Promise<Device | null> => {
-    // The owner `local` sign-in let in from this computer has no cookie (ADR 0041).
+    // The owner `local` sign-in let in from this computer has no cookie (ADR 0041): at a page, not an agent there.
     const owner = deviceOf(c);
-    if (isLocalOwner(owner)) return owner;
+    if (isLocalOwner(owner)) return fromPage(c) ? owner : null;
     const token = await readSessionCookie(c, signIn);
     const device = token ? devices.verify(token) : null;
     return device?.kind === "browser" ? device : null;

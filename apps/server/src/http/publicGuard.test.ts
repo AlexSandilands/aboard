@@ -1,5 +1,6 @@
 import {
   ACTOR_HEADER,
+  APP_SIGN_IN_PATH,
   DEVICES_PATH,
   FLEET_CONNECT_PATH,
   JOIN_CODES_PATH,
@@ -421,10 +422,11 @@ function localCortex(bind: "loopback" | "private" = "loopback") {
       headers = {},
       method = "GET",
     }: { peer?: string; headers?: Record<string, string>; method?: string } = {},
+    body?: string,
   ) =>
     h.app.request(
       path,
-      { method, headers: { host: "127.0.0.1:4317", ...headers } },
+      { method, headers: { host: "127.0.0.1:4317", ...headers }, ...(body === undefined ? {} : { body }) },
       { incoming: { socket: { remoteAddress: peer } } },
     );
   return { h, ask };
@@ -439,8 +441,8 @@ describe("a Cortex with local sign-in", () => {
     ).not.toBe(403);
     const session = await ask(SESSION_PATH);
     expect(await session.json()).toMatchObject({ device: { kind: "browser" }, owner: true, local: true });
-    // What only the owner's browser may do.
-    expect((await ask(DEVICES_PATH)).status).toBe(200);
+    // What only the owner's browser may do, from a page of this server.
+    expect((await ask(DEVICES_PATH, { headers: { "sec-fetch-site": "same-origin" } })).status).toBe(200);
     const mcp = await ask("/mcp", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
@@ -448,13 +450,41 @@ describe("a Cortex with local sign-in", () => {
     expect(mcp.status).not.toBe(401);
     expect(mcp.status).not.toBe(403);
     // Asked to sign in, it goes back where it came from.
-    const signIn = await ask(`${SIGN_IN_PAGE_PATH}?returnTo=%2Fstats`);
+    const signIn = await ask(`${SIGN_IN_PAGE_PATH}?returnTo=%2Fstats`, { headers: { "sec-fetch-site": "none" } });
     expect(signIn.status).toBe(302);
     expect(signIn.headers.get("location")).toBe("http://127.0.0.1:4317/stats");
     // Nor is there anything to sign out of: no credential to revoke, and back to the board.
     const signOut = await ask(SIGN_OUT_PATH, { method: "POST", headers: { origin: "http://127.0.0.1:4317" } });
     expect(signOut.status).toBe(303);
     expect(signOut.headers.get("location")).toBe("/");
+  });
+
+  it("refuses an agent here what only the owner at a browser does, which a page of this server still does", async () => {
+    const { ask } = localCortex();
+    // A browser sends Origin with every write and Sec-Fetch-Site with every request; curl and an agent send neither.
+    const page = { origin: "http://127.0.0.1:4317" };
+    const json = { "content-type": "application/json" };
+    // Devices and join codes: their credentials let another computer in, with `bind` private.
+    expect((await ask(DEVICES_PATH)).status).toBe(403);
+    expect((await ask(JOIN_CODES_PATH, { method: "POST" })).status).toBe(403);
+    expect((await ask(JOIN_CODES_PATH, { method: "POST", headers: page })).status).toBe(201);
+    // What a start is made of.
+    expect((await ask("/api/settings", { method: "PATCH", headers: json })).status).toBe(403);
+    expect((await ask("/api/settings", { method: "PATCH", headers: { ...json, ...page } })).status).not.toBe(403);
+    // Letting the desktop app in.
+    const challenge = createHash("sha256").update("a secret only the app holds").digest("base64url");
+    const fields = { challenge, port: "51234", state: "a".repeat(43), computer: "bridge", decision: "allow" };
+    const form = { "content-type": "application/x-www-form-urlencoded" };
+    const letIn = (headers: Record<string, string>) =>
+      ask(
+        APP_SIGN_IN_PATH,
+        { method: "POST", headers: { ...form, ...headers } },
+        new URLSearchParams(fields).toString(),
+      );
+    expect((await letIn({})).status).toBe(403);
+    expect((await letIn(page)).status).toBe(303);
+    // Its own work is the owner's as before: the board and MCP.
+    expect((await ask("/api/board")).status).toBe(200);
   });
 
   it("holds this computer to the localhost guard's checks: its own Host and Origin, and no proxy's headers", async () => {

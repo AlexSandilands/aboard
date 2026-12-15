@@ -3,7 +3,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppContext } from "../../app.ts";
 import type { BoardScope } from "../../boards/types.ts";
 import { AppError } from "../../errors.ts";
-import { deviceOf } from "../caller.ts";
+import { fromPage, ownerAtBrowser } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
@@ -53,8 +53,7 @@ export function registerBoardRoutes(
 ): void {
   const { boards, boardId } = server;
   const cloud = config.role === "cortex";
-  const manages = (c: Context): boolean =>
-    cloud ? deviceOf(c)?.kind === "browser" : c.req.header("origin") !== undefined || fromPage(c);
+  const manages = (c: Context): boolean => (cloud ? ownerAtBrowser(c) : fromPage(c));
   const owners = boardsOwnerOnly(config);
   app.use(`${BOARDS_PATH}/*`, async (c, next) =>
     c.req.method === "GET" || c.req.method === "HEAD" ? next() : owners(c, next),
@@ -87,6 +86,3 @@ export function registerBoardRoutes(
     }),
   );
 }
-
-/** Whether a page asked: a browser's read of its own server has no `Origin`, but says what it is for. */
-const fromPage = (c: Context): boolean => c.req.header("sec-fetch-site") !== undefined;

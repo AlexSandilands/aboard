@@ -95,9 +95,11 @@ follow-up tasks above are not built.
   (`127.0.0.1`, `localhost` or `[::1]` at the server's port), a browser's Origin has to be too, and no forwarding
   header may come along. A change to them is a change to both.
 - Every caller on this computer is the owner, agents included, as on a board: what an agent starts counts as approved
-  by the owner (0030's gate holds for other machines' credentials only), and what only the owner may change (0026's
-  owner-only rules, the Boards page) is open to it. Telling the owner's page from an agent would need a credential on
-  this computer after all, which `local` is there to spare.
+  by the owner (0030's gate holds for other machines' credentials only). What only the owner does at a browser
+  (0026's owner-only rules: devices and join codes, boards, what a start is made of, letting the desktop app in or a
+  board move) takes a page of this server, as a board's Boards page and shell automations do: a browser sends Origin
+  with every write and Sec-Fetch-Site with every request, and an agent sends neither unless it sets out to. So an agent
+  talked into it can't make a credential that lets another computer in, with no credential of its own needed.
 - Loopback trust can't see a reverse proxy on this computer that adds no forwarding header, such as nginx's plain
   `proxy_pass`: behind one every caller would be the owner, where before an unset `SIGN_IN` refused to start. Cortex
   warns at every start with `local`, and the image and the hosting guide set `BIND=public` or `PROXY`, which refuse

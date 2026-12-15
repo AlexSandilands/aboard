@@ -20,7 +20,7 @@ import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { addressKind } from "./addresses.ts";
 import { readSessionCookie } from "./authCookies.ts";
-import { LOCAL_OWNER, deviceOf, setCaller } from "./caller.ts";
+import { LOCAL_OWNER, fromPage, ownerAtBrowser, setCaller } from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
 import { readForwarding } from "./proxy.ts";
 import { isConnectPath, resourceMetadataPath, resourceOpens } from "./connectPaths.ts";
@@ -94,7 +94,7 @@ export const ownerOnly: MiddlewareHandler = ownerOnlyTo("manage devices");
 /** `ownerOnly` for something else the owner alone does, as the refusal says it. */
 export function ownerOnlyTo(what: string): MiddlewareHandler {
   return async (c, next) =>
-    deviceOf(c)?.kind === "browser" ? next() : forbidden(c, `Only the owner can ${what}, signed in with a browser`);
+    ownerAtBrowser(c) ? next() : forbidden(c, `Only the owner can ${what}, signed in with a browser`);
 }
 
 /** How often the log repeats one reason for refusing: a stranger can cause any of them at will. */
@@ -192,6 +192,13 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     // On this computer, with `local`, nobody signs in: a caller without a credential is the owner (ADR 0041). The checks
     // above are the localhost guard's (ADR 0003): this Host, this Origin or none, and no proxy's headers.
     if (local && !otherComputer && bearer === undefined) {
+      // An agent here is the owner too, but changes what a start is made of only as a board lets one: from a page.
+      if (!reading && !fromPage(c) && OWNERS_WRITES.some((pattern) => pattern.test(path))) {
+        return forbidden(
+          c,
+          "Only the owner changes this, from a page of this server: it decides what tasks are started with",
+        );
+      }
       setCaller(c, { device: LOCAL_OWNER, address });
       return withHeaders(c, next, origin);
     }

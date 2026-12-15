@@ -8,7 +8,9 @@ import type { Config } from "./config.ts";
 import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
 import { boardAddress } from "./integrations/fleetClient.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
+import { createLocalRunner } from "./localRunner.ts";
 import { startServer, type RunningServer } from "./server.ts";
+import type { JoinCodesService } from "./services/joinCodes.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { localCortexConfig, serverConfig } from "./test/serverConfig.ts";
 
@@ -81,6 +83,13 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     const descriptor = (await (await fetch(`${runner.url}${FLEET_DESCRIPTOR_PATH}`)).json()) as MachineDescriptor;
     expect(descriptor).toMatchObject({ role: "runner", updatesWithApp: true });
     expect(descriptor.capabilities).toContain("checkouts");
+    // So it isn't taken for a board's own runner, which clones its projects and uses that board's T3 Code: each
+    // project's folder there is the user's to choose, once it has said which it has.
+    expect(machine.clonesProjects).toBe(false);
+    expect(cortex.ctx.integrations.fleet.clonesProjects(machine.id)).toBe(false);
+    await until(() =>
+      expect(cortex.ctx.integrations.machineProjects.state(machine.id, randomUUID())).toBe("not-set-up"),
+    );
     // Its agent apps are this computer's, never Cortex's empty ones.
     expect(runner.ctx.config.userHome).toBe("/nonexistent");
   });
@@ -197,5 +206,60 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     await until(() => expect(cortex.localRunner!.status().state).toBe("failed"));
     expect(cortex.localRunner!.status().error).toContain(`already runs at ${other.url}`);
     expect(cortex.localRunner!.server()).toBeNull();
+  });
+});
+
+describe("where this computer's runner reaches Cortex", () => {
+  const ORIGIN = "https://cortex.example.com";
+
+  /** Starts a local runner against a Cortex with `signIn`, with the runner and the join faked, and says where it joined. */
+  async function joinedAt(signIn: Config["signIn"]): Promise<{ joined: string; stored: string | undefined }> {
+    const homes = dirs();
+    const cortex = localCortexConfig({ homeDir: homes.cortex, port: 4319, signIn }, { runnerHome: homes.runner });
+    let joined = "";
+    const runner = createLocalRunner({
+      cortex,
+      runner: cortex.localRunner!,
+      boardInstanceIds: () => [],
+      verifiesHere: () => false,
+      joinCodes: () => ({ create: () => ({ code: "ABCD-EFGH" }) }) as unknown as JoinCodesService,
+      start: (config) =>
+        Promise.resolve({
+          url: "http://127.0.0.1:4318",
+          homeDir: config.homeDir,
+          ctx: { instanceId: randomUUID(), services: { settings: { get: () => ({ machineName: "engine" }) } } },
+          close: () => Promise.resolve(),
+        } as unknown as RunningServer),
+      joinBoard: (url) => {
+        joined = url;
+        return Promise.resolve({
+          token: "a.b",
+          board: { instanceId: randomUUID(), name: "Cortex" },
+          name: "engine",
+          protocolVersion: 1,
+        });
+      },
+      log: { info: () => {}, warn: () => {} },
+    });
+    await runner.start();
+    expect(runner.status()).toMatchObject({ state: "running", error: null });
+    return { joined, stored: createConnectionFile(homes.runner).read()?.url };
+  }
+
+  it("is this computer's loopback address with `local` sign-in", async () => {
+    expect(await joinedAt(localCortexConfig().signIn)).toEqual({
+      joined: "http://127.0.0.1:4319",
+      stored: "http://127.0.0.1:4319",
+    });
+  });
+
+  it("is Cortex's public address with another sign-in, whose guard answers only that one", async () => {
+    const workos = {
+      provider: { kind: "workos" as const, apiKey: "sk_test", clientId: "client_test" },
+      ownerEmail: "owner@example.com",
+      redirectUrl: `${ORIGIN}/auth/callback`,
+      cookieSecret: "a cookie secret that only tests use",
+    };
+    expect(await joinedAt(workos)).toEqual({ joined: ORIGIN, stored: ORIGIN });
   });
 });

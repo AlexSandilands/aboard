@@ -61,8 +61,10 @@ A call that brings a credential is checked as that device, so a runner on this c
 Host and Origin may name it `127.0.0.1`, `localhost` or `[::1]` at its port, as on a board.
 
 Every caller on this computer is the owner, agents included, as on a board: whatever an agent starts counts as
-[approved](#approval) by the owner, and what only the owner may change (`ownerOnly`, `OWNERS_WRITES`, the Boards page)
-is open to it. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
+[approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
+desktop app's sign-in and a board move's allow page) takes a page of this server, as a board's Boards page does: a
+request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
+it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
 (nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner: Cortex logs a warning at
 start, and a Cortex behind a proxy is started with `SIGN_IN=workos` and `PROXY`.
 
@@ -541,12 +543,15 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
   loopback. Its home is the runner's own, `~/.<id>-runner` (`brandEnv("RUNNER_HOME")`), not a folder of Cortex's, so it
   stays with this computer when Cortex moves. It reads this computer's agent apps (`localHomes`), which Cortex doesn't.
 - **Cortex joins it to itself.** Once Cortex listens, it makes a [join code](fleet.md#joining-with-a-code) in-process,
-  trades it over `http://127.0.0.1:<port>` for a `runner` device, and writes the runner's connection file as
-  `<id>-server connect` does. The runner then connects [as any machine does](#machines) and shows in the Fleet under
+  trades it for a `runner` device, and writes the runner's connection file as `<id>-server connect` does. It goes to
+  the address Cortex's guard answers: `http://127.0.0.1:<port>` with `local`, and with another sign-in its public one
+  (`publicOrigin`, through the proxy in front of it), which a call to loopback wouldn't get past. The runner then connects [as any machine does](#machines) and shows in the Fleet under
   this computer's name. On the next start the file is kept, with its address put right if Cortex's port changed, so the
   machine and its device stay the same.
 - **It is a normal machine.** The owner chooses each project's folder on it ([fleet](fleet.md#projects-on-a-machine)), and
-  it updates with the app it runs in, as its card says (`updatesWithApp`, from the config's `insideCortex`).
+  it updates with the app it runs in, as its card says (`updatesWithApp`, from the config's `insideCortex`). It says
+  `checkouts`, so the board never takes it for a board's own runner (`clonesProjects`), which clones its projects and
+  shares that board's T3 Code; its T3 Code is connected from the card like any machine's.
 - **It steps aside.** While another runner already runs in its home, such as the computer's background service, Cortex
   starts none and logs which. Nor does it start one whose connection file names another server, or that a board paired
   with over SSH: the file or pairing is left alone, and Cortex's log says how to end it (`<id>-server connect stop`,
