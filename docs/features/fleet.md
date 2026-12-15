@@ -1347,10 +1347,12 @@ such choice: it refuses `any` (VALIDATION), and its epics have no Run on.
 - **What it picks** (`pickMachine` in `packages/contracts/src/machinePick.ts`). The candidates are the board's machines
   that could take a pinned task now: ready by [`machineWait`](#waiting-for-a-machine), with the project set up, a free
   slot by `machineRoom` and by what the machine said of itself, and the `goAhead` capability (an older runner is
-  skipped as "outdated"). It skips one whose fresh reading has its processor 95% busy or more, or 5% of its memory or
+  skipped as "outdated"). What it said counts only its agents at work, so the board takes off it the tasks it handed
+  the machine that haven't started and those it counted out for it this pass (`machineRoomOf`'s `pending`, in
+  `integrations/fleet/picking.ts`); otherwise a machine that says one free slot would win every task of a pass. It skips one whose fresh reading has its processor 95% busy or more, or 5% of its memory or
   less free. Of the rest it prefers, in order: always on over often offline; the most free slots; the most spare
   processor and memory; the name. A reading older than three minutes (`READING_STALE_AFTER_MS`), or none, loses ties
-  and never skips a machine. The pick comes with its reason ("always on, unlike laptop (2 free slots)").
+  and never skips a machine: its free slots are left out, and the board's room decides alone. The pick comes with its reason ("always on, unlike laptop (2 free slots)").
 - **What a machine reports.** Its heartbeat over [its connection](#a-machine-that-connects-by-itself) carries `load`
   (`MachineLoad`): processor busy and count, free and total memory, read by `runner/load.ts`, and its free slots, the
   most any of its boards' stores could start now by their own limits, quiet hours and caps (`freeSlotsOnMachine` in
@@ -1394,7 +1396,8 @@ never starts it alongside another:
   over in the same request. A hand-over or launch that fails clears the pick (`machinePicks.failed`), so the next start
   picks again. A session started on a task Sail already handed to its picked machine, which hasn't asked yet, gives the
   go-ahead before the launch is sent (`launchOn.around`), so the board can't also take it back and pick again once that
-  session is going.
+  session is going. While that machine isn't connected the session is refused instead, and no go-ahead is given: the
+  task is still picked again if the machine stays away.
 - **One pick per hand-over.** A pick is recorded only by the start that owns the hand-over (`HandOverOptions.owned`,
   called once `handOver`'s guard is passed), and never for a task a machine already holds: when Sail and the user start
   the task at once, the one that loses the race leaves the winner's pick, and the go-ahead it asks for, as they are.

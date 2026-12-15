@@ -173,7 +173,11 @@ export function wouldStart(services: Services, task: TaskSummary): boolean {
  * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
  * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
  */
-export function machineTaken(services: Services, machineId: string, now: Date): { taken: number; wanting: boolean } {
+export function machineTaken(
+  services: Services,
+  machineId: string,
+  now: Date,
+): { taken: number; wanting: boolean; pending: number } {
   const { sail, tasks, holds } = services;
   const planned = tasks.summaries({ status: "planned" });
   // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
@@ -198,7 +202,7 @@ export function machineTaken(services: Services, machineId: string, now: Date): 
       (task) =>
         !holds.get(task.id) && taskRunsOn(services, task.id).machineId === machineId && wouldStart(services, task),
     );
-  return { taken, wanting };
+  return { taken, wanting, pending: waiting.length + onTheWay.length };
 }
 
 /**
@@ -208,9 +212,18 @@ export function machineTaken(services: Services, machineId: string, now: Date): 
  * machine, which goes by its own clock: it then keeps at most this many waiting there.
  */
 export function machineRoom(services: Services, machineId: string, now: Date): number {
-  const { taken } = machineTaken(services, machineId, now);
+  return machineRoomOf(services, machineId, now).room;
+}
+
+/**
+ * machineRoom, with how many of the tasks it counts the machine holds or is being handed without having started them
+ * (`pending`): what the machine's own count of its free slots doesn't know of yet (picking.ts).
+ */
+export function machineRoomOf(services: Services, machineId: string, now: Date): { room: number; pending: number } {
+  const { taken, pending } = machineTaken(services, machineId, now);
   const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
-  return Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
+  const room = Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
+  return { room, pending };
 }
 
 /**

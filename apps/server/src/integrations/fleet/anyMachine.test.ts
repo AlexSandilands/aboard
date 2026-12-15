@@ -1,15 +1,22 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ANY_MACHINE, SAIL_START_PLANNED, type MachinePick } from "@repo/contracts";
+import {
+  ANY_MACHINE,
+  READING_STALE_AFTER_MS,
+  SAIL_START_PLANNED,
+  type MachineLoad,
+  type MachinePick,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { MachineWaitError, RunAbandonedError, type Runner, type RunnerRequest } from "../../sail/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { createSailEngine } from "../../sail/engine.ts";
 import { boardPlacement, cloudPlacement } from "../../sail/placement.ts";
+import { machineRoom } from "../../sail/automations/startPlanned.ts";
 import { askGoAheadFirst } from "./goAhead.ts";
-import { pickFor } from "./picking.ts";
+import { pickFor, type PickFleet } from "./picking.ts";
 import { canTakeNow, handOverAtStart, handOverFirst } from "./startOn.ts";
 
 // A task on Any machine on a cloud board (docs/features/fleet.md#any-machine, ADR 0039): the board picks the machine as
@@ -258,6 +265,61 @@ describe("Any machine on a cloud board", () => {
   });
 });
 
+describe("what a machine says of its free slots", () => {
+  const LOAD: MachineLoad = { cpuBusy: 0.1, cpus: 4, memoryFree: 8e9, memoryTotal: 16e9 };
+  /** The board's fleet, with every machine saying `freeSlots` in a reading `ageMs` old. */
+  const saying = (fleet: PickFleet, freeSlots: number, ageMs = 0): PickFleet => ({
+    waitFor: (id, project) => fleet.waitFor(id, project),
+    can: (id, what) => fleet.can(id, what),
+    checkouts: (id) => fleet.checkouts(id),
+    updatesWithApp: (id) => fleet.updatesWithApp(id),
+    reading: () => ({ reading: { ...LOAD, freeSlots }, ageMs }),
+  });
+
+  it("takes what the board gave a machine off the free slots it says, so tasks spread", async () => {
+    const { board, machine, project, task, addSpare, start } = await setup();
+    const s = board.services;
+    const spare = await addSpare();
+    for (const id of [machine.id, spare.machine.id]) s.sail.setMachineLimits(id, { maxConcurrent: 3 });
+    const fleet = saying(board.integrations.fleet, 1);
+    const tasks = [
+      task,
+      ...["Two", "Three"].map((title) => {
+        const t = asOwner(() => s.tasks.create({ projectId: project.id, title, plan: PLAN }));
+        asOwner(() => s.tasks.setRunOn(t.id, ANY_MACHINE, "user"));
+        return t;
+      }),
+    ];
+    // One pass, as withinRoom counts its picks out: each machine says one free slot, and gets one task.
+    const now = new Date();
+    const room = new Map<string, number>();
+    const roomOf = (id: string) => room.get(id) ?? machineRoom(s, id, now);
+    const picked = tasks.map((t) => {
+      const pick = pickFor(s, fleet, t.id, now, roomOf);
+      if (pick.machineId) room.set(pick.machineId, roomOf(pick.machineId) - 1);
+      return pick.machineId;
+    });
+    expect(new Set(picked.slice(0, 2))).toEqual(new Set([machine.id, spare.machine.id]));
+    expect(picked[2]).toBeNull();
+
+    // Handed over and not started yet, a task Sail will start there takes its slot of what the machine says.
+    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
+    s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
+    await start();
+    const holder = s.holds.get(task.id)!.machineId;
+    const other = holder === machine.id ? spare.machine.id : machine.id;
+    expect(pickFor(s, fleet, tasks[1]!.id, new Date())).toMatchObject({ machineId: other });
+  });
+
+  it("doesn't skip a machine for the free slots of a stale reading", async () => {
+    const { board, machine, task } = await setup();
+    const stale = saying(board.integrations.fleet, 0, READING_STALE_AFTER_MS + 1);
+    expect(pickFor(board.services, stale, task.id, new Date())).toMatchObject({ machineId: machine.id });
+    const fresh = saying(board.integrations.fleet, 0);
+    expect(pickFor(board.services, fresh, task.id, new Date())).toMatchObject({ machineId: null });
+  });
+});
+
 describe("Any machine when the user starts a session", () => {
   it("picks the machine as the session starts, and the user's own start is its go-ahead", async () => {
     const { board, runner, machine, task, startSession, processes } = await setup();
@@ -323,6 +385,20 @@ describe("Any machine when the user starts a session", () => {
     s.disconnects.disconnected(machine.id);
     expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
     expect(s.tasks.summary(task.id).sail).toBe(false);
+  });
+
+  it("gives no go-ahead for a session while the picked machine can't be reached, so a drop-out still picks again", async () => {
+    const { board, machine, task, start, startSession, link, processes } = await setup();
+    const s = board.services;
+    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
+    await start();
+    await link(false);
+    await expect(startSession()).rejects.toThrow(/can't be reached/);
+    expect(processes.started).toEqual([]);
+    expect(s.machinePicks.mustAsk(task.id, machine.id)).toBe(true);
+    s.disconnects.disconnected(machine.id);
+    expect(s.holds.get(task.id)).toBeNull();
+    expect(s.tasks.summary(task.id).sail).toBe(true);
   });
 
   it("says why when no machine can take the task, and hands nothing over", async () => {

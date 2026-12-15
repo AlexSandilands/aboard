@@ -1,5 +1,5 @@
-import { pickMachine, type MachinePick, type PickCandidate } from "@repo/contracts";
-import { machineRoom } from "../../sail/automations/startPlanned.ts";
+import { pickMachine, READING_STALE_AFTER_MS, type MachinePick, type PickCandidate } from "@repo/contracts";
+import { machineRoomOf } from "../../sail/automations/startPlanned.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
 
@@ -18,24 +18,35 @@ export function pickCandidates(
   fleet: PickFleet,
   taskId: string,
   now: Date,
-  roomOf: (machineId: string) => number = (id) => machineRoom(services, id, now),
+  roomOf?: (machineId: string) => number,
 ): PickCandidate[] {
   const project = services.projects.get(services.tasks.summary(taskId).projectId);
   const lettingGo = new Set(services.holds.lettingGo(taskId).map((l) => l.machineId));
   return services.fleet.list().map((machine) => {
     const { id, name } = machine;
     const load = fleet.reading(id);
-    const said = load?.reading.freeSlots;
+    const base = machineRoomOf(services, id, now);
+    const room = roomOf ? roomOf(id) : base.room;
     return {
       id,
       name,
       wait: waitOf(services, fleet, taskId, id, name, project, lettingGo),
       asksGoAhead: fleet.can(id, "goAhead") === true,
-      freeSlots: Math.max(0, Math.min(roomOf(id), said ?? Number.POSITIVE_INFINITY)),
+      freeSlots: Math.max(0, Math.min(room, saidFree(load, base.pending + Math.max(0, base.room - room)))),
       load,
       alwaysOn: services.fleet.alwaysOn(id, now),
     };
   });
+}
+
+/**
+ * How many more tasks the machine says it can start, less `given`: what the board handed it, or counted out for it this
+ * pass, that it hasn't started, which its own count (agents at work) doesn't know of. A stale reading says nothing
+ * here: it only loses ties (ADR 0039), so the board's room decides alone.
+ */
+function saidFree(load: ReturnType<PickFleet["reading"]>, given: number): number {
+  const said = load && load.ageMs <= READING_STALE_AFTER_MS ? load.reading.freeSlots : undefined;
+  return said === undefined ? Number.POSITIVE_INFINITY : said - given;
 }
 
 function waitOf(
