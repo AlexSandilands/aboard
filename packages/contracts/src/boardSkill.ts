@@ -24,6 +24,10 @@ pass \`repository\` (the output of \`git remote get-url origin\`) wherever this 
 user's computer (threads, session transcripts, local review rounds, \`update_step\`'s \`images\`) answers \`NEEDS_RUNNER\`
 there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 
+The user may have connected two board servers: the boards on their computer (\`${BRAND.id}-local\`, or \`${BRAND.id}\` in older
+setups) and their boards in the cloud (\`cortex\`). Each task is on one of them, and \`get_task\`'s **Board** line says
+which: call a task's tools on the server it came from, as \`#12\` on one names nothing on the other.
+
 In the cloud nothing starts on a task until the user has approved it. A task they create on the board is approved; any
 other says **Approval: needed** in \`get_task\`, with where it came from, and waits until they start a thread on it
 from its hand-off menu on the board (**New T3 Code thread**), or tell their connector yes. The **Start** next to a plan step
@@ -950,7 +954,7 @@ ${AUTOMATIONS_SKILL_BODY}`;
 /** The snippet users paste into their own AGENTS.md; `skills/aboard/AGENTS-snippet.md` ships the same text. */
 export const BOARD_AGENTS_SNIPPET = `## ${BRAND.name} (task board)
 
-Track work on the user's local task board via the \`${BRAND.id}\` MCP server (Backlog → Planned → In Progress → Review → Done). Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project; on a board in the cloud pass \`repository\`, your git remote, instead), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
+Track work on the user's task board via its MCP server, \`${BRAND.id}-local\` (or \`${BRAND.id}\`) on their computer and \`cortex\` in the cloud (Backlog → Planned → In Progress → Review → Done). Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project; on a board in the cloud pass \`repository\`, your git remote, instead), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
 
 - **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_logbook(since: "7d")\` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
 - **Several boards:** the user can keep more than one on the server, each with its own projects and task numbers (the server's instructions name them when you connect). A call goes to the board that has the task, folder, repository or project it names. One that could be about two is refused: pass \`board\` (a name or id) then, and whenever the user or your first message names the board; ask when you don't know. Results end with \`Board: <name>\`, and \`list_boards\` lists them.

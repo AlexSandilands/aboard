@@ -72,7 +72,7 @@ const BOARD_ONLY_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const RUNNER_INSTRUCTIONS =
-  "\n- This server runs on a machine working for the user's board. It holds only the tasks the board handed to it: " +
+  "\n- This server runs on a machine working for the user's board, which get_task's Board line names. It holds only the tasks the board handed to it: " +
   "those you can change as usual, and every change reaches the board. Other tasks can be read while the board is " +
   "reachable (the read is passed on to it) and can't be changed from here, even one set to run on this machine, " +
   "until the board hands it over: when work starts on it, or when the user picks this machine under Run on in the " +
