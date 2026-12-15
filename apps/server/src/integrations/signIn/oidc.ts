@@ -156,7 +156,8 @@ export function createOidcProvider(
         claims = await verify(tokens.data.id_token, config);
       } catch (error) {
         throw new Error(
-          `The provider's ID token didn't verify (${error instanceof errors.JOSEError ? error.code : "unreadable"})`, { cause: error },
+          `The provider's ID token didn't verify (${error instanceof errors.JOSEError ? error.code : "unreadable"})`,
+          { cause: error },
         );
       }
       // Made for this sign-in, so one taken from another can't be replayed into it.
