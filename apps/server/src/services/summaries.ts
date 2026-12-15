@@ -206,6 +206,28 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     }),
   );
 
+  /** A cloud board's: the epic's choice the task follows, and the machine picked for it on Any machine (ADR 0039). */
+  const cloudPlace = (record: TaskRecord): Pick<TaskSummary, "epicRunOn" | "machinePick"> => {
+    const epic = record.parentId ? repos.tasks.get(record.parentId) : null;
+    const pick = record.kind === "epic" ? null : repos.machinePicks.get(record.id);
+    const nameOf = (id: string) => repos.fleet.get(id)?.name ?? "a machine that was removed";
+    return {
+      ...(epic ? { epicRunOn: epic.runOn } : {}),
+      ...(pick
+        ? {
+            machinePick: {
+              machineId: pick.machineId,
+              machineName: pick.machineId ? nameOf(pick.machineId) : pick.machineName,
+              reason: pick.reason,
+              at: pick.pickedAt,
+              goAheadAt: pick.goAheadAt,
+              lost: pick.dropped.map(nameOf),
+            },
+          }
+        : {}),
+    };
+  };
+
   const gated = repos.gated();
   const gateOf = (record: TaskRecord, phases: readonly PlanPhase[]): TaskGate | undefined => {
     if (!gated || record.kind === "epic") return undefined;
@@ -261,6 +283,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       ...(waitingOn.has(record.id) ? { waitingOnHeld: waitingOn.get(record.id) } : {}),
       ...(lettingGo.length > 0 ? { lettingGo } : {}),
       runOn: record.runOn,
+      ...(repos.inCloud ? cloudPlace(record) : {}),
       ranOn: record.ranOn
         ? { machineId: record.ranOn.machineId, machineName: record.ranOn.name, prefix: record.ranOn.prefix }
         : null,

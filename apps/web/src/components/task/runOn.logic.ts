@@ -5,6 +5,7 @@ import {
   movesForCode,
   needsApproval,
   needsMachine,
+  ANY_MACHINE,
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
@@ -27,6 +28,7 @@ import {
   type T3LaunchOptions,
   type TaskBranch,
   type TaskLettingGo,
+  type RunOnSource,
   type TaskSummary,
 } from "@repo/contracts";
 
@@ -34,7 +36,7 @@ import {
 // (docs/features/fleet.md#choosing-the-machine).
 
 export type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
-  Partial<Pick<TaskSummary, "ranOn" | "gate">>;
+  Partial<Pick<TaskSummary, "ranOn" | "gate" | "epicRunOn" | "machinePick">>;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository">>;
 
 /**
@@ -62,7 +64,19 @@ export type Placement =
    * hands to the machine first (ADR 0020); a Planned one goes when Sail's Start planned starts it. `inCloud`: on a cloud
    * board the pick only says where it runs, and a Planned task goes with a session too.
    */
-  | { state: "will"; machine: MachineLike; atLaunch: boolean; inCloud?: true }
+  | {
+      state: "will";
+      machine: MachineLike;
+      atLaunch: boolean;
+      inCloud?: true;
+      /** On Any machine: the board picked this one as the task went, and it is on its way there (ADR 0039). */
+      picked?: true;
+    }
+  /**
+   * A cloud board's task on Any machine that hasn't gone yet: the board picks the machine when Sail or a session starts
+   * it (ADR 0039). `source` says whose choice it follows.
+   */
+  | { state: "any"; source: RunOnSource; atLaunch: boolean }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
   | {
       state: "held";
@@ -108,15 +122,25 @@ export function placementOf(
     : { state: "here" };
   // A task that started here stays here, whatever it was set to.
   if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return ran;
-  const { machineId } = resolveRunOn(task.runOn, project?.runOn, (id) => machines.some((m) => m.id === id));
-  const machine = machineId ? machines.find((m) => m.id === machineId) : undefined;
+  const known = (id: string) => machines.some((m) => m.id === id);
+  const resolved = resolveRunOn(task.runOn, project?.runOn, known, task.epicRunOn);
+  const atLaunch = handsOverAtLaunch(task, inCloud);
+  if (resolved.any && inCloud) {
+    // Picked as it went, and on its way there: the machine it goes to, until the hold comes.
+    const picked = task.machinePick?.machineId ? machines.find((m) => m.id === task.machinePick!.machineId) : undefined;
+    return picked
+      ? { state: "will", machine: picked, atLaunch, inCloud: true, picked: true }
+      : { state: "any", source: resolved.source, atLaunch };
+  }
+  const machine = resolved.machineId ? machines.find((m) => m.id === resolved.machineId) : undefined;
   if (!machine) return ran;
-  return {
-    state: "will",
-    machine,
-    atLaunch: handsOverAtLaunch(task, inCloud),
-    ...(inCloud ? { inCloud: true as const } : {}),
-  };
+  return { state: "will", machine, atLaunch, ...(inCloud ? { inCloud: true as const } : {}) };
+}
+
+/** What a choice of where tasks run reads as in a menu's detail: a machine's name, Any machine, or null for none. */
+export function choiceName(runOn: string | null | undefined, machines: ReadonlyArray<Pick<Machine, "id" | "name">>) {
+  if (runOn === ANY_MACHINE) return "Any machine";
+  return machines.find((m) => m.id === runOn)?.name ?? null;
 }
 
 /**
@@ -137,6 +161,9 @@ export function machineNeed(
 ): MachineNeed | null {
   if (!inCloud || !project || !runsOnMachines(project, inCloud) || task.status !== "planned") return null;
   const placement = placementOf(task, project, machines, inCloud);
+  // On Any machine the board picks one with room as it goes: why none can take it now is the board's to say (its pick
+  // preview), and a picked machine is only where it goes this time.
+  if (placement.state === "any" || (placement.state === "will" && placement.picked)) return null;
   if (placement.state === "will") {
     const machine = machines.find((m) => m.id === placement.machine.id);
     const wait = machine ? machineWait(machine, { repository: null, ...project }, providersInUse) : null;
@@ -248,23 +275,44 @@ export function runOnOptions(
   inCloud = false,
   /** Why a machine can't take the project's tasks now (machineWait), which a cloud board's menu says. */
   waitOf: (machineId: string) => MachineWait | null = () => null,
+  /**
+   * `epicRunOn`: the task is in an epic with a choice of its own, which its default follows. `epic`: the menu is an
+   * epic's, for its tasks, which has no "this machine".
+   */
+  scope: { epicRunOn?: string | null | undefined; epic?: boolean } = {},
 ): RunOnOption[] {
-  const fallback = machines.find((m) => m.id === project?.runOn);
+  const fromEpic = !scope.epic && !!scope.epicRunOn && scope.epicRunOn !== RUN_HERE;
+  const fallback = choiceName(fromEpic ? scope.epicRunOn : project?.runOn, machines);
   return [
     {
       value: null,
-      label: "Project default",
-      detail: fallback ? fallback.name : inCloud ? "No machine" : "This machine",
+      label: fromEpic ? "Epic's choice" : "Project default",
+      detail: fallback ?? (inCloud ? "No machine" : "This machine"),
       disabled: false,
       needsSetUp: false,
     },
-    {
-      value: RUN_HERE,
-      label: inCloud ? "No machine" : "This machine",
-      detail: inCloud ? "Stays on the board until you choose one" : "Where the board runs",
-      disabled: false,
-      needsSetUp: false,
-    },
+    ...(scope.epic
+      ? []
+      : [
+          {
+            value: RUN_HERE,
+            label: inCloud ? "No machine" : "This machine",
+            detail: inCloud ? "Stays on the board until you choose one" : "Where the board runs",
+            disabled: false,
+            needsSetUp: false,
+          },
+        ]),
+    ...(inCloud
+      ? [
+          {
+            value: ANY_MACHINE,
+            label: "Any machine",
+            detail: "The board picks a ready one with room when it starts",
+            disabled: false,
+            needsSetUp: false,
+          },
+        ]
+      : []),
     ...machines.map((machine): RunOnOption => {
       const state = machineOptionOf(machineOffline(machine), checkoutOf(machine.id));
       if (state.state === "unknown" && loading(machine.id)) {
@@ -347,7 +395,7 @@ export function runOnGroups(options: readonly RunOnOption[]): Array<{ label: str
  */
 export function machineNumberParts(
   task: Pick<TaskSummary, "number" | "numberPrefix">,
-  placement: Exclude<Placement, { state: "here" }>,
+  placement: Exclude<Placement, { state: "here" | "any" }>,
 ): { letter: string; rest: string } {
   const letter =
     placement.state === "will"
@@ -381,6 +429,10 @@ export function runOnChipText(
     return { full: `Waiting for ${placement.machine.name}`, short: placement.machine.name };
   }
   if (handingTo) return { full: `Handing over to ${handingTo}…`, short: `To ${handingTo}` };
+  if (placement.state === "any") return { full: "Run on any machine", short: "Any" };
+  if (placement.state === "will" && placement.picked) {
+    return { full: `Going to ${placement.machine.name}`, short: placement.machine.name };
+  }
   if (inCloud && placement.state !== "will") return { full: "Choose a machine", short: "Machine" };
   return placement.state === "will"
     ? { full: `Run on ${placement.machine.name}`, short: placement.machine.name }
@@ -392,8 +444,9 @@ export function handOverTo(
   runOn: string | null,
   project: Pick<Project, "runOn"> | undefined,
   machines: ReadonlyArray<Pick<Machine, "id" | "name">>,
+  epicRunOn?: string | null,
 ): string | null {
-  const { machineId } = resolveRunOn(runOn, project?.runOn, (id) => machines.some((m) => m.id === id));
+  const { machineId } = resolveRunOn(runOn, project?.runOn, (id) => machines.some((m) => m.id === id), epicRunOn);
   return machines.find((m) => m.id === machineId)?.name ?? null;
 }
 
@@ -551,8 +604,16 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
   switch (placement.state) {
     case "here":
       return null;
+    case "any": {
+      const whose =
+        placement.source === "task" ? "" : placement.source === "epic" ? ", as its epic says" : ", as its project says";
+      return `Runs on any machine${whose}: when Sail or a session starts it, the board picks a ready machine with room, and the task goes there. Until then it stays on this board.`;
+    }
     case "will": {
       const name = placement.machine.name;
+      if (placement.picked) {
+        return `Going to ${name}: the board picked it to run this task, and hands it over now.`;
+      }
       if (placement.inCloud) {
         return `Runs on ${name}: it goes there when Sail or a session starts it. Until then it stays on this board, and you can choose another machine.`;
       }
@@ -763,7 +824,8 @@ export function moveOptions(
   return (
     runOnOptions(project, machines, checkoutOf, loading, inCloud)
       // A session can't move to a board in the cloud: nothing would run it there.
-      .filter((o) => o.value !== null && !(inCloud && o.value === RUN_HERE))
+      // A move goes to a machine you name: Any machine is a choice for where a task starts.
+      .filter((o) => o.value !== null && o.value !== ANY_MACHINE && !(inCloud && o.value === RUN_HERE))
       .map((o): RunOnOption => {
         if (o.value === code) {
           // Not its folder (set in the folder's type), but where the code is now.
@@ -964,7 +1026,12 @@ export function stuckPrHandOver(
   const ready = machines.filter(
     (m) => m.connection === "connected" && !machineWait(m, { repository: null, ...project }, providersInUse),
   );
-  const { machineId } = resolveRunOn(task.runOn, project.runOn, (id) => machines.some((m) => m.id === id));
+  const { machineId } = resolveRunOn(
+    task.runOn,
+    project.runOn,
+    (id) => machines.some((m) => m.id === id),
+    task.epicRunOn,
+  );
   const ordered = [...ready.filter((m) => m.id === machineId), ...ready.filter((m) => m.id !== machineId)];
   return ordered.length > 0 ? ordered : null;
 }

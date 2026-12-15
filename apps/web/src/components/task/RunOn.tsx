@@ -1,4 +1,5 @@
 import {
+  ANY_MACHINE,
   machineWait,
   RUN_HERE,
   taskLabel,
@@ -18,6 +19,7 @@ import {
   MinusIcon,
   PlusIcon,
   ServerIcon,
+  ServerCogIcon,
   SparklesIcon,
   Undo2Icon,
   WifiOffIcon,
@@ -75,7 +77,7 @@ type RunOnTask = Pick<
   TaskSummary,
   "id" | "number" | "numberPrefix" | "projectId" | "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"
 > &
-  Partial<Pick<TaskSummary, "ranOn">>;
+  Partial<Pick<TaskSummary, "ranOn" | "epicRunOn" | "machinePick">>;
 
 const NO_MACHINES: Machine[] = [];
 
@@ -113,12 +115,20 @@ export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "works
 const MACHINE_ICON = {
   here: LaptopIcon,
   machine: ServerIcon,
+  any: ServerCogIcon,
   project: SparklesIcon,
 } as const;
 
 function OptionIcon({ option, selected }: { option: RunOnOption; selected: boolean }) {
   if (selected) return <CheckIcon className="size-4 text-primary" />;
-  const Icon = option.value === null ? MACHINE_ICON.project : option.machine ? MACHINE_ICON.machine : MACHINE_ICON.here;
+  const Icon =
+    option.value === null
+      ? MACHINE_ICON.project
+      : option.value === ANY_MACHINE
+        ? MACHINE_ICON.any
+        : option.machine
+          ? MACHINE_ICON.machine
+          : MACHINE_ICON.here;
   return <Icon className="size-4 text-muted-foreground" />;
 }
 
@@ -359,7 +369,7 @@ function useTaskRunOnMenu(
     choosable && warm,
   );
   const waitOf = useMachineWaits(task.projectId);
-  const options = runOnOptions(project, machines, checkoutOf, loading, inCloud, waitOf);
+  const options = runOnOptions(project, machines, checkoutOf, loading, inCloud, waitOf, { epicRunOn: task.epicRunOn });
   const value = task.runOn ?? null;
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
@@ -413,7 +423,14 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
     );
   }
   if (!choosable) return null;
-  const Icon = need?.kind === "waiting" ? ClockIcon : placement.state === "will" || inCloud ? ServerIcon : LaptopIcon;
+  const Icon =
+    need?.kind === "waiting"
+      ? ClockIcon
+      : placement.state === "any"
+        ? ServerCogIcon
+        : placement.state === "will" || inCloud
+          ? ServerIcon
+          : LaptopIcon;
   const chip = runOnChipText(placement, menu.handingTo, inCloud, need?.kind === "waiting");
   return (
     <>
@@ -736,7 +753,8 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
     );
   }
   if (!stripShowsMachine(placement, choosable)) return null;
-  const Icon = placement.state === "will" || inCloud ? ServerIcon : LaptopIcon;
+  const Icon =
+    placement.state === "any" ? ServerCogIcon : placement.state === "will" || inCloud ? ServerIcon : LaptopIcon;
   return (
     <>
       <Menu onOpenChange={menu.onOpenChange}>
@@ -745,7 +763,13 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
           render={<ComposerControl size="xs" aria-label="Where it runs" className={chip} />}
         >
           {menu.pending ? <Spinner size="xs" /> : <Icon />}
-          {placement.state === "will" ? placement.machine.name : inCloud ? "Choose a machine" : "This machine"}
+          {placement.state === "will"
+            ? placement.machine.name
+            : placement.state === "any"
+              ? "Any machine"
+              : inCloud
+                ? "Choose a machine"
+                : "This machine"}
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
@@ -765,7 +789,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
  */
 export function MachineNumber({ task, placement }: { task: RunOnTask; placement: Placement }) {
   const number = taskLabel(task);
-  if (placement.state === "here") {
+  if (placement.state === "here" || placement.state === "any") {
     return <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">{number}</span>;
   }
   const { letter, rest } = machineNumberParts(task, placement);

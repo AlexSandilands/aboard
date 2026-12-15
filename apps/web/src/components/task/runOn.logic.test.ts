@@ -84,7 +84,7 @@ describe("where a task back from its machine ran", () => {
     expect(placement).toEqual({ state: "ran", machineName: "engine", prefix: "E" });
     expect(ranLabel(placement as Extract<Placement, { state: "ran" }>)).toBe("Ran on engine");
     expect(placementTitle(placement)).toBe("Ran on engine. It's back on this board now.");
-    expect(machineNumberParts({ number: 198 }, placement as Exclude<Placement, { state: "here" }>)).toEqual({
+    expect(machineNumberParts({ number: 198 }, placement as Exclude<Placement, { state: "here" | "any" }>)).toEqual({
       letter: "E",
       rest: "198",
     });
@@ -140,6 +140,81 @@ describe("placementOf", () => {
       offline: false,
     });
     expect(placementOf(task({ hold: hold(0, "studio") }), project, machines)).toMatchObject({ offline: true });
+  });
+});
+
+describe("Any machine (ADR 0039)", () => {
+  const pick = (machineId: string | null) => ({
+    machineId,
+    machineName: machineId ?? "",
+    reason: "the most free slots",
+    at: "2026-12-15T10:00:00.000Z",
+    goAheadAt: null,
+    lost: [],
+  });
+
+  it("follows the task, then its epic, then its project, and waits for the pick on a cloud board", () => {
+    expect(placementOf(task({ runOn: "any" }), project, machines, true)).toEqual({
+      state: "any",
+      source: "task",
+      atLaunch: true,
+    });
+    expect(placementOf(task({ epicRunOn: "any" }), { ...project, runOn: "engine" }, machines, true)).toMatchObject({
+      state: "any",
+      source: "epic",
+    });
+    expect(placementOf(task(), { ...project, runOn: "any" }, machines, true)).toMatchObject({
+      state: "any",
+      source: "project",
+    });
+    // A task's own machine wins over its epic's Any machine.
+    expect(placementOf(task({ runOn: "engine", epicRunOn: "any" }), project, machines, true)).toMatchObject({
+      state: "will",
+      machine: engine,
+    });
+    // An epic's machine wins over the project's.
+    expect(placementOf(task({ epicRunOn: "engine" }), { ...project, runOn: "any" }, machines, true)).toMatchObject({
+      state: "will",
+      machine: engine,
+    });
+  });
+
+  it("shows the picked machine while the task goes there, and waits again once that pick is dropped", () => {
+    const picked = placementOf(task({ runOn: "any", machinePick: pick("engine") }), project, machines, true);
+    expect(picked).toMatchObject({ state: "will", machine: engine, picked: true });
+    expect(runOnChipText(picked, null, true)).toEqual({ full: "Going to engine", short: "engine" });
+    expect(placementOf(task({ runOn: "any", machinePick: pick(null) }), project, machines, true)).toMatchObject({
+      state: "any",
+    });
+  });
+
+  it("reads as Any machine on the chip, with no letter on the card and no wait of its own", () => {
+    const any = placementOf(task({ runOn: "any" }), project, machines, true);
+    expect(runOnChipText(any, null, true)).toEqual({ full: "Run on any machine", short: "Any" });
+    expect(placementTitle(any)).toMatch(/^Runs on any machine: when Sail or a session starts it/);
+    expect(placementTitle(placementOf(task({ epicRunOn: "any" }), project, machines, true))).toMatch(
+      /^Runs on any machine, as its epic says/,
+    );
+    expect(machineNeed(task({ runOn: "any" }), { ...project, id: "p", title: "App" }, [], true)).toBeNull();
+  });
+
+  it("is a choice only on a cloud board, and an epic's menu has no 'no machine'", () => {
+    expect(runOnOptions(project, machines).some((o) => o.value === "any")).toBe(false);
+    const cloud = runOnOptions({ ...project, runOn: "any" }, machines, undefined, undefined, true);
+    expect(cloud.slice(0, 3)).toMatchObject([
+      { value: null, label: "Project default", detail: "Any machine" },
+      { value: "here", label: "No machine" },
+      { value: "any", label: "Any machine" },
+    ]);
+    const inEpic = runOnOptions(project, machines, undefined, undefined, true, undefined, { epicRunOn: "engine" });
+    expect(inEpic[0]).toMatchObject({ value: null, label: "Epic's choice", detail: "engine" });
+    const forEpic = runOnOptions(project, machines, undefined, undefined, true, undefined, { epic: true });
+    expect(forEpic.map((o) => o.value).slice(0, 2)).toEqual([null, "any"]);
+  });
+
+  it("hands nothing over at launch to a fixed machine", () => {
+    expect(handOverTo("any", project, machines)).toBeNull();
+    expect(handOverTo(null, project, machines, "engine")).toBe("engine");
   });
 });
 
