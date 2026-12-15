@@ -8,6 +8,7 @@ import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { PROCESS_WAIT } from "../../test/timeouts.ts";
 import { fakeSocket, success } from "../../test/fakeT3Socket.ts";
+import type { Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
@@ -509,8 +510,9 @@ describe("a project's folder on a machine, in that machine's T3 Code", () => {
 });
 
 describe("forgetting a project's folder on a machine", () => {
-  const rootedAt = (runner: { services: { projects: { list(): Array<{ workspaceRoot: string | null }> } } }) =>
-    runner.services.projects.list().filter((p) => p.workspaceRoot === join(home, "Projects", "app"));
+  const rootedAt = (runner: {
+    services: { projects: { list(): Array<{ id: string; workspaceRoot: string | null }> } };
+  }) => runner.services.projects.list().filter((p) => p.workspaceRoot === join(home, "Projects", "app"));
 
   it("forgets the mapping and the machine's project, and an unknown one is nothing to forget", async () => {
     const { machine, runner, project, projects } = await setup();
@@ -558,5 +560,38 @@ describe("forgetting a project's folder on a machine", () => {
     await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]));
     expect(runner.services.workingCopies.checkouts()).toEqual([]);
     expect(projects.state(machine.id, project.id)).toBe("not-set-up");
+  });
+
+  it("asks a machine it couldn't reach again on a later report, once a while has passed", async () => {
+    const { board, clock, machine, net, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+
+    net.up = false;
+    board.services.projects.delete(project.id);
+    // The first try fails on the way.
+    await new Promise((resolve) => setImmediate(resolve));
+    net.up = true;
+    await board.integrations.fleet.refresh(machine.id);
+    // Too soon: the machine was asked a moment ago.
+    expect(rootedAt(runner)).toHaveLength(1);
+
+    clock.now = new Date(clock.now.getTime() + 11 * 60_000);
+    await board.integrations.fleet.refresh(machine.id);
+    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]));
+    expect(runner.services.workingCopies.checkouts()).toEqual([]);
+  });
+
+  it("keeps the machine's project without its folder while a task is still in it", async () => {
+    const { board, machine, runner, project, task, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    const [there] = rootedAt(runner);
+    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    // A task left in the project but no longer held (references go with the last held task pointing at them).
+    (runner as unknown as { db: Db }).db.prepare("DELETE FROM working_copies WHERE task_id = ?").run(task.id);
+
+    expect(await projects.forget(machine.id, project.id)).toBeNull();
+    expect(runner.services.projects.get(there!.id).workspaceRoot).toBeNull();
+    expect(runner.services.tasks.summary(task.id).projectId).toBe(there!.id);
+    expect(runner.services.workingCopies.checkouts()).toEqual([]);
   });
 });

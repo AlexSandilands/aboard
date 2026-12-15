@@ -1774,14 +1774,16 @@ truth; the board keeps what the runner last reported in memory, from `checkouts`
   name it as the user does.
 
 **Forgetting one** (`machineProjects.forget`, `DELETE /fleet/projects/:id?machineName=`): when the board no longer has
-a project, because it was deleted (on `project.deleted`) or moved to another board of the server
-([Project moves](project-moves.md#machines)), it asks each machine whose last report listed it to forget it. The runner
-(`workingCopies.forgetProject`) drops the mapping and deletes its project, or only clears the project's folder while a
-task is still in it, so the folder stops being that board's store's and a call naming only the folder goes to the board
-that has it now. It refuses while it holds a task of the project or runs Sail for it ("engine holds #E3 of App, so it
-keeps the project's folder for now"), and answers 204 for a project it never had. The board never throws for it: the
-sentence is logged, or shown on the move's result; a runner too old for the route answers 404, read as "update it".
-Nothing retries a refusal.
+a project, because it was deleted or moved to another board of the server ([Project moves](project-moves.md#machines)),
+it asks each machine whose report lists it to forget it. The runner (`workingCopies.forgetProject`) drops the mapping and
+deletes its project, or only clears the project's folder while a task is still in it, so the folder stops being that
+board's store's and a call naming only the folder goes to the board that has it now. It refuses while it holds a task
+of the project or runs Sail for it ("engine holds #E3 of App, so it keeps the project's folder for now"), and answers
+204 for a project it never had. The board never throws for it: the sentence is logged, or shown on the move's result; a
+runner too old for the route answers 404, read as "update it". The board looks again on `project.deleted` and on each
+machine report (`fleet.changed`): a project a report still lists and the board doesn't have is asked for again, at
+most every ten minutes per machine and project, so a machine that was away, refused, or has since been updated forgets
+it too.
 
 **Handing a task over** (`POST /fleet/tasks`) needs it: a runner refuses a project with a repository and no folder
 ("App isn't set up on engine: choose its folder there under Settings › Fleet › engine › Projects") or one whose

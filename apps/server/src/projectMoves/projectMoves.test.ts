@@ -495,6 +495,26 @@ describe("a moved project's folder on machines", () => {
   );
 
   it(
+    "forgets a folder that wasn't ready without setting it up there, and lists no line for it",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const { project } = seed(ctxOf(s, main));
+      const { set, forget } = withMachine(s, main, personal, project.id);
+      vi.spyOn(ctxOf(s, main).integrations.fleet, "checkouts").mockReturnValue([
+        { projectId: project.id, title: "App", path: "~/code/app", state: "missing" },
+      ]);
+
+      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(set).not.toHaveBeenCalled();
+      expect(forget).toHaveBeenCalledWith("m-1", project.id);
+      expect(result.folders).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
     "still moves when the machine is too old to forget it, and says to update it",
     async () => {
       const s = await boardsServer({}, quiet);

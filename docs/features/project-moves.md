@@ -125,7 +125,8 @@ Then it forgets the project in the old board's store on each machine that report
 and a store that still had a project at the folder would make a call there that names only that folder (an agent's
 `add_to_backlog` with `workspacePath`) be refused as shared by two boards. A machine that can't forget it (an older
 version, which answers 404, or one still running Sail for it) adds a note to its line in the result; the move itself
-never fails over it. Deleting a project forgets it on the machines the same way ([Fleet](fleet.md#projects-on-a-machine)).
+never fails over it, and the board asks again on a later report of that machine. Deleting a project forgets it on the
+machines the same way ([Fleet](fleet.md#projects-on-a-machine)).
 
 ## Decisions
 

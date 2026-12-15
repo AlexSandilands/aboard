@@ -62,6 +62,9 @@ export interface MachineProjects {
   forget(machineId: string, projectId: string): Promise<string | null>;
 }
 
+/** How long a machine that couldn't forget a project the board no longer has waits before it is asked again. */
+const FORGET_RETRY_MS = 10 * 60_000;
+
 export function createMachineProjects(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "request" | "can" | "checkouts" | "updatesWithApp" | "refresh" | "list">;
@@ -71,6 +74,7 @@ export function createMachineProjects(deps: {
   bus: EventBus;
   runGit: RunGit;
   log?: Logger;
+  now?: () => Date;
 }): MachineProjects {
   const log = deps.log ?? console;
   /** `finished`: set up on the machine, kept as running until the machine's report reads the folder ready. */
@@ -78,16 +82,40 @@ export function createMachineProjects(deps: {
   const cloneKey = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
 
-  // A project deleted here is forgotten on each machine that reported it; one moved away is forgotten by the move.
-  deps.bus.subscribe((event) => {
-    if (event.type !== "project.deleted") return;
-    for (const machine of deps.fleet.list().machines) {
-      if (!deps.fleet.checkouts(machine.id)?.some((c) => c.projectId === event.projectId)) continue;
-      void (async () => {
-        const note = await forget(machine.id, event.projectId);
-        if (note) log.warn(`[fleet] ${note}`);
-      })();
+  // A project the board no longer has (deleted, or moved to another board) is forgotten on each machine whose report
+  // still lists it, again on a later report when a machine couldn't be asked, refused, or ran an older version.
+  /** When each machine last failed to forget a project; IN_FLIGHT while it is being asked. */
+  const forgetTried = new Map<string, number>();
+  const IN_FLIGHT = Number.POSITIVE_INFINITY;
+  const now = () => (deps.now ?? (() => new Date()))().getTime();
+  const boardHas = (projectId: string): boolean => {
+    try {
+      deps.services().projects.get(projectId);
+      return true;
+    } catch {
+      return false;
     }
+  };
+  const forgetGone = () => {
+    for (const machine of deps.fleet.list().machines) {
+      for (const { projectId } of deps.fleet.checkouts(machine.id) ?? []) {
+        if (boardHas(projectId)) continue;
+        const key = cloneKey(machine.id, projectId);
+        const tried = forgetTried.get(key);
+        if (tried !== undefined && (tried === IN_FLIGHT || now() - tried < FORGET_RETRY_MS)) continue;
+        forgetTried.set(key, IN_FLIGHT);
+        void (async () => {
+          const note = await forget(machine.id, projectId);
+          if (note) {
+            forgetTried.set(key, now());
+            log.warn(`[fleet] ${note}`);
+          } else forgetTried.delete(key);
+        })();
+      }
+    }
+  };
+  deps.bus.subscribe((event) => {
+    if (event.type === "project.deleted" || event.type === "fleet.changed") forgetGone();
   });
 
   /** The project as a machine knows it, with its repository; throws for one with none, which needs no folder. */
