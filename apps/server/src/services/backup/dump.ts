@@ -6,7 +6,7 @@ import {
   type BoardDump,
   type TaskBundle,
 } from "@repo/contracts";
-import { schemaVersion, transaction, type Db } from "../../db/database.ts";
+import { readTransaction, schemaVersion, type Db } from "../../db/database.ts";
 import { EXPORTED_SETTINGS } from "../settings.ts";
 
 /**
@@ -45,7 +45,7 @@ const rowsOf = (db: Db, table: string, sql: string): BackupRow[] => {
 
 /** Reads the whole board in one transaction, so the dump is a consistent snapshot. */
 export function dumpBoard(db: Db): BoardDump {
-  return transaction(db, () => {
+  return readTransaction(db, () => {
     const settings = rowsOf(db, "settings", "SELECT * FROM settings ORDER BY key").filter((r) =>
       EXPORTED_SETTINGS.has(String(r.key)),
     );

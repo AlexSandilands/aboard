@@ -1,3 +1,4 @@
+import { BoardMove } from "@repo/contracts";
 import type { Sql } from "./sql.ts";
 
 /** A board as the server lists it. Where it is follows from `first` and the id (boards/folders.ts). */
@@ -10,6 +11,8 @@ export interface BoardRecord {
   archivedAt: string | null;
   /** The board the server had before it could hold several, whose files are in the data dir itself. */
   first: boolean;
+  /** Where a move took it (ADR 0037); null for a board that never moved, or was turned back on. */
+  moved?: BoardMove | null;
 }
 
 /** A board that is gone, with what of it is still to be removed. */
@@ -30,6 +33,7 @@ interface BoardRow {
   last_used_at: string | null;
   archived_at: string | null;
   is_first: number;
+  moved_json?: string | null;
 }
 
 interface DeletedRow {
@@ -48,6 +52,7 @@ const recordOf = (r: BoardRow): BoardRecord => ({
   lastUsedAt: r.last_used_at,
   archivedAt: r.archived_at,
   first: r.is_first === 1,
+  moved: r.moved_json ? (BoardMove.safeParse(JSON.parse(r.moved_json)).data ?? null) : null,
 });
 
 /** Typed access to the server's list of boards. */
@@ -84,6 +89,9 @@ export function createBoardsRepo(sql: Sql) {
     },
     setArchived(id: string, at: string | null): void {
       sql.run("UPDATE boards SET archived_at = ? WHERE id = ?", at, id);
+    },
+    setMoved(id: string, moved: BoardMove | null): void {
+      sql.run("UPDATE boards SET moved_json = ? WHERE id = ?", moved ? JSON.stringify(moved) : null, id);
     },
     /** Takes it off the list and notes what is left to remove. */
     delete(board: BoardRecord, at: string): void {

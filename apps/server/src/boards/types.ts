@@ -1,6 +1,7 @@
 import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
+import type { BoardMoves } from "./host.ts";
 import type { ServerData } from "../services/core.ts";
 import type { AppSignInCodes } from "../services/appSignIn.ts";
 import type { FailureLimit } from "../services/failureLimit.ts";
@@ -71,6 +72,8 @@ export interface BoardScope extends ServerData {
   failedSignIns: FailureLimit;
   appSignIns: AppSignInCodes;
   priceList: PriceListState;
+  /** Moves of a board between this server and another (ADR 0037). */
+  moves: () => BoardMoves;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
 }

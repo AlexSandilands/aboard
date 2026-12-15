@@ -40,8 +40,9 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
  * - `start`: the owner started a thread on it from the board.
  * - `spoken`: the owner said yes to the connector, which called approve_task.
  * - `before_gate`: the task is older than the gate.
+ * - `moved`: the owner moved the board it is on from a computer, signed in (ADR 0037).
  */
-export const ApprovalHow = z.enum(["own", "start", "spoken", "before_gate"]);
+export const ApprovalHow = z.enum(["own", "start", "spoken", "before_gate", "moved"]);
 export type ApprovalHow = z.infer<typeof ApprovalHow>;
 
 export const TaskApproval = z.object({
@@ -132,5 +133,7 @@ export function approvalText(approval: Pick<TaskApproval, "how" | "by">, owner =
       return `by ${owner}, with a spoken yes to ${approval.by?.name ?? "the connector"}`;
     case "before_gate":
       return "before the approval gate";
+    case "moved":
+      return `by ${owner}, moving the board here`;
   }
 }

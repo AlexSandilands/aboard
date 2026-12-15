@@ -1,0 +1,382 @@
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  MOVE_CODE_MS,
+  MOVE_COPY_MS,
+  MOVE_FINISH_MS,
+  MoveManifest,
+  type BoardDump,
+  type BoardMoveRefusal,
+  type CortexMoveState,
+  type CortexMoveStatus,
+  type MoveAllowRequest,
+  type MoveExport,
+  type MoveKey,
+  type Requester,
+} from "@repo/contracts";
+import type { BoardHost } from "../boards/host.ts";
+import type { MoveRecord } from "../db/repos/moves.ts";
+import { AppError } from "../errors.ts";
+import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
+import { assertCloudDump, upgradeDump } from "../services/backup/restore.ts";
+import { moveRefusals } from "./checks.ts";
+import { fitForCortex } from "./fit.ts";
+import {
+  assembledDump,
+  boardImages,
+  buildBoard,
+  dumpParts,
+  partsDir,
+  removeParts,
+  stillMissing,
+  writeDumpPart,
+  writeImage,
+} from "./parts.ts";
+
+// A cloud server's side of a move (ADR 0037, docs/features/board-moves.md). It answers the computer, which makes every
+// call with the key the owner's yes gave it. Every step can be asked again and answers as it did the first time, and a
+// move that isn't committed within the hour is cancelled here, whatever the computer heard.
+
+/** What Cortex keeps of a move beside the columns. */
+interface CortexData {
+  computer: string;
+  deleteOld: boolean;
+  by: Requester;
+  copyUntil: string;
+  finishBy: string;
+  manifest?: MoveManifest;
+  /** Why it was cancelled, or why the old board wasn't deleted. */
+  why?: string;
+  board?: { name: string; color: number };
+}
+
+interface PendingCode {
+  challenge: string;
+  request: MoveAllowRequest;
+  by: Requester;
+  boardId: string | null;
+  expiresAt: number;
+}
+
+const hashOf = (secret: string) => createHash("sha256").update(secret).digest("base64url");
+const keyHashOf = (key: string) => createHash("sha256").update(key).digest("hex");
+
+const same = (a: string, b: string): boolean => {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)];
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
+/** The refusals `leave` names, when that is why it threw. */
+export const refusalsIn = (error: unknown): BoardMoveRefusal[] | null => {
+  const details = error instanceof AppError ? (error.details as { refusals?: unknown } | undefined) : undefined;
+  return Array.isArray(details?.refusals) ? (details.refusals as BoardMoveRefusal[]) : null;
+};
+
+const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
+const newMoveId = (): string => Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
+
+export interface CortexMoves {
+  /** The owner's yes, from their signed-in browser: a code for the computer, good once for a minute. */
+  allow(request: MoveAllowRequest, owner: Requester, boardId: string | null): string;
+  /** The code and the secret whose hash was the challenge, for the move key; null for any other pair. Spends the code. */
+  trade(code: string, secret: string): MoveKey | null;
+  /** The move `key` opens, when it is the move `id`. */
+  opened(id: string, key: string): MoveRecord | null;
+  status(move: MoveRecord): CortexMoveStatus;
+  /** Moving here: what the computer will send. Sent again before the board is built, it replaces the last. */
+  expect(move: MoveRecord, manifest: MoveManifest): { parts: number[]; images: string[] };
+  part(move: MoveRecord, index: number, bytes: Uint8Array): void;
+  image(move: MoveRecord, path: string, bytes: Uint8Array): void;
+  /** Builds the board apart and checks it; it isn't on the list until `commit`. */
+  build(move: MoveRecord): Promise<CortexMoveStatus>;
+  /** Moving from here: archives the board and gives what to fetch, or what is in the way. */
+  export(move: MoveRecord): Promise<MoveExport>;
+  readPart(move: MoveRecord, index: number): Buffer;
+  readImage(move: MoveRecord, path: string): Buffer;
+  /** The move is done: the new board goes on the list here, or the one that left stays off. Asked again, the same. */
+  commit(move: MoveRecord): Promise<CortexMoveStatus>;
+  /** Ends a move that isn't committed: the board built here goes, the one archived to leave runs again. */
+  cancel(move: MoveRecord, why: string): Promise<CortexMoveStatus>;
+  /** The owner turned a board back on while it was leaving. */
+  restoredWhileMoving(boardId: string): void;
+  /** Cancels what wasn't committed in time, and forgets moves whose keys are past use. */
+  sweep(): Promise<void>;
+}
+
+export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; now: () => Date }): CortexMoves {
+  const { store } = host;
+  const codes = new Map<string, PendingCode>();
+  const dataOf = (move: MoveRecord) => move.data as unknown as CortexData;
+  const save = (move: MoveRecord, change: Partial<MoveRecord> & { data?: CortexData }): MoveRecord => {
+    const next = { ...move, ...change, updatedAt: now().toISOString() };
+    store.write(() => store.moves.put(next));
+    return next;
+  };
+  const fresh = (move: MoveRecord): MoveRecord => store.moves.get(move.id) ?? move;
+  const parts = (move: MoveRecord) => partsDir(host.config.homeDir, move.id);
+  const requireState = (move: MoveRecord, ...states: CortexMoveState[]): void => {
+    if (states.includes(move.state as CortexMoveState)) return;
+    const why = dataOf(move).why;
+    throw new AppError(
+      "CONFLICT",
+      move.state === "cancelled"
+        ? `The move was cancelled${why ? `: ${why}` : ""}`
+        : `The move can't do that now: it is ${move.state}`,
+    );
+  };
+  const copying = (move: MoveRecord): void => {
+    if (Date.parse(dataOf(move).copyUntil) <= now().getTime()) {
+      throw new AppError("CONFLICT", "The move's hour is over. Start it again on the computer.");
+    }
+  };
+  const manifestOf = (move: MoveRecord): MoveManifest => {
+    const manifest = dataOf(move).manifest;
+    if (!manifest) throw new AppError("CONFLICT", "The move has nothing to copy yet");
+    return manifest;
+  };
+
+  const service: CortexMoves = {
+    allow(request, owner, boardId) {
+      for (const [code, pending] of codes) if (pending.expiresAt <= now().getTime()) codes.delete(code);
+      const code = randomBytes(24).toString("base64url");
+      codes.set(code, {
+        challenge: request.challenge,
+        request,
+        by: owner,
+        boardId,
+        expiresAt: now().getTime() + MOVE_CODE_MS,
+      });
+      return code;
+    },
+
+    trade(code, secret) {
+      const pending = codes.get(code);
+      codes.delete(code);
+      if (!pending || pending.expiresAt <= now().getTime() || !same(hashOf(secret), pending.challenge)) return null;
+      const { request, by, boardId } = pending;
+      const key = randomBytes(32).toString("base64url");
+      const at = now();
+      const board = boardId ? store.boards.get(boardId) : null;
+      const move: MoveRecord = {
+        id: newMoveId(),
+        side: "cortex",
+        direction: request.direction,
+        state: "allowed",
+        boardId,
+        newBoardId: null,
+        keyHash: keyHashOf(key),
+        data: {
+          computer: request.computer,
+          deleteOld: request.deleteOld === "1",
+          by,
+          copyUntil: new Date(at.getTime() + MOVE_COPY_MS).toISOString(),
+          finishBy: new Date(at.getTime() + MOVE_FINISH_MS).toISOString(),
+        } satisfies CortexData,
+        createdAt: at.toISOString(),
+        updatedAt: at.toISOString(),
+      };
+      store.write(() => store.moves.put(move));
+      logInfo(log, "moves", `the owner allowed a move ${request.direction} with ${request.computer}`);
+      return {
+        moveId: move.id,
+        key,
+        direction: move.direction,
+        board: board ? { id: board.id, name: board.name, color: board.color } : null,
+        deleteOld: request.deleteOld === "1",
+        copyUntil: dataOf(move).copyUntil,
+      };
+    },
+
+    opened(id, key) {
+      const move = store.moves.byKeyHash(keyHashOf(key));
+      if (!move || move.id !== id || move.side !== "cortex") return null;
+      return Date.parse(dataOf(move).finishBy) > now().getTime() ? move : null;
+    },
+
+    status(move) {
+      const data = dataOf(move);
+      const boardId = move.direction === "to-cortex" ? move.newBoardId : move.boardId;
+      const record = boardId && move.state !== "cancelled" ? store.boards.get(boardId) : null;
+      const listed = record ? host.list().find((b) => b.id === record.id) : undefined;
+      return {
+        id: move.id,
+        direction: move.direction,
+        state: move.state as CortexMoveState,
+        board: record && listed ? { id: record.id, name: record.name, color: record.color, path: listed.path } : null,
+        why: data.why ?? null,
+      };
+    },
+
+    expect(move, manifest) {
+      if (move.direction !== "to-cortex") throw new AppError("CONFLICT", "This move fetches a board from here");
+      requireState(move, "allowed");
+      copying(move);
+      const parsed = MoveManifest.parse(manifest);
+      const before = dataOf(move).manifest;
+      // Another board than the one parts came for: what came is of no use.
+      if (before && before.dumpSha256 !== parsed.dumpSha256) removeParts(parts(move));
+      const next = save(move, { data: { ...dataOf(move), manifest: parsed, board: parsed.board } });
+      return stillMissing(parts(next), parsed);
+    },
+
+    part(move, index, bytes) {
+      requireState(move, "allowed");
+      copying(move);
+      writeDumpPart(parts(move), index, manifestOf(move), bytes);
+    },
+
+    image(move, path, bytes) {
+      requireState(move, "allowed");
+      copying(move);
+      writeImage(parts(move), path, manifestOf(move), bytes);
+    },
+
+    async build(move) {
+      if (move.state === "built" || move.state === "committed") return service.status(move);
+      requireState(move, "allowed");
+      copying(move);
+      const manifest = manifestOf(move);
+      const dir = parts(move);
+      const data = dataOf(move);
+      let dump: BoardDump = upgradeDump(assembledDump(dir, manifest));
+      // Its projects have lost their folders below; two of one repository can't both be found by it here.
+      assertCloudDump({ ...dump, projects: dump.projects.map((p) => ({ ...p, workspace_root: null })) });
+      dump = fitForCortex(dump, { origins: new Map(), by: data.by, at: now().toISOString() });
+      const staged = host.moving.stage();
+      try {
+        buildBoard(dump, staged, { imagesFrom: join(dir, "images"), images: manifest.images });
+      } catch (error) {
+        host.moving.dropStaged(staged.id);
+        throw error;
+      }
+      const built = save(fresh(move), { state: "built", newBoardId: staged.id });
+      removeParts(dir);
+      logInfo(log, "moves", `built the board ${manifest.board.name} from ${data.computer}, not listed yet`);
+      return service.status(built);
+    },
+
+    async export(move) {
+      if (move.direction !== "from-cortex" || !move.boardId) {
+        throw new AppError("CONFLICT", "This move sends a board here");
+      }
+      const data = dataOf(move);
+      if (move.state === "exported" && data.manifest) return { ok: true, manifest: data.manifest };
+      requireState(move, "allowed");
+      copying(move);
+      const ctx = host.moving.contextOf(move.boardId);
+      if (!ctx) throw new AppError("NOT_FOUND", "The board to move isn't here any more");
+      const refusals = moveRefusals(ctx, move.direction);
+      if (refusals.length > 0) return { ok: false, refusals };
+      try {
+        await host.moving.leave(move.boardId, { to: data.computer, direction: move.direction });
+      } catch (error) {
+        const again = refusalsIn(error);
+        if (again) return { ok: false, refusals: again };
+        throw error;
+      }
+      const left = host.moving.contextOf(move.boardId)!;
+      const dump = left.services.backup.dump();
+      const { parts: pieces, bytes, sha256 } = dumpParts(dump);
+      const record = store.boards.get(move.boardId)!;
+      const manifest: MoveManifest = {
+        board: { name: record.name, color: record.color },
+        dumpBytes: bytes,
+        dumpSha256: sha256,
+        parts: pieces.length,
+        images: boardImages(dump, host.moving.attachmentsDirOf(move.boardId)).images,
+      };
+      const dir = parts(move);
+      pieces.forEach((piece, index) => writeDumpPart(dir, index, manifest, piece));
+      save(fresh(move), { state: "exported", data: { ...data, manifest } });
+      logInfo(log, "moves", `archived ${record.name} to move it to ${data.computer}`);
+      return { ok: true, manifest };
+    },
+
+    readPart(move, index) {
+      requireState(move, "exported");
+      const manifest = manifestOf(move);
+      if (!Number.isInteger(index) || index < 0 || index >= manifest.parts) {
+        throw new AppError("NOT_FOUND", `There is no part ${index}`);
+      }
+      return readFileSync(join(parts(move), "dump", String(index)));
+    },
+
+    readImage(move, path) {
+      requireState(move, "exported");
+      const image = manifestOf(move).images.find((i) => i.path === path);
+      if (!image || !move.boardId || !store.boards.get(move.boardId)) {
+        throw new AppError("NOT_FOUND", `The move has no image ${path}`);
+      }
+      return readFileSync(join(host.moving.attachmentsDirOf(move.boardId), image.path));
+    },
+
+    async commit(move) {
+      if (move.state === "committed") return service.status(move);
+      const data = dataOf(move);
+      if (move.direction === "to-cortex") {
+        requireState(move, "built");
+        await host.moving.listStaged(move.newBoardId!, data.board ?? { name: "Moved board", color: 210 });
+        const done = save(fresh(move), { state: "committed" });
+        logInfo(log, "moves", `the board from ${data.computer} is on the list`);
+        return service.status(done);
+      }
+      requireState(move, "exported");
+      const done = save(fresh(move), { state: "committed" });
+      host.moving.left(move.boardId!, data.computer);
+      removeParts(parts(move));
+      if (data.deleteOld) {
+        try {
+          await host.moving.removeLeft(move.boardId!);
+        } catch (error) {
+          const why = `The board here wasn't deleted, and stays archived: ${messageOf(error)}`;
+          return service.status(save(fresh(done), { data: { ...data, why } }));
+        }
+      }
+      logInfo(log, "moves", `the board moved to ${data.computer}`);
+      return service.status(fresh(done));
+    },
+
+    async cancel(move, why) {
+      if (move.state === "cancelled") return service.status(move);
+      if (move.state === "committed") throw new AppError("CONFLICT", "The move is done, so it can't be cancelled");
+      const data = dataOf(move);
+      const ended = save(move, { state: "cancelled", data: { ...data, why } });
+      removeParts(parts(move));
+      if (move.direction === "to-cortex" && move.newBoardId) host.moving.dropStaged(move.newBoardId);
+      if (move.direction === "from-cortex" && move.state === "exported" && move.boardId) {
+        await host.moving.stay(move.boardId);
+      }
+      logInfo(log, "moves", `a move with ${data.computer} was cancelled: ${why}`);
+      return service.status(ended);
+    },
+
+    restoredWhileMoving(boardId) {
+      const move = store.moves
+        .all("cortex")
+        .find((m) => m.boardId === boardId && m.direction === "from-cortex" && m.state === "exported");
+      if (!move) return;
+      save(move, { state: "cancelled", data: { ...dataOf(move), why: "The owner turned the board back on here" } });
+      removeParts(parts(move));
+    },
+
+    async sweep() {
+      const at = now().getTime();
+      for (const move of store.moves.all("cortex")) {
+        const data = dataOf(move);
+        if (Date.parse(data.finishBy) <= at) {
+          store.write(() => store.moves.delete(move.id));
+          removeParts(parts(move));
+          continue;
+        }
+        const open = move.state === "allowed" || move.state === "built" || move.state === "exported";
+        if (open && Date.parse(data.copyUntil) <= at) {
+          await service.cancel(move, "It wasn't finished within the hour").catch((error: unknown) => {
+            log.warn(`[moves] couldn't cancel a move that ran out of time: ${messageOf(error)}`);
+          });
+        }
+      }
+    },
+  };
+  return service;
+}

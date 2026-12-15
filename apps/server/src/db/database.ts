@@ -174,6 +174,22 @@ export function transaction<T>(db: Db, fn: () => T): T {
   }
 }
 
+/**
+ * Runs `fn` reading one snapshot of the database, without taking the write lock: an archived board's database takes no
+ * writes, `BEGIN IMMEDIATE` included.
+ */
+export function readTransaction<T>(db: Db, fn: () => T): T {
+  if ((depths.get(db) ?? 0) > 0) return fn();
+  db.exec("BEGIN");
+  depths.set(db, 1);
+  try {
+    return fn();
+  } finally {
+    depths.delete(db);
+    db.exec("COMMIT");
+  }
+}
+
 export function nowIso(): string {
   return new Date().toISOString();
 }

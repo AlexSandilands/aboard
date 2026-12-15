@@ -9,10 +9,12 @@ import {
   linkedAgents,
   linkMachineOf,
   machineNameFrom,
+  movedRefusal,
   nextBoardColor,
   taskLabel,
   typedBoardName,
   type ListedBoard,
+  type MoveDirection,
   type TaskLink,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
@@ -31,6 +33,9 @@ import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
+import { moveRefusals, refusalText } from "../moves/checks.ts";
+import { createComputerMoves } from "../moves/computerSide.ts";
+import { createCortexMoves } from "../moves/cortexSide.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/appSignIn.ts";
 import { createFailureLimit, type FailureLimit } from "../services/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
@@ -41,6 +46,8 @@ import { createMirror, takeIn } from "./mirror.ts";
 import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
+import type { ComputerMoves } from "../moves/computerSide.ts";
+import type { CortexMoves } from "../moves/cortexSide.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
 import { followZone } from "./zone.ts";
 
@@ -92,9 +99,47 @@ export interface BoardHost extends Boards {
   /** Starts every board's own work, once the server listens on its port. */
   start: () => void;
   close: () => void;
+  /** What a move of a board to or from another server does to the boards here (ADR 0037). */
+  moving: MovingBoards;
+  /** The moves themselves: a computer's, which it drives, or a cloud server's, which answers. */
+  moves: BoardMoves;
+}
+
+export interface BoardMoves {
+  computer: ComputerMoves | null;
+  cortex: CortexMoves | null;
+}
+
+/** The boards' side of a move (ADR 0037): a board built apart until it is whole, and one archived to leave. */
+export interface MovingBoards {
+  /** A board that can be read, running or archived; null for one that can't. */
+  contextOf(id: string): BoardContext | null;
+  /** Where a board on the list keeps its images. */
+  attachmentsDirOf(id: string): string;
+  /** Where a board built for a move goes. It isn't on the list, and nothing reads it, until `listStaged`. */
+  stage(): { id: string; dbPath: string; attachmentsDir: string; folder: string };
+  /** Puts a staged board on the list and opens it, under a name no board has. Throws, removing it, if it can't open. */
+  listStaged(id: string, board: { name: string; color: number }): Promise<ListedBoard>;
+  /** Removes the files of a staged board, unless it is on the list. */
+  dropStaged(id: string): void;
+  /**
+   * Archives a board to leave this server, even the last one that runs, marked as moving to `to`. Throws CONFLICT,
+   * naming what is in the way, while anything is at work for it or a machine holds one of its tasks.
+   */
+  leave(id: string, move: { to: string; direction: MoveDirection }): Promise<void>;
+  /** The move is done: the board stays archived, marked as moved to `to`. */
+  left(id: string, to: string): void;
+  /** The move was cancelled: the board runs again as it was. */
+  stay(id: string): Promise<void>;
+  /** Deletes a board a move left, making an empty one first when no other runs. Throws as `delete` does. */
+  removeLeft(id: string): Promise<{ made: ListedBoard | null }>;
+  /** Told when the owner turns a board back on while a move of it is under way, so the move ends. */
+  onRestoreMoving: ((id: string) => void) | null;
 }
 
 const USED_EVERY_MS = 60 * 1000;
+/** How often a cloud server looks for moves that ran out of time. */
+const MOVE_SWEEP_MS = 60 * 1000;
 /** How long a runtime that was replaced keeps its database open, for what was still under way to end on a refusal. */
 const CLOSE_AFTER_MS = 10 * 1000;
 const FIRST_BOARD_NAME = "Main";
@@ -213,9 +258,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     write: (fn) => store.write(fn),
     readOnly: () => {
       const record = store.boards.get(id);
-      return record && record.archivedAt !== null
-        ? `The board "${record.name}" is archived, so nothing on it can be changed. The user can restore it in Settings, under Boards.`
-        : null;
+      if (!record || record.archivedAt === null) return null;
+      if (record.moved) return movedRefusal(record.name, record.moved);
+      return `The board "${record.name}" is archived, so nothing on it can be changed. The user can restore it in Settings, under Boards.`;
     },
     listCopyProblem: () => copies?.problem() ?? null,
     zoneSet(zone, moved) {
@@ -232,6 +277,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     failedSignIns,
     appSignIns,
     priceList,
+    moves: () => host.moves,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -319,10 +365,11 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     closing.add(close);
   };
   /** Opens a board again as the list now has it. Pages and streams of the runtime before it end. */
-  const reopen = (id: string): Runtime => {
+  const reopen = (id: string, beforeStart?: (ctx: BoardContext) => void): Runtime => {
     shut(runtimes.get(id), { later: true });
     const runtime = open(recordOf(id));
     runtimes.set(id, runtime);
+    if (runtime.ctx) beforeStart?.(runtime.ctx);
     start(runtime);
     return runtime;
   };
@@ -358,6 +405,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       taskCount,
       folder: boardFolder(config, record),
       path: `${pagePath(record.id)}/`,
+      moved: record.moved ?? null,
     };
   };
 
@@ -367,7 +415,114 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     return result;
   };
 
+  const freeName = (wanted: string): string => {
+    const taken = new Set(records().map((b) => b.name.toLowerCase()));
+    if (!taken.has(wanted.toLowerCase())) return wanted;
+    for (let n = 2; ; n += 1) {
+      const name = `${wanted.slice(0, 55)} ${n}`;
+      if (!taken.has(name.toLowerCase())) return name;
+    }
+  };
+  const stagedRecord = (id: string): BoardRecord => ({
+    id,
+    name: id,
+    color: 0,
+    createdAt: new Date().toISOString(),
+    lastUsedAt: null,
+    archivedAt: null,
+    first: false,
+  });
+  const moving: MovingBoards = {
+    onRestoreMoving: null,
+    contextOf: (id) => runtimes.get(id)?.ctx ?? null,
+    attachmentsDirOf: (id) => boardConfig(config, recordOf(id)).attachmentsDir,
+    stage() {
+      const known = new Set([...records(), ...store.boards.deleted()].map((b) => b.id));
+      let id = newId();
+      while (known.has(id) || existsSync(boardFolder(config, stagedRecord(id)))) id = newId();
+      const place = boardConfig(config, stagedRecord(id));
+      return { id, dbPath: place.dbPath, attachmentsDir: place.attachmentsDir, folder: place.homeDir };
+    },
+    listStaged: (id, { name, color }) =>
+      inTurn(() => {
+        if (store.boards.get(id)) return listed(recordOf(id));
+        const now = new Date().toISOString();
+        const record: BoardRecord = {
+          ...stagedRecord(id),
+          name: freeName(name),
+          color,
+          createdAt: now,
+          lastUsedAt: now,
+        };
+        store.write(() => store.boards.add(record));
+        const { error } = reopen(id);
+        if (error !== null) {
+          store.write(() => store.boards.forget(id));
+          shut(runtimes.get(id));
+          runtimes.delete(id);
+          moving.dropStaged(id);
+          throw new AppError("INTERNAL", `The new board couldn't be opened: ${error}`);
+        }
+        logInfo(log, "boards", `a move brought the board ${record.name}`);
+        changed();
+        return listed(record);
+      }),
+    dropStaged(id) {
+      if (store.boards.get(id) || inMemory) return;
+      rmSync(boardFolder(config, stagedRecord(id)), { recursive: true, force: true });
+    },
+    leave: (id, { to, direction }) =>
+      inTurn(() => {
+        const record = recordOf(id);
+        if (record.archivedAt !== null) {
+          throw new AppError("CONFLICT", `"${record.name}" is archived. Restore it before moving it.`);
+        }
+        const ctx = runtimes.get(id)?.ctx;
+        if (!ctx) throw new AppError("CONFLICT", `"${record.name}" can't be opened, so it can't be moved`);
+        // Again as it goes off: something may have started since the owner looked.
+        const refusals = moveRefusals(ctx, direction);
+        if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
+        const at = new Date().toISOString();
+        store.write(() => {
+          store.boards.setArchived(id, at);
+          store.boards.setMoved(id, { state: "moving", to, at });
+        });
+        reopen(id);
+        logInfo(log, "boards", `archived ${record.name} to move it to ${to}`);
+        changed();
+      }),
+    left(id, to) {
+      const record = store.boards.get(id);
+      if (!record) return;
+      store.write(() => store.boards.setMoved(id, { state: "moved", to, at: new Date().toISOString() }));
+      changed();
+    },
+    stay: (id) =>
+      inTurn(() => {
+        const record = store.boards.get(id);
+        if (!record?.moved || record.archivedAt === null) return;
+        store.write(() => {
+          store.boards.setArchived(id, null);
+          store.boards.setMoved(id, null);
+        });
+        reopen(id);
+        logInfo(log, "boards", `${record.name} runs again: its move was cancelled`);
+        changed();
+      }),
+    async removeLeft(id) {
+      const record = recordOf(id);
+      let made: ListedBoard | null = null;
+      if (records().every((b) => b.id === id || b.archivedAt !== null)) {
+        made = await host.create({ name: freeName(FIRST_BOARD_NAME), color: record.color }, id);
+      }
+      await host.delete(id, record.name);
+      return { made };
+    },
+  };
+
   const host: BoardHost = {
+    moving,
+    moves: { computer: null, cortex: null },
     store,
     config,
     failedSignIns,
@@ -486,11 +641,23 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     restore: (id) =>
       inTurn(() => {
         const record = recordOf(id);
-        if (record.archivedAt !== null) store.write(() => store.boards.setArchived(id, null));
-        else if (runtimes.get(id)?.ctx) return listed(record);
-        const { error } = reopen(id);
+        // The owner turns it back on knowing the copy elsewhere won't match it: a move under way ends here.
+        if (record.moved?.state === "moving") moving.onRestoreMoving?.(id);
+        if (record.archivedAt !== null) {
+          store.write(() => {
+            store.boards.setArchived(id, null);
+            store.boards.setMoved(id, null);
+          });
+        } else if (runtimes.get(id)?.ctx) return listed(record);
+        // A copy of it runs elsewhere: nothing of it starts by itself until the owner says so.
+        const { error } = reopen(id, record.moved ? (ctx) => ctx.services.sail.setPaused(true) : undefined);
         if (error !== null) {
-          if (record.archivedAt !== null) store.write(() => store.boards.setArchived(id, record.archivedAt));
+          if (record.archivedAt !== null) {
+            store.write(() => {
+              store.boards.setArchived(id, record.archivedAt);
+              store.boards.setMoved(id, record.moved ?? null);
+            });
+          }
           changed();
           throw new AppError("CONFLICT", `"${record.name}" couldn't be opened: ${error}`);
         }
@@ -571,14 +738,42 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       started = true;
       for (const runtime of runtimes.values()) start(runtime);
       if (config.pollers) copies?.start();
+      host.moves.computer?.resume();
+      const { cortex } = host.moves;
+      if (cortex) {
+        void cortex.sweep();
+        sweepTimer = setInterval(() => void cortex.sweep(), MOVE_SWEEP_MS).unref();
+      }
     },
     close() {
+      host.moves.computer?.close();
+      clearInterval(sweepTimer);
       copies?.stop();
       mirror.flush();
       for (const close of closing) close();
       for (const runtime of runtimes.values()) shut(runtime);
       store.close();
     },
+  };
+
+  const now = () => overrides?.now?.() ?? new Date();
+  let sweepTimer: NodeJS.Timeout | undefined;
+  host.moves =
+    config.role === "cortex"
+      ? { computer: null, cortex: createCortexMoves(host, { log, now }) }
+      : {
+          cortex: null,
+          computer: createComputerMoves(host, {
+            fetch: overrides?.moveFetch ?? fetch,
+            runGit: overrides?.runGit ?? defaultRunGit,
+            log,
+            now,
+            port: () => config.port,
+          }),
+        };
+  moving.onRestoreMoving = (id) => {
+    host.moves.computer?.restoredWhileMoving(id);
+    host.moves.cortex?.restoredWhileMoving(id);
   };
 
   try {
@@ -628,7 +823,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     const zone = config.role === "cortex" ? storedTimeZone(store) : null;
     if (zone) applyTimeZone(zone);
     for (const record of records()) runtimes.set(record.id, open(record));
-    if (running().length === 0) {
+    // Every board archived happens only by a move (ADR 0037): the server starts, to show where they went.
+    const allMoved = records().every((b) => b.archivedAt !== null) && host.readable().length > 0;
+    if (running().length === 0 && !allMoved) {
       const failed = records().find((b) => b.archivedAt === null) ?? records()[0]!;
       throw runtimes.get(failed.id)?.cause ?? new Error("No board could be opened");
     }
