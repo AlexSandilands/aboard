@@ -163,6 +163,38 @@ describe("deriveAttention", () => {
     ]);
   });
 
+  it("flags the wait for a machine to let go only once that is all that stops a merge", () => {
+    const ready: TaskLink = {
+      ...base,
+      kind: "pr",
+      url: "https://github.com/a/b/pull/1",
+      ref: { host: "github.com", repo: "a/b", number: 1 },
+      snapshot: {
+        state: "open",
+        title: "x",
+        checks: "passing",
+        reviewDecision: "approved",
+        mergeable: "mergeable",
+        headRef: null,
+        headOid: "abc",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        canMerge: true,
+        mergeMethods: ["squash"],
+      },
+    };
+    const lettingGo = [
+      { machineId: "m1", machineName: "engine", since: "2026-01-01T00:00:00.000Z" },
+      { machineId: "m2", machineName: "attic", since: "2026-01-02T00:00:00.000Z" },
+    ];
+    expect(deriveAttention({ phases: [], links: [ready], status: "review", lettingGo }).attention).toMatchObject([
+      { kind: "machine_letting_go", message: "Waiting for engine and attic to let go", key: "letting-go:m1" },
+    ]);
+    // Not in Review yet, a PR with something else wrong, or no wait at all: nothing to flag for it.
+    expect(kinds({ phases: [], links: [ready], status: "in_progress", lettingGo })).toEqual([]);
+    expect(kinds({ phases: [], links: [pr("abc")], status: "review", lettingGo })).not.toContain("machine_letting_go");
+    expect(kinds({ phases: [], links: [ready], status: "review" })).toEqual([]);
+  });
+
   it("flags a session that waits or failed, whatever runs it, named for its provider", () => {
     expect(deriveAttention({ phases: [], links: [thread("failed")] }).attention).toMatchObject([
       { kind: "session_failed", severity: "error", message: "Thread failed", key: "link:l" },

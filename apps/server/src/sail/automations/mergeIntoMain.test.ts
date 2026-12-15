@@ -66,7 +66,12 @@ function setup() {
   const gitHosts: GitHostActions = {
     ...NO_GIT_HOSTS,
     mergeAutoMergeTask: (taskId, input, actor) =>
-      mergeTaskPr({ services: s, merges, hosts: { resolve: async () => null } }, taskId, input, actor),
+      mergeTaskPr(
+        { services: s, merges, hosts: { resolve: async () => null, forHost: () => null } },
+        taskId,
+        input,
+        actor,
+      ),
     rereadPr: async (link) => {
       reread.push(link.id);
       tick();

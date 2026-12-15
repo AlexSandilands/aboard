@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { configure, transaction, type Db } from "./database.ts";
 
 // What belongs to the server and not to one of its boards (ADR 0033): the list of boards, the devices that may use them,
-// and the few settings that describe the process or this computer. Its schema is numbered by itself, apart from the
+// the few settings that describe the process or this computer, and the credentials every board shares (ADR 0034). Its schema is numbered by itself, apart from the
 // boards'.
 
 /** In order; an index past the end is a newer version's. Never edit one that shipped: add another. */
@@ -41,6 +41,15 @@ const MIGRATIONS: readonly string[] = [
     board_id TEXT
   ) STRICT;
   CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL) STRICT;
+  `,
+  `
+  -- Credentials that belong to the server and not to one board, such as its GitHub App (ADR 0034), sealed as a board's
+  -- own are (services/secrets.ts).
+  CREATE TABLE secrets (
+    name TEXT PRIMARY KEY,
+    sealed TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
   `,
 ];
 

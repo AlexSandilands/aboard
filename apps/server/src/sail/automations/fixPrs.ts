@@ -1460,7 +1460,7 @@ async function resolveFixedThreads(
   const failed: string[] = [];
   for (const thread of toResolve) {
     try {
-      await gitHosts.resolveReviewThread(data.host, thread.id);
+      await gitHosts.resolveReviewThread({ host: data.host, repo: data.repo }, thread.id);
     } catch (error) {
       // The host's API limit ran out: the rest would be refused too. The engine defers the run to the reset, when the
       // threads still open make the candidate again.

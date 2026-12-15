@@ -16,6 +16,8 @@ import {
   FleetConnectInfo,
   MACHINE_PROTOCOL_VERSION,
   MachineFrame,
+  SAIL_FIX_PRS,
+  SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   isUnapproved,
   resolveOperationModel,
@@ -879,6 +881,41 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     asOwner(() => services.projects.update(project.id, { runOn: machines.engine!.id }));
     expect(services.tasks.summary(nobody).attention).toEqual([]);
     await until(() => expect(holder(nobody)).toBe("engine"));
+  });
+
+  it("leaves a stuck pull request nobody holds on the board until the user hands the task over", async () => {
+    const { services, integrations, machines, project, passes, holder, has } = await cloudWith(["engine"]);
+    asOwner(() => services.projects.update(project.id, { runOn: machines.engine!.id }));
+    // The automations that fix and review a PR run on the machine holding its task, never from here.
+    for (const key of [SAIL_FIX_PRS, SAIL_REVIEW_PRS]) services.sail.setScope("board", null, key, { mode: "on" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it", status: "done" as const }] }] };
+    const { id } = asOwner(() => services.tasks.create({ projectId: project.id, title: "Stuck", plan }));
+    asOwner(() => services.tasks.update(id, { sail: true }, "user"));
+    asOwner(() => services.tasks.move(id, { status: "review" }, "user"));
+    const link = services.links.add(id, { value: "https://github.com/acme/app/pull/5" }, "agent");
+    services.links.setSnapshot(link.id, {
+      state: "open",
+      title: "Stuck",
+      checks: "failing",
+      reviewDecision: null,
+      mergeable: "conflicting",
+      headRef: "feature",
+      headOid: "abc",
+      updatedAt: new Date().toISOString(),
+    });
+    expect(services.tasks.summary(id).attention.map((a) => a.kind)).toEqual(["pr_checks_failing", "pr_conflict"]);
+
+    await passes();
+    await passes();
+    expect(holder(id)).toBeNull();
+
+    // The flag's Hand to engine.
+    await asOwner(async () => {
+      services.approvals.start(id, { machineId: machines.engine!.id });
+      await integrations.fleetSync.handOver(id, machines.engine!.id, "user");
+    });
+    expect(holder(id)).toBe("engine");
+    expect(has("engine", id)).toBe(true);
   });
 
   it("stays on the board when a machine is picked, and can change it until it starts", async () => {
