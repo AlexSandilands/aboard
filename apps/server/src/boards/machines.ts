@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
+import { AppError } from "../errors.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
 import { createMachineConnections, type MachineConnections } from "../integrations/fleet/connections.ts";
 import { readDescriptor } from "../integrations/fleetClient.ts";
@@ -56,6 +57,12 @@ export interface SharedMachines {
   ): void;
   /** A board that is about to run takes the list as it is now. */
   follow(board: MachineBoard): void;
+  /**
+   * The board `boardId` puts the install of `freshId` in the place of `oldId` with `run`. Refused (CONFLICT) while the
+   * new install holds tasks or has runs going for another board; afterwards every other board settles what the old
+   * install had of it, and the place answers to the server's id the new install joined with.
+   */
+  replace<T>(boardId: string, oldId: string, freshId: string, actor: string, run: () => T): T;
   /**
    * Puts the machines of every board that can be read on the list, once, and every board that runs follows it. Boards
    * open after that follow it as they open.
@@ -205,7 +212,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
   // What a board set for itself of a machine (its switch, its own limits) is shown and kept only beside another board.
   const alone = (): boolean => deps.running().length < 2;
-  let wasAlone = true;
+  // Unknown until the first change: a server that starts with several boards may be left with one.
+  let wasAlone: boolean | null = null;
 
   const shared: SharedMachines = {
     identityFor,
@@ -218,7 +226,9 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     changedOn({ id: boardId, instanceId }, machines) {
       if (!shared.ready()) return;
-      for (const { id, record } of machines) {
+      // Removals first: a row that is going may have the install another one now names (a replaced machine's).
+      const ordered = [...machines].sort((a, b) => Number(a.record !== null) - Number(b.record !== null));
+      for (const { id, record } of ordered) {
         if (record) {
           // A machine new to the list was told this board's id, as it joined or paired with it.
           const next = put(record, instanceId);
@@ -235,9 +245,46 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       if (!shared.ready()) return;
       const listed = repo.all();
       const ids = new Set(listed.map((m) => m.id));
-      for (const machine of listed) mirrorInto(board, machine);
-      // Removed while the board was archived or couldn't be opened.
+      // Removed while the board was archived or couldn't be opened. First, as one may have the install that a machine
+      // on the list has now (one replaced meanwhile), which a board has only one row for.
       for (const machine of board.ctx.services.fleet.list()) if (!ids.has(machine.id)) dropFrom(board, machine.id);
+      for (const machine of listed) mirrorInto(board, machine);
+    },
+
+    replace(boardId, oldId, freshId, actor, run) {
+      const fresh = repo.get(freshId);
+      // Done already, by the click before this one: nothing more to settle.
+      if (!shared.ready() || !fresh) return run();
+      const others = deps.running().filter((board) => board.id !== boardId);
+      for (const { id, ctx } of others) {
+        const { holds, sail } = ctx.services;
+        const where = deps.nameOf(id);
+        if (holds.forMachine(freshId).length > 0) {
+          throw new AppError("CONFLICT", `${fresh.name} has tasks of the board ${where}. Take them back to it first.`);
+        }
+        if (sail.status().active.some((r) => r.machine?.id === freshId)) {
+          throw new AppError(
+            "CONFLICT",
+            `${fresh.name} has a Sail run going for the board ${where}. Wait until it has finished.`,
+          );
+        }
+      }
+      const done = run();
+      const place = repo.get(oldId);
+      // The new install knows the server by the board it joined with, and is called as that one's.
+      if (place && place.knownAs !== fresh.knownAs) store.write(() => repo.setKnownAs(oldId, fresh.knownAs));
+      for (const { id, ctx } of others) {
+        try {
+          ctx.services.replacements.followed(oldId, actor);
+          ctx.services.heldIntents.applyDue();
+          ctx.integrations.fleet.machinesChanged(oldId);
+        } catch (error) {
+          log.warn(
+            `[fleet] board ${id} couldn't settle what the old install of ${fresh.name} had: ${messageOf(error)}`,
+          );
+        }
+      }
+      return done;
     },
 
     takeIn(boards, firstBoard) {

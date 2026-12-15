@@ -7,6 +7,7 @@ import {
   FLEET_STATUS_PATH,
   FLEET_STORES_PATH,
   limitsOf,
+  SAIL_START_PLANNED,
   taskLabel,
   type PairMachineResult,
   type SailLimits,
@@ -15,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
 import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createWorkingCopiesRepo } from "../db/repos/workingCopies.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { agentHold, roomOnMachine } from "../sail/limits.ts";
@@ -57,6 +59,8 @@ async function paired(server: RunningServer): Promise<string> {
 
 const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 /** The machine's limits for every board, as a board's Sail config leaves them in a store. */
+const HOUR = 60 * 60_000;
+
 const setTotals = (ctx: AppContext, totals: SailLimits) =>
   createSettingsRepo(createSql((ctx as StoreContext).db)).set(SAIL_MACHINE_TOTALS_KEY, totals);
 
@@ -202,9 +206,35 @@ describe("a runner's stores", () => {
 
     // With one slot free and the second board's task waiting, the first, already at its share, leaves it to the second.
     second!.sail.finish(two.id, { status: "succeeded", summary: "done" });
-    second!.tasks.create({ projectId: second!.projects.general().id, title: "Waiting", status: "planned", plan });
+    const waiting = second!.tasks.create({
+      projectId: second!.projects.general().id,
+      title: "Waiting",
+      status: "planned",
+      plan,
+      sail: true,
+    });
+    second!.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
+    // A task the second board only has as a reference (another's blocker, say) isn't its to start: no turn for it.
+    const copies = (index: number) => createWorkingCopiesRepo(createSql((server.contexts()[index] as StoreContext).db));
+    const copy = (taskId: string, role: "held" | "reference") =>
+      copies(1).upsert({ taskId, role, lastEventId: 0, loggedState: null, createdAt: at.toISOString() });
+    copy(waiting.id, "reference");
+    expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(1);
+    copy(waiting.id, "held");
     expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(0);
     expect(roomOnMachine(second!.sail.machineShare(at), 0)).toBe(1);
+    // Nor in the second board's own quiet hours, when it couldn't start it if a slot came free.
+    const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const quietNow = {
+      enabled: true,
+      start: hhmm(new Date(at.getTime() - HOUR)),
+      end: hhmm(new Date(at.getTime() + HOUR)),
+    };
+    const awake = second!.sail.engine().quietHours;
+    second!.sail.updateEngine({ quietHours: quietNow });
+    expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(1);
+    second!.sail.updateEngine({ quietHours: awake });
+    expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(0);
 
     // The day's runs count across the boards too: three started, the machine's cap.
     first!.sail.finish(one.id, { status: "succeeded", summary: "done" });
@@ -245,6 +275,22 @@ describe("a runner's stores", () => {
     // A project of one board's store.
     const project = second!.projects.create({ title: "Errands" });
     expect((await tool("list_tasks", { projectId: project.id })).isError).toBe(false);
+    // Several calls in one message may each be for another board, so a batch is refused rather than given to the first.
+    const batch = await fetch(`${server.url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify([
+        {
+          jsonrpc: "2.0",
+          id: 8,
+          method: "tools/call",
+          params: { name: "get_task", arguments: { task: taskLabel(mine) } },
+        },
+      ]),
+    });
+    expect(await batch.json()).toMatchObject({
+      error: { code: -32600, message: expect.stringContaining("one tool call") },
+    });
     // At a store's own address, as its runs are given, nothing is routed: that board's alone.
     expect((await tool("get_task", { task: taskLabel(mine) }, "/b/work1234")).text).toContain("Theirs");
     // The REST route of a task, as a script on the machine calls it.

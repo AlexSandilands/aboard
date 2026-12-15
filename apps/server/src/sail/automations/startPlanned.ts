@@ -158,20 +158,26 @@ export const agentsAtWork = (services: Services, now: Date): number =>
   services.sail.usage(agentKeys(services), new Date(0).toISOString()).active + workingAgents(services, now);
 
 /**
+ * Whether Start planned would start `task` once there is room: it can be started, its attempt isn't spent, and the
+ * automation is on for it, not in preview and not paused there.
+ */
+export function wouldStart(services: Services, task: TaskSummary): boolean {
+  const { sail } = services;
+  if (notStartable(task) !== null || sail.hasRun(SAIL_START_PLANNED, startKey(task), false)) return false;
+  const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
+  const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
+  return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
+}
+
+/**
  * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
  * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
  */
 export function machineTaken(services: Services, machineId: string, now: Date): { taken: number; wanting: boolean } {
   const { sail, tasks, holds } = services;
-  const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
   const planned = tasks.summaries({ status: "planned" });
-  const waiting = planned.filter((task) => {
-    if (holds.get(task.id)?.machineId !== machineId) return false;
-    // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
-    if (notStartable(task) !== null || sail.hasRun(SAIL_START_PLANNED, startKey(task), false)) return false;
-    const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
-    return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
-  });
+  // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
+  const waiting = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
   const onTheWay = planned.filter(
     (task) =>
       !holds.get(task.id) &&
@@ -185,10 +191,12 @@ export function machineTaken(services: Services, machineId: string, now: Date): 
   );
   const { active } = sail.usage(agentKeys(services), new Date(0).toISOString(), machineId);
   const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
+  // Only a task Start planned would start takes a turn: one that is blocked, say, would hold the other boards back.
   const wanting =
     waiting.length > 0 ||
     planned.some(
-      (task) => !holds.get(task.id) && task.kind !== "epic" && taskRunsOn(services, task.id).machineId === machineId,
+      (task) =>
+        !holds.get(task.id) && taskRunsOn(services, task.id).machineId === machineId && wouldStart(services, task),
     );
   return { taken, wanting };
 }

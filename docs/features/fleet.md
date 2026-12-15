@@ -2487,14 +2487,21 @@ default board's Sail limits). A board can set its own under them (`machine_board
 tasks at once and the daily caps can only be lower and still count towards the machine's, and its own quiet hours
 replace the machine's (`boardLimitsOn`). Both are edited in the table on the machine's card. When the machine is full,
 boards take turns: while another board has work waiting for it, a board takes no more than its share
-(`roomOnMachine` in `sail/limits.ts`). The runner counts what its other stores use (`runner/share.ts`), and the server
-what the other boards have taken of the machine (`boards/machineShare.ts`), so Start planned and `machineAgentHold` see
-all of it.
+(`roomOnMachine` in `sail/limits.ts`). Waiting means a task that board's Start planned would start now (`wouldStart`): one
+it only has as a reference, one that is blocked, or a board in its own quiet hours or past its own caps takes no turn,
+so slots don't stay empty. The runner counts what its other stores use (`runner/share.ts`), and the server what the other
+boards have taken of the machine (`boards/machineShare.ts`), so Start planned, `machineAgentHold` and `dailyCapHold`
+(Orchestrate's check of the caps) see all of it.
 
 **Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
 store of the task it names, else of its project, else of its folder (`runner/route.ts`); a number two stores share, or a
-folder two boards' projects share, is refused with both ids, never guessed. The front door runs the first store's guard
-before it looks, as that refusal names tasks. A run's own MCP address is its store's.
+folder two boards' projects share, is refused with both ids, never guessed. A batch of tool calls is refused too, as
+each may be for another board. The front door runs the first store's guard before it looks, as that refusal names tasks.
+A run's own MCP address is its store's.
+
+**Replacing** a machine on one board replaces it on every board (`SharedMachines.replace`): refused while the new install
+holds tasks or has a run going for any board, and each other board then gives back what the old install held for it
+(`replacements.followed`). The place answers to the server's id the new install joined with (`known_as`).
 
 #### The boards on a machine's computer
 

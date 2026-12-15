@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_SAIL_ENGINE, DEVICES_PATH, limitsOf, type AddDeviceResult, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
@@ -14,7 +15,7 @@ import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/automations/startPlanned.ts";
-import { machineAgentHold } from "../sail/limits.ts";
+import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore } from "./store.ts";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
@@ -50,8 +51,8 @@ async function start(config: Partial<Config>): Promise<RunningServer> {
   return server;
 }
 
-async function credential(board: RunningServer, name = "engine"): Promise<AddDeviceResult> {
-  const res = await fetch(`${board.url}${DEVICES_PATH}`, {
+async function credential(board: RunningServer, name = "engine", at = ""): Promise<AddDeviceResult> {
+  const res = await fetch(`${board.url}${at}${DEVICES_PATH}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ kind: "runner", name }),
@@ -140,6 +141,48 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machinesOn(other)).toEqual([]);
     expect(other.services.holds.forMachine(machine.id)).toEqual([]);
     expect(server.boards!.readable().every((b) => b.ctx.services.fleet.list().length === 0)).toBe(true);
+  });
+
+  it("takes a new install in a wiped machine's place on every board, each giving back what the old one held for it", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const connect = async (name: string, board: AppContext, at: string) => {
+      const runner = await start({ role: "runner" });
+      createConnectionFile((runner.ctx.config as Config).homeDir).write({
+        url: server.url,
+        token: (await credential(server, name, at)).token,
+        board: { instanceId: board.instanceId, name: "board" },
+      });
+      const machine = await until(() => {
+        const found = machinesOn(main).find((m) => m.name === name);
+        expect(found?.connection).toBe("connected");
+        return found!;
+      });
+      return { runner, machine };
+    };
+    const old = await connect("engine", main, "");
+    const project = other.services.projects.create({ title: "Errands" });
+    const task = other.services.tasks.create({ projectId: project.id, title: "Held there", plan });
+    await other.integrations.fleetSync.handOver(task.id, old.machine.id, "user");
+    await old.runner.close();
+    // The new install joins with the side board, so knows the server by that one.
+    const fresh = await connect("engine 2", other, `/b/${side}`);
+    main.services.disconnects.disconnected(old.machine.id);
+    const { instanceId } = main.services.fleet.get(fresh.machine.id);
+
+    main.integrations.fleet.replace(old.machine.id, { id: fresh.machine.id, instanceId }, "user");
+    // The side board has the old record, now of the new install, and what the old install held for it came back.
+    expect(other.services.fleet.list().map((m) => [m.id, m.instanceId])).toEqual([[old.machine.id, instanceId]]);
+    expect(other.services.holds.forMachine(old.machine.id)).toEqual([]);
+    // It is called as the side board's, as it joined: the home board's calls name the home board's store.
+    const list = new DatabaseSync(join((server.ctx.config as Config).homeDir, SERVER_DB_FILE), { readOnly: true });
+    const row = list.prepare("SELECT known_as FROM machines WHERE id = ?").get(old.machine.id) as { known_as: string };
+    list.close();
+    expect(row.known_as).toBe(other.instanceId);
+    await until(() => expect(machinesOn(main)[0]).toMatchObject({ id: old.machine.id, connection: "connected" }));
   });
 
   it("takes no new work from a board it is switched off for, finishes what it holds for it, and is on for a new board", async () => {
@@ -535,5 +578,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machineRoom(main, machine.id, at)).toBe(1);
     // The day's runs count across both boards: three started, the machine's cap, though the main board started two.
     expect(machineAgentHold(main, machine.id, at)).toBe("daily run cap");
+    // As Orchestrate's own check of the caps finds, which a full slot doesn't hide.
+    expect(dailyCapHold(main, main.sail.machineLimits(machine.id).here, at, machine.id)).toBe("daily run cap");
   });
 });

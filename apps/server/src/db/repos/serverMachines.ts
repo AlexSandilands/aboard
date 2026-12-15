@@ -88,6 +88,10 @@ export function createServerMachinesRepo(sql: Sql) {
         ...cols.map((c) => row[c]),
       );
     },
+    /** The id the machine knows the server by: another install took its place, which joined with another board. */
+    setKnownAs(id: string, knownAs: string): void {
+      sql.run("UPDATE machines SET known_as = ? WHERE id = ?", knownAs, id);
+    },
     delete(id: string): void {
       sql.run("DELETE FROM machines WHERE id = ?", id);
     },

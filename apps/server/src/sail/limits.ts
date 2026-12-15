@@ -56,14 +56,20 @@ const holdOf = (limits: SailLimits, usage: Usage, at: Date, zone: string | null 
   return capHold(limits, usage);
 };
 
+/** Why an agent run can't start at `at` by this board's own limits, leaving out what the machine's other boards use. */
+export function ownAgentHold(s: Services, engine: SailEngineSettings, at: Date): AgentHold | null {
+  const usage = usageAt(s, at);
+  return holdOf(engine, { ...usage, active: usage.active + s.sail.agentsElsewhere() }, at);
+}
+
 /**
  * Why an agent run can't start at `at`, or null when it can. Agents the server's other boards have at work fill this
  * board's slots too: they run on the same computer (ADR 0033).
  */
 export function agentHold(s: Services, engine: SailEngineSettings, at: Date): AgentHold | null {
-  const usage = usageAt(s, at);
-  const own = holdOf(engine, { ...usage, active: usage.active + s.sail.agentsElsewhere() }, at);
+  const own = ownAgentHold(s, engine, at);
   if (own) return own;
+  const usage = usageAt(s, at);
   const share = s.sail.machineShare(at);
   if (!share) return null;
   if (roomOnMachine(share, usage.active) <= 0) return "concurrency";
@@ -147,7 +153,8 @@ export const machineUsageToday = (s: Services, machineId: string, at: Date): { s
 /**
  * The daily cap reached on `at`'s day, or null. Apart from agentHold, so a full concurrency slot doesn't hide it: a
  * request made then would otherwise wait for a slot and start once the cap resets at midnight. With `machineId`, by the
- * machine's own runs and day.
+ * machine's own runs and day. On a machine that works for several boards, what the others ran today counts towards the
+ * machine's caps for all of them too.
  */
 export function dailyCapHold(
   s: Services,
@@ -155,5 +162,14 @@ export function dailyCapHold(
   at: Date,
   machineId: string | null = null,
 ): "daily run cap" | "daily spend cap" | null {
-  return capHold(limits, usageAt(s, at, machineId));
+  const usage = usageAt(s, at, machineId);
+  const own = capHold(limits, usage);
+  if (own) return own;
+  const share = machineId ? s.sail.machineShareOn(machineId, at) : s.sail.machineShare(at);
+  if (!share) return null;
+  return capHold(share.totals, {
+    ...usage,
+    started: usage.started + share.started,
+    spendUsd: usage.spendUsd + share.spendUsd,
+  });
 }

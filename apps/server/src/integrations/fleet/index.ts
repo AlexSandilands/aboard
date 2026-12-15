@@ -115,6 +115,8 @@ export interface FleetDeps {
     list(machineId: string): MachineBoardState[] | null;
     set(machineId: string, boardId: string, on: boolean): void;
     setLimits(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
+    /** Replaces the machine on this board with `run`, and has the server's other boards follow (SharedMachines). */
+    replace<T>(oldId: string, freshId: string, actor: string, run: () => T): T;
   };
   log?: Logger;
 }
@@ -1163,7 +1165,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         .find((m) => m.id === fresh.id);
       const busy = joining && replaceRefusal(old, joining);
       if (busy) throw new AppError("CONFLICT", busy);
-      const { machine, revoked } = deps.services().replacements.replace(id, fresh, actor);
+      const here = () => deps.services().replacements.replace(id, fresh, actor);
+      const { machine, revoked } = deps.boards ? deps.boards.replace(id, fresh.id, actor, here) : here();
       // Done already, by the click before this one.
       if (!joining) return compose(machine);
       for (const deviceId of revoked) deps.connections.drop(deviceId, "Another install has this machine's place.");

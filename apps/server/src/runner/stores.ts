@@ -271,7 +271,15 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       return route.boardId ? (stores.get(route.boardId)?.fetch(request, env) ?? null) : null;
     }
     const call = await toolCallOf(request);
-    if (!call || call === "batch") return null;
+    if (!call) return null;
+    // Each call in a batch may be for another board, and the first store's answer would guess, as the board server's would.
+    if (call === "batch") {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
+      });
+    }
     const route = routeAmongStores(callNames(call.args), routedStores());
     if (route.to === "ambiguous") {
       return Response.json({

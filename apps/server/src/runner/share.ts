@@ -1,6 +1,6 @@
 import type { OthersOnMachine } from "../sail/limits.ts";
-import { startOfDay } from "../sail/limits.ts";
-import { agentsAtWork } from "../sail/automations/startPlanned.ts";
+import { ownAgentHold, startOfDay } from "../sail/limits.ts";
+import { agentsAtWork, wouldStart } from "../sail/automations/startPlanned.ts";
 import type { RunnerScope } from "./types.ts";
 
 // The machine's limits hold for every board's store together (ADR 0038): each store's Sail counts what the others use.
@@ -10,7 +10,7 @@ export function othersOnMachine(runner: Pick<RunnerScope, "boardId" | "stores">,
   const others: OthersOnMachine = { active: 0, started: 0, spendUsd: 0, waiting: 0 };
   for (const store of runner.stores()) {
     if (store.boardId === runner.boardId) continue;
-    const { sail, tasks } = store.services;
+    const { sail, tasks, workingCopies } = store.services;
     const agents = sail
       .automations()
       .filter((a) => a.needsAgent)
@@ -19,10 +19,16 @@ export function othersOnMachine(runner: Pick<RunnerScope, "boardId" | "stores">,
     others.active += agentsAtWork(store.services, at);
     others.started += today.started;
     others.spendUsd += today.spendUsd;
-    // A board hands a machine only the tasks it is to start: one still Planned there waits for a slot.
-    if (tasks.summaries({ status: "planned" }).some((t) => t.kind !== "epic" && t.archivedAt === null)) {
-      others.waiting += 1;
-    }
+    // A board hands a machine only the tasks it is to start: one it holds still Planned waits for a slot. It takes a turn
+    // only if its own Sail would start it now: a reference copy, or a board in its own quiet hours or past its own cap,
+    // would hold the others to their share while slots stay empty.
+    const wants =
+      !sail.status().paused &&
+      ownAgentHold(store.services, sail.engine(), at) === null &&
+      tasks
+        .summaries({ status: "planned" })
+        .some((t) => workingCopies.role(t.id) === "held" && wouldStart(store.services, t));
+    if (wants) others.waiting += 1;
   }
   return others;
 }

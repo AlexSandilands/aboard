@@ -881,6 +881,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             set: (machineId: string, boardId: string, on: boolean) => shared.setWorksFor(machineId, boardId, on),
             setLimits: (machineId: string, boardId: string, limits: SailLimitsOverride | null) =>
               shared.setOverride(machineId, boardId, limits),
+            replace: <T>(oldId: string, freshId: string, actor: string, run: () => T): T =>
+              shared.replace(deps.server!.boardId, oldId, freshId, actor, run),
           },
         }
       : {}),
