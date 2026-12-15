@@ -187,10 +187,14 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
       );
       return unauthorized(c);
     }
-    const resource = accepted.kind === "connector" ? connections.resourceOf(accepted.id) : null;
-    // An app's key opens what it was issued for: that MCP address, and nothing else of the board.
-    if (resource !== null && (path !== "/mcp" || !resourceOpens(resource, origin, new URL(c.req.url).pathname))) {
-      return forbidden(c, `This app's connection opens ${resource} only`);
+    if (accepted.kind === "connector") {
+      // The assistant the owner talks to works over MCP alone, however its credential was made. An app's key opens what
+      // it was issued for: that MCP address, and nothing else of the board.
+      const resource = connections.resourceOf(accepted.id);
+      if (resource !== null && (path !== "/mcp" || !resourceOpens(resource, origin, new URL(c.req.url).pathname))) {
+        return forbidden(c, `This app's connection opens ${resource} only`);
+      }
+      if (path !== "/mcp") return forbidden(c, "This app's credential opens /mcp only");
     }
     if (accepted.kind === "runner" && !isRunnerPath(path)) {
       return forbidden(c, "A machine's credential opens the machine API only");

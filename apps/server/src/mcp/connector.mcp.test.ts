@@ -126,7 +126,7 @@ describe("the tools the connector is offered", () => {
       .events.filter((e) => e.type !== "created")
       .map((e) => e.actor);
     expect(actors.length).toBeGreaterThan(1);
-    expect(new Set(actors)).toEqual(new Set(["Test App"]));
+    expect(new Set(actors)).toEqual(new Set(["Test App (app)"]));
   });
 
   describe("stopping a task", () => {
@@ -167,7 +167,7 @@ describe("the tools the connector is offered", () => {
       expect(h.services.holds.get(task.id)?.machineId).toBeDefined();
       const sailOff = h.services.tasks
         .detail(task.id)
-        .events.find((e) => e.type === "updated" && e.actor === "Test App");
+        .events.find((e) => e.type === "updated" && e.actor === "Test App (app)");
       expect(sailOff).toBeDefined();
     });
 

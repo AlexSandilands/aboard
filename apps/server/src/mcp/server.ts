@@ -26,7 +26,12 @@ import {
 import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
 import { currentRequester } from "../services/requester.ts";
-import { CONNECTOR_INSTRUCTIONS, connectorBoardsInstructions, offerConnectorTools } from "./connectorTools.ts";
+import {
+  CONNECTOR_INSTRUCTIONS,
+  appActor,
+  connectorBoardsInstructions,
+  offerConnectorTools,
+} from "./connectorTools.ts";
 import { isConnector, toolReply, type ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
 import { registerReadTools } from "./tools/read.ts";
@@ -110,10 +115,9 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   // `submit_review`, which keeps its own): Sail's runs use it so what a run writes can be told from the rest.
   // The app the owner talks to is named by its credential, whatever it says in a call or a header: its name is what the
   // owner saw on the confirm page and sees on the Devices page, so the Logbook says which app did what (ADR 0035).
+  const appName = connector ? currentRequester()?.name : undefined;
   const pinnedActor =
-    (connector ? currentRequester()?.name?.slice(0, 64) : undefined) ||
-    request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) ||
-    undefined;
+    (appName ? appActor(appName) : undefined) || request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) || undefined;
   const tc: ToolContext = {
     ctx,
     services: ctx.services,

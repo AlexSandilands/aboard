@@ -150,15 +150,17 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
    whose metadata (`/.well-known/oauth-authorization-server`, RFC 8414) offers PKCE S256, public clients only, client ID
    metadata documents, registration, and `iss` on every answer (RFC 9207). It names no scopes: an app asks for all of them.
 2. **The app says who it is**, by the address of its client metadata document (`integrations/clientMetadata.ts`: https only,
-   no private or local address, no redirect, 8 KB, 5 s, cached 5 minutes), or by registering (`POST /oauth/register`, RFC
-   7591: 50 are kept, an unused one goes after a day). No list of apps is kept: any app may ask.
+   no private or local address in any form, IPv4-mapped IPv6 included, no redirect, 8 KB, 5 s, cached 5 minutes, and one
+   answer for every way the fetch fails), or by registering (`POST /oauth/register`, RFC 7591: up to 1,000 are kept. One
+   no connection uses goes a day after it was made or last allowed, and when the list is full the one idle longest makes
+   room, never one made in the last 10 minutes or one a live connection uses). No list of apps is kept: any app may ask.
 3. **`GET /oauth/authorize`** checks the callback against the app's list exactly (a desktop app's loopback port may differ, RFC
    8252), PKCE S256, `state` and `resource`. A wrong app or callback is shown on a page and never sent anywhere; once the
    callback is checked, anything else wrong goes back to the app as an OAuth error. The request is kept in a signed
    cookie for ten minutes, and the owner signs in with WorkOS as for a browser, passkey and all (`max_age=0`). No browser
    device is made for it.
 4. **The confirm page** (`/oauth/confirm`) names the app with "name given by the app, not checked", where it sends the owner back, that it can
-   change every board on the server, approve tasks, start and stop work, switch Sail on and merge, that it stays until revoked on
+   change every board on the server (or, at a board's own address, that board by name), approve tasks, start and stop work, switch Sail on and merge, that it stays until revoked on
    the Devices page, and that coding agents should get a credential from that page instead. It can't be framed; Allow and Cancel post
    only from this page, with the cookie's nonce. Cancel answers `access_denied`.
 5. **Allow** sends the app a code (two minutes, once), which it trades at `POST /oauth/token` with its PKCE verifier. Only then is
@@ -194,8 +196,9 @@ The app is the owner's assistant, not a coding agent, so `/mcp` answers it diffe
   task, an email or a tool result.
 - **Hints for asking.** Every tool says whether it reads, changes or can't be undone (`readOnlyHint`, `destructiveHint`), so the app can
   ask before the last. Those (`ASK_FIRST`) also say in their description to ask first, as not every app asks.
-- **Its name in the Logbook** comes from its credential (`server.ts`): the `actor` argument is taken out of its tools and the
-  actor header is ignored, so the Logbook says which app did what. Whether an app asks before a merge is a setting in it,
+- **Its name in the Logbook** comes from its credential (`server.ts`), marked as an app's (`Claude (app)`, `appActor`): the
+  `actor` argument is taken out of its tools and the actor header is ignored, so the Logbook says which app did what, and
+  an app that calls itself `user` or `sail` can't pass for the owner or Sail. Whether an app asks before a merge is a setting in it,
   which Cortex can't see; its own merge checks apply all the same.
 - **The board, named.** On a server with several boards, a change has to name its board or a task's id (`chooseBoard(…, {strict})`),
   as each board has its own #12. A read may still name none.
@@ -227,7 +230,8 @@ open. A test lists every other route that writes, so a new one has to be put on 
    (`isConnectPath`: the two `/.well-known/` documents and `/oauth/*`), nor `/fleet/join`, where
    [a machine trades a code for one](#machines). Everything else does, a path that doesn't exist included. A page goes to
    sign in; a program gets a 401, which on `/mcp` names the resource's metadata.
-6. A connected app's key opens `/mcp` at the address it was issued for, and nothing else.
+6. A `connector` opens `/mcp` and nothing else, however it was made; a connected app's key, only at the address it was
+   issued for.
 
 A 401 means there is no valid credential, a 403 that this one, or this caller, may not.
 
@@ -600,7 +604,7 @@ was approved (`gate.logic.ts`). The board has a [Needs approval filter](saved-vi
 attention flag. Agents are told in `get_task` and the lists ([MCP](mcp.md#approval)).
 
 The connector is an app the owner [connects by signing in](#connecting-an-app). A `connector` made with `POST /api/devices`
-from the signed-in browser's console works the same way, with the same [10 minutes](#devices) to be used.
+from the signed-in browser's console works the same way, over `/mcp` alone, with the same [10 minutes](#devices) to be used.
 
 ### Sail
 

@@ -54,8 +54,8 @@ Whether the app really asks before it uses a tool is up to the app: some have a 
 don't ask at all. Whatever the app does, the board's own checks still apply: a merge waits for the review and the
 checks, and nothing starts on a task you haven't approved.
 
-Everything the app does is in the Logbook under the name it gave itself when you connected it, so you can see which app
-did what.
+Everything the app does is in the Logbook under the name it gave itself when you connected it, marked "(app)" (as in
+"Claude (app)"), so you can see which app did what.
 
 ## Disconnect it
 

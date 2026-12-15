@@ -82,6 +82,8 @@ export interface GuardedBy {
   connectorAccess: ConnectorAccess;
   /** Reads an app's metadata document; the process's own unless a test brings one. */
   readClientMetadata?: ClientMetadataReader;
+  /** A board's name by its id, for the page that asks the owner to allow an app; none on a server of one board. */
+  boardName?: (id: string) => string | null;
 }
 
 /** One for the process: what it keeps is about apps, not boards. */
@@ -117,7 +119,7 @@ export function guardedApp({ config, devices, verifyFleetToken, connectorAccess 
 /** The sign-in pages, on a cloud server. */
 export function registerSignIn(
   app: Hono,
-  { config, devices, signInProvider, failedSignIns, connectorAccess, readClientMetadata }: GuardedBy,
+  { config, devices, signInProvider, failedSignIns, connectorAccess, readClientMetadata, boardName }: GuardedBy,
 ): void {
   const { signIn } = config;
   if (!signIn) return;
@@ -133,6 +135,7 @@ export function registerSignIn(
       startSignIn: signInStarter({ signIn, provider, port: config.port }),
       failures,
       readMetadata: readClientMetadata ?? (processMetadataReader ??= createClientMetadataReader()),
+      boardName: boardName ?? (() => null),
     });
   }
 }
@@ -147,7 +150,12 @@ export function createApp(ctx: AppContext): Hono {
     connectorAccess: ctx.services.connectorAccess,
     ...(ctx.readClientMetadata ? { readClientMetadata: ctx.readClientMetadata } : {}),
     ...(ctx.signInProvider ? { signInProvider: ctx.signInProvider } : {}),
-    ...(ctx.server ? { failedSignIns: ctx.server.failedSignIns } : {}),
+    ...(ctx.server
+      ? {
+          failedSignIns: ctx.server.failedSignIns,
+          boardName: (id: string) => ctx.server!.boards.list().find((board) => board.id === id)?.name ?? null,
+        }
+      : {}),
   };
   const app = guardedApp(by);
   registerSignIn(app, by);

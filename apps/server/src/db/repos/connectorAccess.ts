@@ -111,6 +111,9 @@ const tokenOf = (r: TokenRow): ConnectorTokenRecord => ({
   replacedAt: r.replaced_at,
 });
 
+/** A registration no connection uses, last made or allowed at or before the one parameter. */
+const IDLE_CLIENT = "coalesce(used_at, created_at) <= ? AND id NOT IN (SELECT client_id FROM connector_grants)";
+
 export function createConnectorAccessRepo(sql: Sql) {
   return {
     client(id: string): OAuthClientRecord | null {
@@ -132,9 +135,19 @@ export function createConnectorAccessRepo(sql: Sql) {
     useClient(id: string, at: string): void {
       sql.run("UPDATE oauth_clients SET used_at = ? WHERE id = ?", at, id);
     },
-    /** Registrations the owner never allowed, made before `before`. */
-    dropUnusedClients(before: string): void {
-      sql.run("DELETE FROM oauth_clients WHERE used_at IS NULL AND created_at <= ?", before);
+    /** Registrations no connection uses, last made or allowed before `before`: a stranger's, or a revoked app's. */
+    dropIdleClients(before: string): void {
+      sql.run(`DELETE FROM oauth_clients WHERE ${IDLE_CLIENT}`, before);
+    },
+    /** Drops the registration idle longest, if one has been idle since `before`. Whether there was one. */
+    dropOldestIdleClient(before: string): boolean {
+      const row = sql.get<{ id: string }>(
+        `SELECT id FROM oauth_clients WHERE ${IDLE_CLIENT} ORDER BY coalesce(used_at, created_at), created_at LIMIT 1`,
+        before,
+      );
+      if (!row) return false;
+      sql.run("DELETE FROM oauth_clients WHERE id = ?", row.id);
+      return true;
     },
 
     addCode(c: OAuthCodeRecord): void {

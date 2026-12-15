@@ -34,6 +34,18 @@ describe("which addresses a document is fetched from", () => {
         "fd00::1",
         "::ffff:127.0.0.1",
         "64:ff9b::7f00:1",
+        // The forms a URL writes an address carrying an IPv4 one in, which reach it all the same.
+        "::ffff:7f00:1",
+        "[::ffff:7f00:1]",
+        "::7f00:1",
+        "::ffff:a9fe:a9fe",
+        "::ffff:0:a00:1",
+        "0:0:0:0:0:ffff:c0a8:101",
+        "::ffff:8.8.8.8",
+        "2002:7f00:1::",
+        "2001:0:4136::",
+        "fe80::1%eth0",
+        "fec0::1",
         "not an address",
       ].filter((address) => isPublicAddress(address)),
     ).toEqual([]);
@@ -49,6 +61,9 @@ describe("which addresses a document is fetched from", () => {
       "https://app.example.com/client.json#x",
       "https://127.0.0.1/client.json",
       "https://[::1]/client.json",
+      "https://[::ffff:7f00:1]/client.json",
+      "https://[::7f00:1]/client.json",
+      "https://[::ffff:a9fe:a9fe]/client.json",
       "https://APP.example.com/client.json",
     ]) {
       expect(() => checkMetadataUrl(id)).toThrow(ClientRefused);

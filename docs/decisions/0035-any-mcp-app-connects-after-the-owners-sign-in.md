@@ -65,8 +65,9 @@ None of the three sends the user back to a loopback port, though desktop MCP cli
 - **A client metadata document is fetched with care**: https only, no address on a private, loopback or link-local
   network, checked after the name is resolved, no redirects, a few kilobytes and a few seconds at most. Its `client_id`
   has to be its own address.
-- **Automatic registration is limited.** Few registrations are kept, one never used is dropped after a day, and a
-  stranger can't make many. Codes, tokens and registrations have limits on tries from one address.
+- **Automatic registration is limited.** A stranger can't make many, and theirs can't crowd out an app's: one no
+  connection uses is dropped a day after it was last made or allowed, and when the list is full the one idle longest
+  makes room, never one just made or one a live connection uses. Codes, tokens and registrations have limits on tries from one address.
 
 ### What the app may do
 

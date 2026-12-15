@@ -20,10 +20,18 @@ export const CODE_MS = 2 * 60 * 1000;
 export const RETRY_GRACE_MS = 5 * 60 * 1000;
 /** How long a refresh token is kept: an unused connection ends after it, and a replaced one is known again until then. */
 export const REFRESH_TOKEN_MS = 365 * 24 * 60 * 60 * 1000;
-/** Registrations kept at most. A stranger can make them, so they are few. */
-export const MAX_CLIENTS = 50;
-/** A registration the owner never allowed goes after a day. */
-export const UNUSED_CLIENT_MS = 24 * 60 * 60 * 1000;
+/**
+ * Registrations kept at most. A stranger can make them, so when the list is full the one idle longest makes room: a
+ * stranger's are worth nothing, and only a live connection's registration is never dropped.
+ */
+export const MAX_CLIENTS = 1000;
+/** A registration no connection uses goes a day after it was made or last allowed. */
+export const IDLE_CLIENT_MS = 24 * 60 * 60 * 1000;
+/**
+ * A registration this new is never dropped to make room: a real app registers and has the owner allow it within
+ * minutes, which is as long as the request to connect is kept.
+ */
+export const FRESH_CLIENT_MS = 10 * 60 * 1000;
 /** Refresh tokens a connection holds at once: two renewals at once leave two. */
 const LIVE_REFRESH_TOKENS = 3;
 
@@ -53,7 +61,10 @@ export interface CodeRequest {
 }
 
 export interface ConnectorAccess {
-  /** Registers an app that has no metadata document (RFC 7591). Throws `TooManyClientsError` when there are too many. */
+  /**
+   * Registers an app that has no metadata document (RFC 7591). Throws `TooManyClientsError` when every registration
+   * kept is in use or new.
+   */
   register(input: { name: string; redirectUris: string[] }): OAuthClientRecord;
   /** A registered app; null for one that isn't, or was dropped. */
   registered(clientId: string): OAuthClientRecord | null;
@@ -150,8 +161,11 @@ export function createConnectorAccess(
   return {
     register({ name, redirectUris }) {
       return write(() => {
-        repo.dropUnusedClients(new Date(core.now().getTime() - UNUSED_CLIENT_MS).toISOString());
-        if (repo.clientCount() >= MAX_CLIENTS) throw new TooManyClientsError();
+        const ago = (ms: number) => new Date(core.now().getTime() - ms).toISOString();
+        repo.dropIdleClients(ago(IDLE_CLIENT_MS));
+        if (repo.clientCount() >= MAX_CLIENTS && !repo.dropOldestIdleClient(ago(FRESH_CLIENT_MS))) {
+          throw new TooManyClientsError();
+        }
         const client: OAuthClientRecord = {
           id: newCredential().id,
           name,

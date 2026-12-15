@@ -1,6 +1,6 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request } from "node:https";
-import { isIP, type LookupFunction } from "node:net";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 import { z } from "zod";
 
 // An app that connects by signing in may name itself with the address of a metadata document instead of registering
@@ -36,36 +36,61 @@ const Document = z.object({
 export const isMetadataUrl = (clientId: string): boolean => clientId.startsWith("https://");
 
 /**
- * Whether `address` is on the public internet: not this computer, a private or carrier-grade network, link-local,
- * multicast or reserved. A metadata document is never fetched from anywhere else, where it could reach the host's own
- * services.
+ * Everything that isn't the public internet: this computer, private and carrier-grade networks, link-local, multicast,
+ * reserved and documentation ranges. IPv6 forms that carry an IPv4 address (mapped, compatible, NAT64, 6to4, Teredo)
+ * are refused whole, whatever they carry: a URL writes `::ffff:127.0.0.1` as `::ffff:7f00:1`, and no app's document
+ * lives at one. `BlockList` parses every way of writing an address, so none slips past a pattern.
+ */
+const NOT_PUBLIC = (() => {
+  // One list each: a list matches an IPv4 address against its IPv6 rules too, as `::ffff:a.b.c.d`, which the IPv6
+  // list refuses whole.
+  const v4List = new BlockList();
+  const v6List = new BlockList();
+  const v4: [string, number][] = [
+    ["0.0.0.0", 8],
+    ["10.0.0.0", 8],
+    ["100.64.0.0", 10],
+    ["127.0.0.0", 8],
+    ["169.254.0.0", 16],
+    ["172.16.0.0", 12],
+    ["192.0.0.0", 24],
+    ["192.0.2.0", 24],
+    ["192.168.0.0", 16],
+    ["198.18.0.0", 15],
+    ["198.51.100.0", 24],
+    ["203.0.113.0", 24],
+    ["224.0.0.0", 3],
+  ];
+  for (const [net, prefix] of v4) v4List.addSubnet(net, prefix, "ipv4");
+  const v6: [string, number][] = [
+    ["::", 96], // unspecified, loopback and IPv4-compatible
+    ["::ffff:0:0", 96], // IPv4-mapped
+    ["::ffff:0:0:0", 96], // IPv4-translated
+    ["64:ff9b::", 96], // NAT64
+    ["64:ff9b:1::", 48], // local NAT64
+    ["100::", 64], // discard
+    ["2001::", 23], // IETF protocol assignments, Teredo among them
+    ["2001:db8::", 32], // documentation
+    ["2002::", 16], // 6to4
+    ["fc00::", 7], // unique local
+    ["fe80::", 10], // link-local
+    ["fec0::", 10], // site-local
+    ["ff00::", 8], // multicast
+  ];
+  for (const [net, prefix] of v6) v6List.addSubnet(net, prefix, "ipv6");
+  return { v4: v4List, v6: v6List };
+})();
+
+/**
+ * Whether `address` is on the public internet (see `NOT_PUBLIC`). A metadata document is never fetched from anywhere
+ * else, where it could reach the host's own services.
  */
 export function isPublicAddress(address: string): boolean {
-  const bare = address
-    .replace(/^\[(.*)\]$/, "$1")
-    .replace(/%.*$/, "")
-    .toLowerCase();
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(bare)?.[1];
-  const ip = mapped ?? bare;
-  if (isIP(ip) === 4) {
-    const [a = 0, b = 0] = ip.split(".").map(Number);
-    return !(
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 192 && b === 0) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-  if (isIP(ip) !== 6) return false;
-  if (ip === "::" || ip === "::1") return false;
-  // Unique local, link-local, multicast, and the ranges that carry IPv4 (NAT64, 6to4, Teredo) or documentation.
-  return !/^(?:f[c-f]|ff|64:ff9b:|2002:|2001:0?:|2001:db8:)/.test(ip);
+  const bare = address.replace(/^\[(.*)\]$/, "$1").replace(/%.*$/, "");
+  const family = isIP(bare);
+  if (family === 4) return !NOT_PUBLIC.v4.check(bare, "ipv4");
+  if (family === 6) return !NOT_PUBLIC.v6.check(bare, "ipv6");
+  return false;
 }
 
 /** The address as a metadata document's id has to be: https, a path, and nothing that could make two of one. */
@@ -104,6 +129,9 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
 /** Gets the document over https, by the rules above. Swapped by tests. */
 export type GetDocument = (url: URL) => Promise<string>;
 
+// One answer for every way the fetch fails, so the page can't be used to learn what answers at an address.
+const unreadable = () => new ClientRefused("Its metadata document couldn't be fetched.");
+
 export const getDocument: GetDocument = (url) =>
   new Promise((resolve, reject) => {
     const req = request(
@@ -113,7 +141,7 @@ export const getDocument: GetDocument = (url) =>
         // A redirect could lead anywhere, so it is refused rather than followed.
         if (res.statusCode !== 200) {
           res.resume();
-          return reject(new ClientRefused(`Its client_id answered ${res.statusCode ?? "nothing"}.`));
+          return reject(unreadable());
         }
         const chunks: Buffer[] = [];
         let size = 0;
@@ -121,17 +149,18 @@ export const getDocument: GetDocument = (url) =>
           size += chunk.length;
           if (size > MAX_BYTES) {
             req.destroy();
-            reject(new ClientRefused("Its metadata document is too large."));
+            reject(unreadable());
           } else chunks.push(chunk);
         });
         res.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-        res.on("error", reject);
+        res.on("error", () => reject(unreadable()));
       },
     );
-    req.on("timeout", () => req.destroy(new ClientRefused("Its metadata document took too long.")));
-    req.on("error", reject);
+    req.on("timeout", () => req.destroy(unreadable()));
+    // The lookup's own refusal (a private network) stands; anything else says no more than that it failed.
+    req.on("error", (error) => reject(error instanceof ClientRefused ? error : unreadable()));
     // The whole exchange, not only a quiet socket.
-    setTimeout(() => req.destroy(new ClientRefused("Its metadata document took too long.")), TIMEOUT_MS).unref();
+    setTimeout(() => req.destroy(unreadable()), TIMEOUT_MS).unref();
     req.end();
   });
 

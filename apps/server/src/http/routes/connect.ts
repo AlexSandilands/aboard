@@ -49,11 +49,13 @@ export interface ConnectRoutesDeps {
   /** Tries one address may make, shared with signing in. */
   failures: FailureLimit;
   readMetadata: ClientMetadataReader;
+  /** A board's name by its id; null for one there isn't, or on a server of one board. */
+  boardName: (id: string) => string | null;
 }
 
 export function registerConnectRoutes(
   app: Hono,
-  { port, signIn, access, startSignIn, failures, readMetadata }: ConnectRoutesDeps,
+  { port, signIn, access, startSignIn, failures, readMetadata, boardName }: ConnectRoutesDeps,
 ): void {
   const origin = () => publicOrigin(signIn, port);
 
@@ -175,7 +177,7 @@ export function registerConnectRoutes(
   app.get(CONNECT_CONFIRM_PATH, async (c) => {
     const connecting = await readConnectingCookie(c, signIn.cookieSecret);
     if (!connecting?.signedIn) return startAgain(c);
-    return confirmPage(c, connecting);
+    return confirmPage(c, connecting, reachOf(connecting.resource, boardName));
   });
 
   app.post(CONNECT_CONFIRM_PATH, async (c) => {
@@ -268,7 +270,12 @@ export function registerConnectRoutes(
       );
     } catch (error) {
       if (!(error instanceof TooManyClientsError)) throw error;
-      return oauthError(c, "invalid_client_metadata", "Too many apps have registered today. Try again tomorrow.", 429);
+      return oauthError(
+        c,
+        "invalid_client_metadata",
+        "Too many apps are registering right now. Try again in a few minutes.",
+        429,
+      );
     }
   });
 }
@@ -293,15 +300,23 @@ const formSource = (redirectUri: string): string => {
   return url.protocol === "https:" || url.protocol === "http:" ? url.origin : url.protocol;
 };
 
+/** What a key for `resource` reaches, as the confirm page says it: the server's `/mcp` every board, a board's one board. */
+function reachOf(resource: string, boardName: (id: string) => string | null): string {
+  const board = /^\/b\/([a-z0-9]{8})\/mcp$/.exec(new URL(resource).pathname)?.[1];
+  if (!board) return "every board on this server";
+  const name = boardName(board);
+  return name ? `the board ${name}` : `the board at /b/${board}`;
+}
+
 /** The page that asks the owner to allow the app (ADR 0035), every time, once they have signed in. */
-function confirmPage(c: Context, connecting: Connecting): Response {
+function confirmPage(c: Context, connecting: Connecting, reach: string): Response {
   const name = escapeHtml(connecting.clientName);
   const host = escapeHtml(returnHost(connecting.redirectUri));
   const details = [
     `<ul>`,
     `<li><strong>${name}</strong><span class="tag">name given by the app, not checked</span></li>`,
     `<li>Sends you back to <strong>${host}</strong><br><span class="note where">${escapeHtml(connecting.redirectUri)}</span></li>`,
-    `<li>It can read and change every board on this server: create and edit tasks, approve them, start work on your machines, stop it, switch Sail on for a task and merge pull requests.</li>`,
+    `<li>It can read and change ${escapeHtml(reach)}: create and edit tasks, approve them, start work on your machines, stop it, switch Sail on for a task and merge pull requests.</li>`,
     `<li>It stays connected until you revoke it in Settings, Integrations, Devices.</li>`,
     `</ul>`,
     `<p class="note">Connecting a coding agent? Give it a credential from the Devices page instead: only the assistant you talk to should be able to approve tasks.</p>`,

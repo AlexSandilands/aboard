@@ -8,13 +8,21 @@ import {
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientRefused } from "../integrations/clientMetadata.ts";
-import { ACCESS_KEY_MS, RETRY_GRACE_MS } from "../services/connectorAccess.ts";
+import {
+  ACCESS_KEY_MS,
+  FRESH_CLIENT_MS,
+  IDLE_CLIENT_MS,
+  MAX_CLIENTS,
+  RETRY_GRACE_MS,
+  TooManyClientsError,
+} from "../services/connectorAccess.ts";
 import {
   APP_CALLBACK,
   APP_CLIENT_ID,
   TEST_ORIGIN,
   VERIFIER,
   authorizeInBrowser,
+  challengeOf,
   connectApp,
   testMetadata,
   tokenRequest,
@@ -108,6 +116,12 @@ describe("how an app finds out to connect", () => {
 });
 
 describe("connecting an app", () => {
+  it("says on the confirm page that a board's address reaches that board alone", async () => {
+    const { confirmHtml } = await authorizeInBrowser(cortex(), { resource: `${TEST_ORIGIN}/b/k3f9x2ab/mcp` });
+    expect(confirmHtml).toContain("read and change the board at /b/k3f9x2ab");
+    expect(confirmHtml).not.toContain("every board");
+  });
+
   it("signs the owner in, asks, and gives the app a connection of its own on the Devices page", async () => {
     const h = cortex();
     const { location, confirmHtml } = await authorizeInBrowser(h);
@@ -402,6 +416,49 @@ describe("limits", () => {
     for (let i = 0; i < 11; i++) answers.push((await register()).status);
     expect(answers.slice(0, 10).every((status) => status === 201)).toBe(true);
     expect(answers[10]).toBe(429);
+  });
+
+  it("makes room from the registrations idle longest, and never drops a live connection's", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-15T00:00:00Z"));
+    const h = cortex();
+    const access = h.services.connectorAccess;
+    const app = { name: "Owner's app", redirectUris: ["https://app.example.com/cb"] };
+    // The owner's app registers, is allowed and connects.
+    const owners = access.register(app);
+    const code = access.issueCode({
+      clientId: owners.id,
+      clientName: owners.name,
+      redirectUri: app.redirectUris[0]!,
+      codeChallenge: challengeOf(VERIFIER),
+      resource: `${TEST_ORIGIN}/mcp`,
+    });
+    access.exchange({
+      code,
+      clientId: owners.id,
+      redirectUri: app.redirectUris[0]!,
+      codeVerifier: VERIFIER,
+      resource: `${TEST_ORIGIN}/mcp`,
+    });
+    // Strangers fill every other place.
+    const strangers = Array.from({ length: MAX_CLIENTS - 1 }, (_, i) =>
+      access.register({ name: `stranger ${i}`, redirectUris: ["https://evil.example.com/cb"] }),
+    );
+    // All new: an app that registers now has to wait a few minutes.
+    expect(() => access.register(app)).toThrow(TooManyClientsError);
+
+    // Then the stranger's oldest makes room, and the owner's connected app keeps its own.
+    vi.setSystemTime(new Date(Date.now() + FRESH_CLIENT_MS + 1000));
+    const next = access.register(app);
+    expect(access.registered(next.id)).not.toBeNull();
+    expect(access.registered(strangers[0]!.id)).toBeNull();
+    expect(access.registered(strangers[1]!.id)).not.toBeNull();
+
+    // A day on, every registration nobody connected with is gone; the live connection's stays.
+    vi.setSystemTime(new Date(Date.now() + IDLE_CLIENT_MS + 1000));
+    access.register(app);
+    expect(strangers.filter((s) => access.registered(s.id))).toEqual([]);
+    expect(access.registered(owners.id)).not.toBeNull();
   });
 
   it("refuses a callback that would run something or go to another computer in plain http", async () => {

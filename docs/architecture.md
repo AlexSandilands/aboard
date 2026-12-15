@@ -109,7 +109,7 @@ Which model each operation runs on is one of them, `operationModels` (`ModelChoi
 A cloud server has a guard of its own, `http/publicGuard.ts`: every path needs a signed-in browser or a device's
 credential, except the health check, the sign-in pages and the ones an app connects through
 ([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md), [ADR 0035](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md),
-[Cortex](features/cortex.md#the-guard)). A connected app's key opens `/mcp` alone. The rest of this section is about a board and a runner.
+[Cortex](features/cortex.md#the-guard)). A `connector`, a connected app's key among them, opens `/mcp` alone. The rest of this section is about a board and a runner.
 
 `apps/server/src/http/guard.ts` runs before every route ([ADR 0003](decisions/0003-localhost-guard.md)). For
 everything but a runner's machine API:
