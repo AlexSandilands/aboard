@@ -27,6 +27,7 @@ import {
   stepLimit,
   placementOf,
   lettingGoView,
+  stuckPrHandOver,
   placementTitle,
   handOverTo,
   heldSinceText,
@@ -789,6 +790,25 @@ describe("the machine a cloud board's task needs", () => {
   const fleet = [bridge, away];
   const need = (patch = {}, on = cloudProject, list: Machine[] = fleet, inCloud = true) =>
     machineNeed(task(patch), on, list, inCloud);
+
+  it("offers a stuck PR's task nobody holds to the machines that can take it, its own first", () => {
+    const stuck = (kind: "pr_conflict" | "pr_checks_failing" | "review_failed") => ({
+      ...task({ status: "review" }),
+      attention: [{ kind, severity: "warning" as const, message: "", key: "k", fingerprint: "f" }],
+    });
+    const attic = full({ id: "attic", name: "attic", prefix: "A" });
+    const offer = (t = stuck("pr_conflict"), on = cloudProject, inCloud = true) =>
+      stuckPrHandOver(t, on, [bridge, away, attic], inCloud)?.map((m) => m.name) ?? null;
+    expect(offer()).toEqual(["bridge", "attic"]);
+    expect(offer(stuck("pr_checks_failing"), { ...cloudProject, runOn: "attic" })).toEqual(["attic", "bridge"]);
+    // Nothing a machine would fix, a board that runs tasks itself, or a task a machine has already.
+    expect(offer(stuck("review_failed"))).toBeNull();
+    expect(offer(stuck("pr_conflict"), cloudProject, false)).toBeNull();
+    expect(
+      offer({ ...stuck("pr_conflict"), hold: { machineId: "bridge", machineName: "bridge", since: "", waiting: 0 } }),
+    ).toBeNull();
+    expect(stuckPrHandOver(stuck("pr_conflict"), cloudProject, [away], true)).toBeNull();
+  });
 
   it("asks for one while the task and its project have none", () => {
     expect(need()).toMatchObject({ kind: "choose", title: "Choose a machine" });

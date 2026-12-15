@@ -940,3 +940,33 @@ export function lettingGoView(task: Pick<TaskSummary, "status" | "links" | "lett
     mergeLinkId: mergeable?.id ?? null,
   };
 }
+
+/** The PR flags a machine can fix and a cloud server can't. */
+const STUCK_PR_FLAGS: ReadonlySet<string> = new Set(["pr_conflict", "pr_checks_failing"]);
+
+/**
+ * On a cloud board, a task nobody holds whose PR is stuck on a conflict or failing checks: the server merges but can't
+ * fix, so its flag offers to hand the task to a machine, whose Sail and agents can (fleet.md#choosing-a-machine-on-cortex).
+ * Never done by itself. The machines that can take it now, the one it is set to run on first; null when there is
+ * nothing to offer.
+ */
+export function stuckPrHandOver(
+  task: RunOnTask & Pick<TaskSummary, "attention">,
+  project: (RunOnProject & Pick<Project, "id" | "title">) | undefined,
+  machines: readonly Machine[],
+  inCloud: boolean,
+  providersInUse?: readonly ProviderId[],
+): Machine[] | null {
+  if (!inCloud || task.hold || !project || !runsOnMachines(project, inCloud)) return null;
+  if (task.kind === "epic" || task.manual || task.archivedAt || task.status === "done") return null;
+  if (!task.attention.some((a) => STUCK_PR_FLAGS.has(a.kind))) return null;
+  const ready = machines.filter(
+    (m) => m.connection === "connected" && !machineWait(m, { repository: null, ...project }, providersInUse),
+  );
+  const { machineId } = resolveRunOn(task.runOn, project.runOn, (id) => machines.some((m) => m.id === id));
+  const ordered = [...ready.filter((m) => m.id === machineId), ...ready.filter((m) => m.id !== machineId)];
+  return ordered.length > 0 ? ordered : null;
+}
+
+/** Whether a flag is one stuckPrHandOver offers a machine for. */
+export const offersHandOver = (kind: string): boolean => STUCK_PR_FLAGS.has(kind);
