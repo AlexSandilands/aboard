@@ -538,6 +538,26 @@ change. There are only backups to pick from if the **Daily** schedule was on.
 With a backup on Railway, or an earlier `server.sqlite`, the devices are those of that time too: one you revoked since then is
 let in again. Look through the list under **Settings → Integrations → Devices** and revoke it once more.
 
+## Moving your server
+
+To put your server somewhere else, with every board, device and machine, open **Settings › Integrations › Move server**
+on it and choose **Move…**. It goes to either:
+
+- **A machine that has joined it**, running the background service. Nothing to install: its runner starts the server
+  there. Pick how you sign in there. On your tailnet, **Tailscale** is picked for you at the machine's tailnet name; run
+  `tailscale serve --bg 4319` on that machine first ([Over Tailscale](#over-tailscale)). Otherwise **Passkey** is,
+  behind a proxy with https at the address you give.
+- **A server you installed** as above, at its address, signed in there as its owner. It has to be empty: no tasks,
+  projects or machines yet. You say yes to the move on it.
+
+Every board here is read-only while it moves, so wait for agents to finish first: the move says what is still running.
+Once the new server runs, the move lists your machines (they follow it by themselves) and, moving to passkeys, a link
+that adds your passkey there: passkeys belong to an address. Sign in there and look around, then **Finish the move**, or
+**Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address.
+
+For a week the old server keeps its copy, read-only, and the new one offers **Move back**. Changes you made on the new
+one come back with you.
+
 ## Upgrading
 
 The server brings the board up to date when a new version starts. It can't go back to an older version after that, so

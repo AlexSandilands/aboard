@@ -58,6 +58,11 @@ the user's side is the [install guide](../guide/install.md)). Each answer is one
 - **In dev** (`pnpm desktop`, the sandbox's shell) the setup is always `board`, as `pnpm dev` runs the board role
   until #401.
 
+When the Cortex the app runs on this computer [moves away](server-moves.md), it stops and tells the app its new
+address (`server-moved` from the server's process, `onServerMoved` in `server.ts`). The app checks that address as it
+checks one typed in, then switches to it as **Somewhere else** and opens it; an address that doesn't answer shows the
+Cortex address page with the error. The service keeps this computer's runner, connected to the new host.
+
 ### Attach or spawn
 
 On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes the server of the [setup](#where-the-server-runs),

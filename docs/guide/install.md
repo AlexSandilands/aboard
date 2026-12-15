@@ -73,5 +73,8 @@ On Windows, run `aboard-server --cortex` in a terminal for Cortex on this machin
 
 - `local` sign-in, what **This computer** uses, lets in only callers on this computer. Cortex refuses to start with it
   behind a proxy or on a public address: for a Cortex others reach, use the [hosting guide](hosting.md)'s sign-in.
+- To put the server on a machine that stays on, join that machine first, then **Settings › Integrations › Move
+  server**: everything moves, your machines follow, and you can move back within a week
+  ([Moving your server](hosting.md#moving-your-server)).
 - [Configuration](configuration.md) covers the data folder and ports. `ABOARD_CORTEX_HOME`, `ABOARD_CORTEX_PORT`,
   `ABOARD_RUNNER_HOME` and `ABOARD_RUNNER_PORT` move this computer's Cortex and runner.

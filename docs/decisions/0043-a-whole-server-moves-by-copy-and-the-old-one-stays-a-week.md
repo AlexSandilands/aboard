@@ -26,8 +26,8 @@ it runs on, and a passkey is bound to the address it was made at.
 - **The whole server moves, as one copy.** Every board's database, `server.sqlite` and every board's images go to the
   new host, which takes them in place of what it had. Devices, machines, the server's settings and its secrets come
   with them, so every credential works there and nothing joins again. It never merges two servers.
-- **The old Cortex starts it and makes every call**, from Settings › Integrations › Fleet, as in 0037. The new one
-  answers.
+- **The old Cortex starts it and makes every call**, from Settings › Integrations › Move server (offered under Fleet
+  too, while it runs on the owner's computer), as in 0037. The new one answers.
 - **Two targets.** A machine that has already joined: its runner starts a Cortex on that machine, and the copy goes over
   the connection the runner already has. Or a Cortex the owner installed (the cloud, Docker, another machine), at its
   address, which has to be **empty**: one board with no tasks or projects, no machines, and no device but the owner's
@@ -84,8 +84,8 @@ it runs on, and a passkey is bound to the address it was made at.
   its credential as the same server before it writes the address into `connection.json` and reconnects. A runner that
   doesn't follow is listed with the command that connects it.
 - **A runner that comes back later** to the old Cortex, within the week, is told again as it connects.
-- **The desktop app follows** the move it watched: its Cortex address becomes the new one, and it signs in there. An app
-  that wasn't open finds the address in the old Cortex's health answer (`movedTo`).
+- **The desktop app follows** the move of the Cortex it runs: its Cortex address becomes the new one, and it signs in
+  there. An app that shows a Cortex elsewhere finds its boards archived, each saying where the server went.
 - **Connected apps (0035) are told** in the new Cortex's inbox to connect again at the new address, as their grants are
   tied to the address they were made at.
 
