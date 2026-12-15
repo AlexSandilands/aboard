@@ -187,6 +187,13 @@ describe("tasks from before the gate", () => {
   });
 });
 
+/** Puts the task in a new epic of its project, which changes nothing approved while the epic has no machine. */
+const epicOf = (services: Services, task: TaskDetail): string => {
+  const epic = services.tasks.create({ projectId: task.projectId, kind: "epic", title: "Epic" });
+  services.tasks.update(task.id, { epicId: epic.id }, "user");
+  return epic.id;
+};
+
 describe("what cancels an approval before the task starts", () => {
   const edits: Array<[string, (c: Awaited<ReturnType<typeof cloud>>, task: TaskDetail) => unknown]> = [
     ["a new title", ({ services }, t) => services.tasks.update(t.id, { title: "Other" }, "user")],
@@ -212,6 +219,13 @@ describe("what cancels an approval before the task starts", () => {
       "another default machine for its project",
       ({ services }, t) => services.projects.update(t.projectId, { runOn: addMachine(services) }),
     ],
+    ["Any machine", ({ services }, t) => services.tasks.setRunOn(t.id, "any", "user")],
+    ["Any machine for its project", ({ services }, t) => services.projects.update(t.projectId, { runOn: "any" })],
+    [
+      "a machine for its epic",
+      ({ services }, t) => services.tasks.setRunOn(epicOf(services, t), addMachine(services), "user"),
+    ],
+    ["Any machine for its epic", ({ services }, t) => services.tasks.setRunOn(epicOf(services, t), "any", "user")],
   ];
 
   it.each(edits)("%s, by anyone but the owner", async (_what, edit) => {
@@ -301,6 +315,60 @@ describe("what cancels an approval before the task starts", () => {
     const done = asAgent(() => services.tasks.create({ projectId: project.id, title: "Done", plan }));
     asAgent(() => services.tasks.close(done.id, { resolution: "wont_do" }, "agent"));
     expect(gate(done.id).needed).toBe(false);
+  });
+});
+
+describe("Any machine (ADR 0039)", () => {
+  it("keeps the approval through the board's pick, a pick that fails and one made again", async () => {
+    const { services, ownerMakes, gate, asAgent } = await cloud();
+    const task = await ownerMakes();
+    asOwner(() => services.tasks.setRunOn(task.id, "any", "user"));
+    expect(gate(task.id).needed).toBe(false);
+    const [first, second] = [addMachine(services), addMachine(services)];
+    const machine = (id: string) => ({ id, name: services.fleet.get(id).name });
+    asAgent(() => {
+      services.machinePicks.picked(task.id, machine(first), "the most free slots");
+      services.machinePicks.failed(task.id, first);
+      services.machinePicks.picked(task.id, machine(second), "the only machine that can take it now");
+    });
+    expect(gate(task.id).needed).toBe(false);
+    expect(services.tasks.summary(task.id).machinePick).toMatchObject({ machineId: second, lost: [] });
+  });
+
+  it("covers a task in an epic the owner puts on Any machine, and one the owner pins inside it", async () => {
+    const { services, ownerMakes, gate, asAgent } = await cloud();
+    const task = await ownerMakes();
+    const pinned = await ownerMakes({ title: "Pinned" });
+    const machine = addMachine(services);
+    let epic = "";
+    asOwner(() => {
+      epic = epicOf(services, task);
+      services.tasks.update(pinned.id, { epicId: epic }, "user");
+      services.tasks.setRunOn(pinned.id, machine, "user");
+      services.tasks.setRunOn(epic, "any", "user");
+    });
+    expect([gate(task.id).needed, gate(pinned.id).needed]).toEqual([false, false]);
+    // The epic's choice doesn't reach a task pinned to its own machine, whoever changes it.
+    asAgent(() => services.tasks.setRunOn(epic, addMachine(services), "user"));
+    expect([gate(task.id).needed, gate(pinned.id).needed]).toEqual([true, false]);
+  });
+
+  it("lets nobody but the owner name the machine for a task on Any machine", async () => {
+    const { services, ownerMakes, asAgent } = await cloud();
+    const task = await ownerMakes();
+    asOwner(() => services.tasks.setRunOn(task.id, "any", "user"));
+    const machine = addMachine(services);
+    expect(() => asAgent(() => services.approvals.start(task.id, { machineId: machine }))).toThrow(
+      /Only the user chooses the machine/,
+    );
+  });
+
+  it("is no choice on a board at home", () => {
+    const h = createTestHarness();
+    const project = h.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
+    const task = h.services.tasks.create({ projectId: project.id, title: "Work", plan });
+    expect(() => h.services.tasks.setRunOn(task.id, "any", "user")).toThrow(/cloud/);
+    expect(() => h.services.projects.update(project.id, { runOn: "any" })).toThrow(/cloud/);
   });
 });
 
