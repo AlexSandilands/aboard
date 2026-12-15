@@ -25,7 +25,8 @@ import {
 } from "./runnerTools.ts";
 import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
-import { toolReply, type ToolContext } from "./shared.ts";
+import { offerConnectorTools } from "./connectorTools.ts";
+import { isConnector, toolReply, type ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
 import { registerReadTools } from "./tools/read.ts";
 import { registerTaskTools } from "./tools/tasks.ts";
@@ -116,6 +117,8 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   // Before the tools: on a runner or a cloud server each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
   if (cortex) guardCortexTools(server);
+  // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0034).
+  if (cortex && isConnector()) offerConnectorTools(server);
   registerBoardTools(server, tc);
   return server;
 }
