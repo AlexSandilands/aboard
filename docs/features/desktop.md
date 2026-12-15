@@ -41,10 +41,15 @@ the user's side is the [install guide](../guide/install.md)). Each answer is one
   a Cortex is #399.
 - **Windows** has no background service, so the first run says this computer's Cortex runs while the app is open, and to
   put Cortex on an always-on machine for work overnight.
-- **Changing it.** The tray's **Where the server runs…** (in place of Run tasks for another board…, which is the old
-  board's) shows the first run again; so does **Choose where the server runs** on Can't reach Cortex and on the sign-in
-  pages. A new choice stops the server the app started, signs the app out of the Cortex it leaves, and starts the new
-  one.
+- **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
+  two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
+  `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
+  `service runner on`. The app then attaches to the service's server.
+- **Changing it.** The tray's **Where the server runs…** shows the first run again, with **Back** to leave it as it
+  was; so does **Choose where the server runs** on Can't reach Cortex and on the sign-in pages. A new choice first takes
+  the runner off the Cortex elsewhere the user leaves (`connect stop`, only when its connection names that Cortex), then
+  stops the server the app started, signs the app out of the Cortex it leaves, and starts the new one. The same choice
+  again keeps the server running, and the app's handle on it.
 - **In dev** (`pnpm desktop`, the sandbox's shell) the setup is always `board`, as `pnpm dev` runs the board role
   until #401.
 
@@ -94,11 +99,11 @@ with a runner of its own, the app's server never starts a second ([Fleet](fleet.
   an owned server first.
 - The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (the `/mcp` of
   the server on screen: this computer's with `?token=` when set; for Cortex its address only, as an agent there needs a
-  credential of its own), **Run tasks for another board…** (shows the
+  credential of its own), **Run tasks for another board…** (with the old board kept only; shows the
   window at Settings' "Let other machines run tasks here", where the pairing code is made: `openSettingsAt`, which
   sends the page the same message a click on one of the shell's own notifications does, after switching to this
   computer's board when a Cortex board or one of the app's own pages is on screen, as only its Settings has the row),
-  **Tray icon**, **Start at login**
+  **Where the server runs…** ([the first run](#where-the-server-runs)), **Tray icon**, **Start at login**
   (packaged only; starts hidden), **Check for updates automatically**, the update item ([updates](#updates)),
   **Restart server**, Quit. Every item has an icon. On Linux Start at login is a
   plain item whose icon is a ticked or empty square, because Qt menus put a real checkbox in a column left of the

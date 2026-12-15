@@ -28,8 +28,9 @@ Cortex doesn't touch the old board's data in `~/.aboard`: it stays there, and mo
 ### Choosing again
 
 **Where the server runs…** in the tray menu shows the first run again. So does **Choose where the server runs** when
-the app can't reach your Cortex or you cancelled signing in. The app stops the server it started, signs out of the
-Cortex it leaves, and starts the new one. Your boards stay on the Cortex they are on.
+the app can't reach your Cortex or you cancelled signing in; **Back** leaves things as they are. Choosing another
+place stops the server the app started, signs out of the Cortex you leave, and this computer stops running its tasks.
+Your boards stay on the Cortex they are on. On Linux, a background service you installed switches over with you.
 
 Once you add a second machine, Cortex is the board every machine talks to, so it is worth having it on a machine that
 is always on.

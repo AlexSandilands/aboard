@@ -89,6 +89,14 @@ describe("the first run", () => {
     expect(content.buttons.map((b) => b.action)).toEqual(["keep-board"]);
   });
 
+  it("goes back unchanged when shown again from the tray after a choice", () => {
+    const back = shellPageContent(firstRun({ back: true })).buttons;
+    expect(back).toEqual([{ action: "retry", label: "Back" }]);
+    expect(shellPageContent(firstRun({ oldBoard: "/home/u/.board", back: true })).buttons.map((b) => b.action)).toEqual(
+      ["keep-board", "retry"],
+    );
+  });
+
   it("asks a Cortex elsewhere's address in a form that needs no script, with the guide for the cloud", () => {
     const page = { kind: "cortex-address", cloud: true, address: "", error: null, checking: false } as const;
     expect(shellPageContent(page).buttons.map((b) => b.action)).toEqual(["open-hosting-guide", "choose-again"]);

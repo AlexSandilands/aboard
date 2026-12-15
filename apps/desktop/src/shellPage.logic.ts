@@ -67,7 +67,13 @@ export type ShellPage =
    * The first run (docs/features/desktop.md#where-the-server-runs): where the server runs. `oldBoard` is the data dir of a board from
    * before Cortex, which stays as it is; `platform` says whether Cortex here outlives the app.
    */
-  | { kind: "first-run"; oldBoard: string | null; platform: string }
+  | {
+      kind: "first-run";
+      oldBoard: string | null;
+      platform: string;
+      /** Shown again from the tray once a choice was made: Back returns to it unchanged. */
+      back?: boolean;
+    }
   /** The address of a Cortex elsewhere, as typed, and why it wasn't taken; `cloud` came from In the cloud. */
   | { kind: "cortex-address"; cloud: boolean; address: string; error: string | null; checking: boolean }
   /** This computer's Cortex is starting. */
@@ -227,7 +233,10 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
         text: "A Cortex already running on another machine. Sign in to it, and this computer runs tasks for it.",
       },
     ],
-    buttons: page.oldBoard ? [{ action: "keep-board", label: "Keep using this computer's board for now" }] : [],
+    buttons: [
+      ...(page.oldBoard ? [{ action: "keep-board", label: "Keep using this computer's board for now" } as Button] : []),
+      ...(page.back ? [{ action: "retry", label: "Back" } as Button] : []),
+    ],
   };
 }
 

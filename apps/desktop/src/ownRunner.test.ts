@@ -80,6 +80,20 @@ describe("this computer's runner beside a Cortex", () => {
     expect(other.ran).toEqual([]);
   });
 
+  it("leaves the Cortex the user moved away from, and only that one", async () => {
+    const joined = setup({ status: status({ state: "connected", board: board("Work"), url: `${CORTEX}/` }) });
+    expect(await joined.runner.leaveCortex(CORTEX)).toBeNull();
+    expect(joined.ran).toEqual([["stop"]]);
+    const other = setup({
+      status: status({ state: "connected", board: board("Home"), url: "https://home.example.com" }),
+    });
+    expect(await other.runner.leaveCortex(CORTEX)).toBeNull();
+    const free = setup();
+    expect(await free.runner.leaveCortex(CORTEX)).toBeNull();
+    expect([...other.ran, ...free.ran]).toEqual([]);
+    expect(await setup({ url: null }).runner.leaveCortex(CORTEX)).toContain("isn't running");
+  });
+
   it("says why it didn't join: no code, or connect refused", async () => {
     const { runner } = setup();
     expect(

@@ -559,7 +559,9 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
   with over SSH: the file or pairing is left alone, and Cortex's log says how to end it (`<id>-server connect stop`,
   `<id>-server pair revoke --all`) to use it here. Why it isn't running is in
   the log only for now. The desktop app keeps one runner per computer anyway: with this computer's Cortex chosen it
-  runs none of its own, and moving to a Cortex elsewhere ends the old connection first ([desktop](desktop.md#where-the-server-runs)).
+  runs none of its own, and on a change of choice the runner stops working for the Cortex elsewhere the user left
+  ([desktop](desktop.md#where-the-server-runs)). A runner home connected some other way (by hand, or by Use this computer
+  before the first run) is still only logged.
 - **It joins again when its credential stops working here.** Cortex checks the kept credential itself before the runner
   starts. Revoked, or Cortex's data started again (a file naming a board it doesn't have, at its own address), the
   file is dropped and the runner joins afresh, as nobody can run `connect` for a runner inside Cortex.

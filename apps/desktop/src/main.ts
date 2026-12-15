@@ -86,7 +86,8 @@ import {
 } from "./ipc.ts";
 import { loginItem } from "./loginItem.ts";
 import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
-import { localCortexUrl, managedServer, runnerPlace, type DesktopSetup } from "./localServer.logic.ts";
+import { localCortexUrl, managedServer, runnerPlace, serviceHandover, type DesktopSetup } from "./localServer.logic.ts";
+import { serviceRuns } from "./service.ts";
 import { createOwnRunner } from "./ownRunner.ts";
 import {
   allowSubFrameNavigation,
@@ -335,6 +336,9 @@ const cortexFetch: ServerFetch = (url, init) => session.defaultSession.fetch(url
 /** Anything else: no cookie, no token. */
 const plainFetch: ServerFetch = (url, init) => netFetch(url, { ...init, credentials: "omit" });
 
+/** The variables a command of the bundle needs to act on this computer's runner: its data dir and port. */
+const runnerEnv = () => ({ [brandEnv("HOME")]: runner.home, [brandEnv("PORT")]: String(runner.port) });
+
 /** This computer's runner when the app shows a Cortex: inside this computer's Cortex, or the app's own (ownRunner.ts). */
 const ownRunner = createOwnRunner({
   url: () => {
@@ -350,11 +354,7 @@ const ownRunner = createOwnRunner({
       return null;
     }
   },
-  connect: (args) =>
-    runBundleCommand(bundle, ["connect", ...args], {
-      [brandEnv("HOME")]: runner.home,
-      [brandEnv("PORT")]: String(runner.port),
-    }),
+  connect: (args) => runBundleCommand(bundle, ["connect", ...args], runnerEnv()),
 });
 
 /** Use this computer, for a Cortex page: the question is the app's own dialog, never the page's. */
@@ -655,7 +655,12 @@ function showSignInPage(why: "sign-in" | "signed-out"): void {
   showShellPage({ kind: "sign-in", cortexUrl, status, error: signIn.error, hasLocal: boardMode() });
 }
 
-const firstRunPage = (): ShellPage => ({ kind: "first-run", oldBoard, platform: process.platform });
+const firstRunPage = (): ShellPage => {
+  const chosen = chosenSetup();
+  // With the old board kept, Keep using it is the way back already.
+  const back = chosen !== null && !(chosen === "board" && oldBoard !== null);
+  return { kind: "first-run", oldBoard, platform: process.platform, back };
+};
 
 async function runShellAction(action: ShellAction, url: string): Promise<void> {
   switch (action) {
@@ -813,8 +818,26 @@ async function settleOn(setup: DesktopSetup, cortexUrl: string): Promise<void> {
   signIn = { status: "idle", error: null };
 }
 
+/**
+ * Before another choice: this computer's runner stops working for the Cortex elsewhere the user is leaving, so the next
+ * one gets it (a machine serves one Cortex), and the background service, where it is installed, runs what the choice
+ * needs on the runner's home rather than something beside it.
+ */
+async function prepareFor(setup: DesktopSetup, cortexUrl: string): Promise<void> {
+  const leaving = serverSetup === "elsewhere" ? prefs.cortexUrl : null;
+  if (leaving && leaving !== cortexUrl) {
+    const problem = await ownRunner.leaveCortex(leaving);
+    if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't leave ${leaving}: ${problem}`);
+  }
+  for (const args of serviceHandover(setup, (part) => serviceRuns(part))) {
+    const { code, output } = await runBundleCommand(bundle, args, runnerEnv());
+    if (code !== 0) console.warn(`[${BRAND.id}] \`${args.join(" ")}\` failed: ${output.trim()}`);
+  }
+}
+
 /** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
 async function chooseThisComputer(): Promise<void> {
+  await prepareFor("this-computer", localCortexUrl(process.env));
   await leaveServer("this-computer");
   await settleOn("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
@@ -837,6 +860,7 @@ async function chooseElsewhere(address: string): Promise<void> {
     showShellPage({ ...asked, error });
     return;
   }
+  await prepareFor("elsewhere", checked.url);
   await leaveServer("elsewhere");
   await settleOn("elsewhere", checked.url);
   // The runner doesn't hold up signing in: it joins once both are done (joinChosenCortex).
@@ -854,35 +878,36 @@ async function keepBoard(): Promise<void> {
   await loadShown();
 }
 
-let joining = false;
+let joining: Promise<void> | null = null;
 
 /**
  * Joins this computer's runner to the Cortex elsewhere the app shows, with a code the app makes there with its own
  * session, as the first run promised. Once it has joined, or works for that Cortex already, nothing happens. Why it
  * didn't is logged, and the Cortex page's Use this computer row shows where it stands.
  */
-async function joinChosenCortex(): Promise<void> {
+function joinChosenCortex(): Promise<void> {
+  // Set before the first await, so a second call (after sign-in, and once the runner started) waits for this one.
+  joining ??= joinOnce().finally(() => (joining = null));
+  return joining;
+}
+
+async function joinOnce(): Promise<void> {
   const cortexUrl = prefs.cortexUrl;
-  if (runningSetup() !== "elsewhere" || !cortexUrl || !server || joining) return;
+  if (runningSetup() !== "elsewhere" || !cortexUrl || !server) return;
   if ((await cortexSignedIn(cortexUrl, cortexFetch)) !== "yes") return;
-  joining = true;
-  try {
-    const problem = await ownRunner.joinCortex(cortexUrl, async () => {
-      // A write with the session cookie must say where it came from (publicGuard.ts), as the page's own would.
-      const response = await cortexFetch(`${cortexUrl}${JOIN_CODES_PATH}`, {
-        method: "POST",
-        headers: { origin: cortexUrl },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!response.ok) throw new Error(`it answered ${response.status}`);
-      const made = NewJoinCode.safeParse(await response.json().catch(() => null));
-      if (!made.success) throw new Error("its answer wasn't a code");
-      return made.data.code;
+  const problem = await ownRunner.joinCortex(cortexUrl, async () => {
+    // A write with the session cookie must say where it came from (publicGuard.ts), as the page's own would.
+    const response = await cortexFetch(`${cortexUrl}${JOIN_CODES_PATH}`, {
+      method: "POST",
+      headers: { origin: cortexUrl },
+      signal: AbortSignal.timeout(8000),
     });
-    if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't join ${cortexUrl}: ${problem}`);
-  } finally {
-    joining = false;
-  }
+    if (!response.ok) throw new Error(`it answered ${response.status}`);
+    const made = NewJoinCode.safeParse(await response.json().catch(() => null));
+    if (!made.success) throw new Error("its answer wasn't a code");
+    return made.data.code;
+  });
+  if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't join ${cortexUrl}: ${problem}`);
 }
 
 /** Checks the address is a Cortex and keeps it; null forgets it. A new address signs the app out of the old one. */
@@ -1097,23 +1122,26 @@ function buildTrayMenu(): Menu {
         if (url) void clipboard.writeText(url);
       },
     },
-    boardMode() && chosenSetup() === "board"
-      ? {
-          label: "Run tasks for another board…",
-          icon: menuIcon("server", dark),
-          enabled: server !== null,
-          click: () => openSettingsAt(RUNNER_SETTINGS_TARGET),
-        }
-      : {
-          label: "Where the server runs…",
-          icon: menuIcon("server", dark),
-          // `pnpm desktop` stays on `pnpm dev`'s board.
-          enabled: devUrl === null,
-          click: () => {
-            showWindow();
-            showShellPage(firstRunPage());
+    ...(boardMode() && chosenSetup() === "board"
+      ? [
+          {
+            label: "Run tasks for another board…",
+            icon: menuIcon("server", dark),
+            enabled: server !== null,
+            click: () => openSettingsAt(RUNNER_SETTINGS_TARGET),
           },
-        },
+        ]
+      : []),
+    {
+      label: "Where the server runs…",
+      icon: menuIcon("server", dark),
+      // `pnpm desktop` stays on `pnpm dev`'s board.
+      enabled: devUrl === null,
+      click: () => {
+        showWindow();
+        showShellPage(firstRunPage());
+      },
+    },
     { type: "separator" },
     {
       label: "Tray icon",
@@ -1376,6 +1404,9 @@ async function clearCacheAfterVersionChange(): Promise<void> {
 async function startLocal(): Promise<unknown> {
   const setup = runningSetup();
   if (!setup) return null;
+  // Already running for this choice, as when the first run is answered again with the same: keep the handle the app
+  // has, which knows whether the app owns it.
+  if (server && serverSetup === setup) return null;
   try {
     const started = await connectServer(serverOptions());
     // Another choice was made while it started: it isn't the one wanted any more.

@@ -1,6 +1,6 @@
 import { BRAND, Health, brandEnv } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { localCortexUrl, managedServer, runnerPlace, withEnv } from "./localServer.logic.ts";
+import { localCortexUrl, managedServer, runnerPlace, serviceHandover, withEnv } from "./localServer.logic.ts";
 import { isOwnHealth } from "./shell.logic.ts";
 
 const HOME = "/home/u";
@@ -67,5 +67,35 @@ describe("the server the app looks after", () => {
     expect(isOwnHealth(health("cortex"), "cortex")).toBe(true);
     expect(isOwnHealth(health("board"), "cortex")).toBe(false);
     expect(isOwnHealth({ ok: true, id: "other", version: "1", role: "cortex" }, "cortex")).toBe(false);
+  });
+});
+
+describe("handing the background service over to the choice", () => {
+  const on =
+    (...parts: string[]) =>
+    (part: string) =>
+      parts.includes(part);
+
+  it("asks nothing of a computer without the service", () => {
+    expect(serviceHandover("this-computer", on())).toEqual([]);
+    expect(serviceHandover("elsewhere", on())).toEqual([]);
+  });
+
+  it("switches the service's Cortex on for this computer, in place of its runner or old board", () => {
+    expect(serviceHandover("this-computer", on("runner"))).toEqual([["service", "cortex", "on"]]);
+    expect(serviceHandover("this-computer", on("server"))).toEqual([["service", "cortex", "on"]]);
+    expect(serviceHandover("this-computer", on("cortex"))).toEqual([]);
+  });
+
+  it("gives a Cortex elsewhere the service's runner, switching its local Cortex off", () => {
+    expect(serviceHandover("elsewhere", on("cortex"))).toEqual([
+      ["service", "cortex", "off"],
+      ["service", "runner", "on"],
+    ]);
+    expect(serviceHandover("elsewhere", on("runner"))).toEqual([]);
+  });
+
+  it("leaves the service alone for the old board", () => {
+    expect(serviceHandover("board", on("cortex", "server"))).toEqual([]);
   });
 });

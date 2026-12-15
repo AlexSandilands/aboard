@@ -107,3 +107,22 @@ export function withEnv(base: Env, overrides: Env): Env {
   }
   return env;
 }
+
+/**
+ * The `<id>-server service …` commands that hand the background service over to `setup`, when it is installed and runs
+ * something else on this computer's runner home: one Cortex or one runner there, never the app's beside the service's,
+ * whose runner would find the home taken and not start. `runs` says whether a part is switched on (`serviceRuns`, which
+ * is false everywhere when there is no service).
+ */
+export function serviceHandover(setup: DesktopSetup, runs: (part: ServicePart) => boolean): string[][] {
+  const installed = runs("runner") || runs("server") || runs("cortex");
+  if (!installed) return [];
+  if (setup === "this-computer" && !runs("cortex")) return [["service", "cortex", "on"]];
+  if (setup === "elsewhere" && runs("cortex")) {
+    return [
+      ["service", "cortex", "off"],
+      ["service", "runner", "on"],
+    ];
+  }
+  return [];
+}

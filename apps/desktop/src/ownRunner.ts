@@ -28,6 +28,12 @@ export interface OwnRunner extends RunnerBackend {
    * another Cortex elsewhere is left alone. Resolves to what happened, in a sentence, or null when it joined or had.
    */
   joinCortex(cortexUrl: string, makeCode: () => Promise<string>): Promise<string | null>;
+  /**
+   * Stops it working for the Cortex at `cortexUrl`, which the user just chose to leave, so that the next one (this
+   * computer's own, or another elsewhere) gets it. One working for any other Cortex is left alone. Resolves to what went
+   * wrong, in a sentence, or null.
+   */
+  leaveCortex(cortexUrl: string): Promise<string | null>;
 }
 
 type Asked = { ok: true; status: OutwardStatus } | { ok: false; error: string };
@@ -131,5 +137,13 @@ export function createOwnRunner(deps: OwnRunnerDeps): OwnRunner {
     return joined.ok ? null : joined.error;
   }
 
-  return { read, join, connection, joinCortex };
+  async function leaveCortex(cortexUrl: string): Promise<string | null> {
+    const asked = await connection();
+    if (!asked.ok) return asked.error;
+    if (!asked.status.board || originOf(asked.status.url) !== originOf(cortexUrl)) return null;
+    const stop = await deps.connect(["stop"]);
+    return stop.code === 0 ? null : lastLine(stop.output);
+  }
+
+  return { read, join, connection, joinCortex, leaveCortex };
 }
