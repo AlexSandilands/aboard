@@ -251,6 +251,8 @@ describe("a runner's stores", () => {
     const rest = await fetch(`${server.url}/api/tasks/${theirs.id}`);
     expect(((await rest.json()) as { title: string }).title).toBe("Theirs");
     expect((await fetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`)).status).toBe(409);
+    // A reference that can't be decoded is the first store's to answer, not a crash at the door.
+    expect((await fetch(`${server.url}/api/tasks/%E0%A4%A`)).status).toBeLessThan(500);
   });
 
   it("asks the guard before it looks for the board an agent's call names", async () => {

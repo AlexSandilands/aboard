@@ -242,6 +242,14 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
             },
     }));
 
+  const decoded = (text: string): string | null => {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return null;
+    }
+  };
+
   /**
    * The answer to an agent's call at the runner's own address that belongs to another board's store, or null for the
    * first store's: an MCP tool call or a task's REST route, by the task, folder or project it names.
@@ -250,7 +258,10 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     if (stores.size === 0 || request.method !== "POST" || path !== "/mcp") {
       const ref = /^\/api\/tasks\/([^/]+)/.exec(path)?.[1];
       if (stores.size === 0 || !ref || fromBrowser(request)) return null;
-      const route = routeAmongStores({ tasks: [decodeURIComponent(ref)], paths: [], projectIds: [] }, routedStores());
+      const task = decoded(ref);
+      // One that can't be read names nothing here: the first store's route answers it, as it would anything else.
+      if (task === null) return null;
+      const route = routeAmongStores({ tasks: [task], paths: [], projectIds: [] }, routedStores());
       if (route.to === "ambiguous") {
         return Response.json(
           { error: { code: "CONFLICT", message: route.message.replace(/^CONFLICT: /, "") } },
