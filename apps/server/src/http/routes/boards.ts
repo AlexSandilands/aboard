@@ -9,7 +9,7 @@ import { ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
 
 /** What an archived board still answers when something is changed: the server's own, which isn't the board's to refuse. */
-const SERVERS_OWN = /^\/(?:api\/(?:boards|devices|session|runner)|auth)(?:\/|$)/;
+const SERVERS_OWN = /^\/(?:api\/(?:boards|devices|session|runner|moves)|auth)(?:\/|$)/;
 
 /** Keeps when a board was last used, and refuses changes to an archived one before a route starts on them. */
 export function registerBoardRules(app: Hono, server: BoardScope): void {

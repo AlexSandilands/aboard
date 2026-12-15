@@ -482,6 +482,14 @@ one, so adding one by address, pairing code or SSH is refused with a `CONFLICT` 
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
 owner, by the same rules as on a board at home. A deploy isn't that: the server starts counting again when it starts.
 
+### Moving a board here or away
+
+A computer's board can be [moved](board-moves.md) to Cortex, and a board here moved to a computer, always started on the
+computer. The owner allows each move on `/auth/move`, which gives the computer a move key for that move alone; the move
+API under `/moves/<id>/` takes only that key. Projects keep their repository and lose their folder, moved tasks count as
+approved by the owner's move, and the new board starts with Sail paused. Cortex cancels a move not committed within the
+hour.
+
 ### What needs a runner
 
 Anything that uses the user's own computer answers `NEEDS_RUNNER` (HTTP 409), and the message names what was asked

@@ -303,7 +303,7 @@ export function readDump(path: string): BoardDump {
   return statSync(path).isDirectory() ? readDumpDir(path) : parseDump(readJson(path));
 }
 
-function parseDump(value: unknown): BoardDump {
+export function parseDump(value: unknown): BoardDump {
   const result = BoardDump.safeParse(renamedDump(value));
   if (!result.success) {
     throw new AppError("VALIDATION", `Not a valid backup: ${result.error.issues[0]?.message ?? "unknown error"}`, {

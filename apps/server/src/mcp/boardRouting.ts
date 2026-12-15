@@ -81,8 +81,12 @@ const idOf = ({ ctx }: ReadableBoard, ref: string): string | null => {
 
 const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(", ");
 
+/** What an archived board is, for an agent: one that moved says where, so its work goes there. */
+const archivedAs = (board: Pick<BoardSummary, "moved">): string =>
+  board.moved ? `${board.moved.state} to ${board.moved.to}, read-only` : "archived, read-only";
+
 const stateOf = (board: BoardSummary): string =>
-  board.state === "archived" ? " (archived, read-only)" : board.state === "failed" ? " (couldn't be opened)" : "";
+  board.state === "archived" ? ` (${archivedAs(board)})` : board.state === "failed" ? " (couldn't be opened)" : "";
 
 /** The server's boards in one line, as refusals and instructions name them. */
 export const boardNames = (boards: Boards): string =>
@@ -354,7 +358,7 @@ const listedLine = (board: ListedBoard, here: string): string =>
     `- "${board.name}"  [id: ${board.id}]`,
     board.isDefault ? "default" : null,
     board.id === here && !board.isDefault ? "this one" : null,
-    board.state === "archived" ? "archived, read-only" : null,
+    board.state === "archived" ? archivedAs(board) : null,
     board.state === "failed" ? `couldn't be opened: ${board.error}` : null,
     board.taskCount === null ? null : `${board.taskCount} task${board.taskCount === 1 ? "" : "s"}`,
   ]

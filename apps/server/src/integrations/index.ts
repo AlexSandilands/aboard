@@ -207,6 +207,8 @@ export interface IntegrationOverrides {
   bucketFetch?: typeof fetch;
   /** Asks GitHub whether a cloud server's backup repository is public. */
   backupFetch?: typeof fetch;
+  /** Reaches the Cortex a board moves to or from (ADR 0037). */
+  moveFetch?: typeof fetch;
   /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
   backupSsh?: string;
   openSocket?: OpenSocket;

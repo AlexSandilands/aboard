@@ -120,6 +120,8 @@ export const queryKeys = {
   fleet: ["fleet"] as const,
   hostedRunner: ["hostedRunner"] as const,
   boards: ["boards"] as const,
+  movePreview: (direction: string) => ["movePreview", direction] as const,
+  currentMove: ["currentMove"] as const,
 };
 
 /** Marks a Where it runs save in flight, so the event stream doesn't refetch the switches between its writes. */
