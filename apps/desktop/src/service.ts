@@ -9,11 +9,13 @@ import {
   SYSTEMD_UNIT,
   ServiceSwitches,
   brandEnv,
+  standaloneRunner,
   type ServicePart,
 } from "@repo/contracts";
 
-// The machine's background service (docs/features/fleet.md#the-service), as the app sees it. When it runs the local
-// server, the app uses that one and starts none of its own: a second would fight it over the data dir.
+// The machine's background service (docs/features/fleet.md#the-service), as the app sees it. When it runs the server the
+// app would (the local board, this computer's Cortex or the runner), the app uses that one and starts none of its own: a
+// second would fight it over the data dir.
 
 export interface ServiceFiles {
   env: NodeJS.ProcessEnv;
@@ -31,7 +33,10 @@ const read = (path: string): string | null => {
   }
 };
 
-/** Whether the service is installed on this machine with `part` switched on. Only Linux has it. */
+/**
+ * Whether the service is installed on this machine with `part` switched on. The runner counts only while it runs by
+ * itself: inside the service's Cortex it isn't one the app could use alone. Only Linux has it.
+ */
 export function serviceRuns(part: ServicePart, { env, home, platform }: ServiceFiles = here()): boolean {
   if (platform !== "linux") return false;
   const unit = read(join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", SYSTEMD_UNIT));
@@ -39,7 +44,8 @@ export function serviceRuns(part: ServicePart, { env, home, platform }: ServiceF
   if (!unit?.includes(SERVICE_FLAG)) return false;
   const text = read(join(env[brandEnv("RUNNER_HOME")] || join(home, `.${BRAND.id}-runner`), SERVICE_SWITCHES_FILE));
   try {
-    return ServiceSwitches.parse(JSON.parse(text ?? "{}"))[part];
+    const switches = ServiceSwitches.parse(JSON.parse(text ?? "{}"));
+    return part === "runner" ? standaloneRunner(switches) : switches[part];
   } catch {
     return false;
   }

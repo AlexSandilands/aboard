@@ -1,0 +1,108 @@
+import { join } from "node:path";
+import { BRAND, Health, brandEnv } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { localCortexUrl, managedServer, runnerPlace, serviceHandover, withEnv } from "./localServer.logic.ts";
+import { isOwnHealth } from "./shell.logic.ts";
+
+const HOME = "/home/u";
+// Joined as the app joins it, with the platform's separator.
+const RUNNER_HOME = join(HOME, `.${BRAND.id}-runner`);
+const plan = (setup: Parameters<typeof managedServer>[0], env: Record<string, string> = {}) =>
+  managedServer(setup, { env, home: HOME, boardPort: 4317 });
+
+describe("the server the app looks after", () => {
+  it("runs this computer's Cortex with local sign-in, whatever the environment says, and the runner inside it", () => {
+    const cortex = plan("this-computer", {
+      [brandEnv("SIGN_IN")]: "workos",
+      [brandEnv("HOME")]: "/home/u/.board-data",
+      [brandEnv("TOKEN")]: "the board's",
+    });
+    expect(cortex).toMatchObject({ role: "cortex", port: 4319, args: [], servicePart: "cortex" });
+    // Never left to the default, which is WorkOS and wouldn't start without its variables.
+    expect(cortex.env[brandEnv("SIGN_IN")]).toBe("local");
+    expect(cortex.env[brandEnv("ROLE")]).toBe("cortex");
+    expect(cortex.env[brandEnv("LOCAL_RUNNER")]).toBe("on");
+    expect(cortex.env[brandEnv("RUNNER_HOME")]).toBe(RUNNER_HOME);
+    expect(cortex.env[brandEnv("RUNNER_PORT")]).toBe("4318");
+    // The board's data dir and token are the board's: Cortex keeps its own default and takes none.
+    const env = withEnv(
+      { [brandEnv("HOME")]: "/home/u/.board-data", [brandEnv("TOKEN")]: "x", PATH: "/bin" },
+      cortex.env,
+    );
+    expect(env[brandEnv("HOME")]).toBeUndefined();
+    expect(brandEnv("HOME") in env).toBe(false);
+    expect(env[brandEnv("TOKEN")]).toBeUndefined();
+    expect(env.PATH).toBe("/bin");
+  });
+
+  it("takes Cortex's own port and data dir, and the runner's, from their variables", () => {
+    const env = {
+      [brandEnv("CORTEX_PORT")]: "5000",
+      [brandEnv("CORTEX_HOME")]: "/data/cortex",
+      [brandEnv("RUNNER_HOME")]: "/data/runner",
+      [brandEnv("RUNNER_PORT")]: "5001",
+    };
+    const cortex = plan("this-computer", env);
+    expect(cortex.port).toBe(5000);
+    expect(cortex.env[brandEnv("PORT")]).toBe("5000");
+    expect(cortex.env[brandEnv("HOME")]).toBe("/data/cortex");
+    expect(cortex.env[brandEnv("RUNNER_HOME")]).toBe("/data/runner");
+    expect(localCortexUrl(env)).toBe("http://127.0.0.1:5000");
+    expect(localCortexUrl({})).toBe("http://127.0.0.1:4319");
+    expect(runnerPlace(env, HOME)).toEqual({ home: "/data/runner", port: 5001 });
+  });
+
+  it("runs the runner alone for a Cortex elsewhere, and the old board as before", () => {
+    expect(plan("elsewhere")).toMatchObject({
+      role: "runner",
+      port: 4318,
+      args: ["--runner"],
+      servicePart: "runner",
+      env: { [brandEnv("HOME")]: RUNNER_HOME, [brandEnv("PORT")]: "4318" },
+    });
+    expect(plan("board")).toMatchObject({ role: "board", port: 4317, args: [], servicePart: "server" });
+  });
+
+  it("attaches only to a server of ours in the role it wants", () => {
+    const health = (role: string) => Health.parse({ ok: true, id: BRAND.id, version: "1", role });
+    expect(isOwnHealth(health("board"))).toBe(true);
+    expect(isOwnHealth(health("cortex"))).toBe(false);
+    expect(isOwnHealth(health("cortex"), "cortex")).toBe(true);
+    expect(isOwnHealth(health("board"), "cortex")).toBe(false);
+    expect(isOwnHealth({ ok: true, id: "other", version: "1", role: "cortex" }, "cortex")).toBe(false);
+  });
+});
+
+describe("handing the background service over to the choice", () => {
+  const on =
+    (...parts: string[]) =>
+    (part: string) =>
+      parts.includes(part);
+
+  it("asks nothing of a computer without the service", () => {
+    expect(serviceHandover("this-computer", on())).toEqual([]);
+    expect(serviceHandover("elsewhere", on())).toEqual([]);
+  });
+
+  it("switches the service's Cortex on for this computer, in place of its runner or old board", () => {
+    expect(serviceHandover("this-computer", on("runner"))).toEqual([["service", "cortex", "on"]]);
+    expect(serviceHandover("this-computer", on("server"))).toEqual([["service", "cortex", "on"]]);
+    expect(serviceHandover("this-computer", on("cortex"))).toEqual([]);
+  });
+
+  it("gives a Cortex elsewhere the service's runner, switching its local Cortex off", () => {
+    expect(serviceHandover("elsewhere", on("cortex"))).toEqual([
+      ["service", "cortex", "off"],
+      ["service", "runner", "on"],
+    ]);
+    expect(serviceHandover("elsewhere", on("runner"))).toEqual([]);
+  });
+
+  it("switches the service's Cortex off for the old board, which takes the service's runner as before", () => {
+    expect(serviceHandover("board", on("cortex", "server"))).toEqual([
+      ["service", "cortex", "off"],
+      ["service", "runner", "on"],
+    ]);
+    expect(serviceHandover("board", on("runner", "server"))).toEqual([]);
+  });
+});

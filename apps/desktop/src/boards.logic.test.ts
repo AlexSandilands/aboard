@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   boardPageUrl,
   choiceOfUrl,
+  originFor,
   cortexAuthPage,
   fromBoardOnScreen,
   groupNote,
@@ -55,6 +56,13 @@ describe("board pages", () => {
     expect(choiceOfUrl("https://elsewhere.example.com/b/k3f9x2ab/", origins)).toBeNull();
     expect(choiceOfUrl("data:text/html,hi", origins)).toBeNull();
     expect(choiceOfUrl("https://cortex.example.com/", { ...origins, cortex: null })).toBeNull();
+  });
+
+  it("has only Cortex's once a Cortex was chosen, even when it is on this computer", () => {
+    const one = { local: null, cortex: "http://127.0.0.1:4319" };
+    expect(choiceOfUrl("http://127.0.0.1:4319/b/k3f9x2ab/", one)).toEqual({ server: "cortex", board: "k3f9x2ab" });
+    expect(choiceOfUrl("http://127.0.0.1:4317/", one)).toBeNull();
+    expect(originFor("local", one)).toBeNull();
   });
 });
 
