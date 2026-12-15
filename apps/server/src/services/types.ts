@@ -68,6 +68,7 @@ import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
 import type { ConnectorAccess } from "./connectorAccess.ts";
 import type { DevicesService } from "./devices.ts";
+import type { PasskeysService } from "./passkeys.ts";
 import type { JoinCodesService } from "./joinCodes.ts";
 import type { FleetAuthService } from "./fleetAuth.ts";
 import type { WorkPlacesService } from "./workPlaces.ts";
@@ -130,6 +131,7 @@ export interface Services {
   fleetAuth: FleetAuthService;
   /** A cloud server's: the credentials of the owner's browsers, apps and machines. */
   devices: DevicesService;
+  passkeys: PasskeysService;
   /** A cloud server's: what apps connected by signing in hold (ADR 0035). */
   connectorAccess: ConnectorAccess;
   /** The short codes a machine joins this board with. */

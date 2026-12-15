@@ -1,0 +1,199 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import type { Passkey } from "@repo/contracts";
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type AuthenticatorTransport,
+  type PublicKeyCredentialCreationOptionsJSON,
+  type PublicKeyCredentialRequestOptionsJSON,
+  type RegistrationResponseJSON,
+} from "@simplewebauthn/server";
+import { AppError, notFound } from "../errors.ts";
+import type { PasskeyRecord } from "../db/repos/passkeys.ts";
+import type { Core } from "./core.ts";
+import { sha256 } from "./credentials.ts";
+
+// The owner's passkeys, on a Cortex that signs in with them (docs/features/cortex.md#passkeys, ADR 0041). The server
+// keeps each one's public key; the browser and the authenticator do the rest. No outside service is asked anything.
+
+const conflict = (message: string) => new AppError("CONFLICT", message);
+const validation = (message: string) => new AppError("VALIDATION", message);
+
+/** How long a setup link works: long enough to open it on another device, short enough not to be found later. */
+export const SETUP_CODE_MS = 30 * 60 * 1000;
+
+/** What a ceremony checks the browser's answer against: this server's address, and the challenge it gave. */
+export interface Ceremony {
+  /** The address the browser is at, `https://board.example.com`. */
+  origin: string;
+  /** The challenge given to the browser, base64url. */
+  challenge: string;
+}
+
+export interface PasskeysService {
+  list(): Passkey[];
+  count(): number;
+  /** What the browser is asked to make a passkey with. `userName` is what the passkey is listed as on the device. */
+  registrationOptions(input: Ceremony & { userName: string }): Promise<PublicKeyCredentialCreationOptionsJSON>;
+  /** Checks a new passkey against `ceremony` and keeps it. Throws VALIDATION for one that doesn't verify. */
+  register(response: RegistrationResponseJSON, ceremony: Ceremony, name: string): Promise<Passkey>;
+  /** What the browser is asked to sign in with: any of the owner's passkeys. */
+  authenticationOptions(input: Ceremony): Promise<PublicKeyCredentialRequestOptionsJSON>;
+  /** The passkey the browser signed with, checked against `ceremony`. Throws VALIDATION for one that doesn't verify. */
+  authenticate(response: AuthenticationResponseJSON, ceremony: Ceremony): Promise<Passkey>;
+  rename(id: string, name: string): Passkey;
+  /** Throws CONFLICT for the last one: the owner couldn't sign in again without a setup link. */
+  revoke(id: string): void;
+  /** A new one-time setup code, in place of any there was. Returned this once; only its hash is kept. */
+  issueSetupCode(): string;
+  /** Takes the code if it is the live one: true once, then never again. */
+  takeSetupCode(code: string): boolean;
+}
+
+/** Field by field, so a column added later isn't sent to the browser by itself. */
+const passkeyOf = ({ id, name, createdAt, lastUsedAt }: PasskeyRecord): Passkey => ({
+  id,
+  name,
+  createdAt,
+  lastUsedAt,
+});
+
+/** The relying party's id: the address's host name, which a passkey is bound to. */
+const rpIdOf = (origin: string): string => new URL(origin).hostname;
+
+const challengeBytes = (challenge: string) => new Uint8Array(Buffer.from(challenge, "base64url"));
+
+/**
+ * The authenticator transports the WebAuthn spec names; anything else a browser sends is dropped. Wider than the
+ * library's `AuthenticatorTransport`, which is the DOM's older list.
+ */
+const TRANSPORTS = new Set<string>(["ble", "cable", "hybrid", "internal", "nfc", "smart-card", "usb"]);
+
+export function createPasskeysService(
+  core: Pick<Core, "server" | "now">,
+  { rpName }: { rpName: string },
+): PasskeysService {
+  const { passkeys: repo, write } = core.server;
+  const now = () => core.now().toISOString();
+
+  const find = (id: string): PasskeyRecord => {
+    const record = repo.get(id);
+    if (!record) throw notFound("passkey", id);
+    return record;
+  };
+
+  return {
+    list: () => repo.list().map(passkeyOf),
+    count: () => repo.count(),
+
+    registrationOptions: ({ origin, challenge, userName }) =>
+      generateRegistrationOptions({
+        rpName,
+        rpID: rpIdOf(origin),
+        userName,
+        challenge: challengeBytes(challenge),
+        // Not the same twice on one authenticator: it would take the place of the one it has.
+        excludeCredentials: repo.list().map((p) => ({ id: p.credentialId, transports: p.transports })),
+        // A passkey the browser can offer without being told which (discoverable), and that asks who is there.
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        attestationType: "none",
+      }),
+
+    async register(response, { origin, challenge }, name) {
+      let verified;
+      try {
+        verified = await verifyRegistrationResponse({
+          response,
+          expectedChallenge: challenge,
+          expectedOrigin: origin,
+          expectedRPID: rpIdOf(origin),
+          requireUserVerification: true,
+        });
+      } catch (error) {
+        throw validation(`The new passkey didn't verify: ${error instanceof Error ? error.message : "unreadable"}`);
+      }
+      if (!verified.verified) throw validation("The new passkey didn't verify");
+      const { credential } = verified.registrationInfo;
+      const record: PasskeyRecord = {
+        id: randomUUID(),
+        credentialId: credential.id,
+        publicKey: Buffer.from(credential.publicKey).toString("base64url"),
+        counter: credential.counter,
+        transports: (credential.transports ?? []).filter((t: string) => TRANSPORTS.has(t)),
+        name,
+        createdAt: now(),
+        lastUsedAt: null,
+      };
+      write(() => {
+        if (repo.byCredential(record.credentialId)) throw conflict("This passkey is added already");
+        repo.insert(record);
+      });
+      return passkeyOf(record);
+    },
+
+    authenticationOptions: ({ origin, challenge }) =>
+      generateAuthenticationOptions({
+        rpID: rpIdOf(origin),
+        challenge: challengeBytes(challenge),
+        // Empty: the browser offers whichever of the owner's passkeys it has, with nothing about them in the page.
+        allowCredentials: [],
+        userVerification: "required",
+      }),
+
+    async authenticate(response, { origin, challenge }) {
+      const record = repo.byCredential(response.id);
+      if (!record) throw validation("That passkey isn't one of this server's");
+      let verified;
+      try {
+        verified = await verifyAuthenticationResponse({
+          response,
+          expectedChallenge: challenge,
+          expectedOrigin: origin,
+          expectedRPID: rpIdOf(origin),
+          credential: {
+            id: record.credentialId,
+            publicKey: new Uint8Array(Buffer.from(record.publicKey, "base64url")),
+            counter: record.counter,
+            transports: record.transports,
+          },
+          requireUserVerification: true,
+        });
+      } catch (error) {
+        // Among them: a counter that went back, which is what a copied authenticator looks like.
+        throw validation(`The passkey didn't verify: ${error instanceof Error ? error.message : "unreadable"}`);
+      }
+      if (!verified.verified) throw validation("The passkey didn't verify");
+      const at = now();
+      write(() => repo.used(record.id, verified.authenticationInfo.newCounter, at));
+      return passkeyOf({ ...record, lastUsedAt: at });
+    },
+
+    rename(id, name) {
+      find(id);
+      write(() => repo.rename(id, name));
+      return passkeyOf(find(id));
+    },
+
+    revoke(id) {
+      find(id);
+      write(() => {
+        if (repo.count() <= 1) {
+          throw conflict("This is the last passkey: add another first, or nobody could sign in without a setup link");
+        }
+        repo.remove(id);
+      });
+    },
+
+    issueSetupCode() {
+      const code = randomBytes(32).toString("base64url");
+      const expiresAt = new Date(core.now().getTime() + SETUP_CODE_MS).toISOString();
+      write(() => repo.replaceSetupCode(sha256(code), expiresAt));
+      return code;
+    },
+
+    takeSetupCode: (code) => write(() => repo.takeSetupCode(sha256(code), now())),
+  };
+}
