@@ -369,6 +369,23 @@ describe("a board that also runs tasks for another board", { timeout: DISK_TEST_
     expect(JSON.stringify(await again.json())).toContain("already runs tasks for");
   });
 
+  it("puts the switch back when a runner switched off still works for another board", async () => {
+    const a = await startBoard();
+    const b = await startBoard();
+    const { code } = await json<NewJoinCode>(send(`${b.url}${JOIN_CODES_PATH}`, "POST"));
+    await json(send(`${a.url}/api/runner/join`, "POST", { url: b.url, code }));
+    await json(send(`${a.url}/api/runner`, "PATCH", { enabled: false }));
+
+    const again = await send(`${a.url}/api/runner/join`, "POST", { url: b.url, code: "K7P4-9QXM" });
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(await again.json())).toContain("already runs tasks for");
+    // Left on, it would go back to work for B.
+    expect(await json<HostedRunnerStatus>(fetch(`${a.url}/api/runner`))).toMatchObject({
+      enabled: false,
+      state: "off",
+    });
+  });
+
   it("puts the switch back and says why when the board refuses the code", async () => {
     const a = await startBoard();
     const b = await startBoard();

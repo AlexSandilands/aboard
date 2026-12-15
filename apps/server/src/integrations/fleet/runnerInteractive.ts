@@ -134,6 +134,8 @@ export function createRunnerInteractive(deps: {
   detached?: DetachedHost;
   /** This runner's own MCP endpoint, given to a CLI it starts. */
   mcpUrl?: () => string;
+  /** The token that endpoint asks for, when the runner's server has one. */
+  mcpToken?: () => string | null;
   now?: () => number;
 }): RunnerInteractive {
   const now = deps.now ?? Date.now;
@@ -350,6 +352,7 @@ export function createRunnerInteractive(deps: {
               cwd,
               argv,
               mcpUrl: deps.mcpUrl!(),
+              mcpToken: deps.mcpToken?.() ?? null,
               hidden: await otherBoardsIn(request.harness, homedir(), cwd, deps.mcpUrl!()),
             }),
           });
@@ -412,6 +415,7 @@ export function createRunnerInteractive(deps: {
           cwd: ref.cwd,
           argv: resumeArgv(ref, "resume"),
           mcpUrl: deps.mcpUrl!(),
+          mcpToken: deps.mcpToken?.() ?? null,
           hidden: await otherBoardsIn(ref.harness, homedir(), ref.cwd, deps.mcpUrl!()),
         }),
       });

@@ -367,6 +367,8 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       }
       const owner = this.status().board;
       if (owner) {
+        // Switched on only to join: left on, it would go back to work for the board it is paired with.
+        await putBack();
         throw new AppError(
           "CONFLICT",
           `This computer already runs tasks for ${owner.name}, and a machine serves one board. Stop that first, under ` +

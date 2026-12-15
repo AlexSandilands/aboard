@@ -1090,6 +1090,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         log: overrides.log ?? console,
       },
       mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
+      // The desktop app's server has a token, and the runner it hosts has the same.
+      mcpToken: () => deps.config.token ?? null,
       ...(deps.config.hostedBy ? { hosted: true } : {}),
       ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     }),

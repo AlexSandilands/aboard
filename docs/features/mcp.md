@@ -305,7 +305,8 @@ text when both are present.
   return one line; `start_review` and `submit_review` return the review brief or result.
 - `get_task` has a **Board** line under the Project line (`boardWhere` in `mcp/shared.ts`): `Board: this computer
   (<machine>)` or `Board: Cortex`, with the board's name when the server has several. A runner answering for a task it
-  holds names the board that handed it over, `Board: "<board>", which handed the task to this machine (<machine>)`, and a
+  holds names the board that handed it over (the one it connects out to, else the one paired with it),
+  `Board: "<board>", which handed the task to this machine (<machine>)`, and a
   board answering a read a runner passed on (`createMachineToolCaller`) says it isn't the agent's computer:
   `Board: the user's board on <machine>, not on this machine (<runner>)`. Other results' short form has none.
 - `get_task` returns the same render plus the newest Logbook entries (`logbook`, default 10) and a pointer when a

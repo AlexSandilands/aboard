@@ -98,11 +98,14 @@ export function detachedSessionScript(input: {
   cwd: string;
   argv: readonly string[];
   mcpUrl: string;
+  /** The runner's access token, when its server has one (the desktop app's does): its guard takes it as `?token=`. */
+  mcpToken?: string | null;
   /** The user's other entries for a board in the CLI's config here, switched off (otherBoardsIn). */
   hidden?: readonly string[];
 }): string {
   const [cli, ...args] = input.argv.map(shQuote);
-  const mcp = ownMcpArgs(input.argv[0]!, input.mcpUrl, input.hidden);
+  const url = input.mcpToken ? `${input.mcpUrl}?token=${encodeURIComponent(input.mcpToken)}` : input.mcpUrl;
+  const mcp = ownMcpArgs(input.argv[0]!, url, input.hidden);
   return [
     `rm -f -- "$0"`,
     `PATH=${EXTRA_PATH}:$PATH; export PATH`,

@@ -77,6 +77,17 @@ describe("detachedSessionScript", () => {
     expect(script).toContain(`'it'\\''s the prompt'`);
     expect(script.indexOf("tmux set-option -q @ended 1")).toBeGreaterThan(script.indexOf("claude"));
   });
+
+  it("gives the CLI the runner's token with its address, when the runner's server has one", () => {
+    const decoded = (script: string) =>
+      [...script.matchAll(/printf %s (\S+) \| base64 -d/g)].map((m) => Buffer.from(m[1]!, "base64").toString()).join();
+    const base = { cwd: "/work", argv: ["claude", "--", "go"], mcpUrl: "http://127.0.0.1:4318/mcp" };
+    expect(decoded(detachedSessionScript({ ...base, mcpToken: "s3cret&x" }))).toContain(
+      "http://127.0.0.1:4318/mcp?token=s3cret%26x",
+    );
+    expect(decoded(detachedSessionScript(base))).not.toContain("token");
+    expect(decoded(detachedSessionScript({ ...base, argv: ["codex", "go"], mcpToken: "t" }))).toContain("/mcp?token=t");
+  });
 });
 
 describe("startDetached", () => {

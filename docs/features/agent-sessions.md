@@ -566,7 +566,8 @@ where it is (`detached` in `sessionLaunch.ts`, `integrations/fleet/detachedSessi
   (asked to update), turns every CLI off with its reason.
 - **The start** (`MachineSessionRequest.start`: the CLI, model, effort, permissions and prompt) checks tmux and the CLI
   before anything is made, makes the folder and the link as `POST /fleet/sessions` does, then runs a self-deleting
-  script that holds the prompt with `tmux new-session -d`. On Linux that runs inside `systemd-run --user --scope
+  script that holds the prompt with `tmux new-session -d`. The CLI is given the runner's own MCP address, with the
+  runner's token as `?token=` where its server has one (the desktop app's does). On Linux that runs inside `systemd-run --user --scope
   --collect`, so a tmux server it starts isn't in the runner service's control group and outlives its restarts and
   updates; without a user systemd it starts plainly and logs a warning. A failure removes the link again. The board's
   answer is `{detached: {machine, tmux}}` with `command`, `tmux attach -t <name>`.
