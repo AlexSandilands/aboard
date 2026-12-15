@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { PairedBoard } from "@repo/contracts";
+import type { MachineBoardState, PairedBoard } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
@@ -56,6 +56,12 @@ export interface SharedMachines {
   takeIn(boards: readonly MachineBoard[], firstBoard: MachineBoard | null): void;
   /** Whether the list is the machines' place yet. Before, a board keeps its own. */
   ready(): boolean;
+  /** Whether the machine takes new work from the board: every board, until it is switched off for one. */
+  worksFor(machineId: string, boardId: string): boolean;
+  /** The boards that run, each with whether the machine works for it; null while there is one. */
+  boardsOf(machineId: string): MachineBoardState[] | null;
+  /** Switches the machine on or off for a board. Off, it finishes what it holds for it and takes nothing new. */
+  setWorksFor(machineId: string, boardId: string, on: boolean): void;
 }
 
 export interface SharedMachinesDeps {
@@ -68,6 +74,8 @@ export interface SharedMachinesDeps {
   running: () => MachineBoard[];
   /** The board a machine's credential was made on, if it runs. */
   boardOfDevice: (deviceId: string) => MachineBoard | null;
+  /** What the board is called. */
+  nameOf: (boardId: string) => string;
   /** Who a board is to a machine that joins it: its id, and its machine name with the board's after it. */
   identityOf: (board: MachineBoard) => PairedBoard;
   log?: Logger;
@@ -222,6 +230,22 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     },
 
     ready: () => store.settings.get(TAKEN_IN_KEY) === true,
+
+    worksFor: (machineId, boardId) => !repo.offBoards(machineId).has(boardId),
+
+    boardsOf(machineId) {
+      const boards = deps.running();
+      if (boards.length < 2) return null;
+      const off = repo.offBoards(machineId);
+      return boards.map(({ id }) => ({ id, name: deps.nameOf(id), on: !off.has(id) }));
+    },
+
+    setWorksFor(machineId, boardId, on) {
+      if (!repo.get(machineId)) return;
+      if (shared.worksFor(machineId, boardId) === on) return;
+      store.write(() => repo.setOff(machineId, boardId, on ? null : new Date().toISOString()));
+      for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
+    },
   };
   return shared;
 }

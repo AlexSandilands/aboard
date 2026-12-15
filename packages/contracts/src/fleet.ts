@@ -583,6 +583,19 @@ export const MachineConnection = z.enum(["connected", "connecting", "unreachable
 export type MachineConnection = z.infer<typeof MachineConnection>;
 
 /** A machine this board is connected to, with what was last seen of it and how it is reached now. */
+/** A board of the server, as a machine works for it (ADR 0037). */
+export const MachineBoardState = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Whether the machine takes new work from it. Switched off, it still finishes what it holds for it. */
+  on: z.boolean(),
+});
+export type MachineBoardState = z.infer<typeof MachineBoardState>;
+
+/** `PUT /api/fleet/:id/boards/:boardId`: whether the machine works for that board. */
+export const MachineBoardInput = z.object({ on: z.boolean() });
+export type MachineBoardInput = z.infer<typeof MachineBoardInput>;
+
 export const Machine = z.object({
   id: z.string(),
   /** The runner's instance id: who must answer on every route. */
@@ -644,6 +657,10 @@ export const Machine = z.object({
    * one's place now (null when it can). Null when no other has the name.
    */
   replaces: z.object({ id: z.string(), name: z.string(), refusal: z.string().nullable() }).nullable(),
+  /** Whether it takes new work from this board (ADR 0037). Switched off, it finishes what it holds for it. */
+  worksHere: z.boolean(),
+  /** The boards of the server it may work for, this one among them; null on a server with one board. */
+  boards: z.array(MachineBoardState).nullable(),
 });
 export type Machine = z.infer<typeof Machine>;
 

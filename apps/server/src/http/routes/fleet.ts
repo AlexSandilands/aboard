@@ -21,6 +21,7 @@ import {
   ReplaceMachineInput,
   RequestMachineUpdateInput,
   UpdateMachineInput,
+  MachineBoardInput,
   type ConnectMachineResult,
   type FleetResponse,
 } from "@repo/contracts";
@@ -58,6 +59,13 @@ export function registerFleetRoutes(app: Hono, { integrations, hostedRunner }: A
   app.patch(
     "/api/fleet/:id",
     handle(async (c) => c.json(fleet.update(idParam(c), await parseBody(c, UpdateMachineInput)))),
+  );
+  // Which boards of the server the machine works for (ADR 0037).
+  app.put(
+    "/api/fleet/:id/boards/:boardId",
+    handle(async (c) =>
+      c.json(fleet.setForBoard(idParam(c), c.req.param("boardId") ?? "", await parseBody(c, MachineBoardInput))),
+    ),
   );
   app.delete(
     "/api/fleet/:id",

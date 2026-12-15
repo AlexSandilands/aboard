@@ -862,6 +862,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ? {
           addressOn: (machine: MachineRecord) =>
             shared.addressOn(machine.instanceId, { id: deps.server!.boardId, instanceId: deps.config.instanceId }),
+          boards: {
+            worksHere: (machineId: string) => shared.worksFor(machineId, deps.server!.boardId),
+            list: (machineId: string) => shared.boardsOf(machineId),
+            set: (machineId: string, boardId: string, on: boolean) => shared.setWorksFor(machineId, boardId, on),
+          },
         }
       : {}),
     client: createFleetClient({

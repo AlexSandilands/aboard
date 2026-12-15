@@ -139,6 +139,56 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(server.boards!.readable().every((b) => b.ctx.services.fleet.list().length === 0)).toBe(true);
   });
 
+  it("takes no new work from a board it is switched off for, finishes what it holds for it, and is on for a new board", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const other = boardCtx(server, side);
+    const machine = await until(() => {
+      const [found] = machinesOn(other);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    const project = other.services.projects.create({ title: "Errands" });
+    const held = other.services.tasks.create({ projectId: project.id, title: "Held there", plan });
+    await other.integrations.fleetSync.handOver(held.id, machine.id, "user");
+
+    const off = other.integrations.fleet.setForBoard(machine.id, side, { on: false });
+    expect(off.worksHere).toBe(false);
+    expect(off.boards).toEqual([
+      { id: home, name: expect.any(String), on: true },
+      { id: side, name: "Side", on: false },
+    ]);
+    // The home board's card says the same, and its own switch is still on.
+    expect(machinesOn(boardCtx(server, home))[0]?.worksHere).toBe(true);
+    expect(other.integrations.fleet.waitFor(machine.id, null)?.reason).toBe("not-for-board");
+    const next = other.services.tasks.create({ projectId: project.id, title: "Not for it", plan });
+    await expect(other.integrations.fleetSync.handOver(next.id, machine.id, "user")).rejects.toThrow(
+      "doesn't work for this board",
+    );
+    // What it holds stays its own until it gives it back, and still reaches the board.
+    expect(other.services.holds.get(held.id)?.machineId).toBe(machine.id);
+    storeOf(runner, side).services.tasks.update(held.id, { title: "Renamed there" }, "agent");
+    await other.integrations.fleetSync.pump(machine.id);
+    await until(() => expect(other.services.tasks.summary(held.id).title).toBe("Renamed there"));
+
+    other.integrations.fleet.setForBoard(machine.id, side, { on: true });
+    await other.integrations.fleetSync.handOver(next.id, machine.id, "user");
+    expect(storeOf(runner, side).services.tasks.summary(next.id).title).toBe("Not for it");
+
+    // A board made since works with it from the start.
+    const third = (await server.boards!.create({ name: "Third", color: 5 }, home)).id;
+    await until(() =>
+      expect(machinesOn(boardCtx(server, third))[0]).toMatchObject({ id: machine.id, worksHere: true }),
+    );
+  });
+
   it("puts every board's machines on the server's list at the upgrade, each still known by the board it was paired with", async () => {
     const config = serverConfig();
     cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));

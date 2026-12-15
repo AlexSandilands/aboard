@@ -192,6 +192,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const boardId = store.devices.get(deviceId)?.boardId;
       return machineBoards().find((board) => board.id === boardId) ?? null;
     },
+    nameOf: (id) => store.boards.get(id)?.name ?? id,
     identityOf: ({ id, ctx }) => ({
       instanceId: ctx.instanceId,
       name: boardLabel(ctx.services.settings.get().machineName, scope(id)),

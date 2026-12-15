@@ -25,6 +25,8 @@ import {
   type ConnectMachineResult,
   type Device,
   type Machine,
+  type MachineBoardInput,
+  type MachineBoardState,
   type MachineCapability,
   type MachineInstall,
   type MachineCheckout,
@@ -91,6 +93,12 @@ export interface FleetDeps {
    * has the store it always had there, and `/b/<board id>` for every other. Nothing for a board alone on its server.
    */
   addressOn?: (machine: MachineRecord) => string;
+  /** Which boards of the server a machine works for (ADR 0037); none on a server with one board. */
+  boards?: {
+    worksHere(machineId: string): boolean;
+    list(machineId: string): MachineBoardState[] | null;
+    set(machineId: string, boardId: string, on: boolean): void;
+  };
   log?: Logger;
 }
 
@@ -179,6 +187,11 @@ export interface FleetIntegration {
    * the machine, which that board did.
    */
   dropHere(id: string): void;
+  /**
+   * Switches the machine on or off for a board of the server. Off, it takes no new work from that board and finishes
+   * what it holds for it, which comes back as usual. Throws NOT_FOUND, and CONFLICT on a server with one board.
+   */
+  setForBoard(id: string, boardId: string, input: MachineBoardInput): Machine;
   start(): void;
   stop(): void;
 }
@@ -343,6 +356,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     };
     const update = entry?.status?.update ?? entry?.update ?? null;
     const order = record.version === null ? null : compareReleaseVersions(record.version, BRAND.version);
+    // Connected, but not for this board, which needs a version that keeps a store for each.
+    const tooOld = state.connection === "connected" ? notForThisBoard(record) : null;
     return {
       id: record.id,
       instanceId: record.instanceId,
@@ -350,8 +365,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       prefix: record.prefix,
       prefixFixed: record.prefixFixed,
       routes: record.routes,
-      connection: state.connection,
-      error: state.error,
+      connection: tooOld ? "needs-update" : state.connection,
+      error: tooOld ?? state.error,
       activeRoute: state.activeRoute,
       routeStates: state.routeStates,
       version: record.version,
@@ -379,6 +394,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
       replaces: replacesOf(record),
+      worksHere: deps.boards?.worksHere(record.id) ?? true,
+      boards: deps.boards?.list(record.id) ?? null,
       ...demoReports.get(record.id),
     };
   };
@@ -967,6 +984,16 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       closeLink(live.get(id));
       live.delete(id);
       forgetHere(machine);
+    },
+
+    setForBoard(id, boardId, { on }) {
+      const machine = fleet().get(id);
+      const boards = deps.boards?.list(id);
+      if (!deps.boards || !boards)
+        throw new AppError("CONFLICT", "This server has one board, which every machine works for.");
+      if (!boards.some((b) => b.id === boardId)) throw new AppError("NOT_FOUND", `Board not found: ${boardId}`);
+      deps.boards.set(id, boardId, on);
+      return compose(fleet().get(machine.id));
     },
 
     machinesChanged(id) {
