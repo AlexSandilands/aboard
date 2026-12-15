@@ -404,7 +404,9 @@ start means the epic stops every time a task is done. An epic can instead delive
 
 - Set it with the branch button next to the epic's Sail button in its panel, or at the bottom of the epic's
   Sail popover: **Delivery: Pull requests to main** (the default) or **Integration branch**. The board makes
-  the branch `epic/<number>-<title>` on origin from your default branch. Agents ask you about this when they plan
+  the branch `epic/<number>-<title>` on origin from your default branch. A board in the cloud makes it on GitHub
+  with its GitHub App, so there the choice waits until you connect GitHub in Settings, and the app has to be installed
+  on the repository. A branch of that name already there is used as it is. Agents ask you about this when they plan
   an epic whose tasks depend on each other; they never choose for you.
 - The epic isn't Done until that branch has merged into main. With every task done it waits in **Review**, with a
   **waiting for merge into main** badge, and finishes by itself once you merge its pull request (the draft one Sail

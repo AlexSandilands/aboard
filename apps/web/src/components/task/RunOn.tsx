@@ -33,7 +33,8 @@ import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
-import { useCancelHeldIntent, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
+import { useCancelHeldIntent, useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
+import { useReadOnly } from "~/state/connection";
 import { useBoard, useInCloud, useTaskActiveRun } from "~/state/queries";
 import {
   canChooseRunOn,
@@ -46,6 +47,7 @@ import {
   heldSinceText,
   machineNeed,
   machineUsable,
+  stuckPrHandOver,
   MACHINE_LIMIT_MAX,
   placementOf,
   ranLabel,
@@ -276,6 +278,47 @@ export function MachineNeedCallout({ task }: { task: RunOnTask & Pick<TaskSummar
         </p>
       </div>
     </div>
+  );
+}
+
+/**
+ * On a stuck PR's flag (stuckPrHandOver): Hand to the machine the task is set to run on, or a pick of the ones that
+ * can take it. Only when the user asks: the server never hands a task over for this by itself.
+ */
+export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSummary, "id" | "attention" | "gate"> }) {
+  const fleet = useFleet().data;
+  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const inCloud = useInCloud();
+  const handOver = useHandOver(task.id);
+  const readOnly = useReadOnly();
+  const machines = fleet ? stuckPrHandOver(task, project, fleet.machines, inCloud, fleet.providersInUse) : null;
+  if (!machines || readOnly) return null;
+  const give = (machineId: string) => handOver.mutate({ machineId, approving: task.gate?.version ?? undefined });
+  const title = "The server can merge this but not fix it: a machine's agents can.";
+  const [machine] = machines;
+  if (machine && machines.length === 1) {
+    return (
+      <Button size="xs" variant="outline" title={title} disabled={handOver.isPending} onClick={() => give(machine.id)}>
+        {handOver.isPending ? <Spinner size="xs" /> : null}
+        Hand to {machine.name}
+      </Button>
+    );
+  }
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="xs" variant="outline" title={title} disabled={handOver.isPending} />}>
+        {handOver.isPending ? <Spinner size="xs" /> : null}
+        Hand to a machine
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {machines.map((m) => (
+          <MenuItem key={m.id} onClick={() => give(m.id)}>
+            <ServerIcon aria-hidden className="size-3.5" />
+            {m.name}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }
 

@@ -36,7 +36,7 @@ export const setSessionCookie = (c: Context, keys: Keys, token: string, expiresA
   setSignedCookie(c, SESSION, token, sessionKey(keys), { ...OPTIONS, expires: new Date(expiresAt) });
 
 /**
- * The session cookie as a header would set it, for the desktop app to set in its own window (ADR 0034): it trades a code
+ * The session cookie as a header would set it, for the desktop app to set in its own window (ADR 0035): it trades a code
  * for it from outside that window, so a Set-Cookie header wouldn't reach the window's cookies.
  */
 export async function sessionCookieFor(

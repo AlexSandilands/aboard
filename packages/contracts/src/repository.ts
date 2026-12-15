@@ -42,3 +42,10 @@ export function repositoryAddressOf(value: string): string | null {
 
 /** The repository's own name, the end of its address: a new project's title. */
 export const repositoryName = (address: string): string => address.slice(address.lastIndexOf("/") + 1);
+
+/** The host and `owner/repo` a repository address names, as a git host's API takes them; null for anything else. */
+export function repositoryAt(address: string): { host: string; repo: string } | null {
+  const slash = address.indexOf("/");
+  if (slash <= 0 || !address.slice(slash + 1).includes("/")) return null;
+  return { host: address.slice(0, slash), repo: address.slice(slash + 1) };
+}

@@ -8,6 +8,8 @@ import {
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
+  lettingGoText,
+  prMergeAction,
   resolveRunOn,
   runOnLocked,
   taskLabel,
@@ -24,6 +26,7 @@ import {
   type SessionLaunchOptions,
   type T3LaunchOptions,
   type TaskBranch,
+  type TaskLettingGo,
   type TaskSummary,
 } from "@repo/contracts";
 
@@ -909,3 +912,61 @@ export const MACHINE_LIMIT_MAX = 10;
 /** "a", "a and b", "a, b and c". */
 export const listText = (items: readonly string[]) =>
   items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+/**
+ * A task taken back by force from a machine that was away, while the board waits for that machine to let go of its
+ * copy (fleet.md#taking-a-task-back). `mergeLinkId`: the PR Merge now merges, when the wait is all that stops it.
+ */
+export interface LettingGoView {
+  title: string;
+  detail: string;
+  machines: readonly TaskLettingGo[];
+  mergeLinkId: string | null;
+}
+
+export function lettingGoView(task: Pick<TaskSummary, "status" | "links" | "lettingGo">): LettingGoView | null {
+  const machines = task.lettingGo ?? [];
+  if (machines.length === 0) return null;
+  const mergeable = task.links.find((l) => l.kind === "pr" && prMergeAction(task.status, l.snapshot) === "merge");
+  const one = machines.length === 1;
+  const who = one ? machines[0]!.machineName : "they";
+  return {
+    title: lettingGoText(machines),
+    detail:
+      `The task was taken back while ${one ? `${who} was` : "they were"} away. Sail leaves it alone until ` +
+      `${who} ${one ? "reconnects and drops its" : "reconnect and drop their"} copy: an agent there may still be working on it.` +
+      (mergeable ? " That's all that stops the pull request merging." : ""),
+    machines,
+    mergeLinkId: mergeable?.id ?? null,
+  };
+}
+
+/** The PR flags a machine can fix and a cloud server can't. */
+const STUCK_PR_FLAGS: ReadonlySet<string> = new Set(["pr_conflict", "pr_checks_failing"]);
+
+/**
+ * On a cloud board, a task nobody holds whose PR is stuck on a conflict or failing checks: the server merges but can't
+ * fix, so its flag offers to hand the task to a machine, whose Sail and agents can (fleet.md#choosing-a-machine-on-cortex).
+ * Never done by itself. The machines that can take it now, the one it is set to run on first; null when there is
+ * nothing to offer.
+ */
+export function stuckPrHandOver(
+  task: RunOnTask & Pick<TaskSummary, "attention">,
+  project: (RunOnProject & Pick<Project, "id" | "title">) | undefined,
+  machines: readonly Machine[],
+  inCloud: boolean,
+  providersInUse?: readonly ProviderId[],
+): Machine[] | null {
+  if (!inCloud || task.hold || !project || !runsOnMachines(project, inCloud)) return null;
+  if (task.kind === "epic" || task.manual || task.archivedAt || task.status === "done") return null;
+  if (!task.attention.some((a) => STUCK_PR_FLAGS.has(a.kind))) return null;
+  const ready = machines.filter(
+    (m) => m.connection === "connected" && !machineWait(m, { repository: null, ...project }, providersInUse),
+  );
+  const { machineId } = resolveRunOn(task.runOn, project.runOn, (id) => machines.some((m) => m.id === id));
+  const ordered = [...ready.filter((m) => m.id === machineId), ...ready.filter((m) => m.id !== machineId)];
+  return ordered.length > 0 ? ordered : null;
+}
+
+/** Whether a flag is one stuckPrHandOver offers a machine for. */
+export const offersHandOver = (kind: string): boolean => STUCK_PR_FLAGS.has(kind);

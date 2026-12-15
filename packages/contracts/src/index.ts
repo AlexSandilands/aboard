@@ -4,6 +4,7 @@ export * from "./exhaustive.ts";
 export * from "./schemas.ts";
 export * from "./timeZone.ts";
 export * from "./gitHosts.ts";
+export * from "./githubApp.ts";
 export * from "./labels.ts";
 export * from "./reviews.ts";
 export * from "./reviewPrompt.ts";

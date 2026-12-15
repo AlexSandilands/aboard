@@ -1,7 +1,7 @@
 import type { PrRef } from "@repo/contracts";
 import { z } from "zod";
 import { pageDiff, type GitHostReads, type HostComment, type HostPrFile } from "./gitHost.ts";
-import type { GithubApi } from "./githubApi.ts";
+import type { GithubApi, GithubAt } from "./githubApi.ts";
 
 // GitHub's reads for headless runs: REST with the user's gh token (ADR 0006), through githubApi.ts. REST rather than
 // GraphQL because only REST serves a PR's per-file patches, and its comment ids are the ones review threads are matched
@@ -100,11 +100,11 @@ const repoPath = (ref: { repo: string }) =>
 
 export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
   /** Every page of a list endpoint, up to MAX_PAGES. */
-  const all = async <T>(host: string, path: string, schema: z.ZodType<T>, what: string): Promise<T[]> => {
+  const all = async <T>(at: GithubAt, path: string, schema: z.ZodType<T>, what: string): Promise<T[]> => {
     const out: T[] = [];
     for (let page = 1; page <= MAX_PAGES; page += 1) {
       const sep = path.includes("?") ? "&" : "?";
-      const body = await api.rest(host, `${path}${sep}per_page=${PER_PAGE}&page=${page}`);
+      const body = await api.rest(at, `${path}${sep}per_page=${PER_PAGE}&page=${page}`);
       const items = parse(z.array(schema), body, what);
       out.push(...items);
       if (items.length < PER_PAGE) break;
@@ -113,7 +113,7 @@ export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
   };
 
   const listFiles = async (ref: PrRef): Promise<HostPrFile[]> => {
-    const files = await all(ref.host, `/repos/${repoPath(ref)}/pulls/${ref.number}/files`, FileJson, "the PR's files");
+    const files = await all(ref, `/repos/${repoPath(ref)}/pulls/${ref.number}/files`, FileJson, "the PR's files");
     return files.map((f) => ({
       path: f.filename,
       previousPath: f.previous_filename ?? null,
@@ -126,7 +126,7 @@ export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
 
   return {
     async getPr(ref) {
-      const pr = parse(PullJson, await api.rest(ref.host, `/repos/${repoPath(ref)}/pulls/${ref.number}`), "the PR");
+      const pr = parse(PullJson, await api.rest(ref, `/repos/${repoPath(ref)}/pulls/${ref.number}`), "the PR");
       return {
         number: pr.number,
         url: pr.html_url,
@@ -150,9 +150,9 @@ export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
     async getComments(ref) {
       const base = `/repos/${repoPath(ref)}`;
       const [conversation, reviews, inline] = await Promise.all([
-        all(ref.host, `${base}/issues/${ref.number}/comments`, CommentJson, "the PR's comments"),
-        all(ref.host, `${base}/pulls/${ref.number}/reviews`, CommentJson, "the PR's reviews"),
-        all(ref.host, `${base}/pulls/${ref.number}/comments`, CommentJson, "the PR's review comments"),
+        all(ref, `${base}/issues/${ref.number}/comments`, CommentJson, "the PR's comments"),
+        all(ref, `${base}/pulls/${ref.number}/reviews`, CommentJson, "the PR's reviews"),
+        all(ref, `${base}/pulls/${ref.number}/comments`, CommentJson, "the PR's review comments"),
       ]);
       const common = (c: z.infer<typeof CommentJson>) => ({
         id: c.id,
@@ -179,11 +179,7 @@ export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
       return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
     },
     async getIssue(ref) {
-      const issue = parse(
-        IssueJson,
-        await api.rest(ref.host, `/repos/${repoPath(ref)}/issues/${ref.number}`),
-        "the issue",
-      );
+      const issue = parse(IssueJson, await api.rest(ref, `/repos/${repoPath(ref)}/issues/${ref.number}`), "the issue");
       return {
         number: issue.number,
         url: issue.html_url,

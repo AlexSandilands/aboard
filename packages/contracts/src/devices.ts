@@ -81,7 +81,7 @@ export type RenameDeviceInput = z.infer<typeof RenameDeviceInput>;
 export const SessionInfo = z.object({ device: Device, owner: z.boolean() });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 
-// The desktop app signs in through the browser (ADR 0034): it makes a secret, opens the browser at `APP_SIGN_IN_PATH`
+// The desktop app signs in through the browser (ADR 0035): it makes a secret, opens the browser at `APP_SIGN_IN_PATH`
 // with the secret's hash, and listens on this computer for the answer. The owner, signed in there, says yes; the browser
 // is sent to `http://127.0.0.1:<port>/` with a one-minute code, which the app trades with the secret for a session.
 

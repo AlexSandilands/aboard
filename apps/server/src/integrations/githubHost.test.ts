@@ -845,12 +845,10 @@ describe("review threads", () => {
         },
       ],
     });
-    await github.resolveReviewThread("github.com", "T1");
+    await github.resolveReviewThread(ref, "T1");
     expect(gh.mutations).toEqual([{ operation: "ResolveReviewThread", input: { threadId: "T1" } }]);
     expect((await github.reviewThreads(ref)).threads).toEqual([]);
-    await expect(github.resolveReviewThread("github.com", "nope")).rejects.toThrow(
-      /GitHub couldn't resolve the review thread/,
-    );
+    await expect(github.resolveReviewThread(ref, "nope")).rejects.toThrow(/GitHub couldn't resolve the review thread/);
   });
 });
 
@@ -930,6 +928,80 @@ describe("the epic's pull request", () => {
   });
 });
 
+describe("the epic's branch", () => {
+  const at = { host: "github.com", repo: "o/r" };
+  const host = (gh = createFakeGithub()) => ({ gh, github: createGithubHost({ runGh: gh.runGh, fetch: gh.fetch }) });
+
+  it("makes it from the newest commit on the default branch, once", async () => {
+    const { gh, github } = host();
+    expect(await github.ensureBranch(at, "epic/3-checkout")).toEqual({
+      branch: "epic/3-checkout",
+      defaultBranch: "main",
+      created: true,
+    });
+    expect(gh.mutations).toEqual([
+      {
+        operation: "CreateRef",
+        input: { repositoryId: "R_o/r", name: "refs/heads/epic/3-checkout", oid: "oid-o/r-main" },
+      },
+    ]);
+    expect(await github.ensureBranch(at, "epic/3-checkout")).toMatchObject({ created: false });
+    expect(gh.mutations).toHaveLength(1);
+  });
+
+  it("uses a branch that is there as it is, never moving it", async () => {
+    const { gh, github } = host();
+    gh.branches.set(
+      "o/r",
+      new Map([
+        ["main", "m"],
+        ["epic/3-checkout", "old"],
+      ]),
+    );
+    expect(await github.ensureBranch(at, "epic/3-checkout")).toMatchObject({ created: false });
+    expect(gh.mutations).toEqual([]);
+    expect(gh.branches.get("o/r")!.get("epic/3-checkout")).toBe("old");
+  });
+
+  it("uses the branch somebody made at the same moment", async () => {
+    const { gh, github } = host();
+    gh.raceNextCreateRef();
+    expect(await github.ensureBranch(at, "epic/3-checkout")).toMatchObject({ created: false });
+    expect(gh.branches.get("o/r")!.get("epic/3-checkout")).toBe("oid-theirs");
+  });
+
+  it("refuses the default branch, names git refuses and an empty repository", async () => {
+    const { gh, github } = host();
+    await expect(github.ensureBranch(at, "main")).rejects.toThrow(/can't be the default branch \(main\)/);
+    for (const bad of ["-x", "epic/a..b", "epic/a b", "epic/", "epic/x.lock", "epic/.x", ""]) {
+      await expect(github.ensureBranch(at, bad)).rejects.toThrow(/isn't a branch name git takes/);
+    }
+    gh.branches.set("o/r", new Map());
+    await expect(github.ensureBranch(at, "epic/3")).rejects.toThrow(/o\/r is empty/);
+    expect(gh.mutations).toEqual([]);
+  });
+
+  it("says what GitHub refused, such as a rule", async () => {
+    const { gh, github } = host();
+    gh.failNextMutation("Repository rule violations found\n\nCannot create ref due to creations being restricted.");
+    const error = await github.ensureBranch(at, "epic/3").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AppError);
+    expect((error as AppError).message).toMatch(/creations being restricted/);
+    expect(gh.branches.get("o/r")!.has("epic/3")).toBe(false);
+  });
+
+  it("says when GitHub can't be reached", async () => {
+    const gh = createFakeGithub();
+    const github = createGithubHost({
+      runGh: gh.runGh,
+      fetch: () => Promise.reject(new TypeError("fetch failed")),
+    });
+    const error = await github.ensureBranch(at, "epic/3").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AppError);
+    expect((error as AppError).message).toBe("Could not reach GitHub at github.com");
+  });
+});
+
 describe("github merge", () => {
   const ready = (overrides = {}) => ({
     ...ghLink("l1", 7),
@@ -954,7 +1026,10 @@ describe("github merge", () => {
     const link = ready();
     const { gh, github } = setup([link]);
     gh.prs.set("o/r#7", fakePr({ messages: stackedCommits }));
+    // Opened again before each merge: GitHub refuses to merge a merged PR.
+    const reopen = () => (gh.prs.get("o/r#7")!.state = "OPEN");
     await github.merge(link, { action: "merge", method: "squash" });
+    reopen();
     await github.merge(link, { action: "auto", method: "squash" });
     expect(gh.mutations.map((m) => m.input)).toEqual([
       expect.objectContaining(stackedMessage),
@@ -962,6 +1037,7 @@ describe("github merge", () => {
     ]);
 
     gh.mutations.length = 0;
+    reopen();
     await github.merge(link, { action: "merge", method: "merge" });
     expect(gh.mutations[0]!.input).not.toHaveProperty("commitHeadline");
     expect(gh.mutations[0]!.input).not.toHaveProperty("commitBody");

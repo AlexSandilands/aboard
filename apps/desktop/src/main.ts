@@ -598,7 +598,7 @@ function setSignIn(status: DesktopSignInStatus, error: string | null = null): vo
 }
 
 /**
- * Signs the app in to Cortex through the browser (ADR 0034). Asked again while it waits, it opens the browser at the same
+ * Signs the app in to Cortex through the browser (ADR 0035). Asked again while it waits, it opens the browser at the same
  * question. Once in, the session cookie goes into the window's own cookies and Cortex's board opens.
  */
 async function startSignIn(): Promise<void> {

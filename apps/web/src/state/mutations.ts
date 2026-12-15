@@ -260,6 +260,19 @@ export const useReassign = (taskId: string, opts?: MutationOpts) =>
  * Takes a started task back from the machine holding it. `force` doesn't wait for a machine that can't be reached: what
  * it changed since goes in the Logbook instead. The server refuses while a run for the task is going there; the caller shows why.
  */
+/**
+ * Hands a task nobody holds to a machine now (fleet.md#held-tasks): on a cloud board, the offer on a stuck PR's flag.
+ * `approving`: the task's version as shown, which a start on a cloud board needs from its owner.
+ */
+export const useHandOver = (taskId: string, opts?: MutationOpts) =>
+  useApiMutation(
+    ({ machineId, approving }: { machineId: string; approving?: string | undefined }) =>
+      api<TaskDetail>(`/api/tasks/${enc(taskId)}/hold`, {
+        method: "POST",
+        body: { machineId, ...(approving ? { approving } : {}) },
+      }),
+    opts,
+  );
 export const usePullBack = (taskId: string, opts?: MutationOpts) =>
   useApiMutation(
     (force: boolean) =>

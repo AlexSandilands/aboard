@@ -274,7 +274,7 @@ const hidden = (request: AppSignInRequest) =>
     .join("");
 
 /**
- * Signing the desktop app in through the browser (ADR 0034, docs/features/cortex.md#the-desktop-app). The owner's browser
+ * Signing the desktop app in through the browser (ADR 0035, docs/features/cortex.md#the-desktop-app). The owner's browser
  * is asked, and says yes with its own session; the app gets a session of its own, a `browser` device revoked by itself.
  */
 function registerAppSignIn(

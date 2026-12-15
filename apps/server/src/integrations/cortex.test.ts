@@ -60,7 +60,10 @@ describe("a cloud server's integrations", () => {
     expect(await codeOf(() => integrations.resolveLinkInput({ value: threadId }))).toBe("NEEDS_RUNNER");
     const url = "https://github.com/acme/app/pull/3";
     expect(await integrations.resolveLinkInput({ value: url })).toEqual({ input: { value: url } });
-    expect(await codeOf(() => integrations.setEpicDelivery(epic.id, "integration", "user"))).toBe("NEEDS_RUNNER");
+    // Made with the server's GitHub App, which isn't connected here (githubApp.cloud.test.ts).
+    await expect(integrations.setEpicDelivery(epic.id, "integration", "user")).rejects.toThrow(
+      "GitHub isn't connected to this server",
+    );
     expect(await codeOf(() => integrations.setEpicDelivery(epic.id, "main", "user"))).toBeUndefined();
     expect(await codeOf(() => integrations.projectChecks.generate(id))).toBe("NEEDS_RUNNER");
     expect(await integrations.t3ThreadUsage(threadId)).toBeNull();

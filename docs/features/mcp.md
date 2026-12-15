@@ -100,7 +100,11 @@ return says which model to start the reviewer on.
 `add_to_backlog`, `create_task` and `update_task` take `autoMerge: "default" | "on" | "off"` (stored as null, 1 or 0),
 which lets `merge_task_pr` merge the task's PR into the default branch. Agents set it only when the user says so; the server can't enforce that
 ([why](../decisions/0008-autopilot-engine.md)).
-`get_task` shows an "Auto-merge:" line when it is set. An epic can't have it. See
+`get_task` shows an "Auto-merge:" line when it is set. An epic can't have it. `merge_task_pr` also refuses while
+anything else is at work on the task (an agent, a Sail run, a hand-over, a machine the task was taken back from that
+hasn't let go of it yet, or another merge) and names it. Its `self`
+argument is every id the caller linked itself by (session and T3 thread), left out of that check: the task's own agent
+is mid-turn while it asks. See
 [github-prs.md](github-prs.md#merge_task_pr).
 
 `add_to_backlog`, `create_task` and `update_task` take `epic: "#N"` (`update_task` takes `null` to take the
@@ -111,7 +115,8 @@ epic's orchestrator can start its tasks; for a Done task it defaults to mode `fo
 ([agent-handoff.md](agent-handoff.md#follow-up-finished-tasks)), which `start_task_thread` also takes; with `tasks: ["#3", "#4"]` instead of `task`, it returns the prompt that
 plans several of a project's tasks with the user ([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)).
 `create_epic` and `update_task` (epics only) take `delivery: "main" |
-"integration"`; switching to integration makes the epic's branch on origin first. See [epics.md](epics.md#delivery).
+"integration"`; switching to integration makes the epic's branch on origin first (on a cloud server, on GitHub with
+its app). See [epics.md](epics.md#delivery).
 
 `add_to_backlog` and `create_task` take `template` (a name or id; `list_templates` shows them) and then need no
 title, or, for `create_task`, no plan, when the template supplies one. Agents can't create or edit templates. See
@@ -296,7 +301,8 @@ text when both are present.
 - **Epic delivery not chosen** appears in `create_epic`, in `set_plan` and `create_task` results for a task in
   the epic, and in `epic_overview`, while `deliveryHintApplies` holds for the epic (no delivery chosen, and its
   open tasks block each other or three or more are Planned). It explains both deliveries in a sentence each and tells
-  the agent to ask the user, then `update_task(epic, delivery)`; never to choose unasked (`deliveryHint`).
+  the agent to ask the user, then `update_task(epic, delivery)`; never to choose unasked (`deliveryHint`). On a cloud
+  server it appears only once GitHub is connected, which the branch is made with (`epicDeliveryHint`).
 - **Sail flag not set** appears in `set_plan` and `create_task` results for a backlog or planned task
   with a plan, when Start planned tasks resolves On for its project and the flag is still Default. It tells the
   agent to ask the user, then `update_task(sail)`, and never to set it unasked. Epics, started and closed

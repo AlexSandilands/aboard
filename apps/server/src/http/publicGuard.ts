@@ -32,7 +32,7 @@ const OPEN_PATHS = new Set([
   SIGNED_OUT_PATH,
   STAND_IN_PATH,
   // The desktop app's sign-in: the question checks the owner's browser itself, and the app has no credential yet when it
-  // trades its code (ADR 0034).
+  // trades its code (ADR 0035).
   APP_SIGN_IN_PATH,
   APP_SIGN_IN_TOKEN_PATH,
   // A machine swaps its join code for a credential there (ADR 0031). The route refuses a browser.

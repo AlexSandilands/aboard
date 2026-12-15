@@ -400,6 +400,10 @@ holds:
 Then you choose. **Wait**: when devbox is back, the flag goes and everything it did arrives. **Reassign the task** to
 another machine. Or **take it back** to this one.
 
+A task you take back while devbox is away says **Waiting for devbox to let go** until devbox is back and has stopped work on
+it, or you remove devbox. Sail leaves it alone until then, however long that takes, since devbox's agent may still be at
+work. You can still merge its pull request yourself: **Merge now**.
+
 ### Reassigning a task
 
 Click **On devbox** in the task's panel and choose **Reassign to laptop…**, then **Reassign**. It works while devbox is

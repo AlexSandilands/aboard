@@ -1,4 +1,12 @@
-import { machineWait, SailLimits, type HeldIntent, type Machine, type MoveCheck, type TaskHold } from "@repo/contracts";
+import {
+  machineWait,
+  SailLimits,
+  type HeldIntent,
+  type Machine,
+  type MoveCheck,
+  type TaskHold,
+  type TaskSummary,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   canChooseRunOn,
@@ -18,6 +26,8 @@ import {
   MACHINE_LIMIT_MAX,
   stepLimit,
   placementOf,
+  lettingGoView,
+  stuckPrHandOver,
   placementTitle,
   handOverTo,
   heldSinceText,
@@ -781,6 +791,25 @@ describe("the machine a cloud board's task needs", () => {
   const need = (patch = {}, on = cloudProject, list: Machine[] = fleet, inCloud = true) =>
     machineNeed(task(patch), on, list, inCloud);
 
+  it("offers a stuck PR's task nobody holds to the machines that can take it, its own first", () => {
+    const stuck = (kind: "pr_conflict" | "pr_checks_failing" | "review_failed") => ({
+      ...task({ status: "review" }),
+      attention: [{ kind, severity: "warning" as const, message: "", key: "k", fingerprint: "f" }],
+    });
+    const attic = full({ id: "attic", name: "attic", prefix: "A" });
+    const offer = (t = stuck("pr_conflict"), on = cloudProject, inCloud = true) =>
+      stuckPrHandOver(t, on, [bridge, away, attic], inCloud)?.map((m) => m.name) ?? null;
+    expect(offer()).toEqual(["bridge", "attic"]);
+    expect(offer(stuck("pr_checks_failing"), { ...cloudProject, runOn: "attic" })).toEqual(["attic", "bridge"]);
+    // Nothing a machine would fix, a board that runs tasks itself, or a task a machine has already.
+    expect(offer(stuck("review_failed"))).toBeNull();
+    expect(offer(stuck("pr_conflict"), cloudProject, false)).toBeNull();
+    expect(
+      offer({ ...stuck("pr_conflict"), hold: { machineId: "bridge", machineName: "bridge", since: "", waiting: 0 } }),
+    ).toBeNull();
+    expect(stuckPrHandOver(stuck("pr_conflict"), cloudProject, [away], true)).toBeNull();
+  });
+
   it("asks for one while the task and its project have none", () => {
     expect(need()).toMatchObject({ kind: "choose", title: "Choose a machine" });
     expect(need({ runOn: "here" }, { ...cloudProject, runOn: "bridge" })).toMatchObject({ kind: "choose" });
@@ -879,5 +908,49 @@ describe("on a board in the cloud", () => {
       moveOptions(held, "#4", cloudProject, machines, undefined, undefined, inCloud).map((o) => o.value);
     expect(values(false)).toEqual(["here", "engine", "studio"]);
     expect(values(true)).toEqual(["engine", "studio"]);
+  });
+});
+
+describe("waiting for a machine to let go", () => {
+  const away = { machineId: "engine", machineName: "engine", since: "2026-11-20T00:00:00.000Z" };
+  const prLink = (canMerge: boolean): TaskSummary["links"][number] => ({
+    id: "pr1",
+    taskId: "t",
+    label: null,
+    syncedAt: null,
+    createdAt: "",
+    kind: "pr",
+    url: "https://github.com/a/b/pull/1",
+    ref: { host: "github.com", repo: "a/b", number: 1 },
+    snapshot: {
+      state: "open",
+      title: "x",
+      checks: "passing",
+      reviewDecision: "approved",
+      mergeable: "mergeable",
+      headRef: null,
+      updatedAt: "2026-11-20T00:00:00.000Z",
+      canMerge,
+      mergeMethods: ["squash"],
+    },
+  });
+
+  it("says nothing with no machine to wait for", () => {
+    expect(lettingGoView({ status: "review", links: [prLink(true)] })).toBeNull();
+  });
+
+  it("offers Merge now only when the wait is all that stops the PR", () => {
+    const ready = lettingGoView({ status: "review", links: [prLink(true)], lettingGo: [away] });
+    expect(ready).toMatchObject({ title: "Waiting for engine to let go", mergeLinkId: "pr1" });
+    expect(ready?.detail).toContain("until engine reconnects and drops its copy");
+    expect(lettingGoView({ status: "review", links: [prLink(false)], lettingGo: [away] })?.mergeLinkId).toBeNull();
+    expect(lettingGoView({ status: "in_progress", links: [prLink(true)], lettingGo: [away] })?.mergeLinkId).toBeNull();
+  });
+
+  it("names every machine it waits for", () => {
+    const attic = { ...away, machineId: "attic", machineName: "attic" };
+    expect(lettingGoView({ status: "review", links: [], lettingGo: [away, attic] })).toMatchObject({
+      title: "Waiting for engine and attic to let go",
+    });
   });
 });

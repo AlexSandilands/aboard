@@ -23,6 +23,7 @@ import {
   type IconCandidate,
   type IntegrationsStatus,
   type PrFixInfo,
+  type MergeWarning,
   type NotificationList,
   type SkillInfo,
   type SkillSyncStatus,
@@ -106,6 +107,7 @@ export const queryKeys = {
   userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,
   sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
   prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
+  mergeWarning: (linkId: string) => ["mergeWarning", linkId] as const,
   templates: ["templates"] as const,
   /** Prefix of every project's recurring rules query. */
   recurring: ["recurring"] as const,
@@ -539,6 +541,20 @@ export function usePrFix(linkId: string | null, harness: AgentHarness | null = n
         { signal },
       ),
     enabled: !!linkId,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/**
+ * What is at work on a PR link's task (a hand-over, a Sail run, an agent), which the merge dialog warns about before the
+ * Merge button merges anyway. Read each time the dialog opens.
+ */
+export function useMergeWarning(linkId: string) {
+  return useQuery({
+    queryKey: queryKeys.mergeWarning(linkId),
+    queryFn: ({ signal }) => api<MergeWarning>(`/api/links/${encodeURIComponent(linkId)}/merge`, { signal }),
     staleTime: 0,
     gcTime: 0,
     retry: false,

@@ -9,7 +9,7 @@ import {
 } from "@repo/contracts";
 import type { ServerFetch } from "./boardServers.ts";
 
-// Signing the app in to Cortex through the browser (ADR 0034, docs/features/desktop.md#signing-in-to-cortex). The app
+// Signing the app in to Cortex through the browser (ADR 0035, docs/features/desktop.md#signing-in-to-cortex). The app
 // keeps a secret, sends its hash, and listens on 127.0.0.1 for the browser to bring back a code; the code and the
 // secret together are traded for a session. The browser's own sign-in, passkey included, is never in the app's window.
 

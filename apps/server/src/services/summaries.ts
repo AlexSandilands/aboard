@@ -16,6 +16,7 @@ import {
   type HeldIntent,
   type TaskGate,
   type TaskHold,
+  type TaskLettingGo,
   type WaitingOnHeld,
   type TaskRef,
   type TaskImport,
@@ -137,6 +138,14 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const holds = repos.holds.forTasks(ids);
   const waiting = holds.size > 0 ? repos.holds.waitingFor([...holds.keys()]) : new Map<string, number>();
   const machines = new Map(holds.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
+  // Machines a task was taken back from while away, until they let go of their copy (fleet.md#taking-a-task-back).
+  const lost = repos.holds.lostForTasks(ids);
+  const fleet = new Map(lost.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
+  const lettingGoOf = (taskId: string): TaskLettingGo[] =>
+    (lost.get(taskId) ?? []).flatMap((l) => {
+      const machine = fleet.get(l.machineId);
+      return machine ? [{ machineId: machine.id, machineName: machine.name, since: l.lostAt }] : [];
+    });
   // An epic's archive, delete or move waiting for held tasks of it, grouped by what was asked together.
   const waitingOn = new Map<string, WaitingOnHeld[]>();
   const onTargets = repos.holds.intentsOn(ids).filter((row) => row.taskId !== row.targetId);
@@ -223,6 +232,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     const issueImport = toTaskImport(importsByTask.get(record.id));
     const blockedBy = relatedTasks(relations.filter((r) => r.blockedId === record.id).map((r) => r.blockerId));
     const hold = holdOf(record.id);
+    const lettingGo = lettingGoOf(record.id);
     const attention = deriveAttention({
       phases,
       links,
@@ -236,6 +246,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
         ? { machineId: hold.machineId, machineName: hold.machineName, since: hold.disconnectedAt }
         : null,
       noMachineSince: noMachineSince.get(record.id) ?? null,
+      lettingGo,
       dismissals: dismissalsByTask.get(record.id) ?? [],
     });
     const summary: TaskSummary = {
@@ -244,6 +255,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       numberPrefix: record.numberPrefix,
       hold,
       ...(waitingOn.has(record.id) ? { waitingOnHeld: waitingOn.get(record.id) } : {}),
+      ...(lettingGo.length > 0 ? { lettingGo } : {}),
       runOn: record.runOn,
       ranOn: record.ranOn
         ? { machineId: record.ranOn.machineId, machineName: record.ranOn.name, prefix: record.ranOn.prefix }

@@ -194,7 +194,8 @@ so they need no hook of their own. Events published while the engine itself writ
    candidates aren't recorded, so a later pass picks them up. A candidate with `startsNoAgent` (Fix PRs giving up)
    isn't held: it starts no agent, so the caps and quiet hours don't apply to it, and it counts toward neither the daily run cap nor the concurrency count.
    Before any of that, a candidate another server's engine owns is dropped (`sail/placement.ts`): on a board, a
-   task a machine holds that runs Sail itself, or a scheduled automation pinned to a machine; on a runner, anything
+   task a machine holds that runs Sail itself, a task taken back by force from a machine that hasn't let go of it yet
+   ([Fleet](fleet.md#taking-a-task-back)), or a scheduled automation pinned to a machine; on a runner, anything
    but the tasks it holds and the automations pinned to it ([Fleet](fleet.md#sail-on-the-machine)). A cloud server
    hands its tasks to their machines and runs no agent itself, and its projects' machines do what has no task
    ([Cortex](cortex.md#work-without-a-task)). Work whose machine can't take it now is held like this, not recorded.
@@ -1233,7 +1234,8 @@ Sail explains integration branches and gives each target a sentence, its gate an
   again at the same link and head, then calls `ctx.gitHosts.mergeAutoMergeTask`, which runs `mergeTaskPr` itself with
   `expectedHeadOid` (the flag and gate again, then `mergeIntoDefaultBranch`: `checkSailMergeTarget` with
   `into: "default"`, the host's fresh merge state, the head). Its note on the task says "with Sail's Merge ready
-  PRs". Then it rereads (`rereadPr`, the poller's `reread`) the repository's other open PRs of flagged tasks. A
+  PRs". It claims the task's merge as the Merge button and `merge_task_pr` do, so only one of them merges a task at a
+  time ([GitHub PRs](github-prs.md#merging)), and a PR found merged already ends the run as "PR #N was merged already". Then it rereads (`rereadPr`, the poller's `reread`) the repository's other open PRs of flagged tasks. A
   refusal from `mergeTaskPr` (something changed since the re-check) skips as a re-check, and so does any refusal
   after which the refreshed link gives a `wait` verdict (the host's own "can't be merged yet (BLOCKED)" refusal for a
   PR that turns out to need an approval); a race, "try again in a

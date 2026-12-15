@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { AppError } from "../errors.ts";
+import type { SecretsRepo } from "../db/repos/secrets.ts";
 import type { Core } from "./core.ts";
 
 // Credentials a cloud server makes or is given and has to keep (docs/features/cortex.md#secrets). They are in the
@@ -27,10 +28,37 @@ export function createSecretsService(
   core: Pick<Core, "repos" | "now" | "write">,
   cookieSecret: string | null,
 ): SecretsService {
-  const repo = core.repos.secrets;
+  return createSealedStore(
+    { repo: core.repos.secrets, write: (fn) => core.write(() => fn()), now: core.now },
+    cookieSecret,
+    "secrets",
+  );
+}
+
+/**
+ * The same store on the server's own database (`server.sqlite`), for what every board shares, such as the GitHub App
+ * (ADR 0034). Its keys are apart from a board's, so a value can't be moved from one table to the other.
+ */
+export function createServerSecretsService(
+  core: Pick<Core, "server" | "now">,
+  cookieSecret: string | null,
+): SecretsService {
+  return createSealedStore(
+    { repo: core.server.secrets, write: core.server.write, now: core.now },
+    cookieSecret,
+    "server-secrets",
+  );
+}
+
+function createSealedStore(
+  store: { repo: SecretsRepo; write: <T>(fn: () => T) => T; now: () => Date },
+  cookieSecret: string | null,
+  salt: string,
+): SecretsService {
+  const repo = store.repo;
   // Apart from what the same secret signs. Each name has a key of its own, so one's value can't stand in for another's.
   const keyFor = (name: string) =>
-    cookieSecret === null ? null : Buffer.from(hkdfSync("sha256", cookieSecret, "secrets", `${VERSION}:${name}`, 32));
+    cookieSecret === null ? null : Buffer.from(hkdfSync("sha256", cookieSecret, salt, `${VERSION}:${name}`, 32));
 
   return {
     get(name) {
@@ -56,9 +84,9 @@ export function createSecretsService(
       const iv = randomBytes(IV_BYTES);
       const cipher = createCipheriv(CIPHER, key, iv, { authTagLength: TAG_BYTES });
       const data = Buffer.concat([iv, cipher.update(value, "utf8"), cipher.final(), cipher.getAuthTag()]);
-      core.write(() => repo.set(name, `${VERSION}.${data.toString("base64url")}`, core.now().toISOString()));
+      store.write(() => repo.set(name, `${VERSION}.${data.toString("base64url")}`, store.now().toISOString()));
     },
 
-    remove: (name) => core.write(() => repo.remove(name)),
+    remove: (name) => store.write(() => repo.remove(name)),
   };
 }

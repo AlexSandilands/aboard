@@ -6,7 +6,7 @@ home. It is optional, and one person's: only you can sign in.
 
 It is new, and does less than the board on your computer. You open it in any browser, agents can write tasks and plans to
 it from anywhere over MCP, and your machines can [connect to it](#connecting-a-machine) and run T3 Code threads and
-[Sail](#sail-on-your-machines) for it. It doesn't read the state of GitHub pull requests yet. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
+[Sail](#sail-on-your-machines) for it. It reads and merges GitHub pull requests through a [GitHub App](#github) of its own. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
 
 The image is `ghcr.io/alexsandilands/aboard-cortex`, for x86 and ARM. Every release of the app has one with its version
 (`:1.4.2`), and `:latest` is the newest. A release candidate has only its own version (`:1.5.0-rc.1`), so you never get one
@@ -235,6 +235,31 @@ Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and
 you have [approved it](#approving-tasks).
 **Tasks at once**, in the Run on menu and on the machine's card in **Settings → Integrations → Fleet**, is how many Sail runs there
 together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
+
+## GitHub
+
+The server reads pull requests and merges them through a GitHub App of its own, which you make in one step. It never uses
+your password or a token of yours.
+
+1. Open **Settings → Integrations → GitHub** and click **Connect GitHub**. GitHub asks you to confirm a new private app on
+   your account, with the permissions the board uses: pull requests, code, checks, Actions and issues.
+2. GitHub then asks where to install it. Choose the repositories your projects are in, or all of them.
+3. You're back in Settings, which lists each project's repository. **Not installed** means the app can't reach it: click
+   **Install** beside it. **Read only** means it can read but not merge there.
+
+Every board on the server uses the one app, and each reaches only its own projects' repositories. **Disconnect** forgets it
+for all of them; the app stays on GitHub until you delete it there.
+
+- **Merging from your phone.** **Merge** on a pull request merges it through the app, even while one of your machines has
+  the task: the machine finishes the task when it next looks. If something is still at work on it (an agent, a Sail run),
+  the board says what first, and the button reads **Merge anyway**.
+- **Who it shows as.** What the server merges or posts shows as the app (`<name>[bot]`). What your machines do shows as
+  their own GitHub login, as before. A branch rule that only lets certain people merge needs the app added to it.
+- **A stuck pull request**, one that conflicts or fails its checks, is flagged. The server can merge but can't fix code,
+  so the flag offers **Hand to laptop**: one of your machines then works on it. It never does that by itself.
+- **Waiting for laptop to let go.** When you take a task back from a machine that is off, the machine may still be working
+  on it, so Sail leaves the task alone until the machine comes back and lets go of it, however long that takes. The task
+  says so. You can still **Merge now**, or remove the machine if it isn't coming back.
 
 ## Sail on your machines
 
