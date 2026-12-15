@@ -6,6 +6,7 @@ import {
   MACHINE_IMAGE_PREFIX,
   taskLabel,
   type CarriedFile,
+  type T3ThreadRef,
 } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -121,8 +122,10 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "itself, also while Cortex is out of reach; that changes nothing in how you call. " +
   "Pass workspacePath (and update_task's moveToWorkspacePath) as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
   "folder with a git remote names the project with that repository. Paths you pass, such as update_step's images, are " +
-  "read on this machine and sent along. Link your own session or T3 Code thread with link as usual: the link records " +
-  "that it is on this machine, so the board opens it here. A task's images that get_task lists are fetched to this " +
+  "read on this machine and sent along. Link your own session or T3 Code thread with link as usual, or a thread with " +
+  "the task you create: the link records that it is on this machine, so the board opens it here. Custom automations " +
+  "are Cortex's: draft_automation saves a new one switched off, with no import page, until the user says yes to it, " +
+  "and get_automation reads them. A task's images that get_task lists are fetched to this " +
   "machine and named by their path here. Starting or messaging T3 Code threads and reading session transcripts are " +
   "for the user on the board, not for you here, and start_review works only on a task this machine holds.\n" +
   "- When Cortex can't be reached, every call not about such a task answers UNAVAILABLE with its address and since " +
@@ -156,6 +159,11 @@ export function taskRefs(args: Args): string[] {
   if (Array.isArray(args.tasks)) refs.push(...args.tasks.filter((t): t is string => typeof t === "string"));
   return refs;
 }
+
+/** The arguments that name a task's blockers (update_task, and create_task's for the new task). */
+const BLOCKER_ARGS = ["blockedBy", "addBlockedBy", "removeBlockedBy"] as const;
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 
 /** Tools that may take a while on Cortex itself: a merge, or a task made from a ticket or an issue it reads first. */
 const LONG_TOOLS: ReadonlySet<string> = new Set(["merge_task_pr", "create_task", "add_to_backlog"]);
@@ -347,6 +355,17 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     return tmux ? { tmux, take: () => interactive.terminalFor(asked) } : null;
   };
 
+  /** A thread in this machine's T3 Code, from its id or a link to it; null for a value that isn't one. */
+  const threadOf = async (value: string): Promise<T3ThreadRef | null> => {
+    try {
+      const { input } = await ctx.integrations.resolveLinkInput({ value });
+      return input.t3Thread ?? null;
+    } catch {
+      // Not one T3 Code here knows: Cortex reads the value as it was.
+      return null;
+    }
+  };
+
   /** The call as Cortex runs it, with the files it names on this machine and, for a link, the session's terminal. */
   const prepare = async (name: string, args: Args): Promise<Prepared> => {
     let out: Args = { ...args };
@@ -381,6 +400,18 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
         ...(input.value ? { value: input.value } : {}),
         ...(input.t3Thread ? { t3Thread: input.t3Thread } : {}),
       };
+    }
+    // The same for a thread a new task is made with (create_task, add_to_backlog, create_epic): the first the links
+    // name goes as its t3Thread. Any other is left as it was, and Cortex says why it isn't linked.
+    if (name !== "link" && Array.isArray(out.links)) {
+      let thread = (out.t3Thread as T3ThreadRef | undefined) ?? null;
+      const links: unknown[] = [];
+      for (const value of out.links) {
+        const found = typeof value === "string" && !thread ? await threadOf(value) : null;
+        if (found) thread = found;
+        else links.push(value);
+      }
+      out = { ...out, links, ...(thread ? { t3Thread: thread } : {}) };
     }
     const session = out.agentSession;
     let terminal: Prepared["terminal"] = null;
@@ -452,7 +483,9 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
    * that copy. Until held copies go for good (ADR 0042), the rest of the board is Cortex's.
    */
   const heldHere = (args: Args): boolean => {
-    const refs = taskRefs(args);
+    // A blocker is a task too: only this machine's copies are changed here, so a relation to one it doesn't hold is
+    // Cortex's to make, which keeps both tasks' sides of it.
+    const refs = [...taskRefs(args), ...BLOCKER_ARGS.flatMap((key) => strings(args[key]))];
     return (
       refs.length > 0 &&
       refs.every((ref) => {

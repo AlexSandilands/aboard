@@ -493,6 +493,12 @@ export function childLogbook(services: Services, epic: TaskDetail): ChildLogbook
 /** Whether this is a cloud server: nothing on the agent's computer can be opened or read from it. */
 export const inCloud = (ctx: AppContext): boolean => ctx.config.role === "cortex";
 
+/**
+ * Whether the board that runs an agent's calls is a cloud server: this one, or the Cortex a runner passes every call on
+ * to (ADR 0042). It decides which tools and fields are offered, so a field Cortex reads isn't dropped on the machine.
+ */
+export const boardInCloud = (ctx: AppContext): boolean => inCloud(ctx) || Boolean(ctx.runner?.cortex());
+
 /** Whether the caller's credential is the user's connector: the one that may pass on their approval. */
 export const isConnector = (): boolean => currentRequester()?.kind === "connector";
 

@@ -240,6 +240,55 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const epic = await agent.call("create_epic", { projectId: project.id, title: "Both", tasks: [task.id, other.id] });
     expect(epic.isError).toBe(false);
     expect(services.tasks.summary(other.id).parent).not.toBeNull();
+    // So is a blocker it doesn't hold, which this machine's copy couldn't name.
+    const blocked = await agent.call("update_task", { task: task.id, addBlockedBy: [other.id] });
+    expect(blocked.isError).toBe(false);
+    expect(services.tasks.summary(task.id).blockedBy.map((b) => b.id)).toEqual([other.id]);
+  });
+
+  it("makes a task with its T3 Code thread, on this machine whether named by ref or by id", async () => {
+    const { services, project, agent, runner } = await working();
+    const environmentId = "env-here";
+    const named = { environmentId, threadId: "c7b4f7f1-4a40-4c7e-9a11-1ad3a1f0b1a2" };
+    const byId = "5f0d1c2b-63a8-4f7e-8b3c-2d9e6a7f8c90";
+    // This machine's T3 Code knows the bare id, as it would with T3 Code running here.
+    const resolve = runner.ctx.integrations.resolveLinkInput.bind(runner.ctx.integrations);
+    vi.spyOn(runner.ctx.integrations, "resolveLinkInput").mockImplementation(async (input, opts) =>
+      input.value === byId
+        ? {
+            input: {
+              t3Thread: { environmentId, threadId: byId, machine: { id: runner.ctx.instanceId, name: "engine" } },
+            },
+          }
+        : resolve(input, opts),
+    );
+    const here = { id: runner.ctx.instanceId, name: "engine" };
+    const threadOf = (title: string) => {
+      const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === title)!;
+      return services.tasks.detail(made.id).links.find((l) => l.kind === "t3_thread")?.ref;
+    };
+
+    expect(
+      await agent.call("add_to_backlog", { projectId: project.id, title: "By ref", t3Thread: named }),
+    ).toMatchObject({ isError: false });
+    expect(threadOf("By ref")).toMatchObject({ ...named, machine: here });
+    const byValue = await agent.call("add_to_backlog", { projectId: project.id, title: "By id", links: [byId] });
+    expect(byValue).toMatchObject({ isError: false });
+    expect(byValue.text).not.toContain("Not linked");
+    expect(threadOf("By id")).toMatchObject({ environmentId, threadId: byId, machine: here });
+  });
+
+  it("is offered Cortex's own tools and fields, which reach it as the agent sent them", async () => {
+    const { agent, project } = await working();
+    const { tools } = await agent.client.listTools();
+    const draft = tools.find((t) => t.name === "draft_automation")!;
+    expect(Object.keys(draft.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["projects", "machine"]));
+    expect(tools.map((t) => t.name)).toContain("get_automation");
+    expect(await agent.call("get_automation")).toMatchObject({ isError: false });
+
+    const made = await agent.call("add_to_backlog", { projectId: project.id, title: "From mail", cameFrom: "email" });
+    expect(made.isError).toBe(false);
+    expect((await agent.call("get_task", { task: "#1" })).text).toContain("from an email");
   });
 
   it("is refused while Cortex can't be reached, saying where and since when, and nothing waits", async () => {

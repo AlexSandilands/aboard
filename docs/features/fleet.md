@@ -2590,6 +2590,17 @@ way:
   T3 Code thread id in its own T3 Code; Cortex records the session or thread as on the calling machine. The terminal's
   launch token is taken only once Cortex has recorded the link, so a refused or lost call can be made again; it matches
   only the task the terminal was opened for ([terminals on the machine](#terminals-on-the-machine)), and without a token nothing is guessed.
+  Cortex takes a session's machine only from a call a machine passed on (`fromMachine` on `resolveLinkInput`); the
+  REST route and its own agents still get `NEEDS_RUNNER`.
+- `add_to_backlog`, `create_task`, `create_epic`: the first value in `links` that this machine's T3 Code reads as a
+  thread goes as the new task's `t3Thread`, and Cortex records a `t3Thread` passed on as on the calling machine, as
+  on `link`.
+- A call that names a blocker (`blockedBy`, `addBlockedBy`, `removeBlockedBy`) the machine doesn't hold goes to
+  Cortex, even when its task is held here: the copy can't name the blocker, and Cortex keeps both sides of the
+  relation.
+- The tools and fields a cloud board offers are offered here too (`boardInCloud`): Cortex's `draft_automation` and
+  `get_automation`, and `cameFrom` on the creating tools. Registered with the runner's own schemas, they would drop
+  what Cortex reads.
 - Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`,
   `get_session_transcript`), which Cortex's MCP refuses to every agent, and `start_review` on a task the machine doesn't
   hold, since the review loop runs on the machine working on it. Cortex's own refusal would tell an agent on a machine

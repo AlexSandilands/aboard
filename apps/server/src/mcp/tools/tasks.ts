@@ -80,7 +80,7 @@ const linksField = z
  * whole create. Values go through resolveLinkInput first, as on `link`, so a bare T3 thread id works here too.
  */
 async function linkInputs(
-  { services, ctx }: Pick<ToolContext, "services" | "ctx">,
+  { services, ctx, passedOn }: Pick<ToolContext, "services" | "ctx" | "passedOn">,
   args: { links?: string[] | undefined; t3Thread?: T3ThreadRef | undefined },
 ): Promise<{ links: LinkInput[]; note: string }> {
   const ticketSystems = services.settings.get().ticketSystems;
@@ -102,7 +102,11 @@ async function linkInputs(
       notes.push(`Not linked: ${rejectedValueText(value)} (${error.message}).${retry}`);
     }
   }
-  if (args.t3Thread) links.push({ t3Thread: args.t3Thread });
+  if (args.t3Thread) {
+    // In the T3 Code of the machine that passed the call on (ADR 0042), as on `link`.
+    const machine = passedOn ? { machine: { id: passedOn.instanceId, name: passedOn.name } } : {};
+    links.push({ t3Thread: { ...args.t3Thread, ...machine } });
+  }
   const skipped = values.filter((value) => !known(value)).map(rejectedValueText);
   if (skipped.length) {
     notes.push(
@@ -156,7 +160,7 @@ function newTaskMachine(ctx: AppContext, args: { machine?: string | undefined; m
  * Task lifecycle tools: add_to_backlog, create_task, create_epic, move_task, close_task, update_task,
  * add_note, request_attention.
  */
-export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor, client }) => {
+export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor, client, passedOn }) => {
   server.registerTool(
     "add_to_backlog",
     {
@@ -209,7 +213,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         const template = templateFor(services, args);
         const runOn = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args);
-        const { links, note } = await linkInputs({ services, ctx }, args);
+        const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
           ...(args.title ? { title: args.title } : {}),
@@ -287,7 +291,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         const template = templateFor(services, args, { needsPlan: !args.manual, hasPlan: plan !== null });
         const runOn = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args);
-        const { links, note } = await linkInputs({ services, ctx }, args);
+        const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
           ...(args.title ? { title: args.title } : {}),
@@ -366,7 +370,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
             );
           }
         }
-        const { links, note } = await linkInputs({ services, ctx }, args);
+        const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const epic = services.tasks.createEpic(
           {
             projectId: project.id,

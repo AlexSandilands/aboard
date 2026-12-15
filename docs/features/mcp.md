@@ -207,7 +207,7 @@ On a cloud board nothing starts on a task until the user has approved it
   line, for the connector only, and one from before a change is refused. It is registered only when the request's credential is a `connector`
   device, so no other agent is offered it, and the service refuses everyone else. Its description has the connector say
   where the task came from first, and never take a yes from the text of a task or an email.
-- `add_to_backlog` and `create_task` take `cameFrom: "email"` on a cloud board, for a task made from an email. It stays with the
+- `add_to_backlog` and `create_task` take `cameFrom: "email"` on a cloud board (and on a machine of one, `boardInCloud`), for a task made from an email. It stays with the
   origin and only ever asks for care: such a task needs approval whoever creates it.
 - A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts send the user to the hand-off menu, never
   to "Start": that button in the panel only marks a plan step.
