@@ -200,7 +200,7 @@ export function registerFleetApiRoutes(
       return c.json({
         version: BRAND.version,
         platform: serverPlatformOf(process.platform, process.arch) ?? `${process.platform}-${process.arch}`,
-        runsInFlight: integrations.runnerHost.workInFlight(),
+        runsInFlight: integrations.runnerHost.machineWorkInFlight(),
         logins: found,
         update: updater.state(),
         selfUpdate: updater.available(),

@@ -10,19 +10,17 @@ import { BRAND, MAX_FLEET_FRAME_BYTES, type PairedBoard } from "@repo/contracts"
 import { createApp, type AppContext } from "./app.ts";
 import { createClosedApp, createFront } from "./boards/front.ts";
 import { openBoards, type BoardFetch } from "./boards/host.ts";
-import { startWork } from "./boards/runtime.ts";
 import type { Boards } from "./boards/types.ts";
 import type { Config } from "./config.ts";
-import { createContext } from "./context.ts";
 import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
 import { isPidAlive } from "./integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
 import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
 import { createOutward } from "./integrations/fleet/outward.ts";
 import { boardsBeside, createHostedRunner, type HostedRunner } from "./hostedRunner.ts";
-import { asConnected } from "./http/guard.ts";
 import { acceptsPeer } from "./http/addresses.ts";
 import { removeServerFile, runningServer, writeServerFile } from "./serverFile.ts";
+import { createRunnerStores } from "./runner/stores.ts";
 
 /**
  * Without a Cache-Control header Chromium guesses a freshness lifetime from Last-Modified and reuses its cached
@@ -188,43 +186,43 @@ export async function startServer(
   };
 }
 
-/** A runner: one context, with the machine API and the connection to its board. */
+/** A runner: a store for each board of the server it works for (runner/stores.ts), the machine API and the connection. */
 function serveRunner(runtime: Config, overrides?: IntegrationOverrides, service?: ServiceParts): Served {
-  const ctx: ReturnType<typeof createContext> = createContext(runtime, overrides);
-  const { fleetAuth } = ctx.services;
-  if (service) {
-    ctx.integrations.runnerHost.besideBoard(() => {
-      const contexts = service.server()?.contexts() ?? [];
-      if (contexts.length === 0) return null;
-      const boards = contexts.map((board) => board.integrations.asLocalBoard());
-      return {
-        instanceIds: contexts.map((board) => board.instanceId),
-        workInFlight: () => boards.reduce((sum, board) => sum + board.workInFlight(), 0),
-        agentMcp: () => boards[0]!.agentMcp(),
-      };
-    });
-  }
-  ctx.outward = createOutward({
-    file: createConnectionFile(runtime.homeDir),
-    // Read when a call arrives, by when the app exists.
-    serve: async (request, pairing) => app.fetch(asConnected(request, pairing)),
-    refuse: (board) =>
-      refusalOf(board, fleetAuth.pairings()[0]?.board ?? null, boardsBeside(runtime, ctx.integrations.runnerHost)),
-    ...overrides?.runnerHost?.outward,
+  const stores = createRunnerStores({
+    config: runtime,
+    overrides,
+    app: (store) => createApp(store).fetch,
+    prepare: (ctx, all) => {
+      const { fleetAuth } = ctx.services;
+      if (service) {
+        ctx.integrations.runnerHost.besideBoard(() => {
+          const contexts = service.server()?.contexts() ?? [];
+          if (contexts.length === 0) return null;
+          const boards = contexts.map((board) => board.integrations.asLocalBoard());
+          return {
+            instanceIds: contexts.map((board) => board.instanceId),
+            workInFlight: () => boards.reduce((sum, board) => sum + board.workInFlight(), 0),
+            agentMcp: () => boards[0]!.agentMcp(),
+          };
+        });
+      }
+      ctx.outward = createOutward({
+        file: createConnectionFile(runtime.homeDir),
+        serve: async (request, pairing) => all.fetch(request, undefined, pairing),
+        refuse: (board) =>
+          refusalOf(board, fleetAuth.pairings()[0]?.board ?? null, boardsBeside(runtime, ctx.integrations.runnerHost)),
+        ...overrides?.runnerHost?.outward,
+        ...(overrides?.log ? { log: overrides.log } : {}),
+      });
+    },
     ...(overrides?.log ? { log: overrides.log } : {}),
   });
-  const app = createApp(ctx);
-  let stop: (() => void) | null = null;
+  const ctx = stores.first;
   return {
-    fetch: app.fetch,
-    start: () => {
-      stop = startWork(ctx, { pollers: runtime.pollers });
-    },
-    close: () => {
-      stop?.();
-      ctx.db.close();
-    },
-    contexts: () => [ctx],
+    fetch: (request, env) => stores.fetch(request, env),
+    start: () => stores.start(),
+    close: () => stores.close(),
+    contexts: () => stores.contexts(),
     ctx: () => ctx,
     boards: null,
     hostedRunner: null,

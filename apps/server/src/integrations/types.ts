@@ -123,6 +123,8 @@ export interface RunnerHost {
    * commands and scripts the board started, which an update or a restart would cut short just the same.
    */
   workInFlight(): number;
+  /** The same for every store of the machine (ADR 0037): what an update or a restart waits for. */
+  machineWorkInFlight(): number;
   /** Registers how the server is stopped so its service starts it again, after an update. */
   onRestart(restart: () => void): void;
   /** Threads in this machine's T3 Code and the folders of CLI sessions, for tasks it holds. */

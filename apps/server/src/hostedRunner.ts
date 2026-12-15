@@ -141,7 +141,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
   const serviceRunner = () => deps.serviceRunner?.() ?? null;
   /** Whether the service sees to the runner here: switched on, or still finishing its runs. */
   const byService = () => serviceRunner() !== null || (deps.serviceRunnerOn?.() ?? null) !== null;
-  const ownRuns = () => server?.ctx.integrations.runnerHost.workInFlight() ?? 0;
+  const ownRuns = () => server?.ctx.integrations.runnerHost.machineWorkInFlight() ?? 0;
   /** The runner running here, whoever started it. */
   const active = () => serviceRunner() ?? server;
   const runnerHome = () => active()?.homeDir ?? hostedRunnerHome(deps.board);
@@ -293,7 +293,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
             : null,
         notConnected: connection?.board && connection.state !== "connected" ? (connection.error ?? "connecting") : null,
         heldTasks: services?.workingCopies.heldIds().length ?? 0,
-        runsInFlight: runner?.ctx.integrations.runnerHost.workInFlight() ?? 0,
+        runsInFlight: runner?.ctx.integrations.runnerHost.machineWorkInFlight() ?? 0,
       };
     },
 

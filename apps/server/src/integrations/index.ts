@@ -72,6 +72,7 @@ import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
+import type { RunnerScope } from "../runner/types.ts";
 import { createFleetSecrets, createMemoryFleetSecrets, type FleetSecrets } from "./fleetSecrets.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
@@ -191,6 +192,8 @@ export interface IntegrationDeps {
     | "readOnly"
     | "listCopyProblem"
   >;
+  /** A store's view of the runner it is in (runner/stores.ts); none for a board. */
+  runner?: RunnerScope;
 }
 
 /** Test seams: replace process spawning and network access. */
@@ -1004,8 +1007,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
   });
   let localBoard: () => LocalBoard | null = () => null;
+  const machineWorkInFlight = () => deps.runner?.workInFlight() ?? workInFlight();
   const runnerHost: RunnerHost = {
-    localBoard: () => localBoard(),
+    localBoard: () => deps.runner?.machine?.localBoard() ?? localBoard(),
     besideBoard: (board) => {
       localBoard = board;
     },
@@ -1029,6 +1033,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
     stopper,
     workInFlight,
+    machineWorkInFlight,
     work: createRunnerWork({
       services: deps.services,
       jobs,
@@ -1057,14 +1062,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     checkouts,
     logins: runnerLogins,
     readiness: runnerReadiness,
-    updater: createSelfUpdater({
-      // The restart takes the board beside it down too.
-      runsInFlight: () => workInFlight() + (localBoard()?.workInFlight() ?? 0),
-      ...(deps.config.hostedBy ? { withApp: true } : {}),
-      restart: () => restartRunner?.(),
-      ...(overrides.log ? { log: overrides.log } : {}),
-      ...overrides.runnerHost?.update,
-    }),
+    // One for the machine, the first store's: the others' calls to update come to it.
+    updater:
+      deps.runner?.machine?.updater ??
+      createSelfUpdater({
+        // The restart takes the board beside it down too, and every store's work.
+        runsInFlight: () => machineWorkInFlight() + (localBoard()?.workInFlight() ?? 0),
+        ...(deps.config.hostedBy ? { withApp: true } : {}),
+        restart: () => restartRunner?.(),
+        ...(overrides.log ? { log: overrides.log } : {}),
+        ...overrides.runnerHost?.update,
+      }),
     onRestart: (restart) => {
       restartRunner = restart;
     },
@@ -1188,7 +1196,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       sailSync.stop();
       projectChecks.stop();
       repositoryAddresses.stop();
-      runnerHost.updater.stop();
+      // The machine's, which the first store stops.
+      if (!deps.runner?.machine) runnerHost.updater.stop();
       // A board's read of the log held open here ends now, rather than when its wait runs out on a closed database.
       bridge.wake();
     },

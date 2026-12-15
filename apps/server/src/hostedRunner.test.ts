@@ -460,7 +460,7 @@ async function stubbed(board: Services, runner: Services, runs = 0) {
         ctx: {
           services: runner,
           instanceId: "x",
-          integrations: { runnerHost: { workInFlight: () => runs } },
+          integrations: { runnerHost: { workInFlight: () => runs, machineWorkInFlight: () => runs } },
         },
         close: () => Promise.resolve(),
       } as unknown as HostedServer),
@@ -563,7 +563,7 @@ describe("Use this computer: joining the runner this machine has", () => {
         services: runnerServices(),
         instanceId: "3f0c7c1e-5f43-4b8e-9d1a-2f4f7d1b9a10",
         config: { bind: "loopback" },
-        integrations: { runnerHost: { workInFlight: () => 0 } },
+        integrations: { runnerHost: { workInFlight: () => 0, machineWorkInFlight: () => 0 } },
       },
       close: () => Promise.resolve(),
     }) as unknown as HostedServer;

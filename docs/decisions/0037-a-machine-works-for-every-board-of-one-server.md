@@ -38,8 +38,8 @@ and wants to see and tidy them from the Boards page of the server they sign in t
 
 - **Each board has a store of its own on the runner**: a database and folders, as a board has on a server. The store of
   the board the runner knows the server by is the one it had, in its data dir; every other is in
-  `<runner data dir>/boards/<board instance id>/`. One that can't be opened says why, and the others go on.
-- **A call names its board by its address**, `/b/<board instance id>/…`, as a server's boards are addressed (0033). A
+  `<runner data dir>/boards/<board id>/`, by the id the server gives the board. One that can't be opened says why, and the others go on.
+- **A call names its board by its address**, `/b/<board id>/…`, as a server's boards are addressed (0033). A
   call without one, which is what an older server sends, is the first store's.
 - **What is the machine's is done once**: its identity, name, pairing, connection, logins, T3 Code, updates, skills and
   the clean-ups. An update waits for the runs of every store. Each store has its own working copies, change log, project

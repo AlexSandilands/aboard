@@ -8,6 +8,7 @@ import { configWith, type Config } from "./config.ts";
 import { openDatabase, type Db } from "./db/database.ts";
 import { createRepos } from "./db/repos/index.ts";
 import { instanceIdOf } from "./instance.ts";
+import type { RunnerScope } from "./runner/types.ts";
 import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
 import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
@@ -77,10 +78,12 @@ export function createContext(
   given: IntegrationOverrides = {},
   /** The board's view of the server it shares with others (boards/host.ts); none for a runner, or a test of one board. */
   server?: BoardScope,
+  /** A store's view of the runner it is in (runner/stores.ts); none for a board. */
+  runner?: RunnerScope,
 ): AppContext & { db: Db } {
   const db = openDatabase(config.dbPath);
   try {
-    return wire(db, config, config.role === "cortex" ? withoutComputer(given) : given, server);
+    return wire(db, config, config.role === "cortex" ? withoutComputer(given) : given, server, runner);
   } catch (error) {
     db.close();
     throw error;
@@ -92,6 +95,7 @@ function wire(
   config: ContextConfig,
   overrides: IntegrationOverrides,
   server?: BoardScope,
+  runner?: RunnerScope,
 ): AppContext & { db: Db } {
   // Before anything reads the local time of a date. A server with a list of boards did it before it opened any.
   if (config.role === "cortex" && !server) {
@@ -135,6 +139,7 @@ function wire(
         return services;
       },
       ...(server ? { server } : {}),
+      ...(runner ? { runner } : {}),
     },
     overrides,
   );
