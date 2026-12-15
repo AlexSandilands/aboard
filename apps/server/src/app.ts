@@ -18,7 +18,7 @@ import { guard } from "./http/guard.ts";
 import { deviceOf, isLocalOwner } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
 import { internalRequester, publicGuard } from "./http/publicGuard.ts";
-import { registerAuthRoutes, signInStarter } from "./http/routes/auth.ts";
+import { createSignInFlow, registerAuthRoutes } from "./http/routes/auth.ts";
 import { registerConnectRoutes } from "./http/routes/connect.ts";
 import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/clientMetadata.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.ts";
@@ -143,10 +143,11 @@ export function registerSignIn(
   if (!signIn) return;
   const provider = signInProvider ?? createSignInProvider(signIn);
   const failures = failedSignIns ?? createFailureLimit(() => new Date());
+  const flow = createSignInFlow({ signIn, provider, config, devices });
   registerAuthRoutes(
     app,
-    { config, devices },
-    { signIn, provider, failures, appCodes: appSignIns ?? createAppSignInCodes() },
+    { config },
+    { signIn, provider, flow, failures, devices, appCodes: appSignIns ?? createAppSignInCodes() },
   );
   // An app the owner talks to connects by signing in (ADR 0035): only a server that has sign-in, which is a cloud one.
   if (config.role === "cortex") {
@@ -154,7 +155,7 @@ export function registerSignIn(
       port: config.port,
       signIn,
       access: connectorAccess,
-      startSignIn: signInStarter({ signIn, provider, port: config.port }),
+      startSignIn: flow.start,
       failures,
       readMetadata: readClientMetadata ?? (processMetadataReader ??= createClientMetadataReader()),
       boardName: boardName ?? (() => null),

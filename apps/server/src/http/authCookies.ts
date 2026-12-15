@@ -34,6 +34,8 @@ const SigningIn = z.object({
   state: z.string(),
   codeVerifier: z.string(),
   returnTo: z.string(),
+  /** OpenID Connect's: the ID token has to name it, so one can't be replayed into this sign-in. */
+  nonce: z.string().optional(),
   /** Set when the owner signs in to connect an app: the `nonce` of the connecting cookie it is for. */
   connect: z.string().optional(),
 });
@@ -70,6 +72,17 @@ export const setSigningInCookie = (c: Context, secret: string, value: SigningIn)
     ...OPTIONS,
     maxAge: SIGNING_IN_SECONDS,
   });
+
+/** Reads the cookie and leaves it: the passkey page shows its challenge, and may be loaded again. */
+export async function readSigningInCookie(c: Context, secret: string): Promise<SigningIn | null> {
+  const value = await getSignedCookie(c, keyOf(secret, SIGNING_IN), SIGNING_IN, "host");
+  if (!value) return null;
+  try {
+    return SigningIn.parse(JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
 
 /** Reads the cookie and clears it: it is good for one way back. */
 export async function takeSigningInCookie(c: Context, secret: string): Promise<SigningIn | null> {

@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.ts";
 import { createMachineToolCaller } from "../mcp/server.ts";
 import { createTestHarness } from "../test/harness.ts";
-import type { SignInProvider } from "../integrations/signIn/types.ts";
+import type { RedirectSignIn } from "../integrations/signIn/types.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
 import { UNUSED_CREDENTIAL_MS } from "../services/devices.ts";
 import type { SignInConfig } from "../signInConfig.ts";
@@ -309,13 +309,13 @@ describe("a cloud server behind Railway's proxy", () => {
   });
 
   it("signs the owner in at the public address", async () => {
-    const exchange = vi.fn<SignInProvider["exchange"]>(() =>
+    const exchange = vi.fn<RedirectSignIn["exchange"]>(() =>
       Promise.resolve({ email: "Owner@example.com", emailVerified: true }),
     );
-    const authorizationUrl = vi.fn<SignInProvider["authorizationUrl"]>(
+    const authorizationUrl = vi.fn<RedirectSignIn["authorizationUrl"]>(
       ({ state }) => `https://sign-in.example/?state=${state}`,
     );
-    const { h } = railway({ signInProvider: { authorizationUrl, exchange } });
+    const { h } = railway({ signInProvider: { kind: "redirect", authorizationUrl, exchange } });
     const browser = testBrowser(h, { origin: ORIGIN, headers: RAILWAY, peer: "100.64.0.2" });
     const started = await browser.request(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
     const { state, redirectUrl, codeChallenge } = authorizationUrl.mock.calls[0]![0];

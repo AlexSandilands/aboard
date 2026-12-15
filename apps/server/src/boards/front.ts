@@ -133,7 +133,12 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
       SESSION_PATH,
       handle((c) => {
         const device = deviceOf(c)!;
-        return c.json({ device, owner: device.kind === "browser", local: isLocalOwner(device) } satisfies SessionInfo);
+        return c.json({
+          device,
+          owner: device.kind === "browser",
+          local: isLocalOwner(device),
+          signIn: config.signIn?.provider.kind ?? null,
+        } satisfies SessionInfo);
       }),
     );
   }

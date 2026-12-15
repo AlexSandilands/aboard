@@ -71,6 +71,7 @@ export function registerDeviceRoutes(
           device: agent ? { ...device, expiresAt: null } : device,
           owner: device.kind === "browser",
           local: isLocalOwner(device),
+          signIn: config.signIn?.provider.kind ?? null,
         } satisfies SessionInfo);
       }),
     );
