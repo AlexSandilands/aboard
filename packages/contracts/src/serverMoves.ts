@@ -333,6 +333,8 @@ export const isServerMoveOver = (stage: ServerMoveStage): boolean =>
 
 /** A runner as the old Cortex re-pointed it. */
 export const ServerMoveRunnerView = z.object({
+  /** The machine's id on the server's list: two machines may share a name. */
+  id: z.string(),
   name: z.string(),
   /** `moved`: it took the new address. `refused`: it answered but didn't take it. `unreached`: it wasn't connected. */
   state: z.enum(["moved", "refused", "unreached"]),

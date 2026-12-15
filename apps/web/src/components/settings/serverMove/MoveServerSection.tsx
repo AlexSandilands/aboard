@@ -464,7 +464,7 @@ function Runners({ move }: { move: ServerMoveView }) {
       <span className="text-xs font-medium text-foreground/80">Machines</span>
       <ul className="flex flex-col gap-0.5 text-xs">
         {move.runners.map((runner) => (
-          <li key={runner.name} className="flex flex-wrap items-baseline gap-x-1.5">
+          <li key={runner.id} className="flex flex-wrap items-baseline gap-x-1.5">
             <span
               aria-hidden
               className={cn(

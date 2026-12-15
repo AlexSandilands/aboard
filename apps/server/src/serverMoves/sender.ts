@@ -133,6 +133,11 @@ export interface ServerMoveSender {
   /** Deletes the copy a move here left on its machine, after the week. */
   deleteOld(moveId: string): Promise<void>;
   resume(): void;
+  /**
+   * A finished move's week, while every board here is archived: machines that come back connect to them, to be told
+   * where the server went.
+   */
+  sendingOn(): boolean;
   /** Tells machines that come back while the server is elsewhere where it went. */
   sweep(): Promise<void>;
   close(): void;
@@ -641,16 +646,23 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     await verify(id);
   }
 
+  /** The finished move the server left by, in its week, while it runs elsewhere: no board here is open. */
+  function movedAway(): ServerMoveRecord | null {
+    const done = store.serverMoves.all("from").find((m) => dataOf(m).stage === "done");
+    if (!done) return null;
+    const { keptUntil } = dataOf(done);
+    if (keptUntil && Date.parse(keptUntil) <= now().getTime()) return null;
+    const boards = store.boards.all();
+    return boards.length > 0 && boards.every((b) => b.archivedAt !== null) ? done : null;
+  }
+
   async function verify(id: string): Promise<void> {
     const move = recordOf(id);
     if (dataOf(move).stage !== "verifying") return;
     try {
       const status = await receiverStatus(move, true);
       const connected = new Map(status.runners.map((r) => [r.id, r.connected]));
-      const runners = dataOf(move).runners.map((r) => {
-        const id2 = machinesOf(host).find((m) => m.name === r.name)?.id;
-        return { ...r, connected: id2 ? (connected.get(id2) ?? false) : false };
-      });
+      const runners = dataOf(move).runners.map((r) => ({ ...r, connected: connected.get(r.id) ?? false }));
       save(id, { runners, ownerSignedIn: status.ownerSignedIn, setupLink: status.setupLink, error: null });
     } catch (error) {
       save(id, { error: `The new Cortex doesn't answer now: ${messageOf(error)}` });
@@ -1076,20 +1088,21 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       }
     },
 
+    sendingOn: () => movedAway() !== null,
+
     async sweep() {
-      const done = store.serverMoves.all("from").find((m) => dataOf(m).stage === "done");
+      const done = movedAway();
       if (!done) return;
       const data = dataOf(done);
-      if (data.keptUntil && Date.parse(data.keptUntil) <= now().getTime()) return;
       // A machine that was off during the move and came back here: told where the server is now.
-      const told = new Set(data.runners.filter((r) => r.state === "moved").map((r) => r.name));
-      const left = machinesOf(host).filter((m) => !told.has(m.name));
+      const told = new Set(data.runners.filter((r) => r.state === "moved").map((r) => r.id));
+      const left = machinesOf(host).filter((m) => !told.has(m.id));
       if (left.length === 0) return;
       const moved = await repointMachines(host, data.address!, { only: (m) => left.some((l) => l.id === m.id) });
       const now2 = moved.filter((m) => m.state === "moved");
       if (now2.length === 0) return;
       const runners = data.runners.map((r) =>
-        now2.some((m) => m.name === r.name) ? { ...r, state: "moved" as const, why: null } : r,
+        now2.some((m) => m.id === r.id) ? { ...r, state: "moved" as const, why: null } : r,
       );
       save(done.id, { runners });
     },

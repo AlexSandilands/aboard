@@ -24,8 +24,9 @@ export interface ServerMoves {
   receiver: ServerMoveReceiver;
   setHooks(hooks: Partial<ServerMoveHooks>): void;
   /**
-   * The server is moving away, from the copy to the confirm, or a move here rolled back within the week: machines stay
-   * connected to it, its boards read-only, so a move or a Move back reaches them.
+   * The server is moving away, from the copy to the confirm, it moved away within the week, or a move here rolled back
+   * within the week: machines stay connected to it, its boards read-only, so a move, a Move back or the sweep that tells
+   * them where the server is reaches them.
    */
   leaving(): boolean;
   start(): void;
@@ -81,7 +82,7 @@ export function createServerMoves(
     sender,
     receiver,
     setHooks: (next) => void Object.assign(hooks, next),
-    leaving: () => sender.leaving() || receiver.sendingBack() !== null,
+    leaving: () => sender.leaving() || sender.sendingOn() || receiver.sendingBack() !== null,
     start() {
       receiver.resume();
       sender.resume();

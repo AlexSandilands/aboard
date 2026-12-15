@@ -337,6 +337,52 @@ describe("moving the whole server to another Cortex", () => {
     rmSync(runnerHome, { recursive: true, force: true });
   }, 60_000);
 
+  it("after Finish, tells a machine that was off during the move where the server went", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const runnerConfig = serverConfig({ role: "runner" });
+    const runnerDeps = () =>
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+      });
+    const runnerHome = runnerConfig.homeDir;
+    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
+    const oldUrl = old.now().server.url;
+    createConnectionFile(runnerHome).write({
+      url: oldUrl,
+      token,
+      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
+    });
+    let runner = await startServer(runnerConfig, runnerDeps());
+    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
+    // It is off for the whole move, and the owner finishes without it.
+    await runner.close();
+
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    const verifying = await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(verifying.runners).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "laptop", state: "unreached" })]),
+    );
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: oldUrl });
+
+    // It comes back to the old Cortex, whose boards are archived: it still connects, and the sweep sends it on.
+    runner = await startServer(runnerConfig, runnerDeps());
+    const sender = old.now().host.serverMoves!.sender;
+    await vi.waitFor(
+      async () => {
+        await sender.sweep();
+        expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url, token });
+      },
+      { timeout: 15_000, interval: 200 },
+    );
+    await runner.close();
+    rmSync(runnerHome, { recursive: true, force: true });
+  }, 60_000);
+
   it("refuses a Cortex that isn't empty, and changes nothing", async () => {
     const [old, full] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());

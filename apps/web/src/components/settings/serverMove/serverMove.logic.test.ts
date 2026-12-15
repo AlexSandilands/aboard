@@ -159,15 +159,15 @@ describe("a move under way", () => {
 
   it("lists what is still to check before finishing", () => {
     const runners = [
-      { name: "engine", state: "moved" as const, why: null, connected: true },
-      { name: "laptop", state: "unreached" as const, why: null, connected: false },
+      { id: "m-engine", name: "engine", state: "moved" as const, why: null, connected: true },
+      { id: "m-laptop", name: "laptop", state: "unreached" as const, why: null, connected: false },
     ];
     expect(verifyProblems({ runners, ownerSignedIn: false })).toEqual([
       "laptop hasn't connected to the new host yet.",
       "You haven't signed in on the new host yet.",
     ]);
     expect(verifyProblems({ runners: runners.slice(0, 1), ownerSignedIn: true })).toEqual([]);
-    const two = [...runners, { name: "pi", state: "moved" as const, why: null, connected: false }];
+    const two = [...runners, { id: "m-pi", name: "pi", state: "moved" as const, why: null, connected: false }];
     expect(verifyProblems({ runners: two, ownerSignedIn: true })).toEqual([
       "laptop and pi haven't connected to the new host yet.",
     ]);
