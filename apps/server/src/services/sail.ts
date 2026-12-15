@@ -75,7 +75,7 @@ import {
   isOnMode,
   PREVIEW_WINDOW_MS,
 } from "@repo/contracts";
-import { startOfDay } from "../sail/limits.ts";
+import { startOfDay, type OthersOnMachine } from "../sail/limits.ts";
 import { agentDefaultsFor } from "../sail/runnerOptions.ts";
 import type { ActionResult, Automation, AutomationConfig, Candidate, RunPatch } from "../sail/types.ts";
 import { nowIso } from "../db/database.ts";
@@ -83,7 +83,7 @@ import type { Repos } from "../db/repos/index.ts";
 import type { RunDeleteFacts } from "../db/repos/sailRuns.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
-import { ADOPTED_PREFIX, SAIL_ENGINE_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import { ADOPTED_PREFIX, SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { Services } from "./types.ts";
 import type { WorkPlacesService } from "./workPlaces.ts";
@@ -196,6 +196,11 @@ export interface SailService {
   runsAgents(): boolean;
   /** The agents the other boards of this server have at work, which take the same computer's room (ADR 0033). */
   agentsElsewhere(): number;
+  /**
+   * On a runner with a store for each of several boards (ADR 0037): the machine's limits for all of them and what the
+   * other stores use; null anywhere else, and before the board has sent the limits.
+   */
+  machineShare(at: Date): (OthersOnMachine & { totals: SailLimits }) | null;
   updateEngine(input: UpdateSailEngineInput): SailEngineSettings;
   /** Pause Sail: no new runs start; runs already going finish. */
   setPaused(paused: boolean): SailStatus;
@@ -475,6 +480,8 @@ export function createSailService(
     /** False in the cloud, where an automation that only sometimes uses an agent has to do without. */
     agents?: boolean;
     agentsElsewhere?: () => number;
+    /** On a runner with several boards' stores: what the other stores use of the machine. */
+    othersOnMachine?: (at: Date) => OthersOnMachine;
     notifications: NotificationsService;
     /**
      * An automation just started applying to these projects: its switch went on for them, or Pause Sail was lifted.
@@ -1217,6 +1224,11 @@ export function createSailService(
 
     runsAgents: () => deps.agents !== false,
     agentsElsewhere: () => deps.agentsElsewhere?.() ?? 0,
+    machineShare(at) {
+      if (!deps.othersOnMachine) return null;
+      const totals = SailLimitsSchema.safeParse(repos.settings.get(SAIL_MACHINE_TOTALS_KEY)).data;
+      return totals ? { totals, ...deps.othersOnMachine(at) } : null;
+    },
     updateEngine(input) {
       const current = loadSailEngine(repos);
       const next = SailEngineSettings.safeParse({

@@ -25,6 +25,7 @@ import { AUTOMATIONS } from "../sail/automations/index.ts";
 import { createCheckRuns, customAutomation } from "../sail/custom.ts";
 import { runsFromCloud } from "../sail/placement.ts";
 import type { Automation } from "../sail/types.ts";
+import type { OthersOnMachine } from "../sail/limits.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { createRepoUrls } from "../integrations/gitRemote.ts";
 import { runScript, type RunScript, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
@@ -161,6 +162,8 @@ export interface ServiceDeps {
     /** The server's machines, which work for every board here (ADR 0037). */
     machines?: Pick<SharedMachines, "changedOn" | "ready" | "limitsOf" | "setTotals">;
   };
+  /** On a runner with a store for each of several boards: what the other stores use of the machine (ADR 0037). */
+  othersOnMachine?: (at: Date) => OthersOnMachine;
   /** The repository a folder's `origin` names, read on the spot; a runner uses it for projects made there. */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
 }
@@ -391,6 +394,7 @@ export function createServices(deps: ServiceDeps): Services {
     automations,
     agents: !inCloud,
     ...(shared ? { agentsElsewhere: shared.agentsElsewhere } : {}),
+    ...(deps.othersOnMachine ? { othersOnMachine: deps.othersOnMachine } : {}),
     ...(sharedMachines
       ? {
           sharedLimits: {

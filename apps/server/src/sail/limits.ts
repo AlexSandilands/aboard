@@ -10,6 +10,17 @@ import {
 } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
 
+/**
+ * On a runner with a store for each of several boards (ADR 0037): what the other stores use of the machine. `waiting`
+ * is how many of them have tasks waiting to start, which take turns with this one when the machine is nearly full.
+ */
+export interface OthersOnMachine {
+  active: number;
+  started: number;
+  spendUsd: number;
+  waiting: number;
+}
+
 /** Why an agent run can't start, as the engine holds candidates back. */
 export type AgentHold = "quiet hours" | "concurrency" | "daily run cap" | "daily spend cap";
 
@@ -51,7 +62,30 @@ const holdOf = (limits: SailLimits, usage: Usage, at: Date, zone: string | null 
  */
 export function agentHold(s: Services, engine: SailEngineSettings, at: Date): AgentHold | null {
   const usage = usageAt(s, at);
-  return holdOf(engine, { ...usage, active: usage.active + s.sail.agentsElsewhere() }, at);
+  const own = holdOf(engine, { ...usage, active: usage.active + s.sail.agentsElsewhere() }, at);
+  if (own) return own;
+  const share = s.sail.machineShare(at);
+  if (!share) return null;
+  if (roomOnMachine(share, usage.active) <= 0) return "concurrency";
+  return capHold(share.totals, {
+    active: usage.active + share.active,
+    started: usage.started + share.started,
+    spendUsd: usage.spendUsd + share.spendUsd,
+  });
+}
+
+/**
+ * On a runner with several boards' stores: how many more agents this board may start under the machine's limit for
+ * all of them, with `atWork` its own. While another board has work waiting, a board takes no more than its share of the
+ * machine, so a busy board can't keep a small one waiting; the board with fewer at work goes first. Infinity with no
+ * such limit.
+ */
+export function roomOnMachine(share: (OthersOnMachine & { totals: SailLimits }) | null, atWork: number): number {
+  if (!share) return Number.POSITIVE_INFINITY;
+  const free = share.totals.maxConcurrent - atWork - share.active;
+  if (share.waiting === 0) return Math.max(0, free);
+  const fair = Math.max(1, Math.ceil(share.totals.maxConcurrent / (share.waiting + 1)));
+  return Math.max(0, Math.min(free, fair - atWork));
 }
 
 /** The automations whose T3 runs end once their thread is up, with the agent still at work on the task. */

@@ -9,6 +9,7 @@ import { openDatabase, type Db } from "./db/database.ts";
 import { createRepos } from "./db/repos/index.ts";
 import { instanceIdOf } from "./instance.ts";
 import type { RunnerScope } from "./runner/types.ts";
+import { othersOnMachine } from "./runner/share.ts";
 import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
 import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
@@ -146,6 +147,7 @@ function wire(
   services = createServices({
     db,
     bus,
+    ...(runner ? { othersOnMachine: (at: Date) => othersOnMachine(runner, at) } : {}),
     t3Status: () => integrations.t3Status(),
     attachmentsDir,
     instanceId,

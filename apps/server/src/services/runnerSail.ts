@@ -10,7 +10,7 @@ import {
   type CopiedProject,
   type MachineSailAck,
 } from "@repo/contracts";
-import { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import { SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
 import { GATED_STATE } from "../db/repos/index.ts";
 import type { Core } from "./core.ts";
 import { swapId } from "./workingCopies.ts";
@@ -87,6 +87,8 @@ export function createRunnerSailService(
       for (const setting of wanted) repos.sailSettings.upsert(setting);
 
       repos.settings.set(SAIL_ENGINE_KEY, config.engine);
+      if (config.machineTotals) repos.settings.set(SAIL_MACHINE_TOTALS_KEY, config.machineTotals);
+      else repos.settings.delete(SAIL_MACHINE_TOTALS_KEY);
       repos.settings.set(SAIL_PAUSED_KEY, config.paused);
 
       // Custom automations under the board's ids. One a newer board shaped differently is left out until updated.

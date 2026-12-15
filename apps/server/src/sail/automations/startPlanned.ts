@@ -16,7 +16,7 @@ import { messageOf } from "../../integrations/util.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineAgentHold, machineWorkingAgents, STARTS_AGENTS, type AgentHold } from "../limits.ts";
+import { machineAgentHold, machineWorkingAgents, roomOnMachine, STARTS_AGENTS, type AgentHold } from "../limits.ts";
 import {
   defineAutomation,
   HandedOverError,
@@ -355,14 +355,12 @@ export const startPlanned = defineAutomation({
     if (starts.length === 0) return [...handOvers, ...previewed];
     // The engine's cap counts runs, which for T3 end once the thread starts: leave room for the threads still working.
     const running = services.sail.usage(agentKeys(services), new Date(0).toISOString()).active;
-    return [
-      ...handOvers,
-      ...starts.slice(
-        0,
-        Math.max(0, engine.maxConcurrent - running - workingAgents(services, now) - services.sail.agentsElsewhere()),
-      ),
-      ...previewed,
-    ];
+    const atWork = running + workingAgents(services, now);
+    const room = Math.min(
+      engine.maxConcurrent - atWork - services.sail.agentsElsewhere(),
+      roomOnMachine(services.sail.machineShare(now), atWork),
+    );
+    return [...handOvers, ...starts.slice(0, Math.max(0, room)), ...previewed];
   },
   act: async (candidate, { services, runner, run, config, boardUrl }) => {
     const task = services.tasks.summary(candidate.taskId!);

@@ -1,0 +1,28 @@
+import type { OthersOnMachine } from "../sail/limits.ts";
+import { startOfDay } from "../sail/limits.ts";
+import { agentsAtWork } from "../sail/automations/startPlanned.ts";
+import type { RunnerScope } from "./types.ts";
+
+// The machine's limits hold for every board's store together (ADR 0037): each store's Sail counts what the others use.
+
+/** What the runner's other stores use of the machine now: agents at work, and today's runs and spend. */
+export function othersOnMachine(runner: Pick<RunnerScope, "boardId" | "stores">, at: Date): OthersOnMachine {
+  const others: OthersOnMachine = { active: 0, started: 0, spendUsd: 0, waiting: 0 };
+  for (const store of runner.stores()) {
+    if (store.boardId === runner.boardId) continue;
+    const { sail, tasks } = store.services;
+    const agents = sail
+      .automations()
+      .filter((a) => a.needsAgent)
+      .map((a) => a.key);
+    const today = sail.usage(agents, startOfDay(at));
+    others.active += agentsAtWork(store.services, at);
+    others.started += today.started;
+    others.spendUsd += today.spendUsd;
+    // A board hands a machine only the tasks it is to start: one still Planned there waits for a slot.
+    if (tasks.summaries({ status: "planned" }).some((t) => t.kind !== "epic" && t.archivedAt === null)) {
+      others.waiting += 1;
+    }
+  }
+  return others;
+}

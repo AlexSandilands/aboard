@@ -1,9 +1,23 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FLEET_PAIR_PATH, taskLabel, FLEET_STATUS_PATH, type PairMachineResult } from "@repo/contracts";
+import {
+  DEFAULT_SAIL_ENGINE,
+  FLEET_PAIR_PATH,
+  FLEET_STATUS_PATH,
+  limitsOf,
+  taskLabel,
+  type PairMachineResult,
+  type SailLimits,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
+import { createSettingsRepo } from "../db/repos/settings.ts";
+import { createSql } from "../db/repos/sql.ts";
 import { startServer, type RunningServer } from "../server.ts";
+import { agentHold, roomOnMachine } from "../sail/limits.ts";
+import type { Services } from "../services/types.ts";
+import { SAIL_MACHINE_TOTALS_KEY } from "../services/sailKeys.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 
@@ -37,6 +51,11 @@ async function paired(server: RunningServer): Promise<string> {
   expect(res.status).toBe(200);
   return ((await res.json()) as PairMachineResult).token;
 }
+
+const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+/** The machine's limits for every board, as a board's Sail config leaves them in a store. */
+const setTotals = (ctx: AppContext, totals: SailLimits) =>
+  createSettingsRepo(createSql(ctx.db)).set(SAIL_MACHINE_TOTALS_KEY, totals);
 
 const call = (server: RunningServer, path: string, token?: string) =>
   fetch(`${server.url}${path}`, token ? { headers: { authorization: `Bearer ${token}` } } : {});
@@ -115,5 +134,51 @@ describe("a runner's stores", () => {
     // One updater for the machine.
     expect(store.integrations.runnerHost.updater).toBe(server.ctx.integrations.runnerHost.updater);
     expect(store.services.fleetAuth.pairings()[0]?.board.instanceId).toBe(SERVER.instanceId);
+  });
+
+  it("holds each board's Sail to the machine's limits for all of them, and lets a waiting board take its turn", async () => {
+    const server = await runner();
+    const token = await paired(server);
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
+    const [first, second] = server.contexts().map((ctx) => ctx.services);
+    const totals = { ...limitsOf(DEFAULT_SAIL_ENGINE), maxConcurrent: 2, dailyRunCap: 3 };
+    const at = new Date();
+    // Without the machine's limits (a board that is the server's only one) a store goes by its own alone.
+    expect(second!.sail.machineShare(at)).toBeNull();
+    for (const ctx of server.contexts()) setTotals(ctx, totals);
+    for (const store of [first!, second!]) store.workingCopies.setNumbering("E", 0);
+
+    const start = (store: Services, key: string) => {
+      const task = store.tasks.create({ projectId: store.projects.general().id, title: key });
+      const run = store.sail.record({
+        automation: "review_prs",
+        candidate: { dedupeKey: key, summary: "review", taskId: task.id },
+        dryRun: false,
+      })!;
+      store.sail.start(run.id);
+      return run;
+    };
+    const engine = (store: Services) => ({ ...store.sail.engine(), maxConcurrent: 2 });
+
+    // One agent on the first board: the second still has room, and the machine one slot.
+    const one = start(first!, "one");
+    expect(second!.sail.machineShare(at)).toMatchObject({ active: 1, started: 1, waiting: 0 });
+    expect(agentHold(second!, engine(second!), at)).toBeNull();
+    // Both slots taken across the two: neither starts another, though each board's own limit has room.
+    const two = start(second!, "two");
+    expect(agentHold(first!, engine(first!), at)).toBe("concurrency");
+    expect(agentHold(second!, engine(second!), at)).toBe("concurrency");
+
+    // With one slot free and the second board's task waiting, the first, already at its share, leaves it to the second.
+    second!.sail.finish(two.id, { status: "succeeded", summary: "done" });
+    second!.tasks.create({ projectId: second!.projects.general().id, title: "Waiting", status: "planned", plan });
+    expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(0);
+    expect(roomOnMachine(second!.sail.machineShare(at), 0)).toBe(1);
+
+    // The day's runs count across the boards too: three started, the machine's cap.
+    first!.sail.finish(one.id, { status: "succeeded", summary: "done" });
+    const three = start(first!, "three");
+    first!.sail.finish(three.id, { status: "succeeded", summary: "done" });
+    expect(agentHold(second!, engine(second!), at)).toBe("daily run cap");
   });
 });
