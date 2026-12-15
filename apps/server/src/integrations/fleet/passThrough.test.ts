@@ -225,6 +225,28 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect((link as { ref: { tmux?: string } }).ref.tmux).toBeUndefined();
   });
 
+  it("changes a task handed to this machine on its copy here, which reaches Cortex by itself", async () => {
+    const { cortex, runner, machine, services, project, agent } = await working();
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Handed over", plan }));
+    await cortex.ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    const here = runner.ctx.services;
+    expect(here.workingCopies.role(task.id)).toBe("held");
+
+    expect(await agent.call("update_step", { task: task.id, step: "1.1", status: "in_progress" })).toMatchObject({
+      isError: false,
+    });
+    // Changed here first, as the work on it reads this copy; Cortex has it with the machine's log.
+    expect(here.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("in_progress");
+    await until(() => expect(services.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("in_progress"));
+
+    // A call that also names a task the machine doesn't hold is Cortex's.
+    const other = asOwner(() => services.tasks.create({ projectId: project.id, title: "Elsewhere", plan }));
+    const epic = await agent.call("create_epic", { projectId: project.id, title: "Both", tasks: [task.id, other.id] });
+    expect(epic.isError).toBe(false);
+    expect(services.tasks.summary(other.id).parent).not.toBeNull();
+  });
+
   it("is refused while Cortex can't be reached, saying where and since when, and nothing waits", async () => {
     const { cortex, agent, services, project } = await working();
     const before = services.tasks.summaries({}).length;

@@ -404,10 +404,33 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     }
   };
 
+  /**
+   * Whether every task the call names is one this machine holds: one handed to it to work on. Its copy is changed
+   * here, as before, and reaches Cortex with the machine's log; the work on it (its review loop, its sessions) reads
+   * that copy. Until held copies go for good (ADR 0042), the rest of the board is Cortex's.
+   */
+  const heldHere = (args: Args): boolean => {
+    const refs = taskRefs(args);
+    return (
+      refs.length > 0 &&
+      refs.every((ref) => {
+        try {
+          return services.workingCopies.role(services.tasks.resolveId(ref)) === "held";
+        } catch {
+          return false;
+        }
+      })
+    );
+  };
+
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
-  server.registerTool = ((name: string, config: { inputSchema?: unknown }) =>
-    // A tool with no input is called with only the request's extras.
-    register(name, config, (args: Args) =>
-      passOn(name, config.inputSchema ? (args ?? {}) : {}),
-    )) as typeof server.registerTool;
+  type Handler = (args: Args, extra: unknown) => CallToolResult | Promise<CallToolResult>;
+  server.registerTool = ((name: string, config: { inputSchema?: unknown }, handler: Handler) =>
+    register(name, config, (args: Args, extra: unknown) => {
+      // A tool with no input is called with only the request's extras, and names no task.
+      if (!config.inputSchema) return passOn(name, {});
+      const input = args ?? {};
+      if (!BOARD_ONLY_TOOLS.has(name) && heldHere(input)) return handler(input, extra);
+      return passOn(name, input);
+    })) as typeof server.registerTool;
 }
