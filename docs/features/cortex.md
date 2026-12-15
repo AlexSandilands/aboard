@@ -54,7 +54,7 @@ in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choi
 1. Opening any page sends a browser that isn't signed in to `/auth`, the sign-in screen. The server writes it itself, as
    everything of the web app needs a session. Its button goes to `/auth/sign-in`, which starts the provider's way:
    a redirect provider gets a fresh state, a PKCE challenge and (OpenID Connect) a nonce, kept for ten minutes in a
-   signed cookie; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is.
+   signed cookie that says when it was set, so a copy is no good after them either; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is.
 2. The browser comes back: to `/auth/callback` from a redirect provider, whose code is traded for the account, or from
    the passkey page with the passkey's answer. The state has to be the one this browser set out with. An account has to
    have a verified address, and it has to be the owner's.
@@ -108,7 +108,8 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
   (`/auth/passkey.js`, `http/passkeyScript.ts`, no package), which asks the browser for any passkey of this site and
   posts the answer. The server checks it against the cookie's challenge, the public address (origin and RP ID, the host
   name a passkey is bound to), the stored key and its counter; a counter that went back is refused, as a copied
-  authenticator would send it. Only these pages run a script: their CSP adds `script-src 'self'` and nothing else.
+  authenticator would send it. Each challenge is answered once (remembered in memory for its ten minutes), so a copied
+  cookie and answer can't sign in again with a passkey that keeps no counter. Only these pages run a script: their CSP adds `script-src 'self'` and nothing else.
 - **The first passkey: a setup link.** On the server's computer, `<id>-server sign-in setup` (in the image,
   `node /app/entrypoint.mjs sign-in setup`) writes a one-time code into `server.sqlite` and prints
   `<public address>/auth/passkey/new#code=…`. The code is after `#`, so no request carries it and no proxy logs it; the
@@ -154,7 +155,9 @@ to the callback signs nobody else in. Tailscale can't ask the owner to sign in a
   `max_age=0`. Not `prompt=login`, which Google refuses.
 - The code is traded with the client secret (Basic, or in the body for a provider that takes only that). The ID token's
   signature is checked against the provider's keys (read again once for a key id it doesn't know), with its issuer,
-  audience (the client ID), expiry and the cookie's nonce; `azp` has to be ours when it names several audiences.
+  audience (the client ID), expiry and the cookie's nonce; `azp` has to be ours when it names several audiences. An
+  `auth_time` more than ten minutes old means the provider didn't ask again, and is refused; one it leaves out can't be
+  checked.
 - The account is its `email`, which has to be verified (`email_verified`). One without an email asks the user to let the
   app have the `email` scope. The owner is `OWNER_EMAIL`.
 
@@ -423,7 +426,7 @@ earlier time, several boards and a bucket from before there were several, and ba
 The container starts `src/entrypoint.ts`, which
 
 1. fills in the environment (`src/hosting.ts`): data in `/data`, `BIND=public`, and on Railway the proxy, the port in
-   `PORT`, the volume's path and the redirect URL from `RAILWAY_PUBLIC_DOMAIN`. What is set by hand wins, and a blank
+   `PORT`, the volume's path and `PUBLIC_URL` from `RAILWAY_PUBLIC_DOMAIN` (not beside a `WORKOS_REDIRECT_URL` set by hand, which names the address itself). What is set by hand wins, and a blank
    variable counts as unset;
 2. takes over the volume, which hosts mount as root's, and runs as `node` from then on;
 3. with a bucket set, writes Litestream's config outside the volume and [brings back](#several-boards) every board the

@@ -23,6 +23,8 @@ const validation = (message: string) => new AppError("VALIDATION", message);
 
 /** How long a setup link works: long enough to open it on another device, short enough not to be found later. */
 export const SETUP_CODE_MS = 30 * 60 * 1000;
+/** How long a sign-in's challenge could be answered: the signing-in cookie that carries it lasts ten minutes. */
+const CHALLENGE_MS = 10 * 60 * 1000;
 
 /** What a ceremony checks the browser's answer against: this server's address, and the challenge it gave. */
 export interface Ceremony {
@@ -86,6 +88,8 @@ export function createPasskeysService(
 ): PasskeysService {
   const { passkeys: repo, write } = core.server;
   const now = () => core.now().toISOString();
+  /** Challenges answered, until they could no longer be: a signing-in cookie lasts ten minutes. */
+  const spent = new Map<string, number>();
 
   const find = (id: string): PasskeyRecord => {
     const record = repo.get(id);
@@ -157,6 +161,12 @@ export function createPasskeysService(
       }),
 
     async authenticate(response, { origin, challenge }) {
+      // Each challenge is answered once: a copied signing-in cookie and answer can't sign in again while the cookie
+      // lasts, even with a passkey that keeps no counter.
+      const at = core.now().getTime();
+      for (const [spentOne, until] of spent) if (until < at) spent.delete(spentOne);
+      if (spent.has(challenge)) throw validation("This sign-in was used already: start again");
+      spent.set(challenge, at + CHALLENGE_MS);
       const record = repo.byCredential(response.id);
       if (!record) throw validation("That passkey isn't one of this server's");
       let verified;
@@ -179,9 +189,9 @@ export function createPasskeysService(
         throw validation(`The passkey didn't verify: ${error instanceof Error ? error.message : "unreadable"}`);
       }
       if (!verified.verified) throw validation("The passkey didn't verify");
-      const at = now();
-      write(() => repo.used(record.id, verified.authenticationInfo.newCounter, at));
-      return passkeyOf({ ...record, lastUsedAt: at });
+      const usedAt = now();
+      write(() => repo.used(record.id, verified.authenticationInfo.newCounter, usedAt));
+      return passkeyOf({ ...record, lastUsedAt: usedAt });
     },
 
     rename(id, name) {

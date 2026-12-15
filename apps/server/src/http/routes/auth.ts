@@ -228,7 +228,19 @@ export function createSignInFlow({
         await setSigningInCookie(c, signIn.cookieSecret, { state, codeVerifier, nonce, ...pending });
         const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
         const redirectUrl = `${origin()}${SIGN_IN_CALLBACK_PATH}`;
-        return c.redirect(await provider.authorizationUrl({ state, codeChallenge, nonce, redirectUrl }));
+        try {
+          return c.redirect(await provider.authorizationUrl({ state, codeChallenge, nonce, redirectUrl }));
+        } catch (error) {
+          // OpenID Connect reads where to send the browser from the provider, which may be down or misnamed.
+          console.warn(scrub(`[sign-in] couldn't start a sign-in: ${messageOf(error)}`));
+          return page(
+            c,
+            502,
+            "Couldn't sign in",
+            "The sign-in service couldn't be reached. The server's log says why.",
+            `<a class="button primary" href="${SIGN_IN_PAGE_PATH}">Try again</a>`,
+          );
+        }
       }
     }
   };

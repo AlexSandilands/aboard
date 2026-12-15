@@ -9,6 +9,8 @@ import type { RedirectSignIn, SignedInAccount } from "./types.ts";
 const TIMEOUT_MS = 15_000;
 /** How far apart this server's clock and the provider's may be. */
 const CLOCK_TOLERANCE_S = 60;
+/** The most time a sign-in may take at the provider: the signing-in cookie that waits for it lasts ten minutes. */
+const SIGN_IN_S = 10 * 60;
 
 const Discovery = z.object({
   issuer: z.string(),
@@ -165,6 +167,15 @@ export function createOidcProvider(
       // Given to another app as well, it has to say this one is the one it was given to (OpenID Connect Core 3.1.3.7).
       if (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== clientId) {
         throw new Error("The provider's ID token was given to another app");
+      }
+      // Asked with `max_age=0`, a provider says when the owner signed in (Core 3.1.2.1). One that signed them in long
+      // before this sign-in began didn't ask again, as a connecting app's fresh sign-in needs. A provider that leaves
+      // it out can't be checked, and is taken at its word.
+      if (typeof claims.auth_time === "number") {
+        const age = Math.floor(Date.now() / 1000) - claims.auth_time;
+        if (age > SIGN_IN_S + CLOCK_TOLERANCE_S) {
+          throw new Error("The provider signed in with an earlier sign-in instead of asking again (auth_time)");
+        }
       }
       if (typeof claims.email !== "string") {
         throw new Error("The provider's ID token has no email: allow the app the email scope");

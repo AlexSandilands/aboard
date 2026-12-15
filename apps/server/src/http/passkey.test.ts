@@ -229,6 +229,27 @@ describe("signing in with a passkey", () => {
     expect(second.cookies.size).toBe(0);
   });
 
+  it("refuses an answer brought back with a copy of the cookie it was made for", async () => {
+    const { h, authenticator } = await withPasskey();
+    const first = browserOf(h);
+    // A passkey that keeps no counter (many synced ones report 0), so the counter can't tell a replay.
+    const answer = authenticator.get(await signInOptions(first), ORIGIN, { counter: 0 });
+    const copy = browserOf(h);
+    for (const [name, value] of first.cookies) copy.cookies.set(name, value);
+    expect((await first.request(PASSKEY_PATH, form({ response: JSON.stringify(answer) }))).status).toBe(302);
+    // The same challenge and the same answer, from somebody who copied both: the challenge is spent.
+    expect((await copy.request(PASSKEY_PATH, form({ response: JSON.stringify(answer) }))).status).toBe(403);
+  });
+
+  it("refuses a signing-in cookie more than ten minutes old, even a copy a browser didn't drop", async () => {
+    const { h, authenticator } = await withPasskey();
+    const browser = browserOf(h);
+    const answer = authenticator.get(await signInOptions(browser), ORIGIN);
+    const later = Date.now() + 11 * 60 * 1000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    expect((await browser.request(PASSKEY_PATH, form({ response: JSON.stringify(answer) }))).status).toBe(400);
+  });
+
   it("refuses a counter that went back, which is what a copied authenticator looks like", async () => {
     const { h, authenticator } = await withPasskey();
     expect((await signIn(browserOf(h), authenticator)).status).toBe(302);

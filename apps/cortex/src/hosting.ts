@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { SIGN_IN_CALLBACK_PATH, brandEnv } from "@repo/contracts";
+import { brandEnv } from "@repo/contracts";
 import {
   boardInBucket,
   boardsBucketPath,
@@ -38,9 +38,10 @@ export function serverEnv(env: Env): Env {
     BIND: "public",
     PORT: read(env, "PORT"),
     PROXY: read(env, "RAILWAY_PROJECT_ID") && "railway",
-    // Not beside a redirect URL set by hand, which may name another address of the server, and gives it its own.
+    // Not beside a redirect URL set by hand, which may name another address of the server, and gives it its own. No
+    // redirect URL by default: WorkOS's comes from this address, and one of Railway's own would refuse a `PUBLIC_URL`
+    // set by hand for a domain of the user's.
     PUBLIC_URL: domain && !read(env, brandEnv("WORKOS_REDIRECT_URL")) ? `https://${domain}` : undefined,
-    WORKOS_REDIRECT_URL: domain && `https://${domain}${SIGN_IN_CALLBACK_PATH}`,
   };
   const set = Object.entries(defaults).map(([key, value]) => {
     const name = brandEnv(key);
