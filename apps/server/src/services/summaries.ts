@@ -138,15 +138,17 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const holds = repos.holds.forTasks(ids);
   const waiting = holds.size > 0 ? repos.holds.waitingFor([...holds.keys()]) : new Map<string, number>();
   const machines = new Map(holds.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
+  // A cloud board's Any machine picks and the epics' own Run on, read once for every task (ADR 0039).
+  const picks = new Map(repos.inCloud ? repos.machinePicks.all().map((p) => [p.taskId, p]) : []);
+  const parentIds = repos.inCloud ? [...new Set(records.flatMap((r) => (r.parentId ? [r.parentId] : [])))] : [];
+  const epicRunOns = new Map(repos.tasks.getMany(parentIds).map((e) => [e.id, e.runOn]));
   // Machines a task was taken back from while away, until they let go of their copy (fleet.md#taking-a-task-back).
   const lost = repos.holds.lostForTasks(ids);
   const fleet = new Map(lost.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
   const lettingGoOf = (taskId: string): TaskLettingGo[] =>
     (lost.get(taskId) ?? []).flatMap((l) => {
       // One that lost a task on Any machine before its go-ahead started nothing on it (ADR 0039).
-      const machine = repos.machinePicks.get(taskId)?.dropped.includes(l.machineId)
-        ? undefined
-        : fleet.get(l.machineId);
+      const machine = picks.get(taskId)?.dropped.includes(l.machineId) ? undefined : fleet.get(l.machineId);
       return machine ? [{ machineId: machine.id, machineName: machine.name, since: l.lostAt }] : [];
     });
   // An epic's archive, delete or move waiting for held tasks of it, grouped by what was asked together.
@@ -200,19 +202,20 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       const project = projects.get(r.projectId);
       // Without a repository Sail doesn't start it anywhere, so a machine wouldn't help.
       if (!project?.repository || holds.has(r.id)) return [];
-      const epicRunOn = r.parentId ? (repos.tasks.get(r.parentId)?.runOn ?? null) : null;
+      const epicRunOn = r.parentId ? (epicRunOns.get(r.parentId) ?? null) : null;
       const { machineId, any } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id), epicRunOn);
       return machineId === null && !any ? [[r.id, r.statusChangedAt] as const] : [];
     }),
   );
 
+  const named = new Map(picks.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
   /** A cloud board's: the epic's choice the task follows, and the machine picked for it on Any machine (ADR 0039). */
   const cloudPlace = (record: TaskRecord): Pick<TaskSummary, "epicRunOn" | "machinePick"> => {
-    const epic = record.parentId ? repos.tasks.get(record.parentId) : null;
-    const pick = record.kind === "epic" ? null : repos.machinePicks.get(record.id);
-    const nameOf = (id: string) => repos.fleet.get(id)?.name ?? "a machine that was removed";
+    const epicRunOn = record.parentId ? epicRunOns.get(record.parentId) : undefined;
+    const pick = record.kind === "epic" ? null : (picks.get(record.id) ?? null);
+    const nameOf = (id: string) => named.get(id)?.name ?? "a machine that was removed";
     return {
-      ...(epic ? { epicRunOn: epic.runOn } : {}),
+      ...(epicRunOn !== undefined ? { epicRunOn } : {}),
       ...(pick
         ? {
             machinePick: {

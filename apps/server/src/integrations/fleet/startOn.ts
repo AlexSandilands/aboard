@@ -55,6 +55,7 @@ export async function handOverAtStart(
   const begins =
     run.automation === SAIL_START_PLANNED || (run.automation === SAIL_TASK_SESSIONS && !services.sail.runsAgents());
   if (!begins || !run.taskId || run.dryRun) return null;
+  const taskId = run.taskId;
   if (services.holds.get(run.taskId)) return null;
   const where = taskRunsOn(services, run.taskId);
   // On Any machine, the machine is picked now, with the latest word of each (ADR 0039). None can take it: the task
@@ -64,19 +65,29 @@ export async function handOverAtStart(
   const machineId = picked?.machineId ?? where.machineId;
   if (!machineId) return null;
   const machineName = picked?.name ?? where.machineName ?? services.fleet.get(machineId).name;
-  if (picked)
-    services.machinePicks.picked(run.taskId, { id: machineId, name: machineName }, picked.reason, {
-      actor: START_ACTOR,
-    });
   const sail = runsSail(machineId) !== false;
   const handOverKey = `${HANDOVER_KEY_PREFIX}${run.taskId}:${run.id}`;
+  // Recorded only once this start is the one handing the task over: one that lost the race leaves the winner's pick.
+  let recorded = false;
   try {
     await sync.handOver(run.taskId, machineId, START_ACTOR, {
       forRun: run.id,
       ...(sail ? { onHeld: () => void services.sail.rekey(run.id, handOverKey) } : {}),
+      ...(picked
+        ? {
+            owned: () => {
+              services.machinePicks.picked(taskId, { id: machineId, name: machineName }, picked.reason, {
+                actor: START_ACTOR,
+              });
+              recorded = true;
+            },
+          }
+        : {}),
     });
   } catch (error) {
     if (!picked) throw error;
+    // Another start took it first: what it says is why this one waits.
+    if (!recorded) throw new MachineWaitError(messageOf(error));
     // The next pass picks again, this machine too if it can take the task by then.
     services.machinePicks.failed(run.taskId, machineId);
     throw new MachineWaitError(`${machineName} couldn't take it (${messageOf(error)}); the board picks again`);

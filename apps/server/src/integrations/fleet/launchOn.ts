@@ -346,6 +346,19 @@ export function createLaunchHandOver(deps: {
     return result(left, state.branch);
   };
 
+  /**
+   * A session started on a task its picked machine holds and hasn't started yet: the user's start is the go-ahead,
+   * given here before the launch is sent, so the board can't also take the task back and pick again once the session
+   * is going (ADR 0039). Refused when the board already took it back.
+   */
+  const goAheadForHolder = (taskId: string): void => {
+    const s = deps.services();
+    const holder = s.holds.get(taskId)?.machineId;
+    if (!holder || !s.machinePicks.mustAsk(taskId, holder)) return;
+    const said = s.machinePicks.goAhead(taskId, holder);
+    if (!said.given) throw new AppError("CONFLICT", said.why);
+  };
+
   /** Takes the task back after a launch there failed: asked first, by force when the machine doesn't answer. */
   const takeBack = async (taskId: string, machineName: string, actor: string): Promise<boolean> => {
     try {
@@ -394,27 +407,35 @@ export function createLaunchHandOver(deps: {
       const picked = pickNow(taskId);
       assertPicked(taskId, picked);
       const machine = picked?.machineId ? { id: picked.machineId, name: picked.name } : target(taskId);
-      if (!machine) return launch();
+      if (!machine) {
+        goAheadForHolder(taskId);
+        return launch();
+      }
       // Marked first: a check that waits must not let a second launch past the guard above.
       launching.set(taskId, "launch");
       try {
         await validate?.();
         checkMachine(deps.services().tasks.summary(taskId), machine, kind);
-        // The user's own start: the machine needs no go-ahead for it.
-        if (picked?.machineId) {
-          deps.services().machinePicks.picked(taskId, machine, picked.reason, { goAhead: true, actor });
-        }
+        // The user's own start: the machine needs no go-ahead for it. Recorded only once this launch is the one handing
+        // the task over, so one that lost the race to Sail leaves Sail's pick as it is.
+        let recorded = false;
+        const reason = picked?.machineId ? picked.reason : null;
+        const owned = () => {
+          if (reason === null) return;
+          deps.services().machinePicks.picked(taskId, machine, reason, { goAhead: true, actor });
+          recorded = true;
+        };
         // Alone: if the launch fails the task comes back, and what it blocks shouldn't be left there without it.
         await deps
           .sync()
-          .handOver(taskId, machine.id, actor, { alone: true })
+          .handOver(taskId, machine.id, actor, { alone: true, owned })
           .catch((error: unknown) => {
-            if (picked) deps.services().machinePicks.failed(taskId, machine.id);
+            if (recorded) deps.services().machinePicks.failed(taskId, machine.id);
             throw error;
           });
         const launched = await launch().catch(async (error: unknown) => {
           const back = await tookBack(taskId, machine, actor, error);
-          if (picked) deps.services().machinePicks.failed(taskId, machine.id);
+          if (recorded) deps.services().machinePicks.failed(taskId, machine.id);
           throw back;
         });
         await deps.sync().handOverDependents(taskId, machine.id, actor);

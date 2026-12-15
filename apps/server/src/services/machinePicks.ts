@@ -1,5 +1,6 @@
 import { taskLabel } from "@repo/contracts";
 import type { MachinePickRecord } from "../db/repos/machinePicks.ts";
+import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
 
 // The machine a cloud board picked for a task on Any machine, and the go-ahead that machine asks for before it first
@@ -28,7 +29,8 @@ export interface MachinePicksService {
   standing(taskId: string): StandingPick | null;
   /**
    * Records the machine picked for the task as its hand-over begins, with why, in the Logbook. `goAhead`: the start is
-   * the user's own, so the machine needs to ask nothing.
+   * the user's own, so the machine needs to ask nothing. Refused once a machine holds the task: another start handed it
+   * over first, and its pick stands.
    */
   picked(
     taskId: string,
@@ -75,6 +77,12 @@ export function createMachinePicksService(core: Core): MachinePicksService {
 
     picked(taskId, machine, reason, opts = {}) {
       core.write((fx) => {
+        const hold = repos.holds.get(taskId);
+        if (hold) {
+          const task = repos.tasks.get(taskId);
+          const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
+          throw new AppError("CONFLICT", `${task ? taskLabel(task) : "The task"} is already with ${holder}`);
+        }
         const before = repos.machinePicks.get(taskId);
         const at = core.now().toISOString();
         const again = (before?.dropped.length ?? 0) > 0;

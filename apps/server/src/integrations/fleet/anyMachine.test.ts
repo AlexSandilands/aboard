@@ -292,6 +292,39 @@ describe("Any machine when the user starts a session", () => {
     expect(processes.started.length).toBeLessThanOrEqual(1);
   });
 
+  it("leaves the pick Sail made as it is when the user's session loses the race to hand the task over", async () => {
+    const { board, runner, task, start, startSession } = await setup();
+    // The session's checks are still going when Sail's start hands the task over.
+    const results = await Promise.allSettled([startSession(), start()]);
+    const hold = board.services.holds.get(task.id);
+    expect(hold).not.toBeNull();
+    const standing = board.services.machinePicks.standing(task.id);
+    expect(standing?.machineId).toBe(hold!.machineId);
+    // Whoever won, the machine is told to ask exactly when the board hasn't given the go-ahead.
+    expect(runner.services.workingCopies.asksGoAhead(task.id)).toBe(standing?.goAheadAt === null);
+    // Sail won exactly when the session was refused: then the machine still has to ask.
+    expect(standing?.goAheadAt === null).toBe(results[0].status === "rejected");
+    const picks = board.db
+      .prepare("SELECT count(*) AS n FROM logbook_entries WHERE task_id = ? AND type = 'machine_picked'")
+      .get(task.id) as { n: number };
+    expect(picks.n).toBe(1);
+  });
+
+  it("gives the go-ahead when the user starts a session on a task Sail handed over, so a drop-out can't pick again", async () => {
+    const { board, machine, task, start, startSession, processes } = await setup();
+    const s = board.services;
+    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
+    await start();
+    expect(s.machinePicks.mustAsk(task.id, machine.id)).toBe(true);
+    await startSession();
+    expect(processes.started.length).toBe(1);
+    expect(s.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();
+    // Its agent may be at work there: it stays, flagged, with Sail off (ADR 0028), and isn't picked again.
+    s.disconnects.disconnected(machine.id);
+    expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+    expect(s.tasks.summary(task.id).sail).toBe(false);
+  });
+
   it("says why when no machine can take the task, and hands nothing over", async () => {
     const { board, task, link, startSession, processes } = await setup();
     await link(false);

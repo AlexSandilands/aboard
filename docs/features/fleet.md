@@ -1392,7 +1392,14 @@ never starts it alongside another:
   it says yes again, so a lost answer costs nothing.
 - **A start the user makes from the board** records the pick with its go-ahead at once: the board picked and handed it
   over in the same request. A hand-over or launch that fails clears the pick (`machinePicks.failed`), so the next start
-  picks again.
+  picks again. A session started on a task Sail already handed to its picked machine, which hasn't asked yet, gives the
+  go-ahead before the launch is sent (`launchOn.around`), so the board can't also take it back and pick again once that
+  session is going.
+- **One pick per hand-over.** A pick is recorded only by the start that owns the hand-over (`HandOverOptions.owned`,
+  called once `handOver`'s guard is passed), and never for a task a machine already holds: when Sail and the user start
+  the task at once, the one that loses the race leaves the winner's pick, and the go-ahead it asks for, as they are.
+- **Holding it again.** A machine that lost the task before its go-ahead is spared the wait for its copy
+  (`lettingGo`) only until it holds the task again, picked or not: a later loss there is waited for as any is.
 
 #### A picked machine that drops out
 

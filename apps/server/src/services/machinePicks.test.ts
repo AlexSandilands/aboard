@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ANY_MACHINE } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
 
@@ -69,5 +70,41 @@ describe("a machine pick across a restart", () => {
     expect(t.disconnects.disconnected(engine.id)).toBe(true);
     expect(t.holds.get(first!.id)).toMatchObject({ machineId: engine.id });
     after.db.close();
+  });
+
+  it("forgets that a machine lost the task before its go-ahead once it holds it again, or is replaced", () => {
+    const h = cloud(":memory:");
+    const s = h.services;
+    const repos = createRepos(h.db);
+    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const engine = s.fleet.add({ instanceId: randomUUID(), name: "engine", routes: ROUTES });
+    const task = asOwner(() => {
+      const created = s.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN });
+      s.tasks.setRunOn(created.id, ANY_MACHINE, "user");
+      return created;
+    });
+    const handTo = (machineId: string) => {
+      const sent = s.holds.prepare(task.id, machineId, null);
+      s.holds.confirm(task.id, machineId, sent.state, 0, "user");
+    };
+    s.machinePicks.picked(task.id, engine, "the most free slots (2)");
+    handTo(engine.id);
+    s.disconnects.disconnected(engine.id);
+    expect(s.machinePicks.get(task.id)?.dropped).toEqual([engine.id]);
+    // Its copy is gone; the user pins the task to engine and it goes there, not picked.
+    repos.holds.deleteLost(task.id, engine.id);
+    asOwner(() => s.tasks.setRunOn(task.id, engine.id, "user"));
+    s.disconnects.reconnected(engine.id);
+    handTo(engine.id);
+    // A later loss there is waited for, as one with an agent that may be at work.
+    expect(s.machinePicks.get(task.id)?.dropped).toEqual([]);
+    expect(s.machinePicks.lostBeforeGoAhead(task.id, engine.id)).toBe(false);
+
+    // A machine whose install was replaced keeps what the board knows of it under its new id.
+    repos.machinePicks.put({ ...s.machinePicks.get(task.id)!, dropped: [engine.id, "other"] });
+    const fresh = s.fleet.add({ instanceId: randomUUID(), name: "engine-new", routes: ROUTES });
+    repos.fleet.give(engine.id, fresh.id);
+    expect(s.machinePicks.get(task.id)?.dropped).toEqual([fresh.id, "other"]);
+    h.db.close();
   });
 });

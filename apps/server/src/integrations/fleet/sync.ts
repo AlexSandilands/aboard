@@ -133,6 +133,12 @@ export interface HandOverOptions {
   alone?: boolean;
   /** Called once the board holds the task, before anything else is awaited. */
   onHeld?: () => void;
+  /**
+   * Called once this hand-over is the only one of the task going on, before anything is awaited or sent; what it throws
+   * refuses the hand-over. Any machine's pick is recorded here, so a start that loses the race to hand the task over
+   * never writes over the pick of the one that won (ADR 0039).
+   */
+  owned?: () => void;
 }
 
 export interface FleetSync {
@@ -733,6 +739,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     }
     handing.add(taskId);
     try {
+      opts.owned?.();
       return await handOverNow(task, machineId, actor, opts);
     } finally {
       handing.delete(taskId);

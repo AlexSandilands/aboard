@@ -599,6 +599,12 @@ export function createHoldsService(
         }
         if (opts.forked) holds.setForked(taskId);
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString(), afterLogId: head });
+        // Holding it again (pinned or reassigned there, not picked), it is no longer one that lost it before the
+        // go-ahead: a later loss there is waited for as any is (ADR 0039).
+        const pick = repos.machinePicks.get(taskId);
+        if (pick?.dropped.includes(machineId)) {
+          repos.machinePicks.put({ ...pick, dropped: pick.dropped.filter((id) => id !== machineId) });
+        }
         // Kept once the task is back, so the card still says where it ran. A task that was reassigned also runs there
         // from now on, whatever was chosen before.
         repos.tasks.update({ ...task, ranOn: ranOnOf(machine), ...(from ? { runOn: machine.id } : {}) });
