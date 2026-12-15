@@ -125,7 +125,10 @@ describe("the first passkey, with a setup link", () => {
     expect(added.status).toBe(302);
     expect(added.headers.get("location")).toBe(`${ORIGIN}/`);
     expect(await (await browser.request(SESSION_PATH)).json()).toMatchObject({ owner: true, signIn: "passkey" });
-    expect(h.services.passkeys.list()).toEqual([expect.objectContaining({ name: "MacBook", lastUsedAt: null })]);
+    // It signed this browser in, so it has been used.
+    expect(h.services.passkeys.list()).toEqual([
+      expect.objectContaining({ name: "MacBook", lastUsedAt: expect.any(String) }),
+    ]);
   });
 
   it("works once", async () => {
@@ -276,6 +279,8 @@ describe("the owner's passkeys in Settings", () => {
     expect(added.headers.get("location")).toBe(`${ORIGIN}/settings/integrations`);
     const list = (await (await owner.request(PASSKEYS_PATH)).json()) as PasskeyList;
     expect(list.passkeys.map((p) => p.name)).toEqual(["Test key", "Phone"]);
+    // Added, not signed in with: this browser was signed in already.
+    expect(list.passkeys.find((p) => p.name === "Phone")?.lastUsedAt).toBeNull();
   });
 
   it("renames and revokes them, but never the last", async () => {

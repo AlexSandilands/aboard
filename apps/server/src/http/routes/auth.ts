@@ -107,8 +107,9 @@ ul{margin:0 0 1.25rem;padding-left:1.1rem;color:light-dark(#5c5c63,#a5a5ad)}li{m
 strong{color:light-dark(#1c1c1f,#ececee);font-weight:600}.note{font-size:13px}.where{overflow-wrap:anywhere}
 label{display:block;margin:0 0 .25rem;font-size:13px;color:light-dark(#5c5c63,#a5a5ad)}
 input{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.5rem .6rem;border-radius:.5rem;border:1px solid light-dark(#d4d4d8,#3d3d42);background:transparent;color:inherit;font:inherit}
-button:disabled{opacity:.5;cursor:default}.status{min-height:1.25rem;margin:.5rem 0 0}
+button:disabled{opacity:.5;cursor:default}.status{margin:.75rem 0 0}.status:empty{display:none}
 .tag{display:inline-block;margin-left:.35rem;padding:0 .4rem;border-radius:.3rem;font-size:12px;background:light-dark(#efeff1,#2b2b2f);color:light-dark(#5c5c63,#a5a5ad)}
+main>:last-child{margin-bottom:0}
 </style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>${actions}</main></body></html>`,
     status,
   );

@@ -125,6 +125,7 @@ export function createPasskeysService(
       }
       if (!verified.verified) throw validation("The new passkey didn't verify");
       const { credential } = verified.registrationInfo;
+      const at = now();
       const record: PasskeyRecord = {
         id: randomUUID(),
         credentialId: credential.id,
@@ -132,8 +133,9 @@ export function createPasskeysService(
         counter: credential.counter,
         transports: (credential.transports ?? []).filter((t: string) => TRANSPORTS.has(t)),
         name,
-        createdAt: now(),
-        lastUsedAt: null,
+        createdAt: at,
+        // A setup link signs the browser in with the passkey it adds, so that counts as its first use.
+        lastUsedAt: setupCode === undefined ? null : at,
       };
       write(() => {
         if (setupCode !== undefined && !repo.takeSetupCode(sha256(setupCode), now())) {

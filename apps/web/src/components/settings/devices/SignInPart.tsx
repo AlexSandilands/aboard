@@ -14,7 +14,7 @@ import { passkeyFacts, signInView } from "./devices.logic";
 export function SignInPart({ kind }: { kind: SignInKind }) {
   const view = signInView(kind);
   return (
-    <Part title="Sign-in">
+    <Part id="integrations.devices.sign-in" title="Sign-in">
       <p className="text-sm">
         <strong className="font-medium">{view.title}.</strong>{" "}
         <span className="text-muted-foreground">{view.text}</span>
