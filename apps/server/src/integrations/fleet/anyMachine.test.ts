@@ -277,6 +277,21 @@ describe("Any machine when the user starts a session", () => {
     expect(runner.services.workingCopies.asksGoAhead(task.id)).toBe(false);
   });
 
+  it("hands the task to one machine only when Sail and the user start it at once", async () => {
+    const { board, task, start, startSession, processes, addSpare } = await setup();
+    await addSpare();
+    const results = await Promise.allSettled([start(), startSession()]);
+    // The second is refused while the first hands the task over, rather than picking a machine of its own.
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(String(refused.reason)).toMatch(/already (being handed over|starting)/);
+    const hold = board.services.holds.get(task.id);
+    expect(hold).not.toBeNull();
+    // The pick that stands is the holder's, and the session (if it started) is there too.
+    expect(board.services.machinePicks.standing(task.id)?.machineId).toBe(hold!.machineId);
+    expect(processes.started.length).toBeLessThanOrEqual(1);
+  });
+
   it("says why when no machine can take the task, and hands nothing over", async () => {
     const { board, task, link, startSession, processes } = await setup();
     await link(false);
