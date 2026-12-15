@@ -1415,7 +1415,28 @@ const serverOptions = (): ServerOptions => ({
     else void refreshBoards();
     refreshTrayMenu();
   },
+  onServerMoved(url) {
+    server = null;
+    serverSetup = null;
+    ownsServer = false;
+    void followMovedServer(url);
+  },
 });
+
+/**
+ * This computer's Cortex moved away to `url` and stopped (ADR 0043): the app shows it there now, as if the user had
+ * chosen a Cortex elsewhere, and runs this computer's runner alone, which the move pointed at it already.
+ */
+async function followMovedServer(url: string): Promise<void> {
+  const checked = await checkCortexAddress(url, plainFetch);
+  if (!checked.ok) {
+    showShellPage({ kind: "cortex-address", cloud: false, address: url, error: checked.error, checking: false });
+    return;
+  }
+  await switchTo("elsewhere", checked.url);
+  void startLocal().then(() => joinChosenCortex());
+  await loadShown();
+}
 
 /** Stops the server we run and starts it again, then reloads the window onto the new one. */
 function restartServer(): void {
