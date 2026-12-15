@@ -10,6 +10,7 @@ import {
   SERVER_MOVE_BACK_PATH,
   SERVER_MOVE_HELLO_PATH,
   SERVER_MOVE_KEEP_MS,
+  SERVER_MOVE_KEY_HEADER,
   SERVER_MOVE_KEY_PATH,
   SERVER_MOVE_PROTOCOL,
   SERVER_MOVES_PATH,
@@ -230,11 +231,16 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       // Over the machine's connection until the switch; after it at the new address, unless that is the machine's own
       // (a Move back to a Cortex with `local` sign-in), which only its runner reaches.
       if (data.targetKind === "machine" && (!direct || data.signIn?.kind === "local")) {
+        const { authorization: _key, ...rest } = headers;
         res = await requestMachine(
           host,
           machineOf(data.machineId),
           `${FLEET_SERVER_MOVE_RELAY_PATH}${path}`,
-          { method, headers, ...(body === undefined ? {} : { body }) },
+          {
+            method,
+            headers: { ...rest, [SERVER_MOVE_KEY_HEADER]: data.key! },
+            ...(body === undefined ? {} : { body }),
+          },
           CALL_TIMEOUT_MS,
         );
       } else {
@@ -787,10 +793,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
           "The new host can't sign in with local: choose Tailscale, a passkey or OpenID Connect",
         );
       }
+      // https, or http at this computer's own address, which only tests and a Move back have.
       const address = moveOrigin(target.signIn.publicUrl);
-      if (!address || !address.startsWith("https://")) {
-        throw new AppError("VALIDATION", "The new Cortex's address has to start with https://");
-      }
+      if (!address) throw new AppError("VALIDATION", "The new Cortex's address has to start with https://");
       data = {
         ...base,
         stage: "starting",

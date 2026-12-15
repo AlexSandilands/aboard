@@ -259,6 +259,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     homeDir: inMemory ? null : config.homeDir,
     boardFolders: () => records().map((record) => dirname(boardConfig(config, record).dbPath)),
     running: machineBoards,
+    // While the whole server moves away (ADR 0043) its boards are archived, and its machines stay connected through
+    // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way.
+    leaving: () =>
+      host.serverMoves?.leaving()
+        ? records().flatMap((record) => {
+            const ctx = runtimes.get(record.id)?.ctx;
+            return ctx ? [{ id: record.id, ctx }] : [];
+          })
+        : [],
     boardOfDevice(deviceId) {
       const boardId = store.devices.get(deviceId)?.boardId;
       return machineBoards().find((board) => board.id === boardId) ?? null;

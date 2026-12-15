@@ -1,7 +1,10 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  BRAND,
+  brandEnv,
   LOCAL_SERVER_MOVES_PATH,
   SIGN_IN_PATH,
   type CurrentServerMove,
@@ -10,9 +13,15 @@ import {
   type StartedServerMove,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoardHost } from "../boards/host.ts";
+import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
+import { startServer, type RunningServer, type ServiceParts } from "../server.ts";
+import { loadSignIn } from "../signInConfig.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
-import { TEST_SIGN_IN } from "../test/harness.ts";
+import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
+import { serverConfig } from "../test/serverConfig.ts";
+import { signInFileEnv } from "./signInFile.ts";
 
 // Moving a whole Cortex to another one (ADR 0043), with both running for real and the owner's browser in between.
 
@@ -285,5 +294,99 @@ describe("moving the whole server to another Cortex", () => {
       json: { target: { kind: "address", url: "http://127.0.0.1:1" } },
     });
     expect(res.status).toBe(409);
+  }, 30_000);
+});
+
+describe("moving the whole server to a joined machine", () => {
+  it("its runner starts the new Cortex, the copy goes over its connection, and it follows the server there", async () => {
+    const old = await cortex();
+    const { task } = await seed(old.now());
+    const fleetTiming = { runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } } };
+    // The machine: a runner in its background service, whose Cortex has a data dir and a port of its own.
+    const cortexHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-cortex-`));
+    const cortexPort = await freePort();
+    let runnerHome = "";
+    let serviceCortex: RunningServer | null = null;
+    const cortexConfig = () =>
+      serverConfig({
+        role: "cortex",
+        homeDir: cortexHome,
+        port: cortexPort,
+        // `local` until a move brings a sign-in of its own, as the service's Cortex has.
+        signIn: loadSignIn(
+          { [brandEnv("SIGN_IN")]: "local", ...signInFileEnv(runnerHome) },
+          { bind: "loopback", proxy: null },
+        ),
+      });
+    const service: ServiceParts = {
+      runner: () => null,
+      server: () => null,
+      runnerOn: () => null,
+      cortexConfig,
+      // As the supervisor does: the service starts the Cortex on the copy.
+      switchToCortex: () => {
+        void (async () => {
+          serviceCortex = await startServer(cortexConfig(), withoutProcesses());
+        })();
+      },
+    };
+    const runner = await startServer(
+      serverConfig({ role: "runner" }),
+      withoutProcesses({ log: { warn: () => {}, info: () => {} }, ...fleetTiming }),
+      service,
+    );
+    runnerHome = (runner.ctx.config as unknown as { homeDir: string }).homeDir;
+    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "engine" });
+    createConnectionFile(runnerHome).write({
+      url: old.now().server.url,
+      token,
+      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
+    });
+    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
+    const machine = old
+      .now()
+      .host.store.machines.all()
+      .find((m) => m.routes.length > 0)!;
+
+    const atOld = await ownerBrowser(old.now());
+    const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+    expect(preview.machines.find((m) => m.id === machine.id)).toMatchObject({
+      connected: true,
+      host: { service: true, dataDir: "empty", port: cortexPort },
+      why: null,
+    });
+    const address = `http://127.0.0.1:${cortexPort}`;
+    const started = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: {
+        target: {
+          kind: "machine",
+          machineId: machine.id,
+          signIn: { kind: "passkey", publicUrl: address, ownerEmail: "", oidc: null, workos: null },
+        },
+      },
+    });
+    expect(started.allowUrl).toBeNull();
+    const verifying = await until(atOld, "verifying");
+    // A passkey is bound to the address, so the owner adds one there with this link.
+    expect(verifying.setupLink).toMatch(new RegExp(`^${address}/auth/passkey/new#code=`));
+    expect(verifying.runners).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: machine.name, state: "moved" })]),
+    );
+
+    // The runner connects to the server at its new address, with the same credential.
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: address, token });
+    const moved: RunningServer = serviceCortex!;
+    const ctx = (moved.boards as BoardHost).moving.contextOf(moved.boards!.defaultId())!;
+    expect(ctx.services.tasks.detail(task.id).title).toBe("Do it");
+    await vi.waitFor(
+      () => expect(moved.ctx.integrations.fleet.list().machines.some((m) => m.connection === "connected")).toBe(true),
+      { timeout: 10_000 },
+    );
+
+    await moved.close();
+    await runner.close();
+    rmSync(cortexHome, { recursive: true, force: true });
+    rmSync(runnerHome, { recursive: true, force: true });
   }, 30_000);
 });

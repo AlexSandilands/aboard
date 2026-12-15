@@ -9,6 +9,7 @@ import {
   FLEET_CONNECT_PATH,
   FleetConnectInfo,
   SERVER_MOVE_KEEP_MS,
+  SERVER_MOVE_KEY_HEADER,
   type ServerMoveHostInfo,
   type ServerMoveHostRequest,
 } from "@repo/contracts";
@@ -165,7 +166,13 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
 
   return {
     async info() {
-      const config = deps.cortexConfig();
+      let config: Config | null;
+      try {
+        config = deps.cortexConfig();
+      } catch (error) {
+        config = null;
+        logInfo(log, "server-moves", `this machine's Cortex settings don't load: ${messageOf(error)}`);
+      }
       const tailnetName = (await deps.tailnetName?.()) ?? null;
       const platform = process.platform;
       if (!config) {
@@ -219,9 +226,14 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
         );
       }
       const url = new URL(request.url);
+      const headers = new Headers(request.headers);
+      headers.delete("authorization");
+      const key = headers.get(SERVER_MOVE_KEY_HEADER);
+      headers.delete(SERVER_MOVE_KEY_HEADER);
+      if (key) headers.set("authorization", `Bearer ${key}`);
       const inner = new Request(new URL(`${path}${url.search}`, url), {
         method: request.method,
-        headers: request.headers,
+        headers,
         ...(request.method === "GET" || request.method === "HEAD"
           ? {}
           : { body: new Uint8Array(await request.arrayBuffer()) }),

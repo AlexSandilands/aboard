@@ -28,6 +28,12 @@ export const FLEET_SERVER_MOVE_PATH = "/fleet/server-move";
 /** A runner, over its connection: the move API of the Cortex it hosts, `<this>/server-moves/<id>/…`. */
 export const FLEET_SERVER_MOVE_RELAY_PATH = "/fleet/server-move/relay";
 
+/**
+ * The header a relayed call carries the move's key in: over a machine's connection, `authorization` is the connection's
+ * own. The runner hands it on as the bearer token.
+ */
+export const SERVER_MOVE_KEY_HEADER = "x-server-move-key";
+
 /** What both sides speak. Another number is refused, saying which side to update. */
 export const SERVER_MOVE_PROTOCOL = 1;
 /** How long the old copy is kept, archived and read-only, with Move back on the new host. */
