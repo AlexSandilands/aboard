@@ -833,10 +833,46 @@ describe("a move the server stopped in", () => {
       expect(onA.services.tasks.summary(late.id).title).toBe("Late");
       expect(count(onA.db, "SELECT count(*) AS n FROM tasks WHERE project_id = ?", project.id)).toBe(4);
       expect(again.host.store.projectMoves.open()).toHaveLength(1);
-      expect(onA.services.projects.lockedForMove(project.id)).toMatch(/being moved/);
+      // The lock says how to keep this copy instead, and doing so ends the move.
+      expect(onA.services.projects.lockedForMove(project.id)).toMatch(/being moved.*delete the project on "Personal"/);
+      ctxOf(again, personal).services.projects.delete(project.id);
+
+      const kept = await again.restart(quiet);
+      const here = ctxOf(kept, main);
+      expect(kept.host.store.projectMoves.open()).toEqual([]);
+      expect(here.services.projects.lockedForMove(project.id)).toBeNull();
+      expect(count(here.db, "SELECT count(*) AS n FROM tasks WHERE project_id = ?", project.id)).toBe(4);
+      expect(here.services.tasks.create({ projectId: project.id, title: "After" }).title).toBe("After");
     },
     TIMEOUT.timeout,
   );
+
+  for (const point of ["started", "loaded"] as const) {
+    it(
+      `gives the project back where it was when the board a move stopped at ${point} went to is deleted`,
+      async () => {
+        const s = await boardsServer({}, crashing(point));
+        const main = s.host.defaultId();
+        const personal = await s.add("Personal");
+        const { project } = seed(ctxOf(s, main));
+        expect((await move(s, main, { projectId: project.id, to: { board: personal.id } })).status).toBe(500);
+        await s.stop();
+        // The board it went to won't open, and the owner deletes it.
+        const file = join(personal.folder, "data.sqlite");
+        renameSync(file, `${file}.away`);
+        const waiting = await boardsServer(s.config, quiet);
+        await waiting.host.delete(personal.id, "Personal");
+
+        const again = await waiting.restart(quiet);
+        const A = ctxOf(again, main);
+        expect(again.host.store.projectMoves.open()).toEqual([]);
+        expect(A.services.projects.lockedForMove(project.id)).toBeNull();
+        expect(count(A.db, "SELECT count(*) AS n FROM tasks WHERE project_id = ?", project.id)).toBe(3);
+        expect(A.services.tasks.create({ projectId: project.id, title: "After" }).title).toBe("After");
+      },
+      TIMEOUT.timeout,
+    );
+  }
 
   it(
     "undoes a move whose write on the other board fails, and leaves both boards as they were",

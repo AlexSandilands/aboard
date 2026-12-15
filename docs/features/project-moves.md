@@ -106,7 +106,10 @@ steps and how a start after a crash finishes or undoes a move. While a project m
 another project. A second move of it is refused. A move a start can't settle (the other board can't be opened, or
 finishing it fails) leaves the project read-only on the old board until a later start does. A stopped move whose old
 board has more of the project's tasks than the new board received is kept open, and the project locked, rather than
-removing tasks that never moved. A move that is refused or undone as it runs
+removing tasks that never moved. Either way the lock's message says the way out: start the server with both boards
+open, or keep the old board's copy by deleting the project on the new board (or the new board itself) and starting
+again. A move one of whose boards was deleted is settled at the next start, and the project stays on the board that has
+it. A move that is refused or undone as it runs
 deletes the new board it made, while nothing is on it, so trying again with the same name works. A task purged on
 the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to.
 

@@ -509,27 +509,42 @@ export function createProjectMoves(
     for (const move of host.store.projectMoves.open()) {
       const from = host.moving.contextOf(move.fromBoard);
       const to = host.moving.contextOf(move.toBoard);
+      const side = (db: Db, which: "in" | "out") =>
+        db.prepare("SELECT 1 FROM project_moves WHERE id = ? AND side = ?").get(move.id, which) !== undefined;
+      const now = new Date().toISOString();
+      const toName = recordOf(move.toBoard)?.name ?? move.toBoard;
       // While the move stays open, what is left of the project where it was is kept as it is: the lock lived in memory,
-      // and a task changed or added there now would be removed with the rest, or never reach the other board.
+      // and a task changed or added there now would be removed with the rest, or never reach the other board. The owner
+      // ends it either way: by opening both boards again, or by deleting the copy on the other board to keep this one.
       const hold = () =>
         from?.services.projects.lockForMove(
           move.projectId,
-          `"${move.projectTitle}" is being moved to "${recordOf(move.toBoard)?.name ?? move.toBoard}", so it can't be ` +
-            "changed until the move ends. The server finishes it when it next starts with both boards.",
+          `"${move.projectTitle}" is being moved to "${toName}", so it can't be changed until the move ends. The ` +
+            `server finishes it when it next starts with both boards open. To keep it here instead, delete the ` +
+            `project on "${toName}", or that board, and start the server again.`,
         );
+      // A board of the move was deleted: the project stays on the one that has it, and nothing is left to finish.
+      if (!recordOf(move.toBoard) || !recordOf(move.fromBoard)) {
+        const done = recordOf(move.toBoard) ? !!to && side(to.db, "in") : !!from && side(from.db, "out");
+        host.store.write(() =>
+          host.store.projectMoves.settle(move.id, done ? "done" : "undone", "A board of the move was deleted", now),
+        );
+        logInfo(log, "boards", `settled the move of ${move.projectTitle}, one of whose boards was deleted`);
+        continue;
+      }
       if (!from || !to) {
         log.warn(`[project moves] the move of ${move.projectTitle} waits for both boards to open`);
         hold();
         continue;
       }
-      const side = (db: Db, which: "in" | "out") =>
-        db.prepare("SELECT 1 FROM project_moves WHERE id = ? AND side = ?").get(move.id, which) !== undefined;
-      const now = new Date().toISOString();
       try {
-        const arrived = side(to.db, "in");
         const left = side(from.db, "out");
+        // The owner deleted the project where it went, to keep it here: as if it had never arrived.
+        const there =
+          to.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(move.intoProjectId ?? move.projectId) !== undefined;
+        const arrived = side(to.db, "in") && (left || there);
         if (!arrived) {
-          // It never committed there: the project is whole where it was.
+          // It never committed there, or its copy there was deleted: the project is whole where it was.
           const ids = from.db.prepare("SELECT id FROM tasks WHERE project_id = ?").all(move.projectId) as Array<{
             id: string;
           }>;
@@ -566,7 +581,6 @@ export function createProjectMoves(
             ]),
           );
           const plan = { into: move.intoProjectId, numbers } as MovePlan;
-          const toName = recordOf(move.toBoard)?.name ?? move.toBoard;
           const fromName = recordOf(move.fromBoard)?.name ?? move.fromBoard;
           const sides = sidesOf(
             move.id,
