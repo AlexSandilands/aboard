@@ -209,12 +209,7 @@ describe("a cloud server's sign-in", () => {
     };
     expect(only("oidc", { ...oidc, BIND: "public", PROXY: "caddy" }).signIn).toEqual({
       // Its issuer as written, slash and all: the ID token has to name it exactly.
-      provider: ({
-	kind: 'oidc',
-	issuer: oidc.OIDC_ISSUER,
-	clientId: 'the-client',
-	clientSecret: 'the-secret'
-}),
+      provider: { kind: "oidc", issuer: oidc.OIDC_ISSUER, clientId: "the-client", clientSecret: "the-secret" },
       ownerEmail: "owner@example.com",
       origin: "https://board.example.com",
       cookieSecret: keys.COOKIE_SECRET,
