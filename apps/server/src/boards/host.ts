@@ -193,6 +193,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     return record;
   };
   const firstRecord = () => records().find((b) => b.first) ?? null;
+  /** Whether a move under way is taking this board away: not yet committed or cancelled on either side. */
+  const leavingNow = (id: string): boolean =>
+    store.moves.all("computer").some((m) => m.boardId === id && !isMoveOver(m.state as MoveStage)) ||
+    store.moves.all("cortex").some((m) => m.boardId === id && (m.state === "allowed" || m.state === "exported"));
   const mirror = createMirror(
     store,
     () => {
@@ -685,6 +689,13 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const record = recordOf(id);
         if (record.archivedAt === null && runtimes.get(id)?.ctx) {
           throw new AppError("CONFLICT", `"${record.name}" is running. Archive it first.`);
+        }
+        // Mid-move this board may be the only whole copy: the move settles first. One that ended stays deletable.
+        if (record.moved?.state === "moving" && leavingNow(id)) {
+          throw new AppError(
+            "CONFLICT",
+            `"${record.name}" is being moved. Cancel the move, or wait for it to end, then delete it.`,
+          );
         }
         if (
           records()

@@ -2,7 +2,7 @@ import { linkedAgents, taskLabel, type BoardMoveRefusal, type MoveDirection, typ
 import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
 
-type MovingBoard = Pick<AppContext, "services"> & { db: Db };
+export type MovingBoard = Pick<AppContext, "services"> & { db: Db };
 import { agentsAtWork } from "../sail/automations/startPlanned.ts";
 import { sharedRepositories } from "./fit.ts";
 
@@ -53,8 +53,15 @@ function held({ services, db }: MovingBoard): string[] {
   });
 }
 
-/** Why the board of `ctx` can't leave now; empty when it can. */
-export function moveRefusals(ctx: MovingBoard, direction: MoveDirection, now = new Date()): BoardMoveRefusal[] {
+/**
+ * Why the board of `ctx` can't leave now; empty when it can. `origins` gives the repository a project's folder names
+ * where the project has none stored, as the move to Cortex fills it in: two clones of one repository share it only then.
+ */
+export function moveRefusals(
+  ctx: MovingBoard,
+  direction: MoveDirection,
+  { now = new Date(), origins }: { now?: Date; origins?: ReadonlyMap<string, string> } = {},
+): BoardMoveRefusal[] {
   const refusals: BoardMoveRefusal[] = [];
   const atWork = running(ctx, now);
   if (atWork.length > 0) {
@@ -78,7 +85,7 @@ export function moveRefusals(ctx: MovingBoard, direction: MoveDirection, now = n
       ctx.services.projects.list({ includeArchived: true }).map((project) => ({
         id: project.id,
         title: project.title,
-        repository: project.repository ?? null,
+        repository: project.repository ?? origins?.get(project.id) ?? null,
         archived: project.archivedAt !== null,
       })),
     );

@@ -17,6 +17,7 @@ import {
   repositoryAddressOf,
   type BoardDump,
   type BoardMoveRefusal,
+  type MoveDirection,
   type MoveManifest,
   type MovePreview,
   type MoveStage,
@@ -32,7 +33,7 @@ import type { RunGit } from "../integrations/backup.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { upgradeDump } from "../services/backup/restore.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
-import { moveRefusals, refusalText } from "./checks.ts";
+import { moveRefusals, refusalText, type MovingBoard } from "./checks.ts";
 import { refusalsIn } from "./cortexSide.ts";
 import { fitForComputer } from "./fit.ts";
 import {
@@ -110,7 +111,7 @@ function generalOf(dump: BoardDump): unknown {
 }
 
 export interface ComputerMoves {
-  preview(boardId: string, direction: StartMoveInput["direction"]): MovePreview;
+  preview(boardId: string, direction: StartMoveInput["direction"]): Promise<MovePreview>;
   /** Asks Cortex whether it can take part, and makes the address the owner opens to allow the move. */
   start(boardId: string, input: StartMoveInput): Promise<StartedMove>;
   /** Cortex's answer, as the owner's browser brings it back. Starts the move on a yes. */
@@ -261,17 +262,27 @@ export function createComputerMoves(
   };
 
   /** The board's repository for each project whose folder names one and whose address was never filled in. */
-  async function origins(dump: BoardDump): Promise<Map<string, string>> {
+  async function origins(
+    projects: ReadonlyArray<{ id: string; repository: string | null; folder: string | null }>,
+  ): Promise<Map<string, string>> {
     const found = new Map<string, string>();
-    for (const project of dump.projects) {
-      if (project.repository || !project.workspace_root) continue;
-      const answer = await deps
-        .runGit(["remote", "get-url", "origin"], String(project.workspace_root))
-        .catch(() => null);
+    for (const project of projects) {
+      if (project.repository || !project.folder) continue;
+      const answer = await deps.runGit(["remote", "get-url", "origin"], project.folder).catch(() => null);
       const address = answer?.code === 0 ? repositoryAddressOf(answer.stdout) : null;
-      if (address) found.set(String(project.id), address);
+      if (address) found.set(project.id, address);
     }
     return found;
+  }
+
+  /** What stands in the way of the board leaving, with each folder's origin filled in as the move would. */
+  async function refusalsOf(ctx: MovingBoard, direction: MoveDirection): Promise<BoardMoveRefusal[]> {
+    if (direction !== "to-cortex") return moveRefusals(ctx, direction);
+    const projects = ctx.services.projects.list({ includeArchived: true });
+    const found = await origins(
+      projects.map((p) => ({ id: p.id, repository: p.repository ?? null, folder: p.workspaceRoot ?? null })),
+    );
+    return moveRefusals(ctx, direction, { origins: found });
   }
 
   async function sendBoard(move: MoveRecord): Promise<void> {
@@ -280,7 +291,13 @@ export function createComputerMoves(
     if (!ctx) throw new AppError("CONFLICT", "The board to move can't be read");
     save(move.id, { stage: "copying" });
     const dump = ctx.services.backup.dump();
-    const found = await origins(dump);
+    const found = await origins(
+      dump.projects.map((p) => ({
+        id: String(p.id),
+        repository: p.repository ? String(p.repository) : null,
+        folder: p.workspace_root ? String(p.workspace_root) : null,
+      })),
+    );
     stopIfAborting(move.id);
     const filled: BoardDump = {
       ...dump,
@@ -475,7 +492,7 @@ export function createComputerMoves(
       const boardId = move.boardId!;
       const ctx = host.moving.contextOf(boardId);
       if (!ctx) return fail(id, "The board can't be read, so it can't be moved");
-      const refusals = moveRefusals(ctx, move.direction);
+      const refusals = await refusalsOf(ctx, move.direction);
       if (refusals.length > 0) {
         await json(move, movePath(move, "/cancel"), { json: { why: "refused" } }).catch(() => undefined);
         return fail(id, "The board can't move now. Nothing changed.", refusals);
@@ -600,7 +617,7 @@ export function createComputerMoves(
     if (input.direction === "to-cortex") {
       if (record.archivedAt !== null) throw new AppError("CONFLICT", `"${record.name}" is archived. Restore it first.`);
       const ctx = host.moving.contextOf(boardId);
-      const refusals = ctx ? moveRefusals(ctx, input.direction) : [];
+      const refusals = ctx ? await refusalsOf(ctx, input.direction) : [];
       if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
     }
     await checkCortex(parsed.url, input.direction);
@@ -646,7 +663,7 @@ export function createComputerMoves(
   }
 
   const service: ComputerMoves = {
-    preview(boardId, direction) {
+    async preview(boardId, direction) {
       const ctx = host.moving.contextOf(boardId);
       const record = store.boards.get(boardId);
       if (!ctx || !record) throw new AppError("NOT_FOUND", "This board can't be read");
@@ -655,7 +672,7 @@ export function createComputerMoves(
       const last = store.moves.all("computer")[0];
       return {
         board: { id: record.id, name: record.name, color: record.color },
-        refusals: direction === "to-cortex" ? moveRefusals(ctx, direction) : [],
+        refusals: direction === "to-cortex" ? await refusalsOf(ctx, direction) : [],
         counts: {
           tasks: dump.tasks.filter((b) => b.task.deleted_at == null).length,
           projects: dump.projects.length,

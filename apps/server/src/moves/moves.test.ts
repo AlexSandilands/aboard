@@ -16,6 +16,7 @@ import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { asOwner } from "../test/signIn.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
+import type { RunGit } from "../integrations/backup.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { dumpBoard } from "../services/backup/dump.ts";
 import type { BoardDump, BackupRow } from "@repo/contracts";
@@ -275,6 +276,29 @@ describe("moving a board to Cortex", () => {
     expect(res.status).toBe(409);
     expect((await home.list())[0]!.state).toBe("open");
     expect(cloud.host.list()).toHaveLength(1);
+  });
+
+  it("refuses two clones of one repository whose address only their folders' origin gives, before anything changes", async () => {
+    const one = mkdtempSync(join(tmpdir(), "a-"));
+    const two = mkdtempSync(join(tmpdir(), "b-"));
+    const runGit: RunGit = async (args, cwd) =>
+      args.join(" ") === "remote get-url origin" && (cwd === one || cwd === two)
+        ? { code: 0, stdout: "git@github.com:acme/x.git\n", stderr: "" }
+        : { code: 1, stdout: "", stderr: "not a repository" };
+    const [home, cloud] = await Promise.all([computer({ runGit }), cortex()]);
+    const ctx = home.server.ctx;
+    ctx.services.projects.create({ title: "One", workspaceRoot: one });
+    ctx.services.projects.create({ title: "Two", workspaceRoot: two });
+    const preview = await home.json<MovePreview>(`${LOCAL_MOVES_PATH}/preview?direction=to-cortex`);
+    expect(preview.refusals.map((r) => r.kind)).toEqual(["shared-repository"]);
+    expect(preview.refusals[0]!.items).toEqual(["github.com/acme/x: One, Two"]);
+    const res = await home.request(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "to-cortex", deleteOld: false },
+    });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("share one");
+    await unchanged(home, cloud);
   });
 
   /** Nothing on either side changed: the board here is open and alone, Cortex has its own board only. */
@@ -769,6 +793,50 @@ describe("a move that is interrupted", () => {
     expect([ended.stage, ended.error]).toEqual(["failed", "You turned the board back on here"]);
     expect((await home.list())[0]).toMatchObject({ state: "open" });
     expect(cloud.host.list()).toHaveLength(1);
+  });
+
+  it("refuses to delete the board while it is being moved, so a copy is always left", async () => {
+    const cloud = await cortex();
+    const out = lineOut();
+    const home = await computer({ moveFetch: out.fetch });
+    await seed(home);
+    const leaving = home.host.defaultId();
+    const name = (await home.list())[0]!.name;
+    let refused: Response | null = null;
+    out.state.onCopy = async () => {
+      refused = await home.request(`${BOARDS_PATH}/${leaving}`, { method: "DELETE", json: { name } });
+    };
+    await startToCortex(home, cloud);
+    expect(refused!.status).toBe(409);
+    expect(await refused!.text()).toContain("is being moved");
+    expect(await current(home)).toMatchObject({ stage: "done", error: null });
+    expect((await home.list()).find((b) => b.id === leaving)).toMatchObject({ moved: { state: "moved" } });
+  });
+
+  it("refuses to delete Cortex's board while it is being moved away", async () => {
+    const cloud = await cortex();
+    const out = lineOut();
+    const home = await computer({ moveFetch: out.fetch });
+    asOwner(() => cloud.server.ctx.services.projects.create({ title: "App", repository: "github.com/acme/app" }));
+    const leaving = cloud.host.defaultId();
+    // Another board runs there, so only the move stands in the way of deleting this one.
+    await cloud.host.create({ name: "Other", color: 120 }, leaving);
+    let refused: Response | null = null;
+    out.state.onCopy = async () => {
+      refused = await cloud.host.delete(leaving, cloud.host.list()[0]!.name).then(
+        () => null,
+        (error: unknown) => new Response(String(error), { status: 409 }),
+      );
+    };
+    const started = await home.json<StartedMove>(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "from-cortex", deleteOld: false },
+    });
+    await allow(await ownerBrowser(cloud), started.allowUrl, leaving);
+    await home.host.moves.computer!.idle();
+    expect(refused).not.toBeNull();
+    expect(await refused!.text()).toContain("is being moved");
+    expect(await current(home)).toMatchObject({ stage: "done", error: null });
   });
 
   it("refuses to turn the board back on while Cortex commits it", async () => {

@@ -72,9 +72,9 @@ function registerComputerRoutes(app: Hono, server: BoardScope): void {
   });
   app.get(
     `${LOCAL_MOVES_PATH}/preview`,
-    handle((c) => {
+    handle(async (c) => {
       const { direction } = parseQuery(c, z.object({ direction: MoveDirection }));
-      return c.json(moves().preview(server.boardId, direction));
+      return c.json(await moves().preview(server.boardId, direction));
     }),
   );
   app.post(

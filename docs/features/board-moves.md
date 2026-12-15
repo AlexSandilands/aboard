@@ -32,16 +32,18 @@ old board** on, it is deleted once the new one is checked, after its last backup
 
 A move is refused, naming what is in the way, while:
 
-| Kind                | What                                                                                                                                                        |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `running`           | A queued or running Sail run, an agent session or T3 Code thread at work, a run on a machine, an agent at work without a task. Each task and where it runs. |
-| `held`              | A task a connected machine holds. The owner takes it back first.                                                                                            |
-| `shared-repository` | Moving to Cortex, two projects of one repository, archived ones too. Move the tasks across, then delete the spare project.                                  |
-| `version`           | Cortex doesn't move boards, speaks another protocol, or reads an older schema than this board's. Says which side to update.                                 |
-| `unreachable`       | Cortex doesn't answer.                                                                                                                                      |
+| Kind                | What                                                                                                                                                                                            |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `running`           | A queued or running Sail run, an agent session or T3 Code thread at work, a run on a machine, an agent at work without a task. Each task and where it runs.                                     |
+| `held`              | A task a connected machine holds. The owner takes it back first.                                                                                                                                |
+| `shared-repository` | Moving to Cortex, two projects of one repository, archived ones too, counting the address a folder's `origin` gives where none is stored. Move the tasks across, then delete the spare project. |
+| `version`           | Cortex doesn't move boards, speaks another protocol, or reads an older schema than this board's. Says which side to update.                                                                     |
+| `unreachable`       | Cortex doesn't answer.                                                                                                                                                                          |
 
 Moving from Cortex, Cortex runs the same checks on its board when the computer asks it to export, and the move screen
-lists what it names. A second move waits for the first to end, and an archived board is restored before it moves.
+lists what it names. A second move waits for the first to end, and an archived board is restored before it moves. The
+board that is leaving can't be deleted, on either server, until its move is committed or cancelled (`leavingNow` in the
+host).
 
 The checks run for the preview, again at the start, and again as the leaving board is archived, so nothing starts in
 between. A refused move changes nothing on either side. When the last backup of a board backed up to git fails, the move
