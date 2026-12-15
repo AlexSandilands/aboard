@@ -4,6 +4,9 @@ On the computer running the board, its MCP endpoint is `http://127.0.0.1:4317/mc
 HTTP can use it. A machine that only runs tasks for your board uses port 4318 instead: see
 [On a machine that runs tasks for your board](#on-a-machine-that-runs-tasks-for-your-board).
 
+If you chose **This computer** at the [first run](install.md), the server on this computer is Cortex, on port 4319: use
+`http://127.0.0.1:4319/mcp` in the commands below. Its agents need no credential.
+
 For a board on a server in the cloud, each agent needs a credential: see
 [Connecting an agent](hosting.md#connecting-an-agent).
 

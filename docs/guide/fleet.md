@@ -469,6 +469,10 @@ Both parts switch by themselves, and one that is switched off finishes its runs 
 keeps its data in `~/.aboard`, the same place as the desktop app. On Linux the app uses the service's board when it is
 on; the two never run side by side.
 
+Or run Cortex there, the server the first run starts on [this computer](install.md#without-the-desktop-app), with the
+machine's runner inside it: `aboard-server service cortex on`, at `http://127.0.0.1:4319`. While it is on, the runner
+doesn't run on its own.
+
 If the service was installed by an older version, run `aboard-server service install` once more first.
 
 ## Removing a machine
