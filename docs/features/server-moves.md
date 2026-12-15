@@ -29,7 +29,8 @@ decision, and why it is made this way, is
    - **A Cortex you installed**: its address. **Continue on the new Cortex** opens its question, where its signed-in
      owner says yes; the browser comes back and the copy starts. It has to be empty.
 3. The section follows the move: each step, the parts copied, **Try again now** while the new host can't be reached,
-   and **Cancel move** until the new host is asked to switch.
+   and **Cancel move** until the new host is asked to switch. After that, **Cancel move** while it **waits** takes the
+   server back here, once the new host hasn't answered for five minutes after the switch and hasn't come up on the copy.
 4. After the switch (**verifying**) it shows the new address, each machine (took the new address, connected there or
    not, or why it didn't), the command that connects a machine that didn't follow, and, moving to passkeys, **Add a
    passkey there**, a one-time link good for 30 minutes. It lists what is still to check (a machine not connected
@@ -116,6 +117,11 @@ again on the old copy (`backFrom`).
   (`sendingOn` in `sender.ts`), matched by its id.
 - **Once the confirm is sent, the old host never turns its boards back on by itself.** The new one may be running them
   already, with the answer lost on the way. It waits for it, and a confirm sent again keeps the newest return key.
+- **The owner can take the server back from a new host that went quiet.** Otherwise a host that never comes back after
+  the switch leaves every board archived, with nothing to roll back to. **Cancel move** does it (`takeBack` in
+  `sender.ts`), only five minutes after the switch, and only while the new host doesn't answer as the moved server; if it
+  does, the move goes on instead. If the new host comes up on its copy later, the owner stops it there: the failed move
+  says so.
 - **A Cortex with a bucket switches by stopping.** Litestream runs above the server and watches the files the copy
   replaces, so the new host exits with the restart code instead of starting again in-process. The host starts the
   container again, and the image's entrypoint puts the copy in before Litestream opens anything. Litestream's state of

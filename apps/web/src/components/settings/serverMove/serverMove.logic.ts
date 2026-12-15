@@ -207,8 +207,8 @@ const BEFORE_THE_SWITCH: ReadonlySet<ServerMoveStage> = new Set([
 
 /**
  * What the owner can do with a move now. Until the new host starts on the copy it can be cancelled; after, only finished
- * or rolled back. Waiting may be either side of the switch, so it offers Cancel, which the server refuses with why if
- * the switch was already asked for.
+ * or rolled back. Waiting may be either side of the switch, so it offers Cancel; past the switch the server takes the
+ * boards back only once the new host has been quiet for five minutes, and refuses with why before that.
  */
 export function moveActions(move: Pick<ServerMoveView, "stage">): ServerMoveActions {
   return {

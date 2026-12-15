@@ -555,6 +555,9 @@ Once the new server runs, the move lists your machines (they follow it by themse
 that adds your passkey there: passkeys belong to an address. Sign in there and look around, then **Finish the move**, or
 **Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address.
 
+If the new server doesn't come up, the move waits for it. Five minutes on, **Cancel move** takes the server back here. If
+the new one starts later after all, stop it there: this one is your server again.
+
 For a week the old server keeps its copy, read-only, and the new one offers **Move back**. Changes you made on the new
 one come back with you.
 
