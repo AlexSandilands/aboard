@@ -196,6 +196,8 @@ describe("moving a board to Cortex", () => {
     const preview = await home.json<MovePreview>(`${LOCAL_MOVES_PATH}/preview?direction=to-cortex`);
     expect(preview.refusals).toEqual([]);
     expect(preview.counts).toMatchObject({ projects: 3, images: 1 });
+    // The General project is named by `general`, not by id, so it isn't listed.
+    expect(preview.withoutRepository.map((p) => p.title)).toEqual(["Notes"]);
 
     const started = await home.json<StartedMove>(LOCAL_MOVES_PATH, {
       method: "POST",

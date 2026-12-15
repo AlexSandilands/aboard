@@ -31,6 +31,7 @@ import { AppError } from "../errors.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { upgradeDump } from "../services/backup/restore.ts";
+import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { moveRefusals, refusalText } from "./checks.ts";
 import { refusalsIn } from "./cortexSide.ts";
 import { fitForComputer } from "./fit.ts";
@@ -93,6 +94,11 @@ const challengeOf = (secret: string) => createHash("sha256").update(secret).dige
 
 /** The index of a migration name, as a number to compare two servers' schemas by. */
 const schemaIndex = (name: string): number => Number.parseInt(name, 10);
+
+function generalOf(dump: BoardDump): unknown {
+  const row = dump.settings.find(({ key }) => key === GENERAL_PROJECT_KEY);
+  return typeof row?.value_json === "string" ? (JSON.parse(row.value_json) as unknown) : null;
+}
 
 export interface ComputerMoves {
   preview(boardId: string, direction: StartMoveInput["direction"]): MovePreview;
@@ -621,7 +627,8 @@ export function createComputerMoves(
         },
         missingImages: images.missing,
         withoutRepository: dump.projects
-          .filter((p) => !p.repository && !p.workspace_root)
+          // The General project holds work of no repository, and agents name it by `general`.
+          .filter((p) => !p.repository && !p.workspace_root && p.id !== generalOf(dump))
           .map((p) => ({ id: String(p.id), title: String(p.title) })),
         cortexUrl: last ? dataOf(last).cortexUrl : null,
       };
