@@ -544,8 +544,18 @@ session's transcript and a pasted image, stay far below it.
   one, and the machine stays the same one with its tasks.
 - **A new machine** is named after its credential, or after its host when it joined with a code, and gets a suggested
   prefix.
-- **Only its tasks.** The board sends a machine what is handed to it, over the same calls as before, and a connection can
-  ask for nothing.
+- **Only its tasks.** The board sends a machine what is handed to it, over the same calls as before. A connection to a
+  board on a computer can ask for nothing.
+- **A Cortex takes asks** ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). Its `welcome`
+  says `asks: true`, which the runner writes in `connection.json` (`cortex`), and the machine may then send
+  `ask {id, board, method}` with the params as its body; Cortex answers `answer {id, ok, error?}` with the result as the
+  body, in any order. Cortex answers only on the connection in place, after `welcome`, with the credential still active,
+  and only for a board that lists the machine (`boards/machines.ts`, `fleetSync.ask`); board `null` is the one the
+  machine knows the server by. The runner gives each ask a time limit (a minute, ten for the long tools) and fails every
+  ask waiting on a socket that drops (`CortexUnreachableError`, `integrations/fleet/outward.ts`), noting since when
+  Cortex is out of reach. The methods are the bridge's ([asking the board](#asking-the-board)), plus `attachment` (a
+  task's image, for an agent there) and `findTask` (which task a reference names, for
+  [routing among boards](#a-machine-for-several-boards)).
 
 **Ending it.** `DELETE /api/devices/:id` revokes the credential and drops the connection at once; every send checks it
 again (`services.devices.active`). Removing the machine from the Fleet tells the runner to forget the board, and revokes
@@ -960,7 +970,9 @@ proxy that adds none is not caught.
 
 The board owns every task. Handing one to a machine gives that machine a **working copy** and makes it the one
 place where changes to the task are ordered: an agent there changes the copy, the runner records each change in a
-log, and the board applies the log. While a machine holds a task, the board's `task_holds` row says so, and the
+log, and the board applies the log. On a machine of a Cortex only calls about the tasks it holds change a copy; every
+other call goes to Cortex ([tools on a machine](#tools-on-a-machine)), and #405 takes the copies away
+([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). While a machine holds a task, the board's `task_holds` row says so, and the
 task's summary carries `hold: {machineId, machineName, since, waiting}`, which the card and the panel show as
 `On <machine>` (the panel's chip and the card's number, [below](#choosing-the-machine)).
 
@@ -2546,6 +2558,26 @@ first:
 | `add_to_backlog`, `create_task`                                   | Runs here; the task is held by this machine from the start      |
 | `create_epic`, merging, threads, Sail, suggestions, transcripts | Refused: those are the board's                               |
 
+**On a machine of a Cortex** ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)) the table
+doesn't apply (`passEveryCallOn`). A call that names only tasks the machine holds runs here, on the copy, as before: the
+machine's jobs, sessions and review loop read that copy until #405 takes the copies away. Every other call is asked of
+Cortex over the connection (`callTool`), whatever the tool, and Cortex runs it as `<agent> on <machine>` through
+`createMachineToolCaller` with no allow-list, as the machine's device (so its approval rules are the machine's). On the
+way:
+
+- `workspacePath` becomes Cortex's project: the project whose folder the user chose here, else the repository `origin`
+  names, else the call is refused.
+- `images` on `update_step` are read here and carried along (`files`); Cortex stores them from what came, and refuses a
+  path that didn't. `get_task` names a task's images `cortex-image:<id>` for a passed-on call, and the runner fetches
+  each (`attachment`) to a folder in the system's temp dir and puts its path in the answer.
+- `link`: the runner drops a `tmux` the agent gave and adds the terminal it found for the session, and resolves a bare
+  T3 Code thread id in its own T3 Code; Cortex records the session or thread as on the calling machine.
+- A task the agent creates is Cortex's from the start, with Cortex's number: no machine prefix.
+- While Cortex can't be reached, the call answers `UNAVAILABLE` with Cortex's address and since when, and nothing is
+  queued (`cortexLink.ts`). A refusal from Cortex comes back as Cortex worded it.
+
+The server instructions say this instead of `RUNNER_INSTRUCTIONS` (`PASS_THROUGH_INSTRUCTIONS`).
+
 A folder in a call passed on (`workspacePath`) is replaced by the board's id for that project. The board runs only
 the read tools for a machine (`createMachineToolCaller`), through its own `/mcp` endpoint, so the answer is the one
 an agent on the board would get. The runner's server instructions end with a paragraph saying all this
@@ -2561,13 +2593,17 @@ board's next poll of the log, which returns at once when there is a question, an
 `POST /fleet/replies`. The board counts as reachable while it polled within the last 20 seconds; a question
 unanswered after 15 fails as if the board were away.
 
+A runner of a Cortex asks over its connection instead, with no poll to wait for
+([a Cortex takes asks](#a-machine-that-connects-by-itself)); while it can't, the question fails at once.
+
 An agent of a cloud board's Orchestrate asks this way too. Its run tools on the machine pass each board tool on with the
 run's id, and the board answers only for a run it sent to that machine itself and that is still going
 ([Cortex](cortex.md#work-without-a-task)).
 
 ### Numbers given by a machine
 
-A task's number never changes. A task made on a runner while the board is reachable asks the board for the next
+A task's number never changes. An agent on a machine of a Cortex makes its tasks there, with Cortex's numbers; the
+rest of this section is a board on a computer's. A task made on a runner while the board is reachable asks the board for the next
 of its own numbers. One made while the board is away takes the machine's prefix and the runner's own counter:
 `#E7`. The prefix and the number are two fields (`tasks.number_prefix`, `number`), unique together, so sorting and
 lookups stay numeric; `taskLabel` (`packages/contracts/src/taskNumbers.ts`) is how every place prints one, and

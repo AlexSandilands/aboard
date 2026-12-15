@@ -91,6 +91,13 @@ board may run for a machine goes in `RUNNER_READ_TOOLS`, one that only makes sen
 guarded fallback without one ([agent sessions](agent-sessions.md#on-a-machine)). The token appears only in a prompt
 the board writes (`selfLinkLine`), so the shipped skills don't mention it.
 
+A runner of a Cortex passes every call to Cortex instead, but one about the tasks it holds
+([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md), `passEveryCallOn`), and Cortex runs it as
+any call. A tool added here needs nothing there, unless it takes a path on the machine (as `update_step`'s `images`
+does: the runner reads the file and sends it along) or answers with one (as `get_task`'s images:
+`cortex-image:<id>`, which the runner fetches); then `prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on
+Cortex's side, say how.
+
 `add_to_backlog`, `create_task` and `update_task` take `labels` (`update_task` replaces the list), and
 `list_tasks` filters by any of several `labels`. `board_overview` ends with **Labels in use** and their
 counts. See [labels.md](labels.md).

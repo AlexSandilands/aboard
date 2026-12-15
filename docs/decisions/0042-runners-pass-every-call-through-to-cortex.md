@@ -1,6 +1,9 @@
 # 0042 A runner of Cortex keeps no copy of a task: its agents' calls go to Cortex, and its work comes with the task
 
-Status: Accepted
+Status: Accepted. Built so far (#395): the asks, and every call an agent on the machine makes goes to Cortex, except
+one that names only tasks the machine holds. Tasks are still handed to a machine as copies when work starts there, and
+those calls are answered on the copy, because the machine's jobs, sessions and review loop read it; [Where a task runs,
+and its work](#where-a-task-runs-and-its-work) and [Upgrade](#upgrade) are #405.
 
 Carries out "Cortex is required" of [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md#cortex-is-required)
 (#395). Supersedes the held copies of [0016](0016-held-tasks-single-writer.md) and the hand-over of

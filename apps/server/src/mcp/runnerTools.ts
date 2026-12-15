@@ -111,19 +111,22 @@ export const RUNNER_INSTRUCTIONS =
   "refused with both tasks' ids: call again with the id of the one you mean.";
 
 /**
- * Appended on a machine that works for a Cortex, which keeps no copies of its tasks (ADR 0042): every call goes to the
- * board there. In place of `RUNNER_INSTRUCTIONS`.
+ * Appended on a machine that works for a Cortex (ADR 0042): every call goes to the board there, except one about the
+ * tasks the machine holds to work on, which is answered on their copy (until #405 removes the copies). In place of
+ * `RUNNER_INSTRUCTIONS`.
  */
 export const PASS_THROUGH_INSTRUCTIONS =
   "\n- This server runs on one of the user's machines, which works for their board on Cortex (get_task's Board line). " +
-  "It keeps no copy of any task: every call you make here goes to Cortex and acts on the board itself, so you can read " +
-  "and change any task, epic or project there, with Cortex's own rules, and a task you create gets its number there. " +
+  "Your calls here go to Cortex and act on the board itself, so you can read and change any task, epic or project " +
+  "there, with Cortex's own rules, and a task you create gets its number there. A task handed to this machine to work " +
+  "on (get_task says Held by: this machine) is read and changed on its copy here instead, which reaches the board by " +
+  "itself, also while Cortex is out of reach; that changes nothing in how you call. " +
   "Pass workspacePath as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
   "folder with a git remote names the project with that repository. Paths you pass, such as update_step's images, are " +
   "read on this machine and sent along. Link your own session or T3 Code thread with link as usual: the link records " +
   "that it is on this machine, so the board opens it here. A task's images that get_task lists are fetched to this " +
   "machine and named by their path here.\n" +
-  "- When Cortex can't be reached, every call answers UNAVAILABLE with its address and since when, and nothing is " +
+  "- When Cortex can't be reached, every call not about such a task answers UNAVAILABLE with its address and since when, and nothing is " +
   "queued: keep working on the code, try the call again later, and tell the user if it keeps failing. Don't make a " +
   "note of it elsewhere or file the work somewhere else.\n" +
   "- The machine may work for several boards of Cortex: a call goes to the board whose task, project or folder it " +
