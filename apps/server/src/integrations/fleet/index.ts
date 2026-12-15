@@ -1112,8 +1112,18 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
             : change.action === "delete"
               ? [one(change.boardId), { method: "DELETE", headers: json, body: JSON.stringify({ name: change.name }) }]
               : [`${one(change.boardId)}/${change.action}`, { method: "POST" }];
+      if (entry.link.state().connection !== "connected") {
+        throw new AppError("CONFLICT", `${machine.name} isn't connected, so nothing was changed there.`);
+      }
       // Archiving waits for the board's runs to stop there.
-      const res = await request(id, path, init, { timeoutMs: 60_000 });
+      const res = await request(id, path, init, { timeoutMs: 60_000 }).catch((error: unknown) => {
+        // Lost on the way: the machine may have made the change before it went, so say so rather than that it didn't.
+        const why = error instanceof Error ? error.message : String(error);
+        throw new AppError(
+          "CONFLICT",
+          `Lost ${machine.name} before it answered (${why}), so it may or may not have made the change; its boards here show what it did once it is back.`,
+        );
+      });
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
         const refused = ApiErrorBody.safeParse(body);

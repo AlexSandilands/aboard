@@ -40,7 +40,8 @@ function LimitCell({
   /** A board's own value, which stands out from one that follows the machine. */
   own: boolean;
   disabled: boolean;
-  onSave: (text: string) => void;
+  /** Saves the text, or calls `undo` when it is refused here or by the server, so the cell shows what is saved. */
+  onSave: (text: string, undo: () => void) => void;
 }) {
   const [text, setText] = useState(value);
   const [shown, setShown] = useState(value);
@@ -60,7 +61,7 @@ function LimitCell({
       value={text}
       placeholder={placeholder}
       onChange={(e) => setText(e.target.value)}
-      onBlur={() => text.trim() !== value && onSave(text)}
+      onBlur={() => text.trim() !== value && onSave(text, () => setText(value))}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") {
@@ -94,10 +95,12 @@ function MachineRow({ machine, totals }: { machine: Machine; totals: SailLimits 
             wide={key === "quietHours"}
             own={false}
             disabled={save.isPending}
-            onSave={(text) => {
+            onSave={(text, undo) => {
               const edit = editMachineLimit(key, text);
-              if ("problem" in edit) refuse(edit.problem);
-              else save.mutate(edit.input);
+              if ("problem" in edit) {
+                refuse(edit.problem);
+                undo();
+              } else save.mutate(edit.input, { onError: undo });
             }}
           />
         </td>
@@ -116,10 +119,12 @@ function BoardRow({
   totals: SailLimits | null;
 }) {
   const set = useSetMachineBoard();
-  const saveCell = (key: LimitKey, text: string) => {
+  const saveCell = (key: LimitKey, text: string, undo: () => void) => {
     const edit = editOverride(board.limits, totals, key, text);
-    if ("problem" in edit) refuse(edit.problem);
-    else set.mutate({ id: machine.id, boardId: board.id, limits: edit.limits });
+    if ("problem" in edit) {
+      refuse(edit.problem);
+      undo();
+    } else set.mutate({ id: machine.id, boardId: board.id, limits: edit.limits }, { onError: undo });
   };
   return (
     <tr className={cn(rowClass, !board.on && "text-muted-foreground")}>
@@ -134,7 +139,10 @@ function BoardRow({
           />
           <span className="min-w-0">
             <span className="block text-sm font-medium break-words">{board.name}</span>
-            <span className="block text-xs text-muted-foreground">{boardRowNote(board.on, board.limits)}</span>
+            {/* Wraps rather than widening the column, so switching a board off doesn't squeeze the cells. */}
+            <span className="block text-xs text-muted-foreground sm:max-w-56">
+              {boardRowNote(board.on, board.limits)}
+            </span>
           </span>
         </span>
       </td>
@@ -149,7 +157,7 @@ function BoardRow({
               wide={key === "quietHours"}
               own={!cell.follows}
               disabled={set.isPending || !board.on}
-              onSave={(text) => saveCell(key, text)}
+              onSave={(text, undo) => saveCell(key, text, undo)}
             />
           </td>
         );

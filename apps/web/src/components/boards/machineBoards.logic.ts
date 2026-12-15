@@ -20,13 +20,27 @@ export const machinePlaces = (machines: readonly Machine[]): MachinePlace[] =>
     .toSorted((a, b) => a.name.localeCompare(b.name));
 
 /** What a machine's heading says of it: whether its boards can be changed now, and if not, why and when it was seen. */
-export function placeStatus({ localBoards, connection, lastSeenAt }: MachinePlace): { online: boolean; text: string } {
-  if (localBoards.live) return { online: true, text: "Online" };
+export function placeStatus({ localBoards, connection, lastSeenAt }: MachinePlace): {
+  online: boolean;
+  /** The dot's label: a machine that is connected but can't change its boards isn't offline. */
+  label: string;
+  text: string;
+  /** What the group says when no board is known there. */
+  empty: string;
+} {
+  // A machine with no board server running reports none, so an empty list away from one says nothing of what is stored.
+  const empty = localBoards.live ? "No boards are stored there." : "None known: its board server hasn't listed them.";
+  if (localBoards.live) return { online: true, label: "Online", text: "Online", empty };
   if (connection !== "connected") {
     const seen = lastSeenAt ? `Last seen ${formatRelativeTimeLabel(lastSeenAt)}` : "Not seen yet";
-    return { online: false, text: `${seen} · nothing can be changed until it is back` };
+    return { online: false, label: "Offline", text: `${seen} · nothing can be changed until it is back`, empty };
   }
-  return { online: false, text: localBoards.why ?? "Its boards can't be changed now" };
+  return {
+    online: false,
+    label: "Can't be changed now",
+    text: localBoards.why ?? "Its boards can't be changed now",
+    empty,
+  };
 }
 
 /** Its boards as the page lists them: those in use first, then the archived ones. */

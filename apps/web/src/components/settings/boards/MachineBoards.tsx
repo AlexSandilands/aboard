@@ -218,6 +218,9 @@ function MachineBoardRow({
   };
   const send = (next: LocalBoardChange) => change.mutate({ id: place.id, change: next });
   const archived = board.state === "archived";
+  // A question whose action the machine can't take now (it went away meanwhile) is closed, and the answer to what was
+  // sent from it, when it comes, shows on the row.
+  const asking = (doing === "archive" && can.archive) || (doing === "delete" && can.delete) || doing === "rename";
   return (
     <li className="flex flex-col gap-2 px-3 py-2 sm:px-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -302,12 +305,13 @@ function MachineBoardRow({
           ) : null}
         </div>
       </div>
-      {board.error ? (
+      {/* A refusal of "Try again" repeats why it couldn't be opened, so it takes that message's place. */}
+      {board.error && !(!asking && change.error) ? (
         <Callout tone="error">
           <p className="break-words">{board.error}</p>
         </Callout>
       ) : null}
-      {doing === null && change.error ? (
+      {!asking && change.error ? (
         <Callout tone="error">
           <Refusal error={change.error} />
         </Callout>
@@ -409,7 +413,7 @@ export function MachineBoardsSection({ place, canManage }: { place: MachinePlace
     <section aria-label={`Boards on ${place.name}`} className="space-y-2.5">
       <SettingsSectionHeader
         title={place.name}
-        status={<StatusDot tone={status.online ? "success" : "muted"} label={status.online ? "Online" : "Offline"} />}
+        status={<StatusDot tone={status.online ? "success" : "muted"} label={status.label} />}
         headerAction={
           canManage ? (
             <Button
@@ -433,7 +437,7 @@ export function MachineBoardsSection({ place, canManage }: { place: MachinePlace
             ))}
           </ul>
         ) : (
-          <SettingsNote>No boards are stored on {place.name}.</SettingsNote>
+          <SettingsNote>{status.empty}</SettingsNote>
         )}
       </SettingsGroup>
       {making ? <NewMachineBoardDialog place={place} onClose={() => setMaking(false)} /> : null}

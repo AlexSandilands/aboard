@@ -127,6 +127,9 @@ describe("the boards on a machine's computer", { timeout: 30_000 }, () => {
     expect(offline.localBoards).toMatchObject({ live: false, why: expect.stringContaining("isn't connected") });
     const refused = await change(server, machine.id, { action: "create", board: { name: "Later", color: 1 } });
     expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toBe(
+      "engine isn't connected, so nothing was changed there.",
+    );
   });
 
   it("are those of the board server in the runner's own process, when there is one", async () => {
@@ -144,5 +147,22 @@ describe("the boards on a machine's computer", { timeout: 30_000 }, () => {
     const made = await change(server, machine.id, { action: "create", board: { name: "Garden", color: 5 } });
     expect(made.status).toBe(200);
     expect(beside.boards!.list().map((b) => b.name)).toContain("Garden");
+
+    // Lost halfway: the machine goes while it archives, so whether it did is unknown, and the answer says so.
+    const garden = beside.boards!.list().find((b) => b.name === "Garden")!;
+    let started!: () => void;
+    const archiving = new Promise<void>((resolve) => (started = resolve));
+    vi.spyOn(beside.boards!, "archive").mockImplementation(() => {
+      started();
+      return new Promise(() => {});
+    });
+    const answer = change(server, machine.id, { action: "archive", boardId: garden.id });
+    await archiving;
+    await runner.close();
+    const lost = await answer;
+    expect(lost.status).toBe(409);
+    expect(((await lost.json()) as { error: { message: string } }).error.message).toMatch(
+      /^Lost engine before it answered .*may or may not have made the change/,
+    );
   });
 });

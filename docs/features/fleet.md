@@ -2504,7 +2504,8 @@ The owner may make, rename, recolour, archive, restore and delete them while the
 rules (agents at work, the last board, the typed name, uncommitted worktrees) and answers with its boards as they are
 then. Only the owner: the signed-in browser on a cloud server, a page of the server on a computer (`boardsOwnerOnly`);
 no program's credential and no tool. A machine that is offline, too old, or has no board server running refuses with
-why. A board there can't be opened from here; that is the desktop app's.
+why, and nothing is sent. One lost after the change was sent says it may or may not have been made; the next report
+shows which. A board there can't be opened from here; that is the desktop app's.
 
 ### A board that is also a runner
 

@@ -62,11 +62,16 @@ describe("the boards on other machines", () => {
   });
 
   it("says when an offline machine was last seen, and why a connected one can't be changed", () => {
-    expect(placeStatus(place())).toEqual({ online: true, text: "Online" });
+    expect(placeStatus(place())).toMatchObject({ online: true, label: "Online", text: "Online" });
     const away = placeStatus(place({ connection: "unreachable", lastSeenAt: null }, { live: false, why: "x" }));
-    expect(away).toEqual({ online: false, text: "Not seen yet · nothing can be changed until it is back" });
+    expect(away).toMatchObject({
+      online: false,
+      label: "Offline",
+      text: "Not seen yet · nothing can be changed until it is back",
+    });
     const closed = placeStatus(place({}, { live: false, why: "No board server runs on bridge now." }));
-    expect(closed.text).toBe("No board server runs on bridge now.");
+    expect(closed).toMatchObject({ label: "Can't be changed now", text: "No board server runs on bridge now." });
+    expect(closed.empty).toBe("None known: its board server hasn't listed them.");
   });
 
   it("puts archived boards last", () => {
