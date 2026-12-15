@@ -825,8 +825,11 @@ async function settleOn(setup: DesktopSetup, cortexUrl: string): Promise<void> {
  * home, which is free by then, rather than something beside it.
  */
 async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
-  const leaving = serverSetup === "elsewhere" ? prefs.cortexUrl : null;
+  // From the saved choice, not the running server: a runner that crashed or didn't start still has its connection file.
+  const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
   if (leaving && leaving !== cortexUrl) {
+    // A join under way finishes first, so leaving sees the connection it made.
+    await joining;
     const problem = await ownRunner.leaveCortex(leaving);
     if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't leave ${leaving}: ${problem}`);
   }
