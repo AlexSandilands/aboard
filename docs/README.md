@@ -132,6 +132,7 @@ files under each app.
 - [0034 A cloud server reaches GitHub through a GitHub App of its own, and merges what nobody else is merging](decisions/0034-cortex-reaches-github-through-its-own-app.md)
 - [0035 Any MCP app may connect to a cloud server once the owner signs in and allows it, as one connector device](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md)
 - [0036 The desktop app signs in to Cortex through the browser, as a browser device of its own](decisions/0036-the-desktop-app-signs-in-through-the-browser.md)
+- [0037 A board moves between a computer and Cortex as a new board, and the old one goes off before the new one comes on](decisions/0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md)
 
 ### Reference
 
