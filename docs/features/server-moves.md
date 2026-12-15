@@ -123,6 +123,9 @@ again on the old copy (`backFrom`).
 - **Move back to a joined machine keeps that machine's sign-in.** The Cortex goes back onto its own data as it signed in
   there (`cortex-sign-in.json` in the runner's data dir); only without that file, a computer's own Cortex, is it `local`.
   A machine that keeps a copy a server left is offered to no other move.
+- **A move's secrets stay out of the server's database.** A provider's secret for a machine's Cortex is kept in memory
+  until that Cortex has started (a server that starts again before then asks for the move again), and a move that is
+  over drops its key and the browser's secrets from its row. The database is backed up to the bucket.
 - **The runner's relay passes the move API only**: the hello and a move's own calls, each with its key. It goes past
   the Cortex's guard, so anything else would open that Cortex to whoever reaches the runner's machine API.
 - **The wizard checks the sign-in form**, but the new host decides: the address has to be https, and every way but
