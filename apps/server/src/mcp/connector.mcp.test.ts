@@ -11,7 +11,7 @@ import { createTestHarness } from "../test/harness.ts";
 import { READ_TOOLS } from "./boardRouting.ts";
 import { ASK_FIRST, CONNECTOR_TOOLS, LEFT_OUT_OF_CONNECTOR } from "./connectorTools.ts";
 
-// The assistant the owner talks to, connected by signing in (ADR 0034), as it sees the board over /mcp.
+// The assistant the owner talks to, connected by signing in (ADR 0035), as it sees the board over /mcp.
 
 type Harness = ReturnType<typeof createTestHarness>;
 

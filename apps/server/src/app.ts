@@ -78,7 +78,7 @@ export interface GuardedBy {
   signInProvider?: SignInProvider;
   /** The server's count of them, which its boards share; one of its own unless set. */
   failedSignIns?: FailureLimit;
-  /** What apps connected by signing in hold (ADR 0034). */
+  /** What apps connected by signing in hold (ADR 0035). */
   connectorAccess: ConnectorAccess;
   /** Reads an app's metadata document; the process's own unless a test brings one. */
   readClientMetadata?: ClientMetadataReader;
@@ -124,7 +124,7 @@ export function registerSignIn(
   const provider = signInProvider ?? createSignInProvider(signIn);
   const failures = failedSignIns ?? createFailureLimit(() => new Date());
   registerAuthRoutes(app, { config, devices }, { signIn, provider, failures });
-  // An app the owner talks to connects by signing in (ADR 0034): only a server that has sign-in, which is a cloud one.
+  // An app the owner talks to connects by signing in (ADR 0035): only a server that has sign-in, which is a cloud one.
   if (config.role === "cortex") {
     registerConnectRoutes(app, {
       port: config.port,

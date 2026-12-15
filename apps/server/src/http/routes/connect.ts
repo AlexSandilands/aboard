@@ -28,7 +28,7 @@ import { clientAddressOf } from "../caller.ts";
 import { escapeHtml, page, type StartSignIn } from "./auth.ts";
 import { RESOURCE_PATH } from "../connectPaths.ts";
 
-// How an assistant app connects to a cloud server by signing in (docs/features/cortex.md#connecting-an-app, ADR 0034).
+// How an assistant app connects to a cloud server by signing in (docs/features/cortex.md#connecting-an-app, ADR 0035).
 // The server is its own authorization server for `/mcp`: the app finds it from the metadata, sends the owner's browser
 // to sign in and allow it, and trades the code for keys of its own. The guard lets these paths through without a
 // credential (publicGuard.ts), so each checks what it is given.
@@ -293,7 +293,7 @@ const formSource = (redirectUri: string): string => {
   return url.protocol === "https:" || url.protocol === "http:" ? url.origin : url.protocol;
 };
 
-/** The page that asks the owner to allow the app (ADR 0034), every time, once they have signed in. */
+/** The page that asks the owner to allow the app (ADR 0035), every time, once they have signed in. */
 function confirmPage(c: Context, connecting: Connecting): Response {
   const name = escapeHtml(connecting.clientName);
   const host = escapeHtml(returnHost(connecting.redirectUri));

@@ -2,6 +2,7 @@ import { transaction, type Db } from "../db/database.ts";
 import { createBoardsRepo, type BoardsRepo } from "../db/repos/boards.ts";
 import { createConnectorAccessRepo, type ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
 import { createDevicesRepo, type DevicesRepo } from "../db/repos/devices.ts";
+import { createSecretsRepo } from "../db/repos/secrets.ts";
 import { createSettingsRepo, type SettingsRepo } from "../db/repos/settings.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { openServerDatabase } from "../db/serverDatabase.ts";
@@ -29,6 +30,7 @@ export function openServerStore(path: string): ServerStore {
     devices: createDevicesRepo(sql, { inServer: true }),
     connectors: createConnectorAccessRepo(sql),
     settings: createSettingsRepo(sql),
+    secrets: createSecretsRepo(sql),
     write(fn) {
       const result = transaction(db, fn);
       for (const hook of hooks) hook();

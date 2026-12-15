@@ -55,7 +55,7 @@ const INSTRUCTIONS = `${BRAND.name} is the user's local kanban board for trackin
 - Custom automations: when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), draft_automation writes it as a draft and returns a link to its import page. Nothing is saved until the user reviews and imports it there; it then comes in in Preview (it records what it would do, though a check script runs for real) until they turn it on, so give them the link and never say it is set up. To change one of their custom automations, pass replaces (its id or name) with the whole new version: the user applies it from a before/after diff, and it keeps its id, switches and run history. If the ${BRAND.id}-automations skill is installed, read it before drafting: it covers triggers, variables, inputs, tool slots, the script contract and testing.
 - Priority tasks show in a lane above every project, and Sail starts them first. Set it with update_task(priority: true | false), or priority on create_task / add_to_backlog, only when the user has asked for it.
 - Machines: the user can connect other machines, and a task can be set to run on one of them, or follow its project's default. list_machines shows each one and whether it is online and ready. Set it with machine on create_task / add_to_backlog / update_task only when the user has named the machine; never pick one yourself.
-- merge_task_pr merges a task's PR into the default branch, only for a task flagged with update_task(autoMerge: "on"), which you set only when the user says so. The board refuses, with the reason, until the PR is reviewed, green and mergeable; fix what it names or wait, and never merge with gh or git instead. Where the user has switched on Sail's Merge ready PRs with Into main, Sail merges flagged tasks by itself once they're ready, one at a time, so you needn't call it.
+- merge_task_pr merges a task's PR into the default branch, only for a task flagged with update_task(autoMerge: "on"), which you set only when the user says so. The board refuses, with the reason, until the PR is reviewed, green and mergeable, and while another agent, a Sail run or a machine the task was taken back from is still at work on it (pass self with every id you linked yourself by, session and T3 thread, so your own turn isn't counted); fix what it names or wait, and never merge with gh or git instead. Where the user has switched on Sail's Merge ready PRs with Into main, Sail merges flagged tasks by itself once they're ready, one at a time, so you needn't call it.
 - set_plan REPLACES the whole plan: steps you don't pass back with their id are deleted with their status and notes. Use it to write or deliberately rewrite a plan. To change an existing plan, use update_plan (several changes at once: notes, moves, phase renames, statuses that really changed together), update_step (one step) or add_steps (append).
 - Keep steps current with update_step (in_progress when you start, done when finished): update each step the moment it changes, one call per step, and never save the updates for the end of a phase. If steps can only be verified together, still mark each in_progress as you start it and done once it is written, with testing as its own step. Results point out when no step is in progress or the plan has gone stale. Before asking the user a question and waiting for the answer, mark the current step blocked with a note saying what you need; set it back to in_progress once answered. move_task to review when the work is done (with auto-review on, finish the review loop first, then always open the PR, or push to the one already linked), link PRs when opened; done when merged/verified.
 - A task that changes what the user sees (components, styles, layout, the ui label) needs a Screen capture step in its plan; add_steps one if it has none (then update_plan it ahead of any review or PR step). Open the changed surface in a real browser in each state you introduced (menus open, warnings showing, narrow phone width where relevant), save the screenshots as JPEG or WebP (each under 5 MB), look at every one and fix what's wrong, then attach them with update_step(step, status: "done", images: [absolute paths]) before moving the task to review. Moving a ui task to review without screenshots warns, and the reviewer checks them.
@@ -99,7 +99,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
         ? HOSTED_RUNNER_INSTRUCTIONS
         : "";
   const boards = reachesSeveralBoards(ctx, request);
-  // The assistant the owner talks to is told only what it can do (ADR 0034).
+  // The assistant the owner talks to is told only what it can do (ADR 0035).
   const connector = cortex && isConnector();
   const instructions = connector
     ? `${CONNECTOR_INSTRUCTIONS}${boards ? connectorBoardsInstructions(ctx) : ""}`
@@ -109,7 +109,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   // A caller that sends the actor header is pinned to it, whatever `actor` argument its agent passes (apart from
   // `submit_review`, which keeps its own): Sail's runs use it so what a run writes can be told from the rest.
   // The app the owner talks to is named by its credential, whatever it says in a call or a header: its name is what the
-  // owner saw on the confirm page and sees on the Devices page, so the Logbook says which app did what (ADR 0034).
+  // owner saw on the confirm page and sees on the Devices page, so the Logbook says which app did what (ADR 0035).
   const pinnedActor =
     (connector ? currentRequester()?.name?.slice(0, 64) : undefined) ||
     request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) ||
@@ -126,7 +126,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   // Before the tools: on a runner or a cloud server each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
   if (cortex) guardCortexTools(server);
-  // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0034).
+  // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0035).
   if (connector) offerConnectorTools(server);
   registerBoardTools(server, tc);
   return server;

@@ -18,7 +18,7 @@ export const DEVICES_PATH = "/api/devices";
 /** POST: signs out every browser but the one that asks. Agents and machines keep their credentials. */
 export const SIGN_OUT_OTHERS_PATH = `${DEVICES_PATH}/sign-out-others`;
 
-// How an assistant app connects by signing in (ADR 0034): OAuth, with this server as its own authorization server.
+// How an assistant app connects by signing in (ADR 0035): OAuth, with this server as its own authorization server.
 
 /** The protected resource's metadata (RFC 9728). The resource's path follows it: `…/mcp`, `…/b/<id>/mcp`. */
 export const PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource";
@@ -76,7 +76,7 @@ export const DeviceMachine = z.object({
 export type DeviceMachine = z.infer<typeof DeviceMachine>;
 
 /**
- * An app that connected by signing in (ADR 0034). Its name is the device's, which the app gave and nothing checked;
+ * An app that connected by signing in (ADR 0035). Its name is the device's, which the app gave and nothing checked;
  * `returnsTo` is the host its sign-in sent the owner back to, which is what says where it lives.
  */
 export const ConnectedApp = z.object({ returnsTo: z.string() });

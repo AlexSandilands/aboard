@@ -105,7 +105,7 @@ export interface PublicGuardOptions {
   config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy">>;
   signIn: SignInConfig;
   devices: Pick<DevicesService, "verify" | "keep">;
-  /** The connections apps made by signing in, whose keys open the resource they were issued for only (ADR 0034). */
+  /** The connections apps made by signing in, whose keys open the resource they were issued for only (ADR 0035). */
   connections: Pick<ConnectorAccess, "resourceOf">;
 }
 
@@ -161,7 +161,7 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     if (bearer === undefined && !reading && from === undefined && (await readSessionCookie(c, signIn))) {
       return forbidden(c, "Forbidden origin");
     }
-    // An app connecting by signing in (ADR 0034) has no credential until it is done.
+    // An app connecting by signing in (ADR 0035) has no credential until it is done.
     if (OPEN_PATHS.has(path) || isConnectPath(path)) {
       setCaller(c, { device: null, address });
       return withHeaders(c, next, origin);

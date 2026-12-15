@@ -96,7 +96,7 @@ strong{color:light-dark(#1c1c1f,#ececee);font-weight:600}.note{font-size:13px}.w
 
 /**
  * Sends the browser to the sign-in service, and back to `returnTo`. With `connect`, an app's request to connect, the
- * callback goes on to its confirm page instead of signing this browser in (ADR 0034).
+ * callback goes on to its confirm page instead of signing this browser in (ADR 0035).
  */
 export type StartSignIn = (c: Context, options: { returnTo: string; connect?: string }) => Promise<Response>;
 

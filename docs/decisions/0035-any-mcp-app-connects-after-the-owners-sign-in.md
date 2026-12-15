@@ -1,4 +1,4 @@
-# 0034 Any MCP app may connect to a cloud server once the owner signs in and allows it, as one connector device
+# 0035 Any MCP app may connect to a cloud server once the owner signs in and allows it, as one connector device
 
 Status: Accepted
 

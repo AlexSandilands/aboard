@@ -66,7 +66,7 @@ export async function takeSigningInCookie(c: Context, secret: string): Promise<S
 }
 
 /**
- * An app's request to connect (ADR 0034), while the owner signs in and decides. It is good for ten minutes, for this
+ * An app's request to connect (ADR 0035), while the owner signs in and decides. It is good for ten minutes, for this
  * browser only, and `signedIn` says the owner has just signed in for it. `nonce` is what the confirm page posts back.
  */
 const Connecting = z.object({

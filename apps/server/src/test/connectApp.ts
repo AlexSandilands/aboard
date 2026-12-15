@@ -4,7 +4,7 @@ import type { StandInAccount } from "../integrations/signIn/standIn.ts";
 import type { createTestHarness } from "./harness.ts";
 import { testBrowser } from "./signIn.ts";
 
-// An assistant app connecting to a test's cloud server by signing in (ADR 0034), step by step, as the app and the
+// An assistant app connecting to a test's cloud server by signing in (ADR 0035), step by step, as the app and the
 // owner's browser would.
 
 type Harness = Pick<ReturnType<typeof createTestHarness>, "app">;

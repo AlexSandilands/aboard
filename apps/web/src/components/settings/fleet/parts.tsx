@@ -7,6 +7,7 @@ import type { BadgeTone } from "./fleet.logic";
 // The pieces an open machine on the Fleet page is made of, shared by its parts.
 
 const CALLOUT_TONES = {
+  success: "bg-success/8 dark:bg-success/16",
   error: "bg-destructive/8 dark:bg-destructive/16",
   warning: "bg-warning/8 dark:bg-warning/16",
 } as const;

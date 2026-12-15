@@ -72,6 +72,7 @@ import type { JoinCodesService } from "./joinCodes.ts";
 import type { FleetAuthService } from "./fleetAuth.ts";
 import type { WorkPlacesService } from "./workPlaces.ts";
 import type { FleetService } from "./fleet.ts";
+import type { MergeClaims } from "./mergeClaims.ts";
 import type { HoldsService } from "./holds.ts";
 import type { DisconnectsService } from "./disconnects.ts";
 import type { ReplacementsService } from "./replacements.ts";
@@ -106,6 +107,8 @@ export interface Services {
   /** Which images are in a cloud server's bucket. */
   imageCopies: ImageCopiesService;
   secrets: SecretsService;
+  /** The same, on the server's own database: what every board on it shares (ADR 0034). */
+  serverSecrets: SecretsService;
   backup: BackupService;
   templates: TemplatesService;
   sail: SailService;
@@ -126,7 +129,7 @@ export interface Services {
   fleetAuth: FleetAuthService;
   /** A cloud server's: the credentials of the owner's browsers, apps and machines. */
   devices: DevicesService;
-  /** A cloud server's: what apps connected by signing in hold (ADR 0034). */
+  /** A cloud server's: what apps connected by signing in hold (ADR 0035). */
   connectorAccess: ConnectorAccess;
   /** The short codes a machine joins this board with. */
   joinCodes: JoinCodesService;
@@ -135,6 +138,8 @@ export interface Services {
   workPlaces: WorkPlacesService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
+  /** Who is merging each task's pull request now, held in memory (ADR 0034). */
+  mergeClaims: MergeClaims;
   /** What follows when a machine isn't heard from any more, and when it is again. */
   disconnects: DisconnectsService;
   /** A new install in a wiped machine's place. */

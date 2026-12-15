@@ -11,7 +11,7 @@ code. One command does all of it; don't rebuild it by hand.
 
 ## Pick a mode
 
-- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|huge|sail|crowded|branches|machine|handback|personal|none]`. This checkout's server on
+- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|huge|sail|crowded|branches|machine|handback|merging|personal|none]`. This checkout's server on
   a temp data dir and its own home folder for skills, pollers off, T3 Code integration off, Vite with hot reload. Use it for anything:
   web, server or contracts changes, and anything that writes.
 - **Desktop:** `pnpm sandbox --desktop [--seed ...]`. The isolated sandbox plus the Electron shell attached
@@ -76,6 +76,10 @@ Seeds (`apps/server/src/dev/seeds.ts`):
 - `handback`: a made-up machine "Engine" holding an In progress and a Done task, and a task it handed back by
   itself, for the card's machine letter (held and "ran on") and the panel's "Ran on Engine". The machine never
   connects, so its held tasks show it as away.
+- `merging`: pull requests ready to merge in each way the server's Merge treats them: a plain one, one with an agent at
+  work (the merge dialog warns), one taken back by force from a made-up machine "Engine" that hasn't let go (the
+  "Waiting for Engine to let go" callout and flag), and one stuck on a conflict and a failing check (a cloud board
+  offers to hand it to a machine).
 - `personal`: two small projects of things at home; `--boards` uses it for the Personal board.
 - `none`: an empty board.
 

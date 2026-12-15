@@ -1,4 +1,4 @@
--- What an assistant app connected by signing in holds (docs/features/cortex.md#connecting-an-app, ADR 0034). The server's
+-- What an assistant app connected by signing in holds (docs/features/cortex.md#connecting-an-app, ADR 0035). The server's
 -- own database has the same tables (db/serverDatabase.ts); a board's are used only where there is no server's, as with
 -- devices. Not part of a backup. Every code, key and token is stored as its SHA-256 only.
 

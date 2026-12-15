@@ -5,6 +5,7 @@ import {
   FillTimeZoneInput,
   RepairT3AntigravityLinkInput,
   MergePrInput,
+  type MergeWarning,
   ResumeMode,
   ResumeSessionInput,
   StatsQuery,
@@ -49,6 +50,10 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
       await integrations.refreshLink(id);
       return c.json(services.links.get(id));
     }),
+  );
+  app.get(
+    "/api/links/:id/merge",
+    handle((c) => c.json({ busy: integrations.mergeWarning(idParam(c)) } satisfies MergeWarning)),
   );
   app.post(
     "/api/links/:id/merge",

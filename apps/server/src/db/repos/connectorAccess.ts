@@ -1,6 +1,6 @@
 import type { Sql } from "./sql.ts";
 
-// What an app connected by signing in holds (ADR 0034): the apps that registered, the codes the owner's Allow gave, and
+// What an app connected by signing in holds (ADR 0035): the apps that registered, the codes the owner's Allow gave, and
 // each connection's keys. Hashes only. In the server's database, or a board's where there is none (migration 079).
 
 export interface OAuthClientRecord {

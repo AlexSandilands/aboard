@@ -4,7 +4,7 @@ import { BRAND } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import { boardNames, READ_TOOLS } from "./boardRouting.ts";
 
-// What the assistant the owner talks to is offered over a `connector` credential (ADR 0034, docs/features/mcp.md#the-connector):
+// What the assistant the owner talks to is offered over a `connector` credential (ADR 0035, docs/features/mcp.md#the-connector):
 // the board's tools, minus those only a coding agent at work in a repository needs. Every tool is on one side or the other,
 // and connector.mcp.test.ts fails for one that is on neither. To offer a left-out tool, move its line across.
 

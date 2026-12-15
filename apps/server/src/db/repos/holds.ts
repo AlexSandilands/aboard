@@ -296,6 +296,20 @@ export function createHoldsRepo(sql: Sql) {
       sql.run("UPDATE lost_holds SET forked = 1 WHERE task_id = ?", taskId);
       sql.run("DELETE FROM replaced_holds WHERE task_id = ?", taskId);
     },
+    /** Every machine's loss of the task it hasn't let go of yet, the oldest first. */
+    lostOf(taskId: string): LostHoldRecord[] {
+      return sql.all<LostHoldRow>("SELECT * FROM lost_holds WHERE task_id = ? ORDER BY lost_at", taskId).map(toLost);
+    },
+    /** lostOf for several tasks at once, by task. */
+    lostForTasks(taskIds: readonly string[]): Map<string, LostHoldRecord[]> {
+      const rows = sql.all<LostHoldRow>(
+        "SELECT * FROM lost_holds WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY lost_at",
+        jsonList(taskIds),
+      );
+      const byTask = new Map<string, LostHoldRecord[]>();
+      for (const row of rows) byTask.set(row.task_id, [...(byTask.get(row.task_id) ?? []), toLost(row)]);
+      return byTask;
+    },
     deleteLost(taskId: string, machineId: string): void {
       sql.run("DELETE FROM lost_holds WHERE task_id = ? AND machine_id = ?", taskId, machineId);
     },

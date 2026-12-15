@@ -7,7 +7,7 @@ import {
   TOKEN_PATH,
 } from "@repo/contracts";
 
-// The paths an app connecting by signing in uses (ADR 0034), for the guard and the routes (routes/connect.ts).
+// The paths an app connecting by signing in uses (ADR 0035), for the guard and the routes (routes/connect.ts).
 
 /** The paths of a resource an app may connect to: the server's `/mcp`, which reaches every board, or one board's. */
 export const RESOURCE_PATH = /^(?:\/b\/[a-z0-9]{8})?\/mcp$/;

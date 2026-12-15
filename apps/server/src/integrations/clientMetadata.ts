@@ -4,7 +4,7 @@ import { isIP, type LookupFunction } from "node:net";
 import { z } from "zod";
 
 // An app that connects by signing in may name itself with the address of a metadata document instead of registering
-// (ADR 0034, draft-ietf-oauth-client-id-metadata-document). Anyone can name any address, so it is fetched with care: https
+// (ADR 0035, draft-ietf-oauth-client-id-metadata-document). Anyone can name any address, so it is fetched with care: https
 // only, to the public internet only, checked once the name is resolved, with no redirects and small limits.
 
 const TIMEOUT_MS = 5_000;

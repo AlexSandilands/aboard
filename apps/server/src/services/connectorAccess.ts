@@ -5,7 +5,7 @@ import type { ServerData } from "./core.ts";
 import { newCredential, sha256 } from "./credentials.ts";
 import type { DevicesService } from "./devices.ts";
 
-// The access an assistant app gets by signing in (docs/features/cortex.md#connecting-an-app, ADR 0034): the codes the
+// The access an assistant app gets by signing in (docs/features/cortex.md#connecting-an-app, ADR 0035): the codes the
 // owner's Allow gives it, the connection each code is traded for, and the keys that renew it. This server is its own
 // authorization server; the sign-in service only said who was at the browser.
 

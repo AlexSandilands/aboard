@@ -13,6 +13,7 @@ import { nowIso, parseJson, transaction, type Db } from "../db/database.ts";
 import type { ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
 import type { DevicesRepo } from "../db/repos/devices.ts";
 import type { Repos } from "../db/repos/index.ts";
+import type { SecretsRepo } from "../db/repos/secrets.ts";
 import type { SettingsRepo } from "../db/repos/settings.ts";
 import { AppError } from "../errors.ts";
 import { loadSailStatus } from "./sail.ts";
@@ -99,9 +100,11 @@ interface Pending {
  */
 export interface ServerData {
   devices: DevicesRepo;
-  /** What apps connected by signing in hold (ADR 0034). */
+  /** What apps connected by signing in hold (ADR 0035). */
   connectors: ConnectorAccessRepo;
   settings: SettingsRepo;
+  /** Credentials every board on the server shares, such as its GitHub App (ADR 0034). */
+  secrets: SecretsRepo;
   /** Runs `fn` in a transaction of its own database, which an archived board may write to as well. */
   write: <T>(fn: () => T) => T;
 }
@@ -359,6 +362,7 @@ export function createCore(deps: {
       devices: repos.devices,
       connectors: repos.connectors,
       settings: repos.settings,
+      secrets: repos.secrets,
       write: (fn) => write(() => fn()),
     },
     bus,

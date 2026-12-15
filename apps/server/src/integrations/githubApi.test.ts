@@ -70,18 +70,18 @@ describe("createGhTokens", () => {
     let now = 0;
     const gh = fakeGh([fakeToken(1), fakeToken(2), fakeToken(3)]);
     const tokens = createGhTokens({ runGh: gh.runGh, now: () => now });
-    expect(await tokens.get("GitHub.com")).toEqual({ token: fakeToken(1), cached: false });
-    expect(await tokens.get("github.com")).toEqual({ token: fakeToken(1), cached: true });
+    expect(await tokens.get("GitHub.com", null)).toEqual({ token: fakeToken(1), cached: false });
+    expect(await tokens.get("github.com", null)).toEqual({ token: fakeToken(1), cached: true });
     expect(gh.calls).toEqual([["auth", "token", "--hostname", "github.com"]]);
     now = 6 * 60_000;
-    expect(await tokens.get("github.com")).toEqual({ token: fakeToken(2), cached: false });
-    tokens.clear("github.com");
-    expect(await tokens.get("github.com")).toEqual({ token: fakeToken(3), cached: false });
+    expect(await tokens.get("github.com", null)).toEqual({ token: fakeToken(2), cached: false });
+    tokens.clear("github.com", null);
+    expect(await tokens.get("github.com", null)).toEqual({ token: fakeToken(3), cached: false });
   });
 
   it("reports a host with no login, and gh missing", async () => {
     const signedOut = createGhTokens({ runGh: fakeGh([]).runGh });
-    expect(await caught(signedOut.get("ghe.example.com"))).toMatchObject({
+    expect(await caught(signedOut.get("ghe.example.com", null))).toMatchObject({
       kind: "not_signed_in",
       message: expect.stringContaining("gh auth login --hostname ghe.example.com"),
     });
@@ -90,9 +90,9 @@ describe("createGhTokens", () => {
         throw new GhError("gh CLI not found", true);
       },
     });
-    expect(await caught(missing.get("github.com"))).toMatchObject({ kind: "cli_missing" });
+    expect(await caught(missing.get("github.com", null))).toMatchObject({ kind: "cli_missing" });
     const empty = createGhTokens({ runGh: fakeGh(["  "]).runGh });
-    expect(await caught(empty.get("github.com"))).toMatchObject({ kind: "not_signed_in" });
+    expect(await caught(empty.get("github.com", null))).toMatchObject({ kind: "not_signed_in" });
   });
 });
 
@@ -227,13 +227,13 @@ describe("createGithubApi and the rate limits", () => {
       fetch: net.fetch,
       rateLimits,
     });
-    expect(await api.rest("github.com", "/repos/o/r")).toEqual({ ok: true });
+    expect(await api.rest({ host: "github.com", repo: "o/r" }, "/repos/o/r")).toEqual({ ok: true });
     expect(warnings).toHaveLength(1);
-    const refused = await api.rest("github.com", "/repos/o/r").catch((e: unknown) => e);
+    const refused = await api.rest({ host: "github.com", repo: "o/r" }, "/repos/o/r").catch((e: unknown) => e);
     expect(refused).toMatchObject({ kind: "rate_limited", resetAt: new Date(reset * 1000).toISOString() });
     // Only the first went out; GraphQL has its own limit and still goes.
     expect(net.calls).toHaveLength(1);
-    await api.graphql("github.com", "{ viewer { login } }").catch(() => null);
+    await api.graphql({ host: "github.com", repo: "o/r" }, "{ viewer { login } }").catch(() => null);
     expect(net.calls).toHaveLength(2);
   });
 });
@@ -242,7 +242,7 @@ describe("createGithubApi", () => {
   it("posts the query with the host's token and returns data", async () => {
     const net = fakeFetch(() => Response.json({ data: { viewer: { login: "me" } } }));
     const api = createGithubApi({ tokens: createGhTokens({ runGh: fakeGh([fakeToken(7)]).runGh }), fetch: net.fetch });
-    expect(await api.graphql("ghe.example.com", "query Q($a: Int!) { x }", { a: 1 })).toEqual({
+    expect(await api.graphql({ host: "ghe.example.com", repo: "o/r" }, "query Q($a: Int!) { x }", { a: 1 })).toEqual({
       viewer: { login: "me" },
     });
     expect(net.calls).toEqual([
@@ -266,8 +266,8 @@ describe("createGithubApi", () => {
     });
     const api = createGithubApi({ tokens: createGhTokens({ runGh: gh.runGh }), fetch: net.fetch });
     // The first request has a fresh token: a 401 for it is final.
-    expect(await caught(api.graphql("github.com", "q"))).toMatchObject({ kind: "unauthorized" });
-    expect(await api.graphql("github.com", "q")).toEqual({ ok: true });
+    expect(await caught(api.graphql({ host: "github.com", repo: "o/r" }, "q"))).toMatchObject({ kind: "unauthorized" });
+    expect(await api.graphql({ host: "github.com", repo: "o/r" }, "q")).toEqual({ ok: true });
     expect(calls).toBe(2);
   });
 
@@ -280,9 +280,9 @@ describe("createGithubApi", () => {
       return Response.json({ data: { auth } });
     });
     const api = createGithubApi({ tokens: createGhTokens({ runGh: gh.runGh }), fetch: net.fetch });
-    await api.graphql("github.com", "q");
+    await api.graphql({ host: "github.com", repo: "o/r" }, "q");
     refuse = true;
-    expect(await api.graphql("github.com", "q")).toEqual({ auth: `bearer ${fakeToken(2)}` });
+    expect(await api.graphql({ host: "github.com", repo: "o/r" }, "q")).toEqual({ auth: `bearer ${fakeToken(2)}` });
   });
 
   it("sends a REST POST with no body and reads a text answer, failing on an error status", async () => {
@@ -296,13 +296,21 @@ describe("createGithubApi", () => {
         return Response.json({ message: "Resource not accessible by integration" }, { status: 403 });
       },
     });
-    expect(await api.rest("github.com", "/repos/a/b/actions/jobs/9/logs", { text: true })).toBe("line one\nline two");
+    expect(await api.rest({ host: "github.com", repo: "o/r" }, "/repos/a/b/actions/jobs/9/logs", { text: true })).toBe(
+      "line one\nline two",
+    );
     expect(
-      await api.rest("github.com", "/repos/a/b/actions/runs/7/rerun-failed-jobs", { method: "POST", text: true }),
+      await api.rest({ host: "github.com", repo: "o/r" }, "/repos/a/b/actions/runs/7/rerun-failed-jobs", {
+        method: "POST",
+        text: true,
+      }),
     ).toBe("");
     expect(
       await caught(
-        api.rest("github.com", "/repos/a/b/actions/runs/8/rerun-failed-jobs", { method: "POST", text: true }),
+        api.rest({ host: "github.com", repo: "o/r" }, "/repos/a/b/actions/runs/8/rerun-failed-jobs", {
+          method: "POST",
+          text: true,
+        }),
       ),
     ).toMatchObject({
       message: "Resource not accessible by integration",
@@ -321,7 +329,7 @@ describe("createGithubApi", () => {
         throw new TypeError("fetch failed");
       },
     });
-    expect(await caught(api.graphql("github.com", "q"))).toMatchObject({ kind: "request" });
+    expect(await caught(api.graphql({ host: "github.com", repo: "o/r" }, "q"))).toMatchObject({ kind: "request" });
   });
 
   it("returns partial data with its errors for a batch", async () => {
@@ -333,7 +341,7 @@ describe("createGithubApi", () => {
           errors: [{ type: "NOT_FOUND", path: ["repository", "pr1"], message: "Could not resolve" }],
         }),
     });
-    expect(await api.graphqlBatch("github.com", "q")).toEqual({
+    expect(await api.graphqlBatch({ host: "github.com", repo: "o/r" }, "q")).toEqual({
       data: { repository: { pr0: { title: "ok" }, pr1: null } },
       errors: [{ type: "NOT_FOUND", path: ["repository", "pr1"], message: "Could not resolve" }],
     });

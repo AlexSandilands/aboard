@@ -106,7 +106,7 @@ export function createDevicesService(
     },
 
     verify(token) {
-      // A connection an app made by signing in has keys that change (ADR 0034); the device's own secret is never handed out.
+      // A connection an app made by signing in has keys that change (ADR 0035); the device's own secret is never handed out.
       const record = recordFor(token, (id) => {
         const found = repo.get(id);
         return found?.kind === "connector" && connectors.grant(id)
