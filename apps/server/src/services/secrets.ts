@@ -13,6 +13,10 @@ const CIPHER = "aes-256-gcm";
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
+/** The salt of a board's own secrets, and of the server's (`server.sqlite`). */
+export const BOARD_SECRETS_SALT = "secrets";
+export const SERVER_SECRETS_SALT = "server-secrets";
+
 /** `unreadable`: it was sealed with another cookie secret than the server has now, and is as good as lost. */
 export type Secret = { state: "none" } | { state: "unreadable" } | { state: "ok"; value: string };
 
@@ -31,7 +35,7 @@ export function createSecretsService(
   return createSealedStore(
     { repo: core.repos.secrets, write: (fn) => core.write(() => fn()), now: core.now },
     cookieSecret,
-    "secrets",
+    BOARD_SECRETS_SALT,
   );
 }
 
@@ -46,8 +50,20 @@ export function createServerSecretsService(
   return createSealedStore(
     { repo: core.server.secrets, write: core.server.write, now: core.now },
     cookieSecret,
-    "server-secrets",
+    SERVER_SECRETS_SALT,
   );
+}
+
+// Apart from what the same secret signs. Each name has a key of its own, so one's value can't stand in for another's.
+const keyOf = (cookieSecret: string, salt: string, name: string) =>
+  Buffer.from(hkdfSync("sha256", cookieSecret, salt, `${VERSION}:${name}`, 32));
+
+/** `value` sealed as the store with `salt` keeps it, under `cookieSecret`: for a server move, which seals it again (ADR 0043). */
+export function sealSecret(cookieSecret: string, salt: string, name: string, value: string): string {
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv(CIPHER, keyOf(cookieSecret, salt, name), iv, { authTagLength: TAG_BYTES });
+  const data = Buffer.concat([iv, cipher.update(value, "utf8"), cipher.final(), cipher.getAuthTag()]);
+  return `${VERSION}.${data.toString("base64url")}`;
 }
 
 function createSealedStore(
@@ -56,9 +72,7 @@ function createSealedStore(
   salt: string,
 ): SecretsService {
   const repo = store.repo;
-  // Apart from what the same secret signs. Each name has a key of its own, so one's value can't stand in for another's.
-  const keyFor = (name: string) =>
-    cookieSecret === null ? null : Buffer.from(hkdfSync("sha256", cookieSecret, salt, `${VERSION}:${name}`, 32));
+  const keyFor = (name: string) => (cookieSecret === null ? null : keyOf(cookieSecret, salt, name));
 
   return {
     get(name) {
@@ -79,12 +93,11 @@ function createSealedStore(
     },
 
     set(name, value) {
-      const key = keyFor(name);
-      if (!key) throw new AppError("VALIDATION", "Only a server in the cloud keeps credentials of its own");
-      const iv = randomBytes(IV_BYTES);
-      const cipher = createCipheriv(CIPHER, key, iv, { authTagLength: TAG_BYTES });
-      const data = Buffer.concat([iv, cipher.update(value, "utf8"), cipher.final(), cipher.getAuthTag()]);
-      store.write(() => repo.set(name, `${VERSION}.${data.toString("base64url")}`, store.now().toISOString()));
+      if (cookieSecret === null) {
+        throw new AppError("VALIDATION", "Only a server in the cloud keeps credentials of its own");
+      }
+      const sealed = sealSecret(cookieSecret, salt, name, value);
+      store.write(() => repo.set(name, sealed, store.now().toISOString()));
     },
 
     remove: (name) => store.write(() => repo.remove(name)),

@@ -1,4 +1,4 @@
-# 0042 A whole Cortex moves to another host by one copy, the old one goes off first and stays a week to move back to
+# 0043 A whole Cortex moves to another host by one copy, the old one goes off first and stays a week to move back to
 
 Status: Accepted
 
