@@ -13,7 +13,8 @@ export function SignOutItem() {
   const offline = useOffline();
   const inCloud = useInCloud();
   const letInLocally = useLetInLocally();
-  if (!inCloud || letInLocally) return null;
+  // Not until the session says which: a button that then vanishes would be there to click on this computer.
+  if (!inCloud || letInLocally !== false) return null;
   return (
     <SidebarMenuItem className="ms-auto shrink-0">
       <form method="post" action={SIGN_OUT_PATH}>

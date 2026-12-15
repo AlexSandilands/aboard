@@ -42,6 +42,10 @@ The server gets them as variables, and doesn't start until it has them all:
 | `ABOARD_WORKOS_REDIRECT_URL` | `https://<address>/auth/callback`. Not needed on Railway |
 | `ABOARD_PROXY` | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
 
+The image tells the server it is exposed, so it always asks for this sign-in. A server you start some other way doesn't
+know that: unless `ABOARD_PROXY` or `ABOARD_BIND=public` is set, it lets in whatever reaches it from its own computer as
+you, with no sign-in, and a reverse proxy on that computer is such a caller. Set `ABOARD_SIGN_IN=workos` there too.
+
 ## Railway
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/aboard-cortex)

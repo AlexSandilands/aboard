@@ -11,7 +11,7 @@ tasks named below are done. Builds on [0026](0026-cortex-sign-in-and-devices.md)
 
 ## Context
 
-There are four ways a board and a machine come together, each with rules of its own: a board on this computer (the
+There are five ways a board and a machine come together, each with rules of its own: a board on this computer (the
 `board` role, loopback only, 0003), a runner that a board installs over SSH and dials (0015), a runner that connects
 outward with a join code (0027, 0031), a board that hosts a runner in its own process with calls handed between them
 (0017), and Cortex, a board in the cloud (0025). 0025 kept local boards and made Cortex optional.
@@ -37,7 +37,8 @@ server over one protocol, and each board lives on exactly one server.
 - **It is on by default for a Cortex with `local` sign-in** and off otherwise, and either way the environment can switch
   it: a cloud host has no agents, folders or logins of the user's. It is a normal runner: the user chooses each
   project's folder on it (0019), and it updates with the app it runs in. While another runner already runs in its home
-  (the machine's background service), Cortex starts none and says so.
+  (the machine's background service), or its home is connected to another server, Cortex starts none and logs why.
+  When the credential it kept no longer works here, Cortex joins it again: nobody can run `connect` for it.
 - **What needs a computer keeps needing a runner** (0025's `NEEDS_RUNNER`). Cortex never acts as its own runner: what is
   off in the cortex role stays off at the root, and this computer's runner is how that work happens here.
 - **Once a user adds a second machine, the app recommends putting Cortex on an always-on one**: it is the source of
@@ -90,8 +91,17 @@ follow-up tasks above are not built.
 - A laptop-only user runs Cortex and a runner in one process, as they ran a board before, and sees the same board.
 - With Cortex on another machine that is off, there is no board until it is back. That is the trade-off taken for one
   source of truth; it is why the app recommends an always-on machine.
-- `local` makes loopback trust part of Cortex's guard, so its checks are 0003's: the Host has to be the server's own,
-  a browser's Origin has to be too, and no forwarding header may come along. A change to them is a change to both.
+- `local` makes loopback trust part of Cortex's guard, so its checks are 0003's: the Host has to be this computer's
+  (`127.0.0.1`, `localhost` or `[::1]` at the server's port), a browser's Origin has to be too, and no forwarding
+  header may come along. A change to them is a change to both.
+- Every caller on this computer is the owner, agents included, as on a board: what an agent starts counts as approved
+  by the owner (0030's gate holds for other machines' credentials only), and what only the owner may change (0026's
+  owner-only rules, the Boards page) is open to it. Telling the owner's page from an agent would need a credential on
+  this computer after all, which `local` is there to spare.
+- Loopback trust can't see a reverse proxy on this computer that adds no forwarding header, such as nginx's plain
+  `proxy_pass`: behind one every caller would be the owner, where before an unset `SIGN_IN` refused to start. Cortex
+  warns at every start with `local`, and the image and the hosting guide set `BIND=public` or `PROXY`, which refuse
+  `local`. The first run (#397) is to set `SIGN_IN` explicitly.
 - Code that tells the owner by a browser's cookie has to take the caller the guard let in as the owner as well
   (`deviceOf`), or `local` would lock the owner out of it.
 - Until #401 the board role and everything 0017 built still run, so a fix to the Fleet may have to hold in both.
@@ -100,7 +110,7 @@ follow-up tasks above are not built.
 
 | Option | Why not chosen |
 | ------ | -------------- |
-| Keep local boards beside Cortex (0025) | Two server models, four ways to connect a machine, and agents refusing work while the board's computer is off |
+| Keep local boards beside Cortex (0025) | Two server models, five ways to connect a machine, and agents refusing work while the board's computer is off |
 | Let Cortex act as its own runner | It would undo 0025's "off at the root": the process that faces the network would start agents and shells itself |
 | Runner in Cortex's data dir | Moving Cortex to another machine would take this computer's runner and its folders with it |
 | Device keys or a pairing code for the owner on this computer | Something to set up before the board opens, for a caller 0003 already trusts on a local board |

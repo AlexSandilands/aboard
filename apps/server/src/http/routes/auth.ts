@@ -267,6 +267,8 @@ export function registerAuthRoutes(
 
   app.post(SIGN_OUT_PATH, async (c) => {
     const device = await browserOf(c);
+    // This computer under `local` has no credential to revoke, and is let in again on the next page anyway.
+    if (device && isLocalOwner(device)) return c.redirect("/", 303);
     if (device) devices.revoke(device.id);
     clearSessionCookie(c);
     return c.redirect(SIGNED_OUT_PATH, 303);

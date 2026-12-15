@@ -244,18 +244,18 @@ export function useInCloud(): boolean {
 
 /**
  * Whether a cloud server let this browser in for being on its own computer (`local` sign-in, ADR 0041): there is then no
- * sign-in to leave. False on a board, and until the server has answered.
+ * sign-in to leave. False on a board; undefined on a cloud server until it has answered.
  */
-export function useLetInLocally(): boolean {
+export function useLetInLocally(): boolean | undefined {
   const inCloud = useInCloud();
-  return (
-    useQuery({
-      queryKey: ["session"],
-      queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
-      enabled: inCloud,
-      staleTime: Infinity,
-    }).data?.local === true
-  );
+  const session = useQuery({
+    queryKey: ["session"],
+    queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
+    enabled: inCloud,
+    staleTime: Infinity,
+  });
+  if (inCloud && session.isPending) return undefined;
+  return session.data?.local === true;
 }
 
 const serverRoleQuery = { queryKey: ["server-role"], queryFn: loadServerRole, networkMode: "always" } as const;

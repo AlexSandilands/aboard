@@ -58,6 +58,13 @@ from this computer as the owner, with no credential: the browser, the desktop ap
 loopback with the server's own `Host`, its own `Origin` or none, and no proxy's header. The guard gives it
 `LOCAL_OWNER` (`http/caller.ts`), a `browser` device no row has, so whatever asks for the owner's browser takes it.
 A call that brings a credential is checked as that device, so a runner on this computer is still a runner.
+Host and Origin may name it `127.0.0.1`, `localhost` or `[::1]` at its port, as on a board.
+
+Every caller on this computer is the owner, agents included, as on a board: whatever an agent starts counts as
+[approved](#approval) by the owner, and what only the owner may change (`ownerOnly`, `OWNERS_WRITES`, the Boards page)
+is open to it. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
+(nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner: Cortex logs a warning at
+start, and a Cortex behind a proxy is started with `SIGN_IN=workos` and `PROXY`.
 
 There is nothing to sign in or out of: `/api/session` answers `local: true`, the web app shows no **Sign out**, and
 `/auth/sign-in` sends the browser back to `/`.
@@ -65,8 +72,9 @@ There is nothing to sign in or out of: `/api/session` answers `local: true`, the
 `local` doesn't start with `BIND=public` or a proxy: nothing there tells this computer from another. With
 `BIND=private`, a call from another computer on the user's network needs a device's credential (a runner's, an agent's),
 and its `Host` isn't checked, since it reaches the server by whatever name that network gives it. Without a credential
-it may only [join with a code](#machines); a browser there is refused with a page that says to start Cortex with
-`SIGN_IN=workos` to sign in from other computers.
+it may only [join with a code](#machines), and a browser there is refused with a page that says to start Cortex with
+`SIGN_IN=workos` to sign in from other computers. With one, it goes on to the checks every caller has, where a
+credential that doesn't verify reaches only the paths open to anyone.
 
 #### Setting up sign-in
 
@@ -540,8 +548,12 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
 - **It is a normal machine.** The owner chooses each project's folder on it ([fleet](fleet.md#projects-on-a-machine)), and
   it updates with the app it runs in, as its card says (`updatesWithApp`, from the config's `insideCortex`).
 - **It steps aside.** While another runner already runs in its home, such as the computer's background service, Cortex
-  starts none and logs which. A connection file naming another server is left alone: the runner keeps working for that
-  server, and Cortex's log says how to stop it there to use it here.
+  starts none and logs which. Nor does it start one whose connection file names another server: the file is left alone,
+  and Cortex's log says how to stop it there (`<id>-server connect stop`) to use it here. Why it isn't running is in
+  the log only for now; the first run (#397) is to show it.
+- **It joins again when its credential stops working here.** Cortex checks the kept credential itself before the runner
+  starts. Revoked, or Cortex's data started again (a file naming a board it doesn't have, at its own address), the
+  file is dropped and the runner joins afresh, as nobody can run `connect` for a runner inside Cortex.
 - **It is on with `local` and off otherwise.** `brandEnv("LOCAL_RUNNER")=on|off` switches it either way; a cloud host has
   no agents, folders or logins of the user's.
 
@@ -644,7 +656,9 @@ Some warnings that only show for a task moving between machines still say "this 
 
 Nothing starts on a task until the owner has approved it. The [Sail flag](sail.md#the-per-task-flag) isn't that: an
 agent can set it. Why is in [ADR 0030](../decisions/0030-the-owner-approves-what-others-add.md). A board on a
-computer has no gate: its tasks have no `gate` in the API, and nothing below applies.
+computer has no gate: its tasks have no `gate` in the API, and nothing below applies. On a Cortex with
+[`local` sign-in](#local-sign-in) every caller on its computer is the owner, so what an agent there makes or starts is
+the owner's and needs no approval; what comes from other machines' credentials does.
 
 **Where a task came from.** `tasks.origin_json` keeps who made it, from the credential of the request and never from the
 actor's name, which anyone can type. `services/requester.ts` carries that beside the call (`asRequester`,

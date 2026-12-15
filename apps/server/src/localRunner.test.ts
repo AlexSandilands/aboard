@@ -6,6 +6,7 @@ import { BRAND, FLEET_DESCRIPTOR_PATH, type Machine, type MachineDescriptor } fr
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.ts";
 import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
+import { boardAddress } from "./integrations/fleetClient.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
 import { startServer, type RunningServer } from "./server.ts";
 import { withoutProcesses } from "./test/harness.ts";
@@ -95,6 +96,39 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     const machine = await connected(again);
     expect(machine.id).toBe(id);
     expect(runnerDevices(again).map((d) => d.id)).toEqual([device!.id]);
+    // Each start listens on another port here: the kept credential follows Cortex to it.
+    expect(again.url).not.toBe(first.url);
+    expect(createConnectionFile(homes.runner).read()?.url).toBe(boardAddress(again.url));
+  });
+
+  it("joins again by itself when its credential was revoked", async () => {
+    const homes = dirs();
+    const first = await startCortex(homes);
+    await connected(first);
+    const [device] = runnerDevices(first);
+    first.ctx.services.devices.revoke(device!.id);
+    await first.close();
+
+    const again = await startCortex(homes);
+    await connected(again);
+    const [fresh] = runnerDevices(again);
+    expect(fresh!.id).not.toBe(device!.id);
+    expect(createConnectionFile(homes.runner).read()?.token.startsWith(`${fresh!.id}.`)).toBe(true);
+  });
+
+  it("joins again by itself when Cortex's data started again at the same address", async () => {
+    const homes = dirs();
+    const first = await startCortex(homes);
+    await connected(first);
+    const port = Number(new URL(first.url).port);
+    await first.close();
+    // A Cortex with nothing of the first one's, on the port the runner knows.
+    const fresh = tempDir("cortex");
+    const again = await start(
+      localCortexConfig({ homeDir: fresh, dbPath: join(fresh, "data.sqlite"), port }, { runnerHome: homes.runner }),
+    );
+    await connected(again);
+    expect(createConnectionFile(homes.runner).read()?.board.instanceId).toBe(again.ctx.instanceId);
   });
 
   it("lets agents on this computer use Cortex's MCP over loopback, with no credential", async () => {
@@ -123,7 +157,7 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     expect(machinesOf(cortex)).toEqual([]);
   });
 
-  it("leaves a runner that works for another server alone", async () => {
+  it("starts none for a runner that works for another server, and leaves its connection alone", async () => {
     const homes = dirs();
     const elsewhere = randomUUID();
     createConnectionFile(homes.runner).write({
@@ -132,8 +166,9 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
       board: { instanceId: elsewhere, name: "Elsewhere" },
     });
     const cortex = await startCortex(homes);
-    await until(() => expect(cortex.localRunner!.status()).toMatchObject({ state: "running" }));
+    await until(() => expect(cortex.localRunner!.status().state).toBe("failed"));
     expect(cortex.localRunner!.status().error).toMatch(/runs tasks for Elsewhere at https:\/\/board\.example\.com/);
+    expect(cortex.localRunner!.server()).toBeNull();
     expect(runnerDevices(cortex)).toEqual([]);
     expect(createConnectionFile(homes.runner).read()?.board.instanceId).toBe(elsewhere);
   });

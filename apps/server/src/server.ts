@@ -159,7 +159,7 @@ export async function startServer(
   for (const { outward } of served.contexts()) outward?.start();
   // Not awaited: the boards are up whether or not their runner starts, which says why it didn't in Settings.
   void served.hostedRunner?.start();
-  // Likewise: Cortex is up whether or not this computer's runner is, whose status says why not.
+  // Likewise: Cortex is up whether or not this computer's runner is, and its log says why not.
   void served.localRunner?.start();
 
   let closing: Promise<void> | null = null;
@@ -304,6 +304,11 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
         cortex: runtime,
         runner: runnerHere,
         boardInstanceIds: () => host.contexts().map((ctx) => ctx.instanceId),
+        verifiesHere: (instanceId, token) =>
+          host
+            .contexts()
+            .find((ctx) => ctx.instanceId === instanceId)
+            ?.services.devices.verify(token)?.kind === "runner",
         joinCodes: () => current().services.joinCodes,
         start: (config) => startServer(config, overrides),
         otherRunner: async () => {

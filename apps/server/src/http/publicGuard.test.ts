@@ -5,6 +5,7 @@ import {
   JOIN_CODES_PATH,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
+  SIGN_OUT_PATH,
   SIGN_IN_PATH,
   type BoardEvent,
 } from "@repo/contracts";
@@ -450,15 +451,28 @@ describe("a Cortex with local sign-in", () => {
     const signIn = await ask(`${SIGN_IN_PAGE_PATH}?returnTo=%2Fstats`);
     expect(signIn.status).toBe(302);
     expect(signIn.headers.get("location")).toBe("http://127.0.0.1:4317/stats");
+    // Nor is there anything to sign out of: no credential to revoke, and back to the board.
+    const signOut = await ask(SIGN_OUT_PATH, { method: "POST", headers: { origin: "http://127.0.0.1:4317" } });
+    expect(signOut.status).toBe(303);
+    expect(signOut.headers.get("location")).toBe("/");
   });
 
   it("holds this computer to the localhost guard's checks: its own Host and Origin, and no proxy's headers", async () => {
     const { ask } = localCortex();
     expect((await ask("/api/board", { headers: { host: "evil.example.com:4317" } })).status).toBe(403);
     expect((await ask("/api/board", { headers: { host: "localhost.evil.example.com" } })).status).toBe(403);
+    expect((await ask("/api/board", { headers: { host: "localhost:9999" } })).status).toBe(403);
     expect((await ask("/api/board", { method: "POST", headers: { origin: "https://evil.example.com" } })).status).toBe(
       403,
     );
+    expect((await ask("/api/board", { method: "POST", headers: { origin: "http://localhost:9999" } })).status).toBe(
+      403,
+    );
+    // The localhost guard's names for this computer, at this server's port, as on a board.
+    for (const name of ["localhost", "[::1]"]) {
+      const headers = { host: `${name}:4317`, origin: `http://${name}:4317` };
+      expect([name, (await ask("/api/board", { headers })).status]).toEqual([name, 200]);
+    }
     for (const header of ["x-forwarded-for", "x-real-ip", "forwarded", "x-forwarded-host"]) {
       expect([header, (await ask("/api/board", { headers: { [header]: "203.0.113.7" } })).status]).toEqual([
         header,

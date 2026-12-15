@@ -169,18 +169,24 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     const bearer = c.req.header("authorization");
     // With `local`, a peer that isn't this computer is one on the user's network (`bind` private, checked above). It
     // reaches the server by whatever name that network gives it, so its Host says nothing: what it may do is what its
-    // credential opens. Without one it may only join with a code, and a browser there is told what would let it in.
+    // credential opens. Without one it may only join with a code, and a browser there is told what would let it in;
+    // with one, it goes on to the checks every caller has, where a credential that doesn't verify gets no further than
+    // the paths open to anyone.
     const otherComputer = local && peer !== null && addressKind(peer) !== "loopback";
     if (otherComputer && bearer === undefined && path !== FLEET_JOIN_PATH) {
       logRefusal("local", `${peer} has no credential, and only this computer gets in without one`);
       return forbidden(c, otherComputerRefusal());
     }
-    if (!otherComputer && c.req.header("host")?.toLowerCase() !== host) {
+    // On this computer `local` answers the names the localhost guard does (ADR 0003), so `localhost` works as well.
+    const hosts = local ? localHosts(config.port) : new Set([host]);
+    if (!otherComputer && !hosts.has(c.req.header("host")?.toLowerCase() ?? "")) {
       logRefusal("host", `it asked for another host than ${host}`);
       return forbidden(c, "Forbidden host");
     }
     const from = c.req.header("origin");
-    if (from !== undefined && from !== origin) return forbidden(c, "Forbidden origin");
+    if (from !== undefined && from !== origin && !(local && !otherComputer && hosts.has(originHost(from)))) {
+      return forbidden(c, "Forbidden origin");
+    }
 
     const address = forwarding.clientAddress ?? peer;
     // On this computer, with `local`, nobody signs in: a caller without a credential is the owner (ADR 0041). The checks
@@ -253,6 +259,20 @@ const otherComputerRefusal = (): string =>
   `with ${brandEnv("SIGN_IN")}=workos. An agent or a machine here needs a credential from it.`;
 
 /** What a browser should hold the pages of a public site to. After the handler, whose response may not be hono's. */
+/** The Host a call on this computer may name a `local` Cortex by: the localhost guard's names, at its port. */
+const localHosts = (port: number): Set<string> =>
+  new Set(["127.0.0.1", "localhost", "[::1]"].map((name) => `${name}:${port}`));
+
+/** An Origin's host and port, or "" for one that isn't plain http (a `local` Cortex has no https). */
+function originHost(origin: string): string {
+  try {
+    const url = new URL(origin);
+    return url.protocol === "http:" ? url.host : "";
+  } catch {
+    return "";
+  }
+}
+
 async function withHeaders(c: Context, next: () => Promise<void>, origin: string): Promise<void> {
   await next();
   c.header("x-content-type-options", "nosniff");

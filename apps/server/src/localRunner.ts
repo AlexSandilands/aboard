@@ -1,6 +1,6 @@
 import { BRAND, SERVER_LAUNCHER_NAME } from "@repo/contracts";
 import { localRunnerConfig, type Config, type LocalRunnerConfig } from "./config.ts";
-import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
+import { createConnectionFile, type StoredConnection } from "./integrations/fleet/connectionFile.ts";
 import { joinBoard as joinBoardAt } from "./integrations/fleet/join.ts";
 import { boardAddress } from "./integrations/fleetClient.ts";
 import { messageOf } from "./integrations/util.ts";
@@ -12,13 +12,14 @@ import type { JoinCodesService } from "./services/joinCodes.ts";
 // Cortex does nothing on its own computer, so the work that needs one goes to a runner here, as it would to one on any
 // other machine: a second server in the runner role, with its own data dir and database. Cortex joins it to itself
 // over loopback with a code it makes in-process, and the runner keeps the credential as `<id>-server connect` keeps
-// one, so after a restart it connects again with it.
+// one, so after a restart it connects again with it. Cortex is in the same process, so it checks that credential itself
+// and joins the runner again when it no longer works here.
 
 export type LocalRunnerState = "off" | "starting" | "running" | "failed";
 
 export interface LocalRunnerStatus {
   state: LocalRunnerState;
-  /** Why it isn't running, or what it works for other than this Cortex. */
+  /** Why it isn't running: Cortex's log says the same. */
   error: string | null;
   url: string | null;
 }
@@ -38,6 +39,8 @@ export interface LocalRunnerDeps {
   runner: LocalRunnerConfig;
   /** The instance ids of Cortex's boards: a runner whose connection names one of them works for this Cortex. */
   boardInstanceIds: () => readonly string[];
+  /** Whether `token` is a runner's credential at the board with this instance id, of this Cortex's. */
+  verifiesHere(instanceId: string, token: string): boolean;
   /** The join codes of the board a machine joins at Cortex's own address, its default one. */
   joinCodes: () => JoinCodesService;
   /** startServer, passed in so this module needn't import the server that imports it. */
@@ -58,22 +61,34 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
   let starting: Promise<void> | null = null;
   const cortexUrl = () => `http://127.0.0.1:${deps.cortex.port}`;
 
-  /** Joins `runner` to this Cortex, unless it has a credential for it, or works for another server. */
-  async function join(runner: RunningServer): Promise<void> {
-    const file = createConnectionFile(runner.homeDir);
+  /**
+   * What to do with the connection the runner's home has: keep it (at Cortex's address now), join afresh, or leave the
+   * runner alone because it works for another server. Read before the runner starts, so that it never connects there.
+   */
+  function connectionPlan(): { keep: StoredConnection } | { join: true } | { elsewhere: string } {
+    const file = createConnectionFile(deps.runner.homeDir);
     const current = file.read();
-    const url = cortexUrl();
-    if (current) {
-      if (deps.boardInstanceIds().includes(current.board.instanceId)) {
-        // Started on another port this time: the same credential, at the address it has now.
-        if (current.url !== boardAddress(url)) file.write({ ...current, url: boardAddress(url) });
-        return;
-      }
-      // Its data dir stays when Cortex moves (ADR 0041), so it may work for a Cortex elsewhere now. Not taken from it.
-      error = `It runs tasks for ${current.board.name} at ${current.url}, not for this Cortex.`;
-      log.warn(`[runner] ${error} Stop that there (\`${SERVER_LAUNCHER_NAME} connect stop\`) to use it here.`);
-      return;
+    if (!current) return { join: true };
+    if (deps.verifiesHere(current.board.instanceId, current.token)) return { keep: current };
+    // Ours, or at our own address, and refused: revoked, or Cortex's data started again. Nobody can follow "run the
+    // connect command" for a runner inside Cortex, so it joins again by itself.
+    const ours = deps.boardInstanceIds().includes(current.board.instanceId);
+    if (ours || current.url === boardAddress(cortexUrl())) {
+      file.remove();
+      return { join: true };
     }
+    // Its data dir stays when Cortex moves (ADR 0041), so it may work for a Cortex elsewhere now. Not taken from it.
+    return {
+      elsewhere:
+        `This computer's runner (${deps.runner.homeDir}) runs tasks for ${current.board.name} at ${current.url}, not ` +
+        `for this Cortex, so ${BRAND.name} starts none of its own. Stop that there (\`${SERVER_LAUNCHER_NAME} connect stop\`) ` +
+        "and start Cortex again to use it here.",
+    };
+  }
+
+  /** Joins `runner` to this Cortex with a code made here, as `connect` would. */
+  async function join(runner: RunningServer): Promise<void> {
+    const url = cortexUrl();
     const { code } = deps.joinCodes().create();
     const joined = await (deps.joinBoard ?? joinBoardAt)(url, {
       code,
@@ -82,7 +97,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       admit: () => {},
     });
     // The runner reads the file within seconds and connects (outward.ts), as after `connect`.
-    file.write({ url: boardAddress(url), token: joined.token, board: joined.board });
+    createConnectionFile(runner.homeDir).write({ url: boardAddress(url), token: joined.token, board: joined.board });
     log.info(`[runner] joined this Cortex as ${joined.name}`);
   }
 
@@ -99,6 +114,13 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
         );
       }
       const config = localRunnerConfig(deps.cortex, deps.runner);
+      const plan = connectionPlan();
+      if ("elsewhere" in plan) throw new Error(plan.elsewhere);
+      // Started on another port this time: the same credential, at the address it has now.
+      const address = boardAddress(cortexUrl());
+      if ("keep" in plan && plan.keep.url !== address) {
+        createConnectionFile(config.homeDir).write({ ...plan.keep, url: address });
+      }
       // Its lines go to Cortex's log, so they carry a prefix: everything the runner starts inherits it.
       const started = await withLogPrefix("[runner]", () => deps.start(config));
       if (closed) {
@@ -108,7 +130,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       }
       server = started;
       log.info(`[runner] running this computer's tasks on ${started.url} (data: ${config.homeDir})`);
-      await join(started);
+      if ("join" in plan) await join(started);
       state = "running";
     } catch (cause) {
       state = "failed";
