@@ -101,7 +101,7 @@ describe("a server move's copy", () => {
     });
     const image = manifest.files.findIndex((f) => f.path.endsWith(".png"));
     const damaged = Buffer.from(PNG);
-    damaged[damaged.length - 1] ^= 0xff;
+    damaged.writeUInt8(damaged.readUInt8(damaged.length - 1) ^ 0xff, damaged.length - 1);
     writeFileSync(join(dir, "incoming", String(image), "0"), damaged);
     expect(() => assemble(dir, manifest, join(dir, "staged"))).toThrow(/arrived damaged/);
   });
