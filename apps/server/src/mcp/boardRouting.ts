@@ -477,4 +477,6 @@ export const boardsInstructions = (ctx: AppContext): string =>
   "that could be about two boards, or says nothing of where it belongs, is refused with the boards listed: pass `board` " +
   "(a name or id) then, and ask the user when you don't know which. A folder or repository no board knows goes to the " +
   'default board. In a link such as <server>/b/k3f9x2ab/?task=12, k3f9x2ab is the board\'s id: get_task(task: "12", ' +
-  'board: "k3f9x2ab"). list_boards lists them; only the user makes, archives or deletes one.';
+  'board: "k3f9x2ab"). list_boards lists them; only the user makes, archives or deletes one. The user can move a ' +
+  "project to another board, where its tasks keep their uuids but may get new numbers: a number from before then is " +
+  "answered with where the task is now and its uuid, so carry on with the uuid.";

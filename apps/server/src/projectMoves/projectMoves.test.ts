@@ -498,7 +498,18 @@ describe("finding a task that moved", () => {
       // Personal has a #1 of its own, so the epic gets a new number there.
       const theirs = B.services.tasks.create({ projectId: B.services.projects.general().id, title: "Buy milk" });
       expect([epic.number, task.number, theirs.number]).toEqual([1, 2, 1]);
+      // Tabs open on either board follow the move: each board's own stream says to load it afresh.
+      const heard: string[] = [];
+      for (const [name, ctx] of [
+        ["Main", A],
+        ["Personal", B],
+      ] as const) {
+        ctx.bus.subscribe((event) => {
+          if (event.type === "board.reset") heard.push(name);
+        });
+      }
       await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(heard.sort()).toEqual(["Main", "Personal"]);
       const epicThere = B.services.tasks.summary(epic.id);
       expect(epicThere.number).not.toBe(1);
       expect(epicThere.movedFrom).toMatchObject({ board: "Main", number: 1 });
