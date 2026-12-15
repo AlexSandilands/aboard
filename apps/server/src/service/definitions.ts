@@ -37,7 +37,7 @@ export function systemdUnit(spec: ServiceSpec, configHome: string): ServiceFile 
   );
   const contents = [
     "[Unit]",
-    `Description=${BRAND.name} service (runner and local server)`,
+    `Description=${BRAND.name} service (runner, local server and Cortex)`,
     "",
     "[Service]",
     "Type=simple",

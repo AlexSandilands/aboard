@@ -8,7 +8,7 @@ import type { Config } from "../config.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
-import { serverConfig } from "../test/serverConfig.ts";
+import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { createSupervisor, type SupervisorDeps } from "./supervisor.ts";
 import { writeSwitches } from "./switches.ts";
 
@@ -32,11 +32,15 @@ function service(
 ) {
   const runner = config({ role: "runner", ...configs.runner });
   const server = config(configs.server);
+  // This computer's Cortex, with the runner inside it on the service runner's data dir, as serviceConfigs makes it.
+  const cortex = localCortexConfig({}, { runnerHome: runner.homeDir });
+  cleanups.push(() => rmSync(cortex.homeDir, { recursive: true, force: true }));
   if (switches) writeSwitches(runner.homeDir, ServiceSwitches.parse(switches));
   const lines: string[] = [];
   const supervisor = createSupervisor({
     runner,
     server: () => server,
+    cortex: () => cortex,
     start: (given, parts) =>
       startServer(
         given,
@@ -91,6 +95,38 @@ describe("the background service", { timeout: 30_000 }, () => {
     await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), 10_000);
     await expect(fetch(`${runner!.url}/api/health`)).rejects.toThrow("fetch failed");
     expect(await healthOf(supervisor.server())).toBe("board");
+  });
+
+  it("runs this computer's Cortex in the runner's place, with the runner inside it, and the runner again after", async () => {
+    const { supervisor, set, runner } = service(null);
+    await supervisor.start();
+    const alone = supervisor.runner()!;
+
+    set({ runner: true, cortex: true });
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
+    expect(supervisor.runner()).toBeNull();
+    await expect(fetch(`${alone.url}/api/health`)).rejects.toThrow("fetch failed");
+    // The runner inside it is on the service runner's data dir, and Cortex joined it to itself.
+    const inside = supervisor.cortex()!.localRunner!;
+    await vi.waitFor(() => expect(inside.status().state).toBe("running"), 10_000);
+    expect(inside.server()!.homeDir).toBe(runner.homeDir);
+    expect(createConnectionFile(runner.homeDir).read()?.url).toContain(supervisor.cortex()!.url.replace(/\/$/, ""));
+
+    set({ runner: true, cortex: false });
+    await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), 10_000);
+    expect(supervisor.cortex()).toBeNull();
+  });
+
+  it("starts Cortex only once the service's runner has ended its runs", async () => {
+    const { supervisor, set, lines } = service(null);
+    await supervisor.start();
+    const runnerHost = supervisor.runner()!.ctx.integrations.runnerHost;
+    const runs = vi.spyOn(runnerHost, "machineWorkInFlight").mockReturnValue(1);
+    set({ runner: true, cortex: true });
+    await vi.waitFor(() => expect(lines.join("\n")).toContain("the local Cortex starts when the runs"), 10_000);
+    expect(supervisor.cortex()).toBeNull();
+    runs.mockReturnValue(0);
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
   });
 
   it("gives the local server its runner, which that server can't switch or double", async () => {
@@ -182,7 +218,10 @@ describe("the background service", { timeout: 30_000 }, () => {
     const hostedRunner = board.ctx.hostedRunner!;
     const runs = vi.spyOn(hostedRunner, "own").mockReturnValue({ running: true, runs: 1 });
     set({ runner: true, server: true });
-    await vi.waitFor(() => expect(lines.at(-1)).toContain("when the runs of the one the local server hosts"), 10_000);
+    await vi.waitFor(
+      () => expect(lines.at(-1)).toContain("when the runs of the runner the local server hosts"),
+      10_000,
+    );
     expect((await hosted(board)).instanceId).toBe(own.instanceId);
     runs.mockRestore();
 

@@ -11,6 +11,7 @@ import {
   SYSTEMD_UNIT,
   ServicePart,
   brandEnv,
+  standaloneRunner,
   type ServerRole,
   type ServiceSwitches,
 } from "@repo/contracts";
@@ -19,9 +20,9 @@ import { runningServer } from "../serverFile.ts";
 import { LAUNCHD_LABEL, launchdPlist, systemdUnit, type ServiceFile, type ServiceSpec } from "./definitions.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
-// `<id>-server service install | uninstall | status`: runs the runner and the local server as a background service of
-// the user's, so they outlive the SSH session or terminal that started them (docs/features/fleet.md#the-service).
-// `service runner | server on | off` switches each.
+// `<id>-server service install | uninstall | status`: runs the runner, the local server and this computer's Cortex as a
+// background service of the user's, so they outlive the SSH session or terminal that started them
+// (docs/features/fleet.md#the-service). `service runner | server | cortex on | off` switches each.
 
 interface CommandResult {
   status: number | null;
@@ -52,6 +53,8 @@ export interface ServiceDeps {
   runnerUrl(): Promise<string | null>;
   /** The URL of the board answering on this machine's own data dir, whoever started it, or null. */
   serverUrl(): Promise<string | null>;
+  /** The URL of the Cortex answering on this computer's Cortex data dir, whoever started it, or null. */
+  cortexUrl(): Promise<string | null>;
   switches(): ServiceSwitches;
   setSwitches(switches: ServiceSwitches): void;
   sleep(ms: number): Promise<void>;
@@ -64,7 +67,18 @@ const SERVICE = `${SERVER_LAUNCHER_NAME} service`;
 /** The variables the service keeps from the shell that installed it. */
 const KEPT_ENV = [
   "PATH",
-  ...["HOME", "PORT", "BIND", "BOARD_HOME", "BOARD_PORT", "BOARD_BIND", "RELEASE_URL"].map((name) => brandEnv(name)),
+  ...[
+    "HOME",
+    "PORT",
+    "BIND",
+    "BOARD_HOME",
+    "BOARD_PORT",
+    "BOARD_BIND",
+    "CORTEX_HOME",
+    "CORTEX_PORT",
+    "CORTEX_BIND",
+    "RELEASE_URL",
+  ].map((name) => brandEnv(name)),
 ];
 
 function spec(deps: ServiceDeps, command: string[]): ServiceSpec {
@@ -154,7 +168,7 @@ function rollBack(deps: ServiceDeps, path: string, previous: string | null): "re
   return deps.run("systemctl", ["--user", "restart", SYSTEMD_UNIT]).status === 0 ? "restored" : "not restarted";
 }
 
-async function install(deps: ServiceDeps, dryRun: boolean): Promise<number> {
+async function install(deps: ServiceDeps, dryRun: boolean, cortex: boolean): Promise<number> {
   if (!deps.serverCommand) {
     throw new ServiceError(
       `run \`service install\` from the release's bin/${BRAND.id}-server, so the service has a command to start`,
@@ -171,6 +185,7 @@ async function install(deps: ServiceDeps, dryRun: boolean): Promise<number> {
           ["systemctl", ["--user", "restart", SYSTEMD_UNIT]],
         ];
   if (dryRun) {
+    if (cortex) deps.out("Would switch on the local Cortex, with this machine's runner inside it.");
     deps.out(`Would write ${file.path}:\n\n${file.contents}`);
     for (const [command, args] of commands) deps.out(`Would run: ${command} ${args.join(" ")}`);
     if (deps.platform === "linux") deps.out(`Would run: loginctl enable-linger ${deps.user} (if linger is off)`);
@@ -191,6 +206,11 @@ async function install(deps: ServiceDeps, dryRun: boolean): Promise<number> {
     throw new ServiceError(`A runner is already running at ${running}, not as the service. Stop it, then install.`);
   }
 
+  // Before the service starts, so it starts Cortex at once. Kept if the install fails: `install` again picks it up.
+  if (cortex && !deps.switches().cortex) {
+    deps.setSwitches({ ...deps.switches(), cortex: true });
+    deps.out("Switched on the local Cortex, with this machine's runner inside it.");
+  }
   const previous = deps.readFile(file.path);
   deps.writeFile(file.path, file.contents);
   deps.out(`Wrote ${file.path}`);
@@ -227,22 +247,30 @@ async function install(deps: ServiceDeps, dryRun: boolean): Promise<number> {
 
   const switches = deps.switches();
   let answering = true;
-  for (const part of ServicePart.options) {
+  // Cortex's runner starts once Cortex listens, so Cortex is waited for first.
+  for (const part of [...ServicePart.options].reverse()) {
     if (!switches[part]) continue;
     const url = await until(deps, () => urlOf(deps, part), Boolean);
-    if (url) deps.out(`The ${BRAND.name} ${NAMES[part]} is running at ${url}.`);
+    if (url) deps.out(`The ${BRAND.name} ${NAMES[part]} is running at ${url}${inCortex(switches, part)}.`);
     else {
       deps.out(`The service is installed but the ${NAMES[part]} isn't answering yet; ${where(deps)}.`);
       answering = false;
     }
   }
-  if (!switches.runner && !switches.server) deps.out("The runner and the local server are both switched off.");
+  if (!switches.runner && !switches.server && !switches.cortex) {
+    deps.out("The runner, the local server and the local Cortex are all switched off.");
+  }
   return answering ? 0 : 1;
 }
 
-const NAMES: Record<ServicePart, string> = { runner: "runner", server: "local server" };
+const NAMES: Record<ServicePart, string> = { runner: "runner", server: "local server", cortex: "local Cortex" };
 
-const urlOf = (deps: ServiceDeps, part: ServicePart) => (part === "runner" ? deps.runnerUrl() : deps.serverUrl());
+const urlOf = (deps: ServiceDeps, part: ServicePart) =>
+  part === "runner" ? deps.runnerUrl() : part === "server" ? deps.serverUrl() : deps.cortexUrl();
+
+/** Said of the runner while it runs inside Cortex rather than by itself. */
+const inCortex = (switches: ServiceSwitches, part: ServicePart) =>
+  part === "runner" && switches.cortex ? ", inside the local Cortex" : "";
 
 /** Reads until it is as wanted or the time is up, and returns what was read last. */
 async function until<T>(deps: ServiceDeps, read: () => Promise<T>, wanted: (value: T) => boolean): Promise<T> {
@@ -258,6 +286,14 @@ async function until<T>(deps: ServiceDeps, read: () => Promise<T>, wanted: (valu
 async function switchPart(deps: ServiceDeps, part: ServicePart, on: boolean, now: boolean): Promise<number> {
   const name = NAMES[part];
   const was = deps.switches();
+  if (part === "runner" && was.cortex) {
+    deps.setSwitches({ ...was, runner: on, now: was.now.filter((ending) => ending !== part) });
+    deps.out(
+      `Saved, but the runner runs inside the local Cortex while that is switched on, whatever this switch says. ` +
+        `\`${SERVICE} cortex off\` stops both, and the runner then follows this switch.`,
+    );
+    return 0;
+  }
   // One that answers though the service has it off is someone else's: the desktop app's own, or one started by hand.
   const other = on && !was[part] ? await urlOf(deps, part) : null;
   const others = was.now.filter((ending) => ending !== part);
@@ -339,9 +375,12 @@ async function status(deps: ServiceDeps): Promise<number> {
   let healthy = installed;
   for (const part of ServicePart.options) {
     const url = await urlOf(deps, part);
-    const label = part === "runner" ? "Runner" : "Local server";
-    deps.out(`${label}: switched ${switches[part] ? "on" : "off"}, ${url ? `answering at ${url}` : "not answering"}`);
-    if (switches[part] && !url) {
+    const label = { runner: "Runner", server: "Local server", cortex: "Local Cortex" }[part];
+    const on = part === "runner" ? standaloneRunner(switches) : switches[part];
+    const state = part === "runner" && switches.cortex ? "inside the local Cortex" : `switched ${on ? "on" : "off"}`;
+    deps.out(`${label}: ${state}, ${url ? `answering at ${url}` : "not answering"}`);
+    // The runner inside Cortex isn't waited for: Cortex says why it isn't running in its own log.
+    if (on && !url) {
       healthy = false;
       if (installed) deps.out(`The service is installed but the ${NAMES[part]} isn't answering; ${where(deps)}.`);
     }
@@ -349,7 +388,9 @@ async function status(deps: ServiceDeps): Promise<number> {
   return healthy ? 0 : 1;
 }
 
-const USAGE = `Usage: ${SERVICE} install [--dry-run] | uninstall | status | runner on|off [--now] | server on|off [--now]`;
+const USAGE =
+  `Usage: ${SERVICE} install [--cortex] [--dry-run] | uninstall | status | runner on|off [--now] | ` +
+  "server on|off [--now] | cortex on|off [--now]";
 
 /** The part and state `args` ask for, or null when they aren't a switch. */
 function switchOf(args: string[]): { part: ServicePart; on: boolean; now: boolean } | null {
@@ -363,7 +404,8 @@ function switchOf(args: string[]): { part: ServicePart; on: boolean; now: boolea
 export async function runServiceCommand(args: string[], deps: ServiceDeps = defaultDeps()): Promise<number> {
   const [command, ...flags] = args;
   const dryRun = flags.includes("--dry-run");
-  const unknown = flags.find((flag) => flag !== "--dry-run" || command !== "install");
+  const cortex = flags.includes("--cortex");
+  const unknown = flags.find((flag) => !["--dry-run", "--cortex"].includes(flag) || command !== "install");
   const change = switchOf(args);
   if (!change && (!command || !["install", "uninstall", "status"].includes(command) || unknown !== undefined)) {
     deps.out(USAGE);
@@ -371,13 +413,14 @@ export async function runServiceCommand(args: string[], deps: ServiceDeps = defa
   }
   if (!supported(deps.platform)) {
     deps.out(
-      `There's no background service on ${deps.platform}; run \`${BRAND.id}-server --runner\` yourself instead.`,
+      `There's no background service on ${deps.platform}; run \`${BRAND.id}-server --cortex\` (this computer's Cortex ` +
+        `and its runner) or \`${BRAND.id}-server --runner\` (the runner alone) yourself instead.`,
     );
     return 1;
   }
   try {
     if (change) return await switchPart(deps, change.part, change.on, change.now);
-    if (command === "install") return await install(deps, dryRun);
+    if (command === "install") return await install(deps, dryRun, cortex);
     if (command === "uninstall") return uninstall(deps);
     return await status(deps);
   } catch (error) {
@@ -402,6 +445,7 @@ function defaultDeps(): ServiceDeps {
   // Not loadConfig, which makes the folder: `status` or a dry run shouldn't leave one behind.
   const dataDir = env[brandEnv("HOME")] ?? defaultHomeDir("runner");
   const boardDir = env[brandEnv("BOARD_HOME")] ?? defaultHomeDir("board");
+  const cortexDir = env[brandEnv("CORTEX_HOME")] ?? defaultHomeDir("cortex");
   const answering = async (dir: string, role: ServerRole) => {
     const running = await runningServer(dir);
     return running?.health.role === role ? running.url : null;
@@ -432,6 +476,7 @@ function defaultDeps(): ServiceDeps {
     readFile: (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
     runnerUrl: () => answering(dataDir, "runner"),
     serverUrl: () => answering(boardDir, "board"),
+    cortexUrl: () => answering(cortexDir, "cortex"),
     switches: () => readSwitches(dataDir),
     setSwitches: (switches) => writeSwitches(dataDir, switches),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

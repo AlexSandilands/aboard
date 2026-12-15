@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOARD_ID_PATTERN, parseCortexAddress, type DesktopBoardChoice } from "@repo/contracts";
+import { DESKTOP_SETUPS, type DesktopSetup } from "./localServer.logic.ts";
 
 /** Colour is the app's own icon; white and black are single-colour glyphs for a panel that wants one. */
 export const TRAY_ICON_STYLES = ["colour", "white", "black"] as const;
@@ -24,7 +25,15 @@ export interface DesktopPrefs {
    * builds record, so a cache from any other version is cleared before its old page can load (desktop.md).
    */
   cacheVersion: string | null;
-  /** The Cortex the app shows boards of too, as an origin; checked to be one before it was saved. */
+  /**
+   * Where the server runs, as the first run chose (docs/features/desktop.md#where-the-server-runs); null until it has, which shows
+   * the first-run page.
+   */
+  setup: DesktopSetup | null;
+  /**
+   * The Cortex the app shows, as an origin; checked to be one before it was saved. This computer's own with
+   * `this-computer`; with `board`, the one it shows boards of beside this computer's.
+   */
   cortexUrl: string | null;
   /** The board last shown, on either server, which the app opens again at start. */
   shown: DesktopBoardChoice;
@@ -38,6 +47,7 @@ const DEFAULTS: DesktopPrefs = {
   lastSeenVersion: null,
   showReleaseNotes: true,
   cacheVersion: null,
+  setup: null,
   cortexUrl: null,
   shown: { server: "local", board: null },
 };
@@ -52,10 +62,14 @@ function cortexUrl(value: unknown): string | null {
   return "url" in parsed && parsed.url === value ? parsed.url : null;
 }
 
-/** A Cortex board is shown only while there is a Cortex address; otherwise this computer's default board. */
-function shown(value: unknown, cortex: string | null): DesktopBoardChoice {
+/**
+ * A Cortex board is shown only while there is a Cortex address; otherwise this computer's default board. Once the first
+ * run chose a Cortex (here or elsewhere) there is no board on this computer to show: only Cortex's.
+ */
+function shown(value: unknown, cortex: string | null, setup: DesktopSetup | null): DesktopBoardChoice {
   const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
-  const server = raw.server === "cortex" && cortex ? "cortex" : "local";
+  const onlyCortex = cortex !== null && setup !== null && setup !== "board";
+  const server = (raw.server === "cortex" || onlyCortex) && cortex ? "cortex" : "local";
   const board = typeof raw.board === "string" && BOARD_ID_PATTERN.test(raw.board) ? raw.board : null;
   return server === raw.server ? { server, board } : { server, board: null };
 }
@@ -64,6 +78,7 @@ function shown(value: unknown, cortex: string | null): DesktopBoardChoice {
 export function parsePrefs(value: unknown): DesktopPrefs {
   const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
   const trayIcon = TRAY_ICON_STYLES.find((style) => style === raw.trayIcon);
+  const setup = DESKTOP_SETUPS.find((known) => known === raw.setup) ?? null;
   return {
     trayIcon: trayIcon ?? DEFAULTS.trayIcon,
     autoCheckUpdates: typeof raw.autoCheckUpdates === "boolean" ? raw.autoCheckUpdates : DEFAULTS.autoCheckUpdates,
@@ -72,8 +87,9 @@ export function parsePrefs(value: unknown): DesktopPrefs {
     lastSeenVersion: version(raw.lastSeenVersion),
     showReleaseNotes: typeof raw.showReleaseNotes === "boolean" ? raw.showReleaseNotes : DEFAULTS.showReleaseNotes,
     cacheVersion: version(raw.cacheVersion),
+    setup,
     cortexUrl: cortexUrl(raw.cortexUrl),
-    shown: shown(raw.shown, cortexUrl(raw.cortexUrl)),
+    shown: shown(raw.shown, cortexUrl(raw.cortexUrl), setup),
   };
 }
 

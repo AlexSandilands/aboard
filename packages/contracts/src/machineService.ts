@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { BRAND } from "./brand.ts";
+import { BRAND, BRAND_REPOSITORY, brandEnv } from "./brand.ts";
 
-// A machine's background service (docs/features/fleet.md#the-service): one process holding the runner and the local
-// server, each switched on or off in a file in the runner's data dir. The desktop app reads it too, to use the
-// service's local server rather than start its own.
+// A machine's background service (docs/features/fleet.md#the-service): one process holding the runner, the local board
+// server and this computer's Cortex, each switched on or off in a file in the runner's data dir. The desktop app reads it
+// too, to use the service's server rather than start its own.
 
 /** The systemd user unit's name. */
 export const SYSTEMD_UNIT = `${BRAND.id}-runner.service`;
@@ -17,14 +17,51 @@ export const SERVICE_FLAG = "--service";
 /** In the runner's data dir. Missing: the defaults below. */
 export const SERVICE_SWITCHES_FILE = "service.json";
 
-export const ServicePart = z.enum(["runner", "server"]);
+export const ServicePart = z.enum(["runner", "server", "cortex"]);
 export type ServicePart = z.infer<typeof ServicePart>;
 
 export const ServiceSwitches = z.object({
   runner: z.boolean().default(true),
   /** The board at the local address, for the user's own tasks. */
   server: z.boolean().default(false),
+  /**
+   * This computer's Cortex, with `local` sign-in and this computer's runner inside it (ADR 0041). While it is on, the
+   * `runner` switch is moot: the runner runs in Cortex's process, so the service starts no other on its data dir.
+   */
+  cortex: z.boolean().default(false),
   /** Those switched off that end their runs rather than wait for them. */
   now: z.array(ServicePart).default([]),
 });
 export type ServiceSwitches = z.infer<typeof ServiceSwitches>;
+
+/** Whether the service runs the runner by itself: switched on, and not inside the local Cortex. */
+export const standaloneRunner = (switches: Pick<ServiceSwitches, "runner" | "cortex">): boolean =>
+  switches.runner && !switches.cortex;
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * The environment this computer's Cortex starts with, from the one given: the cortex role, `local` sign-in, its own
+ * `CORTEX_*` data dir, port and bind, and this computer's runner on `runner`'s data dir and port. Whatever starts the
+ * local Cortex uses it (the service, `<id>-server --cortex`, the desktop app), so none of them leaves sign-in to a
+ * default, which is WorkOS (ADR 0041). A proxy or a token set in it still refuses to start: `local` can't see past one.
+ */
+export function localCortexEnv(env: Env, runner: { home: string; port: number }): Env {
+  const named = (name: string) => env[brandEnv(`CORTEX_${name}`)];
+  return {
+    ...env,
+    [brandEnv("ROLE")]: "cortex",
+    [brandEnv("SIGN_IN")]: "local",
+    [brandEnv("LOCAL_RUNNER")]: "on",
+    [brandEnv("HOME")]: named("HOME"),
+    [brandEnv("PORT")]: named("PORT"),
+    [brandEnv("BIND")]: named("BIND"),
+    [brandEnv("RUNNER_HOME")]: runner.home,
+    [brandEnv("RUNNER_PORT")]: String(runner.port),
+  };
+}
+
+/** The guide to hosting Cortex in the cloud, which the first run points to; null when the product isn't on GitHub. */
+export const HOSTING_GUIDE_URL: string | null = BRAND_REPOSITORY
+  ? `https://github.com/${BRAND_REPOSITORY.owner}/${BRAND_REPOSITORY.repo}/blob/main/docs/guide/hosting.md`
+  : null;

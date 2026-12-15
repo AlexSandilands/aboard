@@ -66,6 +66,10 @@ Download the desktop app from the [latest release](https://github.com/AlexSandil
 | Fedora, openSUSE     | `aboard-<version>.x86_64.rpm`: `sudo dnf install ./aboard-<version>.x86_64.rpm`      |
 | Any other Linux      | `Aboard-<version>-x86_64.AppImage`: `chmod +x` it and run it                         |
 
+The first time it opens, the app asks where the server runs: on **this computer** (the default, nothing to set up), in
+**the cloud**, or **somewhere else** you already run it. On a machine without a desktop, `aboard-server setup` asks the
+same at the terminal. [Installing and the first run](docs/guide/install.md).
+
 ### Arch Linux
 
 The board has its own signed pacman repo. One script adds it and installs the package:
@@ -122,6 +126,9 @@ Add the MCP server once for your user (Claude Code shown; [other agents](docs/gu
 ```sh
 claude mcp add --scope user --transport http aboard-local http://127.0.0.1:4317/mcp
 ```
+
+If you chose **This computer** at the [first run](docs/guide/install.md), the server is on port 4319:
+`http://127.0.0.1:4319/mcp`.
 
 Then teach it the workflow: in **Settings → Agents → Providers**, add Claude Code, Codex or Antigravity and turn
 on **Board skills**. The board installs [`skills/aboard`](skills/aboard) (and [`skills/aboard-automations`](skills/aboard-automations),

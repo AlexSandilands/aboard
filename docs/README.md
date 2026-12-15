@@ -38,6 +38,7 @@ files under each app.
 
 ### Guides
 
+- [Installing and the first run](guide/install.md): where the server runs (this computer, the cloud, somewhere else), and `setup` on a machine without the app
 - [Installing on Arch Linux](guide/arch-linux.md): the install script, what it does, doing it by hand
 - [Using the board](guide/using-the-board.md): plans, closing, links, labels, layout, shortcuts
 - [Several boards](guide/boards.md): making, switching, archiving and deleting boards, moving a project to another, and how agents find the right one
