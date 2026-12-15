@@ -199,7 +199,7 @@ const machineCalls = new WeakMap<Request, { name: string; passedOn: PassedOnCall
  * (fleet.md#tools-on-a-machine); anything else is refused.
  */
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
-  return async ({ name, arguments: args, actor, files }, machineId) => {
+  return async ({ name, arguments: args, actor, files, tmux }, machineId) => {
     const record = ctx.services.fleet.list().find((m) => m.id === machineId);
     const passesOn = ctx.config.role === "cortex" && ctx.integrations.fleet.can(machineId, "passThrough") === true;
     const changes = passesOn || SENT_TASK_TOOLS.has(name);
@@ -230,6 +230,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
             instanceId: record.instanceId,
             name: record.name,
             files: (files ?? []).map((file) => ({ ...file, bytes: new Uint8Array(Buffer.from(file.data, "base64")) })),
+            ...(tmux ? { tmux } : {}),
           }
         : null;
       machineCalls.set(request, { name: record.name, passedOn });

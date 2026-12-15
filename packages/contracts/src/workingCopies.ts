@@ -605,6 +605,14 @@ export const CallToolParams = z.object({
   arguments: z.record(z.string(), z.unknown()),
   actor: z.string().optional(),
   files: z.array(CarriedFile).optional(),
+  /**
+   * For `link` of a session the board opened in a terminal on the machine (Codex): the tmux session the machine found
+   * for it. Beside the arguments, which an agent fills in, so only the machine says it.
+   */
+  tmux: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
 });
 export type CallToolParams = z.infer<typeof CallToolParams>;
 

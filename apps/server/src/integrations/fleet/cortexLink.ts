@@ -20,7 +20,7 @@ export class CortexUnreachableError extends Error {
 
 /** How long an ask waits by default: a tool call that reads or changes the board. */
 export const ASK_WITHIN_MS = 60_000;
-/** For what may take a while on Cortex itself: a merge, a thread started or messaged, a transcript read from a machine. */
+/** For what may take a while on Cortex itself: a merge, or a task made from a ticket or an issue it reads first. */
 export const LONG_ASK_WITHIN_MS = 10 * 60_000;
 
 export interface CortexLink {

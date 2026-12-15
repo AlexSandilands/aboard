@@ -133,8 +133,9 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor,
                         ? {
                             // The same, from a runner of a Cortex that passed its agent's call on (ADR 0042): the
                             // machine is the one that called, and the terminal is what that runner found for it.
-                            ...agentSession.data,
+                            ...withoutTmux(agentSession.data),
                             machine: { id: passedOn.instanceId, name: passedOn.name },
+                            ...tmuxOf(passedOn.tmux ?? null),
                           }
                         : withoutTmux(agentSession.data),
                 }

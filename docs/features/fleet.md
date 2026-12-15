@@ -2583,7 +2583,8 @@ way:
   path that didn't. `get_task` names a task's images `cortex-image:<id>` for a passed-on call, and the runner fetches
   each (`attachment`) into `attachments/_fetched` in its own data dir (`keepFetched`, swept after a day) and puts its
   path in the answer.
-- `link`: the runner drops a `tmux` the agent gave and adds the terminal it found for the session, and resolves a bare
+- `link`: the runner drops a `tmux` the agent gave and sends the terminal it found for the session beside the
+  arguments (`tmux` on `CallToolParams`, as Cortex's tool schema has no such argument), and resolves a bare
   T3 Code thread id in its own T3 Code; Cortex records the session or thread as on the calling machine. The terminal's
   launch token is taken only once Cortex has recorded the link, so a refused or lost call can be made again.
 - Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`,

@@ -63,6 +63,8 @@ export interface PassedOnCall {
   name: string;
   /** The image files the call names by path on the machine, as the machine read them. */
   files: ReadonlyArray<{ path: string; filename: string; mime: string; bytes: Uint8Array }>;
+  /** For `link`: the terminal the machine found for the session, which the agent's arguments can't say. */
+  tmux?: string;
 }
 
 /**

@@ -304,4 +304,37 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     // It was made: the agent is told to look before it calls again.
     expect(services.tasks.summaries({ projectId: project.id }).map((t) => t.title)).toEqual(["Made once"]);
   });
+
+  it("takes the terminal a session links from only once Cortex has the link", async () => {
+    const { services, project, agent, runner, folder } = await working();
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Linked", plan: undefined }));
+    const { interactive } = runner.ctx.integrations.runnerHost;
+    const found = vi.spyOn(interactive, "terminalFor").mockReturnValue("aboard-term");
+    const outward = runner.ctx.outward!;
+    const ask = outward.ask.bind(outward);
+    const lost = vi.spyOn(outward, "ask").mockImplementationOnce(async (...args: Parameters<typeof ask>) => {
+      await ask(...args);
+      throw new CortexUnreachableError("the connection closed before it answered", true);
+    });
+    const link = {
+      task: taskLabel(task),
+      agentSession: {
+        harness: "codex",
+        sessionId: "5b6c7d8e-2a43-4c55-9d3a-6f2c1e7d8a90",
+        cwd: folder,
+        launch: "0123456789abcdef01",
+      },
+    };
+
+    // The answer is lost: the terminal is only looked up, so the call can be made again.
+    expect(await agent.call("link", link)).toMatchObject({ isError: true });
+    expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }]);
+    lost.mockRestore();
+
+    // Answered: looked up again, then taken.
+    expect(await agent.call("link", link)).toMatchObject({ isError: false });
+    expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }, { keep: true }, { keep: false }]);
+    const linked = services.tasks.detail(task.id).links.find((l) => l.kind === "agent_session");
+    expect((linked as { ref: { tmux?: string } }).ref.tmux).toBe("aboard-term");
+  });
 });

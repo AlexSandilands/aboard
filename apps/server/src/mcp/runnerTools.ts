@@ -169,6 +169,13 @@ const THREAD_TOOLS: ReadonlySet<string> = new Set([
   "get_session_transcript",
 ]);
 
+/** A call as Cortex runs it (`CallToolParams`), before the agent's name is added. */
+interface Prepared {
+  args: Args;
+  files: CarriedFile[];
+  tmux: string | null;
+}
+
 /** The arguments that name a folder on this machine, and what each becomes on Cortex. */
 interface FolderArgument {
   folder: string;
@@ -334,8 +341,8 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
         )
       : null;
 
-  /** The call as Cortex runs it, with the files it names on this machine. */
-  const prepare = async (name: string, args: Args): Promise<{ args: Args; files: CarriedFile[] }> => {
+  /** The call as Cortex runs it, with the files it names on this machine and, for a link, the session's terminal. */
+  const prepare = async (name: string, args: Args): Promise<Prepared> => {
     let out: Args = { ...args };
     for (const ids of FOLDER_ARGUMENTS) {
       const path = out[ids.folder];
@@ -370,16 +377,15 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
       };
     }
     const session = out.agentSession;
+    let tmux: string | null = null;
     if (name === "link" && session && typeof session === "object" && typeof out.task === "string") {
-      const { tmux: _theirs, launch, ...ref } = session as Record<string, unknown>;
+      // Only this machine says which terminal: sent beside the arguments, never as the agent's own.
+      const { tmux: _theirs, ...ref } = session as Record<string, unknown>;
       // Looked up, not taken: it is taken once Cortex has the link, so a call that fails can be made again.
-      const tmux = terminalOf(out.task, session as Args, true);
-      out = {
-        ...out,
-        agentSession: { ...ref, ...(typeof launch === "string" ? { launch } : {}), ...(tmux ? { tmux } : {}) },
-      };
+      tmux = terminalOf(out.task, session as Args, true);
+      out = { ...out, agentSession: ref };
     }
-    return { args: out, files };
+    return { args: out, files, tmux };
   };
 
   /** The reply with each image Cortex named fetched and saved here, by the path the agent can open. */
@@ -401,7 +407,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
   };
 
   const passOn = async (name: string, args: Args): Promise<CallToolResult> => {
-    let prepared: { args: Args; files: CarriedFile[] };
+    let prepared: Prepared;
     try {
       prepared = await prepare(name, args);
     } catch (error) {
@@ -412,7 +418,13 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
       const reply = CallToolReply.parse(
         await cortex.ask(
           "callTool",
-          { name, arguments: prepared.args, actor, ...(prepared.files.length ? { files: prepared.files } : {}) },
+          {
+            name,
+            arguments: prepared.args,
+            actor,
+            ...(prepared.files.length ? { files: prepared.files } : {}),
+            ...(prepared.tmux ? { tmux: prepared.tmux } : {}),
+          },
           LONG_TOOLS.has(name) ? LONG_ASK_WITHIN_MS : ASK_WITHIN_MS,
         ),
       );
@@ -463,8 +475,9 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     if (name === "start_review" && !heldHere(args)) {
       const task = typeof args.task === "string" ? args.task : "The task";
       return (
-        `CONFLICT: Local review of ${task} runs on the machine working on it, and ${machine()} doesn't hold it. Ask the ` +
-        `user to pick ${machine()} under Run on in the task's panel on the board, then call start_review again.`
+        `CONFLICT: Local review of ${task} runs on the machine working on it, and ${machine()} doesn't hold it. A task ` +
+        `comes to a machine when work on it starts there: ask the user to choose ${machine()} under Run on in the ` +
+        `task's panel and start the work (a session, or Sail), then call start_review from that work.`
       );
     }
     return null;
