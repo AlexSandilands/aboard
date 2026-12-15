@@ -39,14 +39,17 @@ export function signInEnv(signIn: StoredSignIn): Record<string, string> {
     return { [brandEnv("SIGN_IN")]: "local", [brandEnv("COOKIE_SECRET")]: signIn.cookieSecret };
   }
   const host = URL.parse(signIn.publicUrl)?.hostname ?? "";
-  // Behind `tailscale serve`, which says who is at the browser: the only way a tailnet address reaches it.
+  // Behind `tailscale serve`, which says who is at the browser: the only way a tailnet address reaches it. Any other
+  // address is served by the https proxy the wizard asks for on that machine, which sends Caddy's headers: without
+  // PROXY every request through it would be refused for its forwarding headers.
   const tailnet = signIn.kind === "tailscale" || host.endsWith(".ts.net");
   const env: Record<string, string> = {
     [brandEnv("SIGN_IN")]: signIn.kind,
     [brandEnv("PUBLIC_URL")]: signIn.publicUrl,
     [brandEnv("COOKIE_SECRET")]: signIn.cookieSecret,
     ...(signIn.ownerEmail ? { [brandEnv("OWNER_EMAIL")]: signIn.ownerEmail } : {}),
-    ...(tailnet ? { [brandEnv("PROXY")]: "tailscale", [brandEnv("BIND")]: "loopback" } : {}),
+    [brandEnv("PROXY")]: tailnet ? "tailscale" : "caddy",
+    [brandEnv("BIND")]: "loopback",
   };
   if (signIn.oidc) {
     env[brandEnv("OIDC_ISSUER")] = signIn.oidc.issuer;

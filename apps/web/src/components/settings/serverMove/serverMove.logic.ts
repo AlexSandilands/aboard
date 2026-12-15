@@ -111,7 +111,7 @@ export function beforeTheMove(
     };
   }
   return {
-    before: `Put a proxy with https at that address in front of port ${port} on that machine.`,
+    before: `On that machine, put Caddy, or a proxy that sends the same headers, with https at that address in front of port ${port}.`,
     command: null,
     after: "",
   };
