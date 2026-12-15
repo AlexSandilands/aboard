@@ -32,6 +32,7 @@ import {
 } from "../types.ts";
 import { orchestrateDefaults, orchestrateSchema } from "./orchestrate.ts";
 import { handedOverSummary, workingAgents } from "./startPlanned.ts";
+import { roomOnMachine } from "../limits.ts";
 
 export { SAIL_TASK_SESSIONS };
 
@@ -227,14 +228,12 @@ export const taskSessions = defineAutomation({
       .filter((a) => a.needsAgent)
       .map((a) => a.key);
     const running = services.sail.usage(agents, new Date(0).toISOString()).active;
-    return [
-      ...handOvers,
-      ...fresh.slice(
-        0,
-        Math.max(0, engine.maxConcurrent - running - workingAgents(services, now) - services.sail.agentsElsewhere()),
-      ),
-      ...previewed,
-    ];
+    const atWork = running + workingAgents(services, now);
+    const room = Math.min(
+      engine.maxConcurrent - atWork - services.sail.agentsElsewhere(),
+      roomOnMachine(services.sail.machineShare(now), atWork),
+    );
+    return [...handOvers, ...fresh.slice(0, Math.max(0, room)), ...previewed];
   },
   act: async (candidate, { services, runner, run, config, boardUrl }): Promise<ActionResult> => {
     const { requestId } = candidate.data as { requestId: string };

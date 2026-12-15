@@ -12,7 +12,7 @@ the server's. With one board nothing shows that there could be more, apart from 
 
 | Where                                | What                                                                                  |
 | ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `<data dir>/server.sqlite`           | The list of boards, devices, and the server's settings (`SERVER_SETTINGS`)            |
+| `<data dir>/server.sqlite`           | The list of boards, devices, machines (ADR 0038) and the server's settings (`SERVER_SETTINGS`) |
 | `<data dir>/data.sqlite`, and beside it | The first board: the one the server had before it could hold several               |
 | `<data dir>/boards/<id>/`            | Every other board, with the same files                                                |
 
@@ -82,6 +82,12 @@ buttons a row has and the server checks again, so a refusal (agents at work, the
 row that asked. A delete is typed, and the question says what goes and which copies stay.
 
 **New board** suggests the first colour no board has (`nextBoardColor`), and opens the board it made.
+
+Below the server's own, a group for each connected machine lists the boards on its computer as it last reported them
+(`MachineBoardsSection`, `machineBoards.logic.ts`), and changes them through the machine
+([fleet](fleet.md#the-boards-on-a-machines-computer), ADR 0038): grayed out with when it was last seen while it is
+offline, and every question naming the machine. A machine's card on the Fleet page has which boards it works for and
+each one's own limits ([a machine for several boards](fleet.md#a-machine-for-several-boards)).
 
 A board a move archived ([Moving a board](board-moves.md)) carries `moved` (`{state, to, at}`) on the list: its row says
 **Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it moves, and

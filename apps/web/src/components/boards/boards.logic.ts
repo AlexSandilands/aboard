@@ -48,7 +48,10 @@ const taskCountLabel = (count: number): string =>
   count === 0 ? "No tasks" : `${count.toLocaleString()} task${count === 1 ? "" : "s"}`;
 
 /** What is known of a board, each part a short phrase. What can't be read is left out. */
-export function boardFacts(board: ListedBoard, locale?: string): string[] {
+export function boardFacts(
+  board: Pick<ListedBoard, "taskCount" | "createdAt" | "lastUsedAt" | "archivedAt" | "moved">,
+  locale?: string,
+): string[] {
   return [
     ...(board.taskCount === null ? [] : [taskCountLabel(board.taskCount)]),
     `Created ${dayLabel(board.createdAt, locale)}`,
@@ -111,7 +114,7 @@ export function boardActions(board: ListedBoard, { boards, current, canManage }:
 /** What deleting a board takes along, asked before it is done. `bucket` is whether a cloud server copies its boards to one. */
 export function deleteText(
   { taskCount }: Pick<ListedBoard, "taskCount">,
-  { inCloud, bucket }: { inCloud: boolean; bucket: boolean },
+  { inCloud, bucket, elsewhere = false }: { inCloud: boolean; bucket: boolean; elsewhere?: boolean },
 ): string {
   const tasks =
     taskCount === null
@@ -128,15 +131,24 @@ export function deleteText(
   const along = inCloud
     ? "the history, images and settings"
     : "the history, images, settings and the worktrees in its folder";
-  return `This deletes ${tasks} for good, with ${along}, and disconnects its machines. ${backups}`;
+  // Machines are the server's (ADR 0038): they stay, for its other boards. Those of a board on another computer are that
+  // server's to settle.
+  const machines = elsewhere
+    ? ""
+    : " Its machines keep working for the other boards here, and remove what they kept of it.";
+  return `This deletes ${tasks} for good, with ${along}.${machines} ${backups}`;
 }
 
 /** Why a name can't be used, as it is typed; null when it can, or is still empty. */
-export function nameProblem(name: string, boards: readonly ListedBoard[], except?: string): string | null {
+export function nameProblem(
+  name: string,
+  boards: readonly Pick<ListedBoard, "id" | "name">[],
+  except?: string,
+): string | null {
   const typed = name.trim().toLowerCase();
   const taken = boards.find((board) => board.id !== except && board.name.toLowerCase() === typed);
   return taken ? `There is a board named "${taken.name}" already.` : null;
 }
 
-export const newBoardColor = ({ boards }: Pick<BoardList, "boards">): number =>
+export const newBoardColor = ({ boards }: { boards: readonly Pick<ListedBoard, "color">[] }): number =>
   nextBoardColor(boards.map(({ color }) => color));

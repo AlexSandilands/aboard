@@ -10,6 +10,17 @@ import {
 } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
 
+/**
+ * On a runner with a store for each of several boards (ADR 0038): what the other stores use of the machine. `waiting`
+ * is how many of them have tasks waiting to start, which take turns with this one when the machine is nearly full.
+ */
+export interface OthersOnMachine {
+  active: number;
+  started: number;
+  spendUsd: number;
+  waiting: number;
+}
+
 /** Why an agent run can't start, as the engine holds candidates back. */
 export type AgentHold = "quiet hours" | "concurrency" | "daily run cap" | "daily spend cap";
 
@@ -45,13 +56,42 @@ const holdOf = (limits: SailLimits, usage: Usage, at: Date, zone: string | null 
   return capHold(limits, usage);
 };
 
+/** Why an agent run can't start at `at` by this board's own limits, leaving out what the machine's other boards use. */
+export function ownAgentHold(s: Services, engine: SailEngineSettings, at: Date): AgentHold | null {
+  const usage = usageAt(s, at);
+  return holdOf(engine, { ...usage, active: usage.active + s.sail.agentsElsewhere() }, at);
+}
+
 /**
  * Why an agent run can't start at `at`, or null when it can. Agents the server's other boards have at work fill this
  * board's slots too: they run on the same computer (ADR 0033).
  */
 export function agentHold(s: Services, engine: SailEngineSettings, at: Date): AgentHold | null {
+  const own = ownAgentHold(s, engine, at);
+  if (own) return own;
   const usage = usageAt(s, at);
-  return holdOf(engine, { ...usage, active: usage.active + s.sail.agentsElsewhere() }, at);
+  const share = s.sail.machineShare(at);
+  if (!share) return null;
+  if (roomOnMachine(share, usage.active) <= 0) return "concurrency";
+  return capHold(share.totals, {
+    active: usage.active + share.active,
+    started: usage.started + share.started,
+    spendUsd: usage.spendUsd + share.spendUsd,
+  });
+}
+
+/**
+ * On a runner with several boards' stores: how many more agents this board may start under the machine's limit for
+ * all of them, with `atWork` its own. While another board has work waiting, a board takes no more than its share of the
+ * machine, so a busy board can't keep a small one waiting; the board with fewer at work goes first. Infinity with no
+ * such limit.
+ */
+export function roomOnMachine(share: (OthersOnMachine & { totals: SailLimits }) | null, atWork: number): number {
+  if (!share) return Number.POSITIVE_INFINITY;
+  const free = share.totals.maxConcurrent - atWork - share.active;
+  if (share.waiting === 0) return Math.max(0, free);
+  const fair = Math.max(1, Math.ceil(share.totals.maxConcurrent / (share.waiting + 1)));
+  return Math.max(0, Math.min(free, fair - atWork));
 }
 
 /** The automations whose T3 runs end once their thread is up, with the agent still at work on the task. */
@@ -92,18 +132,29 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
  */
 export function machineAgentHold(s: Services, machineId: string, at: Date): AgentHold | null {
   const usage = usageAt(s, at, machineId);
-  return holdOf(
-    s.sail.machineLimits(machineId).limits,
-    { ...usage, active: usage.active + machineWorkingAgents(s, machineId, at) },
-    at,
-    zoneOf(s, machineId),
-  );
+  const active = usage.active + machineWorkingAgents(s, machineId, at);
+  const own = holdOf(s.sail.machineLimits(machineId).here, { ...usage, active }, at, zoneOf(s, machineId));
+  if (own) return own;
+  // A machine that works for several boards: what the others have taken of it counts too.
+  const share = s.sail.machineShareOn(machineId, at);
+  if (!share) return null;
+  if (roomOnMachine(share, active) <= 0) return "concurrency";
+  return capHold(share.totals, {
+    active: active + share.active,
+    started: usage.started + share.started,
+    spendUsd: usage.spendUsd + share.spendUsd,
+  });
 }
+
+/** A board's runs on a machine today, by the machine's day. */
+export const machineUsageToday = (s: Services, machineId: string, at: Date): { started: number; spendUsd: number } =>
+  usageAt(s, at, machineId);
 
 /**
  * The daily cap reached on `at`'s day, or null. Apart from agentHold, so a full concurrency slot doesn't hide it: a
  * request made then would otherwise wait for a slot and start once the cap resets at midnight. With `machineId`, by the
- * machine's own runs and day.
+ * machine's own runs and day. On a machine that works for several boards, what the others ran today counts towards the
+ * machine's caps for all of them too.
  */
 export function dailyCapHold(
   s: Services,
@@ -111,5 +162,14 @@ export function dailyCapHold(
   at: Date,
   machineId: string | null = null,
 ): "daily run cap" | "daily spend cap" | null {
-  return capHold(limits, usageAt(s, at, machineId));
+  const usage = usageAt(s, at, machineId);
+  const own = capHold(limits, usage);
+  if (own) return own;
+  const share = machineId ? s.sail.machineShareOn(machineId, at) : s.sail.machineShare(at);
+  if (!share) return null;
+  return capHold(share.totals, {
+    ...usage,
+    started: usage.started + share.started,
+    spendUsd: usage.spendUsd + share.spendUsd,
+  });
 }

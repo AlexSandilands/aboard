@@ -7,11 +7,18 @@ import type { ProviderId } from "./providers.ts";
 // start. How busy the machine is isn't asked: it starts the task itself, once it has room.
 
 /**
- * `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
+ * `not-for-board`: switched off for this board (ADR 0038). `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
  * there. `t3`: T3 Code, the only provider in use, can't start threads there. `no-provider`: the board uses none, so no
  * machine can start anything.
  */
-export type MachineWaitReason = "offline" | "update" | "not-set-up" | "signed-out" | "t3" | "no-provider";
+export type MachineWaitReason =
+  | "not-for-board"
+  | "offline"
+  | "update"
+  | "not-set-up"
+  | "signed-out"
+  | "t3"
+  | "no-provider";
 
 export interface MachineWait {
   reason: MachineWaitReason;
@@ -22,7 +29,8 @@ export interface MachineWait {
 export type WaitMachine = Pick<
   Machine,
   "name" | "connection" | "logins" | "t3" | "readiness" | "runsSail" | "projectsSetUp"
->;
+> &
+  Partial<Pick<Machine, "worksHere">>;
 
 /**
  * Why `machine` can't start a task now, or null when it can. With `project`, also whether that project has a folder
@@ -34,6 +42,12 @@ export function machineWait(
   providersInUse?: readonly ProviderId[],
 ): MachineWait | null {
   const { name } = machine;
+  if (machine.worksHere === false) {
+    return {
+      reason: "not-for-board",
+      detail: `${name} doesn't work for this board; switch it on under Settings → Integrations → Fleet`,
+    };
+  }
   if (machine.connection === "needs-update" || (machine.connection === "connected" && machine.runsSail === false)) {
     return { reason: "update", detail: `${name} needs an update first` };
   }

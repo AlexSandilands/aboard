@@ -1,0 +1,380 @@
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { BOARD_ID_PATTERN, boardBasePath, splitBoardPath } from "@repo/contracts";
+import type { AppContext } from "../app.ts";
+import { COPIED_SETTINGS, MACHINES_SETTINGS, copySettings } from "../boards/copySettings.ts";
+import { BOARD_DB_FILE, BOARDS_FOLDER } from "../boards/onDisk.ts";
+import { startWork } from "../boards/runtime.ts";
+import { configWith, type Config } from "../config.ts";
+import { createContext } from "../context.ts";
+import type { Db } from "../db/database.ts";
+import { Hono } from "hono";
+import { getPath } from "hono/utils/url";
+import { asConnected, guard } from "../http/guard.ts";
+import type { IntegrationOverrides } from "../integrations/index.ts";
+import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
+import { withLogPrefix } from "../logging.ts";
+import type { MachinePairing } from "../services/fleetAuth.ts";
+import type { RunnerScope } from "./types.ts";
+import { routeAmongStores, type RoutedStore } from "./route.ts";
+import { callNames, fromBrowser, toolCallOf } from "../http/hostedForward.ts";
+
+// A runner's stores (ADR 0038): one per board of the server it works for. The first is the store it always had, in its data
+// dir, for the board it knows the server by; every other board's is in `boards/<board id>/`, and its calls come in under
+// `/b/<board id>`. Only this module opens, starts and stops them.
+
+export type StoreContext = AppContext & { db: Db };
+export type StoreFetch = (request: Request, env?: unknown) => Response | Promise<Response>;
+
+interface Store {
+  boardId: string | null;
+  ctx: StoreContext;
+  fetch: StoreFetch;
+  stop: (() => void) | null;
+}
+
+export interface RunnerStoresDeps {
+  config: Config;
+  overrides?: IntegrationOverrides | undefined;
+  /** Builds a store's app. */
+  app(ctx: StoreContext): StoreFetch;
+  /** What the first store needs before its app is built: the connection it opens, which its routes serve. */
+  prepare?(first: StoreContext, stores: RunnerStores): void;
+  log?: Logger;
+}
+
+export interface RunnerStores {
+  /** The store the runner always had. */
+  first: StoreContext;
+  /** Every store that is open, the first one first. */
+  contexts(): StoreContext[];
+  /** The ids of the boards with a store of their own here, open or not. */
+  boardIds(): string[];
+  /** Why a board's store couldn't be opened; null when it is open, or there is none. */
+  failure(boardId: string): string | null;
+  /**
+   * The front door. A path under `/b/<board id>` is that board's store's; its machine API, which the server calls with the
+   * runner's one credential, opens the store the first time. Anything else is the first store's. `pairing` is the
+   * server a request arrived from over the connection the runner opened.
+   */
+  fetch(request: Request, env?: unknown, pairing?: MachinePairing): Promise<Response>;
+  /** Work going on in every store. */
+  workInFlight(): number;
+  start(): void;
+  close(): void;
+}
+
+const MACHINE_KEYS: ReadonlySet<string> = new Set(MACHINES_SETTINGS);
+
+/**
+ * Keeps what is set on the machine the same in every store: its name, and how it reaches its T3 Code and terminals. The
+ * first store is where it is set (Settings, `/fleet/t3/connect`, the hosted runner taking its board's token).
+ */
+function followMachineSettings(first: StoreContext, others: () => StoreContext[]): void {
+  const { settings } = first.services;
+  const copy = () => {
+    for (const ctx of others()) {
+      try {
+        copySettings(first.db, ctx.db, MACHINE_KEYS);
+      } catch {
+        // One that is closing gets them at its next start.
+      }
+    }
+  };
+  const update = settings.update.bind(settings);
+  settings.update = (input) => {
+    const result = update(input);
+    copy();
+    return result;
+  };
+  const setT3Access = settings.setT3Access.bind(settings);
+  settings.setT3Access = (access) => {
+    setT3Access(access);
+    copy();
+  };
+}
+
+const isFleetPath = (path: string): boolean => path.startsWith("/fleet/") || path.startsWith("/machine/");
+
+const notFound = (message: string): Response =>
+  Response.json({ error: { code: "NOT_FOUND", message } }, { status: 404 });
+
+/** The request with the store's part of the address taken off, as the store's app knows its paths. */
+function withPath(request: Request, path: string): Request {
+  const url = new URL(request.url);
+  url.pathname = path;
+  return new Request(url, request);
+}
+
+export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
+  const { config, overrides } = deps;
+  const log = deps.log ?? overrides?.log ?? console;
+  const inMemory = config.dbPath === ":memory:";
+  const stores = new Map<string, Store>();
+  const failures = new Map<string, string>();
+  let started = false;
+  let closed = false;
+
+  const all = (): Store[] => [firstStore, ...stores.values()];
+  const workInFlight = () => all().reduce((sum, store) => sum + store.ctx.integrations.runnerHost.workInFlight(), 0);
+  const scopeOf = (boardId: string | null): RunnerScope => ({
+    boardId,
+    workInFlight,
+    machine:
+      boardId === null
+        ? null
+        : {
+            updater: firstStore.ctx.integrations.runnerHost.updater,
+            localBoard: () => firstStore.ctx.integrations.runnerHost.localBoard(),
+          },
+    stores: () => all().map((store) => ({ boardId: store.boardId, services: store.ctx.services })),
+    dropStore: (deleted) => drop(deleted),
+  });
+
+  const first = createContext(config, overrides, undefined, scopeOf(null));
+  followMachineSettings(first, () => [...stores.values()].map((store) => store.ctx));
+  const firstStore: Store = { boardId: null, ctx: first, fetch: () => notFound("Not ready"), stop: null };
+
+  /** A board's folder here. Anything but a board id is refused: what is in it may be removed. */
+  const folderOf = (boardId: string) => {
+    if (!BOARD_ID_PATTERN.test(boardId)) throw new Error(`"${boardId}" isn't a board id`);
+    return join(config.homeDir, BOARDS_FOLDER, boardId);
+  };
+
+  const startStore = (store: Store): void => {
+    if (!started || store.stop) return;
+    const begin = () => startWork(store.ctx, { pollers: config.pollers });
+    store.stop = store.boardId === null ? begin() : withLogPrefix(`[${store.boardId}]`, begin);
+  };
+
+  /** The store of `boardId`, opened now if it isn't yet; made when `make`, else null for one that isn't there. */
+  const open = (boardId: string, make: boolean): Store | null => {
+    const known = stores.get(boardId);
+    if (known) return known;
+    if (closed) return null;
+    const folder = folderOf(boardId);
+    const dbPath = inMemory ? ":memory:" : join(folder, BOARD_DB_FILE);
+    const made = inMemory || !existsSync(dbPath);
+    if (made && !make) return null;
+    let ctx: StoreContext | null = null;
+    try {
+      if (!inMemory) mkdirSync(folder, { recursive: true });
+      ctx = createContext(
+        {
+          ...configWith(config, {
+            dbPath,
+            worktreesDir: join(folder, "worktrees"),
+            attachmentsDir: join(folder, "attachments"),
+            basePath: boardBasePath(boardId),
+            // Its runs are given the store's own address, so their agents' calls come back to it and no other.
+            pagePath: () => boardBasePath(boardId),
+          }),
+          // One machine: what identifies it is the first store's.
+          instanceId: first.instanceId,
+        },
+        overrides,
+        undefined,
+        scopeOf(boardId),
+      );
+      // The server pairs with the machine once, and every board's calls come with that pairing.
+      Object.assign(ctx.services, { fleetAuth: first.services.fleetAuth });
+      // What was set on the machine, at first the board's settings too until the board sends its own.
+      copySettings(first.db, ctx.db, made ? new Set([...COPIED_SETTINGS, ...MACHINES_SETTINGS]) : MACHINE_KEYS);
+      const store: Store = { boardId, ctx, fetch: deps.app(ctx), stop: null };
+      stores.set(boardId, store);
+      failures.delete(boardId);
+      startStore(store);
+      return store;
+    } catch (cause) {
+      ctx?.db.close();
+      const why = messageOf(cause);
+      failures.set(boardId, why);
+      log.warn(`[runner] couldn't open the store of the board ${boardId}: ${why}`);
+      return null;
+    }
+  };
+
+  /** Closes and removes a deleted board's store, once nothing of the board is in it. */
+  function drop(boardId: string): string | null {
+    if (!BOARD_ID_PATTERN.test(boardId)) return `"${boardId}" isn't a board id, so nothing was removed`;
+    const store = stores.get(boardId);
+    if (store) {
+      const held = store.ctx.services.workingCopies.heldIds().length;
+      if (held > 0) return `It still holds ${held === 1 ? "a task" : `${held} tasks`} of that board`;
+      if (store.ctx.integrations.runnerHost.workInFlight() > 0) return "Work for that board is still going on here";
+      store.stop?.();
+      store.stop = null;
+      stores.delete(boardId);
+      store.ctx.db.close();
+    }
+    failures.delete(boardId);
+    if (inMemory) return null;
+    try {
+      rmSync(folderOf(boardId), { recursive: true, force: true });
+      logInfo(log, "runner", `removed the store of the deleted board ${boardId}`);
+    } catch (error) {
+      log.warn(`[runner] couldn't remove the store of the deleted board ${boardId}: ${messageOf(error)}`);
+    }
+    return null;
+  }
+
+  // Those there are already; one that can't be opened says why when its board calls, and the others go on.
+  if (!inMemory) {
+    const folder = join(config.homeDir, BOARDS_FOLDER);
+    const found = existsSync(folder)
+      ? readdirSync(folder).filter(
+          (name) => BOARD_ID_PATTERN.test(name) && existsSync(join(folder, name, BOARD_DB_FILE)),
+        )
+      : [];
+    for (const boardId of found) open(boardId, false);
+  }
+
+  const routedStores = (): RoutedStore[] =>
+    all().map((store) => ({
+      boardId: store.boardId,
+      services: store.ctx.services,
+      config:
+        store.boardId === null
+          ? config
+          : {
+              dbPath: inMemory ? ":memory:" : join(folderOf(store.boardId), BOARD_DB_FILE),
+              worktreesDir: join(folderOf(store.boardId), "worktrees"),
+            },
+    }));
+
+  const decoded = (text: string): string | null => {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * The answer to an agent's call at the runner's own address that belongs to another board's store, or null for the
+   * first store's: an MCP tool call or a task's REST route, by the task, folder or project it names.
+   */
+  async function routeAgentCall(request: Request, path: string, env: unknown): Promise<Response | null> {
+    if (stores.size === 0 || request.method !== "POST" || path !== "/mcp") {
+      const ref = /^\/api\/tasks\/([^/]+)/.exec(path)?.[1];
+      if (stores.size === 0 || !ref || fromBrowser(request)) return null;
+      const task = decoded(ref);
+      // One that can't be read names nothing here: the first store's route answers it, as it would anything else.
+      if (task === null) return null;
+      const route = routeAmongStores({ tasks: [task], paths: [], projectIds: [] }, routedStores());
+      if (route.to === "ambiguous") {
+        return Response.json(
+          { error: { code: "CONFLICT", message: route.message.replace(/^CONFLICT: /, "") } },
+          { status: 409 },
+        );
+      }
+      return route.boardId ? (stores.get(route.boardId)?.fetch(request, env) ?? null) : null;
+    }
+    const call = await toolCallOf(request);
+    if (!call) return null;
+    // Each call in a batch may be for another board, and the first store's answer would guess, as the board server's would.
+    if (call === "batch") {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
+      });
+    }
+    const route = routeAmongStores(callNames(call.args), routedStores());
+    if (route.to === "ambiguous") {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: call.id ?? null,
+        result: { content: [{ type: "text", text: route.message }], isError: true },
+      });
+    }
+    return route.boardId ? (stores.get(route.boardId)?.fetch(request, env) ?? null) : null;
+  }
+
+  // The first store's guard, run before the front door picks a store by what a call names: the refusal of an unclear call
+  // names tasks, so nothing that the store's own app would turn away may get one, nor have the stores searched for it.
+  const frontGuard = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path })
+    .use(
+      "*",
+      guard({
+        config,
+        verifyFleetToken: (token) => first.services.fleetAuth.verify(token),
+        verifyDevice: (token) => first.services.devices.verify(token),
+      }),
+    )
+    .all("*", () => new Response(null, { status: 204 }));
+  /** Null when the guard lets the request in, else its refusal. */
+  const refusedAtDoor = async (request: Request, env: unknown): Promise<Response | null> => {
+    const answer = await frontGuard.fetch(request, env);
+    return answer.status === 204 ? null : answer;
+  };
+
+  const pairingOf = (request: Request): MachinePairing | null => {
+    const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+    return token ? first.services.fleetAuth.verify(token) : null;
+  };
+
+  const runnerStores: RunnerStores = {
+    first,
+    contexts: () => all().map((store) => store.ctx),
+    boardIds: () => [...new Set([...stores.keys(), ...failures.keys()])],
+    failure: (boardId) => failures.get(boardId) ?? null,
+    workInFlight,
+
+    async fetch(request, env, pairing) {
+      const { board, path } = splitBoardPath(new URL(request.url).pathname);
+      if (!board) {
+        // An agent on this machine at its one address: the call goes to the store of the board it names.
+        if (!pairing && stores.size > 0) {
+          const refused = await refusedAtDoor(request, env);
+          if (refused) return refused;
+          const routed = await routeAgentCall(request, path, env);
+          if (routed) return routed;
+        }
+        return firstStore.fetch(pairing ? asConnected(request, pairing) : request, env);
+      }
+      if (isFleetPath(path)) {
+        // Only the server this runner works for opens a store, and the guard of the store takes the server's word.
+        const caller = pairing ?? pairingOf(request);
+        if (!caller) return Response.json({ error: { code: "VALIDATION", message: "Unauthorized" } }, { status: 401 });
+        const store = open(board, true);
+        if (!store) {
+          return Response.json(
+            {
+              error: {
+                code: "CONFLICT",
+                message: `This machine couldn't open its store of that board: ${failures.get(board) ?? "it is closing"}`,
+              },
+            },
+            { status: 409 },
+          );
+        }
+        return store.fetch(asConnected(withPath(request, path), caller), env);
+      }
+      // An agent at work for a board, at the address its run was given. Whether this machine has a store of a board is
+      // for those its guard lets in.
+      const refused = await refusedAtDoor(request, env);
+      if (refused) return refused;
+      const store = open(board, false);
+      if (!store) return notFound("This machine has no store of that board");
+      return store.fetch(withPath(request, path), env);
+    },
+
+    start() {
+      started = true;
+      for (const store of all()) startStore(store);
+    },
+    close() {
+      closed = true;
+      for (const store of all()) {
+        store.stop?.();
+        store.stop = null;
+      }
+      for (const store of stores.values()) store.ctx.db.close();
+      first.db.close();
+    },
+  };
+  deps.prepare?.(first, runnerStores);
+  firstStore.fetch = deps.app(first);
+  return runnerStores;
+}

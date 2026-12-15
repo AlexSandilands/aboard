@@ -42,6 +42,7 @@ export const WORK_WAIT_REASONS = [
   "no-machine",
   "no-repository",
   "letting-go",
+  "not-for-board",
   "offline",
   "update",
   "not-set-up",

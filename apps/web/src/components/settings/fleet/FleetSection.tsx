@@ -45,6 +45,7 @@ import { MACHINE_LIMIT_MAX, stepLimit } from "~/components/task/runOn.logic";
 import { BlurInput } from "../BlurInput";
 import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { AddMachineDialog } from "./AddMachineDialog";
+import { MachineBoardsPart } from "./MachineBoardsPart";
 import { MachineProjectsPart } from "./MachineProjectsPart";
 import { Callout, Hint, Part, ToneBadge } from "./parts";
 import { RemoveMachineCallout } from "./RemoveMachine";
@@ -596,7 +597,8 @@ function MachineRow({
           />
           <ReplacePart machine={machine} machines={machines} />
           <NotePart machine={machine} />
-          {inCloud ? <LimitPart machine={machine} /> : null}
+          {inCloud && !machine.boards ? <LimitPart machine={machine} /> : null}
+          <MachineBoardsPart machine={machine} />
           <VersionPart machine={machine} />
           <MachineProjectsPart machine={machine} />
           <ReadinessPart machine={machine} providersInUse={providersInUse} anchorRef={readyRef} />

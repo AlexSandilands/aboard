@@ -43,7 +43,7 @@ const PARTS: readonly ServicePart[] = ["runner", "server"];
 /** The runs stopping it would cut short: a board's own, and those of a runner it hosts. */
 const runsOf = ({ ctx, contexts, hostedRunner }: RunningServer): number =>
   ctx.config.role === "runner"
-    ? ctx.integrations.runnerHost.workInFlight()
+    ? ctx.integrations.runnerHost.machineWorkInFlight()
     : contexts().reduce((sum, board) => sum + board.integrations.asLocalBoard().workInFlight(), 0) +
       (hostedRunner?.own().runs ?? 0);
 

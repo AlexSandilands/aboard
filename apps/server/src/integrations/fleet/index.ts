@@ -9,8 +9,14 @@ import {
   BRAND,
   MACHINE_INSTALL_STEPS,
   MACHINE_PROTOCOL_VERSION,
+  FLEET_DESCRIPTOR_PATH,
+  FLEET_PAIR_PATH,
+  FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
+  FLEET_STORES_PATH,
   FLEET_UPDATE_PATH,
+  FLEET_BOARDS_PATH,
+  MachineBoardsReport,
   MachineStatus,
   MachineUpdateState,
   compareReleaseVersions,
@@ -22,6 +28,12 @@ import {
   type ConnectMachineResult,
   type Device,
   type Machine,
+  type MachineBoardInput,
+  type LocalBoardChange,
+  type MachineConnection,
+  type MachineLocalBoards,
+  type MachineBoardState,
+  type SailLimitsOverride,
   type MachineCapability,
   type MachineInstall,
   type MachineCheckout,
@@ -51,6 +63,7 @@ import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } f
 import { providersInUse } from "./providersInUse.ts";
 import { spawnSsh as defaultSpawnSsh, sshArgs, sshFailure, type SpawnSsh } from "./ssh.ts";
 import type { OpenRoute } from "./tunnel.ts";
+import type { LocalBoardsReport } from "../../boards/machines.ts";
 
 // The machines a board is connected to, live (docs/features/fleet.md#connecting-a-machine): installing a
 // runner over SSH, pairing, one link per machine, what each last said of itself, and keeping it on this board's
@@ -64,6 +77,8 @@ export interface FleetDeps {
   open: OpenRoute;
   /** The connections machines opened to this board (ADR 0027). */
   connections: MachineConnections;
+  /** False when they are the server's, shared by its boards (ADR 0038): stopping this board leaves them open. */
+  ownsConnections?: boolean;
   spawnSsh?: SpawnSsh;
   /**
    * Check each connected machine's ssh login every few minutes by itself. Off where background work is (tests, the
@@ -81,6 +96,28 @@ export interface FleetDeps {
   onConnected?: (id: string) => void;
   /** The machine was heard from, over any route: its heartbeat, an answer, a check of its link (contact.ts). */
   onHeard?: (id: string) => void;
+  /**
+   * What goes in front of this board's calls to the machine (ADR 0038): nothing for the board it knows the server by, which
+   * has the store it always had there, and `/b/<board id>` for every other. Nothing for a board alone on its server.
+   */
+  addressOn?: (machine: MachineRecord) => string;
+  /**
+   * Where the boards on each machine's own computer are kept as it last reported them: the server's, so every board
+   * shows them (ADR 0038). Kept in memory without.
+   */
+  localBoards?: {
+    get(machineId: string): { report: LocalBoardsReport; at: string } | null;
+    set(machineId: string, report: LocalBoardsReport, at: string): void;
+  };
+  /** Which boards of the server a machine works for (ADR 0038); none on a server with one board. */
+  boards?: {
+    worksHere(machineId: string): boolean;
+    list(machineId: string): MachineBoardState[] | null;
+    set(machineId: string, boardId: string, on: boolean): void;
+    setLimits(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
+    /** Replaces the machine on this board with `run`, and has the server's other boards follow (SharedMachines). */
+    replace<T>(oldId: string, freshId: string, actor: string, run: () => T): T;
+  };
   log?: Logger;
 }
 
@@ -159,6 +196,31 @@ export interface FleetIntegration {
    * without a machine in each. Null clears it.
    */
   demoReport(id: string, report: DemoMachineReport | null): Machine;
+  /**
+   * Another board here changed the server's machine `id`, or it connected there (ADR 0038): its link starts again
+   * when its routes or name changed, else checks them now, and the page is told.
+   */
+  machinesChanged(id: string): void;
+  /**
+   * Another board here removed the server's machine `id`: this board lets go of it as `remove` does, without telling
+   * the machine, which that board did.
+   */
+  dropHere(id: string): void;
+  /**
+   * Switches the machine on or off for a board of the server. Off, it takes no new work from that board and finishes
+   * what it holds for it, which comes back as usual. Throws NOT_FOUND, and CONFLICT on a server with one board.
+   */
+  setForBoard(id: string, boardId: string, input: MachineBoardInput): Machine;
+  /**
+   * Tells the machine the server deleted a board, so that it removes its store of it. Nothing for a machine from
+   * before stores, which has none. Throws CONFLICT when it can't be reached or refuses, with why.
+   */
+  dropStore(id: string, boardId: string): Promise<void>;
+  /**
+   * Has the machine change a board on its own computer (ADR 0038), by that computer's rules, and keeps the boards as
+   * they are then. Throws CONFLICT while it isn't connected or can't, and passes on what the machine refuses.
+   */
+  manageBoards(id: string, change: LocalBoardChange): Promise<Machine>;
   start(): void;
   stop(): void;
 }
@@ -173,11 +235,15 @@ export type DemoMachineReport = Partial<
 
 interface Live {
   link: MachineLink;
+  /** The routes and name the link was made with, to tell whether a change needs a new one. */
+  shape: string;
   status: MachineStatus | null;
   /** The update last asked for, as the runner answered: all that is known of it while the protocols differ. */
   update: MachineUpdateState | null;
   /** What the runner said it can do when it last answered; null until it has. */
   capabilities: readonly string[] | null;
+  /** When it was last asked for the boards on its computer, as a timestamp; 0 before. */
+  boardsAskedAt: number;
   /** Whether it said it updates with the app it is part of, when it last answered. */
   updatesWithApp: boolean;
   /** Whether the board can log in over ssh for a session there, as last checked; null before the first check. */
@@ -187,6 +253,20 @@ interface Live {
   /** Ends that check's ssh when the link closes. */
   sshAbort: AbortController | null;
 }
+
+/** The calls that are about the machine and not a board's store on it: who it is, its pairing, its update, its T3 Code. */
+const MACHINE_WIDE_PATHS: ReadonlySet<string> = new Set([
+  FLEET_DESCRIPTOR_PATH,
+  FLEET_PAIR_PATH,
+  FLEET_SESSION_PATH,
+  FLEET_UPDATE_PATH,
+  FLEET_T3_CONNECT_PATH,
+  FLEET_BOARDS_PATH,
+]);
+/** The same for what is under these. */
+const MACHINE_WIDE_UNDER: readonly string[] = [FLEET_STORES_PATH, FLEET_BOARDS_PATH];
+/** How often a connected machine is asked for the boards on its computer. */
+const BOARDS_EVERY_MS = 60_000;
 
 const MAX_INSTALLS = 10;
 /** How often the ssh login sessions need is checked while the machine is connected. */
@@ -269,6 +349,26 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     deps.releaseUrl !== null || (BRAND.version !== "0.0.0" && serverReleaseBaseUrl("0") !== null);
 
   const fleet = () => deps.services().fleet;
+  /** The path of a call for this board's store on the machine. What is the machine's is never a board's. */
+  const addressed = (machine: MachineRecord, path: string): string => {
+    const bare = path.split("?")[0]!;
+    if (MACHINE_WIDE_PATHS.has(bare) || MACHINE_WIDE_UNDER.some((under) => bare.startsWith(`${under}/`))) return path;
+    const why = notForThisBoard(machine);
+    if (why) throw new AppError("CONFLICT", why);
+    return `${deps.addressOn?.(machine) ?? ""}${path}`;
+  };
+  /**
+   * Why the machine can't work for this board, which it reaches under the board's own address: it runs a version from
+   * before a machine had a store for each board, and works for the board it was paired with only. Null when it can,
+   * or isn't known yet.
+   */
+  const notForThisBoard = (machine: MachineRecord): string | null => {
+    if (!deps.addressOn?.(machine)) return null;
+    const capabilities = live.get(machine.id)?.capabilities;
+    return capabilities && !capabilities.includes("boards")
+      ? `${machine.name} runs a version that works for one board only, the one it was paired with. Update it to work for this board too.`
+      : null;
+  };
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
   const targetOf = (machine: MachineRecord, url: string): MachineTarget => ({ instanceId: machine.instanceId, url });
 
@@ -293,6 +393,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     };
     const update = entry?.status?.update ?? entry?.update ?? null;
     const order = record.version === null ? null : compareReleaseVersions(record.version, BRAND.version);
+    // Connected, but not for this board, which needs a version that keeps a store for each.
+    const tooOld = state.connection === "connected" ? notForThisBoard(record) : null;
     return {
       id: record.id,
       instanceId: record.instanceId,
@@ -300,8 +402,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       prefix: record.prefix,
       prefixFixed: record.prefixFixed,
       routes: record.routes,
-      connection: state.connection,
-      error: state.error,
+      connection: tooOld ? "needs-update" : state.connection,
+      error: tooOld ?? state.error,
       activeRoute: state.activeRoute,
       routeStates: state.routeStates,
       version: record.version,
@@ -329,9 +431,58 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
       replaces: replacesOf(record),
+      worksHere: deps.boards?.worksHere(record.id) ?? true,
+      boards: deps.boards?.list(record.id) ?? null,
+      localBoards: localBoardsOf(record, state.connection, entry),
       ...demoReports.get(record.id),
     };
   };
+
+  const savedBoards = new Map<string, { report: LocalBoardsReport; at: string }>();
+  const boardsStore = deps.localBoards ?? {
+    get: (machineId: string) => savedBoards.get(machineId) ?? null,
+    set: (machineId: string, report: LocalBoardsReport, at: string) => void savedBoards.set(machineId, { report, at }),
+  };
+  /** The boards on the machine's computer as it last said, and whether they can be changed from here now. */
+  function localBoardsOf(
+    record: MachineRecord,
+    connection: MachineConnection,
+    entry: Live | undefined,
+  ): MachineLocalBoards | null {
+    const saved = boardsStore.get(record.id);
+    if (!saved) return null;
+    const why =
+      connection !== "connected"
+        ? `${record.name} isn't connected: its boards are as it last said, and are changed while it is.`
+        : !entry?.capabilities?.includes("manageBoards")
+          ? `${record.name} runs a version that can't change its boards from here; update it first.`
+          : !saved.report.running
+            ? `No board server runs on ${record.name} now: open the app there, or switch on its service's local server.`
+            : null;
+    return { boards: saved.report.boards, at: saved.at, live: why === null, why };
+  }
+  /** Keeps what the machine answered of its boards; when no server of them runs, the boards it said last. */
+  function keepBoards(id: string, answer: MachineBoardsReport): void {
+    const before = boardsStore.get(id)?.report.boards ?? [];
+    boardsStore.set(id, { boards: answer.boards ?? before, running: answer.boards !== null }, new Date().toISOString());
+  }
+  /** Asks a connected machine for the boards on its computer, now and then: they change rarely, and by hand. */
+  async function askBoards(machine: MachineRecord, entry: Live, url: string): Promise<void> {
+    if (!entry.capabilities?.includes("manageBoards")) return;
+    const now = Date.now();
+    const saved = boardsStore.get(machine.id);
+    // Every board of the server reads the same machine: one that asked lately answers for the rest.
+    const latest = Math.max(entry.boardsAskedAt, saved ? Date.parse(saved.at) : 0);
+    if (now - latest < BOARDS_EVERY_MS) return;
+    entry.boardsAskedAt = now;
+    try {
+      const res = await deps.client.request(targetOf(machine, url), FLEET_BOARDS_PATH);
+      const answer = res.ok ? MachineBoardsReport.safeParse(await res.json().catch(() => null)) : null;
+      if (answer?.success) keepBoards(machine.id, answer.data);
+    } catch (error) {
+      log.warn(`[fleet] ${machine.name}: couldn't read its boards: ${messageOf(error)}`);
+    }
+  }
 
   /** Who answers at `url`, for `machine`'s link. Read afresh each time: its version is what an update changes. */
   async function probe(machine: MachineRecord, url: string): Promise<LinkProbe> {
@@ -408,9 +559,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     entry.capabilities = descriptor.capabilities;
     entry.updatesWithApp = descriptor.updatesWithApp;
     let status: MachineStatus | null = null;
-    if (found.state === "connected" && descriptor.capabilities.includes("status")) {
+    if (found.state === "connected" && descriptor.capabilities.includes("status") && !notForThisBoard(machine)) {
       try {
-        const res = await deps.client.request(targetOf(machine, url), FLEET_STATUS_PATH);
+        const res = await deps.client.request(targetOf(machine, url), addressed(machine, FLEET_STATUS_PATH));
         status = res.ok ? (MachineStatus.safeParse(await res.json().catch(() => null)).data ?? null) : null;
       } catch (error) {
         log.warn(`[fleet] ${machine.name}: couldn't read its status: ${messageOf(error)}`);
@@ -418,6 +569,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     }
     entry.status = status;
     if (status) entry.update = null;
+    if (found.state === "connected") await askBoards(machine, entry, url);
     if (found.state === "connected") {
       try {
         deps.onConnected?.(id);
@@ -497,14 +649,18 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     entry?.sshAbort?.abort();
   }
 
+  const shapeOf = (machine: MachineRecord): string => JSON.stringify([machine.routes, machine.name]);
+
   function startLink(machine: MachineRecord): void {
     closeLink(live.get(machine.id));
     const entry: Live = {
+      shape: shapeOf(machine),
       status: null,
       ssh: null,
       sshRunning: null,
       sshAbort: null,
       capabilities: live.get(machine.id)?.capabilities ?? null,
+      boardsAskedAt: 0,
       updatesWithApp: live.get(machine.id)?.updatesWithApp ?? false,
       update: live.get(machine.id)?.update ?? null,
       link: createMachineLink({
@@ -539,7 +695,12 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       throw new AppError("CONFLICT", `${machine.name} isn't connected. ${state.error ?? ""}`.trim());
     }
     try {
-      const res = await deps.client.request(targetOf(machine, reachableUrl(machine, entry)), path, init, options);
+      const res = await deps.client.request(
+        targetOf(machine, reachableUrl(machine, entry)),
+        addressed(machine, path),
+        init,
+        options,
+      );
       deps.onHeard?.(id);
       return res;
     } catch (error) {
@@ -678,6 +839,19 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     if (name !== device.name) deps.services().devices.rename(device.id, name);
     revokeEarlier(device, descriptor.instanceId, []);
     return machine;
+  }
+
+  /** What `remove` does on this board, once the machine is unpaired and its link closed. */
+  function forgetHere(machine: MachineRecord): void {
+    const { id } = machine;
+    // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
+    for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
+    // What waited for those tasks (an archive, a delete, a move) is due now, not at some later, unrelated pass.
+    deps.services().heldIntents.applyDue();
+    // And its runs going as the board last heard: nothing will end them now.
+    deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
+    fleet().remove(id);
+    changed();
   }
 
   function heartbeat(deviceId: string): void {
@@ -885,13 +1059,102 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       for (const { id: deviceId } of deps.services().devices.ofInstance(machine.instanceId)) {
         revokeDevice(deviceId, "The board removed this machine.");
       }
-      // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
-      for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
-      // What waited for those tasks (an archive, a delete, a move) is due now, not at some later, unrelated pass.
-      deps.services().heldIntents.applyDue();
-      // And its runs going as the board last heard: nothing will end them now.
-      deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
-      fleet().remove(id);
+      forgetHere(machine);
+    },
+
+    dropHere(id) {
+      const machine = fleet()
+        .list()
+        .find((m) => m.id === id);
+      if (!machine) return;
+      closeLink(live.get(id));
+      live.delete(id);
+      forgetHere(machine);
+    },
+
+    setForBoard(id, boardId, { on, limits }) {
+      const machine = fleet().get(id);
+      const boards = deps.boards?.list(id);
+      if (!deps.boards || !boards)
+        throw new AppError("CONFLICT", "This server has one board, which every machine works for.");
+      if (!boards.some((b) => b.id === boardId)) throw new AppError("NOT_FOUND", `Board not found: ${boardId}`);
+      if (on !== undefined) deps.boards.set(id, boardId, on);
+      if (limits !== undefined) deps.boards.setLimits(id, boardId, limits);
+      return compose(fleet().get(machine.id));
+    },
+
+    async dropStore(id, boardId) {
+      const { machine, entry } = entryOf(id);
+      if (entry.capabilities && !entry.capabilities.includes("boards")) return;
+      const res = await request(id, `${FLEET_STORES_PATH}/${boardId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
+        throw new AppError(
+          "CONFLICT",
+          `${machine.name} kept its store of the board: ${body.success ? body.data.error.message : res.status}`,
+        );
+      }
+    },
+
+    async manageBoards(id, change) {
+      const { machine, entry } = entryOf(id);
+      if (!entry.capabilities?.includes("manageBoards")) {
+        throw new AppError(
+          "CONFLICT",
+          `${machine.name} runs a version that can't change its boards from here; update it first.`,
+        );
+      }
+      const json = { "content-type": "application/json" };
+      const one = (boardId: string) => `${FLEET_BOARDS_PATH}/${encodeURIComponent(boardId)}`;
+      const [path, init]: [string, RequestInit] =
+        change.action === "create"
+          ? [FLEET_BOARDS_PATH, { method: "POST", headers: json, body: JSON.stringify(change.board) }]
+          : change.action === "update"
+            ? [one(change.boardId), { method: "PATCH", headers: json, body: JSON.stringify(change.board) }]
+            : change.action === "delete"
+              ? [one(change.boardId), { method: "DELETE", headers: json, body: JSON.stringify({ name: change.name }) }]
+              : [`${one(change.boardId)}/${change.action}`, { method: "POST" }];
+      if (entry.link.state().connection !== "connected") {
+        throw new AppError("CONFLICT", `${machine.name} isn't connected, so nothing was changed there.`);
+      }
+      // Archiving waits for the board's runs to stop there.
+      const res = await request(id, path, init, { timeoutMs: 60_000 }).catch((error: unknown) => {
+        // Lost on the way: the machine may have made the change before it went, so say so rather than that it didn't.
+        const why = error instanceof Error ? error.message : String(error);
+        throw new AppError(
+          "CONFLICT",
+          `Lost ${machine.name} before it answered (${why}), so it may or may not have made the change; its boards here show what it did once it is back.`,
+        );
+      });
+      const body: unknown = await res.json().catch(() => null);
+      if (!res.ok) {
+        const refused = ApiErrorBody.safeParse(body);
+        if (refused.success)
+          throw new AppError(refused.data.error.code, `On ${machine.name}: ${refused.data.error.message}`);
+        throw new AppError("CONFLICT", `${machine.name} answered ${res.status}`);
+      }
+      const answer = MachineBoardsReport.safeParse(body);
+      if (answer.success) {
+        entry.boardsAskedAt = Date.now();
+        keepBoards(id, answer.data);
+      }
+      logInfo(
+        log,
+        "fleet",
+        `${change.action === "create" ? `made the board ${change.board.name}` : `${change.action}d the board ${change.boardId}`} on ${machine.name}`,
+      );
+      changed();
+      return compose(fleet().get(id));
+    },
+
+    machinesChanged(id) {
+      const machine = fleet()
+        .list()
+        .find((m) => m.id === id);
+      if (!machine) return;
+      const entry = live.get(id);
+      if (started && (!entry || entry.shape !== shapeOf(machine))) startLink(machine);
+      else void entry?.link.check().catch(() => {});
       changed();
     },
 
@@ -902,7 +1165,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         .find((m) => m.id === fresh.id);
       const busy = joining && replaceRefusal(old, joining);
       if (busy) throw new AppError("CONFLICT", busy);
-      const { machine, revoked } = deps.services().replacements.replace(id, fresh, actor);
+      const here = () => deps.services().replacements.replace(id, fresh, actor);
+      const { machine, revoked } = deps.boards ? deps.boards.replace(id, fresh.id, actor, here) : here();
       // Done already, by the click before this one.
       if (!joining) return compose(machine);
       for (const deviceId of revoked) deps.connections.drop(deviceId, "Another install has this machine's place.");
@@ -1024,7 +1288,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     waitFor: (id, project) => machineWait(compose(fleet().get(id)), project, providersInUse(deps.services())),
 
-    can: (id, capability) => live.get(id)?.capabilities?.includes(capability) ?? null,
+    can(id, capability) {
+      const machine = fleet()
+        .list()
+        .find((m) => m.id === id);
+      if (machine && notForThisBoard(machine)) return false;
+      return live.get(id)?.capabilities?.includes(capability) ?? null;
+    },
     // A machine with no link yet gets one with its first request.
     comingUp: (id) => (live.get(id)?.link.state().connection ?? "connecting") === "connecting",
 
@@ -1051,7 +1321,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       started = false;
       for (const entry of live.values()) closeLink(entry);
       live.clear();
-      deps.connections.close();
+      if (deps.ownsConnections !== false) deps.connections.close();
     },
   };
 }

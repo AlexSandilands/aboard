@@ -111,7 +111,7 @@ export async function routeMcpCall(
  * Whether a browser sent it. A same-origin GET carries no `Origin`, but every browser sends the `Sec-Fetch-*` headers,
  * which a script or an agent's HTTP client doesn't.
  */
-const fromBrowser = (request: Request): boolean =>
+export const fromBrowser = (request: Request): boolean =>
   ["origin", "sec-fetch-site", "sec-fetch-dest"].some((name) => request.headers.has(name));
 
 /**

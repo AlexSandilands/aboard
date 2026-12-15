@@ -230,16 +230,18 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       fetch(`${s.server.url}${path}`, { headers: { authorization: `Bearer ${joined.token}` } });
     expect(await read(connect("/fleet/connect"))).toMatchObject({ board: { instanceId: personal.instanceId } });
     expect((await connect(`/b/${id}/fleet/connect`)).status).toBe(200);
+    // A machine works for every board of the server (ADR 0038), so its credential is good on each.
     const main = s.host.defaultId();
-    expect((await connect(`/b/${main}/fleet/connect`)).status).toBe(403);
+    expect((await connect(`/b/${main}/fleet/connect`)).status).toBe(200);
     // One list of devices, whichever board's page shows it.
     const { devices } = await read<DeviceList>(browser.request(DEVICES_PATH));
     expect(devices.map((d) => d.name)).toContain("desk");
-    // Gone with its board.
+    // Not gone with the board it joined. Having never connected, it is the next board's as it does.
     await browser.request(`${BOARDS_PATH}/${id}/archive`, { method: "POST" });
-    expect((await connect("/fleet/connect")).status).toBe(403);
+    const mainBoard = s.host.readable().find((b) => b.id === main)!.ctx;
+    expect(await read(connect("/fleet/connect"))).toMatchObject({ board: { instanceId: mainBoard.instanceId } });
     await browser.request(`${BOARDS_PATH}/${id}`, { method: "DELETE", json: { name: "Personal" } });
-    expect((await connect("/fleet/connect")).status).toBe(401);
+    expect((await connect("/fleet/connect")).status).toBe(200);
   });
 });
 
