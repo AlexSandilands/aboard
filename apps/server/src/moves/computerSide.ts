@@ -71,6 +71,8 @@ interface ComputerData {
   built?: boolean;
   /** Why the move is to be cancelled, once Cortex can be told. */
   aborting?: string;
+  /** The commit was asked for: Cortex may have the board from then on, whatever the answer. */
+  commitSent?: boolean;
   newBoard?: { name: string; url: string } | null;
   old?: "archived" | "deleted" | null;
   oldNote?: string | null;
@@ -535,7 +537,7 @@ export function createComputerMoves(
       // Whatever went wrong will go wrong again: the move ends, and the board that left comes back on.
       return abort(id, messageOf(error));
     }
-    save(id, { stage: "committing", data: { progress: null } });
+    save(id, { stage: "committing", data: { progress: null, commitSent: true } });
     status = CortexMoveStatus.parse(await json(recordOf(id), movePath(move, "/commit"), { json: {} }));
     return finish(id, status);
   }
@@ -708,6 +710,9 @@ export function createComputerMoves(
           throw new AppError("CONFLICT", `Couldn't reach ${data.cortexUrl}: ${messageOf(cause)}`);
         });
       const key = MoveKey.safeParse(res.ok ? await res.json() : null);
+      // While the key was traded, the owner may have started another move, or the same yes landed twice.
+      const latest = recordOf(move.id);
+      if (latest.state !== "allowing" || dataOf(latest).state !== state) return viewOf(latest);
       if (!key.success) {
         save(move.id, {
           stage: "failed",
@@ -770,10 +775,11 @@ export function createComputerMoves(
         .all("computer")
         .find((m) => m.boardId === boardId && !isMoveOver(m.state as MoveStage) && m.state !== "allowing");
       if (!move) return;
-      if (move.state === "finishing" || move.state === "committing") {
+      // A commit whose answer was lost may have listed the board on Cortex all the same: the move settles first.
+      if (move.state === "finishing" || move.state === "committing" || dataOf(move).commitSent) {
         throw new AppError(
           "CONFLICT",
-          "The board is being finished on Cortex, so it can't be turned back on now. Wait for the move to end.",
+          "The board may be running on Cortex already, so it can't be turned back on now. Wait for the move to end.",
         );
       }
       save(move.id, { data: { aborting: "You turned the board back on here" } });

@@ -398,6 +398,8 @@ function lineOut() {
     onCopy: null as (() => Promise<unknown>) | null,
     /** Runs once, before the commit is sent. */
     onCommit: null as (() => Promise<unknown>) | null,
+    /** Runs once, before the owner's yes is traded for a key. */
+    onTrade: null as (() => Promise<unknown>) | null,
     trades: [] as string[],
   };
   const through: typeof fetch = async (input, init) => {
@@ -408,7 +410,9 @@ function lineOut() {
       ? "onCopy"
       : /\/moves\/[a-z0-9]+\/commit$/.test(url)
         ? "onCommit"
-        : null;
+        : url.endsWith("/auth/move/key")
+          ? "onTrade"
+          : null;
     const run = hook ? state[hook] : null;
     if (hook && run) {
       state[hook] = null;
@@ -657,6 +661,25 @@ describe("a move that is interrupted", () => {
     expect(cloud.host.list().filter((b) => b.state === "open")).toHaveLength(2);
   });
 
+  it("keeps the board here off after a lost commit answer, as Cortex may have listed its copy", async () => {
+    const cloud = await cortex();
+    const out = lineOut();
+    const home = await computer({ moveFetch: out.fetch });
+    await seed(home);
+    out.state.loseCommitAnswer = true;
+    const started = await startToCortex(home, cloud);
+    expect((await current(home)).stage).toBe("waiting");
+    const refused = await home.request(`${BOARDS_PATH}/${home.host.defaultId()}/restore`, { method: "POST" });
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("Wait for the move to end");
+    expect((await home.list())[0]).toMatchObject({ state: "archived", moved: { state: "moving" } });
+    out.state.cut = false;
+    await home.request(`${LOCAL_MOVES_PATH}/${started.move.id}/retry`, { method: "POST" });
+    await home.host.moves.computer!.idle();
+    expect(await current(home)).toMatchObject({ stage: "done", error: null });
+    expect((await home.list())[0]).toMatchObject({ state: "archived", moved: { state: "moved" } });
+  });
+
   it("settles on the new board here when the answer to a commit on Cortex is lost", async () => {
     const cloud = await cortex();
     const out = lineOut();
@@ -866,6 +889,28 @@ describe("a move that is interrupted", () => {
     age(stale.move.id);
     await ask();
     expect(home.host.store.moves.get(stale.move.id)!.state).toBe("cancelled");
+  });
+
+  it("drops a yes whose move was replaced while its key was being fetched", async () => {
+    const cloud = await cortex();
+    const out = lineOut();
+    const home = await computer({ moveFetch: out.fetch });
+    await seed(home);
+    const ask = () =>
+      home.json<StartedMove>(LOCAL_MOVES_PATH, {
+        method: "POST",
+        json: { cortexUrl: cloud.server.url, direction: "to-cortex", deleteOld: false },
+      });
+    const first = await ask();
+    let second: StartedMove | null = null;
+    out.state.onTrade = async () => {
+      second = await ask();
+    };
+    await allow(await ownerBrowser(cloud), first.allowUrl);
+    await home.host.moves.computer!.idle();
+    expect(home.host.store.moves.get(first.move.id)!.state).toBe("cancelled");
+    expect(home.host.store.moves.get(second!.move.id)!.state).toBe("allowing");
+    expect((await home.list())[0]).toMatchObject({ state: "open" });
   });
 
   it("moves a board whose image file is gone, saying so first", async () => {

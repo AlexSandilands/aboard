@@ -32,13 +32,13 @@ old board** on, it is deleted once the new one is checked, after its last backup
 
 A move is refused, naming what is in the way, while:
 
-| Kind                | What                                                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Kind                | What                                                                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `running`           | A queued or running Sail run, an agent session or T3 Code thread at work, a run on a machine, an agent at work without a task. Each task and where it runs. |
-| `held`              | A task a connected machine holds. The owner takes it back first.                                                          |
-| `shared-repository` | Moving to Cortex, two projects of one repository, archived ones too. Move the tasks across, then delete the spare project. |
-| `version`           | Cortex doesn't move boards, speaks another protocol, or reads an older schema than this board's. Says which side to update. |
-| `unreachable`       | Cortex doesn't answer.                                                                                                    |
+| `held`              | A task a connected machine holds. The owner takes it back first.                                                                                            |
+| `shared-repository` | Moving to Cortex, two projects of one repository, archived ones too. Move the tasks across, then delete the spare project.                                  |
+| `version`           | Cortex doesn't move boards, speaks another protocol, or reads an older schema than this board's. Says which side to update.                                 |
+| `unreachable`       | Cortex doesn't answer.                                                                                                                                      |
 
 Moving from Cortex, Cortex runs the same checks on its board when the computer asks it to export, and the move screen
 lists what it names. A second move waits for the first to end, and an archived board is restored before it moves.
@@ -51,16 +51,16 @@ stops there with "The last backup failed".
 
 The computer drives every call. Cortex keeps its side in its own `moves` row and answers.
 
-| Stage        | Moving to Cortex                                                         | Moving from Cortex                                                         |
-| ------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `allowing`   | Waiting for the owner's yes, for ten minutes                             | The same                                                                   |
-| `checking`   | The refusals again, and Cortex's hello                                   | The same                                                                   |
-| `backing-up` | The board's last git backup, when it has one                             | Nothing                                                                    |
-| `archiving`  | The board here is archived, marked as moving                             | `POST /moves/<id>/export`: Cortex archives its board and gives the manifest |
-| `copying`    | The dump in parts, then each image, `PUT` to Cortex                       | The same, fetched with `GET`                                               |
-| `building`   | `POST /moves/<id>/build`: Cortex builds the new board, unlisted           | The computer builds it, unlisted                                           |
-| `committing` | `POST /moves/<id>/commit`: Cortex lists the new board                     | `commit`: Cortex marks its board moved, then the computer lists its own    |
-| `finishing`  | The old board is marked moved, or deleted                                | The same, on Cortex                                                        |
+| Stage        | Moving to Cortex                                                | Moving from Cortex                                                          |
+| ------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `allowing`   | Waiting for the owner's yes, for ten minutes                    | The same                                                                    |
+| `checking`   | The refusals again, and Cortex's hello                          | The same                                                                    |
+| `backing-up` | The board's last git backup, when it has one                    | Nothing                                                                     |
+| `archiving`  | The board here is archived, marked as moving                    | `POST /moves/<id>/export`: Cortex archives its board and gives the manifest |
+| `copying`    | The dump in parts, then each image, `PUT` to Cortex             | The same, fetched with `GET`                                                |
+| `building`   | `POST /moves/<id>/build`: Cortex builds the new board, unlisted | The computer builds it, unlisted                                            |
+| `committing` | `POST /moves/<id>/commit`: Cortex lists the new board           | `commit`: Cortex marks its board moved, then the computer lists its own     |
+| `finishing`  | The old board is marked moved, or deleted                       | The same, on Cortex                                                         |
 
 `waiting` is any of these with Cortex out of reach: the computer tries again after 5 s, then 15 s, 30 s, 1 min, 2 min and
 every 5 min, and **Try again now** tries at once. `done`, `failed` and `cancelled` are the ends.
@@ -115,7 +115,8 @@ that receives them.
 - **A restart** on either side picks the move up where it was (`resume`). At start the host clears parts folders no move
   is using and boards being built for moves that ended (`tidyMoves`).
 - **Turning the leaving board back on by hand** mid-move ends the move as failed, "You turned the board back on here",
-  and stops a copy under way at its next part. It is refused while the move commits or finishes.
+  and stops a copy under way at its next part. It is refused once the commit was sent (`commitSent`), even when its
+  answer was lost and the move waits: Cortex may run the board already, so the move settles first.
 - **A yes after the ten minutes** fails that move, and a new move replaces every question still waiting, however old,
   so a tab left open can't start a second move.
 - **The last board that runs** can move away: the server then shows it read-only, and the screen offers **New local
@@ -136,20 +137,20 @@ See [ADR 0037](../decisions/0037-a-board-moves-by-copy-and-the-old-one-goes-off-
 
 ## Code map
 
-| File                                                                                                                  | What it does                                                                    |
-| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [packages/contracts/src/moves.ts](../../packages/contracts/src/moves.ts)                                              | Paths, limits, the manifest, the preview, the move as the screen shows it       |
-| [apps/server/src/moves/computerSide.ts](../../apps/server/src/moves/computerSide.ts)                                  | The computer's side: preview, start, the yes, driving each step, retry, cancel  |
-| [apps/server/src/moves/cortexSide.ts](../../apps/server/src/moves/cortexSide.ts)                                      | Cortex's side: the yes, the key, receiving and sending, build, commit, sweep    |
-| [apps/server/src/moves/checks.ts](../../apps/server/src/moves/checks.ts)                                              | The refusals                                                                    |
-| [apps/server/src/moves/fit.ts](../../apps/server/src/moves/fit.ts)                                                    | Fitting projects and approvals to the other server                              |
-| [apps/server/src/moves/parts.ts](../../apps/server/src/moves/parts.ts)                                                | Cutting the dump into parts, checking images, building the board apart           |
-| [apps/server/src/boards/host.ts](../../apps/server/src/boards/host.ts)                                                | Archiving for a move, staging, listing, `tidyMoves`, the sweep                  |
-| [apps/server/src/http/routes/moves.ts](../../apps/server/src/http/routes/moves.ts)                                    | `/api/moves` on the computer; `/auth/move` and `/moves` on Cortex               |
-| [apps/server/src/db/repos/moves.ts](../../apps/server/src/db/repos/moves.ts)                                          | The `moves` table in `server.sqlite`                                            |
-| [apps/web/src/components/settings/boards/MoveBoardSection.tsx](../../apps/web/src/components/settings/boards/MoveBoardSection.tsx) | The move screen, its dialog and its progress                                    |
-| [apps/web/src/components/boards/ArchivedBanner.tsx](../../apps/web/src/components/boards/ArchivedBanner.tsx)          | The banner of an archived or moved board                                        |
-| [apps/server/src/moves/moves.test.ts](../../apps/server/src/moves/moves.test.ts)                                      | Two real servers on free ports: both ways, refusals, failures, restarts         |
+| File                                                                                                                               | What it does                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [packages/contracts/src/moves.ts](../../packages/contracts/src/moves.ts)                                                           | Paths, limits, the manifest, the preview, the move as the screen shows it      |
+| [apps/server/src/moves/computerSide.ts](../../apps/server/src/moves/computerSide.ts)                                               | The computer's side: preview, start, the yes, driving each step, retry, cancel |
+| [apps/server/src/moves/cortexSide.ts](../../apps/server/src/moves/cortexSide.ts)                                                   | Cortex's side: the yes, the key, receiving and sending, build, commit, sweep   |
+| [apps/server/src/moves/checks.ts](../../apps/server/src/moves/checks.ts)                                                           | The refusals                                                                   |
+| [apps/server/src/moves/fit.ts](../../apps/server/src/moves/fit.ts)                                                                 | Fitting projects and approvals to the other server                             |
+| [apps/server/src/moves/parts.ts](../../apps/server/src/moves/parts.ts)                                                             | Cutting the dump into parts, checking images, building the board apart         |
+| [apps/server/src/boards/host.ts](../../apps/server/src/boards/host.ts)                                                             | Archiving for a move, staging, listing, `tidyMoves`, the sweep                 |
+| [apps/server/src/http/routes/moves.ts](../../apps/server/src/http/routes/moves.ts)                                                 | `/api/moves` on the computer; `/auth/move` and `/moves` on Cortex              |
+| [apps/server/src/db/repos/moves.ts](../../apps/server/src/db/repos/moves.ts)                                                       | The `moves` table in `server.sqlite`                                           |
+| [apps/web/src/components/settings/boards/MoveBoardSection.tsx](../../apps/web/src/components/settings/boards/MoveBoardSection.tsx) | The move screen, its dialog and its progress                                   |
+| [apps/web/src/components/boards/ArchivedBanner.tsx](../../apps/web/src/components/boards/ArchivedBanner.tsx)                       | The banner of an archived or moved board                                       |
+| [apps/server/src/moves/moves.test.ts](../../apps/server/src/moves/moves.test.ts)                                                   | Two real servers on free ports: both ways, refusals, failures, restarts        |
 
 ## The move screen
 
