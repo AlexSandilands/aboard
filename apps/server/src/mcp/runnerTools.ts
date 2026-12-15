@@ -1,6 +1,27 @@
-import { BRAND, CallToolReply, taskLabel } from "@repo/contracts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  AttachmentReply,
+  BRAND,
+  CallToolReply,
+  MACHINE_IMAGE_PREFIX,
+  attachmentExtension,
+  taskLabel,
+  type CarriedFile,
+} from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { defaultRunGit } from "../integrations/backup.ts";
+import {
+  ASK_WITHIN_MS,
+  CortexUnreachableError,
+  LONG_ASK_WITHIN_MS,
+  unavailable,
+  type CortexLink,
+} from "../integrations/fleet/cortexLink.ts";
+import { messageOf } from "../integrations/util.ts";
+import { readImageFile } from "../services/attachments.ts";
 import type { Services } from "../services/types.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
@@ -90,6 +111,26 @@ export const RUNNER_INSTRUCTIONS =
   "refused with both tasks' ids: call again with the id of the one you mean.";
 
 /**
+ * Appended on a machine that works for a Cortex, which keeps no copies of its tasks (ADR 0042): every call goes to the
+ * board there. In place of `RUNNER_INSTRUCTIONS`.
+ */
+export const PASS_THROUGH_INSTRUCTIONS =
+  "\n- This server runs on one of the user's machines, which works for their board on Cortex (get_task's Board line). " +
+  "It keeps no copy of any task: every call you make here goes to Cortex and acts on the board itself, so you can read " +
+  "and change any task, epic or project there, with Cortex's own rules, and a task you create gets its number there. " +
+  "Pass workspacePath as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
+  "folder with a git remote names the project with that repository. Paths you pass, such as update_step's images, are " +
+  "read on this machine and sent along. Link your own session or T3 Code thread with link as usual: the link records " +
+  "that it is on this machine, so the board opens it here. A task's images that get_task lists are fetched to this " +
+  "machine and named by their path here.\n" +
+  "- When Cortex can't be reached, every call answers UNAVAILABLE with its address and since when, and nothing is " +
+  "queued: keep working on the code, try the call again later, and tell the user if it keeps failing. Don't make a " +
+  "note of it elsewhere or file the work somewhere else.\n" +
+  "- The machine may work for several boards of Cortex: a call goes to the board whose task, project or folder it " +
+  "names. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
+  "both tasks' ids: call again with the id of the one you mean.";
+
+/**
  * Appended to a board's instructions while it also runs tasks for another board (hostedRunner.ts): agents working for
  * either call this one server.
  */
@@ -113,11 +154,24 @@ export function taskRefs(args: Args): string[] {
   return refs;
 }
 
+/** Tools that may take a while on Cortex itself: a merge, a thread started or messaged, a transcript read from a machine. */
+const LONG_TOOLS: ReadonlySet<string> = new Set([
+  "merge_task_pr",
+  "start_task_thread",
+  "message_task_thread",
+  "get_session_transcript",
+  "create_task",
+  "add_to_backlog",
+]);
+
 /**
- * Wraps every tool registered on `server` after this call, for a runner. Each call is looked at first and either
- * answered here (passed to the board, or refused) or left to the tool.
+ * Wraps every tool registered on `server` after this call, for a runner. A runner of a Cortex passes every call on
+ * (`passEveryCallOn`). Otherwise each call is looked at first and either answered here (passed to the board, or
+ * refused) or left to the tool.
  */
 export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
+  const cortex = tc.ctx.runner?.cortex() ?? null;
+  if (cortex) return passEveryCallOn(server, tc, cortex);
   const { services } = tc;
   const { bridge } = tc.ctx.integrations.runnerHost;
   const machine = () => services.settings.get().machineName;
@@ -221,4 +275,139 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
       }
       return result;
     })) as typeof server.registerTool;
+}
+
+/**
+ * A runner of a Cortex keeps no copies (ADR 0042): every tool an agent here calls runs on Cortex, as `<agent> on
+ * <machine>`, and its answer is the agent's. The tools registered here describe them; none runs here. What the call
+ * names on this machine is turned into what Cortex knows: a folder into its project, the image files it names into
+ * their bytes, a session the board opened here into its terminal; and the images of a task Cortex names are fetched
+ * and saved here, so the agent can open them. While Cortex can't be reached, every call is refused and nothing queued.
+ */
+function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink): void {
+  const { services, ctx } = tc;
+  const machine = () => services.settings.get().machineName;
+  // A cache the agent opens files from: every image has an id of its own, and the system clears the folder in time.
+  const imagesDir = join(tmpdir(), `${BRAND.id}-cortex-images`);
+
+  /** Cortex's project for a folder here: the one the user chose it for, else the repository its `origin` names. */
+  const projectOf = async (path: string): Promise<{ projectId: string } | { repository: string }> => {
+    const project = findProject(services, { workspacePath: path });
+    const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
+    if (boardId) return { projectId: boardId };
+    const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
+    const repository = origin?.code === 0 ? origin.stdout.trim() : "";
+    if (repository) return { repository };
+    throw new Error(
+      `${path} isn't the folder of a project set up on ${machine()}, and has no git remote to find one by. Pass ` +
+        "repository (its git remote) or projectId, or ask the user to choose the project's folder on this machine.",
+    );
+  };
+
+  /** The call as Cortex runs it, with the files it names on this machine. */
+  const prepare = async (name: string, args: Args): Promise<{ args: Args; files: CarriedFile[] }> => {
+    let out: Args = { ...args };
+    if (typeof out.workspacePath === "string") {
+      const { workspacePath, ...rest } = out;
+      out = { ...rest, ...(await projectOf(workspacePath)) };
+    }
+    const files: CarriedFile[] = [];
+    if (Array.isArray(out.images)) {
+      for (const path of out.images) {
+        if (typeof path !== "string") continue;
+        const file = readImageFile(path);
+        files.push({
+          path,
+          filename: file.filename,
+          mime: file.mime,
+          data: Buffer.from(file.bytes).toString("base64"),
+        });
+      }
+    }
+    // A T3 Code thread is in this machine's T3 Code: only this machine can read a bare id, and the link says where.
+    if (name === "link" && (typeof out.value === "string" || out.t3Thread)) {
+      const { input } = await ctx.integrations.resolveLinkInput({
+        ...(typeof out.value === "string" ? { value: out.value } : {}),
+        ...(out.t3Thread ? { t3Thread: out.t3Thread as never } : {}),
+      });
+      const { value: _value, t3Thread: _thread, ...rest } = out;
+      out = {
+        ...rest,
+        ...(input.value ? { value: input.value } : {}),
+        ...(input.t3Thread ? { t3Thread: input.t3Thread } : {}),
+      };
+    }
+    const session = out.agentSession;
+    if (name === "link" && session && typeof session === "object" && typeof out.task === "string") {
+      const { tmux: _theirs, launch, ...ref } = session as Record<string, unknown>;
+      // A session the board opened here in a terminal, that links itself (Codex): which terminal is this machine's to say.
+      const tmux =
+        typeof ref.harness === "string" && typeof ref.sessionId === "string" && typeof ref.cwd === "string"
+          ? ctx.integrations.runnerHost.interactive.terminalFor({
+              taskId: out.task,
+              harness: ref.harness as never,
+              sessionId: ref.sessionId,
+              cwd: ref.cwd,
+              launch: typeof launch === "string" ? launch : undefined,
+              byRef: true,
+            })
+          : null;
+      out = {
+        ...out,
+        agentSession: { ...ref, ...(typeof launch === "string" ? { launch } : {}), ...(tmux ? { tmux } : {}) },
+      };
+    }
+    return { args: out, files };
+  };
+
+  /** The reply with each image Cortex named fetched and saved here, by the path the agent can open. */
+  const withImages = async (text: string): Promise<string> => {
+    const pattern = new RegExp(`${MACHINE_IMAGE_PREFIX}([0-9a-zA-Z-]{8,64})`, "g");
+    const ids = [...new Set([...text.matchAll(pattern)].map((m) => m[1]!))];
+    if (ids.length === 0) return text;
+    const paths = new Map<string, string>();
+    for (const id of ids) {
+      try {
+        const image = AttachmentReply.parse(await cortex.ask("attachment", { id }));
+        const path = join(imagesDir, `${id}.${attachmentExtension(image.mime) ?? "bin"}`);
+        mkdirSync(imagesDir, { recursive: true });
+        writeFileSync(path, Buffer.from(image.data, "base64"));
+        paths.set(id, path);
+      } catch {
+        // Named as it was: the agent can still ask the user for it.
+      }
+    }
+    return text.replace(pattern, (whole, id: string) => paths.get(id) ?? whole);
+  };
+
+  const passOn = async (name: string, args: Args): Promise<CallToolResult> => {
+    let prepared: { args: Args; files: CarriedFile[] };
+    try {
+      prepared = await prepare(name, args);
+    } catch (error) {
+      return errorResult(`VALIDATION: ${messageOf(error)}`);
+    }
+    const actor = tc.actor(typeof args.actor === "string" ? args.actor : undefined);
+    try {
+      const reply = CallToolReply.parse(
+        await cortex.ask(
+          "callTool",
+          { name, arguments: prepared.args, actor, ...(prepared.files.length ? { files: prepared.files } : {}) },
+          LONG_TOOLS.has(name) ? LONG_ASK_WITHIN_MS : ASK_WITHIN_MS,
+        ),
+      );
+      const text = await withImages(reply.text);
+      return reply.isError ? errorResult(text) : textResult(text);
+    } catch (error) {
+      if (error instanceof CortexUnreachableError) return errorResult(unavailable(cortex, machine()));
+      return errorResult(`CONFLICT: ${cortex.board.name} refused the call from ${machine()}: ${messageOf(error)}`);
+    }
+  };
+
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: { inputSchema?: unknown }) =>
+    // A tool with no input is called with only the request's extras.
+    register(name, config, (args: Args) =>
+      passOn(name, config.inputSchema ? (args ?? {}) : {}),
+    )) as typeof server.registerTool;
 }

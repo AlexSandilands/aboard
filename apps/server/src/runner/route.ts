@@ -6,7 +6,8 @@ import type { Services } from "../services/types.ts";
 
 // Agents on a machine that works for several boards call one address, the runner's own (ADR 0038). A call that names a
 // task, a folder or a project of one board's store is that store's; one that names work of several is refused with the
-// ids, never guessed, as two boards can both have a #12. A call that names none is the first store's, as before.
+// ids, never guessed, as two boards can both have a #12. A call that names none is the first store's, as before. A store
+// of a Cortex keeps no copies (ADR 0042), so which tasks it has is asked of Cortex for its board.
 
 /** A store, as the router reads it. */
 export interface RoutedStore {
@@ -14,6 +15,18 @@ export interface RoutedStore {
   boardId: string | null;
   services: Services;
   config: { dbPath: string; worktreesDir: string };
+  /**
+   * The task `ref` names on the store's board, asked of Cortex for a store that keeps no copies; null when it names none.
+   * Left out, the store's own tasks are looked in.
+   */
+  findTask?: (ref: string) => Promise<FoundTask | null>;
+}
+
+/** A task a reference names, as the refusal of an unclear one shows it. */
+export interface FoundTask {
+  id: string;
+  title: string;
+  label: string;
 }
 
 export type StoreRoute = { to: "store"; boardId: string | null } | { to: "ambiguous"; message: string };
@@ -31,13 +44,20 @@ function hasPath(store: RoutedStore, path: string): boolean {
   return store.services.projects.list().some((p) => p.workspaceRoot !== null && inside(p.workspaceRoot, path));
 }
 
-const taskIn = (store: RoutedStore, ref: string): string | null => {
+const taskIn = async (store: RoutedStore, ref: string): Promise<FoundTask | null> => {
+  if (store.findTask) return store.findTask(ref).catch(() => null);
   try {
-    return store.services.tasks.resolveId(ref);
+    const task = store.services.tasks.summary(store.services.tasks.resolveId(ref));
+    return { id: task.id, title: task.title, label: taskLabel(task) };
   } catch {
     return null;
   }
 };
+
+/** Whether the project is one of the store's: its own id, or the id of the board's project it set up here. */
+const hasProject = (store: RoutedStore, id: string): boolean =>
+  store.services.projects.list().some((p) => p.id === id) ||
+  store.services.workingCopies.boardProjects().some((p) => p.boardId === id);
 
 const storeName = (store: RoutedStore): string => (store.boardId ? `board ${store.boardId}` : "the first board");
 
@@ -45,21 +65,17 @@ const storeName = (store: RoutedStore): string => (store.boardId ? `board ${stor
  * Which store a call that names no board belongs to. Tasks decide first (a folder two boards share says nothing then),
  * then projects, then folders.
  */
-export function routeAmongStores(names: CallNames, stores: readonly RoutedStore[]): StoreRoute {
+export async function routeAmongStores(names: CallNames, stores: readonly RoutedStore[]): Promise<StoreRoute> {
   if (stores.length < 2) return { to: "store", boardId: stores[0]?.boardId ?? null };
 
   const byTasks = new Set<RoutedStore>();
   for (const ref of names.tasks) {
-    const found = stores.flatMap((store) => {
-      const id = taskIn(store, ref);
-      return id ? [{ store, id }] : [];
-    });
+    const found = (await Promise.all(stores.map(async (store) => ({ store, task: await taskIn(store, ref) })))).flatMap(
+      ({ store, task }) => (task ? [{ store, task }] : []),
+    );
     if (found.length > 1) {
-      const which = found.map(({ store, id }) => {
-        const task = store.services.tasks.summary(id);
-        return `"${task.title}" for ${storeName(store)} (id ${id})`;
-      });
-      const label = taskLabel(found[0]!.store.services.tasks.summary(found[0]!.id));
+      const which = found.map(({ store, task }) => `"${task.title}" for ${storeName(store)} (id ${task.id})`);
+      const { label } = found[0]!.task;
       return {
         to: "ambiguous",
         message: `CONFLICT: ${label} names a task of each of several boards on this machine: ${which.join(", ")}. Call again with the id of the one you mean.`,
@@ -80,9 +96,7 @@ export function routeAmongStores(names: CallNames, stores: readonly RoutedStore[
   const tasks = one(byTasks, "tasks");
   if (tasks) return tasks;
   const projects = one(
-    new Set(
-      stores.filter((store) => names.projectIds.some((id) => store.services.projects.list().some((p) => p.id === id))),
-    ),
+    new Set(stores.filter((store) => names.projectIds.some((id) => hasProject(store, id)))),
     "projects",
   );
   if (projects) return projects;

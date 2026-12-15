@@ -20,12 +20,14 @@ import type { MachinePairing } from "../../services/fleetAuth.ts";
 import { safeBoardAddresses } from "../fleetClient.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
+import { CortexUnreachableError } from "./cortexLink.ts";
 import { retryDelayMs } from "./link.ts";
 import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "./socket.ts";
 
 // The runner's end of the connection it opens to its board (docs/features/fleet.md#a-machine-that-connects-by-itself,
 // ADR 0027): opened with the machine's credential, kept open, and opened again when it drops. The board's calls come in
-// over it and are answered by the runner's own app.
+// over it and are answered by the runner's own app. To a Cortex, the runner asks over it too (ADR 0042): its agents'
+// calls and what its work needs of a task, which it keeps no copy of.
 
 /** The pairing a call over the connection counts as. There is no token behind it: the connection is the credential. */
 export const CONNECTION_PAIRING_ID = "connection";
@@ -40,6 +42,17 @@ export interface Outward {
   status(): OutwardStatus;
   /** The board this machine connects to, whether or not it is connected now; null when there is none. */
   board(): PairedBoard | null;
+  /**
+   * The Cortex this machine works for, as the server last said in its welcome; null when it connects to none, or to a
+   * board on a computer, whose tasks it still holds copies of. With since when the connection has been down.
+   */
+  cortex(): { url: string; board: PairedBoard; downSince: Date | null } | null;
+  /**
+   * Asks the server for `board` (null: the board it knows the server by), waiting up to `timeoutMs`. Rejects with
+   * `CortexUnreachableError` while there is no connection to a server that takes asks, or it drops or doesn't answer in
+   * time, and with the server's own refusal otherwise.
+   */
+  ask(board: string | null, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
   /** The board ended it: connects to no board from here on. */
   forget(): void;
   /** Ended on this machine: forgets the board and hangs up at once. */
@@ -62,6 +75,12 @@ export interface OutwardDeps {
   /** How busy this machine is, sent with each heartbeat (runner/load.ts); null when it can't say. */
   load?: () => MachineLoad | null;
   log?: Logger;
+}
+
+interface Waiting {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
 }
 
 /** The credential itself was turned down, which trying again soon won't change. */
@@ -94,6 +113,10 @@ export function createOutward(deps: OutwardDeps): Outward {
   let generation = 0;
   let forgotten = false;
   let saidError: string | null = null;
+  /** Since when no connection has been open: this runner's start, until its first one. */
+  let downSince: Date | null = new Date();
+  /** The open connection's asks, while it is to a server that takes them. */
+  let asker: { ws: WebSocket; lastId: number; waiting: Map<number, Waiting> } | null = null;
 
   const read = (): StoredConnection | null => {
     try {
@@ -197,6 +220,8 @@ export function createOutward(deps: OutwardDeps): Outward {
         const { head, body } = frame;
         if (head.type === "refused") {
           refusal = head.message;
+        } else if (head.type === "answer") {
+          settleAsk(ws, head, body);
         } else if (head.type === "welcome") {
           if (mine !== generation) return ws.terminate();
           const why = deps.refuse(head.board);
@@ -206,7 +231,8 @@ export function createOutward(deps: OutwardDeps): Outward {
             return;
           }
           pairing = pairingWith(head.board);
-          welcomed(to, head.board, head.protocolVersion);
+          welcomed(to, head.board, head.protocolVersion, head.asks === true);
+          if (head.asks === true) asker = { ws, lastId: 0, waiting: new Map() };
           beat(ws);
         } else {
           answer(ws, head, body, to, pairing)
@@ -217,6 +243,15 @@ export function createOutward(deps: OutwardDeps): Outward {
       });
       ws.once("close", () => {
         if (socket === ws) socket = null;
+        if (pairing) downSince = new Date();
+        if (asker?.ws === ws) {
+          const waiting = [...asker.waiting.values()];
+          asker = null;
+          for (const ask of waiting) {
+            clearTimeout(ask.timer);
+            ask.reject(new CortexUnreachableError(`The connection to ${to.url} closed before it answered`));
+          }
+        }
         if (refusal !== null) reject(new RefusedError(refusal));
         else if (pairing) resolve();
         else reject(failure ?? new Error(`${origin} closed the connection before letting this machine in`));
@@ -239,15 +274,32 @@ export function createOutward(deps: OutwardDeps): Outward {
     ws.once("close", () => clearInterval(timer));
   }
 
-  function welcomed(to: StoredConnection, board: PairedBoard, protocolVersion: number): void {
+  /** The server's answer to one of this machine's asks. One nobody waits for any more is dropped. */
+  function settleAsk(ws: WebSocket, head: Extract<BoardFrame, { type: "answer" }>, body: Uint8Array): void {
+    if (asker?.ws !== ws) return;
+    const ask = asker.waiting.get(head.id);
+    if (!ask) return;
+    asker.waiting.delete(head.id);
+    clearTimeout(ask.timer);
+    if (!head.ok) return ask.reject(new Error(head.error ?? "The server refused"));
+    try {
+      ask.resolve(body.length === 0 ? null : JSON.parse(new TextDecoder().decode(body)));
+    } catch {
+      ask.reject(new Error("The server's answer couldn't be read"));
+    }
+  }
+
+  function welcomed(to: StoredConnection, board: PairedBoard, protocolVersion: number, cortex: boolean): void {
     state = "connected";
     error = null;
     saidError = null;
     retryAt = null;
     since = new Date().toISOString();
-    if (board.instanceId !== to.board.instanceId || board.name !== to.board.name) {
-      // Renamed, or a cloud board restored into a new home: the credential it accepted says it is the same one.
-      target = { ...to, board };
+    downSince = null;
+    if (board.instanceId !== to.board.instanceId || board.name !== to.board.name || (to.cortex ?? false) !== cortex) {
+      // Renamed, or a cloud board restored into a new home: the credential it accepted says it is the same one. And
+      // whether it is a Cortex, which decides whether this machine keeps copies of its tasks.
+      target = { ...to, board, cortex };
       deps.file.write(target);
     }
     logInfo(log, "fleet", `connected to ${board.name} at ${to.url}`);
@@ -301,6 +353,7 @@ export function createOutward(deps: OutwardDeps): Outward {
     saidError = null;
     retryAt = null;
     since = null;
+    downSince = new Date();
     state = "off";
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = null;
@@ -321,6 +374,30 @@ export function createOutward(deps: OutwardDeps): Outward {
       since,
     }),
     board: () => target?.board ?? null,
+    cortex: () => (target?.cortex ? { url: target.url, board: target.board, downSince } : null),
+    ask(board, method, params, timeoutMs) {
+      const open = asker;
+      if (!open || open.ws.readyState !== open.ws.OPEN) {
+        return Promise.reject(new CortexUnreachableError(`${target?.url ?? "The server"} can't be reached right now`));
+      }
+      const body = new TextEncoder().encode(JSON.stringify(params ?? null));
+      if (body.length > MAX_FLEET_BODY_BYTES)
+        return Promise.reject(new Error("That is too large to send to the server"));
+      const id = ++open.lastId;
+      return new Promise<unknown>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          open.waiting.delete(id);
+          reject(
+            new CortexUnreachableError(
+              `${target?.url ?? "The server"} didn't answer within ${Math.round(timeoutMs / 1000)} seconds`,
+            ),
+          );
+        }, timeoutMs);
+        timer.unref();
+        open.waiting.set(id, { resolve, reject, timer });
+        open.ws.send(encodeFrame({ type: "ask", id, board, method } satisfies MachineFrame, body));
+      });
+    },
     forget() {
       deps.file.remove();
       forgotten = true;

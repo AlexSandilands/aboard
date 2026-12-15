@@ -26,6 +26,7 @@ const store = (
       summary: (id: string) => ({ ...tasks.find((t) => t.id === id)!, number: 0, numberLabel: null }),
     },
     projects: { list: () => projects },
+    workingCopies: { boardProjects: () => [] },
   } as unknown as Services;
   const folder = boardId ? `/data/runner/boards/${boardId}` : "/data/runner";
   return { boardId, services, config: { dbPath: `${folder}/data.sqlite`, worktreesDir: `${folder}/worktrees` } };
@@ -49,41 +50,57 @@ const names = (n: Partial<{ tasks: string[]; paths: string[]; projectIds: string
 });
 
 describe("an agent's call at a machine's one address", () => {
-  it("goes to the store of the task it names, by id or by a number only one board has", () => {
-    expect(routeAmongStores(names({ tasks: ["t-2"] }), both)).toEqual({ to: "store", boardId: "side1234" });
-    expect(routeAmongStores(names({ tasks: ["#13"] }), both)).toEqual({ to: "store", boardId: "side1234" });
-    expect(routeAmongStores(names({ tasks: ["t-1"] }), both)).toEqual({ to: "store", boardId: null });
+  it("goes to the store of the task it names, by id or by a number only one board has", async () => {
+    expect(await routeAmongStores(names({ tasks: ["t-2"] }), both)).toEqual({ to: "store", boardId: "side1234" });
+    expect(await routeAmongStores(names({ tasks: ["#13"] }), both)).toEqual({ to: "store", boardId: "side1234" });
+    expect(await routeAmongStores(names({ tasks: ["t-1"] }), both)).toEqual({ to: "store", boardId: null });
   });
 
-  it("is refused with both ids when a number names a task of each board", () => {
-    const route = routeAmongStores(names({ tasks: ["#12"] }), both);
+  it("is refused with both ids when a number names a task of each board", async () => {
+    const route = await routeAmongStores(names({ tasks: ["#12"] }), both);
     expect(route.to).toBe("ambiguous");
     expect(route.to === "ambiguous" && route.message).toMatch(/t-1.*t-2/);
   });
 
-  it("goes to the one board left with the folder once the other forgot the project there (a project moved)", () => {
+  it("goes to the one board left with the folder once the other forgot the project there (a project moved)", async () => {
     const forgot = store("side1234", [], [{ id: "p-2", workspaceRoot: null }]);
-    expect(routeAmongStores(names({ paths: [`${shared}/src`] }), [first, forgot])).toEqual({
+    expect(await routeAmongStores(names({ paths: [`${shared}/src`] }), [first, forgot])).toEqual({
       to: "store",
       boardId: null,
     });
   });
 
-  it("is refused when a folder two boards use is all it names, and not once it names the task too", () => {
-    expect(routeAmongStores(names({ paths: [`${shared}/src`] }), both).to).toBe("ambiguous");
-    expect(routeAmongStores(names({ paths: [shared], tasks: ["t-2"] }), both)).toEqual({
+  it("is refused when a folder two boards use is all it names, and not once it names the task too", async () => {
+    expect((await routeAmongStores(names({ paths: [`${shared}/src`] }), both)).to).toBe("ambiguous");
+    expect(await routeAmongStores(names({ paths: [shared], tasks: ["t-2"] }), both)).toEqual({
       to: "store",
       boardId: "side1234",
     });
   });
 
-  it("goes by the store's own folders and projects, and to the first store when it names nothing", () => {
-    expect(routeAmongStores(names({ paths: ["/data/runner/boards/side1234/worktrees/x"] }), both)).toEqual({
+  it("goes by the store's own folders and projects, and to the first store when it names nothing", async () => {
+    expect(await routeAmongStores(names({ paths: ["/data/runner/boards/side1234/worktrees/x"] }), both)).toEqual({
       to: "store",
       boardId: "side1234",
     });
-    expect(routeAmongStores(names({ projectIds: ["p-1"] }), both)).toEqual({ to: "store", boardId: null });
-    expect(routeAmongStores(names({}), both)).toEqual({ to: "store", boardId: null });
-    expect(routeAmongStores(names({ tasks: ["t-1", "t-3"] }), both).to).toBe("ambiguous");
+    expect(await routeAmongStores(names({ projectIds: ["p-1"] }), both)).toEqual({ to: "store", boardId: null });
+    expect(await routeAmongStores(names({}), both)).toEqual({ to: "store", boardId: null });
+    expect((await routeAmongStores(names({ tasks: ["t-1", "t-3"] }), both)).to).toBe("ambiguous");
+  });
+
+  it("asks Cortex which task a number names for a store that keeps no copies, and is refused when two boards have it", async () => {
+    // Stores of a Cortex (ADR 0042): no task here, so each asks its board.
+    const onCortex = (boardId: string | null, found: Record<string, { id: string; title: string }>): RoutedStore => ({
+      ...store(boardId, [], []),
+      findTask: (ref) => Promise.resolve(found[ref] ? { ...found[ref], label: ref } : null),
+    });
+    const ours = onCortex(null, { "#12": { id: "c-1", title: "Ours" } });
+    const theirs = onCortex("side1234", { "#12": { id: "c-2", title: "Theirs" }, "#13": { id: "c-3", title: "Only" } });
+    expect(await routeAmongStores(names({ tasks: ["#13"] }), [ours, theirs])).toEqual({
+      to: "store",
+      boardId: "side1234",
+    });
+    const route = await routeAmongStores(names({ tasks: ["#12"] }), [ours, theirs]);
+    expect(route.to === "ambiguous" && route.message).toMatch(/c-1.*c-2/);
   });
 });

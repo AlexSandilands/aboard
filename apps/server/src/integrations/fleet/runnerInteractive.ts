@@ -74,6 +74,8 @@ export interface SelfLinkingSession {
   sessionId: string;
   cwd: string;
   launch?: string | undefined;
+  /** `taskId` is the agent's reference for the task, as a runner of a Cortex has it (ADR 0042), not its id. */
+  byRef?: boolean;
 }
 
 /** How long a terminal waits for the session the board gave its launch token to link itself. */
@@ -428,7 +430,9 @@ export function createRunnerInteractive(deps: {
       if (session.launch) {
         // Exact: the token the board gave this terminal, for the task and CLI it opened it for, used once.
         const found = [...awaiting.values()].find((t) => t.launch === session.launch);
-        if (!found || found.taskId !== session.taskId || found.harness !== session.harness) return null;
+        // A runner of a Cortex has only the agent's reference for the task ("#12"), which the token makes needless.
+        const sameTask = found?.taskId === session.taskId || (session.byRef === true && found !== undefined);
+        if (!found || !sameTask || found.harness !== session.harness) return null;
         awaiting.delete(found.tmux);
         return found.tmux;
       }

@@ -14,6 +14,11 @@ const StoredConnection = z.object({
   token: z.string().min(1),
   /** Who answered there last, for the one-board rule and for saying it while the board is away. */
   board: PairedBoard,
+  /**
+   * The server there is a Cortex, as its last welcome said (ADR 0042): this machine keeps no copies of its tasks, so its
+   * agents' calls are refused while it can't be reached, rather than answered from copies. Missing until it says so.
+   */
+  cortex: z.boolean().optional(),
 });
 export type StoredConnection = z.infer<typeof StoredConnection>;
 

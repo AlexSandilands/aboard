@@ -50,6 +50,11 @@ export interface AttachmentsService {
    */
   uploadFromPaths(taskId: string, paths: readonly string[]): TaskAttachment[];
   /**
+   * Stores images read elsewhere (a machine's agent's screenshots, sent with its call: ADR 0042) for the task, all or
+   * none, as `uploadFromPaths` does.
+   */
+  uploadFiles(taskId: string, files: ReadonlyArray<Omit<UploadInput, "taskId">>): TaskAttachment[];
+  /**
    * On a runner: keeps one of a held task's images under the board's id for it, so the paths the board's prompts name
    * resolve here. Sent again, it changes nothing.
    */
@@ -112,7 +117,7 @@ export function sniffMime(b: Uint8Array): string | undefined {
 }
 
 /** Reads an image file for upload; refuses a path that isn't a readable image of an accepted type within the size cap. */
-function readImageFile(path: string): Omit<UploadInput, "taskId"> {
+export function readImageFile(path: string): Omit<UploadInput, "taskId"> {
   if (!isAbsolute(path)) throw new AppError("VALIDATION", `Image paths must be absolute: ${path}`);
   let size: number;
   try {
@@ -248,7 +253,10 @@ export function createAttachmentsService(
 
     uploadFromPaths(taskId, paths) {
       if (deps.agentPaths === false) throw needsRunner("Attaching images by their path");
-      const files = paths.map(readImageFile);
+      return this.uploadFiles(taskId, paths.map(readImageFile));
+    },
+
+    uploadFiles(taskId, files) {
       const stored: TaskAttachment[] = [];
       try {
         for (const file of files) stored.push(this.upload({ taskId, ...file }));

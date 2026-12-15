@@ -26,7 +26,7 @@ import { actorField, run, t3ThreadField, taskField, textResult, type ToolRegistr
 const HARNESS_NAMES = orList(OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h].label));
 
 /** link: attach PRs, ticket keys, T3 threads, agent sessions and URLs; unlink: take one off again. */
-export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor }) => {
+export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
   server.registerTool(
     "link",
     {
@@ -101,7 +101,14 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         const { input, warning } = await ctx.integrations
           .resolveLinkInput({
             ...(args.value ? { value: args.value } : {}),
-            ...(args.t3Thread ? { t3Thread: args.t3Thread } : {}),
+            ...(args.t3Thread
+              ? {
+                  t3Thread: passedOn
+                    ? // In the T3 Code of the machine that passed the call on (ADR 0042).
+                      { ...args.t3Thread, machine: { id: passedOn.instanceId, name: passedOn.name } }
+                    : args.t3Thread,
+                }
+              : {}),
             ...(agentSession?.success
               ? {
                   agentSession:
@@ -122,7 +129,14 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
                             }),
                           ),
                         }
-                      : withoutTmux(agentSession.data),
+                      : passedOn
+                        ? {
+                            // The same, from a runner of a Cortex that passed its agent's call on (ADR 0042): the
+                            // machine is the one that called, and the terminal is what that runner found for it.
+                            ...agentSession.data,
+                            machine: { id: passedOn.instanceId, name: passedOn.name },
+                          }
+                        : withoutTmux(agentSession.data),
                 }
               : {}),
             ...(args.label ? { label: args.label } : {}),

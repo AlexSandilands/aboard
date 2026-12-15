@@ -48,6 +48,21 @@ export interface ToolContext {
   client: () => string | undefined;
   /** The machine this board answers for, when a runner passed one of its agents' reads on (createMachineToolCaller). */
   forMachine?: string;
+  /**
+   * On a Cortex, the machine whose agent made the call, which keeps no copies and passes every call on (ADR 0042): what
+   * it says of its own files and sessions is its, and the image files the call names by path came with it.
+   */
+  passedOn?: PassedOnCall;
+}
+
+/** A call a runner of a Cortex passed on from one of its agents. */
+export interface PassedOnCall {
+  /** The machine's id on this board, its instance id and its name. */
+  machineId: string;
+  instanceId: string;
+  name: string;
+  /** The image files the call names by path on the machine, as the machine read them. */
+  files: ReadonlyArray<{ path: string; filename: string; mime: string; bytes: Uint8Array }>;
 }
 
 /**
@@ -65,7 +80,12 @@ export function boardWhere(tc: Pick<ToolContext, "ctx" | "services" | "forMachin
     return `Board: ${owner ? `"${owner}"` : "the board this machine works for"}, which handed the task to this machine (${machine})`;
   }
   const named = ctx.server?.boards.several() ? `, "${ctx.server.name()}"` : "";
-  if (ctx.config.role === "cortex") return `Board: Cortex${named}`;
+  if (ctx.config.role === "cortex") {
+    // An agent on a machine that passes its calls on (ADR 0042) is told where they go.
+    return tc.forMachine
+      ? `Board: Cortex${named}, which ${tc.forMachine} passes your calls to`
+      : `Board: Cortex${named}`;
+  }
   return tc.forMachine
     ? `Board: the user's board on ${machine}${named}, not on this machine (${tc.forMachine})`
     : `Board: this computer (${machine})${named}`;
