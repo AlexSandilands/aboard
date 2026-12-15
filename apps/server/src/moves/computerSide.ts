@@ -212,7 +212,7 @@ export function createComputerMoves(
             method: rest.method ?? "POST",
           }),
     });
-    return (await res.json());
+    return await res.json();
   };
   const movePath = (move: MoveRecord, rest = "") => `${MOVES_PATH}/${dataOf(move).cortexMoveId}${rest}`;
   /** A call that is sent again a few times before Cortex counts as unreachable. */
@@ -322,6 +322,8 @@ export function createComputerMoves(
         }
       }
     }
+    // A build the server stopped in the middle of left its board behind; it is never listed, so it goes.
+    if (recordOf(move.id).newBoardId) host.moving.dropStaged(recordOf(move.id).newBoardId!);
     const staged = host.moving.stage();
     save(move.id, { newBoardId: staged.id });
     try {
@@ -544,6 +546,63 @@ export function createComputerMoves(
       return m.state !== "allowing" || Date.parse(m.createdAt) + ALLOW_MS > now().getTime();
     });
 
+  let starting: Promise<unknown> = Promise.resolve();
+
+  async function begin(boardId: string, input: StartMoveInput): Promise<StartedMove> {
+    const parsed = parseCortexAddress(input.cortexUrl);
+    if ("error" in parsed) throw new AppError("VALIDATION", parsed.error);
+    const record = store.boards.get(boardId);
+    if (!record) throw new AppError("NOT_FOUND", "This board isn't on the list");
+    const going = underway();
+    if (going && going.state !== "allowing") {
+      throw new AppError("CONFLICT", "A board is being moved already. Wait for that move to end.");
+    }
+    if (input.direction === "to-cortex") {
+      if (record.archivedAt !== null) throw new AppError("CONFLICT", `"${record.name}" is archived. Restore it first.`);
+      const ctx = host.moving.contextOf(boardId);
+      const refusals = ctx ? moveRefusals(ctx, input.direction) : [];
+      if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
+    }
+    await checkCortex(parsed.url, input.direction);
+    // Asking again replaces a question the owner never answered.
+    if (going) save(going.id, { stage: "cancelled", data: { secret: undefined, state: undefined } });
+    const secret = randomBytes(32).toString("base64url");
+    const state = randomBytes(32).toString("base64url");
+    const at = now().toISOString();
+    const move: MoveRecord = {
+      id: newMoveId(),
+      side: "computer",
+      direction: input.direction,
+      state: "allowing",
+      boardId: input.direction === "to-cortex" ? boardId : null,
+      newBoardId: null,
+      keyHash: null,
+      data: {
+        cortexUrl: parsed.url,
+        boardName: input.direction === "to-cortex" ? record.name : null,
+        deleteOld: input.deleteOld,
+        secret,
+        state,
+        progress: null,
+        error: null,
+        refusals: [],
+      } satisfies ComputerData,
+      createdAt: at,
+      updatedAt: at,
+    };
+    store.write(() => store.moves.put(move));
+    const query = new URLSearchParams({
+      challenge: challengeOf(secret),
+      port: String(deps.port()),
+      state,
+      computer: hostname().slice(0, 60) || "this computer",
+      direction: input.direction,
+      board: input.direction === "to-cortex" ? record.name : "",
+      deleteOld: input.deleteOld ? "1" : "0",
+    });
+    return { move: viewOf(move), allowUrl: `${parsed.url}${MOVE_ALLOW_PATH}?${query.toString()}` };
+  }
+
   const service: ComputerMoves = {
     preview(boardId, direction) {
       const ctx = host.moving.contextOf(boardId);
@@ -568,60 +627,11 @@ export function createComputerMoves(
       };
     },
 
-    async start(boardId, input) {
-      const parsed = parseCortexAddress(input.cortexUrl);
-      if ("error" in parsed) throw new AppError("VALIDATION", parsed.error);
-      const record = store.boards.get(boardId);
-      if (!record) throw new AppError("NOT_FOUND", "This board isn't on the list");
-      const going = underway();
-      if (going && going.state !== "allowing") {
-        throw new AppError("CONFLICT", "A board is being moved already. Wait for that move to end.");
-      }
-      if (input.direction === "to-cortex") {
-        if (record.archivedAt !== null)
-          throw new AppError("CONFLICT", `"${record.name}" is archived. Restore it first.`);
-        const ctx = host.moving.contextOf(boardId);
-        const refusals = ctx ? moveRefusals(ctx, input.direction) : [];
-        if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
-      }
-      await checkCortex(parsed.url, input.direction);
-      // Asking again replaces a question the owner never answered.
-      if (going) save(going.id, { stage: "cancelled", data: { secret: undefined, state: undefined } });
-      const secret = randomBytes(32).toString("base64url");
-      const state = randomBytes(32).toString("base64url");
-      const at = now().toISOString();
-      const move: MoveRecord = {
-        id: newMoveId(),
-        side: "computer",
-        direction: input.direction,
-        state: "allowing",
-        boardId: input.direction === "to-cortex" ? boardId : null,
-        newBoardId: null,
-        keyHash: null,
-        data: {
-          cortexUrl: parsed.url,
-          boardName: input.direction === "to-cortex" ? record.name : null,
-          deleteOld: input.deleteOld,
-          secret,
-          state,
-          progress: null,
-          error: null,
-          refusals: [],
-        } satisfies ComputerData,
-        createdAt: at,
-        updatedAt: at,
-      };
-      store.write(() => store.moves.put(move));
-      const query = new URLSearchParams({
-        challenge: challengeOf(secret),
-        port: String(deps.port()),
-        state,
-        computer: hostname().slice(0, 60) || "this computer",
-        direction: input.direction,
-        board: input.direction === "to-cortex" ? record.name : "",
-        deleteOld: input.deleteOld ? "1" : "0",
-      });
-      return { move: viewOf(move), allowUrl: `${parsed.url}${MOVE_ALLOW_PATH}?${query.toString()}` };
+    start(boardId, input) {
+      // One at a time, so a double click finds the first and replaces it rather than asking twice.
+      const turn = starting.then(() => begin(boardId, input));
+      starting = turn.catch(() => {});
+      return turn;
     },
 
     async allowed({ state, code, error }) {

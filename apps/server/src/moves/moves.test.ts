@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,8 @@ import { asOwner } from "../test/signIn.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
+import { dumpBoard } from "../services/backup/dump.ts";
+import type { BoardDump, BackupRow } from "@repo/contracts";
 
 // Moving a board between a computer and Cortex (ADR 0037), with both servers running for real and the owner's browser
 // in between.
@@ -125,6 +127,56 @@ async function seed(server: BoardsServer) {
   return { project, task, epic, image, folder };
 }
 
+type MovingContext = NonNullable<ReturnType<BoardsServer["host"]["moving"]["contextOf"]>>;
+
+/** A bit of everything a board carries beside its tasks: reviews, templates, automations, trash, usage, relations. */
+function fill(ctx: MovingContext, projectId: string, taskId: string) {
+  const s = ctx.services;
+  s.templates.create({
+    name: "Weekly review",
+    projectId,
+    titlePattern: "Review {{date}}",
+    labels: ["ops"],
+    phases: [{ title: "Review", steps: [{ title: "Read the board" }] }],
+  });
+  s.reviews.submit(
+    taskId,
+    { summary: "One issue", findings: [{ severity: "major", title: "Bug", file: "x.ts" }] },
+    "rev",
+  );
+  s.labels.setColor("ui", 120);
+  s.tasks.addNote(taskId, "handover", "agent");
+  const blocked = s.tasks.create({ projectId, title: "Later", blockedBy: [taskId] });
+  const done = s.tasks.create({ projectId, title: "Duplicate" });
+  s.tasks.close(done.id, { resolution: "duplicate", byTaskId: taskId }, "agent");
+  const trashed = s.tasks.create({ projectId, title: "Thrown away" });
+  s.tasks.delete([trashed.id], {}, "user");
+  s.customAutomations.create({
+    name: "Look back",
+    trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 6 } },
+    action: { kind: "script", language: "python", body: "print(1)\n" },
+  });
+  ctx.db.exec(`INSERT INTO session_usage (harness, session_id, source_file, day, model, source, task_id, purpose, input,
+      output, cache_read, cache_write_5m, cache_write_1h, requests, reported_cost_usd, updated_at) VALUES
+    ('claude-code', 's-1', 's-1.jsonl', '2026-10-15', 'claude-opus-5-5', 'transcript', '${taskId}', NULL, 10, 20, 300, 4, 5, NULL, NULL, '2026-10-16T00:00:00.000Z')`);
+  return { blocked };
+}
+
+/** A board's dump without what a move changes on purpose: settings, folders, machines and approvals. */
+function comparable(dump: BoardDump) {
+  const without = (row: BackupRow, keys: string[]) =>
+    Object.fromEntries(Object.entries(row).filter(([k]) => !keys.includes(k)));
+  const { manifest: _m, settings: _s, ...rest } = dump;
+  return {
+    ...rest,
+    projects: dump.projects.map((row) => without(row, ["workspace_root", "workspace_key", "run_on"])),
+    tasks: dump.tasks.map((bundle) => ({
+      ...bundle,
+      task: without(bundle.task, ["run_on", "origin_json", "approval_json"]),
+    })),
+  };
+}
+
 describe("moving a board to Cortex", () => {
   it("copies it whole, approves its tasks, and archives the board here", async () => {
     const [home, cloud] = await Promise.all([computer(), cortex()]);
@@ -200,6 +252,77 @@ describe("moving a board to Cortex", () => {
     expect(cloud.host.list()).toHaveLength(1);
   });
 
+  /** Nothing on either side changed: the board here is open and alone, Cortex has its own board only. */
+  async function unchanged(home: BoardsServer, cloud: BoardsServer) {
+    const boards = await home.list();
+    expect(boards.map((b) => [b.state, b.moved ?? null])).toEqual([["open", null]]);
+    expect(cloud.host.list()).toHaveLength(1);
+    expect(cloud.host.list()[0]!.state).toBe("open");
+    expect((await home.json<{ move: MoveView | null }>(`${LOCAL_MOVES_PATH}/current`)).move).toBeNull();
+  }
+
+  it("refuses while an agent works on a task, naming it", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    const { task } = await seed(home);
+    home.server.ctx.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: "6f1c2a52-8a43-4d0e-9a35-0d4b5e2f7c11", cwd: "/work" } },
+      "claude-code",
+    );
+    const preview = await home.json<MovePreview>(`${LOCAL_MOVES_PATH}/preview?direction=to-cortex`);
+    expect(preview.refusals.map((r) => r.kind)).toEqual(["running"]);
+    expect(preview.refusals[0]!.items).toEqual([`#${task.number} Do it: an agent session`]);
+    const res = await home.request(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "to-cortex" },
+    });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("Do it");
+    await unchanged(home, cloud);
+  });
+
+  it("refuses while a machine holds a task, naming the machine", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    const { task } = await seed(home);
+    const ctx = home.host.moving.contextOf(home.host.defaultId())!;
+    const machine = ctx.services.fleet.add({
+      instanceId: "i-1",
+      name: "engine",
+      routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+    });
+    ctx.db
+      .prepare("INSERT INTO task_holds (task_id, machine_id, held_at, after_log_id) VALUES (?, ?, ?, 0)")
+      .run(task.id, machine.id, new Date().toISOString());
+    const preview = await home.json<MovePreview>(`${LOCAL_MOVES_PATH}/preview?direction=to-cortex`);
+    expect(preview.refusals.map((r) => r.kind)).toEqual(["held"]);
+    expect(preview.refusals[0]!.items).toEqual([`#${task.number} Do it: held by engine`]);
+    const res = await home.request(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "to-cortex" },
+    });
+    expect(res.status).toBe(409);
+    await unchanged(home, cloud);
+  });
+
+  it("refuses a Cortex that moves boards an older way, saying which side to update", async () => {
+    const cloud = await cortex();
+    const older: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      if (!res.url.endsWith("/moves/hello")) return res;
+      const hello = (await res.json()) as Record<string, unknown>;
+      return Response.json({ ...hello, protocol: 0 });
+    };
+    const home = await computer({ moveFetch: older });
+    await seed(home);
+    const res = await home.request(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "to-cortex" },
+    });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("Update Cortex");
+    await unchanged(home, cloud);
+  });
+
   it("refuses a Cortex it can't reach, saying so", async () => {
     const home = await computer();
     const res = await home.request(LOCAL_MOVES_PATH, {
@@ -218,6 +341,212 @@ describe("moving a board to Cortex", () => {
       json: { cortexUrl: "https://cortex.example.com", direction: "to-cortex" },
     });
     expect([403, 409]).toContain(res.status);
+  });
+});
+
+/** The computer's way out to Cortex, which a test can cut, spoil or listen to. */
+function lineOut() {
+  const state = {
+    cut: false,
+    spoilImages: false,
+    trades: [] as string[],
+  };
+  const through: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+    if (state.cut && /\/moves\/[a-z0-9]+\//.test(url)) throw new TypeError("fetch failed");
+    if (url.endsWith("/auth/move/key") && typeof init?.body === "string") state.trades.push(init.body);
+    if (state.spoilImages && url.includes("/images/") && init?.method === "PUT" && init.body) {
+      const bytes = Buffer.from(init.body as Uint8Array);
+      bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 0xff;
+      return fetch(input, { ...init, body: bytes });
+    }
+    return fetch(input, init);
+  };
+  return { state, fetch: through };
+}
+
+async function current(home: BoardsServer): Promise<MoveView> {
+  return (await home.json<{ move: MoveView }>(`${LOCAL_MOVES_PATH}/current`)).move;
+}
+
+async function startToCortex(home: BoardsServer, cloud: BoardsServer) {
+  const started = await home.json<StartedMove>(LOCAL_MOVES_PATH, {
+    method: "POST",
+    json: { cortexUrl: cloud.server.url, direction: "to-cortex", deleteOld: false },
+  });
+  await allow(await ownerBrowser(cloud), started.allowUrl);
+  await home.host.moves.computer!.idle();
+  return started;
+}
+
+describe("a move that is interrupted", () => {
+  it("waits through a dropped connection, with the board here off, then carries on", async () => {
+    const cloud = await cortex();
+    const out = lineOut();
+    const home = await computer({ moveFetch: out.fetch });
+    await seed(home);
+    out.state.cut = true;
+    const started = await startToCortex(home, cloud);
+    const waiting = await current(home);
+    expect(waiting.stage).toBe("waiting");
+    expect(waiting.error).toContain("Trying again");
+    // Off here, not on Cortex yet: never both.
+    expect((await home.list())[0]).toMatchObject({ state: "archived", moved: { state: "moving" } });
+    expect(cloud.host.list()).toHaveLength(1);
+
+    out.state.cut = false;
+    await home.request(`${LOCAL_MOVES_PATH}/${started.move.id}/retry`, { method: "POST" });
+    await home.host.moves.computer!.idle();
+    expect(await current(home)).toMatchObject({ stage: "done", error: null });
+    expect(cloud.host.list()).toHaveLength(2);
+  });
+
+  it("carries on after the computer restarts", async () => {
+    const cloud = await cortex();
+    const out = lineOut();
+    let home = await computer({ moveFetch: out.fetch });
+    await seed(home);
+    out.state.cut = true;
+    await startToCortex(home, cloud);
+    expect((await current(home)).stage).toBe("waiting");
+
+    out.state.cut = false;
+    home = await home.restart({ moveFetch: out.fetch });
+    await home.host.moves.computer!.idle();
+    expect(await current(home)).toMatchObject({ stage: "done", error: null });
+    expect((await home.list())[0]).toMatchObject({ state: "archived", moved: { state: "moved" } });
+    expect(cloud.host.list()).toHaveLength(2);
+  });
+
+  it("carries on after Cortex restarts", async () => {
+    let cloud = await cortex();
+    const out = lineOut();
+    const home = await computer({ moveFetch: out.fetch });
+    await seed(home);
+    out.state.cut = true;
+    const started = await startToCortex(home, cloud);
+    cloud = await cloud.restart();
+    out.state.cut = false;
+    await home.request(`${LOCAL_MOVES_PATH}/${started.move.id}/retry`, { method: "POST" });
+    await home.host.moves.computer!.idle();
+    expect(await current(home)).toMatchObject({ stage: "done", error: null });
+    expect(cloud.host.list()).toHaveLength(2);
+  });
+
+  it("refuses the owner's yes a second time", async () => {
+    const cloud = await cortex();
+    const out = lineOut();
+    const home = await computer({ moveFetch: out.fetch });
+    await seed(home);
+    await startToCortex(home, cloud);
+    expect((await current(home)).stage).toBe("done");
+    expect(out.state.trades).toHaveLength(1);
+    const again = await fetch(`${cloud.server.url}/auth/move/key`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: out.state.trades[0]!,
+    });
+    expect(again.status).toBe(400);
+  });
+
+  it("starts one move for a double click", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    await seed(home);
+    const start = () =>
+      home.request(LOCAL_MOVES_PATH, {
+        method: "POST",
+        json: { cortexUrl: cloud.server.url, direction: "to-cortex" },
+      });
+    const [first, second] = await Promise.all([start(), start()]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const [one, two] = [(await first.json()) as StartedMove, (await second.json()) as StartedMove];
+    // The second asks again in place of the first, whose question can no longer be answered.
+    const browser = await ownerBrowser(cloud);
+    expect((await allow(browser, one.allowUrl)).landed.status).toBe(400);
+    expect((await allow(browser, two.allowUrl)).landed.status).toBe(200);
+    await home.host.moves.computer!.idle();
+    expect((await current(home)).stage).toBe("done");
+    expect(cloud.host.list()).toHaveLength(2);
+  });
+
+  it("turns the board here back on when an image arrives damaged, as a full disk would leave it", async () => {
+    const cloud = await cortex();
+    const out = lineOut();
+    const home = await computer({ moveFetch: out.fetch });
+    await seed(home);
+    out.state.spoilImages = true;
+    await startToCortex(home, cloud);
+    const move = await current(home);
+    expect(move.stage).toBe("failed");
+    expect(move.error).toContain("damaged");
+    expect((await home.list())[0]).toMatchObject({ state: "open" });
+    expect((await home.list())[0]!.moved ?? null).toBeNull();
+    expect(cloud.host.list()).toHaveLength(1);
+    // Nothing of it is left on either side, and it can be started again.
+    expect(existsSync(join(cloud.config.homeDir, "moves", move.id))).toBe(false);
+    out.state.spoilImages = false;
+    await home.request(`${LOCAL_MOVES_PATH}/${move.id}/dismiss`, { method: "POST" });
+    await startToCortex(home, cloud);
+    expect((await current(home)).stage).toBe("done");
+  });
+
+  it("clears what a move it no longer knows left behind, when it starts", async () => {
+    let home = await computer();
+    const stray = join(home.config.homeDir, "moves", "abcdefghij012345");
+    mkdirSync(stray, { recursive: true });
+    writeFileSync(join(stray, "part-0"), "x");
+    home = await home.restart();
+    expect(existsSync(stray)).toBe(false);
+  });
+
+  it("moves a board whose image file is gone, saying so first", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    const { task, image } = await seed(home);
+    rmSync(join(home.host.moving.attachmentsDirOf(home.host.defaultId()), task.id, `${image.id}.png`));
+    const preview = await home.json<MovePreview>(`${LOCAL_MOVES_PATH}/preview?direction=to-cortex`);
+    expect(preview).toMatchObject({ counts: { images: 0 }, missingImages: 1 });
+    await startToCortex(home, cloud);
+    expect((await current(home)).stage).toBe("done");
+  });
+});
+
+describe("a board moved there and back", () => {
+  it("keeps its plans, reviews, labels, templates, automations, trash, usage, numbers and epics", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    const { project, task } = await seed(home);
+    const original = home.host.defaultId();
+    const first = home.host.moving.contextOf(original)!;
+    fill(first, project.id, task.id);
+    const before = comparable(dumpBoard(first.db));
+
+    const out = await home.json<StartedMove>(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "to-cortex", deleteOld: false },
+    });
+    const browser = await ownerBrowser(cloud);
+    await allow(browser, out.allowUrl);
+    await home.host.moves.computer!.idle();
+    expect((await home.json<{ move: MoveView }>(`${LOCAL_MOVES_PATH}/current`)).move.stage).toBe("done");
+    const there = cloud.host.list().find((b) => b.id !== cloud.host.defaultId())!;
+    const onCortex = cloud.host.moving.contextOf(there.id)!;
+    expect(comparable(dumpBoard(onCortex.db))).toEqual(before);
+
+    await home.request(`${LOCAL_MOVES_PATH}/${out.move.id}/dismiss`, { method: "POST" });
+    const back = await home.json<StartedMove>(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "from-cortex", deleteOld: false },
+    });
+    await allow(browser, back.allowUrl, there.id);
+    await home.host.moves.computer!.idle();
+    const returned = (await home.json<{ move: MoveView }>(`${LOCAL_MOVES_PATH}/current`)).move;
+    expect(returned.error).toBeNull();
+    expect(returned.stage).toBe("done");
+    const arrived = (await home.list()).find((b) => b.state === "open")!;
+    expect(arrived.id).not.toBe(original);
+    const again = home.host.moving.contextOf(arrived.id)!;
+    expect(comparable(dumpBoard(again.db))).toEqual(before);
+    // The folder comes back from the archived board here, which has the same repository.
+    expect(again.services.projects.get(project.id).workspaceRoot).toBe(project.workspaceRoot);
   });
 });
 

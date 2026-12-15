@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   boardBasePath,
   boardMachineName,
+  isMoveOver,
   linkedAgents,
   linkMachineOf,
   machineNameFrom,
@@ -15,6 +16,7 @@ import {
   typedBoardName,
   type ListedBoard,
   type MoveDirection,
+  type MoveStage,
   type TaskLink,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
@@ -36,6 +38,7 @@ import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktre
 import { moveRefusals, refusalText } from "../moves/checks.ts";
 import { createComputerMoves } from "../moves/computerSide.ts";
 import { createCortexMoves } from "../moves/cortexSide.ts";
+import { partsDir, partsFolders, removeParts } from "../moves/parts.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/appSignIn.ts";
 import { createFailureLimit, type FailureLimit } from "../services/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
@@ -738,6 +741,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       started = true;
       for (const runtime of runtimes.values()) start(runtime);
       if (config.pollers) copies?.start();
+      tidyMoves();
       host.moves.computer?.resume();
       const { cortex } = host.moves;
       if (cortex) {
@@ -754,6 +758,25 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       for (const runtime of runtimes.values()) shut(runtime);
       store.close();
     },
+  };
+
+  /**
+   * What a move left behind when the server stopped in the middle of it (docs/features/board-moves.md#when-it-fails):
+   * the parts of a move that is over or forgotten, and a board built for one that ended without listing it.
+   */
+  const tidyMoves = () => {
+    const moves = [...store.moves.all("computer"), ...store.moves.all("cortex")];
+    const going = new Set(
+      moves
+        .filter((m) =>
+          m.side === "computer"
+            ? !isMoveOver(m.state as MoveStage)
+            : m.state !== "committed" && m.state !== "cancelled",
+        )
+        .map((m) => m.id),
+    );
+    for (const id of partsFolders(config.homeDir)) if (!going.has(id)) removeParts(partsDir(config.homeDir, id));
+    for (const move of moves) if (!going.has(move.id) && move.newBoardId) host.moving.dropStaged(move.newBoardId);
   };
 
   const now = () => overrides?.now?.() ?? new Date();

@@ -243,14 +243,18 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       // Its projects have lost their folders below; two of one repository can't both be found by it here.
       assertCloudDump({ ...dump, projects: dump.projects.map((p) => ({ ...p, workspace_root: null })) });
       dump = fitForCortex(dump, { origins: new Map(), by: data.by, at: now().toISOString() });
+      // A build the server stopped in the middle of left its board behind; it is never listed, so it goes.
+      if (move.newBoardId) host.moving.dropStaged(move.newBoardId);
       const staged = host.moving.stage();
+      move = save(fresh(move), { newBoardId: staged.id });
       try {
         buildBoard(dump, staged, { imagesFrom: join(dir, "images"), images: manifest.images });
       } catch (error) {
         host.moving.dropStaged(staged.id);
+        save(fresh(move), { newBoardId: null });
         throw error;
       }
-      const built = save(fresh(move), { state: "built", newBoardId: staged.id });
+      const built = save(fresh(move), { state: "built" });
       removeParts(dir);
       logInfo(log, "moves", `built the board ${manifest.board.name} from ${data.computer}, not listed yet`);
       return service.status(built);
