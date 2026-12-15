@@ -115,6 +115,11 @@ export const MachineCapability = z.enum([
    * archive, restore and delete them there (ADR 0038).
    */
   "manageBoards",
+  /**
+   * Asks its board for the go-ahead (the bridge's `goAhead`) before it first starts a task it was picked for on Any
+   * machine, and sends its load and free slots with its heartbeat (ADR 0039). Without it a machine is never picked.
+   */
+  "goAhead",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

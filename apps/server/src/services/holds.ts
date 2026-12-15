@@ -285,11 +285,23 @@ export function createHoldsService(
     }
   };
 
+  /**
+   * The task left the machine picked for it (ADR 0039): the next start picks again. One that lost it before the go-ahead
+   * can't have started anything on it, so the board's Sail doesn't wait for it to let go (`lettingGo`).
+   */
+  const pickEnded = (taskId: string, machineId: string): void => {
+    const pick = repos.machinePicks.get(taskId);
+    if (!pick || pick.machineId !== machineId) return;
+    const dropped = pick.goAheadAt ? pick.dropped : [...new Set([...pick.dropped, machineId])];
+    repos.machinePicks.put({ ...pick, machineId: null, dropped });
+  };
+
   /** Ends a hold inside a write. Its waiting edits become the task's own state. False when there was none. */
   const endHold = (taskId: string, machine: MachineRecord, forced: boolean): boolean => {
     for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
     if (!holds.delete(taskId)) return false;
     forgetMachineSessions(taskId, machine.instanceId);
+    pickEnded(taskId, machine.id);
     deps.takeBackRequests?.(taskId, machine.id, { forced });
     return true;
   };
@@ -641,11 +653,14 @@ export function createHoldsService(
     replacedOn: (machineId) => holds.replacedOn(machineId).filter((hold) => hold.handOver),
 
     lost: (taskId, machineId) => holds.lost(taskId, machineId),
-    lettingGo: (taskId) =>
-      holds.lostOf(taskId).flatMap((lost) => {
-        const machine = repos.fleet.get(lost.machineId);
+    lettingGo: (taskId) => {
+      // A machine that lost a task on Any machine before its go-ahead started nothing on it (ADR 0039).
+      const dropped = repos.machinePicks.get(taskId)?.dropped ?? [];
+      return holds.lostOf(taskId).flatMap((lost) => {
+        const machine = dropped.includes(lost.machineId) ? undefined : repos.fleet.get(lost.machineId);
         return machine ? [{ machineId: machine.id, machineName: machine.name, lostAt: lost.lostAt }] : [];
-      }),
+      });
+    },
     unforked: (taskId) => holds.unforked(taskId),
 
     gaveUp(taskId, machineId, report) {

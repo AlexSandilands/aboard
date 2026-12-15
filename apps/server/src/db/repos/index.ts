@@ -13,6 +13,7 @@ import { createSailSettingsRepo } from "./sailSettings.ts";
 import { createSailWorkRepo } from "./sailWork.ts";
 import { createLogbookRepo } from "./logbook.ts";
 import { createHoldsRepo } from "./holds.ts";
+import { createMachinePicksRepo } from "./machinePicks.ts";
 import { createImageCopiesRepo } from "./imageCopies.ts";
 import { createSecretsRepo } from "./secrets.ts";
 import { createImportsRepo } from "./imports.ts";
@@ -87,6 +88,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     connectors: createConnectorAccessRepo(sql),
     fleet: createFleetRepo(sql),
     holds: createHoldsRepo(sql),
+    machinePicks: createMachinePicksRepo(sql),
     workingCopies,
   };
 }

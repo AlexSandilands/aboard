@@ -21,6 +21,7 @@ import {
   type TaskDetail,
   type TaskSummary,
   RUN_HERE,
+  ANY_MACHINE,
   runOnLocked,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
@@ -32,7 +33,8 @@ import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
-import type { ApprovalsService } from "./approvals.ts";
+import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
+import { isOwner } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { ImportsModule } from "./imports.ts";
 import type { LabelsModule } from "./labels.ts";
@@ -904,16 +906,25 @@ export function createTasksService(
       core.write((fx) => {
         const current = record(id);
         const label = taskLabel(current);
+        // An epic's choice is for its tasks that don't choose themselves; a cloud board's only (ADR 0039).
+        const epic = current.kind === "epic";
         // A pull-back (`afterStart`) only records where the task now is, whatever it has become meanwhile.
         if (!opts.afterStart) {
-          if (current.kind === "epic")
+          if (epic && !repos.inCloud) {
             throw new AppError("VALIDATION", `${label} is an epic; its tasks each run somewhere`);
+          }
+          if (epic && runOn === RUN_HERE) {
+            throw new AppError("VALIDATION", `${label} is an epic; choose a machine or Any machine for its tasks`);
+          }
           if (current.manual) throw new AppError("VALIDATION", `${label} is a manual task; nothing runs it`);
           if (current.archivedAt) throw new AppError("VALIDATION", `${label} is archived`);
+          if (runOn === ANY_MACHINE && !repos.inCloud) {
+            throw new AppError("VALIDATION", "Any machine is for a board in the cloud; choose a machine");
+          }
         }
         const hold = repos.holds.get(id);
         // A task pulled back from its machine stays here (`afterStart`); otherwise a started task keeps its place.
-        if (hold || (!opts.afterStart && runOnLocked({ status: current.status, hold }))) {
+        if (!epic && (hold || (!opts.afterStart && runOnLocked({ status: current.status, hold })))) {
           const where = hold ? (repos.fleet.get(hold.machineId)?.name ?? "a machine") : "this machine";
           throw new AppError(
             "CONFLICT",
@@ -925,12 +936,22 @@ export function createTasksService(
         }
         if (runOn === current.runOn) return;
         const next =
-          runOn === null || runOn === RUN_HERE ? runOn : deps.projects.machineChoice(current.projectId, runOn);
+          runOn === null || runOn === RUN_HERE || runOn === ANY_MACHINE
+            ? runOn
+            : deps.projects.machineChoice(current.projectId, runOn);
         if (next === current.runOn) return;
         repos.tasks.update({ ...current, runOn: next, updatedAt: nowIso() });
         fx.log(id, actor, "run_on", {
-          machine: next === null ? null : next === RUN_HERE ? RUN_HERE : repos.fleet.get(next)!.name,
+          machine: next === null || next === RUN_HERE || next === ANY_MACHINE ? next : repos.fleet.get(next)!.name,
         });
+        if (epic) {
+          // Its tasks not started yet follow it: their cards say where they go, and the machine is part of what the
+          // owner approved (approvals.ts).
+          for (const child of repos.tasks.childrenOf([id])) {
+            if (child.status === "backlog" || child.status === "planned") fx.task(child.id);
+          }
+          if (isOwner()) approveEpicMachine(repos, id, current.runOn);
+        }
       });
       return service.detail(id);
     },

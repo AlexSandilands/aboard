@@ -2,18 +2,38 @@ import { resolveRunOn, type ResolvedRunOn } from "@repo/contracts";
 import type { Services } from "./types.ts";
 
 // Where a task runs, read in one place on the server (docs/features/fleet.md#choosing-the-machine): the
-// task's own choice, then its project's default, then this machine. contracts' resolveRunOn is the rule; this reads
-// the task, its project and the board's machines for it.
+// task's own choice, then its epic's, then its project's default, then this machine. contracts' resolveRunOn is the
+// rule; this reads the task, its epic, its project and the board's machines for it. A task on Any machine runs on the
+// machine the board picked for it while that pick stands (services/machinePicks.ts), and on none before.
 
 export interface TaskRunsOn extends ResolvedRunOn {
   /** The machine's name; null for this machine. */
   machineName: string | null;
+  /** On Any machine, the machine the board picked: `machineId` is it. Null before a pick, and for any other choice. */
+  picked: { reason: string; at: string } | null;
 }
 
-export function taskRunsOn(services: Pick<Services, "tasks" | "projects" | "fleet">, taskId: string): TaskRunsOn {
+export function taskRunsOn(
+  services: Pick<Services, "tasks" | "projects" | "fleet" | "machinePicks">,
+  taskId: string,
+): TaskRunsOn {
   const task = services.tasks.summary(taskId);
   const project = services.projects.get(task.projectId);
   const machines = new Map(services.fleet.list().map((m) => [m.id, m.name]));
-  const resolved = resolveRunOn(task.runOn, project.runOn, (id) => machines.has(id));
-  return { ...resolved, machineName: resolved.machineId ? (machines.get(resolved.machineId) ?? null) : null };
+  const epicRunOn = task.parent ? (services.tasks.summary(task.parent.id).runOn ?? null) : null;
+  const resolved = resolveRunOn(task.runOn, project.runOn, (id) => machines.has(id), epicRunOn);
+  const pick = resolved.any ? services.machinePicks.standing(taskId) : null;
+  if (pick && machines.has(pick.machineId)) {
+    return {
+      ...resolved,
+      machineId: pick.machineId,
+      machineName: machines.get(pick.machineId)!,
+      picked: { reason: pick.reason, at: pick.pickedAt },
+    };
+  }
+  return {
+    ...resolved,
+    machineName: resolved.machineId ? (machines.get(resolved.machineId) ?? null) : null,
+    picked: null,
+  };
 }

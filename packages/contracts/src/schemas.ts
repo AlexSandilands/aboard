@@ -754,7 +754,10 @@ export const TaskSummary = z.object({
   waitingOnHeld: z.array(WaitingOnHeld).optional(),
   /** The machines the board waits for to let go of their copy of the task, oldest first; absent when none. */
   lettingGo: z.array(TaskLettingGo).optional(),
-  /** Where the task is to run: a connected machine's id or `here`; null follows its project's default (runOn.ts). */
+  /**
+   * Where the task is to run: a connected machine's id, `here`, or `any` (Any machine, a cloud board's); null follows its
+   * epic's, then its project's default (runOn.ts). On a cloud board's epic, the choice for its tasks.
+   */
   runOn: z.string().nullable().optional(),
   /** The last machine that held the task, also once it is back; null or absent for one that never ran on a machine. */
   ranOn: TaskRanOn.nullable().optional(),
@@ -981,7 +984,10 @@ export const UpdateProjectInput = z.object({
   planSkill: PlanSkillRef.nullable().optional(),
   /** Replaces the project's automation variable overrides. */
   variables: AutomationVariables.optional(),
-  /** Where the project's tasks run unless a task says otherwise: a connected machine's id; null for this machine. */
+  /**
+   * Where the project's tasks run unless a task or its epic says otherwise: a connected machine's id, or `any` (Any
+   * machine, a cloud board's); null for this machine.
+   */
   runOn: z.string().trim().min(1).max(200).nullable().optional(),
 });
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInput>;
