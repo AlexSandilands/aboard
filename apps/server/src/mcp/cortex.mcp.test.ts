@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
 
 describe("MCP on a cloud server", () => {
@@ -146,10 +147,32 @@ describe("MCP on a cloud server", () => {
       h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id }, "user");
       const { text } = await call("list_machines", { repository });
       expect(text).toContain(
-        "- bridge (the project's default): offline, not ready: bridge is offline. Note: strong GPU",
+        "- bridge (the project's default): offline, not ready: bridge is offline; what runs there is unknown; holds " +
+          "no task. Note: strong GPU",
       );
       expect(text).toContain("- engine: offline, not ready: engine is offline");
       expect(text).not.toContain("here:");
+    });
+
+    it("says what each machine has running and which tasks it holds, and that it is unknown while offline", async () => {
+      const bridge = addMachine("bridge");
+      const engine = addMachine("engine");
+      const project = h.services.projects.create({ title: "app", repository });
+      const task = h.services.tasks.create({ projectId: project.id, title: "Ship it" });
+      const { id: connectorId } = h.services.devices.add({ kind: "connector", name: "Phone app" }).device;
+      asRequester({ kind: "connector", id: connectorId, name: "Phone app" }, () =>
+        h.services.approvals.approve(task.id, h.services.tasks.summary(task.id).gate!.version ?? ""),
+      );
+      h.services.holds.confirm(task.id, bridge.id, h.services.holds.prepare(task.id, bridge.id, null).state, 0, "user");
+      const fleet = h.integrations.fleet;
+      const { machines } = fleet.list();
+      vi.spyOn(fleet, "list").mockReturnValue({
+        ...fleet.list(),
+        machines: machines.map((m) => (m.id === engine.id ? { ...m, connection: "connected", runsInFlight: 2 } : m)),
+      });
+      const { text } = await call("list_machines", {});
+      expect(text).toMatch(/- bridge: offline[^\n]*; what runs there is unknown; holds #1 Ship it \(Backlog\)/);
+      expect(text).toMatch(/- engine: online[^\n]*; 2 running; holds no task/);
     });
   });
 

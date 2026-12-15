@@ -10,6 +10,7 @@ import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SpawnSsh } from "../integrations/fleet/ssh.ts";
 import type { Config } from "../config.ts";
 import { STAND_IN_OWNER, type SignInConfig } from "../signInConfig.ts";
+import type { ClientMetadataReader } from "../integrations/clientMetadata.ts";
 
 /** In-memory server context + app for tests. `events` collects everything published on the bus. */
 /** Nothing in a test may reach `gh`, GitHub or Claude Code; an import started by a route fails at once instead. */
@@ -104,6 +105,8 @@ export function createTestHarness(
     bind?: Config["bind"];
     /** A cloud server's sign-in, instead of the stand-in. */
     signIn?: SignInConfig;
+    /** Reads an app's metadata document instead of fetching it. */
+    readClientMetadata?: ClientMetadataReader;
     proxy?: Config["proxy"];
     /** A cloud server's bucket; give `integrations.bucketFetch` with it. */
     bucket?: Config["bucket"];
@@ -111,7 +114,7 @@ export function createTestHarness(
     releaseUrl?: string;
   } = {},
 ) {
-  const { integrations, ...config } = overrides;
+  const { integrations, readClientMetadata, ...config } = overrides;
   const ctx = createContext(
     {
       dbPath: ":memory:",
@@ -136,6 +139,7 @@ export function createTestHarness(
     },
     withoutProcesses(integrations),
   );
+  if (readClientMetadata) ctx.readClientMetadata = readClientMetadata;
   const app = createApp(ctx);
   const events: BoardEvent[] = [];
   ctx.bus.subscribe((e) => events.push(e));

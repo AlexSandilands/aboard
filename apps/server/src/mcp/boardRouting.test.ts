@@ -358,4 +358,53 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(refused.status).toBe(401);
     expect((await fetch(`${s.server.url}${DEVICES_PATH}`, { headers })).status).toBe(403);
   });
+
+  it("has the app the user talks to name the board of every change, since each board has a #1", async () => {
+    const s = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN });
+    const { id } = await s.host.create({ name: "Personal", color: 1 }, s.host.defaultId());
+    const work = s.server.ctx.services;
+    const home = servicesOf(s, id);
+    const workTask = work.tasks.create({
+      projectId: work.projects.create({ title: "Work", repository: "github.com/o/work" }).id,
+      title: "Ship it",
+    });
+    home.tasks.create({
+      projectId: home.projects.create({ title: "Home", repository: "github.com/o/home" }).id,
+      title: "Buy milk",
+    });
+    const { token } = work.devices.add({ kind: "connector", name: "Phone app" });
+    const headers = { authorization: `Bearer ${token}` };
+    const told = (
+      await rpc<{ instructions: string }>(
+        s,
+        "initialize",
+        { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "app", version: "1" } },
+        "/mcp",
+        headers,
+      )
+    ).instructions;
+    expect(told).toContain('several boards: "Main", "Personal"');
+    expect(told).toContain("Pass board (its name) with every call that changes something");
+    expect(told).not.toContain("workspacePath (your cwd");
+    const offered = (await rpc<{ tools: Listed[] }>(s, "tools/list", {}, "/mcp", headers)).tools.map((t) => t.name);
+    expect(offered).toContain("list_boards");
+    expect(offered).not.toContain("start_task_thread");
+
+    const guessed = await tool(s, "add_note", { task: "#1", text: "Done?" }, "/mcp", headers);
+    expect(guessed).toMatch(/^! VALIDATION: A change has to name its board here/);
+    expect(guessed).toContain('"Main", "Personal"');
+    expect(await tool(s, "add_note", { task: "#1", text: "Done?", board: "personal" }, "/mcp", headers)).toMatch(
+      /Board: Personal$/,
+    );
+    // A task's id is on one board only, and a read may still name nothing.
+    expect(await tool(s, "add_note", { task: workTask.id, text: "Shipped?" }, "/mcp", headers)).toMatch(/Board: Main$/);
+    expect(await tool(s, "board_overview", {}, "/mcp", headers)).not.toMatch(/^! /);
+    // A coding agent's credential goes on finding the board from what the call names.
+    const { token: laptop } = work.devices.add({ kind: "client", name: "laptop" });
+    expect(
+      await tool(s, "add_note", { task: "#1", text: "x", repository: "github.com/o/home" }, "/mcp", {
+        authorization: `Bearer ${laptop}`,
+      }),
+    ).toMatch(/Board: Personal$/);
+  });
 });

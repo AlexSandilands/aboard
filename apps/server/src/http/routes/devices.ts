@@ -25,7 +25,15 @@ export interface DeviceRoutes {
   /** The machines that joined, by the credential each connects with. */
   machines: () => Map<string, DeviceMachine>;
   credentialRevoked: (deviceId: string) => void;
+  /** Where an app that connected by signing in sends the owner back to; null for any other device. */
+  redirectOf: (deviceId: string) => string | null;
 }
+
+/** The host of an app's callback, or its scheme for one of an app's own. */
+const returnHost = (redirectUri: string): string => {
+  const url = new URL(redirectUri);
+  return url.host || url.protocol;
+};
 
 /** One board's machines that joined, by the credential each connects with. */
 export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<string, DeviceMachine> =>
@@ -46,7 +54,10 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
  * them; on a board, whoever is at this computer does, and there they are only for machines that connect to it
  * (docs/features/fleet.md#a-machine-that-connects-by-itself): nothing else about a board is open to another computer.
  */
-export function registerDeviceRoutes(app: Hono, { config, devices, machines, credentialRevoked }: DeviceRoutes): void {
+export function registerDeviceRoutes(
+  app: Hono,
+  { config, devices, machines, credentialRevoked, redirectOf }: DeviceRoutes,
+): void {
   const cloud = config.role === "cortex";
 
   if (cloud) {
@@ -78,7 +89,14 @@ export function registerDeviceRoutes(app: Hono, { config, devices, machines, cre
     DEVICES_PATH,
     handle((c) => {
       const joined = machines();
-      const listed = devices.list().map((device) => ({ ...device, machine: joined.get(device.id) ?? null }));
+      const listed = devices.list().map((device) => {
+        const redirect = device.kind === "connector" ? redirectOf(device.id) : null;
+        return {
+          ...device,
+          machine: joined.get(device.id) ?? null,
+          app: redirect === null ? null : { returnsTo: returnHost(redirect) },
+        };
+      });
       return c.json({ devices: listed, current: deviceOf(c)?.id ?? null } satisfies DeviceList);
     }),
   );

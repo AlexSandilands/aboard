@@ -18,6 +18,7 @@ const OPTIONS = {
 
 const SESSION = `${BRAND.id}-session`;
 const SIGNING_IN = `${BRAND.id}-signing-in`;
+const CONNECTING = `${BRAND.id}-connecting`;
 /** How long the owner may take at the sign-in service. */
 const SIGNING_IN_SECONDS = 10 * 60;
 
@@ -29,7 +30,13 @@ type Keys = Pick<SignInConfig, "cookieSecret" | "ownerEmail">;
 const sessionKey = ({ cookieSecret, ownerEmail }: Keys) => keyOf(`${ownerEmail}:${cookieSecret}`, SESSION);
 
 /** What this browser has to bring back from the sign-in service: proof that the same browser set out. */
-const SigningIn = z.object({ state: z.string(), codeVerifier: z.string(), returnTo: z.string() });
+const SigningIn = z.object({
+  state: z.string(),
+  codeVerifier: z.string(),
+  returnTo: z.string(),
+  /** Set when the owner signs in to connect an app: the `nonce` of the connecting cookie it is for. */
+  connect: z.string().optional(),
+});
 export type SigningIn = z.infer<typeof SigningIn>;
 
 export const setSessionCookie = (c: Context, keys: Keys, token: string, expiresAt: string) =>
@@ -57,3 +64,37 @@ export async function takeSigningInCookie(c: Context, secret: string): Promise<S
     return null;
   }
 }
+
+/**
+ * An app's request to connect (ADR 0035), while the owner signs in and decides. It is good for ten minutes, for this
+ * browser only, and `signedIn` says the owner has just signed in for it. `nonce` is what the confirm page posts back.
+ */
+const Connecting = z.object({
+  nonce: z.string(),
+  clientId: z.string(),
+  clientName: z.string(),
+  redirectUri: z.string(),
+  state: z.string().nullable(),
+  codeChallenge: z.string(),
+  resource: z.string(),
+  signedIn: z.boolean(),
+});
+export type Connecting = z.infer<typeof Connecting>;
+
+export const setConnectingCookie = (c: Context, secret: string, value: Connecting) =>
+  setSignedCookie(c, CONNECTING, JSON.stringify(value), keyOf(secret, CONNECTING), {
+    ...OPTIONS,
+    maxAge: SIGNING_IN_SECONDS,
+  });
+
+export async function readConnectingCookie(c: Context, secret: string): Promise<Connecting | null> {
+  const value = await getSignedCookie(c, keyOf(secret, CONNECTING), CONNECTING, "host");
+  if (!value) return null;
+  try {
+    return Connecting.parse(JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
+
+export const clearConnectingCookie = (c: Context) => void deleteCookie(c, CONNECTING, OPTIONS);

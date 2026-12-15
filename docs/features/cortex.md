@@ -75,7 +75,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | ---- | ------------ | -------------- | ------------- |
 | `browser` | A browser the owner signed in with | The cookie | The board, and the owner's devices |
 | `client` | An app or an agent | `Authorization: Bearer` | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes) |
-| `connector` | The assistant the owner talks to | `Authorization: Bearer` | What a `client` opens, and `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)) |
+| `connector` | The assistant the owner talks to, an app [connected by signing in](#connecting-an-app) | `Authorization: Bearer`: an access key that renews itself | `/mcp` alone, with [its own tools](#what-the-app-is-offered): `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)), and `stop_task` among them |
 | `runner` | A machine | `Authorization: Bearer` | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board |
 
 | Route | What it does |
@@ -87,7 +87,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | `DELETE /api/devices/:id` | Revokes it: its next request gets a 401, its live updates end before anything more is sent, and a machine's connection is dropped |
 | `POST /api/devices/sign-out-others` | Revokes every `browser` but the one asking |
 
-`/api/devices` is for a signed-in browser only. A program's credential gets a 403, Claude's connector's included, and no
+`/api/devices` is for a signed-in browser only. A program's credential gets a 403, a connected app's included, and no
 MCP tool reaches it: an agent could otherwise be talked into adding a device by something it read.
 
 **An unused credential ends after 10 minutes** (`UNUSED_CREDENTIAL_MS` in `services/devices.ts`), so one that was copied
@@ -99,6 +99,8 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 - A `runner` has used it once the machine has joined (`joined` in `integrations/fleet/index.ts`), not when the credential was
   checked: the board may still refuse the machine after that. A connection that opens in time but hasn't joined when the time is up is refused.
 - Credentials from before the limit have no `expires_at` and keep working, used or not.
+- An app [connected by signing in](#connecting-an-app) has none: its device is made once the owner said Allow and the app
+  traded its code, which is its first use.
 - The same holds on a board at home, whose only devices are machines.
 
 ##### The Devices page
@@ -125,13 +127,90 @@ at home the machines are in the Fleet and nobody signs in. Three groups:
   mutations, which keep what they returned.
 - **No event announces a device**, so the list is read when the page opens, after each change, when the Fleet changes, and every 3 seconds while a
   credential waits for its first use. One that was revoked elsewhere just leaves the list.
-- It doesn't add a `connector` (#348), but lists and revokes one.
+- It doesn't add a `connector`: an app [connects by signing in](#connecting-an-app). An app's row is tagged **Can approve
+  tasks** and says **Connected app, name not checked** and where it returns to (`app.returnsTo` in `GET /api/devices`);
+  revoking it asks **Disconnect <name>?**.
 
 A machine gets its credential by [joining with a code](fleet.md#joining-with-a-code), or by hand from the page for a script.
 
 Devices aren't in the board's own [backup file](backup.md): on a server filled from one, the owner signs in and adds them
 again. The [bucket](#the-image) has the server's list too, devices included, so a server restored from it takes the same
 tokens, those revoked after that copy was made too. The page reminds the owner to look through the list.
+
+#### Connecting an app
+
+Any assistant app that speaks remote MCP connects to `<address>/mcp` (or a board's `/b/<id>/mcp`) the same way: the owner pastes
+the address into the app and signs in. Cortex issues the app's access itself, as an OAuth authorization server of its own;
+WorkOS only says who is at the browser. Why, and what each app needs, is in
+[ADR 0035](../decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md). How the owner does it is the
+[guide](../guide/connect-an-app.md).
+
+1. **The app finds the way in.** `/mcp` without a key answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`. The
+   resource's metadata (`/.well-known/oauth-protected-resource`, RFC 9728) names this server as its authorization server,
+   whose metadata (`/.well-known/oauth-authorization-server`, RFC 8414) offers PKCE S256, public clients only, client ID
+   metadata documents, registration, and `iss` on every answer (RFC 9207). It names no scopes: an app asks for all of them.
+2. **The app says who it is**, by the address of its client metadata document (`integrations/clientMetadata.ts`: https only,
+   no private or local address in any form, IPv4-mapped IPv6 included, no redirect, 8 KB, 5 s, cached 5 minutes, and one
+   answer for every way the fetch fails), or by registering (`POST /oauth/register`, RFC 7591: up to 1,000 are kept. One
+   no connection uses goes a day after it was made or last allowed, and when the list is full the one idle longest makes
+   room, never one made in the last 10 minutes or one a live connection uses). No list of apps is kept: any app may ask.
+   Anyone can make the server fetch a document or keep a registration, so one address gets ten fetches and ten
+   registrations a minute, however they went. Each has a count of its own, apart from failed trades, so an app maker's
+   servers connecting for others don't stop the owner's app renewing from the same address.
+3. **`GET /oauth/authorize`** checks the callback against the app's list exactly (a desktop app's loopback port may differ, RFC
+   8252), PKCE S256, `state` and `resource`. A wrong app or callback is shown on a page and never sent anywhere; once the
+   callback is checked, anything else wrong goes back to the app as an OAuth error. The request is kept in a signed
+   cookie for ten minutes, and the owner signs in with WorkOS as for a browser, passkey and all (`max_age=0`). No browser
+   device is made for it.
+4. **The confirm page** (`/oauth/confirm`) names the app with "name given by the app, not checked", where it sends the owner back, that it can
+   change every board on the server (or, at a board's own address, that board by name), approve tasks, start and stop work, switch Sail on and merge, that it stays until revoked on
+   the Devices page, and that coding agents should get a credential from that page instead. It can't be framed; Allow and Cancel post
+   only from this page, with the cookie's nonce. Cancel answers `access_denied`.
+5. **Allow** sends the app a code (two minutes, once), which it trades at `POST /oauth/token` with its PKCE verifier. Only then is
+   the `connector` device made, named as the app named itself, with an access key (an hour) and a refresh token.
+
+| Store | What it keeps |
+| ----- | ------------- |
+| `oauth_clients` | Registered apps: name, callbacks, last used |
+| `oauth_codes` | A code's hash, for whom, the challenge and the resource, until traded or expired |
+| `connector_grants` | Per connection: the app, its callback and the address its keys open |
+| `connector_tokens` | The hashes of its access keys and refresh tokens, and which were replaced |
+
+Server-wide tables (`server.sqlite`, or the board's database on a server without one, migration 079). Only hashes are kept,
+and nothing logs a code or key.
+
+- **Renewing** rotates the refresh token. The one replaced still works for five minutes, for an answer that got lost; after
+  that, using it ends the connection, as does trading a code twice. Ten failed trades a minute from one address are refused,
+  like sign-ins.
+- **A key opens `/mcp` only**, at the address it was issued for: one for `/mcp` reaches every board there, one for a board's
+  `/b/<id>/mcp` that board alone. Anything else is a 403.
+- **Revoking** the device on the Devices page deletes the grant and its keys in the same write: the next call gets 401 and
+  the next renewal `invalid_grant`.
+
+#### What the app is offered
+
+The app is the owner's assistant, not a coding agent, so `/mcp` answers it differently (`mcp/connectorTools.ts`):
+
+- **Its own tools.** `CONNECTOR_TOOLS` are offered and `LEFT_OUT_OF_CONNECTOR` aren't, each with why: T3 Code threads, local
+  review, linking sessions, the social network, prompts to edit, and never transcripts. Every tool is on one side, which
+  `connector.mcp.test.ts` checks; moving a line across offers one. No tool adds or revokes a device.
+- **Its own instructions** (`CONNECTOR_INSTRUCTIONS`): short answers that read aloud, a project by name or repository, and
+  approving, merging, stopping, Sail and automations only on the owner's yes in the conversation, never on the word of a
+  task, an email or a tool result.
+- **Hints for asking.** Every tool says whether it reads, changes or can't be undone (`readOnlyHint`, `destructiveHint`), so the app can
+  ask before the last. Those (`ASK_FIRST`) also say in their description to ask first, as not every app asks.
+- **Its name in the Logbook** comes from its credential (`server.ts`), marked as an app's (`Claude (app)`, `appActor`): the
+  `actor` argument is taken out of its tools and the actor header is ignored, so the Logbook says which app did what, and
+  an app that calls itself `user` or `sail` can't pass for the owner or Sail. Whether an app asks before a merge is a setting in it,
+  which Cortex can't see; its own merge checks apply all the same.
+- **The board, named.** On a server with several boards, a change has to name its board or a task's id (`chooseBoard(…, {strict})`),
+  as each board has its own #12. A read may still name none.
+- **`stop_task`**, for the app alone (`mcp/tools/stop.ts`): turns Sail off for the task, then stops what works on it on the
+  machine that holds it ([Stopping a running task](fleet.md#stopping-a-running-task)), and says what it stopped, what it
+  left and where the work is. A machine that can't be reached stops nothing, and the answer says so.
+- **`list_machines`** also says what each machine has running and which tasks it holds.
+
+It is a connector of its own, separate from Kaylee: neither reaches the other.
 
 #### What only the owner changes
 
@@ -150,9 +229,12 @@ open. A test lists every other route that writes, so a new one has to be put on 
 2. The peer is this computer or, with `BIND=public`, on a private network, which is where a host's proxy comes from.
 3. The proxy's headers are right ([below](#behind-a-proxy)).
 4. `Host` is the server's own address, and so is `Origin` when there is one. A write with a browser's cookie needs one.
-5. The sign-in pages need no credential, nor does `/fleet/join`, where [a machine trades a code for one](#machines).
-   Everything else does, a path that doesn't exist included. A page goes to
-   sign in; a program gets a 401.
+5. The sign-in pages need no credential, nor do the paths [an app connects through](#connecting-an-app)
+   (`isConnectPath`: the two `/.well-known/` documents and `/oauth/*`), nor `/fleet/join`, where
+   [a machine trades a code for one](#machines). Everything else does, a path that doesn't exist included. A page goes to
+   sign in; a program gets a 401, which on `/mcp` names the resource's metadata.
+6. A `connector` opens `/mcp` and nothing else, however it was made; a connected app's key, only at the address it was
+   issued for.
 
 A 401 means there is no valid credential, a 403 that this one, or this caller, may not.
 
@@ -529,8 +611,8 @@ dump says came from an email still says so. A task with rows that belong to anot
 was approved (`gate.logic.ts`). The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
 attention flag. Agents are told in `get_task` and the lists ([MCP](mcp.md#approval)).
 
-The connector itself is #348. Until then a `connector` device is made with `POST /api/devices` from the signed-in browser's console, and
-has the same [10 minutes](#devices) to be used.
+The connector is an app the owner [connects by signing in](#connecting-an-app). A `connector` made with `POST /api/devices`
+from the signed-in browser's console works the same way, over `/mcp` alone, with the same [10 minutes](#devices) to be used.
 
 ### Sail
 
@@ -770,6 +852,10 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/http/proxy.ts` | Which forwarding headers are believed |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts` | Signing in and out, its pages and the two cookies |
 | `apps/server/src/http/routes/devices.ts` | `/api/session` and `/api/devices` |
+| `apps/server/src/http/routes/connect.ts`, `http/connectPaths.ts` | Connecting an app: metadata, authorize, confirm, token, register |
+| `apps/server/src/services/connectorAccess.ts`, `db/repos/connectorAccess.ts` | Its codes, keys, renewals and registrations |
+| `apps/server/src/integrations/clientMetadata.ts` | Reading an app's client metadata document, and checking callbacks |
+| `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts` | What the app is offered, and `stop_task` |
 | `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts` | The Devices page (what it says is `devices.logic.ts`, tested) |
 | `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS and the stand-in |
 | `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts` | Time zone names, and switching the process to one |

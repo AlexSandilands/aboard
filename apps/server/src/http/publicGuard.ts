@@ -18,6 +18,8 @@ import { readSessionCookie } from "./authCookies.ts";
 import { deviceOf, setCaller } from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
 import { readForwarding } from "./proxy.ts";
+import { isConnectPath, resourceMetadataPath, resourceOpens } from "./connectPaths.ts";
+import type { ConnectorAccess } from "../services/connectorAccess.ts";
 
 export const SIGNED_OUT_PATH = "/auth/signed-out";
 
@@ -103,6 +105,8 @@ export interface PublicGuardOptions {
   config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy">>;
   signIn: SignInConfig;
   devices: Pick<DevicesService, "verify" | "keep">;
+  /** The connections apps made by signing in, whose keys open the resource they were issued for only (ADR 0035). */
+  connections: Pick<ConnectorAccess, "resourceOf">;
 }
 
 /**
@@ -115,7 +119,7 @@ export interface PublicGuardOptions {
  * - A runner's credential opens the machine API only; devices are the owner's browser's alone (`ownerOnly`), and so is
  *   changing what a start is made of (`OWNERS_WRITES`).
  */
-export function publicGuard({ config, signIn, devices }: PublicGuardOptions): MiddlewareHandler {
+export function publicGuard({ config, signIn, devices, connections }: PublicGuardOptions): MiddlewareHandler {
   const logRefusal = refusalLog();
   return async (c, next) => {
     if (internal.has(c.req.raw)) return next();
@@ -157,7 +161,8 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
     if (bearer === undefined && !reading && from === undefined && (await readSessionCookie(c, signIn))) {
       return forbidden(c, "Forbidden origin");
     }
-    if (OPEN_PATHS.has(path)) {
+    // An app connecting by signing in (ADR 0035) has no credential until it is done.
+    if (OPEN_PATHS.has(path) || isConnectPath(path)) {
       setCaller(c, { device: null, address });
       return withHeaders(c, next, origin);
     }
@@ -173,8 +178,23 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
         const { pathname, search } = new URL(c.req.url);
         return c.redirect(`${SIGN_IN_PAGE_PATH}?${new URLSearchParams({ returnTo: pathname + search }).toString()}`);
       }
-      c.header("www-authenticate", "Bearer");
+      // Where an app the owner adds by its address finds out how to connect (RFC 9728): the whole path, with its board.
+      const metadata = resourceMetadataPath(new URL(c.req.url).pathname);
+      const invalid = token ? ', error="invalid_token"' : "";
+      c.header(
+        "www-authenticate",
+        metadata && path === "/mcp" ? `Bearer resource_metadata="${origin}${metadata}"${invalid}` : "Bearer",
+      );
       return unauthorized(c);
+    }
+    if (accepted.kind === "connector") {
+      // The assistant the owner talks to works over MCP alone, however its credential was made. An app's key opens what
+      // it was issued for: that MCP address, and nothing else of the board.
+      const resource = connections.resourceOf(accepted.id);
+      if (resource !== null && (path !== "/mcp" || !resourceOpens(resource, origin, new URL(c.req.url).pathname))) {
+        return forbidden(c, `This app's connection opens ${resource} only`);
+      }
+      if (path !== "/mcp") return forbidden(c, "This app's credential opens /mcp only");
     }
     if (accepted.kind === "runner" && !isRunnerPath(path)) {
       return forbidden(c, "A machine's credential opens the machine API only");

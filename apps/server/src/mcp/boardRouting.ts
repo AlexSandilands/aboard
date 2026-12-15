@@ -7,7 +7,7 @@ import type { Boards, BoardSummary, ReadableBoard } from "../boards/types.ts";
 import { routeMcpCall, toolCallOf, type ToolCall } from "../http/hostedForward.ts";
 import { AppError } from "../errors.ts";
 import type { ProjectRef } from "../services/types.ts";
-import { run, textResult } from "./shared.ts";
+import { isConnector, run, textResult } from "./shared.ts";
 
 // Which board a tool call is for (docs/features/mcp.md#several-boards, ADR 0033). Agents have one connection, the
 // server's `/mcp`, so the board comes out of what a call names: a board, a task, a folder, a repository or a project. The
@@ -117,7 +117,7 @@ const boardNamed = (boards: Boards, ref: string): BoardSummary | null => {
  * be about two is refused, and so is a write that says nothing of where it belongs: it would be a guess, and only a
  * folder or repository that no board knows has an answer of its own, the default board.
  */
-export function chooseBoard(boards: Boards, { name, args }: ToolCall): BoardChoice {
+export function chooseBoard(boards: Boards, { name, args }: ToolCall, { strict = false } = {}): BoardChoice {
   const writes = !READ_TOOLS.has(name);
   const readable = boards.readable();
   const byDefault = (): BoardChoice => {
@@ -138,6 +138,20 @@ export function chooseBoard(boards: Boards, { name, args }: ToolCall): BoardChoi
   }
 
   const failed = boards.all().filter((b) => b.state === "failed");
+  // An app the user talks to has no folder that settles it, and the user may say "#12" of the board they have in mind,
+  // which may not be the board that has a #12: what it changes names its board, or ids that only one board has.
+  if (strict && writes && readable.filter((b) => !b.archived).length + failed.length > 1) {
+    const refs = taskRefs(args);
+    const byIds = refs.length > 0 ? refs.every(isId) : strings(args.projectId).length > 0;
+    if (!byIds) {
+      return refuse(
+        "VALIDATION",
+        "A change has to name its board here: each board has its own task numbers.",
+        boards,
+        "Pass board, and ask the user which one they mean if they haven't said.",
+      );
+    }
+  }
   const places = placesOf(args);
   const knownTo = (ref: ProjectRef) => readable.filter((b) => b.ctx.services.projects.knows(ref));
   const placed = new Set(places.flatMap(knownTo));
@@ -291,7 +305,7 @@ export async function routeCall(ctx: AppContext, request: Request, env: unknown)
   }
   // About the boards themselves, so any of them answers.
   if (parsed.name === LIST_BOARDS) return null;
-  const choice = chooseBoard(server.boards, parsed);
+  const choice = chooseBoard(server.boards, parsed, { strict: isConnector() });
   if ("refused" in choice) return answer(parsed.id, choice.refused);
   const { board, byDefault } = choice;
   if (board.id === server.boardId) {

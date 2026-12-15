@@ -23,6 +23,7 @@ const device = (over: Partial<ListedDevice>): ListedDevice => ({
   lastUsedAt: null,
   expiresAt: null,
   machine: null,
+  app: null,
   ...over,
 });
 const engine = { id: "m1", name: "engine", online: true, lastSeenAt: "2026-12-15T11:58:00.000Z" };
@@ -53,6 +54,18 @@ describe("deviceGroups", () => {
 });
 
 describe("deviceView", () => {
+  it("says of an app that connected by signing in where it returns to, and that its name isn't checked", () => {
+    const app = view({ kind: "connector", name: "Claude", lastUsedAt: IN_NINE, app: { returnsTo: "claude.ai" } });
+    expect(app.badge).toEqual({ tone: "info", label: "Can approve tasks" });
+    expect(app.facts.slice(0, 2)).toEqual(["Connected app, name not checked", "Returns to claude.ai"]);
+    expect(
+      revokeQuestion(device({ kind: "connector", name: "Claude", app: { returnsTo: "claude.ai" } }), null),
+    ).toMatchObject({
+      title: "Disconnect Claude?",
+      confirm: "Disconnect",
+    });
+  });
+
   it("says until when a browser is signed in, and marks this one", () => {
     const browser = {
       kind: "browser",

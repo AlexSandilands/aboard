@@ -48,6 +48,7 @@ files under each app.
 - [Digest of what changed](guide/digest.md): a daily summary of the board, plain or written by an agent
 - [Importing issues](guide/importing-issues.md): a task from a ticket or GitHub issue URL
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
+- [Connecting an assistant app](guide/connect-an-app.md): adding a board in the cloud to Claude, ChatGPT or another app you talk to
 - [Local review](guide/local-review.md): turning on the review loop
 - [Your Fleet](guide/fleet.md): running tasks on other machines, adding a machine over SSH or by a pairing code, logins, routes, updates
 - [Hosting a board in the cloud](guide/hosting.md): Cortex on Railway or any machine with Docker, sign-in, machines, Sail, backups, upgrading
@@ -129,6 +130,7 @@ files under each app.
 - [0032 On a cloud board, work without a task runs on the project's machine, and one server acts on each piece of it](decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)
 - [0033 A server holds several boards, each a database and folder of its own](decisions/0033-a-server-holds-several-boards.md)
 - [0034 A cloud server reaches GitHub through a GitHub App of its own, and merges what nobody else is merging](decisions/0034-cortex-reaches-github-through-its-own-app.md)
+- [0035 Any MCP app may connect to a cloud server once the owner signs in and allows it, as one connector device](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md)
 
 ### Reference
 
