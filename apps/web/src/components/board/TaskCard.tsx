@@ -1,4 +1,4 @@
-import { taskLabel } from "@repo/contracts";
+import { movedFromLine, movedFromText, taskLabel } from "@repo/contracts";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Machine, Project, TaskSummary } from "@repo/contracts";
@@ -126,6 +126,11 @@ export const TaskCardContent = memo(function TaskCardContent({
         <OnEpicBranchChip task={task} />
         {task.review && !task.resolution ? <ReviewBadge summary={task.review} /> : null}
         <SailBadge task={task} />
+        {task.movedFrom ? (
+          <Badge variant="outline" size="sm" title={movedFromLine(task.movedFrom)} className="shrink truncate">
+            {movedFromText(task.movedFrom)}
+          </Badge>
+        ) : null}
         {task.archivedAt ? (
           <Badge variant="secondary" size="sm">
             {task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived"}

@@ -8,6 +8,7 @@ import {
   readsSessionStatus,
   storedTaskNumber,
   taskLabel,
+  movedFromLine,
   workingBranchLine,
   AGENT_HARNESSES,
   cacheReadShare,
@@ -1008,6 +1009,7 @@ export function renderTaskDetail(
   lines.push(`${taskLabel(task)} ${task.title} [${status}]${task.archivedAt ? " (archived)" : ""}`);
   lines.push(`Project: ${projectLabel(project)}  ·  task id: ${task.id}`);
   if (opts.boardLine) lines.push(opts.boardLine);
+  if (task.movedFrom) lines.push(movedFromLine(task.movedFrom));
   if (task.parent) lines.push(`Epic: ${taskLabel(task.parent)} ${task.parent.title}`);
   // A Done task's work is finished, so the "start from / open your PR against" advice no longer applies: while the
   // epic's branch is unmerged its code is only there, and after that it is on the default branch with the epic.

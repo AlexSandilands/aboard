@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BoardId, CreateBoardInput } from "./boards.ts";
+import type { MovedFrom } from "./schemas.ts";
 import { taskLabel, type NumberedTask } from "./taskNumbers.ts";
 
 // Moving a project to another board of the same server (ADR 0039, docs/features/project-moves.md). The project goes with
@@ -162,3 +163,10 @@ export function movedAwayText(moved: MovedAway): string {
   const now: NumberedTask = { number: moved.toNumber, numberPrefix: moved.toNumberPrefix };
   return `${was} moved with its project to the board "${moved.board.name}", as ${taskLabel(now)}, on ${moved.at.slice(0, 10)}.`;
 }
+
+/** A renumbered task's old number, short: "was #12 on Main". */
+export const movedFromText = (from: MovedFrom): string => `was ${taskLabel(from)} on ${from.board}`;
+
+/** "Was #12 on the board "Main" until it moved here with its project on 2026-12-15." */
+export const movedFromLine = (from: MovedFrom): string =>
+  `Was ${taskLabel(from)} on the board "${from.board}" until it moved here with its project on ${from.at.slice(0, 10)}.`;

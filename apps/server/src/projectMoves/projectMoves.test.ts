@@ -544,6 +544,8 @@ describe("finding a task that moved", () => {
       expect(clash).toMatch(/^! CONFLICT: #1 names two tasks: #1 moved with its project to the board "Personal"/);
       expect(clash).toContain(epic.id);
       expect(clash).toContain(theirs.id);
+      // Asked by its uuid, the renumbered epic says what it was.
+      expect(await tool(s, "get_task", { task: epic.id })).toMatch(/Was #1 on the board "Main" until it moved here/);
     },
     TIMEOUT.timeout,
   );
