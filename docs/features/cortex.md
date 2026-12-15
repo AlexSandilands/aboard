@@ -22,7 +22,7 @@ the computer's own callers in with [`local` sign-in](#local-sign-in) and starts
 way with that variable behaves the same. `config.ts` gives the role its own defaults: port 4319, data dir
 `~/.<id>-cortex`. It serves the built web app as a board does. `brandEnv("BIND")=private` listens on the
 user's own network as well ([local sign-in](#local-sign-in) says who gets in from there), and it doesn't start without
-[sign-in](#setting-up-sign-in), which on a computer it isn't exposed from is `local` unless set. The folders where other roles look for the user's
+[sign-in](#setting-up-sign-in): WorkOS unless `brandEnv("SIGN_IN")` names another, such as [`local`](#local-sign-in). The folders where other roles look for the user's
 skills, sessions and T3 Code (`cloudHomes`) point inside the data dir at one that is never made, so that whatever is
 on the host isn't taken for the user's.
 
@@ -52,8 +52,7 @@ one still waiting for WorkOS's answer counts as failed until it succeeds.
 
 #### Local sign-in
 
-`brandEnv("SIGN_IN")=local`, the default when Cortex isn't exposed and no WorkOS variable is set, lets in whatever calls
-from this computer as the owner, with no credential: the browser, the desktop app and an agent's MCP alike, as the
+`brandEnv("SIGN_IN")=local` lets in whatever calls from this computer as the owner, with no credential: the browser, the desktop app and an agent's MCP alike, as the
 [localhost guard](../decisions/0003-localhost-guard.md) lets them into a board of their own. Such a call has to come from
 loopback with the server's own `Host`, its own `Origin` or none, and no proxy's header. The guard gives it
 `LOCAL_OWNER` (`http/caller.ts`), a `browser` device no row has, so whatever asks for the owner's browser takes it.
@@ -65,8 +64,10 @@ Every caller on this computer is the owner, agents included, as on a board: what
 desktop app's sign-in and a board move's allow page) takes a page of this server, as a board's Boards page does: a
 request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
 it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
-(nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner: Cortex logs a warning at
-start, and a Cortex behind a proxy is started with `SIGN_IN=workos` and `PROXY`.
+(nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner. So `local` is only ever chosen,
+never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): the first run on this
+computer sets it (#397), as the sandbox and the tests do. Cortex logs a warning at every start with it, and a Cortex
+behind a proxy is started with `SIGN_IN=workos` and `PROXY`.
 
 There is nothing to sign in or out of: `/api/session` answers `local: true`, the web app shows no **Sign out**, and
 `/auth/sign-in` sends the browser back to `/`.
@@ -93,7 +94,7 @@ Cortex reads these from its environment when it starts and names every one that 
 | `ABOARD_BIND` | `public` to listen beyond the computer it is on. The image sets it |
 | `ABOARD_PROXY` | The proxy before it ([below](#behind-a-proxy)) |
 | `ABOARD_PORT` | 4319 unless set |
-| `ABOARD_SIGN_IN` | `workos`, `local` or `stand-in`. Unset: `workos` when exposed or a WorkOS variable is set, else `local` |
+| `ABOARD_SIGN_IN` | `workos` (unset), `local` or `stand-in`. `local` is never assumed: set it to run Cortex on this computer with no account |
 | `ABOARD_LOCAL_RUNNER` | `on` or `off`: [this computer's runner](#this-computers-runner). On with `local` unless set |
 | `ABOARD_RUNNER_HOME`, `ABOARD_RUNNER_PORT` | That runner's data dir (`~/.<id>-runner` unless set) and port (4318) |
 

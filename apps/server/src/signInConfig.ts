@@ -71,9 +71,9 @@ export function loadSignIn(
 ): SignInConfig {
   // Trimmed: a value pasted into a host's form easily brings a line break.
   const read = (key: string): string => env[brandEnv(key)]?.trim() ?? "";
-  // Unset, a server nobody else can reach is this computer's own; one set up for WorkOS, or exposed, signs in with it.
-  const workosSet = [KEYS.apiKey, KEYS.clientId, KEYS.redirectUrl].some((key) => read(key));
-  const kind = read("SIGN_IN") || (exposed || workosSet ? "workos" : "local");
+  // Unset, it is WorkOS, which won't start without its variables: `local` lets in whoever is on this computer, so it is
+  // only ever chosen (the first run on this computer sets it), never assumed.
+  const kind = read("SIGN_IN") || "workos";
   const known = SIGN_IN_KINDS.find((name) => name === kind);
   if (!known) throw new Error(`${brandEnv("SIGN_IN")} must be ${SIGN_IN_KINDS.join(", ")}, not "${kind}"`);
   const anyCookieSecret = () => read(KEYS.cookieSecret) || randomBytes(32).toString("base64url");

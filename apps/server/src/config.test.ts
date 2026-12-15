@@ -149,17 +149,17 @@ describe("a cloud server's sign-in", () => {
     }
   });
 
-  it("is local, for this computer only, when nothing says otherwise, and never on an exposed address", () => {
+  it("is local only when chosen, for this computer only, and never on an exposed address", () => {
     const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
-    const here = cortex(nothing);
+    // Unset, it is WorkOS, which won't start without its variables and names `local` as the other way.
+    expect(() => cortex(nothing)).toThrow(brandEnv("WORKOS_API_KEY"));
+    expect(() => cortex(nothing)).toThrow(`${brandEnv("SIGN_IN")}=local`);
+    expect(() => cortex({ ...nothing, BIND: "private" })).toThrow(brandEnv("WORKOS_API_KEY"));
+    const here = cortex({ ...nothing, SIGN_IN: "local" });
     expect(here.signIn).toMatchObject({ provider: { kind: "local" }, redirectUrl: null });
     expect(boardUrlOf(here)).toBe(`http://127.0.0.1:${DEFAULT_CORTEX_PORT}`);
     // Other computers on the user's network reach it with a credential (publicGuard.ts).
-    expect(cortex({ ...nothing, BIND: "private" }).signIn?.provider.kind).toBe("local");
     expect(cortex({ ...nothing, SIGN_IN: "local", BIND: "private" }).signIn?.provider.kind).toBe("local");
-    // Set up for WorkOS, it signs in with WorkOS, also on this computer's own address.
-    expect(cortex({ WORKOS_REDIRECT_URL: "http://127.0.0.1:4319/auth/callback" }).signIn?.provider.kind).toBe("workos");
-    expect(() => cortex({ ...nothing, WORKOS_API_KEY: "sk_test_123" })).toThrow(brandEnv("OWNER_EMAIL"));
     // Exposed, it needs WorkOS, and says so rather than let everyone in as the owner.
     expect(() => cortex({ ...nothing, BIND: "public", PROXY: "railway" })).toThrow(brandEnv("WORKOS_API_KEY"));
     for (const exposed of [{ BIND: "public", PROXY: "railway" }, { PROXY: "tailscale" }]) {
@@ -168,7 +168,7 @@ describe("a cloud server's sign-in", () => {
   });
 
   it("runs this computer's runner inside a local Cortex, in the runner's own data dir, unless it is switched off", () => {
-    const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
+    const nothing = { ...Object.fromEntries(Object.keys(keys).map((key) => [key, undefined])), SIGN_IN: "local" };
     const here = cortex({ ...nothing, RUNNER_HOME: "/tmp/runner-home", USER_HOME: "/home/u" });
     expect(here.localRunner).toMatchObject({
       homeDir: "/tmp/runner-home",

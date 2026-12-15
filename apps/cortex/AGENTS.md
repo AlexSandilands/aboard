@@ -10,9 +10,9 @@ How it works: [docs/features/cortex.md](../../docs/features/cortex.md).
   `.github/scripts/cortex-image-test.sh <image>`. `pnpm check` doesn't: it has no Docker.
 - Its code imports `@repo/server/run` and `@repo/server/bucket` (the bucket's variables) and nothing else of the server; `scripts/bundle.ts` shares the server's bundler.
 - `pnpm --filter @repo/cortex start` uses the data dir `~/.<name>-cortex` and port 4319. **Don't start it by itself from a
-  worktree:** on loopback it uses `local` sign-in and starts this computer's runner in `~/.<name>-runner`, the user's
-  real one, running this branch's migrations on it
+  worktree:** with `brandEnv("SIGN_IN")=local` it starts this computer's runner in `~/.<name>-runner`, the user's real one,
+  running this branch's migrations on it
   ([this computer's runner](../../docs/features/cortex.md#this-computers-runner)). Use `pnpm sandbox --cortex`, which
   gives it a throwaway data dir, a free port, `local` sign-in and this computer's runner in folders of its own
-  (`--stand-in` for the stand-in sign-in and no runner). Exposed, it needs the
-  [sign-in variables](../../docs/features/cortex.md#setting-up-sign-in).
+  (`--stand-in` for the stand-in sign-in and no runner). Started by itself, it needs the
+  [sign-in variables](../../docs/features/cortex.md#setting-up-sign-in) unless `SIGN_IN` names another way.

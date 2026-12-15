@@ -46,8 +46,9 @@ server over one protocol, and each board lives on exactly one server.
 
 ### Sign-in is the owner's choice
 
-- **`brandEnv("SIGN_IN")` names the provider**: `local`, `workos`, or `stand-in` (tests and the sandbox). Left unset it
-  is `local` when Cortex isn't exposed and `workos` when it is. Tailscale, OIDC and passkey come later (#394).
+- **`brandEnv("SIGN_IN")` names the provider**: `local`, `workos`, or `stand-in` (tests and the sandbox). `local` is
+  opt-in: left unset it is `workos`, which doesn't start without its variables, as before. The first run on this
+  computer (#397) sets `local`, as the sandbox and the tests do. Tailscale, OIDC and passkey come later (#394).
 - **`local`: a caller on this computer is the owner.** A request from loopback, with no forwarding header and the
   server's own Host, is let in as the owner with no credential, a browser and an agent's MCP alike, as 0003 lets them
   into a local board. A request with a credential is still checked as that device: a runner on this computer, or the
@@ -101,9 +102,8 @@ follow-up tasks above are not built.
   with every write and Sec-Fetch-Site with every request, and an agent sends neither unless it sets out to. So an agent
   talked into it can't make a credential that lets another computer in, with no credential of its own needed.
 - Loopback trust can't see a reverse proxy on this computer that adds no forwarding header, such as nginx's plain
-  `proxy_pass`: behind one every caller would be the owner, where before an unset `SIGN_IN` refused to start. Cortex
-  warns at every start with `local`, and the image and the hosting guide set `BIND=public` or `PROXY`, which refuse
-  `local`. The first run (#397) is to set `SIGN_IN` explicitly.
+  `proxy_pass`: behind one every caller would be the owner. So `local` is never assumed, Cortex warns at every start
+  with it, and the image and the hosting guide set `BIND=public` or `PROXY`, which refuse it.
 - Code that tells the owner by a browser's cookie has to take the caller the guard let in as the owner as well
   (`deviceOf`), or `local` would lock the owner out of it.
 - Until #401 the board role and everything 0017 built still run, so a fix to the Fleet may have to hold in both.
@@ -117,3 +117,4 @@ follow-up tasks above are not built.
 | Runner in Cortex's data dir | Moving Cortex to another machine would take this computer's runner and its folders with it |
 | Device keys or a pairing code for the owner on this computer | Something to set up before the board opens, for a caller 0003 already trusts on a local board |
 | `local` on a public address with a token | A token anyone could copy, and no way to tell the owner from whoever has it |
+| `local` when `SIGN_IN` is unset and Cortex isn't exposed | A reverse proxy on this computer that adds no forwarding header would let everyone in as the owner, where an unset `SIGN_IN` refused to start before; whoever installs Cortex on this computer chooses `local` instead (Alex, 2026-12-16) |
