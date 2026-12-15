@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ANY_MACHINE, SAIL_START_PLANNED, type MachinePick } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { MachineWaitError, RunAbandonedError, type Runner, type RunnerRequest } from "../../sail/types.ts";
@@ -20,6 +23,15 @@ afterEach(() => {
 const COPIED = { title: "App", remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app" };
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 
+const SIGNED_IN = {
+  runnerHost: {
+    logins: {
+      find: (command: string) => `/usr/bin/${command}`,
+      run: () => Promise.resolve({ code: 0, stdout: '{"loggedIn":true}', stderr: "" }),
+    },
+  },
+};
+
 /** The machine's processes: a login shell that finds tmux and claude, and tmux that starts what it is asked to. */
 function machineProcesses() {
   const started: string[] = [];
@@ -38,15 +50,7 @@ async function setup() {
   const pair = await createBoardAndRunner({
     boardRole: "cortex",
     // Signed in to Claude, so an agent can start there.
-    runner: {
-      detachedSessions: { platform: "linux", run: processes.run },
-      runnerHost: {
-        logins: {
-          find: (command: string) => `/usr/bin/${command}`,
-          run: () => Promise.resolve({ code: 0, stdout: '{"loggedIn":true}', stderr: "" }),
-        },
-      },
-    },
+    runner: { detachedSessions: { platform: "linux", run: processes.run }, ...SIGNED_IN },
   });
   stops.push(pair.stop);
   const { board, machine, setUpFor } = pair;
@@ -66,7 +70,11 @@ async function setup() {
       candidate: { dedupeKey: `start:${task.id}:${(keys += 1)}`, summary: "start", taskId: task.id },
       dryRun: false,
     })!;
-    return handOverAtStart(s, board.integrations.fleetSync, { run: s.sail.start(recorded.id) }, () => true, pickWith);
+    const run = s.sail.start(recorded.id);
+    // Ended as Start planned ends it, whatever the hand-over did.
+    return handOverAtStart(s, board.integrations.fleetSync, { run }, () => true, pickWith).finally(() =>
+      s.sail.finish(run.id, { status: "skipped" }),
+    );
   };
   /** The machine asks its board, and the board's next round carries the question and its answer. */
   const askGoAhead = async () => {
@@ -83,7 +91,17 @@ async function setup() {
         "user",
       ),
     );
-  return { ...pair, project, task, pick, start, askGoAhead, startSession, processes };
+  /** A second machine with the project set up, signed in. */
+  const addSpare = async () => {
+    const spare = await pair.addRunner("spare", { integrations: SIGNED_IN });
+    const root = mkdtempSync(join(tmpdir(), "any-machine-"));
+    stops.push(() => rmSync(root, { recursive: true, force: true }));
+    spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
+    spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await board.integrations.fleet.check(spare.machine.id);
+    return spare;
+  };
+  return { ...pair, project, task, pick, start, askGoAhead, startSession, processes, addSpare };
 }
 
 describe("Any machine on a cloud board", () => {
@@ -111,6 +129,50 @@ describe("Any machine on a cloud board", () => {
     await start();
     asOwner(() => board.services.holds.forceRelease(task.id, "user"));
     expect(await askGoAhead()).toMatchObject({ given: false, why: expect.any(String) });
+  });
+
+  it("picks another machine once the picked one drops out before its go-ahead, keeping the Sail flag", async () => {
+    const { board, runner, machine, task, start, askGoAhead, pick, addSpare, sync } = await setup();
+    const s = board.services;
+    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
+    // Alike but for their names, so the first pick is engine.
+    const spare = await addSpare();
+    expect(await start()).toMatchObject({ machineId: machine.id });
+
+    // Silent past the disconnect threshold, before it asked: the board takes the task back to pick again.
+    expect(s.disconnects.disconnected(machine.id)).toBe(true);
+    expect(s.holds.get(task.id)).toBeNull();
+    expect(s.tasks.summary(task.id)).toMatchObject({ sail: true, status: "planned" });
+    const lost = board.db
+      .prepare("SELECT count(*) AS n FROM logbook_entries WHERE task_id = ? AND type = 'machine_pick_lost'")
+      .get(task.id) as { n: number };
+    expect(lost.n).toBe(1);
+
+    // Back, it is told no and starts nothing; until it lets go of its copy it isn't picked again.
+    s.disconnects.reconnected(machine.id);
+    expect(await askGoAhead()).toMatchObject({ given: false });
+    expect(pick(task.id)).toMatchObject({ machineId: spare.machine.id });
+    expect(await start()).toMatchObject({ machineId: spare.machine.id });
+    expect(s.machinePicks.standing(task.id)).toMatchObject({ machineId: spare.machine.id, goAheadAt: null });
+
+    // Engine hears it lost the task and drops its copy, so it can be picked again another time.
+    await sync();
+    await sync();
+    expect(runner.services.workingCopies.role(task.id)).toBeNull();
+    expect(s.machinePicks.stillHasCopy(task.id, machine.id)).toBe(false);
+  });
+
+  it("leaves a task whose machine had its go-ahead where it is when the machine drops out", async () => {
+    const { board, machine, task, start, askGoAhead } = await setup();
+    const s = board.services;
+    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
+    await start();
+    expect(await askGoAhead()).toEqual({ given: true });
+    s.disconnects.disconnected(machine.id);
+    // ADR 0028: it may be working there, so it stays, flagged, with Sail off.
+    expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+    expect(s.tasks.summary(task.id).sail).toBe(false);
+    expect(s.machinePicks.standing(task.id)).toMatchObject({ machineId: machine.id });
   });
 
   it("gives a machine no more tasks than it has room for in one pass of Start planned", async () => {
