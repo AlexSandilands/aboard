@@ -118,6 +118,8 @@ describe("a machine's asks over its connection to a Cortex", () => {
     const hasty = outward.ask(null, "callTool", { name: "get_task", arguments: {} }, 100);
     await expect(hasty).rejects.toThrow(CortexUnreachableError);
     await expect(hasty).rejects.toThrow("didn't answer within");
+    // Sent, so the server may have done it: the agent is told to look before it repeats it.
+    await expect(hasty).rejects.toMatchObject({ sent: true });
     await new Promise((resolve) => setTimeout(resolve, 300));
     server.answer(server.asked[0]!.id, { text: "merged", isError: false });
     await expect(slow).resolves.toEqual({ text: "merged", isError: false });
@@ -137,6 +139,7 @@ describe("a machine's asks over its connection to a Cortex", () => {
     const before = Date.now();
     server.drop();
     await expect(waiting).rejects.toThrow(CortexUnreachableError);
+    await expect(waiting).rejects.toMatchObject({ sent: true });
     await until(() => expect(outward.cortex()?.downSince).not.toBeNull());
     expect(outward.cortex()!.downSince!.getTime()).toBeGreaterThanOrEqual(before - 5);
     // Nothing is queued while it is down.
@@ -160,7 +163,10 @@ describe("a machine's asks over its connection to a Cortex", () => {
     const { outward, file } = await connectedTo(server);
     expect(file.stored()?.cortex).not.toBe(true);
     expect(outward.cortex()).toBeNull();
-    await expect(outward.ask(null, "callTool", {}, 1_000)).rejects.toThrow(CortexUnreachableError);
+    await expect(outward.ask(null, "callTool", {}, 1_000)).rejects.toMatchObject({
+      name: "CortexUnreachableError",
+      sent: false,
+    });
     expect(server.asked).toHaveLength(0);
   });
 });

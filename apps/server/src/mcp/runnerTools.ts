@@ -1,12 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   AttachmentReply,
   BRAND,
   CallToolReply,
   MACHINE_IMAGE_PREFIX,
-  attachmentExtension,
   taskLabel,
   type CarriedFile,
 } from "@repo/contracts";
@@ -16,6 +12,7 @@ import { defaultRunGit } from "../integrations/backup.ts";
 import {
   ASK_WITHIN_MS,
   CortexUnreachableError,
+  answerLost,
   LONG_ASK_WITHIN_MS,
   unavailable,
   type CortexLink,
@@ -121,14 +118,16 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "there, with Cortex's own rules, and a task you create gets its number there. A task handed to this machine to work " +
   "on (get_task says Held by: this machine) is read and changed on its copy here instead, which reaches the board by " +
   "itself, also while Cortex is out of reach; that changes nothing in how you call. " +
-  "Pass workspacePath as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
+  "Pass workspacePath (and update_task's moveToWorkspacePath) as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
   "folder with a git remote names the project with that repository. Paths you pass, such as update_step's images, are " +
   "read on this machine and sent along. Link your own session or T3 Code thread with link as usual: the link records " +
   "that it is on this machine, so the board opens it here. A task's images that get_task lists are fetched to this " +
-  "machine and named by their path here.\n" +
-  "- When Cortex can't be reached, every call not about such a task answers UNAVAILABLE with its address and since when, and nothing is " +
-  "queued: keep working on the code, try the call again later, and tell the user if it keeps failing. Don't make a " +
-  "note of it elsewhere or file the work somewhere else.\n" +
+  "machine and named by their path here. Starting or messaging T3 Code threads and reading session transcripts are " +
+  "for the user on the board, not for you here, and start_review works only on a task this machine holds.\n" +
+  "- When Cortex can't be reached, every call not about such a task answers UNAVAILABLE with its address and since " +
+  "when, and nothing is queued: keep working on the code, try the call again later, and tell the user if it keeps " +
+  "failing. Don't make a note of it elsewhere or file the work somewhere else. An UNAVAILABLE that says the answer was " +
+  "lost means the call may have been made: read the task again before you repeat it.\n" +
   "- The machine may work for several boards of Cortex: a call goes to the board whose task, project or folder it " +
   "names. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
   "both tasks' ids: call again with the id of the one you mean.";
@@ -157,15 +156,29 @@ export function taskRefs(args: Args): string[] {
   return refs;
 }
 
-/** Tools that may take a while on Cortex itself: a merge, a thread started or messaged, a transcript read from a machine. */
-const LONG_TOOLS: ReadonlySet<string> = new Set([
-  "merge_task_pr",
+/** Tools that may take a while on Cortex itself: a merge, or a task made from a ticket or an issue it reads first. */
+const LONG_TOOLS: ReadonlySet<string> = new Set(["merge_task_pr", "create_task", "add_to_backlog"]);
+
+/**
+ * What Cortex's MCP refuses to every agent (cortexTools.ts): it starts and messages threads and reads transcripts only
+ * for its own page and Sail's runs. Refused on the machine in words that fit it.
+ */
+const THREAD_TOOLS: ReadonlySet<string> = new Set([
   "start_task_thread",
   "message_task_thread",
   "get_session_transcript",
-  "create_task",
-  "add_to_backlog",
 ]);
+
+/** The arguments that name a folder on this machine, and what each becomes on Cortex. */
+interface FolderArgument {
+  folder: string;
+  projectId: string;
+  repository: string;
+}
+const FOLDER_ARGUMENTS: readonly FolderArgument[] = [
+  { folder: "workspacePath", projectId: "projectId", repository: "repository" },
+  { folder: "moveToWorkspacePath", projectId: "moveToProjectId", repository: "moveToRepository" },
+];
 
 /**
  * Wraps every tool registered on `server` after this call, for a runner. A runner of a Cortex passes every call on
@@ -290,29 +303,45 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
 function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink): void {
   const { services, ctx } = tc;
   const machine = () => services.settings.get().machineName;
-  // A cache the agent opens files from: every image has an id of its own, and the system clears the folder in time.
-  const imagesDir = join(tmpdir(), `${BRAND.id}-cortex-images`);
 
   /** Cortex's project for a folder here: the one the user chose it for, else the repository its `origin` names. */
-  const projectOf = async (path: string): Promise<{ projectId: string } | { repository: string }> => {
+  const projectOf = async (path: string, ids: FolderArgument): Promise<Args> => {
     const project = findProject(services, { workspacePath: path });
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
-    if (boardId) return { projectId: boardId };
+    if (boardId) return { [ids.projectId]: boardId };
     const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
     const repository = origin?.code === 0 ? origin.stdout.trim() : "";
-    if (repository) return { repository };
+    if (repository) return { [ids.repository]: repository };
     throw new Error(
       `${path} isn't the folder of a project set up on ${machine()}, and has no git remote to find one by. Pass ` +
-        "repository (its git remote) or projectId, or ask the user to choose the project's folder on this machine.",
+        `${ids.repository} (its git remote) or ${ids.projectId}, or ask the user to choose the project's folder on this machine.`,
     );
   };
+
+  /** A session the board opened here in a terminal, that links itself (Codex): which terminal is this machine's to say. */
+  const terminalOf = (task: string, session: Args, keep: boolean): string | null =>
+    typeof session.harness === "string" && typeof session.sessionId === "string" && typeof session.cwd === "string"
+      ? ctx.integrations.runnerHost.interactive.terminalFor(
+          {
+            taskId: task,
+            harness: session.harness as never,
+            sessionId: session.sessionId,
+            cwd: session.cwd,
+            launch: typeof session.launch === "string" ? session.launch : undefined,
+            byRef: true,
+          },
+          { keep },
+        )
+      : null;
 
   /** The call as Cortex runs it, with the files it names on this machine. */
   const prepare = async (name: string, args: Args): Promise<{ args: Args; files: CarriedFile[] }> => {
     let out: Args = { ...args };
-    if (typeof out.workspacePath === "string") {
-      const { workspacePath, ...rest } = out;
-      out = { ...rest, ...(await projectOf(workspacePath)) };
+    for (const ids of FOLDER_ARGUMENTS) {
+      const path = out[ids.folder];
+      if (typeof path !== "string") continue;
+      const { [ids.folder]: _folder, ...rest } = out;
+      out = { ...rest, ...(await projectOf(path, ids)) };
     }
     const files: CarriedFile[] = [];
     if (Array.isArray(out.images)) {
@@ -343,18 +372,8 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     const session = out.agentSession;
     if (name === "link" && session && typeof session === "object" && typeof out.task === "string") {
       const { tmux: _theirs, launch, ...ref } = session as Record<string, unknown>;
-      // A session the board opened here in a terminal, that links itself (Codex): which terminal is this machine's to say.
-      const tmux =
-        typeof ref.harness === "string" && typeof ref.sessionId === "string" && typeof ref.cwd === "string"
-          ? ctx.integrations.runnerHost.interactive.terminalFor({
-              taskId: out.task,
-              harness: ref.harness as never,
-              sessionId: ref.sessionId,
-              cwd: ref.cwd,
-              launch: typeof launch === "string" ? launch : undefined,
-              byRef: true,
-            })
-          : null;
+      // Looked up, not taken: it is taken once Cortex has the link, so a call that fails can be made again.
+      const tmux = terminalOf(out.task, session as Args, true);
       out = {
         ...out,
         agentSession: { ...ref, ...(typeof launch === "string" ? { launch } : {}), ...(tmux ? { tmux } : {}) },
@@ -372,10 +391,8 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     for (const id of ids) {
       try {
         const image = AttachmentReply.parse(await cortex.ask("attachment", { id }));
-        const path = join(imagesDir, `${id}.${attachmentExtension(image.mime) ?? "bin"}`);
-        mkdirSync(imagesDir, { recursive: true });
-        writeFileSync(path, Buffer.from(image.data, "base64"));
-        paths.set(id, path);
+        // Beside this machine's own images, in its data dir, not in a temp folder other users can read.
+        paths.set(id, services.attachments.keepFetched(id, image.mime, Buffer.from(image.data, "base64")));
       } catch {
         // Named as it was: the agent can still ask the user for it.
       }
@@ -399,10 +416,16 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
           LONG_TOOLS.has(name) ? LONG_ASK_WITHIN_MS : ASK_WITHIN_MS,
         ),
       );
+      if (!reply.isError && name === "link" && typeof args.task === "string" && args.agentSession) {
+        terminalOf(args.task, args.agentSession as Args, false);
+      }
       const text = await withImages(reply.text);
       return reply.isError ? errorResult(text) : textResult(text);
     } catch (error) {
-      if (error instanceof CortexUnreachableError) return errorResult(unavailable(cortex, machine()));
+      if (error instanceof CortexUnreachableError) {
+        // Sent and not answered: it may have been made, so the agent looks before it makes it again.
+        return errorResult(error.sent ? answerLost(cortex, error) : unavailable(cortex, machine()));
+      }
       return errorResult(`CONFLICT: ${cortex.board.name} refused the call from ${machine()}: ${messageOf(error)}`);
     }
   };
@@ -426,6 +449,27 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     );
   };
 
+  /**
+   * The refusal for a call that needs this machine's own copy of the task, or that Cortex answers only for its own page
+   * and Sail's runs; null for any other. Cortex's own refusal would say a runner is needed, to an agent on one.
+   */
+  const refusedHere = (name: string, args: Args): string | null => {
+    if (THREAD_TOOLS.has(name)) {
+      return (
+        `CONFLICT: ${name} isn't available to an agent on ${machine()}: ${cortex.board.name} starts and messages T3 Code ` +
+        "threads and reads transcripts from the task's panel and in Sail's runs. Ask the user to do it there."
+      );
+    }
+    if (name === "start_review" && !heldHere(args)) {
+      const task = typeof args.task === "string" ? args.task : "The task";
+      return (
+        `CONFLICT: Local review of ${task} runs on the machine working on it, and ${machine()} doesn't hold it. Ask the ` +
+        `user to pick ${machine()} under Run on in the task's panel on the board, then call start_review again.`
+      );
+    }
+    return null;
+  };
+
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
   type Handler = (args: Args, extra: unknown) => CallToolResult | Promise<CallToolResult>;
   server.registerTool = ((name: string, config: { inputSchema?: unknown }, handler: Handler) =>
@@ -433,6 +477,8 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
       // A tool with no input is called with only the request's extras, and names no task.
       if (!config.inputSchema) return passOn(name, {});
       const input = args ?? {};
+      const refused = refusedHere(name, input);
+      if (refused) return errorResult(refused);
       if (!BOARD_ONLY_TOOLS.has(name) && heldHere(input)) return handler(input, extra);
       return passOn(name, input);
     })) as typeof server.registerTool;

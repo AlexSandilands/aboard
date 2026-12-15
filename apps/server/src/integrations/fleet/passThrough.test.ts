@@ -14,6 +14,7 @@ import { serverConfig } from "../../test/serverConfig.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { IntegrationOverrides } from "../index.ts";
 import { createConnectionFile } from "./connectionFile.ts";
+import { CortexUnreachableError } from "./cortexLink.ts";
 
 // A runner of a Cortex keeps no copies, and its agents' calls go to Cortex over its connection (ADR 0042): real servers on
 // real sockets.
@@ -258,5 +259,49 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect(refused.text).toContain(`can't be reached from ${here} since `);
     // Nothing waits on the machine to be sent later.
     expect(runner.ctx.services.tasks.summaries({})).toHaveLength(0);
+  });
+
+  it("moves a task to the project of another folder here, by that folder's git remote", async () => {
+    const { services, project, agent, home } = await working();
+    const other = services.projects.create({ title: "Other", repository: "github.com/acme/other" });
+    const elsewhere = join(home, "other");
+    mkdirSync(elsewhere);
+    git(elsewhere, "init", "--quiet");
+    git(elsewhere, "remote", "add", "origin", "git@github.com:acme/other.git");
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Moving", plan: undefined }));
+
+    const moved = await agent.call("update_task", { task: task.id, moveToWorkspacePath: elsewhere });
+    expect(moved).toMatchObject({ isError: false });
+    expect(services.tasks.summary(task.id).projectId).toBe(other.id);
+  });
+
+  it("is told here what Cortex keeps for its own page, and that a review needs the task on this machine", async () => {
+    const { services, project, agent, runner } = await working();
+    const here = runner.ctx.services.settings.get().machineName;
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Reviewed", plan: undefined }));
+
+    const thread = await agent.call("start_task_thread", { task: task.id });
+    expect(thread.isError).toBe(true);
+    expect(thread.text).toContain(`start_task_thread isn't available to an agent on ${here}`);
+    const review = await agent.call("start_review", { task: task.id });
+    expect(review.isError).toBe(true);
+    expect(review.text).toContain(`${here} doesn't hold it`);
+    expect(review.text).not.toContain("NEEDS_RUNNER");
+  });
+
+  it("says a call may have been made when Cortex got it and its answer was lost", async () => {
+    const { services, project, agent, runner } = await working();
+    const outward = runner.ctx.outward!;
+    const ask = outward.ask.bind(outward);
+    vi.spyOn(outward, "ask").mockImplementationOnce(async (...args: Parameters<typeof ask>) => {
+      await ask(...args);
+      throw new CortexUnreachableError("the connection closed before it answered", true);
+    });
+
+    const lost = await agent.call("add_to_backlog", { projectId: project.id, title: "Made once" });
+    expect(lost.isError).toBe(true);
+    expect(lost.text).toMatch(/^UNAVAILABLE: .* got this call, but its answer was lost .* so it may have been made/);
+    // It was made: the agent is told to look before it calls again.
+    expect(services.tasks.summaries({ projectId: project.id }).map((t) => t.title)).toEqual(["Made once"]);
   });
 });

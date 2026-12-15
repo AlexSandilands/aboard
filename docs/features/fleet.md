@@ -2576,16 +2576,25 @@ Cortex over the connection (`callTool`), whatever the tool, and Cortex runs it a
 `createMachineToolCaller` with no allow-list, as the machine's device (so its approval rules are the machine's). On the
 way:
 
-- `workspacePath` becomes Cortex's project: the project whose folder the user chose here, else the repository `origin`
-  names, else the call is refused.
+- `workspacePath` and `moveToWorkspacePath` become Cortex's project (`projectId`/`repository`, `moveToProjectId`/
+  `moveToRepository`): the project whose folder the user chose here, else the repository `origin` names, else the call
+  is refused.
 - `images` on `update_step` are read here and carried along (`files`); Cortex stores them from what came, and refuses a
   path that didn't. `get_task` names a task's images `cortex-image:<id>` for a passed-on call, and the runner fetches
-  each (`attachment`) to a folder in the system's temp dir and puts its path in the answer.
+  each (`attachment`) into `attachments/_fetched` in its own data dir (`keepFetched`, swept after a day) and puts its
+  path in the answer.
 - `link`: the runner drops a `tmux` the agent gave and adds the terminal it found for the session, and resolves a bare
-  T3 Code thread id in its own T3 Code; Cortex records the session or thread as on the calling machine.
+  T3 Code thread id in its own T3 Code; Cortex records the session or thread as on the calling machine. The terminal's
+  launch token is taken only once Cortex has recorded the link, so a refused or lost call can be made again.
+- Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`,
+  `get_session_transcript`), which Cortex's MCP refuses to every agent, and `start_review` on a task the machine doesn't
+  hold, since the review loop runs on the machine working on it. Cortex's own refusal would tell an agent on a machine
+  to find one (`refusedHere`).
 - A task the agent creates is Cortex's from the start, with Cortex's number: no machine prefix.
 - While Cortex can't be reached, the call answers `UNAVAILABLE` with Cortex's address and since when, and nothing is
-  queued (`cortexLink.ts`). A refusal from Cortex comes back as Cortex worded it.
+  queued (`cortexLink.ts`). An ask that was sent and then lost its socket or ran out of time (`sent` on
+  `CortexUnreachableError`) answers `UNAVAILABLE` saying the call may have been made (`answerLost`), so the agent reads
+  again before it repeats a write. A refusal from Cortex comes back as Cortex worded it.
 
 The server instructions say this instead of `RUNNER_INSTRUCTIONS` (`PASS_THROUGH_INSTRUCTIONS`).
 
@@ -2664,7 +2673,9 @@ boards have taken of the machine (`boards/machineShare.ts`), so Start planned, `
 
 **Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
 store of the task it names, else of its project, else of its folder (`runner/route.ts`); a number two stores share, or a
-folder two boards' projects share, is refused with both ids, never guessed. A batch of tool calls is refused too, as
+folder two boards' projects share, is refused with both ids, never guessed. On a machine of a Cortex a store has
+only the tasks it holds: it looks a reference up there first, so a call about a held task still routes while Cortex
+is out of reach, and asks Cortex (`findTask`) for any other. A batch of tool calls is refused too, as
 each may be for another board. The front door runs the first store's guard before it looks, as that refusal names tasks.
 A run's own MCP address is its store's.
 

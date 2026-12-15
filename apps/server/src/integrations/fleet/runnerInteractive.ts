@@ -62,9 +62,10 @@ export interface RunnerInteractive {
    * The tmux session the board opened for a session that links itself (Codex picks its own id), so the link it makes
    * here records it. By the launch token its prompt gave it when it passes one: single use, for the same task and CLI.
    * Without one, guessed only when exactly one terminal for that CLI and folder is waiting, opened lately, and the
-   * session isn't linked here yet. Null otherwise: opening the link then resumes the session by its id.
+   * session isn't linked here yet. Null otherwise: opening the link then resumes the session by its id. With `keep`
+   * the terminal stays waiting, for a link that is passed on to Cortex and may still be refused there.
    */
-  terminalFor(session: SelfLinkingSession): string | null;
+  terminalFor(session: SelfLinkingSession, opts?: { keep?: boolean }): string | null;
 }
 
 /** A session linking itself on this machine, as the `link` tool has it. */
@@ -425,7 +426,7 @@ export function createRunnerInteractive(deps: {
       return { state: "resumed", tmux };
     },
 
-    terminalFor(session) {
+    terminalFor(session, opts) {
       forgetStale();
       if (session.launch) {
         // Exact: the token the board gave this terminal, for the task and CLI it opened it for, used once.
@@ -433,7 +434,7 @@ export function createRunnerInteractive(deps: {
         // A runner of a Cortex has only the agent's reference for the task ("#12"), which the token makes needless.
         const sameTask = found?.taskId === session.taskId || (session.byRef === true && found !== undefined);
         if (!found || !sameTask || found.harness !== session.harness) return null;
-        awaiting.delete(found.tmux);
+        if (!opts?.keep) awaiting.delete(found.tmux);
         return found.tmux;
       }
       // The marked fallback, for a session that passed no token (a board or prompt from before them): only when it
@@ -443,7 +444,7 @@ export function createRunnerInteractive(deps: {
       if (!only || now() - only.at > SELF_LINK_GUESS_MS || linkedAlready(session.harness, session.sessionId)) {
         return null;
       }
-      awaiting.delete(only.tmux);
+      if (!opts?.keep) awaiting.delete(only.tmux);
       return only.tmux;
     },
   };

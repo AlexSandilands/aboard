@@ -1,6 +1,6 @@
 # 0023 Picking a machine in the task's panel hands the task over at once
 
-Status: Accepted. Superseded by [0042](0042-runners-pass-every-call-through-to-cortex.md) for a machine connected to a Cortex: starting records where the task runs and hands nothing over
+Status: Accepted. To be superseded by [0042](0042-runners-pass-every-call-through-to-cortex.md) for a machine connected to a Cortex once #405 lands: starting will record where the task runs and hand nothing over. Until then it still hands the task over
 
 Narrows [0020](0020-code-location-and-session-location.md), which rejected "hand the task over when the machine is
 picked". That still holds for the hand-off window; it no longer holds for the task panel.

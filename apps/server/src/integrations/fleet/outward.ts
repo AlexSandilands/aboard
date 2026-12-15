@@ -249,7 +249,7 @@ export function createOutward(deps: OutwardDeps): Outward {
           asker = null;
           for (const ask of waiting) {
             clearTimeout(ask.timer);
-            ask.reject(new CortexUnreachableError(`The connection to ${to.url} closed before it answered`));
+            ask.reject(new CortexUnreachableError(`the connection to ${to.url} closed before it answered`, true));
           }
         }
         if (refusal !== null) reject(new RefusedError(refusal));
@@ -389,7 +389,8 @@ export function createOutward(deps: OutwardDeps): Outward {
           open.waiting.delete(id);
           reject(
             new CortexUnreachableError(
-              `${target?.url ?? "The server"} didn't answer within ${Math.round(timeoutMs / 1000)} seconds`,
+              `${target?.url ?? "the server"} didn't answer within ${Math.round(timeoutMs / 1000)} seconds`,
+              true,
             ),
           );
         }, timeoutMs);

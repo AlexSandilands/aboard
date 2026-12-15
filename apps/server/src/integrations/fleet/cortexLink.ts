@@ -4,9 +4,15 @@ import type { PairedBoard } from "@repo/contracts";
 // work ask about a task is asked of Cortex, over the connection the runner opened (outward.ts). One link per store: each
 // asks for its own board.
 
-/** The connection to Cortex is down, or the server there doesn't take asks. */
+/**
+ * The connection to Cortex is down, or the server there doesn't take asks. `sent`: the ask went out before the answer was
+ * lost (no answer in time, or the socket closed meanwhile), so Cortex may have done what it asked.
+ */
 export class CortexUnreachableError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly sent = false,
+  ) {
     super(message);
     this.name = "CortexUnreachableError";
   }
@@ -29,6 +35,17 @@ export interface CortexLink {
    * `CortexUnreachableError` while it can't be reached or doesn't answer in time.
    */
   ask(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
+}
+
+/**
+ * What an agent is told when a call went to Cortex and its answer never came back: it may have been made, so repeating
+ * a write could make it twice.
+ */
+export function answerLost(link: Pick<CortexLink, "url" | "board">, error: CortexUnreachableError): string {
+  return (
+    `UNAVAILABLE: ${link.board.name} at ${link.url} got this call, but its answer was lost (${error.message}), so it may ` +
+    "have been made. Read what it changes again (get_task, list_tasks) before you repeat it, so nothing is made twice."
+  );
 }
 
 /**

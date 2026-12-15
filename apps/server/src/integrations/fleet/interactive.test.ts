@@ -341,6 +341,8 @@ describe("terminals for sessions on a machine", () => {
       cwd: body.cwd,
       launch,
     };
+    // Looked up without taking it (a link passed on to Cortex, which may still refuse it), then taken.
+    expect(runner.integrations.runnerHost.interactive.terminalFor(session, { keep: true })).toBe(tmux);
     expect(runner.integrations.runnerHost.interactive.terminalFor(session)).toBe(tmux);
     expect(runner.integrations.runnerHost.interactive.terminalFor(session)).toBeNull();
 

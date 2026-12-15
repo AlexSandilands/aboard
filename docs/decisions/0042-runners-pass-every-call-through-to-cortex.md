@@ -34,18 +34,23 @@ the board and once on each machine, with rules for which one owns what.
   edit and no machine-prefixed number for a new task.
 - **An agent on the machine calls the runner as before, and every call goes to Cortex.** The runner passes the tool,
   its arguments and the agent's name to Cortex, which runs it as `<agent> on <machine>` with the same rules, refusals
-  and approvals as for any call from that machine's credential (0030). Every tool Cortex has is there, epics, threads,
-  merging and Sail fields included. A `workspacePath` on the machine is turned into Cortex's project id first, from
+  and approvals as for any call from that machine's credential (0030). Every tool Cortex has is there, epics, merging and
+  Sail fields included, but for two kinds the machine refuses in words of its own, as Cortex's refusal would tell an
+  agent on a machine to find one: starting and messaging threads and reading transcripts, which Cortex does only from
+  the task's panel and in Sail's runs, and `start_review` on a task the machine doesn't hold, since the review loop
+  runs on the machine working on it. A `workspacePath` or `moveToWorkspacePath` on the machine is turned into Cortex's project id first, from
   the folders the user chose there (0019).
 - **While Cortex can't be reached, every call is refused** with `UNAVAILABLE`, naming Cortex's address and since when
   it is out of reach. Work already going on the machine keeps going; what it writes meanwhile is refused too, and
-  nothing is queued. Working offline is #400.
+  nothing is queued. A call Cortex got but whose answer was lost (the socket dropped, the time ran out) says it may
+  have been made, so the agent reads again before it repeats it. Working offline is #400.
 
 ### The machine asks over its connection
 
 - **The runner asks Cortex over the WebSocket it opened** (0027), in frames of its own with an id, and Cortex answers
-  each by that id. It asks only what it asked before over the board's poll (a tool call, a go-ahead, what a run's tools
-  need), and now without waiting for a poll. Each ask has a time limit by what it is; a socket that drops fails every
+  each by that id. It asks what it asked before over the board's poll (a tool call, a go-ahead, what a run's tools need),
+  now without waiting for a poll, and two things passing calls on needs: an image a reply names (`attachment`), and
+  which task a number names, for a machine of several boards (`findTask`). Each ask has a time limit by what it is; a socket that drops fails every
   ask waiting on it.
 - **Cortex answers an ask only for the board it names, and only when that board lists the machine** whose credential
   opened the connection. The calls from the board to the machine are as 0027 has them.

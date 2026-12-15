@@ -44,14 +44,21 @@ function hasPath(store: RoutedStore, path: string): boolean {
   return store.services.projects.list().some((p) => p.workspaceRoot !== null && inside(p.workspaceRoot, path));
 }
 
-const taskIn = async (store: RoutedStore, ref: string): Promise<FoundTask | null> => {
-  if (store.findTask) return store.findTask(ref).catch(() => null);
+const localTask = (store: RoutedStore, ref: string): FoundTask | null => {
   try {
     const task = store.services.tasks.summary(store.services.tasks.resolveId(ref));
     return { id: task.id, title: task.title, label: taskLabel(task) };
   } catch {
     return null;
   }
+};
+
+const taskIn = async (store: RoutedStore, ref: string): Promise<FoundTask | null> => {
+  if (!store.findTask) return localTask(store, ref);
+  // A task the machine holds is found in its own copy first, so calls about it still route while the board is away.
+  const held = localTask(store, ref);
+  if (held && store.services.workingCopies.role(held.id) === "held") return held;
+  return store.findTask(ref).catch(() => null);
 };
 
 /** Whether the project is one of the store's: its own id, or the id of the board's project it set up here. */

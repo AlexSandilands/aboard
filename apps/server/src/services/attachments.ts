@@ -25,6 +25,8 @@ import type { Core } from "./core.ts";
 
 /** Where an image uploaded for a task that doesn't exist yet waits. */
 const PENDING_DIR = "_pending";
+/** Images of another server's tasks this machine fetched for its agents (`keepFetched`), not of its own. */
+const FETCHED_DIR = "_fetched";
 /** How long an image no task claimed is kept, and the files of a task this runner gave back. */
 const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 /** The cleanup also runs on an upload when this long has passed since the last one. */
@@ -67,6 +69,11 @@ export interface AttachmentsService {
   putFile(id: string, bytes: Uint8Array): void;
   /** Deletes images and their files, for undoing an upload whose follow-up failed. */
   discard(ids: readonly string[]): void;
+  /**
+   * Keeps an image of another server's task (Cortex's, for an agent on this machine: ADR 0042) beside this server's own,
+   * and gives its path. Kept by id, so fetching it again replaces it. Refuses an id or type that can't name a file.
+   */
+  keepFetched(id: string, mime: string, bytes: Uint8Array): string;
   /** The task's images with their absolute paths on disk, for agents that can open files. */
   forTask(taskId: string): Array<TaskAttachment & { path: string }>;
   /** Gives the unclaimed images that `text` refers to to the task. */
@@ -275,6 +282,19 @@ export function createAttachmentsService(
       return attachment !== null && lacksFile(attachment);
     },
 
+    keepFetched(id, mime, bytes) {
+      const ext = attachmentExtension(mime);
+      if (!ext || !isAttachmentPathId(id) || !matchesMime(mime, bytes)) {
+        throw new AppError("VALIDATION", `That isn't an image this machine can keep (${id})`);
+      }
+      const folder = join(dir, FETCHED_DIR);
+      mkdirSync(folder, { recursive: true });
+      const path = join(folder, `${id}.${ext}`);
+      writeFileSync(`${path}.part`, bytes);
+      renameSync(`${path}.part`, path);
+      return path;
+    },
+
     putFile(id, bytes) {
       // Read now: an unclaimed image may have got a task, and with it another folder, while its bytes were on the way.
       const attachment = get(id);
@@ -380,11 +400,19 @@ export function createAttachmentsService(
       }
       if (!existsSync(dir)) return;
       for (const name of readdirSync(dir)) {
-        if (name === PENDING_DIR || repos.tasks.getAny(name)) continue;
+        if (name === PENDING_DIR || name === FETCHED_DIR || repos.tasks.getAny(name)) continue;
         // A task a runner gave back keeps its files a day, so the board can still copy them (`keepFilesOf`).
         const path = join(dir, name);
         if (statSync(path).mtimeMs > Date.now() - PENDING_TTL_MS) continue;
         rmSync(path, { recursive: true, force: true });
+      }
+      // Another server's images kept for agents here: fetched again whenever they are needed, so a day is plenty.
+      const fetched = join(dir, FETCHED_DIR);
+      if (existsSync(fetched)) {
+        for (const name of readdirSync(fetched)) {
+          const path = join(fetched, name);
+          if (statSync(path).mtimeMs <= Date.now() - PENDING_TTL_MS) rmSync(path, { force: true });
+        }
       }
       // Files waiting for a task whose row is gone: a whole-board restore swaps the database, and a crash between
       // writing a file and its row leaves one too. Old enough that an upload still being recorded isn't caught.
