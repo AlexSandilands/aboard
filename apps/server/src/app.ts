@@ -19,6 +19,8 @@ import { deviceOf, isLocalOwner } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
 import { internalRequester, publicGuard } from "./http/publicGuard.ts";
 import { createSignInFlow, registerAuthRoutes } from "./http/routes/auth.ts";
+import { registerPasskeyRoutes } from "./http/routes/passkey.ts";
+import type { PasskeysService } from "./services/passkeys.ts";
 import { registerConnectRoutes } from "./http/routes/connect.ts";
 import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/clientMetadata.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.ts";
@@ -93,6 +95,8 @@ export interface GuardedBy {
   readClientMetadata?: ClientMetadataReader;
   /** A board's name by its id, for the page that asks the owner to allow an app; none on a server of one board. */
   boardName?: (id: string) => string | null;
+  /** The owner's passkeys, the server's: what `passkey` sign-in checks. */
+  passkeys: PasskeysService;
 }
 
 /** One for the process: what it keeps is about apps, not boards. */
@@ -137,6 +141,7 @@ export function registerSignIn(
     connectorAccess,
     readClientMetadata,
     boardName,
+    passkeys,
   }: GuardedBy,
 ): void {
   const { signIn } = config;
@@ -149,6 +154,7 @@ export function registerSignIn(
     { config },
     { signIn, provider, flow, failures, devices, appCodes: appSignIns ?? createAppSignInCodes() },
   );
+  if (provider.kind === "ceremony") registerPasskeyRoutes(app, { signIn, flow, failures, passkeys });
   // An app the owner talks to connects by signing in (ADR 0035): only a server that has sign-in, which is a cloud one.
   if (config.role === "cortex") {
     registerConnectRoutes(app, {
@@ -171,6 +177,7 @@ export function createApp(ctx: AppContext): Hono {
     devices,
     verifyFleetToken: (token) => fleetAuth.verify(token),
     connectorAccess: ctx.services.connectorAccess,
+    passkeys: ctx.services.passkeys,
     ...(ctx.readClientMetadata ? { readClientMetadata: ctx.readClientMetadata } : {}),
     ...(ctx.signInProvider ? { signInProvider: ctx.signInProvider } : {}),
     ...(ctx.server

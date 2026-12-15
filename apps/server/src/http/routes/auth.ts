@@ -84,15 +84,16 @@ export function page(
   actions = "",
   /** Where its forms may lead beside this server: a browser checks the redirect after a post too. */
   formTo: readonly string[] = [],
+  /** A script of this server's to run, the passkey pages' only: a passkey can't be asked for without one. */
+  script?: string,
 ): Response {
   c.header("cache-control", "no-store");
-  c.header(
-    "content-security-policy",
-    formTo.length ? PAGE_CSP.replace("form-action 'self'", `form-action 'self' ${formTo.join(" ")}`) : PAGE_CSP,
-  );
+  let csp = formTo.length ? PAGE_CSP.replace("form-action 'self'", `form-action 'self' ${formTo.join(" ")}`) : PAGE_CSP;
+  if (script) csp = csp.replace("default-src 'none';", "default-src 'none'; script-src 'self';");
+  c.header("content-security-policy", csp);
   return c.html(
     `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${title} · ${BRAND.name}`)}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${title} · ${BRAND.name}`)}</title>${script ? `<script src="${escapeHtml(script)}" defer></script>` : ""}
 <style>
 :root{color-scheme:light dark}
 body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:light-dark(#f6f6f7,#161618);color:light-dark(#1c1c1f,#ececee)}
@@ -104,6 +105,9 @@ button,a.button{box-sizing:border-box;width:100%;padding:.55rem 1rem;border-radi
 :focus-visible{outline:2px solid #4c8dff;outline-offset:2px}
 ul{margin:0 0 1.25rem;padding-left:1.1rem;color:light-dark(#5c5c63,#a5a5ad)}li{margin:0 0 .35rem}
 strong{color:light-dark(#1c1c1f,#ececee);font-weight:600}.note{font-size:13px}.where{overflow-wrap:anywhere}
+label{display:block;margin:0 0 .25rem;font-size:13px;color:light-dark(#5c5c63,#a5a5ad)}
+input{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.5rem .6rem;border-radius:.5rem;border:1px solid light-dark(#d4d4d8,#3d3d42);background:transparent;color:inherit;font:inherit}
+button:disabled{opacity:.5;cursor:default}.status{min-height:1.25rem;margin:.5rem 0 0}
 .tag{display:inline-block;margin-left:.35rem;padding:0 .4rem;border-radius:.3rem;font-size:12px;background:light-dark(#efeff1,#2b2b2f);color:light-dark(#5c5c63,#a5a5ad)}
 </style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>${actions}</main></body></html>`,
     status,

@@ -6,7 +6,6 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
   type AuthenticationResponseJSON,
-  type AuthenticatorTransport,
   type PublicKeyCredentialCreationOptionsJSON,
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
@@ -38,8 +37,17 @@ export interface PasskeysService {
   count(): number;
   /** What the browser is asked to make a passkey with. `userName` is what the passkey is listed as on the device. */
   registrationOptions(input: Ceremony & { userName: string }): Promise<PublicKeyCredentialCreationOptionsJSON>;
-  /** Checks a new passkey against `ceremony` and keeps it. Throws VALIDATION for one that doesn't verify. */
-  register(response: RegistrationResponseJSON, ceremony: Ceremony, name: string): Promise<Passkey>;
+  /**
+   * Checks a new passkey against `ceremony` and keeps it. Throws VALIDATION for one that doesn't verify. With
+   * `setupCode`, it is kept only if that code is live, and the code is used up with it: a passkey that doesn't verify
+   * leaves the link working.
+   */
+  register(
+    response: RegistrationResponseJSON,
+    ceremony: Ceremony,
+    name: string,
+    options?: { setupCode?: string },
+  ): Promise<Passkey>;
   /** What the browser is asked to sign in with: any of the owner's passkeys. */
   authenticationOptions(input: Ceremony): Promise<PublicKeyCredentialRequestOptionsJSON>;
   /** The passkey the browser signed with, checked against `ceremony`. Throws VALIDATION for one that doesn't verify. */
@@ -49,8 +57,8 @@ export interface PasskeysService {
   revoke(id: string): void;
   /** A new one-time setup code, in place of any there was. Returned this once; only its hash is kept. */
   issueSetupCode(): string;
-  /** Takes the code if it is the live one: true once, then never again. */
-  takeSetupCode(code: string): boolean;
+  /** Whether `code` is the live setup code. It stays live: `register` uses it up. */
+  setupCodeLive(code: string): boolean;
 }
 
 /** Field by field, so a column added later isn't sent to the browser by itself. */
@@ -102,7 +110,7 @@ export function createPasskeysService(
         attestationType: "none",
       }),
 
-    async register(response, { origin, challenge }, name) {
+    async register(response, { origin, challenge }, name, { setupCode } = {}) {
       let verified;
       try {
         verified = await verifyRegistrationResponse({
@@ -128,6 +136,9 @@ export function createPasskeysService(
         lastUsedAt: null,
       };
       write(() => {
+        if (setupCode !== undefined && !repo.takeSetupCode(sha256(setupCode), now())) {
+          throw validation("This setup link is used or expired");
+        }
         if (repo.byCredential(record.credentialId)) throw conflict("This passkey is added already");
         repo.insert(record);
       });
@@ -194,6 +205,6 @@ export function createPasskeysService(
       return code;
     },
 
-    takeSetupCode: (code) => write(() => repo.takeSetupCode(sha256(code), now())),
+    setupCodeLive: (code) => repo.setupCodeLive(sha256(code), now()),
   };
 }

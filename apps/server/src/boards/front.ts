@@ -1,4 +1,5 @@
 import {
+  BRAND,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
   JoinInput,
@@ -15,6 +16,7 @@ import { registerBoardRoutes } from "../http/routes/boards.ts";
 import { registerDeviceRoutes } from "../http/routes/devices.ts";
 import { createConnectorAccess } from "../services/connectorAccess.ts";
 import { createDevicesService } from "../services/devices.ts";
+import { createPasskeysService } from "../services/passkeys.ts";
 import type { BoardFetch, BoardHost } from "./host.ts";
 
 // The door of a server with boards (ADR 0033): it reads which board a request is for and hands it to that board's app,
@@ -124,6 +126,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     failedSignIns: host.failedSignIns,
     appSignIns: host.appSignIns,
     connectorAccess,
+    passkeys: createPasskeysService(core, { rpName: BRAND.name }),
   };
   const app = guardedApp(by);
   registerSignIn(app, by);
