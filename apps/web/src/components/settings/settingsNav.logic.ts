@@ -179,7 +179,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
     id: "integrations",
     label: "Integrations",
     sections: [
-      section("integrations.github", "GitHub", ["gh", "pull requests", "enterprise"]),
+      section("integrations.github", "GitHub", ["gh", "pull requests", "enterprise", "github app", "connect github"]),
       section("integrations.tickets", "Ticket systems", ["jira", "linear", "issue keys", "presets"]),
       section("integrations.terminal", "Terminal", ["open in terminal", "windows terminal", "sessions"]),
       section("integrations.fleet", "Fleet", [
