@@ -1,4 +1,4 @@
-# 0039 A project moves to another board of its server whole, by a journal, and leaves only pointers
+# 0040 A project moves to another board of its server whole, by a journal, and leaves only pointers
 
 Status: Accepted
 
@@ -42,7 +42,7 @@ span both: a crash between the two writes could leave the project on both boards
 
 | Goes along | Copied if the other board lacks it | Stays |
 | --- | --- | --- |
-| The project and its settings, variables and checklist; its tasks, the archived and the deleted ones; their plans, links, labels, images, reviews and findings, dismissed flags, Logbook, notifications, imports and session requests; its templates and recurring tasks; its own and its epics' Sail switches, its Sail runs, pauses and machines; `repo_pr_reviews`; the usage of sessions and threads only its tasks link, with their cursors | Label colours its tasks use, templates a recurring task or task uses that belong to no project, and custom automations whose switch is on or in Preview for it | Everything of the board: settings, General, machines and their holds, devices, digests, drafts, suggestions, transfers, the social feed. Usage a session shares with a task that stays. |
+| The project and its settings, variables and checklist; its tasks, the archived and the deleted ones; their plans, links, labels, images, reviews and findings, dismissed flags, Logbook, notifications, imports and session requests; its templates and recurring tasks; its own and its epics' Sail switches, its Sail runs, pauses and machines; `repo_pr_reviews`; the usage of sessions and threads only its tasks link, with their cursors | Label colours its tasks use, templates a recurring task or task uses that belong to no project, and custom automations whose switch is on or in Preview for it | Everything of the board: settings, General, machines and their holds, the machine picked for a task on Any machine (the other board picks again) and their time online, devices, digests, drafts, suggestions, transfers, the social feed. Usage a session shares with a task that stays. |
 
 - **Links to other projects are dropped**: blocks, blocked by and closed by. The preview lists them, and both tasks'
   Logbooks say so. A task that loses a blocker that isn't done has its Sail flag turned off, so it doesn't start early.

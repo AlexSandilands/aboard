@@ -1,4 +1,10 @@
-import { SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, type SailPlace } from "@repo/contracts";
+import {
+  ANY_MACHINE_IS_FOR_TASKS,
+  SAIL_FIX_PRS,
+  SAIL_ORCHESTRATE,
+  SAIL_REVIEW_PRS,
+  type SailPlace,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { placeLine, placesInfo, placesOf } from "./places.logic";
 
@@ -42,6 +48,13 @@ describe("placeLine", () => {
     );
     expect(placeLine(place({ ...none, automation: SAIL_REVIEW_PRS })).text).toBe(
       "Choose a machine: other people's pull requests aren't reviewed until you do.",
+    );
+  });
+
+  it("says that a project's Any machine doesn't pick for work without a task", () => {
+    const wait = { reason: "no-machine" as const, detail: ANY_MACHINE_IS_FOR_TASKS };
+    expect(placeLine(place({ machineId: null, machineName: null, wait })).text).toBe(
+      "Choose a machine for it: Any machine picks one only for tasks, so nothing runs until you do.",
     );
   });
 

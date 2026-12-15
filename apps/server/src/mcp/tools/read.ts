@@ -482,7 +482,10 @@ ${withBoardNote(prompt, ctx.server?.ref() ?? null)}
 };
 
 /** Where a task that hasn't started is set to run, for get_task's Machine line; null for this machine. */
-function startsOnOf(services: Services, task: TaskDetail): { machineName: string; source: "task" | "project" } | null {
+function startsOnOf(
+  services: Services,
+  task: TaskDetail,
+): { machineName: string; source: "task" | "epic" | "project" } | null {
   if (task.kind === "epic" || task.manual || task.hold || runOnLocked(task)) return null;
   const where = taskRunsOn(services, task.id);
   return where.machineName && where.source !== "board"

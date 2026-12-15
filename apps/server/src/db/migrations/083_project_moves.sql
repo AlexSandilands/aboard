@@ -1,4 +1,4 @@
--- Moving a project to another board of the same server (ADR 0039, docs/features/project-moves.md).
+-- Moving a project to another board of the same server (ADR 0040, docs/features/project-moves.md).
 
 -- This board's side of each move of a project, written in the transaction that brought the project in or took it out.
 -- A start after a crash reads these, not the server's journal, to tell how far a move got.

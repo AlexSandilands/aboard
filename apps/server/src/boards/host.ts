@@ -111,7 +111,7 @@ export interface BoardHost extends Boards {
   moving: MovingBoards;
   /** The moves themselves: a computer's, which it drives, or a cloud server's, which answers. */
   moves: BoardMoves;
-  /** Moves of a project from one board here to another (ADR 0039). */
+  /** Moves of a project from one board here to another (ADR 0040). */
   projectMoves: ProjectMoves;
 }
 

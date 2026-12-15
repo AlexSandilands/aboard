@@ -3,7 +3,7 @@ import { BoardId, CreateBoardInput } from "./boards.ts";
 import type { MovedFrom } from "./schemas.ts";
 import { taskLabel, type NumberedTask } from "./taskNumbers.ts";
 
-// Moving a project to another board of the same server (ADR 0039, docs/features/project-moves.md). The project goes with
+// Moving a project to another board of the same server (ADR 0040, docs/features/project-moves.md). The project goes with
 // every task and what they have; the board it leaves keeps a pointer for each task, and nothing else.
 
 /** The owner's: `POST …/preview` and `POST` (the move itself), on the board the project is on. */

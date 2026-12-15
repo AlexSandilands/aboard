@@ -472,6 +472,16 @@ export function eventText(event: LogbookEntry): string {
         ? `${str("machine") ?? "its machine"} was replaced by a new install: what it hadn't pushed is gone, and the task goes on from ${str("branch") ?? "what was last pushed"}`
         : `${str("machine") ?? "its machine"} was replaced by a new install, which the task is set to run on`;
       break;
+    // Any machine on a cloud board (fleet.md#any-machine).
+    case "machine_picked":
+      what = `picked ${str("machine") ?? "a machine"}${p.again === true ? " instead" : ""}${str("reason") ? `: ${str("reason")}` : ""}`;
+      break;
+    case "machine_go_ahead":
+      what = `told ${str("machine") ?? "the machine"} it may start the task`;
+      break;
+    case "machine_pick_lost":
+      what = `lost contact with ${str("machine") ?? "the machine"} before it started the task, and took it back to pick another`;
+      break;
     case "branch_forked":
       what = str("branch")
         ? `work goes on on ${str("branch")}, forked from ${str("from") ?? "?"} at ${(str("base") ?? "").slice(0, 7)}`
@@ -952,6 +962,13 @@ export function usageLine(usage: TaskDetail["usage"]): string | null {
   return `Usage: ${parts.join(" · ")}`;
 }
 
+/** Whose choice of machine a task follows, as get_task says it. */
+export const WHOSE_CHOICE: Record<"task" | "epic" | "project", string> = {
+  task: "the user's choice",
+  epic: "its epic's choice",
+  project: "its project's default",
+};
+
 /** Full "where was I" rendering of a task. */
 export function renderTaskDetail(
   task: TaskDetail,
@@ -994,7 +1011,7 @@ export function renderTaskDetail(
      * Where the task is set to run when it hasn't started and no machine holds it yet (services/runOn.ts): the
      * connected machine's name and whose choice it is. Null or absent for this machine.
      */
-    startsOn?: { machineName: string; source: "task" | "project" } | null;
+    startsOn?: { machineName: string; source: "task" | "epic" | "project" } | null;
     /** On a cloud server, the line that says where the task runs instead (mcp/machines.ts). */
     machineLine?: string | null;
     /** Which board the task is on (boardWhere), under its project. */
@@ -1071,7 +1088,7 @@ export function renderTaskDetail(
   } else if (opts.machineLine) {
     lines.push(opts.machineLine);
   } else if (opts.startsOn) {
-    const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";
+    const whose = WHOSE_CHOICE[opts.startsOn.source];
     // A Backlog task goes there with the first session the user starts on it from the board (ADR 0020).
     const goes =
       task.status === "backlog"

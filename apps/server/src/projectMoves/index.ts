@@ -26,7 +26,7 @@ import { pointerOf, pointersById } from "./pointers.ts";
 import { flagsOff, lostLinks, named, planMove, planRefusals, type MovePlan } from "./plan.ts";
 import { loadInto, removeFrom, switchesTurned, type MoveSides } from "./write.ts";
 
-// Moving a project to another board of this server (ADR 0039, docs/features/project-moves.md). The server's journal
+// Moving a project to another board of this server (ADR 0040, docs/features/project-moves.md). The server's journal
 // says which moves were started; each board's own record (`project_moves`) says how far one got, which is what a start
 // after a crash goes by.
 

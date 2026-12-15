@@ -1,6 +1,7 @@
 # 0029 On a cloud board a chosen machine only says where a task runs, and nobody else may choose it
 
-Status: Accepted
+Status: Accepted, amended by [0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md): a task can be set
+to run on Any machine, and the board picks one when it starts
 
 Amends [0023](0023-picking-a-machine-hands-the-task-over.md) for a [cloud server](0025-cortex-cloud-server.md). A board on a
 computer keeps 0023 as it is.
@@ -48,3 +49,12 @@ A project's machine also runs the project's work that belongs to no task, unless
 another ([0032](0032-work-without-a-task-runs-on-the-projects-machine.md)). The same rules hold: the pick is the user's,
 the machine is the only one that may run it, and it is waited for. It differs in one thing: such work has no hold, so the
 board keeps count of which machine may be acting on it, and gives it to another only once the first has let go.
+
+## Amendment: Any machine (#362)
+
+The user can also choose **Any machine**, for a task, an epic or a project
+([0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md)). The board then picks a ready machine with
+room when the task goes, by load and by whether the machine is usually on, and picks another if that one is lost before
+the task started. "Nothing picks a machine for the user" and "there is no fallback" hold for a task whose machine was
+chosen: choosing Any machine is the user's pick, and an agent still only passes it on. An epic's choice is new and comes
+between the task's and its project's.

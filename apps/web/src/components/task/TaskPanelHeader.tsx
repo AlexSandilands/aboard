@@ -15,7 +15,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useSetTaskExpanded } from "~/components/board/boardNavigation";
 import { useUpdateTask } from "~/state/mutations";
 import { EpicDeliveryButton, OnEpicBranchChip } from "./EpicDelivery";
-import { RunOnChip } from "./RunOn";
+import { EpicRunOnChip, RunOnChip } from "./RunOn";
 import { importPendingLabel } from "./import.logic";
 import { resolutionLabel } from "./resolution.logic";
 import type { TaskPanelLayout } from "./sections.logic";
@@ -175,11 +175,9 @@ export function TaskPanelHeader({
         </Badge>
       ) : null}
       <OnEpicBranchChip task={task} />
-      {task.kind === "epic" ? null : (
-        <EditingControls>
-          <RunOnChip task={task} />
-        </EditingControls>
-      )}
+      <EditingControls>
+        {task.kind === "epic" ? <EpicRunOnChip task={task} /> : <RunOnChip task={task} />}
+      </EditingControls>
       {archived ? (
         <Badge variant="warning" size="sm">
           Archived

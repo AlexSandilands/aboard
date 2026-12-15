@@ -44,7 +44,7 @@ import {
 import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
-import { useBoard, useFollowupEpicBranch, useInCloud, useSettings } from "~/state/queries";
+import { useBoard, useFollowupEpicBranch, useInCloud, useMachinePickPreview, useSettings } from "~/state/queries";
 import { useReadOnly } from "~/state/connection";
 import { useBoardPick, useDialogs, type PlanTarget } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
@@ -260,8 +260,10 @@ export function HandoffMenu({
   // A thread or session on a task a machine holds, or that a Backlog task is handed to at launch, starts on that machine:
   // its T3 Code and its CLIs (ADR 0020).
   const runOn = useRunOn(task);
-  const sessionOn = sessionMachine(runOn.placement);
   const inCloud = useInCloud();
+  // On Any machine a session goes to the machine the board would pick now; the launch picks again (ADR 0039).
+  const anyPick = useMachinePickPreview(task.id, inCloud && runOn.placement.state === "any").data;
+  const sessionOn = sessionMachine(runOn.placement, anyPick);
   // In the cloud a session starts only on that machine, which starts it by itself in tmux there.
   const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn, inCloud });
   // What custom hand-offs and the prefetch go by: the CLIs a session can start in.
@@ -319,14 +321,14 @@ export function HandoffMenu({
           <HintedItem
             icon={<T3Icon className="size-4.5 self-start sm:size-4" />}
             label="New T3 Code thread…"
-            hint={cloudThreadHint(task, runOn.project, runOn.machines)}
+            hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)}
           />
         ) : null}
         {inCloud && !sessionOn ? (
           <HintedItem
             icon={<SquareTerminalIcon className="self-start" />}
             label="New CLI session…"
-            hint={cloudThreadHint(task, runOn.project, runOn.machines)}
+            hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)}
           />
         ) : null}
         <SessionLaunchItems

@@ -143,7 +143,7 @@ const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (machine_id, board_id)
   ) STRICT;
   `,
-  // Moving a project from one board here to another (ADR 0039). Each board records its own side of a move, which is
+  // Moving a project from one board here to another (ADR 0040). Each board records its own side of a move, which is
   // what counts after a crash; this says which moves to look at.
   `
   CREATE TABLE project_moves (

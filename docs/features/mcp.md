@@ -170,8 +170,10 @@ Every tool validates its input with zod and calls a service; none holds rules of
 ([Run on](fleet.md#choosing-the-machine)). The choice is the user's, and every text says so: an agent passes on the
 machine the user named, and never picks one.
 
-- `add_to_backlog`, `create_task` and `update_task` take `machine`: a machine's name (any case) or id, or `"here"` for
-  the board's own computer, which a cloud board refuses. `update_task` takes `null` to follow the project's default. It
+- `add_to_backlog`, `create_task` and `update_task` take `machine`: a machine's name (any case) or id, `"here"` for
+  the board's own computer, which a cloud board refuses, or `"any"` ([Any machine](fleet.md#any-machine)), which only a
+  cloud board takes. `update_task` takes `null` to follow the epic's choice, then the project's default; on an epic it
+  sets where the epic's tasks run. It
   is checked before anything is saved, so a name the board doesn't know creates no task. It only saves the choice:
   unlike a pick in the task panel, it never hands the task over, and a started task refuses it. An agent on a machine
   can't set it.
@@ -180,8 +182,10 @@ machine the user named, and never picks one.
   project, its default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
   and says nothing of free slots.
 - On a cloud board, `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
-  started has no machine and no default: ask the user, with the connected machines named. Otherwise they say which
-  machine it runs on, or "Waiting for <machine>" with the reason. A project with no repository gets no hint, as no
+  started has no machine and no default: ask the user, with the connected machines named, and whether the board should
+  pick. Otherwise they say which machine it runs on, or "Waiting for <machine>" with the reason. On Any machine they say
+  so, why no machine can take it now if none can, and once it is picked, which machine and why. The Logbook says each
+  pick, go-ahead and lost pick (`machine_picked`, `machine_go_ahead`, `machine_pick_lost` in `eventText`). A project with no repository gets no hint, as no
   machine could work on it.
 
 ### Approval

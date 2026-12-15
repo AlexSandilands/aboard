@@ -88,7 +88,7 @@ export interface TaskRecord {
   integrationMergedAt: string | null;
   /** Where the task was moved to on another machine, while this copy stays archived; null otherwise. */
   movedTo: MovedTo | null;
-  /** Its number on the board it came from with its project, when it had to take another here (ADR 0039). */
+  /** Its number on the board it came from with its project, when it had to take another here (ADR 0040). */
   movedFrom: MovedFrom | null;
   /** When it went to the trash; null for a live task. Trashed tasks are hidden from every query but the trash's. */
   deletedAt: string | null;

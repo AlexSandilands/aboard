@@ -10,7 +10,7 @@ import type { SQLInputValue } from "node:sqlite";
 import type { Db } from "../db/database.ts";
 import type { ProjectRows, Row } from "./collect.ts";
 
-// What a move of a project does on the other board (ADR 0039): which number each task gets there, whether a project of
+// What a move of a project does on the other board (ADR 0040): which number each task gets there, whether a project of
 // its own is already there, and what that board lacks. Reads both databases and writes neither, so the preview and the
 // move itself, which plans again inside its transaction, get the same answer.
 

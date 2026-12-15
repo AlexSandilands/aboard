@@ -22,7 +22,7 @@ export interface ServerStore extends ServerData {
   machines: ServerMachinesRepo;
   /** Moves of a board to or from another server (ADR 0037). */
   moves: MovesRepo;
-  /** Moves of a project between two boards here (ADR 0039). */
+  /** Moves of a project between two boards here (ADR 0040). */
   projectMoves: ProjectMovesRepo;
   /** Runs `hook` after every write that has committed. */
   onWrite(hook: () => void): void;

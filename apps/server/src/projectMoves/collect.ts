@@ -3,7 +3,7 @@ import type { SQLInputValue } from "node:sqlite";
 import type { Db } from "../db/database.ts";
 import { AppError } from "../errors.ts";
 
-// Reads everything of one project that a move takes along (ADR 0039), as the database has it. What the other board does
+// Reads everything of one project that a move takes along (ADR 0040), as the database has it. What the other board does
 // with it (numbers, a project already there, switches off) is decided by `plan.ts`.
 
 /** A row as SQLite gives it: the tables a move reads hold no blobs. */

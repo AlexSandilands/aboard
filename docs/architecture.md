@@ -209,6 +209,7 @@ ORM.
 | `attention_dismissals` | Attention flags the user dismissed: task, reason key, the fingerprint of the state dismissed ([task lifecycle](features/task-lifecycle.md#dismissing-flags)) |
 | `fleet` | The machines a board is connected to: instance id, name, prefix, ordered routes and what each last said of itself ([Fleet](features/fleet.md#connecting-a-machine)). Not part of a backup; the token for each is in `machine-tokens.json` |
 | `task_holds`, `fleet_sync`, `held_edits`, `lost_holds`, `replaced_holds` | A board's side of the tasks its machines hold: which machine holds which task, how far each machine's change log is applied, the edits made here that a machine hasn't taken, and the tasks a machine lost and hasn't given up yet ([Fleet](features/fleet.md#held-tasks)). Not part of a backup |
+| `machine_picks`, `machine_uptime` | A cloud board's [Any machine](features/fleet.md#any-machine): the machine picked for each task, why, its go-ahead and the machines that dropped it; and how long each machine was online each day. Not part of a backup |
 | `working_copies`, `change_log`, `copied_projects`, `applied_edits`, `runner_state` | A runner's side: which of its task rows are held for the board or only referred to, the ordered log of every change to a held task, which repository each of its projects is, the board's edits it has dealt with, and its log's epoch and number prefix. Not part of a backup |
 | `fleet_pairing_codes`, `fleet_tokens` | A runner's pairing state: the one-time code not yet used and the paired board's token, both as SHA-256 hashes ([Fleet](features/fleet.md#pairing)). Not part of a backup |
 | `devices` | Cortex only: a credential per browser, app and machine, as a SHA-256 hash, with its kind, name and last use ([Cortex](features/cortex.md#devices)). Not part of a backup |
@@ -238,7 +239,7 @@ status, derived from its tasks but stored so lists and filters treat it like any
 
 The server also has `server.sqlite` ([Boards](features/boards.md)), with the boards list and the journal of
 project moves (`project_moves`), which a start reads to finish or undo a move a crash cut short
-([ADR 0039](decisions/0039-a-project-moves-between-boards-whole-by-a-journal.md)).
+([ADR 0040](decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md)).
 
 Where the rules live: [task lifecycle](features/task-lifecycle.md), [plans](features/plans.md),
 [local review](features/local-review.md), [labels](features/labels.md), [relations](features/relations.md), [issue import](features/issue-import.md),

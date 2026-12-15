@@ -6,7 +6,7 @@ import { handle, parseBody } from "../respond.ts";
 import { boardsOwnerOnly } from "./boards.ts";
 
 /**
- * Moving one of this board's projects to another board of the server (ADR 0039). The owner's alone, as changing boards
+ * Moving one of this board's projects to another board of the server (ADR 0040). The owner's alone, as changing boards
  * is: no agent's credential or tool does it.
  */
 export function registerProjectMoveRoutes(

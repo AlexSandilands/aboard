@@ -237,6 +237,19 @@ describe("a task a machine holds", () => {
     expect(text("released", { machine: "engine", lost: true })).toBe("took this back: engine no longer has it");
   });
 
+  it("says which machine was picked for a task on Any machine, and why", () => {
+    expect(text("machine_picked", { machine: "engine", reason: "the most free slots (3)", again: false })).toBe(
+      "picked engine: the most free slots (3)",
+    );
+    expect(
+      text("machine_picked", { machine: "devbox", reason: "the only machine that can take it", again: true }),
+    ).toBe("picked devbox instead: the only machine that can take it");
+    expect(text("machine_go_ahead", { machine: "engine" })).toBe("told engine it may start this");
+    expect(text("machine_pick_lost", { machine: "engine" })).toBe(
+      "lost contact with engine before it started this, and took it back to pick another",
+    );
+  });
+
   it("says what became of a machine that went away, in full", () => {
     expect(text("machine_disconnected", { machine: "engine", sailOff: true })).toBe(
       "lost contact with engine and turned Sail off for this",

@@ -76,6 +76,7 @@ import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
 import { createDisconnectsService } from "./disconnects.ts";
+import { createMachinePicksService } from "./machinePicks.ts";
 import type { T3ThreadUsage } from "../integrations/t3Usage.ts";
 import { createSuggestionsService } from "./suggestions.ts";
 import { createTemplatesService } from "./templates.ts";
@@ -164,7 +165,7 @@ export interface ServiceDeps {
     wrongCodes: FailureLimit;
     /** The server's machines, which work for every board here (ADR 0038). */
     machines?: Pick<SharedMachines, "changedOn" | "ready" | "limitsOf" | "setTotals">;
-    /** Moves of projects between the boards here: where a task that went is now (ADR 0039). */
+    /** Moves of projects between the boards here: where a task that went is now (ADR 0040). */
     projectMoves?: () => Pick<ProjectMoves, "whereIs">;
   };
   /** On a runner with a store for each of several boards: what the other stores use of the machine (ADR 0038). */
@@ -480,7 +481,12 @@ export function createServices(deps: ServiceDeps): Services {
       takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
     approvals,
-    disconnects: createDisconnectsService(core, { tasks: () => all!.tasks }),
+    disconnects: createDisconnectsService(core, {
+      tasks: () => all!.tasks,
+      holds: () => all!.holds,
+      machinePicks: () => all!.machinePicks,
+    }),
+    machinePicks: createMachinePicksService(core),
     replacements: createReplacementsService(core, {
       devices,
       joinCodes,

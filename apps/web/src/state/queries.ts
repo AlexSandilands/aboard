@@ -33,6 +33,7 @@ import {
   type StatsPeriod,
   type StatsResponse,
   type ProviderLimitsResponse,
+  type MachinePick,
   type SessionLaunchOptions,
   type MoveCheck,
   type T3LaunchOptions,
@@ -109,6 +110,8 @@ export const queryKeys = {
   agentModels: ["agentModels"] as const,
   userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,
   sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
+  /** Where a task on Any machine would go if it started now (`["machinePick", taskId]`). */
+  machinePick: (taskId: string) => ["machinePick", taskId] as const,
   prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
   mergeWarning: (linkId: string) => ["mergeWarning", linkId] as const,
   templates: ["templates"] as const,
@@ -707,6 +710,25 @@ const sessionLaunchOptionsQuery = (taskId: string, handoffId?: string | null, on
 });
 
 /**
+ * Where a cloud board's task on Any machine would go if it started now, or why no machine can take it
+ * (fleet.md#any-machine). Machines' readings come with their heartbeat, not as events, so it is read again each minute
+ * while shown.
+ */
+export function useMachinePickPreview(taskId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.machinePick(taskId),
+    queryFn: ({ signal }) =>
+      api<{ pick: MachinePick | null }>(`/api/tasks/${encodeURIComponent(taskId)}/machine-pick`, { signal }).then(
+        (r) => r.pick,
+      ),
+    enabled,
+    staleTime: 15_000,
+    refetchInterval: enabled ? 60_000 : false,
+    retry: false,
+  });
+}
+
+/**
  * CLIs, branches and the tier's models for the new-session dialog. Cached briefly like T3's (see
  * usePrefetchSessionLaunchOptions) but always refreshed when the dialog opens.
  */
@@ -933,6 +955,8 @@ export function useBoardEvents() {
       // A machine was added, changed or removed, or its connection or install moved on.
       if (event.type === "fleet.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
+        // What a task on Any machine would pick follows the machines.
+        void queryClient.invalidateQueries({ queryKey: ["machinePick"] });
         // A machine connecting or dropping changes what Sail settings say of it.
         void queryClient.invalidateQueries({ queryKey: [...queryKeys.sail, "fleet"] });
       }

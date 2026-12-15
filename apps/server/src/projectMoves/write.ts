@@ -6,7 +6,7 @@ import type { CrossLink, MovedTable, ProjectRows, Row } from "./collect.ts";
 import { MOVED_TABLES } from "./collect.ts";
 import type { MovePlan } from "./plan.ts";
 
-// The two writes of a move (ADR 0039), each one transaction the caller opens: the project onto the other board with its
+// The two writes of a move (ADR 0040), each one transaction the caller opens: the project onto the other board with its
 // record of the move, then off the board it leaves with the pointers. Rows go in as the database has them, with only
 // what the other board needs changed.
 

@@ -474,6 +474,11 @@ export const HandOverRequest = z.object({
   approval: CopiedApproval.nullable().optional(),
   /** Set when the task is taken over from another machine (the `reassign` capability). */
   fork: HandoverFork.optional(),
+  /**
+   * The board picked this machine for a task on Any machine (ADR 0039): it asks the board for the go-ahead (`goAhead`)
+   * before it first starts the task, and starts nothing on it without one.
+   */
+  goAhead: z.boolean().optional(),
 });
 export type HandOverRequest = z.infer<typeof HandOverRequest>;
 
@@ -543,7 +548,7 @@ export const LogPosition = z.object({ head: z.number().int().nonnegative() });
 export type LogPosition = z.infer<typeof LogPosition>;
 
 /** What a runner may ask of its board, carried back on the board's own poll, also over a connection the runner opened. */
-export const BridgeRequestMethod = z.enum(["allocateNumber", "callTool", "callRunTool", "findRunPr"]);
+export const BridgeRequestMethod = z.enum(["allocateNumber", "callTool", "callRunTool", "findRunPr", "goAhead"]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
 
 export const BridgeRequest = z.object({
@@ -561,6 +566,14 @@ export const BridgeReply = z.object({
   error: z.string().optional(),
 });
 export type BridgeReply = z.infer<typeof BridgeReply>;
+
+/** Whether the machine may first start a task the board picked it for (ADR 0039). */
+export const GoAheadParams = z.object({ taskId: z.string() });
+export type GoAheadParams = z.infer<typeof GoAheadParams>;
+
+/** The board's answer: yes while the machine still holds the task, else no with why. */
+export const GoAheadReply = z.object({ given: z.boolean(), why: z.string().optional() });
+export type GoAheadReply = z.infer<typeof GoAheadReply>;
 
 /** A tool call a runner passes to its board, for a task it doesn't hold. */
 export const CallToolParams = z.object({

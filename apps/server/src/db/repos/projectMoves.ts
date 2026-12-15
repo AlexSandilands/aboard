@@ -1,6 +1,6 @@
 import type { Sql } from "./sql.ts";
 
-/** The server's journal of a move of a project between two of its boards (ADR 0039). */
+/** The server's journal of a move of a project between two of its boards (ADR 0040). */
 export interface ProjectMoveRecord {
   id: string;
   projectId: string;

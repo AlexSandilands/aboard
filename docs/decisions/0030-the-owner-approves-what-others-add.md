@@ -1,7 +1,8 @@
 # 0030 On a cloud board nothing starts on a task the owner hasn't approved
 
 Status: Accepted. Amended by [0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md): the tasks of a board
-the owner moves to the cloud count as approved by the move.
+the owner moves to the cloud count as approved by the move. Amended by
+[0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md): Any machine is approved as a machine is.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
 
@@ -56,3 +57,10 @@ the same agent that read it. The actor name an agent gives is free text, so it p
 Agents may write a custom automation on a cloud board, which was refused. It is held to the same yes as a task
 ([0032](0032-work-without-a-task-runs-on-the-projects-machine.md)): saved off, switched on by the owner or through the
 connector, for the version that was read. An agent automation still acts on no task that isn't approved.
+
+## Amendment: Any machine (#362)
+
+The machine in what is approved is the choice, which may be **Any machine**, from the task, its epic or its project
+([0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md)). The machine the board picks when the task
+goes, and the one it picks after losing the first, are not a change: the owner approved letting the board pick. A change
+of the choice at any of the three by anyone but the owner takes the approval back, as a change of machine does.

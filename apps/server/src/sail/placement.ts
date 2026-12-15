@@ -7,6 +7,7 @@ import {
   SAIL_TASK_SESSIONS,
   customAutomationId,
   type CustomAutomation,
+  type MachinePick,
   type RunMachine,
 } from "@repo/contracts";
 import type { BridgeChannel } from "../integrations/fleet/bridgeChannel.ts";
@@ -63,6 +64,11 @@ export interface Placement {
    * another machine. A cloud server's: a board at home may be off when the machine has room, so it hands over all.
    */
   handsOverByRoom?: boolean;
+  /**
+   * On Any machine (ADR 0039): the machine the board would pick for the task now, `roomOf` saying how many more tasks
+   * each can still be given this pass; null when none can take it. A cloud server's.
+   */
+  picksFor?(taskId: string, roomOf: (machineId: string) => number): string | null;
 }
 
 /** Orchestrate's shortest interval: the board is away for the standby no sooner than this many of them. */
@@ -172,8 +178,17 @@ export function cloudPlacement(
     services: () => Services;
     /** Whether the machine can do the automation's work in the project now (`machineWorkWait`). */
     takesWork: (machineId: string, projectId: string, needsAgent: boolean) => boolean;
+    /** The machine for a task on Any machine now (integrations/fleet/picking.ts). */
+    pick?: (taskId: string, roomOf?: (machineId: string) => number) => MachinePick;
   },
 ): Placement {
+  /** On Any machine with no machine picked yet: the start picks one, and hands the task to it. */
+  const toPick = (taskId: string): boolean => {
+    const s = deps.services();
+    if (!deps.pick || s.holds.get(taskId)) return false;
+    const where = taskRunsOn(s, taskId);
+    return where.any && where.machineId === null;
+  };
   /** The machine work no machine holds a task for is sent to; undefined for what isn't sent, null without a machine. */
   const destination = (candidate: Candidate, automation: Automation): RunMachine | null | undefined => {
     const s = deps.services();
@@ -189,6 +204,8 @@ export function cloudPlacement(
   return {
     ...onBoard,
     handsOverByRoom: true,
+    handsOver: (taskId) => onBoard.handsOver?.(taskId) === true || toPick(taskId),
+    ...(deps.pick ? { picksFor: (taskId, roomOf) => deps.pick!(taskId, roomOf).machineId } : {}),
     runsHere(automation) {
       const custom = customOf(deps.services(), automation.key);
       // A schedule is a machine's own to keep: it runs while this server is out of reach.

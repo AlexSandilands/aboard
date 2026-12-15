@@ -81,7 +81,7 @@ export interface BoardScope extends ServerData {
   machines: SharedMachines;
   /** Moves of a board between this server and another (ADR 0037). */
   moves: () => BoardMoves;
-  /** Moves of a project from one board here to another (ADR 0039). */
+  /** Moves of a project from one board here to another (ADR 0040). */
   projectMoves: () => ProjectMoves;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;

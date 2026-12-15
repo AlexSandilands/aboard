@@ -1,6 +1,8 @@
 # 0028 A lost machine's tasks wait for the user, and go on elsewhere on a branch of their own
 
-Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for a machine that is replaced by a new install
+Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for a machine that is replaced by a new install,
+and by [0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md) for a cloud board's task on Any machine that
+hasn't started
 
 Builds on [0016](0016-held-tasks-single-writer.md) and [0027](0027-runners-connect-outward.md), which left open when a
 machine counts as disconnected. Amends 0016: what a machine logs for a task it no longer holds was skipped; it is now
@@ -56,3 +58,11 @@ The outline was decided on #347, with the same rules for a board at home and a c
 | Drop late changes, as before | The handover note and the findings of hours of work would be gone |
 | The new machine goes on on the same branch | The old one may still push there, and one of them would have to force |
 | Delete the old branch, or close its pull request | The old machine may have commits for it that nobody has seen |
+
+## Amendment: a task on Any machine that hasn't started (#362)
+
+On a cloud board, a task set to run on Any machine that its machine hasn't had the go-ahead to start is taken back at the
+five minutes and picked for again, with its Sail flag as it was
+([0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md)). Nothing can have started on it: the machine
+asks the board before the first start, and the board says yes or takes it back, never both. Every other task, and one
+that got its go-ahead, is flagged and has Sail turned off as above.

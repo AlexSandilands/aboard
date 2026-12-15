@@ -1,4 +1,4 @@
-// What a move of a project to another board (ADR 0039) does with each table of a board. Every table is in this list: a
+// What a move of a project to another board (ADR 0040) does with each table of a board. Every table is in this list: a
 // test fails for one that isn't, so a new table is sorted when it is made.
 
 export type TableRule =
@@ -57,6 +57,10 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   applied_edits: "stays",
   copied_projects: "stays",
   runner_state: "stays",
+  // A cloud board's Any machine (ADR 0039): its own pick for a task is of no use to the other board, which picks again
+  // when the task next starts (deleting the task drops it, as a transfer does); and each machine's time online here.
+  machine_picks: "stays",
+  machine_uptime: "stays",
   // Moves through a git backup: what this board's folder in the repository says, read by other machines.
   task_transfers: "stays",
   applied_transfers: "stays",

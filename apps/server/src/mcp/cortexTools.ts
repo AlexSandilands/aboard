@@ -12,10 +12,12 @@ export const CORTEX_INSTRUCTIONS =
   "project with `repository`, the address of its git remote (`git remote get-url origin`, or " +
   '"github.com/owner/repo"), wherever a tool says to pass workspacePath: a workspacePath alone is refused. Each ' +
   "repository is one project here.\n" +
-  "- This board runs nothing itself: every task runs on one of the user's machines, the one set on the task or its " +
-  "project's default, and nowhere else. A task with neither stays in Planned. When a result says a task has no " +
-  "machine, ask the user which one it should run on and set it with update_task(machine); never choose for them, even " +
-  "when only one is connected. The machine can change until the task starts.\n" +
+  "- This board runs nothing itself: every task runs on one of the user's machines, the one set on the task, its epic " +
+  "or its project, and nowhere else. A task with none stays in Planned. Set to Any machine, the board picks a ready " +
+  "machine with room as the task starts, and get_task says which and why. When a result says a task has no " +
+  "machine, ask the user which one it should run on, or whether the board should pick (Any machine), and set it with " +
+  'update_task(machine: "<name>" or "any"); never choose for them, even when only one is connected. The machine can ' +
+  "change until the task starts.\n" +
   "- Nothing starts on a task here until the user has approved it. A task they create on the board is approved; any other, " +
   'yours included, says "Approval: needed" until they start a thread on it from its hand-off menu on the board, or tell their connector yes. Create ' +
   'tasks freely, and pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +

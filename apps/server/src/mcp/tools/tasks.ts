@@ -149,7 +149,7 @@ function templateFor(
 function newTaskMachine(ctx: AppContext, args: { machine?: string | undefined; manual?: boolean | undefined }) {
   if (!args.machine) return null;
   if (args.manual) throw new AppError("VALIDATION", "A manual task is a person's to do, so no machine runs it.");
-  return machineRef(ctx, args.machine);
+  return machineRef(ctx, args.machine, { any: true });
 }
 
 /**
@@ -567,7 +567,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         machine: machineField
           .nullable()
           .optional()
-          .describe(`${machineField.description} null follows the project's default. Only until the task starts.`),
+          .describe(
+            `${machineField.description} null follows the epic's choice, then the project's default. Only until the task starts.`,
+          ),
         dueDate: dueDateField.nullable().optional(),
         epic: epicField.nullable().optional().describe('The epic to put it in ("#12"); null takes it out.'),
         addBlockedBy: blockedByField.optional().describe("Tasks to add as blockers of this one."),
@@ -582,7 +584,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         if (args.delivery !== undefined && services.tasks.summary(id).kind !== "epic") {
           throw new AppError("VALIDATION", "delivery is set on an epic, not on a task: pass the epic.");
         }
-        const runOn = args.machine == null ? args.machine : machineRef(ctx, args.machine);
+        const runOn = args.machine == null ? args.machine : machineRef(ctx, args.machine, { any: true });
         const moveRef = {
           projectId: args.moveToProjectId,
           workspacePath: args.moveToWorkspacePath,

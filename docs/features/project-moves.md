@@ -5,7 +5,7 @@ Board task: #E4.
 A server holds several boards ([Boards](boards.md)). Moving a project takes it, with all of its tasks and everything they
 have, to another board of the same server, or to a new board made for it. It is for splitting one board into several,
 such as a personal board and a work board. The board it leaves keeps only a pointer for each task, so old numbers and
-links still lead to the task. The rules are in [ADR 0039](../decisions/0039-a-project-moves-between-boards-whole-by-a-journal.md).
+links still lead to the task. The rules are in [ADR 0040](../decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md).
 
 Moving between a computer and Cortex isn't done here. Move the project to a new board first, then move that board with
 [Moving a board](board-moves.md).
