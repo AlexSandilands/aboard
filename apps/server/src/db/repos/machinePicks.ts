@@ -63,5 +63,3 @@ export function createMachinePicksRepo(sql: Sql) {
     },
   };
 }
-
-export type MachinePicksRepo = ReturnType<typeof createMachinePicksRepo>;

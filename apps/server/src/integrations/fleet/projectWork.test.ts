@@ -1,4 +1,6 @@
 import {
+  ANY_MACHINE,
+  ANY_MACHINE_IS_FOR_TASKS,
   CustomAction,
   customAutomationKey,
   SAIL_REVIEW_PRS,
@@ -261,6 +263,16 @@ describe("a scheduled automation of a cloud server", () => {
     expect(
       sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id }),
     ).toMatchObject({ machineId: null, wait: { reason: "no-machine", detail: "Choose a machine" } });
+  });
+
+  it("waits for a machine of its own in a project whose tasks run on any machine", async () => {
+    const { board, project, runOn, automation, sync } = await setup();
+    runOn(ANY_MACHINE);
+    const { key } = automation("Nightly", HOURLY, SHELL);
+    await sync();
+    expect(
+      sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id }),
+    ).toMatchObject({ machineId: null, wait: { reason: "no-machine", detail: ANY_MACHINE_IS_FOR_TASKS } });
   });
 
   it("gives a machine nothing of a project with no repository, even with the machine picked", async () => {
