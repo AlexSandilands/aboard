@@ -2,6 +2,8 @@ import {
   APP_SIGN_IN_PATH,
   APP_SIGN_IN_TOKEN_PATH,
   FLEET_JOIN_PATH,
+  MOVE_ALLOW_PATH,
+  MOVE_KEY_PATH,
   SESSION_PATH,
   SIGN_IN_CALLBACK_PATH,
   SIGN_IN_PAGE_PATH,
@@ -21,6 +23,7 @@ import { deviceOf, setCaller } from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
 import { readForwarding } from "./proxy.ts";
 import { isConnectPath, resourceMetadataPath, resourceOpens } from "./connectPaths.ts";
+import { isMoveApiPath } from "./movePaths.ts";
 import type { ConnectorAccess } from "../services/connectorAccess.ts";
 
 export const SIGNED_OUT_PATH = "/auth/signed-out";
@@ -39,10 +42,14 @@ const OPEN_PATHS = new Set([
   APP_SIGN_IN_TOKEN_PATH,
   // A machine swaps its join code for a credential there (ADR 0031). The route refuses a browser.
   FLEET_JOIN_PATH,
+  // Moving a board (ADR 0037): the question checks the owner's browser itself, and the computer has no key yet when it
+  // trades its code.
+  MOVE_ALLOW_PATH,
+  MOVE_KEY_PATH,
 ]);
 
 /** Paths a program calls, which get a 401 to act on. Anything else a browser opens is a page: it goes to sign in. */
-const isProgramPath = (path: string) => /^\/(?:api|mcp|events|fleet|machine|auth)(?:\/|$)/.test(path);
+const isProgramPath = (path: string) => /^\/(?:api|mcp|events|fleet|machine|auth|moves)(?:\/|$)/.test(path);
 
 /** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
 const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;
@@ -168,7 +175,8 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
       return forbidden(c, "Forbidden origin");
     }
     // An app connecting by signing in (ADR 0035) has no credential until it is done.
-    if (OPEN_PATHS.has(path) || isConnectPath(path)) {
+    // The move API takes no device's credential at all: each call has the key of its move, which the route checks.
+    if (OPEN_PATHS.has(path) || isConnectPath(path) || isMoveApiPath(path)) {
       setCaller(c, { device: null, address });
       return withHeaders(c, next, origin);
     }

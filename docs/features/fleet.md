@@ -1014,6 +1014,9 @@ an older runner ignores it. What was last sent is kept per machine version, so a
 updated. An epic's own Sail switches go with its row when the last held task leaves it, so the runner applies the
 config it was last sent again (`runnerSail.reapply`) whenever a task comes into an epic.
 
+A board can't be [moved](board-moves.md) while a machine holds one of its tasks: the move names the machine, and the
+owner takes the task back first. Machines aren't moved with a board; they are added to the new board again.
+
 ### The change log
 
 On a runner, every write that touches a held task appends one entry to `change_log` before it commits

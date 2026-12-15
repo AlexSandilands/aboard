@@ -90,6 +90,10 @@ failure. They are in a folder beside the database's, `<ABOARD_BUCKET_PATH>-image
 - **A deleted image** stays in the bucket for seven days, as far back as the database there can be taken, so a board from
   before the deletion finds it.
 
+
+A [move](board-moves.md) carries each image by itself, checked against its SHA-256 on the side that receives it, so
+the new board on Cortex has them in its bucket too. An image with a row and no file isn't moved; the preview counts it.
+
 ## Backup
 
 The rows go in the task's JSON (`task_attachments`); the files are copied next to the JSON as
