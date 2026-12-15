@@ -12,15 +12,16 @@ import {
   type DesktopUpdateMode,
   type DesktopUpdateState,
   type GitHubRepository,
+  type ServerRole,
 } from "@repo/contracts";
 
 /**
- * True when a `/api/health` body comes from our board server, not some other app holding the port. A runner (the
- * headless server for another machine) is ours too, but has no board to show.
+ * True when a `/api/health` body comes from our server in `role`, not some other app holding the port: by default a
+ * board, which the app shows. A runner or a Cortex is ours too, but isn't the board the app would attach to.
  */
-export function isOwnHealth(body: unknown): boolean {
+export function isOwnHealth(body: unknown, role: ServerRole = "board"): boolean {
   const parsed = Health.safeParse(body);
-  return parsed.success && parsed.data.id === BRAND.id && parsed.data.role === "board";
+  return parsed.success && parsed.data.id === BRAND.id && parsed.data.role === role;
 }
 
 const DESKTOP_THEMES = new Set<unknown>(["light", "dark", "system"] satisfies DesktopTheme[]);

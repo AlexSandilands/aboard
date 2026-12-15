@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, DEFAULT_SERVER_PORT, brandEnv } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { boardUrlOf, defaultHomeDir, loadConfig } from "./config.ts";
+import { boardUrlOf, defaultHomeDir, loadConfig, serviceConfigs } from "./config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -286,5 +286,37 @@ describe("a cloud server's sign-in", () => {
     expect(() => cortex({ TOKEN: "secret" })).toThrow(brandEnv("TOKEN"));
     expect(loadConfig(env({ [brandEnv("TOKEN")]: "secret" }))).toMatchObject({ token: "secret" });
     expect(loadConfig(env()).signIn).toBeUndefined();
+  });
+});
+
+describe("the background service's servers", () => {
+  it("runs this computer's Cortex with local sign-in and the service runner's data dir and port, whatever is set", () => {
+    const base = env({
+      [brandEnv("PORT")]: "4400",
+      [brandEnv("CORTEX_PORT")]: "4500",
+      [brandEnv("CORTEX_HOME")]: mkdtempSync(join(tmpdir(), `${BRAND.id}-config-cortex-`)),
+      // An unset SIGN_IN would be WorkOS, which wouldn't start: the service never leaves it to that.
+      [brandEnv("SIGN_IN")]: "workos",
+      [brandEnv("LOCAL_RUNNER")]: "off",
+      [brandEnv("ROLE")]: "board",
+    });
+    dirs.push(base[brandEnv("CORTEX_HOME")]!);
+    const { runner, server, cortex } = serviceConfigs(base);
+    expect(runner).toMatchObject({ role: "runner", port: 4400, homeDir: base[brandEnv("HOME")] });
+    expect(server().role).toBe("board");
+    const local = cortex();
+    expect(local).toMatchObject({ role: "cortex", port: 4500, homeDir: base[brandEnv("CORTEX_HOME")] });
+    expect(local.signIn?.provider.kind).toBe("local");
+    expect(local.localRunner).toMatchObject({ homeDir: runner.homeDir, port: 4400 });
+    // A proxy is still refused: local sign-in can't see past one.
+    expect(() => serviceConfigs({ ...base, [brandEnv("PROXY")]: "tailscale" }).cortex()).toThrow(
+      /SIGN_IN=local lets in whoever is on this computer/,
+    );
+  });
+
+  it("gives Cortex its own default port, not the runner's", () => {
+    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-config-cortex-`));
+    dirs.push(home);
+    expect(serviceConfigs(env({ [brandEnv("CORTEX_HOME")]: home })).cortex().port).toBe(DEFAULT_CORTEX_PORT);
   });
 });

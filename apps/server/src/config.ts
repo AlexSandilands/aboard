@@ -10,6 +10,7 @@ import {
   DEFAULT_SERVER_PORT,
   ServerRole,
   brandEnv,
+  localCortexEnv,
 } from "@repo/contracts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
@@ -297,22 +298,32 @@ function cloudHomes(homeDir: string): LocalHomes {
 }
 
 /**
- * The configs of the two servers of a machine's background service (service/supervisor.ts). The runner's are the ones it
- * has on its own, so an install from before the service held both carries on. The board's have names of their own, and
- * its folder is made only once it is switched on.
+ * The configs of the servers of a machine's background service (service/supervisor.ts). The runner's are the ones it
+ * has on its own, so an install from before the service held more carries on. The board's and Cortex's have names of
+ * their own, and their folders are made only once they are switched on.
+ *
+ * Cortex here is this computer's (ADR 0041): `local` sign-in, whatever the environment says, as choosing to run it on
+ * this computer is what chooses `local`; and this computer's runner inside it, on the runner's own data dir and port, the
+ * ones the service's runner would have.
  */
-export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): { runner: Config; server: () => Config } {
+export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): {
+  runner: Config;
+  server: () => Config;
+  cortex: () => Config;
+} {
   const { [brandEnv("ROLE")]: _role, ...shared } = env;
-  const named = (name: string) => env[brandEnv(`BOARD_${name}`)];
+  const named = (prefix: string, name: string) => env[brandEnv(`${prefix}_${name}`)];
+  const runner = loadConfig(shared, ["--runner"]);
   return {
-    runner: loadConfig(shared, ["--runner"]),
+    runner,
     server: () =>
       loadConfig({
         ...shared,
-        [brandEnv("HOME")]: named("HOME"),
-        [brandEnv("PORT")]: named("PORT"),
-        [brandEnv("BIND")]: named("BIND"),
+        [brandEnv("HOME")]: named("BOARD", "HOME"),
+        [brandEnv("PORT")]: named("BOARD", "PORT"),
+        [brandEnv("BIND")]: named("BOARD", "BIND"),
       }),
+    cortex: () => loadConfig(localCortexEnv(shared, { home: runner.homeDir, port: runner.port })),
   };
 }
 
