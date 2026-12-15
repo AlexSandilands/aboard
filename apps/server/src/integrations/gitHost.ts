@@ -437,6 +437,33 @@ export interface MergeTarget {
   squashMessage?: CommitMessage;
 }
 
+/** A branch `ensureBranch` made, or found already there. */
+export interface HostBranch {
+  branch: string;
+  /** The repository's default branch, which a new branch starts from. */
+  defaultBranch: string;
+  /** False when the host already had the branch (switching back and forth, or a branch made by hand). */
+  created: boolean;
+}
+
+/**
+ * Why git wouldn't take `name` as a branch (`git check-ref-format --branch`, in short), or null when it would. Checked
+ * before a host is asked, so a bad name gets git's reason rather than the host's.
+ */
+export function branchNameProblem(name: string): string | null {
+  if (name === "" || name === "@") return "it is empty";
+  if (name.startsWith("-")) return "it starts with a dash";
+  // oxlint-disable-next-line no-control-regex -- git refuses control characters in a ref
+  if (/[\x00-\x20\x7f~^:?*[\\]/.test(name)) return "it has a space or one of ~ ^ : ? * [ \\";
+  if (name.includes("..") || name.includes("@{")) return "it has .. or @{";
+  if (name.startsWith("/") || name.endsWith("/") || name.includes("//")) return "it has an empty part between slashes";
+  if (name.endsWith(".")) return "it ends with a dot";
+  if (name.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"))) {
+    return "a part starts with a dot or ends with .lock";
+  }
+  return null;
+}
+
 /** The commands an agent fixing a PR runs to read it and reply on it, in the host's own CLI. */
 export interface PrAgentHints {
   /** Lists the PR's checks. */
@@ -587,6 +614,13 @@ export interface GitHost extends GitHostReads, GitHostCi {
    * carries on from. The open one from `head` into that base when there is one. `ref` itself is left as it is.
    */
   continuePr(ref: PrRef, head: string): Promise<{ number: number; url: string; created: boolean }>;
+  /**
+   * Makes `branch` on the host from the newest commit on the repository's default branch, where there is no checkout
+   * to push it from (an epic's integration branch on a cloud server). An existing branch is used as it is, never moved,
+   * also when someone makes it at the same moment; the default branch itself and names git refuses are refused. Throws
+   * AppError.
+   */
+  ensureBranch(at: RepoAt, branch: string): Promise<HostBranch>;
   /** Replaces a PR's description. Throws AppError. */
   setPrBody(ref: PrRef, body: string): Promise<void>;
   /** The URLs of an issue's sub-issues, in the host's order; none for an issue without any. */

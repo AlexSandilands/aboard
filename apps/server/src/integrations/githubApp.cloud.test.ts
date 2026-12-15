@@ -17,12 +17,14 @@ const never = (): never => {
 };
 
 /** GitHub with the app made, and its API answered by the fake that holds the PRs. */
-function cloud(opts: { issue?: (url: string) => Response } = {}) {
+function cloud(opts: { issue?: (url: string) => Response; down?: () => boolean } = {}) {
   const gh = createFakeGithub();
   const api: FetchFn = (url, init) =>
-    url.endsWith("/graphql")
-      ? gh.fetch(url, init)
-      : Promise.resolve(opts.issue?.(url) ?? Response.json({}, { status: 404 }));
+    opts.down?.()
+      ? Promise.reject(new TypeError("fetch failed"))
+      : url.endsWith("/graphql")
+        ? gh.fetch(url, init)
+        : Promise.resolve(opts.issue?.(url) ?? Response.json({}, { status: 404 }));
   const github = createFakeGithubApp({ owner: "Kay", api });
   const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
   const project = h.services.projects.create({ title: "Board", repository: "github.com/kay/board" });
@@ -228,5 +230,103 @@ describe("a cloud server's writes and imports", () => {
     const h = createTestHarness();
     expect(h.integrations.githubApp).toBeNull();
     expect(h.integrations.gitHostStatuses()[0]?.kind).toBe("github");
+  });
+});
+
+describe("an epic's integration branch on a cloud server", () => {
+  const setUp = () => {
+    const c = cloud();
+    const epic = c.h.services.tasks.create({ title: "Checkout", projectId: c.task.projectId, kind: "epic" });
+    const switchIt = () => c.h.integrations.setEpicDelivery(epic.id, "integration", "user");
+    const delivery = () => c.h.services.tasks.summary(epic.id);
+    return { ...c, epic, switchIt, delivery };
+  };
+
+  it("makes the branch on GitHub with the app, from the default branch, and switches", async () => {
+    const { gh, github, h, connect, epic, switchIt, delivery } = setUp();
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    const branch = `epic/${epic.number}-checkout`;
+    expect(await switchIt()).toMatchObject({ delivery: "integration", integrationBranch: branch });
+    expect(gh.mutations).toEqual([
+      {
+        operation: "CreateRef",
+        input: { repositoryId: "R_kay/board", name: `refs/heads/${branch}`, oid: "oid-kay/board-main" },
+      },
+    ]);
+    // Its tasks carry the branch, which a machine starts them from as it does at home (sail/runner.test.ts).
+    const child = h.services.tasks.create({ title: "Pay", projectId: epic.projectId, epicId: epic.id });
+    expect(h.services.tasks.summary(child.id).integrationBranch).toBe(branch);
+    // Back to main and on again: the branch is there, and used as it is.
+    gh.branches.get("kay/board")!.set(branch, "moved-on");
+    await h.integrations.setEpicDelivery(epic.id, "main", "user");
+    expect(delivery()).toMatchObject({ delivery: "main" });
+    expect(await switchIt()).toMatchObject({ delivery: "integration", integrationBranch: branch });
+    expect(gh.mutations).toHaveLength(1);
+    expect(gh.branches.get("kay/board")!.get(branch)).toBe("moved-on");
+  });
+
+  it("uses a branch already on GitHub as it is", async () => {
+    const { gh, github, connect, epic, switchIt } = setUp();
+    const branch = `epic/${epic.number}-checkout`;
+    gh.branches.set(
+      "kay/board",
+      new Map([
+        ["main", "m"],
+        [branch, "theirs"],
+      ]),
+    );
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    expect(await switchIt()).toMatchObject({ delivery: "integration", integrationBranch: branch });
+    expect(gh.mutations).toEqual([]);
+    expect(gh.branches.get("kay/board")!.get(branch)).toBe("theirs");
+  });
+
+  it("says why it can't, and leaves the delivery as it was", async () => {
+    const { gh, github, h, connect, epic, switchIt, delivery } = setUp();
+    const refused = async (message: string | RegExp) => {
+      await expect(switchIt()).rejects.toThrow(message);
+      expect(delivery()).toMatchObject({ delivery: epic.delivery, integrationBranch: null });
+    };
+    await refused("GitHub isn't connected to this server: connect it in Settings, under GitHub");
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    gh.branches.set("kay/board", new Map());
+    await refused(/kay\/board is empty/);
+    gh.branches.delete("kay/board");
+    gh.failNextMutation("Repository rule violations found\n\nCannot create ref due to creations being restricted.");
+    await refused(/creations being restricted/);
+
+    const elsewhere = h.services.projects.create({ title: "Notes" });
+    const notes = h.services.tasks.create({ title: "Notes epic", projectId: elsewhere.id, kind: "epic" });
+    await expect(h.integrations.setEpicDelivery(notes.id, "integration", "user")).rejects.toThrow(
+      "Notes has no repository address",
+    );
+  });
+
+  it("says to install the app on the repository", async () => {
+    const { github, connect, switchIt, delivery } = setUp();
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["other"] });
+    await expect(switchIt()).rejects.toThrow(
+      /Couldn't make the epic's branch epic\/\d+-checkout: .*isn't installed on kay\/board: install it from Settings/,
+    );
+    expect(delivery().integrationBranch).toBeNull();
+  });
+
+  it("says when GitHub can't be reached", async () => {
+    let down = false;
+    const c = cloud({ down: () => down });
+    await c.connect();
+    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
+    const epic = c.h.services.tasks.create({ title: "Checkout", projectId: c.task.projectId, kind: "epic" });
+    // A token made while GitHub answered, then the network goes.
+    await c.h.integrations.githubApp!.tokens.get("github.com", "kay/board");
+    down = true;
+    await expect(c.h.integrations.setEpicDelivery(epic.id, "integration", "user")).rejects.toThrow(
+      /Couldn't make the epic's branch .*: Could not reach GitHub at github.com/,
+    );
+    expect(c.h.services.tasks.summary(epic.id).integrationBranch).toBeNull();
   });
 });

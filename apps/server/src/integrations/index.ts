@@ -12,6 +12,7 @@ import {
   providerActive,
   taskLabel,
   epicBranchName,
+  repositoryAt,
   planningSessionLabel,
   type SailRun,
   type StartSessionInput,
@@ -51,6 +52,7 @@ import { createBackupSetup } from "./backupSetup.ts";
 import { createBackupKeys, createCloudBackup, type CloudBackup } from "./cloudBackup.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
+import { toAppError } from "./gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues, type GitHostActions } from "./gitHosts.ts";
 import { createGithubApp, githubAppLogin, githubRepositories } from "./githubApp.ts";
 import { createGithubHost } from "./githubHost.ts";
@@ -1229,17 +1231,40 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // Already on it: nothing to make. A branch kept from an earlier switch is used again.
       if (epic.delivery === "integration" && epic.integrationBranch) return s.tasks.detail(epicId);
       const project = s.projects.get(epic.projectId);
+      const branch = epicBranchName(epic);
+      const couldnt = `Couldn't make the epic's branch ${branch}: `;
+      const failed = (error: unknown) =>
+        error instanceof AppError
+          ? new AppError(error.code, `${couldnt}${error.message}`, error.details)
+          : toAppError(error, couldnt);
+      // A cloud server has no folder to push from: it makes the branch on the host, with its GitHub App (ADR 0034).
+      if (isCortex) {
+        const at = project.repository ? repositoryAt(project.repository) : null;
+        if (!at) {
+          throw new AppError(
+            "VALIDATION",
+            `${project.title} has no repository address, so there is no repository to make the epic's branch in`,
+          );
+        }
+        const host = await hosts.resolve(at.host);
+        if (!host) throw new AppError("VALIDATION", `No git host this server knows serves ${at.host}`);
+        try {
+          await host.ensureBranch(at, branch);
+        } catch (error) {
+          throw failed(error);
+        }
+        return s.tasks.setDelivery(epicId, "integration", branch, actor);
+      }
       if (!project.workspaceRoot) {
         throw new AppError(
           "VALIDATION",
           `${project.title} has no workspace folder, so there is no repository to make the epic's branch in`,
         );
       }
-      const branch = epicBranchName(epic);
       try {
         await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, project.workspaceRoot, branch);
       } catch (error) {
-        throw new AppError("VALIDATION", `Couldn't make the epic's branch ${branch}: ${messageOf(error)}`);
+        throw new AppError("VALIDATION", `${couldnt}${messageOf(error)}`);
       }
       return s.tasks.setDelivery(epicId, "integration", branch, actor);
     },
