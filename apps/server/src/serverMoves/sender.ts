@@ -686,6 +686,47 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
   }
 
+  /**
+   * The owner cancels after the commit: only once the new Cortex has had its time to start and doesn't answer, and never
+   * once it confirmed. Until then the move carries on by itself; after that the owner chooses to run the server here
+   * again, knowing the new one may still come up on its copy.
+   */
+  async function takeBack(id: string): Promise<ServerMoveView> {
+    const move = recordOf(id);
+    const data = dataOf(move);
+    if (data.confirmed) throw new AppError("CONFLICT", "The server runs at the new address now: roll back instead");
+    if (Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) {
+      throw new AppError(
+        "CONFLICT",
+        "The new Cortex is switching to the copy: give it five minutes, then roll back once it has, or cancel if it hasn't",
+      );
+    }
+    let status: ServerMoveReceiverStatus | null;
+    try {
+      status = await receiverStatus(move, true);
+    } catch (error) {
+      if (!(error instanceof Unreachable)) throw error;
+      status = null;
+    }
+    if (status?.state === "arrived" || status?.state === "on") {
+      void drive(id);
+      throw new AppError(
+        "CONFLICT",
+        "The new Cortex answers on the copy now: the move carries on, then roll back if you want",
+      );
+    }
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    await turnBackOn(id);
+    fail(
+      id,
+      status
+        ? "You cancelled the move: the server runs here again"
+        : `You took the server back here while the new Cortex at ${data.address} didn't answer. If it comes up on its copy, stop it there: this one is the server now`,
+    );
+    return viewOf(recordOf(id));
+  }
+
   async function rollBack(id: string): Promise<void> {
     const move = recordOf(id);
     try {
@@ -710,7 +751,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const run = step(id)
       .then(() => void attempts.delete(id))
       .catch((error: unknown) => {
-        if (closed || !store.serverMoves.get(id)) return;
+        // Ended while the step ran: the owner took the server back, say. Nothing to try again.
+        if (closed || !store.serverMoves.get(id) || isServerMoveOver(dataOf(recordOf(id)).stage)) return;
         if (error instanceof Unreachable) {
           const tries = attempts.get(id) ?? 0;
           attempts.set(id, tries + 1);
@@ -1029,12 +1071,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       const move = recordOf(id);
       const data = dataOf(move);
       if (isServerMoveOver(data.stage)) return viewOf(move);
-      if (data.commitSent) {
-        throw new AppError(
-          "CONFLICT",
-          "The new Cortex is switching to the copy: roll back once it has, rather than cancel",
-        );
-      }
+      if (data.commitSent) return takeBack(id);
       if (data.stage === "allowing") {
         save(id, { stage: "cancelled", secret: undefined, state: undefined });
         return viewOf(recordOf(id));
