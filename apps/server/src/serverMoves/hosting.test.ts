@@ -6,7 +6,10 @@ import { BRAND, SERVER_MOVE_KEEP_MS } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { serverConfig } from "../test/serverConfig.ts";
+import { readPrivateJson } from "../privateFile.ts";
 import { createServerMoveHosting } from "./hosting.ts";
+import { cantHost } from "./sender.ts";
+import { signInFilePath, writeSignInFile, type StoredSignIn } from "./signInFile.ts";
 
 // A joined machine's side of a server move, apart from a move: what it says of itself, and the copy a server left on it.
 
@@ -69,6 +72,10 @@ describe("the copy a server left when it moved away", () => {
     const machine = hosting(home, () => clock);
     expect((await machine.info()).dataDir).toBe("moved-away");
 
+    // Only that server's Move back goes onto it: a move of another one finds it isn't empty.
+    expect(cantHost(await machine.info(), false)).toContain("copy of a server that moved away");
+    expect(cantHost(await machine.info(), true)).toBeNull();
+
     clock = at + SERVER_MOVE_KEEP_MS - 60_000;
     await expect(machine.deleteOld("abcdefgh12345678")).rejects.toThrow("week isn't over");
     expect(existsSync(join(home, SERVER_DB_FILE))).toBe(true);
@@ -108,5 +115,58 @@ describe("the relay to the Cortex here", () => {
     expect((await relay("/server-moves/hello")).status).toBe(200);
     expect((await relay("/server-moves/abcdefgh12345678/build", "POST")).status).toBe(200);
     expect(reached).toEqual(["/server-moves/hello", "/server-moves/abcdefgh12345678/build"]);
+  });
+});
+
+describe("the sign-in of the Cortex a move starts here", () => {
+  const tailnet: StoredSignIn = {
+    kind: "tailscale",
+    publicUrl: "https://engine.tail1.ts.net",
+    ownerEmail: "",
+    oidc: null,
+    workos: null,
+    cookieSecret: "kept-secret",
+  };
+
+  function machine() {
+    const runnerHome = temp("runner");
+    let seen: StoredSignIn | null = null;
+    const here = createServerMoveHosting({
+      runnerHome,
+      cortexConfig: () => serverConfig({ role: "cortex", homeDir: temp("cortex"), port: 4400 }),
+      start: () => {
+        seen = readPrivateJson(signInFilePath(runnerHome)) as StoredSignIn | null;
+        return Promise.reject(new Error("it doesn't start"));
+      },
+      switchToCortex: () => {},
+      log: quiet,
+      now: () => new Date(),
+    });
+    return { runnerHome, here, seen: () => seen };
+  }
+  const request = (over: { backFrom: string | null; kind: "local" | "passkey" }) => ({
+    moveId: "abcdefgh12345678",
+    keyHash: "hash",
+    from: "https://nuc.tail1.ts.net",
+    backFrom: over.backFrom,
+    signIn: { kind: over.kind, publicUrl: "https://engine.tail1.ts.net", ownerEmail: "", oidc: null, workos: null },
+  });
+
+  it("is the one it had here before on Move back, not the request's local", async () => {
+    const { runnerHome, here, seen } = machine();
+    writeSignInFile(runnerHome, tailnet);
+    await expect(here.start(request({ backFrom: "ponmlkjihgfedcba", kind: "local" }))).rejects.toThrow(
+      "it doesn't start",
+    );
+    expect(seen()).toEqual(tailnet);
+    expect(readPrivateJson(signInFilePath(runnerHome))).toEqual(tailnet);
+  });
+
+  it("goes back to what it was when the start fails", async () => {
+    const { runnerHome, here, seen } = machine();
+    writeSignInFile(runnerHome, tailnet);
+    await expect(here.start(request({ backFrom: null, kind: "passkey" }))).rejects.toThrow("it doesn't start");
+    expect(seen()).toMatchObject({ kind: "passkey", cookieSecret: "kept-secret" });
+    expect(readPrivateJson(signInFilePath(runnerHome))).toEqual(tailnet);
   });
 });

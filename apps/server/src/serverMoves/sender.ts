@@ -394,7 +394,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const machine = machineOf(data.machineId);
     const info = await hostInfo(machine);
     if (!info) throw new Unreachable(`${machine.name} isn't connected`);
-    if (info.why) throw new AppError("CONFLICT", info.why);
+    const why = cantHost(info, Boolean(data.backFrom));
+    if (why) throw new AppError("CONFLICT", why);
     const request: ServerMoveHostRequest = {
       moveId: move.id,
       keyHash: keyHashOf(data.key!),
@@ -737,7 +738,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
             ? `${machine.name} doesn't connect by itself: join it with a code first`
             : !info
               ? `${machine.name} isn't connected, or its version can't host the server: update it`
-              : info.why;
+              : cantHost(info, false);
           return { id: machine.id, name: machine.name, connected: info !== null, host: info, why };
         }),
     );
@@ -886,7 +887,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         targetKind: "machine",
         to: machine.name,
         machineId: machine.id,
-        // It ran on that computer as its own, where loopback is the owner (ADR 0041).
+        // The machine's runner keeps the sign-in that Cortex had there; with none, it was that computer's own, where
+        // loopback is the owner (ADR 0041). Either way the calls go over the runner's connection.
         signIn: { kind: "local", publicUrl: data.from, ownerEmail: "", oidc: null, workos: null },
         address: data.from,
         key,
@@ -1115,6 +1117,16 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   };
   return sender;
 }
+
+/**
+ * Why a machine can't take the server: its own answer, or the copy a server left on it when it moved away, which only
+ * that server's Move back goes onto.
+ */
+export const cantHost = (info: ServerMoveHostInfo, back: boolean): string | null =>
+  info.why ??
+  (!back && info.dataDir === "moved-away"
+    ? "It keeps the copy of a server that moved away from it, for a week: move that one back, or delete the copy once its week is over"
+    : null);
 
 /** The connect command for a machine that didn't follow, as the Fleet's Add machine shows it. */
 export const connectCommandFor = (address: string): string =>

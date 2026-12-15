@@ -128,8 +128,12 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
     }
     // Kept across tries of the same move, so the cookies its sign-in set stay good.
     const kept = readPrivateJson(signInFilePath(deps.runnerHome)) as StoredSignIn | null;
-    const cookieSecret = kept?.cookieSecret ?? randomBytes(32).toString("base64url");
-    writeSignInFile(deps.runnerHome, { ...request.signIn, cookieSecret });
+    // Move back: the Cortex goes back onto its own data as it signed in here before, Tailscale say, not as the request
+    // has it. Without a file it was the service's own, `local`, which the request names with the secret to keep.
+    if (!(request.backFrom && kept)) {
+      const cookieSecret = kept?.cookieSecret ?? randomBytes(32).toString("base64url");
+      writeSignInFile(deps.runnerHome, { ...request.signIn, cookieSecret });
+    }
     let server: RunningServer | null = null;
     try {
       // This runner is already running: the Cortex starts without one of its own until the service runs it.
@@ -143,7 +147,9 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       });
     } catch (error) {
       await server?.close();
-      if (!kept) removeSignInFile(deps.runnerHome);
+      // As it was before: the Cortex this data belongs to signs in as it did.
+      if (kept) writeSignInFile(deps.runnerHome, kept);
+      else removeSignInFile(deps.runnerHome);
       throw error;
     }
     const started = server;
