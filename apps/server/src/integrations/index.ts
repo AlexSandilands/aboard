@@ -132,6 +132,9 @@ import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import { inTheCloud } from "./cortex.ts";
 import type { Integrations, LocalBoard, RunnerHost } from "./types.ts";
+import { boardsAt, boardsHere } from "../runner/localBoards.ts";
+import type { LocalBoardsReport } from "../boards/machines.ts";
+import { runningServer } from "../serverFile.ts";
 import type { Logger } from "./util.ts";
 import { AppError } from "../errors.ts";
 import { isOwner } from "../services/requester.ts";
@@ -160,6 +163,8 @@ export interface IntegrationDeps {
         | "role"
         | "releaseUrl"
         | "hostedBy"
+        | "besideServer"
+        | "boardHome"
         | "signIn"
         | "bind"
         | "bucket"
@@ -863,6 +868,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ? {
           addressOn: (machine: MachineRecord) =>
             shared.addressOn(machine.instanceId, { id: deps.server!.boardId, instanceId: deps.config.instanceId }),
+          localBoards: {
+            get: (machineId: string) => shared.localBoardsOf(machineId),
+            set: (machineId: string, report: LocalBoardsReport, at: string) =>
+              shared.setLocalBoards(machineId, report, at),
+          },
           boards: {
             worksHere: (machineId: string) => shared.worksFor(machineId, deps.server!.boardId),
             list: (machineId: string) => shared.boardsOf(machineId),
@@ -1038,6 +1048,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     localBoard: () => deps.runner?.machine?.localBoard() ?? localBoard(),
     besideBoard: (board) => {
       localBoard = board;
+    },
+    localBoards: async () => {
+      const here = deps.config.besideServer?.() ?? runnerHost.localBoard()?.boards ?? null;
+      if (here) return boardsHere(here);
+      // The desktop app's, which runs its own server: the service's local server waits while it does.
+      const other = deps.config.boardHome ? await runningServer(deps.config.boardHome) : null;
+      return other?.health.role === "board" ? boardsAt(other.url) : null;
     },
     folders,
     jobs,

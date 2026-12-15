@@ -64,6 +64,7 @@ describe("machine descriptor", () => {
         "projectWork",
         "detachedSessions",
         "boards",
+        "manageBoards",
         "checkouts",
         "t3Projects",
       ],

@@ -145,7 +145,7 @@ export function createServerMachinesRepo(sql: Sql) {
       sql.run("DELETE FROM machine_boards WHERE board_id = ?", boardId);
     },
 
-    /** The boards stored on the machine as it last reported them, as JSON, and when; null before any report. */
+    /** The boards on the machine's own computer as it last reported them, as JSON, and when; null before any report. */
     boardsReport(machineId: string): { json: unknown; at: string } | null {
       const row = sql.get<{ boards_json: string | null; boards_at: string | null }>(
         "SELECT boards_json, boards_at FROM machines WHERE id = ?",

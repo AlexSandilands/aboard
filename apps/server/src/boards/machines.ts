@@ -1,5 +1,12 @@
 import { existsSync } from "node:fs";
-import type { MachineBoardState, PairedBoard, SailLimits, SailLimitsOverride } from "@repo/contracts";
+import {
+  MachineLocalBoard,
+  type MachineBoardState,
+  type PairedBoard,
+  type SailLimits,
+  type SailLimitsOverride,
+} from "@repo/contracts";
+import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
@@ -77,7 +84,19 @@ export interface SharedMachines {
   setOverride(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
   /** The board was deleted: every machine is told to remove its store of it, now if it can be reached. */
   boardDeleted(boardId: string): void;
+  /** The boards on the machine's own computer as it last reported them, and when; null before any report. */
+  localBoardsOf(machineId: string): { report: LocalBoardsReport; at: string } | null;
+  /** Keeps what the machine reported of its boards; every board that runs shows it when it changed. */
+  setLocalBoards(machineId: string, report: LocalBoardsReport, at: string): void;
 }
+
+/** What the server keeps of the boards on a machine's own computer (ADR 0037). */
+export const LocalBoardsReport = z.object({
+  boards: z.array(MachineLocalBoard),
+  /** Whether their server ran when the machine said so. Not running, the boards are those it last reported. */
+  running: z.boolean(),
+});
+export type LocalBoardsReport = z.infer<typeof LocalBoardsReport>;
 
 export interface SharedMachinesDeps {
   store: ServerStore;
@@ -293,6 +312,19 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       if (!repo.get(machineId)) return;
       store.write(() => repo.setBoardLimits(machineId, boardId, limits));
       limitsChanged(machineId);
+    },
+
+    localBoardsOf(machineId) {
+      const saved = repo.boardsReport(machineId);
+      const report = saved ? LocalBoardsReport.safeParse(saved.json) : null;
+      return report?.success ? { report: report.data, at: saved!.at } : null;
+    },
+    setLocalBoards(machineId, report, at) {
+      if (!repo.get(machineId)) return;
+      const before = shared.localBoardsOf(machineId)?.report;
+      store.write(() => repo.setBoardsReport(machineId, report, at));
+      if (JSON.stringify(before) === JSON.stringify(report)) return;
+      for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
     },
 
     boardDeleted(boardId) {

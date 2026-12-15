@@ -9,6 +9,7 @@ import {
   type UpdateHostedRunnerInput,
 } from "@repo/contracts";
 import type { AppContext } from "./app.ts";
+import type { Boards } from "./boards/types.ts";
 import { canonicalPath, isInside } from "./sail/worktrees.ts";
 import { hostedRunnerConfig, hostedRunnerHome, type Config } from "./config.ts";
 import { AppError } from "./errors.ts";
@@ -47,6 +48,8 @@ export interface HostedRunnerDeps {
   board: Config;
   /** Every board of this server, none of which the runner works for. */
   boardInstanceIds: () => string[];
+  /** This server's boards, which the runner reports to the server it works for (ADR 0037). */
+  boards?: () => Boards;
   /** The default board, whose T3 token the runner uses. The setting itself is the server's, the same on each board. */
   boardServices: () => Services;
   /** startServer, passed in so this module needn't import the server that imports it. */
@@ -177,7 +180,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
             `(\`${SERVER_LAUNCHER_NAME} service uninstall\`), or use that one.`,
         );
       }
-      const config = hostedRunnerConfig(deps.board, deps.boardInstanceIds, setting.bind);
+      const config = hostedRunnerConfig(deps.board, deps.boardInstanceIds, setting.bind, deps.boards);
       // Its lines go to the board's log, so they carry a prefix: everything the runner starts inherits it.
       const started = await withLogPrefix("[runner]", () => deps.start(config));
       if (closed || byService()) {

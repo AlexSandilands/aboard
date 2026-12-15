@@ -13,6 +13,7 @@ import {
 } from "@repo/contracts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
+import type { Boards } from "./boards/types.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
 import { PROXIES, loadProxy, loadSignIn, publicOrigin, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
 
@@ -78,6 +79,8 @@ export interface Config {
   hostedBy?: string | null;
   /** With `hostedBy`: the instance ids of every board in that process, none of which it works for (ADR 0033). */
   besideBoards?: () => readonly string[];
+  /** With `hostedBy`: the boards of the server it runs inside, which it reports to the server it works for (ADR 0037). */
+  besideServer?: () => Boards | null;
   /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
   basePath?: string;
   /** With `basePath`: what is in front of its pages, which is nothing for the first board. Asked each time: it is told apart once archived. */
@@ -86,6 +89,11 @@ export interface Config {
   boardRef?: () => BoardRef | null;
   /** A board's: the data dir of this machine's own runner. While one runs there, the board doesn't host another. */
   otherRunnerHome?: string;
+  /**
+   * A runner's: the data dir of this computer's board server (the desktop app's), whose boards it reports when that
+   * server runs in a process of its own (ADR 0037).
+   */
+  boardHome?: string;
   /** A cloud server's, which doesn't start without it: who may sign in, and through what (ADR 0026). */
   signIn?: SignInConfig;
   /** A cloud server's: the proxy whose headers it believes; none unless set. */
@@ -192,7 +200,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
           hostedRunnerPort: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT),
           otherRunnerHome: env[brandEnv("RUNNER_HOME")] || defaultHomeDir("runner"),
         }
-      : {}),
+      : role === "runner"
+        ? { boardHome: env[brandEnv("BOARD_HOME")] || defaultHomeDir("board") }
+        : {}),
   };
 }
 
@@ -287,7 +297,12 @@ export const hostedRunnerHome = (board: Pick<Config, "homeDir">): string => join
  * board's data dir, so it shares no table, backup or worktree with the board, and the sandbox's throwaway board takes
  * its runner with it.
  */
-export function hostedRunnerConfig(board: Config, instanceIds: () => string[], bind: ServerBind): Config {
+export function hostedRunnerConfig(
+  board: Config,
+  instanceIds: () => string[],
+  bind: ServerBind,
+  boards?: () => Boards | null,
+): Config {
   const homeDir = hostedRunnerHome(board);
   mkdirSync(homeDir, { recursive: true });
   return {
@@ -305,5 +320,6 @@ export function hostedRunnerConfig(board: Config, instanceIds: () => string[], b
     hostedRunnerPort: undefined,
     hostedBy: instanceIds()[0] ?? null,
     besideBoards: instanceIds,
+    ...(boards ? { besideServer: boards } : {}),
   };
 }

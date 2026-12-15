@@ -206,6 +206,7 @@ function serveRunner(runtime: Config, overrides?: IntegrationOverrides, service?
             instanceIds: contexts.map((board) => board.instanceId),
             workInFlight: () => boards.reduce((sum, board) => sum + board.workInFlight(), 0),
             agentMcp: () => boards[0]!.agentMcp(),
+            boards: service.server()?.boards ?? null,
           };
         });
       }
@@ -261,6 +262,7 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     hosted = createHostedRunner({
       board: runtime,
       boardInstanceIds: () => host.contexts().map((ctx) => ctx.instanceId),
+      boards: () => host,
       boardServices: () => current().services,
       // A hosted runner gets the same fakes, so a test's board and its runner reach nothing real.
       start: (runner) => startServer(runner, overrides),

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { DEFAULT_RUNNER_PORT } from "./desktop.ts";
 import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
+import { MachineLocalBoards } from "./machineBoards.ts";
 import { ServerRole } from "./schemas.ts";
 import { SailLimitsOverride } from "./sailLimits.ts";
 import { TimeZone } from "./timeZone.ts";
@@ -110,7 +111,7 @@ export const MachineCapability = z.enum([
    */
   "boards",
   /**
-   * `/fleet/boards*`: lists the boards stored on that machine itself and lets the server's owner make, rename,
+   * `/fleet/boards*`: lists the boards on that machine's own computer and lets the server's owner make, rename,
    * archive, restore and delete them there (ADR 0037).
    */
   "manageBoards",
@@ -675,6 +676,8 @@ export const Machine = z.object({
   worksHere: z.boolean(),
   /** The boards of the server it may work for, this one among them; null on a server with one board. */
   boards: z.array(MachineBoardState).nullable(),
+  /** The boards on the machine's own computer, as it last reported them; null until it has (ADR 0037). */
+  localBoards: MachineLocalBoards.nullable(),
 });
 export type Machine = z.infer<typeof Machine>;
 
