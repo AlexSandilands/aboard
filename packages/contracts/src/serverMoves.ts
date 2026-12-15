@@ -114,6 +114,8 @@ export type ServerMoveKey = z.infer<typeof ServerMoveKey>;
 
 /** `POST SERVER_MOVE_BACK_PATH`, with the return key: the move that brings the server back here. */
 export const ServerMoveBack = z.object({ moveId: ServerMoveId });
+/** What a Move back asks with: the address of the Cortex the server goes back from. */
+export const ServerMoveBackRequest = z.object({ from: z.string().trim().min(1).max(300) });
 export type ServerMoveBack = z.infer<typeof ServerMoveBack>;
 
 /**
@@ -168,13 +170,24 @@ export const ServerMoveMissing = z.object({
 export type ServerMoveMissing = z.infer<typeof ServerMoveMissing>;
 
 /** `POST /server-moves/<id>/confirm`: the old Cortex let go; the key the new one keeps for Move back. */
-export const ServerMoveConfirm = z.object({ returnKey: z.string().min(32).max(100) });
+export const ServerMoveConfirm = z.object({
+  returnKey: z.string().min(32).max(100),
+  /** The machine the old Cortex ran on, as this one knows it: a Move back goes to it there. */
+  fromMachine: z
+    .object({ id: z.string().max(64), name: z.string().max(200) })
+    .nullable()
+    .default(null),
+  /** The old Cortex stops once the move is done, so a Move back starts it again on its machine. */
+  fromStops: z.boolean().default(false),
+});
 export type ServerMoveConfirm = z.infer<typeof ServerMoveConfirm>;
 
 // --- The joined machine's runner, which hosts the new Cortex for the move ---
 
-/** How the new Cortex lets its owner in. `local` is never one: it trusts whoever is on that computer. */
-/** `local` only moving back to the computer the server left, where it ran as that computer's own (ADR 0041). */
+/**
+ * How the new Cortex lets its owner in. `local` trusts whoever is on that computer, so it is only for moving back to the
+ * computer the server left to the computer the server left, where it ran as that computer's own (ADR 0041).
+ */
 export const ServerMoveSignInKind = z.enum(["tailscale", "passkey", "oidc", "workos", "local"]);
 export type ServerMoveSignInKind = z.infer<typeof ServerMoveSignInKind>;
 

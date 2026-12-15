@@ -8,7 +8,7 @@ import { messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { RunningServer, ServiceParts } from "../server.ts";
 import { runningServer } from "../serverFile.ts";
-import { readSwitches } from "./switches.ts";
+import { readSwitches, writeSwitches } from "./switches.ts";
 
 // The machine's background service (docs/features/fleet.md#the-service, ADR 0027): one process holding the runner, the
 // local server and this computer's Cortex, which are servers with a data dir each. It starts and stops them to match the
@@ -147,12 +147,31 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       running[part] = started;
       said[part] = null;
       if (part === "runner") started.onRestart(deps.onRestart);
+      if (part === "cortex") started.onServerMove(serverMoveHooks());
       log.info(`[service] the ${NAMES[part]} is listening on ${started.url}  (data: ${config.homeDir})`);
     } catch (error) {
       retryAt[part] = Date.now() + (deps.retryMs ?? RETRY_MS);
       say(part, `the ${NAMES[part]} can't start yet: ${messageOf(error)}`);
     }
   }
+
+  /**
+   * A server move of the local Cortex (ADR 0043): it starts again to switch to the copy, and once the server moved away
+   * it is switched off for the runner to run alone, now connected to the new address.
+   */
+  const serverMoveHooks = () => ({
+    stopsAfterMove: true,
+    relaunch: () =>
+      void enqueue(async () => {
+        if (running.cortex) await stopPart("cortex", true);
+        retryAt.cortex = 0;
+        await startPart("cortex");
+      }),
+    stopHere: () => {
+      writeSwitches(deps.runner.homeDir, { ...readFile(), cortex: false, runner: true, now: ["cortex"] });
+      void enqueue(check);
+    },
+  });
 
   async function stopPart(part: ServicePart, now: boolean): Promise<void> {
     const server = running[part]!;

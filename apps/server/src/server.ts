@@ -19,7 +19,9 @@ import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
 import { createOutward } from "./integrations/fleet/outward.ts";
 import { boardsBeside, createHostedRunner, type HostedRunner } from "./hostedRunner.ts";
 import { acceptsPeer } from "./http/addresses.ts";
+import { instanceIdOf } from "./instance.ts";
 import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
+import type { ServerMoveHooks, ServerMoves } from "./serverMoves/index.ts";
 import { removeServerFile, runningServer, writeServerFile } from "./serverFile.ts";
 import { SETUP_COMMAND } from "./http/routes/passkey.ts";
 import { publicOrigin } from "./signInConfig.ts";
@@ -58,6 +60,8 @@ export interface RunningServer {
    * and exits so that its service restarts it (integrations/fleet/selfUpdate.ts).
    */
   onRestart(restart: () => void): void;
+  /** A Cortex's: what its process does when a server move switches it to the copy, or ends it here (ADR 0043). */
+  onServerMove(hooks: Partial<ServerMoveHooks>): void;
   homeDir: string;
   /** A runner's own context, or the default board's as it is now. */
   readonly ctx: AppContext;
@@ -92,6 +96,7 @@ interface Served {
   boards: Boards | null;
   hostedRunner: HostedRunner | null;
   localRunner: LocalRunner | null;
+  serverMoves?: ServerMoves | null;
 }
 
 /**
@@ -175,6 +180,7 @@ export async function startServer(
     url,
     homeDir: runtime.homeDir,
     onRestart: (restart) => served.ctx().integrations.runnerHost.onRestart(restart),
+    onServerMove: (hooks) => served.serverMoves?.setHooks(hooks),
     get ctx() {
       return served.ctx();
     },
@@ -272,12 +278,14 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     }
     return (request, env) => app.fetch(request, env);
   };
+  const runnerHere = runtime.role === "cortex" ? (runtime.localRunner ?? null) : null;
   const host = openBoards({
     config: runtime,
     overrides,
     app: (ctx) => withWeb(createApp(ctx)),
     closedApp: (boards, board) => withWeb(createClosedApp(boards, board)),
     hostedRunner: () => hosted ?? undefined,
+    ownRunner: () => (runnerHere ? instanceIdOf(runnerHere.homeDir) : null),
   });
   const current = (): AppContext => {
     const [board] = host.readable();
@@ -305,7 +313,6 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     host.withHostedRunner();
   }
   // A Cortex on this computer runs this computer's tasks in a runner of its own, joined to it like any other (ADR 0041).
-  const runnerHere = runtime.role === "cortex" ? (runtime.localRunner ?? null) : null;
   const localRunner = runnerHere
     ? createLocalRunner({
         cortex: runtime,
@@ -334,5 +341,6 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     boards: host,
     hostedRunner: hosted,
     localRunner,
+    serverMoves: host.serverMoves,
   };
 }

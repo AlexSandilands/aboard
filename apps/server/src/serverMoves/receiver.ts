@@ -20,6 +20,7 @@ import type { BoardHost } from "../boards/host.ts";
 import { migrationNames } from "../db/database.ts";
 import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
 import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
+import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { writePrivateJson } from "../privateFile.ts";
@@ -68,6 +69,16 @@ interface PendingCode {
 }
 
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
+/** The General project's id, from its setting as stored: a JSON string. */
+const generalIdOf = (value: string | undefined): string => {
+  try {
+    const id: unknown = value === undefined ? null : JSON.parse(value);
+    return typeof id === "string" ? id : "";
+  } catch {
+    return value ?? "";
+  }
+};
+
 export const newServerMoveId = (): string =>
   Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
 export const keyHashOf = (key: string): string => createHash("sha256").update(key).digest("hex");
@@ -230,7 +241,15 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     const [ctx] = host.contexts();
     if (ctx) {
       const tasks = (ctx.db.prepare("SELECT count(*) AS n FROM tasks").get() as { n: number }).n;
-      const projects = (ctx.db.prepare("SELECT count(*) AS n FROM projects").get() as { n: number }).n;
+      // The General project every board makes for itself isn't anything of the owner's.
+      const general = ctx.db
+        .prepare("SELECT value_json AS value FROM settings WHERE key = ?")
+        .get(GENERAL_PROJECT_KEY) as { value: string } | undefined;
+      const projects = (
+        ctx.db.prepare("SELECT count(*) AS n FROM projects WHERE id <> ?").get(generalIdOf(general?.value)) as {
+          n: number;
+        }
+      ).n;
       if (tasks > 0 || projects > 0) return `Its board has ${tasks} tasks and ${projects} projects`;
     }
     const machines = machinesOf(host).length;

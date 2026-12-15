@@ -20,7 +20,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   // Only here: a one-shot command's output is read by scripts (self-update compares `--version` exactly).
   installLogStamp();
   const config = loadConfig(env, args);
-  const server = await startServer(config);
+  let server = await startServer(config);
   const role = config.role === "board" ? "" : ` in the ${config.role} role`;
   console.log(`[${BRAND.id}] listening on ${server.url}${role}  (data: ${config.homeDir})`);
   // A cloud server answers to the address it is signed in at and no other.
@@ -43,6 +43,33 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   // A runner that has put a new release in place exits with a failure code, which is what makes its service start
   // it again, now on that release.
   server.onRestart(() => void shutdown(RESTART_EXIT_CODE));
+  // A server move (ADR 0043): this process starts the server again on the copy, and once the server moved away from
+  // a Cortex on the owner's computer, it ends here, and the desktop app follows it to the new address.
+  const onServerMove = () =>
+    server.onServerMove({
+      stopsAfterMove: config.signIn?.provider.kind === "local",
+      relaunch: () => {
+        void (async () => {
+          const { port } = server;
+          await server.close();
+          // On the port it had: the old Cortex finds it there.
+          server = await startServer({ ...config, port });
+          server.onRestart(() => void shutdown(RESTART_EXIT_CODE));
+          onServerMove();
+          console.log(`[${BRAND.id}] started again on the server move's copy, on ${server.url}`);
+        })().catch((error: unknown) => {
+          console.error(`[${BRAND.id}] couldn't start again on the server move's copy:`, error);
+          process.exit(1);
+        });
+      },
+      stopHere: (url) => {
+        console.log(`[${BRAND.id}] the server moved to ${url}: this one stops. Connect to it there.`);
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Electron MessagePortMain, not window.postMessage
+        parentPort?.postMessage({ type: "server-moved", url });
+        void shutdown();
+      },
+    });
+  onServerMove();
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());
 

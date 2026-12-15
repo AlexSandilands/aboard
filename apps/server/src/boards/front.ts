@@ -24,7 +24,8 @@ import type { BoardFetch, BoardHost } from "./host.ts";
 
 /** Paths a program calls. Anything else is a page of the web app, or one of its files. */
 const isProgramPath = (path: string): boolean =>
-  /^\/(?:api|mcp|events|fleet|machine|auth|oauth|moves|\.well-known)(?:\/|$)/.test(path) || /\.[a-z0-9]+$/i.test(path);
+  /^\/(?:api|mcp|events|fleet|machine|auth|oauth|moves|server-moves|\.well-known)(?:\/|$)/.test(path) ||
+  /\.[a-z0-9]+$/i.test(path);
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
