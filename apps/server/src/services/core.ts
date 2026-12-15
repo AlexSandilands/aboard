@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { EventBus } from "../bus.ts";
 import { nowIso, parseJson, transaction, type Db } from "../db/database.ts";
 import type { ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
+import type { PasskeysRepo } from "../db/repos/passkeys.ts";
 import type { DevicesRepo } from "../db/repos/devices.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { SecretsRepo } from "../db/repos/secrets.ts";
@@ -106,6 +107,8 @@ export interface ServerData {
   devices: DevicesRepo;
   /** What apps connected by signing in hold (ADR 0035). */
   connectors: ConnectorAccessRepo;
+  /** The owner's passkeys, on a Cortex that signs in with them. */
+  passkeys: PasskeysRepo;
   settings: SettingsRepo;
   /** Credentials every board on the server shares, such as its GitHub App (ADR 0034). */
   secrets: SecretsRepo;
@@ -374,6 +377,7 @@ export function createCore(deps: {
     server: deps.server ?? {
       devices: repos.devices,
       connectors: repos.connectors,
+      passkeys: repos.passkeys,
       settings: repos.settings,
       secrets: repos.secrets,
       write: (fn) => write(() => fn()),

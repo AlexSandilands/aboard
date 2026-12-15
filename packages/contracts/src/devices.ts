@@ -11,6 +11,22 @@ export const SIGN_IN_PATH = "/auth/sign-in";
 export const SIGN_IN_CALLBACK_PATH = "/auth/callback";
 /** POST: signs this browser out and revokes its credential. */
 export const SIGN_OUT_PATH = "/auth/sign-out";
+/** The passkey sign-in: GET the page that asks the browser for one of the owner's passkeys, POST what it answered. */
+export const PASSKEY_PATH = "/auth/passkey";
+/** GET the page that adds a passkey, POST the new one: signed in, or with a setup link's code (ADR 0041). */
+export const PASSKEY_NEW_PATH = "/auth/passkey/new";
+/** POST: the options for a new passkey, as JSON, with a challenge kept in this browser's signing-in cookie. */
+export const PASSKEY_NEW_OPTIONS_PATH = "/auth/passkey/new/options";
+/** The one script the passkey pages run, this server's own. */
+export const PASSKEY_SCRIPT_PATH = "/auth/passkey.js";
+
+/**
+ * How the owner of a Cortex signs in, chosen by `SIGN_IN` when it starts (docs/features/cortex.md#sign-in-and-devices).
+ * `stand-in` is for tests and the sandbox.
+ */
+export const SignInKind = z.enum(["local", "tailscale", "oidc", "passkey", "workos", "stand-in"]);
+export type SignInKind = z.infer<typeof SignInKind>;
+
 /** The credential a request came with: who the server takes the caller for. */
 export const SESSION_PATH = "/api/session";
 /** The owner's devices. Only a signed-in browser may use it. */
@@ -109,8 +125,33 @@ export type RenameDeviceInput = z.infer<typeof RenameDeviceInput>;
  * `GET /api/session`. `owner`: whether this credential may manage devices. `local`: let in for being on the server's own
  * computer, with no sign-in to leave (ADR 0041).
  */
-export const SessionInfo = z.object({ device: Device, owner: z.boolean(), local: z.boolean().default(false) });
+export const SessionInfo = z.object({
+  device: Device,
+  owner: z.boolean(),
+  local: z.boolean().default(false),
+  /** How the owner signs in to this server. Null from a server older than the choice. */
+  signIn: SignInKind.nullable().default(null),
+});
 export type SessionInfo = z.infer<typeof SessionInfo>;
+
+/** The owner's passkeys, on a Cortex that signs in with them. Only a signed-in browser may use it. */
+export const PASSKEYS_PATH = "/api/passkeys";
+
+/** One of the owner's passkeys. The server keeps its public key only; the private key never leaves the authenticator. */
+export const Passkey = z.object({
+  id: z.string(),
+  name: z.string(),
+  createdAt: z.string(),
+  /** Null until it is first used to sign in. */
+  lastUsedAt: z.string().nullable(),
+});
+export type Passkey = z.infer<typeof Passkey>;
+
+export const PasskeyList = z.object({ passkeys: z.array(Passkey) });
+export type PasskeyList = z.infer<typeof PasskeyList>;
+
+export const RenamePasskeyInput = z.object({ name: DeviceName });
+export type RenamePasskeyInput = z.infer<typeof RenamePasskeyInput>;
 
 // The desktop app signs in through the browser (ADR 0036): it makes a secret, opens the browser at `APP_SIGN_IN_PATH`
 // with the secret's hash, and listens on this computer for the answer. The owner, signed in there, says yes; the browser

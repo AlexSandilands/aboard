@@ -1,6 +1,6 @@
 # Cortex
 
-Board tasks: #339, #341, #342, #343, #344, #346, #388, #E8 (epic #357).
+Board tasks: #339, #341, #342, #343, #344, #346, #388, #E8, #394 (epic #357).
 
 Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
 folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same web board,
@@ -22,7 +22,8 @@ the computer's own callers in with [`local` sign-in](#local-sign-in) and starts
 way with that variable behaves the same. `config.ts` gives the role its own defaults: port 4319, data dir
 `~/.<id>-cortex`. It serves the built web app as a board does. `brandEnv("BIND")=private` listens on the
 user's own network as well ([local sign-in](#local-sign-in) says who gets in from there), and it doesn't start without
-[sign-in](#setting-up-sign-in): WorkOS unless `brandEnv("SIGN_IN")` names another, such as [`local`](#local-sign-in). The folders where other roles look for the user's
+[sign-in](#setting-up-sign-in): WorkOS unless `brandEnv("SIGN_IN")` names another, such as [`local`](#local-sign-in) or
+[`passkey`](#passkeys). The folders where other roles look for the user's
 skills, sessions and T3 Code (`cloudHomes`) point inside the data dir at one that is never made, so that whatever is
 on the host isn't taken for the user's.
 
@@ -33,22 +34,38 @@ Vite can't stand in front of it: after a change to the web app, start the sandbo
 
 ### Sign-in and devices
 
-A Cortex has one owner. On a computer that only it reaches, the owner is whoever calls from it
-([local sign-in](#local-sign-in)). Anywhere else they sign in with WorkOS AuthKit, on its own page: a passkey, or a code by email when the
-passkey is gone. Why it is built this way is in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md).
+A Cortex has one owner, and `brandEnv("SIGN_IN")` says how they prove it. Each way is a provider in
+`integrations/signIn/`, of one of three kinds, and all of them end in the same place (`finish` in `http/routes/auth.ts`):
+the owner check, then this browser's device and session cookie, or an app's [confirm page](#connecting-an-app). So
+devices, the desktop app, connecting an app and moving a board work the same whichever it is. Why it is built this way is
+in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choice of providers,
+[ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md).
+
+| `SIGN_IN` | Kind | Who the owner is | Where it works |
+| --------- | ---- | ---------------- | -------------- |
+| [`local`](#local-sign-in) | none | Whatever calls from this computer | This computer only |
+| [`passkey`](#passkeys) | ceremony | Whoever holds one of the passkeys the server keeps | Anywhere |
+| [`tailscale`](#tailscale) | header | The tailnet login `OWNER_EMAIL` names, as `tailscale serve` says | The tailnet only |
+| [`oidc`](#openid-connect) | redirect | `OWNER_EMAIL`, verified by the OpenID Connect provider | Anywhere |
+| `workos` (unset) | redirect | `OWNER_EMAIL`, verified by WorkOS AuthKit | Anywhere |
+
+`stand-in` is a fifth redirect provider for tests and the sandbox: a page with a button signs anyone in.
 
 1. Opening any page sends a browser that isn't signed in to `/auth`, the sign-in screen. The server writes it itself, as
-   everything of the web app needs a session. Its button goes to `/auth/sign-in`, and from there to WorkOS with a fresh
-   state and a PKCE challenge, kept for ten minutes in a signed cookie.
-2. WorkOS sends it back to `/auth/callback`. The state has to be the one this browser set out with, the code is traded
-   for the account, and its address has to be verified and the owner's.
+   everything of the web app needs a session. Its button goes to `/auth/sign-in`, which starts the provider's way:
+   a redirect provider gets a fresh state, a PKCE challenge and (OpenID Connect) a nonce, kept for ten minutes in a
+   signed cookie that says when it was set, so a copy is no good after them either; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is.
+2. The browser comes back: to `/auth/callback` from a redirect provider, whose code is traded for the account, or from
+   the passkey page with the passkey's answer. The state has to be the one this browser set out with. An account has to
+   have a verified address, and it has to be the owner's.
 3. The browser becomes a device and gets its credential in a cookie: HttpOnly, Secure, SameSite=Lax and `__Host-`, so no
    script, plain http or neighbouring site gets at it. It goes back to the page it asked for.
 
-Each sign-in asks for the passkey again (`max_age=0`), or WorkOS's own session would sign a browser back in after it was
-signed out. A browser stays signed in for 90 days. `POST /auth/sign-out` revokes its credential, so a copy of the
-cookie is worth nothing either. Ten failed sign-ins in a minute from one address, on whichever boards, refuse that address for the rest of it;
-one still waiting for WorkOS's answer counts as failed until it succeeds.
+Each sign-in with a provider asks the owner again (`max_age=0`), or the provider's own session would sign a browser back
+in after it was signed out. A browser stays signed in for 90 days. `POST /auth/sign-out` revokes its credential, so a
+copy of the cookie is worth nothing either. Ten failed sign-ins in a minute from one address, on whichever boards, refuse
+that address for the rest of it; one still waiting for the provider's answer counts as failed until it succeeds, and so
+does a passkey or setup link that doesn't check out.
 
 #### Local sign-in
 
@@ -68,7 +85,7 @@ it can't make a device or join code, which would let another computer in with `B
 never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): choosing this
 computer at the [first run](../guide/install.md) sets it (`localCortexEnv` in contracts, for the desktop app, the
 background service's `cortex` part and `<id>-server --cortex`), as the sandbox and the tests do. Cortex logs a warning at every start with it, and a Cortex
-behind a proxy is started with `SIGN_IN=workos` and `PROXY`.
+behind a proxy is started with another `SIGN_IN` and `PROXY`.
 
 There is nothing to sign in or out of: `/api/session` answers `local: true`, the web app shows no **Sign out**, and
 `/auth/sign-in` sends the browser back to `/`.
@@ -76,36 +93,103 @@ There is nothing to sign in or out of: `/api/session` answers `local: true`, the
 `local` doesn't start with `BIND=public` or a proxy: nothing there tells this computer from another. With
 `BIND=private`, a call from another computer on the user's network needs a device's credential (a runner's, an agent's),
 and its `Host` isn't checked, since it reaches the server by whatever name that network gives it. Without a credential
-it may only [join with a code](#machines), and a browser there is refused with a page that says to start Cortex with
-`SIGN_IN=workos` to sign in from other computers. With one, it goes on to the checks every caller has, where a
+it may only [join with a code](#machines), and a browser there is refused with a page that names the sign-ins that would
+let it in (`passkey`, `tailscale`, `oidc` or `workos`). With one, it goes on to the checks every caller has, where a
 credential that doesn't verify reaches only the paths open to anyone.
+
+#### Passkeys
+
+`SIGN_IN=passkey` needs no outside service: Cortex keeps the public key of each of the owner's passkeys
+(`passkeys` in `server.sqlite`, `services/passkeys.ts` with `@simplewebauthn/server`), and the browser and the device do
+the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
+
+- **Signing in.** `/auth/sign-in` sets the signing-in cookie with a fresh challenge and sends the browser to
+  `/auth/passkey`. The page holds the options in a JSON block and runs one script, the server's own
+  (`/auth/passkey.js`, `http/passkeyScript.ts`, no package), which asks the browser for any passkey of this site and
+  posts the answer. The server checks it against the cookie's challenge, the public address (origin and RP ID, the host
+  name a passkey is bound to), the stored key and its counter; a counter that went back is refused, as a copied
+  authenticator would send it. Each challenge is answered once (remembered in memory for its ten minutes, one list for the whole server, so another board's address doesn't take it again), so a copied
+  cookie and answer can't sign in again with a passkey that keeps no counter. Only these pages run a script: their CSP adds `script-src 'self'` and nothing else.
+- **The first passkey: a setup link.** On the server's computer, `<id>-server sign-in setup` (in the image,
+  `node /app/entrypoint.mjs sign-in setup`) writes a one-time code into `server.sqlite` and prints
+  `<public address>/auth/passkey/new#code=…`. The code is after `#`, so no request carries it and no proxy logs it; the
+  page's script sends it with its request for the options. It works once, for 30 minutes, and a new one replaces it. A
+  passkey that doesn't verify leaves it working; one that does uses it up and signs that browser in. Whoever has a shell
+  on the server's computer is the owner, as with the [localhost guard](../decisions/0003-localhost-guard.md), so the same
+  command is the way back in when every passkey is lost. While there is none, the server says so at every start, and the
+  passkey page names the command. The address comes from `server.json`, which the running server writes.
+- **More passkeys** are added signed in, from **Add a passkey** on [the Devices page](#the-devices-page), which goes
+  to the same page with no code. Each passkey is listed there with when it was added and last used; it is renamed and
+  revoked there (`/api/passkeys`, owner only). The last one can't be revoked: nobody could sign in without a setup link.
+  Revoking a passkey signs no browser out; **Sign out all other browsers** does.
+
+A passkey has to be made at the address it is used at, which is why there is no "register from this computer" way: behind
+a proxy the browser never reaches the server from loopback, and a passkey made at `127.0.0.1` would be no use at the
+public address.
+
+#### Tailscale
+
+`SIGN_IN=tailscale` is for a Cortex on a computer of the user's that they open from their other devices over their
+tailnet, through `tailscale serve`. Serve passes on who is asking in `Tailscale-User-Login`, and the owner is the login
+`OWNER_EMAIL` names, without regard to case. It starts only with `PROXY=tailscale` and no `BIND`: serve then reaches it
+over loopback, and nothing else can.
+
+The login is believed only from `tailscale serve` on this computer: with `PROXY=tailscale`, from a loopback peer, with
+serve's forwarding headers (`tailnetLogin` in `http/proxy.ts`). Any `Tailscale-User-*` header on a server with another
+proxy or none is refused, like another proxy's headers. Funnel and tagged devices send no login, and are told so.
+
+The sign-in page says which login Tailscale named; another login is refused with a page that names it, so its holder can
+tell which account the device uses. **Sign in as …** goes through `/auth/callback` like a redirect provider, with a
+state cookie, and asks Tailscale again there: an app's connecting cookie is only there on the next request, and a link
+to the callback signs nobody else in. Tailscale can't ask the owner to sign in again, so when an app connects, the
+[confirm page](#connecting-an-app)'s click is the owner's yes.
+
+#### OpenID Connect
+
+`SIGN_IN=oidc` signs in with any OpenID Connect provider (Google, Authentik, Pocket ID, Keycloak, Authelia…), set up by
+`OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (`integrations/signIn/oidc.ts`, with `jose`).
+
+- The provider's `/.well-known/openid-configuration` is read once and kept; its `issuer` has to be the one configured
+  (a trailing slash aside), and its endpoints https (or http on loopback).
+- The sign-in is the authorization code flow with PKCE (S256), a state and a nonce, asking for `openid email` and
+  `max_age=0`. Not `prompt=login`, which Google refuses.
+- The code is traded with the client secret (Basic, or in the body for a provider that takes only that). The ID token's
+  signature is checked against the provider's keys (read again once for a key id it doesn't know), with its issuer,
+  audience (the client ID), expiry and the cookie's nonce; `azp` has to be ours when it names several audiences. An
+  `auth_time` from before the sign-in began (the cookie says when, give or take a minute for the clocks) means the
+  provider didn't ask again, and is refused; one it leaves out can't be checked.
+- The account is its `email`, which has to be verified (`email_verified`). One without an email asks the user to let the
+  app have the `email` scope. The owner is `OWNER_EMAIL`.
+
+Errors log the provider's error code or `jose`'s, never a claim.
 
 #### Setting up sign-in
 
-Cortex reads these from its environment when it starts and names every one that is missing. The
-[hosting guide](../guide/hosting.md#sign-in) says where to get them and what to set up in the WorkOS dashboard.
+Cortex reads these from its environment when it starts and names every one that is missing for its `SIGN_IN`. The
+[hosting guide](../guide/hosting.md#sign-in) says where to get them and how to set each way up.
 
 | Variable | What goes in it |
 | -------- | --------------- |
-| `ABOARD_WORKOS_API_KEY` | The WorkOS API key (`sk_…`) |
-| `ABOARD_WORKOS_CLIENT_ID` | The WorkOS client ID (`client_…`) |
-| `ABOARD_WORKOS_REDIRECT_URL` | `https://<address>/auth/callback`. Its address is also the only one Cortex answers to |
+| `ABOARD_SIGN_IN` | `passkey`, `tailscale`, `oidc`, `workos` (unset), `local` or `stand-in`. `local` is never assumed: set it to run Cortex on this computer with no account |
+| `ABOARD_PUBLIC_URL` | `https://<address>`: where browsers open it, and the only address it answers to. Every way but `local` needs it; on Railway the image sets it |
+| `ABOARD_OWNER_EMAIL` | `tailscale`, `oidc`, `workos`: the owner's email address or tailnet login, the one account let in. Another one signs every browser out; revoke the old owner's `client` and `runner` devices yourself |
 | `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out |
-| `ABOARD_OWNER_EMAIL` | The owner's email address, the one account let in. Another one signs every browser out; revoke the old owner's `client` and `runner` devices yourself |
+| `ABOARD_OIDC_ISSUER`, `ABOARD_OIDC_CLIENT_ID`, `ABOARD_OIDC_CLIENT_SECRET` | `oidc`: the provider's issuer URL, and the app's client ID and secret there |
+| `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` | `workos`: the WorkOS API key (`sk_…`) and client ID (`client_…`) |
+| `ABOARD_WORKOS_REDIRECT_URL` | `workos`, before `PUBLIC_URL`: `https://<address>/auth/callback`. Still read when `PUBLIC_URL` isn't set, and has to agree with it when both are |
 | `ABOARD_BIND` | `public` to listen beyond the computer it is on. The image sets it |
 | `ABOARD_PROXY` | The proxy before it ([below](#behind-a-proxy)) |
 | `ABOARD_PORT` | 4319 unless set |
-| `ABOARD_SIGN_IN` | `workos` (unset), `local` or `stand-in`. `local` is never assumed: set it to run Cortex on this computer with no account |
 | `ABOARD_LOCAL_RUNNER` | `on` or `off`: [this computer's runner](#this-computers-runner). On with `local` unless set |
 | `ABOARD_RUNNER_HOME`, `ABOARD_RUNNER_PORT` | That runner's data dir (`~/.<id>-runner` unless set) and port (4318) |
 
-The prefix is `brandEnv`'s. Cortex refuses any account but the owner's whatever WorkOS is set to; switching sign-up off
-there keeps strangers from making one.
+The prefix is `brandEnv`'s. Cortex refuses any account but the owner's whatever the provider is set to; switching
+sign-up off there keeps strangers from making one. The redirect URL to register with a provider is
+`<PUBLIC_URL>/auth/callback`.
 
-To try the real service from a computer, use `http://127.0.0.1:4319/auth/callback` here and in WorkOS, leave out `ABOARD_BIND`
-and `ABOARD_PROXY`, set `ABOARD_SIGN_IN=workos`, and open `http://127.0.0.1:4319`. `ABOARD_SIGN_IN=stand-in` needs none
-of the keys: a page with a button signs anyone in, so it is refused with `ABOARD_BIND=public` or `private`, or
-`ABOARD_PROXY`.
+To try a provider from a computer, use `http://127.0.0.1:4319` as `ABOARD_PUBLIC_URL` (and its `/auth/callback` with the
+provider), leave out `ABOARD_BIND` and `ABOARD_PROXY`, and open it. `ABOARD_SIGN_IN=stand-in` needs no keys: a page with a
+button signs anyone in, so it is refused with `ABOARD_BIND=public` or `private`, or `ABOARD_PROXY`.
 
 #### Devices
 
@@ -146,7 +230,9 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 ##### The Devices page
 
 **Settings → Integrations → Devices**, right below Fleet and only in the cloud (`CLOUD_ONLY_SECTIONS` in `settingsNav.logic.ts`):
-at home the machines are in the Fleet and nobody signs in. Three groups:
+at home the machines are in the Fleet and nobody signs in. It starts with **Sign-in**, which says how the owner signs in
+(`signIn` in `/api/session`) and that changing it means setting `SIGN_IN` and starting the server again; with `passkey`,
+then **Passkeys** ([above](#passkeys)). Then three groups:
 
 | Group | Kinds | A row says | It can be |
 | ----- | ----- | ---------- | --------- |
@@ -293,7 +379,7 @@ open. A test lists every other route that writes, so a new one has to be put on 
 4. `Host` is the server's own address, and so is `Origin` when there is one. A write with a browser's cookie needs one.
    With [`local` sign-in](#local-sign-in) a call from this computer with no credential is the owner from here on, and
    one from another computer needs a credential, and its `Host` isn't checked.
-5. The sign-in pages need no credential, nor do the paths [an app connects through](#connecting-an-app)
+5. The sign-in pages need no credential (the [passkey pages](#passkeys) included), nor do the paths [an app connects through](#connecting-an-app)
    (`isConnectPath`: the two `/.well-known/` documents and `/oauth/*`), nor `/fleet/join`, where
    [a machine trades a code for one](#machines). Everything else does, a path that doesn't exist included. A page goes to
    sign in; a program gets a 401, which on `/mcp` names the resource's metadata.
@@ -340,7 +426,7 @@ earlier time, several boards and a bucket from before there were several, and ba
 The container starts `src/entrypoint.ts`, which
 
 1. fills in the environment (`src/hosting.ts`): data in `/data`, `BIND=public`, and on Railway the proxy, the port in
-   `PORT`, the volume's path and the redirect URL from `RAILWAY_PUBLIC_DOMAIN`. What is set by hand wins, and a blank
+   `PORT`, the volume's path and `PUBLIC_URL` from `RAILWAY_PUBLIC_DOMAIN` (not beside a `WORKOS_REDIRECT_URL` set by hand, which names the address itself). What is set by hand wins, and a blank
    variable counts as unset;
 2. takes over the volume, which hosts mount as root's, and runs as `node` from then on;
 3. with a bucket set, writes Litestream's config outside the volume and [brings back](#several-boards) every board the
@@ -993,7 +1079,11 @@ In Cortex the web app shows it in the project's settings, where it can be change
 | `apps/server/src/integrations/clientMetadata.ts` | Reading an app's client metadata document, and checking callbacks |
 | `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts` | What the app is offered, and `stop_task` |
 | `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts` | The Devices page (what it says is `devices.logic.ts`, tested) |
-| `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS, `local` and the stand-in |
+| `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |
+| `apps/server/src/http/routes/passkey.ts`, `http/passkeyScript.ts` | The passkey pages and their one script |
+| `apps/server/src/services/passkeys.ts`, `db/repos/passkeys.ts` | The owner's passkeys and the setup code |
+| `apps/server/src/signInCli.ts` | `<id>-server sign-in setup`: the setup link |
+| `apps/web/src/components/settings/devices/SignInPart.tsx`, `apps/web/src/state/passkeys.ts` | The sign-in line and the passkeys on the Devices page |
 | `apps/server/src/localRunner.ts` | [This computer's runner](#this-computers-runner): starting it and joining it to Cortex |
 | `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts` | Time zone names, and switching the process to one |
 | `apps/web/src/lib/boardClock.logic.ts` | Which zone times show in, and when it is named |

@@ -78,6 +78,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   oauth_codes: "stays",
   connector_grants: "stays",
   connector_tokens: "stays",
+  passkeys: "stays",
+  passkey_setup_codes: "stays",
   secrets: "stays",
   image_copies: "stays",
   sail_digests: "stays",

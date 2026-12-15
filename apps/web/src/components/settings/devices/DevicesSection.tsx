@@ -1,4 +1,4 @@
-import { SIGN_OUT_PATH, type DeviceList, type ListedDevice } from "@repo/contracts";
+import { SIGN_OUT_PATH, type DeviceList, type ListedDevice, type SignInKind } from "@repo/contracts";
 import { BotIcon, ChevronDownIcon, PencilIcon, PlusIcon, ServerIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
@@ -8,12 +8,14 @@ import { useNow } from "~/hooks/useNow";
 import { useDevices, useRenameDevice, useRevokeDevice, useSignOutOthers } from "~/state/devices";
 import { machineAnchor, useFleet, useMachineFocus } from "~/state/fleet";
 import { useJoinCode } from "~/state/joinCodes";
+import { useSessionInfo } from "~/state/queries";
 import { AddMachineDialog } from "../fleet/AddMachineDialog";
 import { Callout, Part, ToneBadge } from "../fleet/parts";
 import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { useOpenSettings } from "../settingsNavigation";
 import { AddCredentialDialog } from "./AddCredentialDialog";
 import { deviceGroups, deviceView, isWaiting, revokeQuestion } from "./devices.logic";
+import { PasskeysPart, SignInPart } from "./SignInPart";
 
 /** Shows the machine on its card in the Fleet, where it is renamed, replaced and removed. */
 function useOpenMachine() {
@@ -230,13 +232,15 @@ function BrowsersPart({ devices, ...row }: { devices: ListedDevice[] } & RowProp
   );
 }
 
-function DeviceListCard({ list }: { list: DeviceList }) {
+function DeviceListCard({ list, signIn }: { list: DeviceList; signIn: SignInKind | null }) {
   // Every second for a countdown; otherwise so "5m ago" doesn't stand still.
   const now = useNow(list.devices.some(isWaiting) ? 1_000 : 30_000);
   const { browsers, agents, machines } = deviceGroups(list);
   const row = { current: list.current, now };
   return (
     <SettingsGroup>
+      {signIn ? <SignInPart kind={signIn} /> : null}
+      {signIn === "passkey" ? <PasskeysPart /> : null}
       <BrowsersPart devices={browsers} {...row} />
       <Part title="Agents">
         <DeviceRows
@@ -289,6 +293,7 @@ function AddMenu({ onAgent, onMachine }: { onAgent: () => void; onMachine: (() =
  */
 export function DevicesSection() {
   const devices = useDevices();
+  const session = useSessionInfo();
   const fleet = useFleet();
   const join = useJoinCode();
   const [adding, setAdding] = useState<"agent" | "machine" | "by-hand" | null>(null);
@@ -312,7 +317,7 @@ export function DevicesSection() {
         }
       />
       {devices.data ? (
-        <DeviceListCard list={devices.data} />
+        <DeviceListCard list={devices.data} signIn={session.data?.signIn ?? null} />
       ) : (
         <SettingsGroup>
           {devices.error ? (

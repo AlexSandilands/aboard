@@ -248,14 +248,20 @@ export function useInCloud(): boolean {
  */
 export function useLetInLocally(): boolean | undefined {
   const inCloud = useInCloud();
-  const session = useQuery({
+  const session = useSessionInfo();
+  if (inCloud && session.isPending) return undefined;
+  return session.data?.local === true;
+}
+
+/** What a cloud server says of this browser's credential and how its owner signs in. Never asked on a board. */
+export function useSessionInfo() {
+  const inCloud = useInCloud();
+  return useQuery({
     queryKey: ["session"],
     queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
     enabled: inCloud,
     staleTime: Infinity,
   });
-  if (inCloud && session.isPending) return undefined;
-  return session.data?.local === true;
 }
 
 const serverRoleQuery = { queryKey: ["server-role"], queryFn: loadServerRole, networkMode: "always" } as const;

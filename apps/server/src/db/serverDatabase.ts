@@ -161,6 +161,30 @@ const MIGRATIONS: readonly string[] = [
     updated_at TEXT NOT NULL
   ) STRICT;
   `,
+  // The owner's passkeys and the one-time links that add one, as in a board's migration 084.
+  `
+  CREATE TABLE passkeys (
+    id TEXT PRIMARY KEY,
+    -- The credential's id, base64url: what the browser names when it signs in with it.
+    credential_id TEXT NOT NULL UNIQUE,
+    -- The COSE public key, base64url.
+    public_key TEXT NOT NULL,
+    -- The authenticator's signature counter as last seen; one that goes back is a copied key. Many stay at 0.
+    counter INTEGER NOT NULL,
+    -- How the browser reached it (usb, internal, hybrid...), as a JSON list, to offer it the same way.
+    transports_json TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT
+  ) STRICT;
+
+  -- The one-time links that add a passkey without signing in: the first, or one after every passkey is lost. Hashes
+  -- only; a new one takes the place of the last.
+  CREATE TABLE passkey_setup_codes (
+    hash TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
 
 const versionOf = (db: Db): number =>

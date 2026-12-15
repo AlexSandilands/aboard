@@ -5,6 +5,10 @@ import {
   FLEET_JOIN_PATH,
   MOVE_ALLOW_PATH,
   MOVE_KEY_PATH,
+  PASSKEY_NEW_OPTIONS_PATH,
+  PASSKEY_NEW_PATH,
+  PASSKEY_PATH,
+  PASSKEY_SCRIPT_PATH,
   SESSION_PATH,
   SIGN_IN_CALLBACK_PATH,
   SIGN_IN_PAGE_PATH,
@@ -37,6 +41,12 @@ const OPEN_PATHS = new Set([
   SIGN_OUT_PATH,
   SIGNED_OUT_PATH,
   STAND_IN_PATH,
+  // Signing in with a passkey has its challenge in the signing-in cookie; adding one checks for the owner's browser or a
+  // setup link's code itself (ADR 0041).
+  PASSKEY_PATH,
+  PASSKEY_SCRIPT_PATH,
+  PASSKEY_NEW_PATH,
+  PASSKEY_NEW_OPTIONS_PATH,
   // The desktop app's sign-in: the question checks the owner's browser itself, and the app has no credential yet when it
   // trades its code (ADR 0036).
   APP_SIGN_IN_PATH,
@@ -263,7 +273,7 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
 /** What a browser on another computer is told by a server with `local` sign-in: the providers that would let it in. */
 const otherComputerRefusal = (): string =>
   "This server lets in its own computer only, and has no sign-in for another. To open it from here, start it " +
-  `with ${brandEnv("SIGN_IN")}=workos. An agent or a machine here needs a credential from it.`;
+  `with ${brandEnv("SIGN_IN")}=passkey, tailscale, oidc or workos. An agent or a machine here needs a credential from it.`;
 
 /** The Host a call on this computer may name a `local` Cortex by: the localhost guard's names, at its port. */
 const localHosts = (port: number): Set<string> =>

@@ -296,6 +296,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         .find((remote) => remote) ?? null,
     devices: store.devices,
     connectors: store.connectors,
+    passkeys: store.passkeys,
     settings: store.settings,
     secrets: store.secrets,
     write: (fn) => store.write(fn),

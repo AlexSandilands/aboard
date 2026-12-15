@@ -30,7 +30,8 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
     // doesn't), and behind one every caller would be the owner (ADR 0041).
     console.warn(
       `[${BRAND.id}] sign-in is local: whatever calls ${address} from this computer is the owner, with nothing to ` +
-        `sign in to. Don't put a reverse proxy in front of it: for that, start it with ${brandEnv("SIGN_IN")}=workos.`,
+        `sign in to. Don't put a reverse proxy in front of it: for that, start it with ${brandEnv("SIGN_IN")}=passkey, ` +
+        "tailscale, oidc or workos.",
     );
   } else if (config.signIn) console.log(`[${BRAND.id}] sign in at ${address} (${config.signIn.provider.kind})`);
   console.log(`[${BRAND.id}] MCP endpoint: ${address}/mcp`);

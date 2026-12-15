@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.ts";
 import { createMachineToolCaller } from "../mcp/server.ts";
 import { createTestHarness } from "../test/harness.ts";
-import type { SignInProvider } from "../integrations/signIn/types.ts";
+import type { RedirectSignIn } from "../integrations/signIn/types.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
 import { UNUSED_CREDENTIAL_MS } from "../services/devices.ts";
 import type { SignInConfig } from "../signInConfig.ts";
@@ -26,7 +26,7 @@ const ORIGIN = `https://${HOST}`;
 const PUBLIC_SIGN_IN: SignInConfig = {
   provider: { kind: "workos", apiKey: "sk_test", clientId: "client_test" },
   ownerEmail: "owner@example.com",
-  redirectUrl: `${ORIGIN}/auth/callback`,
+  origin: ORIGIN,
   cookieSecret: "a cookie secret that only tests use",
 };
 
@@ -309,13 +309,13 @@ describe("a cloud server behind Railway's proxy", () => {
   });
 
   it("signs the owner in at the public address", async () => {
-    const exchange = vi.fn<SignInProvider["exchange"]>(() =>
+    const exchange = vi.fn<RedirectSignIn["exchange"]>(() =>
       Promise.resolve({ email: "Owner@example.com", emailVerified: true }),
     );
-    const authorizationUrl = vi.fn<SignInProvider["authorizationUrl"]>(
+    const authorizationUrl = vi.fn<RedirectSignIn["authorizationUrl"]>(
       ({ state }) => `https://sign-in.example/?state=${state}`,
     );
-    const { h } = railway({ signInProvider: { authorizationUrl, exchange } });
+    const { h } = railway({ signInProvider: { kind: "redirect", authorizationUrl, exchange } });
     const browser = testBrowser(h, { origin: ORIGIN, headers: RAILWAY, peer: "100.64.0.2" });
     const started = await browser.request(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
     const { state, redirectUrl, codeChallenge } = authorizationUrl.mock.calls[0]![0];
@@ -408,7 +408,7 @@ describe.each(["caddy", "tailscale"] as const)("a cloud server behind %s", (prox
 const LOCAL_SIGN_IN: SignInConfig = {
   provider: { kind: "local" },
   ownerEmail: "",
-  redirectUrl: null,
+  origin: null,
   cookieSecret: "a cookie secret that only tests use",
 };
 
@@ -527,7 +527,7 @@ describe("a Cortex with local sign-in", () => {
     const elsewhere = { host: "engine.tailnet.ts.net:4317" };
     const page = await ask("/", { peer, headers: { ...elsewhere, accept: "text/html" } });
     expect(page.status).toBe(403);
-    expect(await page.text()).toContain("SIGN_IN=workos");
+    expect(await page.text()).toContain("SIGN_IN=passkey, tailscale, oidc or workos");
     expect((await ask("/api/board", { peer, headers: elsewhere })).status).toBe(403);
     expect((await ask("/mcp", { peer, method: "POST", headers: elsewhere })).status).toBe(403);
     // A machine joins with a code from anywhere it reaches the server, by any name.

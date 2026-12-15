@@ -7,8 +7,7 @@ import { CallToolReply, taskLabel, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../../config.ts";
 import { startServer, type RunningServer } from "../../server.ts";
-import { STAND_IN_OWNER } from "../../signInConfig.ts";
-import { withoutProcesses } from "../../test/harness.ts";
+import { TEST_SIGN_IN, withoutProcesses } from "../../test/harness.ts";
 import { git } from "../../test/gitRepo.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
 import { asOwner } from "../../test/signIn.ts";
@@ -48,12 +47,7 @@ const startCortex = (overrides: IntegrationOverrides = {}) =>
   start(
     {
       role: "cortex",
-      signIn: {
-        provider: { kind: "stand-in" },
-        ownerEmail: STAND_IN_OWNER,
-        redirectUrl: null,
-        cookieSecret: "a cookie secret that only tests use",
-      },
+      signIn: TEST_SIGN_IN,
     },
     overrides,
   );

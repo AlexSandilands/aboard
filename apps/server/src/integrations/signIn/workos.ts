@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SignInProvider } from "./types.ts";
+import type { RedirectSignIn } from "./types.ts";
 
 // WorkOS AuthKit over its REST API (https://workos.com/docs/reference/authkit/authentication). Its hosted page does the
 // signing in; which ways it offers (a passkey, a code by email) is set in its dashboard (docs/features/cortex.md).
@@ -16,8 +16,9 @@ const Authenticated = z.object({
 export function createWorkosProvider(
   { apiKey, clientId }: { apiKey: string; clientId: string },
   fetchImpl: typeof fetch = fetch,
-): SignInProvider {
+): RedirectSignIn {
   return {
+    kind: "redirect",
     authorizationUrl({ state, codeChallenge, redirectUrl }) {
       const url = new URL(`${API}/authorize`);
       url.search = new URLSearchParams({
