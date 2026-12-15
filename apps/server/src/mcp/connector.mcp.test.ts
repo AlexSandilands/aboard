@@ -73,6 +73,17 @@ describe("the tools the connector is offered", () => {
     expect(names).not.toContain("approve_task");
   });
 
+  it("tells the app what it is for, not what a coding agent does", async () => {
+    const h = cortex();
+    const app = await mcpClient(h, (await connectApp(h)).access_token);
+    const told = app.client.getInstructions() ?? "";
+    expect(told).toContain("an assistant the user talks to");
+    expect(told).toContain("Only on the user's own yes");
+    expect(told).not.toMatch(/workspacePath \(your cwd|agentSession|NEEDS_RUNNER/);
+    const agent = await mcpClient(h, h.credential);
+    expect(agent.client.getInstructions()).toContain("workspacePath");
+  });
+
   it("refuses a left-out tool by name", async () => {
     const h = cortex();
     const app = await mcpClient(h, (await connectApp(h)).access_token);

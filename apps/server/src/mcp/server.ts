@@ -25,7 +25,7 @@ import {
 } from "./runnerTools.ts";
 import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
-import { offerConnectorTools } from "./connectorTools.ts";
+import { CONNECTOR_INSTRUCTIONS, connectorBoardsInstructions, offerConnectorTools } from "./connectorTools.ts";
 import { isConnector, toolReply, type ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
 import { registerReadTools } from "./tools/read.ts";
@@ -97,10 +97,12 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
         ? HOSTED_RUNNER_INSTRUCTIONS
         : "";
   const boards = reachesSeveralBoards(ctx, request);
-  const server = new McpServer(
-    { name: BRAND.id, version: "0.1.0" },
-    { instructions: `${INSTRUCTIONS}${extra}${boards ? boardsInstructions(ctx) : ""}` },
-  );
+  // The assistant the owner talks to is told only what it can do (ADR 0034).
+  const connector = cortex && isConnector();
+  const instructions = connector
+    ? `${CONNECTOR_INSTRUCTIONS}${boards ? connectorBoardsInstructions(ctx) : ""}`
+    : `${INSTRUCTIONS}${extra}${boards ? boardsInstructions(ctx) : ""}`;
+  const server = new McpServer({ name: BRAND.id, version: "0.1.0" }, { instructions });
   const fallbackActor = actorFromUserAgent(request.headers.get("user-agent"));
   // A caller that sends the actor header is pinned to it, whatever `actor` argument its agent passes (apart from
   // `submit_review`, which keeps its own): Sail's runs use it so what a run writes can be told from the rest.
@@ -118,7 +120,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   if (runner) guardRunnerTools(server, tc);
   if (cortex) guardCortexTools(server);
   // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0034).
-  if (cortex && isConnector()) offerConnectorTools(server);
+  if (connector) offerConnectorTools(server);
   registerBoardTools(server, tc);
   return server;
 }
