@@ -122,3 +122,31 @@ export async function api<T>(
   }
   return json as T;
 }
+
+/** Sends bytes as they are (a part of a file being uploaded) and reads JSON back, as `api` does. */
+export async function apiBytes<T>(
+  path: string,
+  body: Blob,
+  init?: { method?: string; signal?: AbortSignal },
+): Promise<T> {
+  assertOnline();
+  const token = authToken();
+  const res = await fetch(onBoard(path), {
+    method: init?.method ?? "PUT",
+    headers: { "content-type": "application/octet-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+    signal: init?.signal,
+  });
+  const json = (await res.json().catch(() => null)) as unknown;
+  if (!res.ok) {
+    await signInIfNeeded(res.status);
+    const err = (json as ApiErrorBody | null)?.error;
+    throw new ApiError(
+      err?.code ?? "INTERNAL",
+      err?.message ?? `Upload failed (${res.status})`,
+      res.status,
+      err?.details,
+    );
+  }
+  return json as T;
+}

@@ -173,7 +173,9 @@ describe("reading an old board server's folder", () => {
       fate: "repository",
       repository: "github.com/acme/tool",
     });
-    expect(read.report.boards[1]!.projects.map((p) => [p.title, p.fate, p.into?.title ?? null])).toEqual([
+    // Projects made in the same millisecond come in either order.
+    const fates = read.report.boards[1]!.projects.map((p) => [p.title, p.fate, p.into?.title ?? null]);
+    expect(fates.sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
       ["General", "as-is", null],
       ["One", "repository", null],
       ["Two", "combined", "One"],
@@ -298,6 +300,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(existsSync(old.dir)).toBe(false);
     const after = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
     expect(after.found && after.brought?.boards.length).toBe(2);
+    expect(after.found && after.removed).toBe(true);
   });
 });
 

@@ -148,6 +148,7 @@ export function createBoardBringing(
               worktrees: [],
             },
             brought,
+            removed: true,
           };
         }
         return { found: false, dataDir: dir };
@@ -157,7 +158,7 @@ export function createBoardBringing(
         cortexUrl: machineUrl(),
         ownRunners: [deps.ownRunner()].filter((id): id is string => Boolean(id)),
       });
-      return { found: true, report: read.report, brought: readBrought() };
+      return { found: true, report: read.report, brought: readBrought(), removed: false };
     },
 
     bringOld: (by) =>

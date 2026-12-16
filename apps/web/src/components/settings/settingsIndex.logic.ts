@@ -903,6 +903,42 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["add", "create", "another", "second", "personal", "work", "separate"],
   ),
   draft(
+    "integrations.boards.old",
+    "Boards from before Cortex",
+    "The boards of the board server this computer ran before Cortex, read from its folder: bring them in with all their history.",
+    ["cortex", "migrate", "migration", "upgrade", "old board", "local board", "history", "data folder", "bring in"],
+  ),
+  draft(
+    "integrations.boards.old-bring",
+    "Bring in the old boards",
+    "Builds every board of the old folder here with its history, Sail paused. The folder is only read.",
+    ["cortex", "migrate", "upgrade", "bring them in", "all boards", "history", "sail runs", "notifications"],
+  ),
+  draft(
+    "integrations.boards.old-brought",
+    "Brought in",
+    "What came from the old folder, board by board, the machines to connect again, and Remove the old folder.",
+    ["migrated", "machines", "connect", "worktrees", "remove old folder", "delete", "old data"],
+  ),
+  draft(
+    "integrations.boards.files",
+    "Board files",
+    "Export boards to a file, and import one exported from another Cortex or from the board server you ran before.",
+    ["export", "import", "file", "download", "upload", "migrate", "copy", "transfer", "backup"],
+  ),
+  draft(
+    "integrations.boards.export",
+    "Export",
+    "Download a board, or every board, with all its history and images, as a file to import into another Cortex.",
+    ["export", "download", "file", "boards file", "transfer", "copy"],
+  ),
+  draft(
+    "integrations.boards.import",
+    "Import a board file",
+    "Upload a board file and build its boards here, with their history. Sail is paused on each.",
+    ["import", "upload", "file", "boards file", "migrate", "restore", "transfer"],
+  ),
+  draft(
     "integrations.boards.migrate",
     "Migrate into Cortex",
     "Move every board of this computer's server into Cortex once, with all its history, and point its machines there.",

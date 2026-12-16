@@ -107,6 +107,8 @@ export const OldBoardsView = z.discriminatedUnion("found", [
     report: OldFolderReport,
     /** The last time its boards were brought here; until they are, null. */
     brought: BroughtBoards.nullable(),
+    /** The folder is gone (removed here, or by hand) after its boards were brought: only what they brought shows. */
+    removed: z.boolean(),
   }),
 ]);
 export type OldBoardsView = z.infer<typeof OldBoardsView>;

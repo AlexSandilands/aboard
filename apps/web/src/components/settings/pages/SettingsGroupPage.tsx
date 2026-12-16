@@ -18,6 +18,7 @@ import { GitHostsSection, GithubAppSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { BoardsSection } from "../boards/BoardsSection";
+import { BoardFilesSection } from "../boards/BoardFilesSection";
 import { MigrateSection } from "../boards/MigrateSection";
 import { MoveBoardSection } from "../boards/MoveBoardSection";
 import { DevicesSection } from "../devices/DevicesSection";
@@ -199,6 +200,7 @@ function IntegrationsContent() {
         ) : null}
         <SettingsSubsection id="integrations.boards">
           <BoardsSection />
+          <BoardFilesSection />
           <MigrateSection />
           <MoveBoardSection />
         </SettingsSubsection>
