@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AgentHarness, AgentSessionRef, LaunchToken } from "./agentSessions.ts";
+import { CarriedTask } from "./carriedTask.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { ProviderId } from "./providers.ts";
 import { SuggestedModel } from "./modelTiers.ts";
@@ -44,58 +45,6 @@ export const MachineJobRequest = z.object({
   params: z.unknown(),
 });
 export type MachineJobRequest = z.infer<typeof MachineJobRequest>;
-
-/**
- * Where a task-less job runs on the machine: its user's home folder, or its checkout of one of the board's projects
- * (named by the board's id for it). A machine with no checkout of that project refuses the job.
- */
-export const MachineOperationTarget = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("machine") }),
-  z.object({ scope: z.literal("project"), projectId: z.string().min(1) }),
-]);
-export type MachineOperationTarget = z.infer<typeof MachineOperationTarget>;
-
-/** The `kind` of a task-less job: one of the operations the machine knows, by its id. */
-export const MACHINE_OPERATION_KIND = "operation";
-/** The longest a task-less job may run, whatever its operation asks. */
-export const MAX_OPERATION_TIMEOUT_MS = 60 * 60_000;
-
-/**
- * `POST /fleet/jobs` for work that belongs to no task (docs/features/fleet.md#jobs-without-a-task): a
- * project's clone, a prerequisite's fix, a project's checks. The board names an operation the machine has
- * registered and its arguments, never a command line; the machine checks both before anything runs. Sent only to a
- * machine with `tasklessJobs`.
- */
-export const MachineOperationRequest = z.object({
-  id: z.string().min(1),
-  kind: z.literal(MACHINE_OPERATION_KIND),
-  target: MachineOperationTarget,
-  operation: z
-    .string()
-    .regex(/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/)
-    .max(100),
-  args: z.record(z.string(), z.unknown()).default({}),
-  /** When the machine stops it, killing everything it started. */
-  timeoutMs: z.number().int().positive().max(MAX_OPERATION_TIMEOUT_MS),
-});
-export type MachineOperationRequest = z.infer<typeof MachineOperationRequest>;
-
-/**
- * What both sides know of an operation: its id, where it may run, the arguments it takes and how long it may run.
- * The board checks the arguments before it sends them and the machine again before it runs them; the machine pairs
- * each one with what it does (`integrations/fleet/operations.ts`).
- */
-export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
-  id: string;
-  scopes: ReadonlyArray<MachineOperationTarget["scope"]>;
-  args: Args;
-  /** How long it may run unless the board asks for less; at most MAX_OPERATION_TIMEOUT_MS. */
-  timeoutMs: number;
-}
-
-export const defineMachineOperation = <Args extends z.ZodType>(
-  spec: MachineOperationSpec<Args>,
-): MachineOperationSpec<Args> => spec;
 
 /** Why a job failed. `name` and the fields after it carry the errors a board's automations branch on. */
 export const MachineJobError = z.object({
@@ -166,10 +115,21 @@ export type MachineTranscriptRequest = z.infer<typeof MachineTranscriptRequest>;
  * (docs/features/fleet.md#t3-code-on-the-machine). The machine finds its T3 as a board finds its own, and
  * links a thread it starts to its copy of the task, which reaches the board through the change log.
  */
+/**
+ * From a Cortex, whose tasks a machine keeps no copy of (ADR 0042): the task the request is for. The machine reads it
+ * from this, and answers the thread or session it started for Cortex to link (`CarriedThread`, `session`).
+ */
+const carried = CarriedTask.optional();
+
 export const FLEET_T3_PATH = "/fleet/t3";
 export const MachineT3Request = z.discriminatedUnion("op", [
   /** The launch dialog's models, projects and branches, from the machine's T3. */
-  z.object({ op: z.literal("options"), taskId: z.string().min(1), choice: ModelChoice.optional() }),
+  z.object({
+    op: z.literal("options"),
+    taskId: z.string().min(1),
+    choice: ModelChoice.optional(),
+    carried,
+  }),
   /**
    * The same for a task the machine doesn't hold yet, by the board's id for its project (`launchHandOver`): the board
    * hands the task over only once a session is started from them (ADR 0020). `task` is what of it picks the model.
@@ -181,7 +141,13 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     choice: ModelChoice.optional(),
   }),
   /** Starts a thread from the dialog and links it. Answers the link. */
-  z.object({ op: z.literal("start"), taskId: z.string().min(1), input: StartT3ThreadInput, actor: z.string() }),
+  z.object({
+    op: z.literal("start"),
+    taskId: z.string().min(1),
+    input: StartT3ThreadInput,
+    actor: z.string(),
+    carried,
+  }),
   /**
    * Starts a thread without the dialog (a custom hand-off), on the choice the board made. Answers what the board's
    * `launchTaskThread` does.
@@ -204,6 +170,7 @@ export const MachineT3Request = z.discriminatedUnion("op", [
       workspace: T3LaunchWorkspace.optional(),
     }),
     actor: z.string(),
+    carried,
   }),
   /** Posts a message into one of the task's threads. */
   z.object({
@@ -212,6 +179,7 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     linkId: z.string().min(1),
     text: z.string().min(1),
     commandId: z.string().min(1),
+    carried,
   }),
 ]);
 export type MachineT3Request = z.infer<typeof MachineT3Request>;
@@ -254,6 +222,7 @@ export const MachineSessionRequest = z.object({
       prompt: z.string().min(1).max(110_000),
     })
     .optional(),
+  carried,
 });
 export type MachineSessionRequest = z.infer<typeof MachineSessionRequest>;
 
@@ -261,8 +230,13 @@ export const MachineSessionResult = z.object({
   /** The folder on the machine the session runs in. */
   cwd: z.string(),
   branch: z.string().nullable(),
-  /** The link the machine made; null when the CLI links itself. */
+  /** The link the machine made; null when the CLI links itself, or for a carried task. */
   linkId: z.string().nullable(),
+  /**
+   * For a carried task: the session the board picked the id of, which the machine can't link on a task it has no copy
+   * of, so Cortex links it. Null when the CLI links itself (through Cortex), absent otherwise.
+   */
+  session: AgentSessionRef.nullable().optional(),
 });
 export type MachineSessionResult = z.infer<typeof MachineSessionResult>;
 
@@ -278,7 +252,12 @@ export const MachineDetachedSessionRequest = z.discriminatedUnion("op", [
    */
   z.object({ op: z.literal("options"), projectId: z.string().min(1) }),
   /** Opens a session it holds the task of again: left as it is while it runs in tmux, resumed there once it ended. */
-  z.object({ op: z.literal("open"), taskId: z.string().min(1), linkId: z.string().min(1) }),
+  z.object({
+    op: z.literal("open"),
+    taskId: z.string().min(1),
+    linkId: z.string().min(1),
+    carried,
+  }),
 ]);
 export type MachineDetachedSessionRequest = z.infer<typeof MachineDetachedSessionRequest>;
 

@@ -73,6 +73,10 @@ folder (`attachments.adopt`, with the same type and size checks). The paths an a
 therefore the machine's. Images attached on the machine (an agent's screenshots) are copied back to the board after
 it reads the machine's log, under the same ids ([Fleet](fleet.md#images)).
 
+A machine of a Cortex keeps no copy of the task (ADR 0042), so a launch there in the machine's T3 Code sends the
+dialog's images unclaimed (`PUT /fleet/attachments/:id` without `taskId`), for the machine to upload to its T3 Code;
+Cortex gives them to the task once the start is sent, and the machine sweeps its unclaimed copies after a day.
+
 Until one arrives, its pill says where it is. The task panel gives the images in it the holding machine's name and a
 revision (the detail query's `dataUpdatedAt`, since the image's arrival changes nothing in the detail) through
 `AttachmentSourceProvider`; `useImageMissing` loads each image again when the revision moves. One that doesn't load

@@ -55,8 +55,26 @@ async function setup(found?: string) {
   });
   stops.push(pair.stop);
   const { board, machine } = pair;
-  const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
-  const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN }));
+  const project = board.services.projects.create({
+    title: "App",
+    repository: "github.com/acme/app",
+  });
+  const task = asOwner(() =>
+    board.services.tasks.create({
+      projectId: project.id,
+      title: "Ship it",
+      plan: PLAN,
+    }),
+  );
+  // The user chose the project's folder on the machine; nothing of the task goes there (ADR 0042).
+  const remote = "github.com/acme/app";
+  await pair.setUpFor({
+    id: project.id,
+    title: project.title,
+    remote,
+    remoteUrl: `https://${remote}`,
+  });
+  await board.integrations.fleet.check(machine.id);
   await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
   const input = (harness: AgentHarness = "claude-code"): StartSessionInput => ({
     harness,
@@ -94,14 +112,16 @@ describe("a CLI session on a cloud board's task", () => {
       expect(link.kind === "agent_session" && link.ref).toMatchObject({ machine: { name: "engine" } });
       expect(link.kind === "agent_session" && link.ref.tmux).toMatch(/^[\w-]+$/);
     }
-    expect(runner.services.tasks.detail(task.id).links.length).toBe(links.length);
+    // Linked on Cortex alone: the machine keeps no copy of the task.
+    expect(runner.services.workingCopies.role(task.id)).toBeNull();
   });
 
   it("fills the launch dialog from the machine: its folder, branches and CLIs", async () => {
     const { board, runner, task } = await setup(`tmux\t/usr/bin/tmux\nclaude\t/usr/bin/claude`);
     const options = await asOwner(() => board.integrations.sessionLaunchOptions(task.id));
-    const root = runner.services.projects.get(runner.services.tasks.summary(task.id).projectId).workspaceRoot;
+    const root = runner.services.projects.list().find((p) => p.title === "App")?.workspaceRoot;
     expect(options.workspaceRoot).toBe(root);
+    expect(root).toBeTruthy();
     expect(options.machine).toEqual({ name: "engine" });
     expect(options.clis.find((c) => c.harness === "claude-code")).toMatchObject({ available: true });
     expect(options.clis.find((c) => c.harness === "codex")).toMatchObject({
@@ -111,10 +131,10 @@ describe("a CLI session on a cloud board's task", () => {
   });
 
   it("says why a machine without tmux can't, and makes nothing there", async () => {
-    const { board, runner, task, ran, start } = await setup("claude\t/usr/bin/claude");
+    const { board, task, ran, start } = await setup("claude\t/usr/bin/claude");
     await expect(start()).rejects.toThrow("On engine: tmux isn't installed on engine");
     expect(started(ran)).toEqual([]);
-    expect(runner.services.tasks.detail(task.id).links).toEqual([]);
+    expect(board.services.tasks.detail(task.id).links.filter((l) => l.kind === "agent_session")).toEqual([]);
     const options = await asOwner(() => board.integrations.sessionLaunchOptions(task.id));
     expect(options.clis.every((c) => !c.available && c.reason?.includes("tmux"))).toBe(true);
   });
@@ -153,13 +173,15 @@ describe("a CLI session on a cloud board's task", () => {
     ).rejects.toMatchObject({ code: "NEEDS_RUNNER" });
   });
 
-  it("shows a session the machine started though its answer was lost on the way", async () => {
-    const { board, task, ran, net, start, sync } = await setup();
-    net.loseAnswers = 1;
-    await expect(start()).rejects.toThrow(/can't be reached/);
+  it("links the session the machine started on Cortex, from the machine's answer", async () => {
+    const { board, task, ran, start } = await setup();
+    const result = await start();
     expect(started(ran).length).toBe(1);
-    await sync();
-    expect(board.services.tasks.detail(task.id).links.filter((l) => l.kind === "agent_session").length).toBe(1);
+    const link = board.services.tasks.detail(task.id).links.find((l) => l.id === result.linkId);
+    expect(link).toMatchObject({
+      kind: "agent_session",
+      ref: { machine: { name: "engine" } },
+    });
   });
 
   it("opens again: left running in tmux, resumed there once it ended, the owner's alone", async () => {

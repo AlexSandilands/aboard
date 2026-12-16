@@ -60,7 +60,11 @@ export interface AttachmentsService {
    * On a runner: keeps one of a held task's images under the board's id for it, so the paths the board's prompts name
    * resolve here. Sent again, it changes nothing.
    */
-  adopt(input: UploadInput & { id: string; taskId: string }): TaskAttachment;
+  /**
+   * Keeps an image the board sent, under its id. With no task, unclaimed: one pasted into a launch for a task of a
+   * Cortex, which keeps no copy here (ADR 0042), for the launch to read.
+   */
+  adopt(input: UploadInput & { id: string; taskId: string | null }): TaskAttachment;
   /** The images whose files aren't on this server's disk: a board brought back from its bucket starts with none. */
   withoutFiles(): TaskAttachment[];
   /** Whether the image is on the board and its file isn't on disk. */
@@ -234,7 +238,7 @@ export function createAttachmentsService(
         throw new AppError("VALIDATION", "Not an image the board could have stored");
       }
       return core.write((fx) => {
-        if (!repos.tasks.get(taskId)) throw notFound("Task", taskId);
+        if (taskId !== null && !repos.tasks.get(taskId)) throw notFound("Task", taskId);
         const attachment: TaskAttachment = {
           id,
           taskId,
@@ -253,7 +257,7 @@ export function createAttachmentsService(
           rmSync(path, { force: true });
           throw error;
         }
-        fx.detail(taskId);
+        if (taskId !== null) fx.detail(taskId);
         return attachment;
       });
     },

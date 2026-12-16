@@ -163,7 +163,8 @@ function wire(
     fetchThreadUsage: (threadId) => integrations.t3ThreadUsage(threadId),
     modelPrices: () => integrations.modelPrices.current(),
     role: config.role ?? "board",
-    machineRunsSail: (machineId) => integrations.fleet.can(machineId, "sail"),
+    // Cortex's machines keep no copies: its own Sail runs every task (ADR 0042).
+    machineRunsSail: (machineId) => (config.role === "cortex" ? false : integrations.fleet.can(machineId, "sail")),
     machineCan: (machineId, capability) => integrations.fleet.can(machineId, capability),
     machineCheckout: (machineId, projectId) => integrations.machineProjects.state(machineId, projectId),
     onHeldEdit: (machineId) => integrations.fleetSync.flush(machineId),

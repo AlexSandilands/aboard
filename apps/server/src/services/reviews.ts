@@ -38,8 +38,11 @@ export function createReviewsService(
   deps: {
     task: (id: string) => TaskRecord;
     notifications: NotificationsService;
-    /** False in the cloud: a reviewer reads the task's working tree, which is on the user's computer. */
-    local?: boolean;
+    /**
+     * Whether a reviewer can read the task's working tree. On Cortex only while the task runs on a machine, where the
+     * reviewer works (ADR 0042); everywhere when unset.
+     */
+    local?: (taskId: string) => boolean;
   },
 ): ReviewsService {
   const { repos } = core;
@@ -125,7 +128,13 @@ export function createReviewsService(
   };
 
   const openRoundIn = (taskId: string, opts: OpenRoundOptions, fx: Effects): ReviewRecord => {
-    if (deps.local === false) throw needsRunner("Local review");
+    if (deps.local?.(taskId) === false) {
+      throw needsRunner(
+        "Local review",
+        "It runs on the machine the task runs on, and this one runs on none yet: start work on it on one of the " +
+          "user's machines (a session, or Sail), then call start_review from that work.",
+      );
+    }
     const task = deps.task(taskId);
     if (task.kind === "epic") {
       throw new AppError("VALIDATION", `${taskLabel(task)} is an epic; review its child tasks instead`);
@@ -205,7 +214,7 @@ export function createReviewsService(
     list: reviewsOf,
 
     effectiveAutoReview(taskId) {
-      if (deps.local === false) return false;
+      if (deps.local?.(taskId) === false) return false;
       const task = deps.task(taskId);
       // A manual task has no change for a reviewer to read.
       if (task.manual) return false;

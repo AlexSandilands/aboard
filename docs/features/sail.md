@@ -276,6 +276,9 @@ leave them out.
   count it against its limits.
 - A run a cloud board sent to a machine (work without a task) has `sentTo` set (`sent_to_id`); the run history and the
   Sail section name that machine too, "sent there by the board" on hover and in the run's details (`runMachineOf`).
+- On a cloud board, a run of a task's agent that went to a machine with its task has `ran_on_id` set (migration 086,
+  not part of `SailRun`): it counts toward that machine's daily caps, not the board's own, after the task has left it
+  too ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
 - Every change to a run publishes `sail.changed` with the pause state and the runs in flight; the board
   snapshot carries the same `sail` object, so lanes, epic bands and cards can show what's running. Each run
   in flight carries its task's `epicId`, read from the task when the status is built (it isn't stored on the run), and
