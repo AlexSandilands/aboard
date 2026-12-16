@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { boardPlacement } from "../../sail/placement.ts";
@@ -125,6 +128,42 @@ describe("handing a task to a machine", () => {
     const { board, runner, machine, task } = await setup({ autoSetUp: false });
     await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
     expect(runner.services.workingCopies.role(task.id)).toBe("held");
+  });
+
+  it("works in the folder a project with no repository names on this machine, and follows it when it moves", async () => {
+    const { runner } = await setup();
+    const first = mkdtempSync(join(tmpdir(), "held-notes-"));
+    const second = mkdtempSync(join(tmpdir(), "held-notes-"));
+    stops.push(() => {
+      for (const folder of [first, second]) rmSync(folder, { recursive: true, force: true });
+    });
+    const notes = { id: "notes-on-board", title: "Notes", remote: null, remoteUrl: null };
+    const copies = runner.services.workingCopies;
+    const adopted = copies.folderProject({ ...notes, folder: first });
+    expect(adopted.workspaceRoot).toBe(first);
+    expect(copies.folderProject(notes).id).toBe(adopted.id);
+    expect(copies.folderProject({ ...notes, folder: second })).toMatchObject({ id: adopted.id, workspaceRoot: second });
+    expect(() => copies.folderProject({ ...notes, folder: join(second, "gone") })).toThrow("isn't there any more");
+  });
+
+  it("gives a folder inside another project's folder a project of its own, whichever comes first", async () => {
+    const { runner } = await setup();
+    const parent = mkdtempSync(join(tmpdir(), "held-notes-"));
+    const child = join(parent, "drafts");
+    mkdirSync(child);
+    stops.push(() => rmSync(parent, { recursive: true, force: true }));
+    const notes = { id: "notes-on-board", title: "Notes", remote: null, remoteUrl: null, folder: parent };
+    const drafts = { id: "drafts-on-board", title: "Drafts", remote: null, remoteUrl: null, folder: child };
+    const copies = runner.services.workingCopies;
+    const ofNotes = copies.folderProject(notes);
+    const ofDrafts = copies.folderProject(drafts);
+    expect(ofDrafts.id).not.toBe(ofNotes.id);
+    expect(ofDrafts).toMatchObject({ title: "Drafts", workspaceRoot: child });
+    // Each stays where it is, however often they are asked for.
+    expect(copies.folderProject(notes)).toMatchObject({ id: ofNotes.id, title: "Notes", workspaceRoot: parent });
+    expect(copies.folderProject(drafts)).toMatchObject({ id: ofDrafts.id, workspaceRoot: child });
+    // And one can't be pointed at the other's folder.
+    expect(() => copies.folderProject({ ...drafts, folder: parent })).toThrow("already another project's folder");
   });
 
   it("refuses a hand-over from a board that doesn't set projects up, saying to update it", async () => {

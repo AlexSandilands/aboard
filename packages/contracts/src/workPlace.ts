@@ -67,6 +67,9 @@ export const CHOOSE_A_MACHINE = "Choose a machine";
 /** What it says of a project no machine can be chosen for: the General project, or one added without its address. */
 export const NO_REPOSITORY = "No repository, so no machine can work on it";
 
+/** What it says of a project keyed by a folder on a machine that was removed (cortex.md#projects-by-machine-and-folder). */
+export const MACHINE_REMOVED = "Its folder's machine was removed: choose a folder on another machine in its settings";
+
 export const WorkWait = z.object({
   reason: WorkWaitReason,
   /** The sentence that says so, with no full stop. */

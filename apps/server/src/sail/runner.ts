@@ -23,6 +23,7 @@ import {
   userMcpServers,
   selfLinkLine,
   AGENT_HARNESSES,
+  normalizeWorkspaceKey,
   type StartSessionInput,
   type StartSessionResult,
   type RunShape,
@@ -35,6 +36,7 @@ import {
 } from "@repo/contracts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { notInstalled } from "../integrations/userMcp.ts";
+import { isPlainFolder } from "../services/projects.ts";
 import { messageOf } from "../integrations/util.ts";
 import {
   type AgentArgsInput,
@@ -71,6 +73,7 @@ import { checkRunPushes, pushCheckNote, pushCheckUnknown, startPushCheck, type P
 import { createRepoGate, gateFetches, type RepoGate } from "./repoGate.ts";
 import { effectiveRunner, readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
 import {
+  MachineWaitError,
   RunAbandonedError,
   WorktreeHeadError,
   type Runner,
@@ -189,11 +192,24 @@ export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prB
   // The board links this session itself, under the run's name (an agent linking it again would rename it).
   const where = `You are running unattended as ${BRAND.name} Sail, in a git worktree made for this run (${worktree.path}) on branch \`${worktree.branch}\`. Sail tracks this session on the task itself, so don't link it yourself.`;
   if (readOnly) return `${where} Don't edit files, commit or push.`;
+  // A repository with no remote has no pull request: the work stays on this branch, in the user's own repository.
+  if (worktree.noOrigin) {
+    return `${where} The repository has no remote, so there is nothing to push and no pull request: commit your work on \`${worktree.branch}\`, and say in a note on the task that the branch holds it, for the user to merge. ${SAFETY(worktree.defaultBranch)}`;
+  }
   const push =
     worktree.pushTo === worktree.branch
       ? `Commit there and push with \`git push -u origin ${worktree.branch}\`.`
       : `Commit there and push to the pull request's branch with \`git push origin HEAD:${worktree.pushTo}\`.`;
   return `${where} ${push}${prBaseNote(prBase)} ${SAFETY(worktree.defaultBranch)}`;
+}
+
+/**
+ * The same for a run in a project's folder that isn't a git repository (a Cortex project known by its machine and
+ * folder): there is no worktree to make, so the agent works in the folder itself.
+ */
+export function folderWorkspaceNote(folder: string, readOnly: boolean): string {
+  const where = `You are running unattended as ${BRAND.name} Sail, in the project's folder (${folder}), which isn't a git repository: there is no branch or pull request, and what you change there is the user's copy. Sail tracks this session on the task itself, so don't link it yourself.`;
+  return readOnly ? `${where} Don't edit files.` : `${where} Change only what the task asks for.`;
 }
 
 /**
@@ -295,6 +311,8 @@ export function createSailRunner(deps: {
   const probeHooks = deps.probeHooks ?? probeHooksWithGit;
   /** Tasks of runs sent here that this machine doesn't hold (`unheldTask`): there is no card here to note on. */
   const unheld = new WeakSet<TaskSummary>();
+  /** The folders with no git repository a run is working in now (normalizeWorkspaceKey). */
+  const inPlainFolders = new Set<string>();
 
   /**
    * Something in the worktree wrote over the push guard (a hook installer the agent ran writes into the folder guard),
@@ -818,6 +836,27 @@ export function createSailRunner(deps: {
     const s = deps.services();
     const project = s.projects.get(task.projectId);
     if (!project.workspaceRoot) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
+    // A folder with no git repository (a Cortex project known by its machine and folder) has no worktree to make: the
+    // run works in the folder itself, and records no worktree, so cleanup never removes the user's folder.
+    if (isPlainFolder(project.workspaceRoot)) {
+      const folder = project.workspaceRoot;
+      // One run at a time there: two agents editing the same files, with no git to tell their changes apart, would
+      // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy.
+      const key = normalizeWorkspaceKey(folder);
+      if (inPlainFolders.has(key)) {
+        throw new MachineWaitError(`another of Sail's runs is working in ${folder}, which isn't a git repository`);
+      }
+      inPlainFolders.add(key);
+      try {
+        return await runHeadlessIn(request, task, options, update, {
+          cwd: folder,
+          prompt: `${request.prompt}\n\n${folderWorkspaceNote(folder, request.access === "read-only" || request.access === "none")}`,
+          defaultBranch: null,
+        });
+      } finally {
+        inPlainFolders.delete(key);
+      }
+    }
     const worktree = await createWorktree(runGit, {
       repo: project.workspaceRoot,
       root: deps.worktreesDir,
@@ -842,14 +881,12 @@ export function createSailRunner(deps: {
         throw error;
       }
     }
-    const settings = s.settings.get();
     const readOnly = request.access === "read-only" || request.access === "none";
-    const machine = deps.machine?.() ?? null;
-    const { outcome, sessionId } = await runOnDriver(
+    return runHeadlessIn(
       request,
       task,
       options,
-      settings,
+      update,
       {
         cwd: worktree.path,
         prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase)}`,
@@ -857,19 +894,40 @@ export function createSailRunner(deps: {
         pushGuard: worktree.pushGuard,
         pushTo: worktree.pushTo,
       },
-      { runner: "headless", worktreePath: worktree.path },
+      worktree.path,
+    );
+  };
+
+  /** A task's headless run in `where.cwd`: a worktree made for it (`worktreePath`), or a plain folder (none). */
+  const runHeadlessIn = async (
+    request: RunnerRequest,
+    task: TaskSummary,
+    options: RunnerOptions,
+    update: (patch: RunPatch) => void,
+    where: Parameters<typeof runOnDriver>[4],
+    worktreePath?: string,
+  ): Promise<RunnerResult> => {
+    const s = deps.services();
+    const machine = deps.machine?.() ?? null;
+    const { outcome, sessionId } = await runOnDriver(
+      request,
+      task,
+      options,
+      s.settings.get(),
+      where,
+      { runner: "headless", ...(worktreePath ? { worktreePath } : {}) },
       update,
       (harness, id) => {
         if (request.unheldTask) {
-          request.onSession?.({ harness, sessionId: id, cwd: worktree.path, ...(machine ? { machine } : {}) });
+          request.onSession?.({ harness, sessionId: id, cwd: where.cwd, ...(machine ? { machine } : {}) });
           return;
         }
         try {
-          // So the card offers "Open in terminal" to resume the session in its worktree.
+          // So the card offers "Open in terminal" to resume the session where it ran.
           s.links.add(
             task.id,
             {
-              agentSession: { harness, sessionId: id, cwd: worktree.path, ...(machine ? { machine } : {}) },
+              agentSession: { harness, sessionId: id, cwd: where.cwd, ...(machine ? { machine } : {}) },
               label: sailSessionName(request.label, task),
             },
             SAIL_ACTOR,
@@ -883,7 +941,7 @@ export function createSailRunner(deps: {
     return {
       runner: "headless",
       ...(sessionId ? { sessionId } : {}),
-      worktreePath: worktree.path,
+      ...(worktreePath ? { worktreePath } : {}),
       ...(outcome.costUsd !== null ? { costUsd: outcome.costUsd } : {}),
       result: outcome.result,
       ...(request.outputSchema ? { output: outcome.output } : {}),
@@ -1009,6 +1067,17 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
       if (options.runner === "terminal") {
         // No terminal here (a machine's runner, which the board sends its runs headless anyway).
         if (deps.startSession) return startTerminal(request, task, options, update, deps.startSession);
+        return startHeadless(request, task, options, update);
+      }
+      // T3 Code makes a worktree for every thread, which a folder with no git repository can't give it: Auto runs
+      // headless there instead.
+      const folder = deps.services().projects.get(task.projectId).workspaceRoot;
+      if (folder && isPlainFolder(folder)) {
+        if (options.runner === "t3") {
+          throw new Error(
+            `${folder} isn't a git repository, so T3 Code can't make a worktree there for this automation`,
+          );
+        }
         return startHeadless(request, task, options, update);
       }
       // One wait for the whole start: the readiness check and the launch share it.

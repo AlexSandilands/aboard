@@ -13,6 +13,7 @@ import type { Placement } from "./placement.ts";
 import { sendReminders } from "./reminders.ts";
 import {
   NO_RUNNER,
+  MachineWaitError,
   RunAbandonedError,
   type ActionResult,
   type Automation,
@@ -220,6 +221,20 @@ export function createSailEngine(deps: {
           ended(stopped);
         } catch (finishError) {
           log.warn(`[sail] couldn't record ${automation.key} stopping: ${messageOf(finishError)}`);
+        }
+        return;
+      }
+      // The machine can't take it yet (another run works in the project's plain folder): nothing failed, and the key is
+      // given up so a later pass starts it.
+      if (error instanceof MachineWaitError) {
+        try {
+          const waits = self(() =>
+            s.sail.finish(run.id, { status: "skipped", release: true, summary: `Waits: ${error.message}` }),
+          );
+          logEnded(s, waits, startedAt);
+          ended(waits);
+        } catch (finishError) {
+          log.warn(`[sail] couldn't record ${automation.key} waiting: ${messageOf(finishError)}`);
         }
         return;
       }

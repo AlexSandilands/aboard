@@ -64,7 +64,8 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
 export function ProjectMachineFolderRows({ project }: { project: Project }) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
   const inCloud = useInCloud();
-  if (!runsOnMachines(project, inCloud)) return null;
+  // A folder on a machine is chosen in its own row (ProjectOnMachineRow), not set up on each machine.
+  if (!runsOnMachines(project, inCloud) || project.onMachine) return null;
   return (
     <>
       {machines.filter(machineUsable).map((machine) => (

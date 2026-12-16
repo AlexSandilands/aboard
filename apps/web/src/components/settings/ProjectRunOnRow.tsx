@@ -39,6 +39,21 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     current: options.find((o) => o.value === value)?.label ?? "This machine",
     apply: choose,
   });
+  // A folder on a machine is worked on there only: nothing to choose (cortex.md#projects-by-machine-and-folder).
+  if (inCloud && project.onMachine) {
+    const name = machines.find((m) => m.id === project.onMachine!.machineId)?.name;
+    return (
+      <SettingsRow
+        id="project.general.run-on"
+        title="Runs on"
+        description={
+          name
+            ? `${name}, where its folder is. Its tasks and its automations run there only.`
+            : "Nowhere until its folder is on a machine of this board."
+        }
+      />
+    );
+  }
   // As the task's own picker: only once a machine could take the project's tasks (canChooseRunOn).
   if (!(inCloud ? machines.length > 0 : machines.some(machineUsable)) || !runsOnMachines(project, inCloud)) return null;
   const onPick = (option: RunOnOption) => {

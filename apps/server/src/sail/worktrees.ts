@@ -44,6 +44,8 @@ export interface Worktree {
   defaultBranch: string | null;
   /** The push guard, with `pushGuard`: armPushGuard points the agent's git at it at the start of each run. */
   pushGuard: PushGuard | null;
+  /** The repository has no `origin` (a Cortex project known by its machine and folder): nothing to push to. */
+  noOrigin?: true;
 }
 
 /** Whether `child` is `parent` or inside it. */
@@ -83,6 +85,12 @@ export async function defaultBranchOf(runGit: RunGit, repo: string): Promise<str
   return null;
 }
 
+/** The branch a checkout is on; null when it isn't on one. */
+async function currentBranchOf(runGit: RunGit, repo: string): Promise<string | null> {
+  const current = await runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], repo);
+  return current.code === 0 && current.stdout.trim() ? current.stdout.trim() : null;
+}
+
 export const refExists = async (runGit: RunGit, repo: string, ref: string) =>
   (await runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], repo)).code === 0;
 
@@ -100,8 +108,11 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   const top = await runGit(["rev-parse", "--show-toplevel"], req.repo);
   if (top.code !== 0) throw new Error(`${req.repo} isn't a git repository`);
   const checkout = resolve(top.stdout.trim());
-  const defaultBranch = await defaultBranchOf(runGit, checkout);
   const hasOrigin = (await runGit(["remote", "get-url", "origin"], checkout)).code === 0;
+  // A repository with no origin (a Cortex project known by its machine and folder) and no main or master: the branch
+  // its folder is on is the one the user works on, so a run starts from it.
+  const defaultBranch =
+    (await defaultBranchOf(runGit, checkout)) ?? (hasOrigin ? null : await currentBranchOf(runGit, checkout));
   // Best effort: offline (or timed out), the local refs still give a starting point.
   if (hasOrigin) await runGit(["fetch", "--quiet", "origin"], checkout).catch(() => null);
 
@@ -163,7 +174,7 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
       throw error;
     }
   }
-  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard };
+  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard, ...(hasOrigin ? {} : { noOrigin: true }) };
 }
 
 /** The git config a worktree's branch keeps the branch on origin its work goes to in. */

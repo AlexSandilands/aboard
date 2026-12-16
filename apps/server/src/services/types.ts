@@ -165,6 +165,11 @@ export interface ProjectRef {
   workspacePath?: string;
   /** A git remote or `host/owner/repo`. The project's key in the cloud; on a board, for when no path matches. */
   repository?: string;
+  /**
+   * In the cloud, the machine `workspacePath` is on: set only for a call that machine's runner passed on (ADR 0042),
+   * which names a project with no repository by the machine and the folder (cortex.md#projects-by-machine-and-folder).
+   */
+  machineId?: string;
 }
 
 export interface ProjectsService {

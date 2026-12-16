@@ -324,9 +324,8 @@ export function registerFleetApiRoutes(
         `The board is older than ${machine}'s runner, which needs each project's folder chosen first; update the board`,
       );
     }
-    if (!request.project.remote) {
-      return { project: known ?? copies.adoptProject(request.project, null), known: !!known };
-    }
+    // No repository: nothing to set up, but a folder on this machine the board keys it by, worked on in place.
+    if (!request.project.remote) return { project: copies.folderProject(request.project), known: !!known };
     const checkout = copies.checkoutOf(request.project);
     if (!known || checkout === null) {
       throw new AppError(
@@ -586,10 +585,11 @@ export function registerFleetApiRoutes(
     try {
       // A normal runner has the project once the user sets it up here; until then its automations wait for that.
       if (!copies.projectFor(project)) {
-        // Nothing to check out: it works in a folder of its own.
+        // Nothing to check out: it works in a folder of its own, or in the one the board keys it by here.
         if (!hosted && project.remote !== null) return;
-        const folder = await clones.ensure(project);
-        copies.adoptProject(project, folder);
+        if (project.remote === null) copies.folderProject(project);
+        else copies.adoptProject(project, await clones.ensure(project));
+        const folder = copies.projectFor(project)?.workspaceRoot ?? null;
         logInfo(console, "fleet", `${project.title}, pinned to an automation, is at ${folder ?? "no folder"}`);
       }
       services.runnerSail.reapply();

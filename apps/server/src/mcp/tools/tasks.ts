@@ -124,12 +124,12 @@ async function linkInputs(
 function templateFor(
   services: Services,
   args: WritingProjectArgs & { template?: string | undefined; title?: string | undefined },
-  opts: { needsPlan?: boolean; hasPlan?: boolean } = {},
+  opts: { needsPlan?: boolean; hasPlan?: boolean; machineId?: string | undefined } = {},
 ) {
   const template = args.template
     ? services.templates.resolve(
         args.template,
-        (args.general ? services.projects.findGeneral() : findProject(services, args))?.id ?? "",
+        (args.general ? services.projects.findGeneral() : findProject(services, args, opts.machineId))?.id ?? "",
       )
     : null;
   if (!args.title && !template?.titlePattern) {
@@ -210,9 +210,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
     (args) =>
       run(async () => {
         requireWritingProject(args);
-        const template = templateFor(services, args);
+        const template = templateFor(services, args, { machineId: passedOn?.machineId });
         const runOn = newTaskMachine(ctx, args);
-        const { project, created } = writingProject(services, args);
+        const { project, created } = writingProject(services, args, passedOn?.machineId);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
@@ -288,9 +288,13 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
       run(async () => {
         requireWritingProject(args);
         const plan = planFromArgs(args);
-        const template = templateFor(services, args, { needsPlan: !args.manual, hasPlan: plan !== null });
+        const template = templateFor(services, args, {
+          needsPlan: !args.manual,
+          hasPlan: plan !== null,
+          machineId: passedOn?.machineId,
+        });
         const runOn = newTaskMachine(ctx, args);
-        const { project, created } = writingProject(services, args);
+        const { project, created } = writingProject(services, args, passedOn?.machineId);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
@@ -351,7 +355,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
     (args) =>
       run(async () => {
         requireProjectRef(args);
-        const { project, created } = services.projects.resolveOrCreate(projectRef(args));
+        const { project, created } = services.projects.resolveOrCreate(projectRef(args, passedOn?.machineId));
         // Check every task first, so a bad reference doesn't leave a half-filled epic behind.
         const children = (args.tasks ?? []).map((ref) => services.tasks.summary(services.tasks.resolveId(ref)));
         for (const child of children) {
@@ -595,7 +599,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           repository: args.moveToRepository,
         };
         const projectId = hasProjectRef(moveRef)
-          ? services.projects.resolve(projectRef(moveRef), { autoCreate: false }).id
+          ? services.projects.resolve(projectRef(moveRef, passedOn?.machineId), { autoCreate: false }).id
           : undefined;
         const task = services.tasks.update(
           id,

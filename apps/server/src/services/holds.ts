@@ -47,6 +47,7 @@ import { lateChanges } from "./lateUpdates.ts";
 import type { ApprovalsService } from "./approvals.ts";
 import { asRequester } from "./requester.ts";
 import type { ResolveMatch } from "./notifications.ts";
+import { folderFor } from "../integrations/fleet/repositoryOf.ts";
 import type { ProjectsService } from "./types.ts";
 
 // A board's side of held tasks (docs/features/fleet.md#held-tasks): which machine holds which task, how
@@ -553,6 +554,7 @@ export function createHoldsService(
           title: project.title,
           remote: remote?.remote ?? null,
           remoteUrl: remote?.remoteUrl ?? null,
+          ...folderFor(project, machineId),
         },
         epicId: task.parentId,
         state,

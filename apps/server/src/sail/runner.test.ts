@@ -34,7 +34,7 @@ const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createSailRunner, headlessRun } from "./runner.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
-import { RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
+import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const ALL_PROVIDERS: ProviderSetting[] = [
@@ -328,6 +328,89 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await expect(setup().start({ options: { runner: "headless" }, workspace: { branch: "main" } })).rejects.toThrow(
       "default branch",
     );
+  });
+
+  it("runs in a project folder that isn't a git repository itself, recording no worktree; T3 only can't", async () => {
+    const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
+    mkdirSync(folder, { recursive: true });
+    try {
+      const { h, project, task, jobs, start, patches } = setup({ t3: T3_UP });
+      h.services.projects.update(project.id, { workspaceRoot: folder });
+      // Auto would start a T3 thread, which needs a worktree: it runs headless instead.
+      const out = await start({ options: { runner: "auto" } });
+      expect(out).toEqual({ runner: "headless", sessionId: SESSION, costUsd: 0.75, result: "Done" });
+      expect(patches[0]).not.toHaveProperty("worktreePath");
+      const job = jobs[0]!;
+      expect(job.cwd).toBe(folder);
+      expect(job.prompt).toContain(`in the project's folder (${folder}), which isn't a git repository`);
+      expect(job.prompt).not.toContain("git push");
+      const session = h.services.tasks.summary(task.id).links.find((l) => l.kind === "agent_session");
+      expect(session).toMatchObject({ ref: { sessionId: SESSION, cwd: folder } });
+
+      await expect(start({ options: { runner: "t3" } })).rejects.toThrow("isn't a git repository");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("makes a worktree for a project rooted in a subfolder of a repository, which has no .git of its own", async () => {
+    const sub = join(repo.checkout, "apps", `web-${randomUUID().slice(0, 8)}`);
+    mkdirSync(sub, { recursive: true });
+    try {
+      const { h, project, jobs, start, patches } = setup();
+      h.services.projects.update(project.id, { workspaceRoot: sub });
+      const out = await start({ options: { runner: "headless" } });
+      expect(out.worktreePath).toBeTruthy();
+      expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+      expect(jobs[0]!.cwd).not.toBe(sub);
+      expect(jobs[0]!.prompt).not.toContain("isn't a git repository");
+      expect(jobs[0]!.prompt).toContain("git push");
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
+  it("lets one run at a time work in a folder that isn't a git repository; the next waits", async () => {
+    const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
+    mkdirSync(folder, { recursive: true });
+    try {
+      let finish = () => {};
+      const first = new Promise<void>((resolve) => (finish = resolve));
+      const { h, project, jobs, start } = setup({
+        agent: async () => {
+          await first;
+          return result({ result: "Done", session_id: SESSION });
+        },
+      });
+      h.services.projects.update(project.id, { workspaceRoot: folder });
+      const running = start({ options: { runner: "headless" } });
+      await vi.waitFor(() => expect(jobs).toHaveLength(1));
+      const second = start({ options: { runner: "headless" } });
+      await expect(second).rejects.toBeInstanceOf(MachineWaitError);
+      await expect(second).rejects.toThrow(`another of Sail's runs is working in ${folder}`);
+      finish();
+      await running;
+      // Once it ends, the folder is free again.
+      await start({ options: { runner: "headless" } });
+      expect(jobs).toHaveLength(2);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("tells an agent in a repository with no remote to commit on its branch, with nothing to push", async () => {
+    git(repo.checkout, "remote", "remove", "origin");
+    // Neither main nor master: with no origin to ask, the branch the checkout is on is the one to start from.
+    git(repo.checkout, "branch", "-m", "trunk");
+    if (git(repo.checkout, "branch", "--list", "master")) git(repo.checkout, "branch", "-D", "master");
+    const { jobs, start } = setup();
+    await start({ options: { runner: "headless" } });
+    const job = jobs[0]!;
+    const branch = git(job.cwd, "rev-parse", "--abbrev-ref", "HEAD");
+    expect(job.prompt).toContain(`The repository has no remote, so there is nothing to push and no pull request`);
+    expect(job.prompt).toContain(`commit your work on \`${branch}\``);
+    expect(job.prompt).not.toContain("git push");
+    expect(job.prompt).toContain("never push to `trunk`");
   });
 
   describe("in a terminal", () => {

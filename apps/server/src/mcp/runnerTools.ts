@@ -21,6 +21,7 @@ import {
 } from "../integrations/fleet/cortexLink.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
+import { mainCheckoutOf, repositoryRootOf } from "../services/projects.ts";
 import type { Services } from "../services/types.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
@@ -121,7 +122,8 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "on (get_task says Held by: this machine) is read and changed on its copy here instead, which reaches the board by " +
   "itself, also while Cortex is out of reach; that changes nothing in how you call. " +
   "Pass workspacePath (and update_task's moveToWorkspacePath) as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
-  "folder with a git remote names the project with that repository. Paths you pass, such as update_step's images, are " +
+  "folder with a git remote names the project with that repository. A folder with no git remote names a project of its " +
+  "own on Cortex, that folder on this machine, made the first time you name it; its tasks run on this machine only. Paths you pass, such as update_step's images, are " +
   "read on this machine and sent along. Link your own session or T3 Code thread with link as usual, or a thread with " +
   "the task you create: the link records that it is on this machine, so the board opens it here. Custom automations " +
   "are Cortex's: draft_automation saves a new one switched off, with no import page, until the user says yes to it, " +
@@ -321,18 +323,22 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
   const { services, ctx } = tc;
   const machine = () => services.settings.get().machineName;
 
-  /** Cortex's project for a folder here: the one the user chose it for, else the repository its `origin` names. */
+  /**
+   * Cortex's project for a folder here: the one the user chose it for, else the repository its `origin` names, else the
+   * folder on this machine.
+   */
   const projectOf = async (path: string, ids: FolderArgument): Promise<Args> => {
     const project = findProject(services, { workspacePath: path });
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
     if (boardId) return { [ids.projectId]: boardId };
     const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
     const repository = origin?.code === 0 ? origin.stdout.trim() : "";
-    if (repository) return { [ids.repository]: repository };
-    throw new Error(
-      `${path} isn't the folder of a project set up on ${machine()}, and has no git remote to find one by. Pass ` +
-        `${ids.repository} (its git remote) or ${ids.projectId}, or ask the user to choose the project's folder on this machine.`,
-    );
+    // The folder too: without a remote it is the project's key (cortex.md#projects-by-machine-and-folder), and with one
+    // it still names the project it was keyed as before it had one. Cortex adds which machine from the connection,
+    // never from the call. A checkout's root, as a board on a computer makes one: a worktree's main checkout, or the
+    // folder itself when it isn't in a repository.
+    const folder = { [ids.folder]: mainCheckoutOf(path)?.main ?? repositoryRootOf(path) };
+    return repository ? { [ids.repository]: repository, ...folder } : folder;
   };
 
   /**

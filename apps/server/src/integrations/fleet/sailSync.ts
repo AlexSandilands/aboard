@@ -12,7 +12,7 @@ import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
-import { repositoryOf } from "./repositoryOf.ts";
+import { folderFor, repositoryOf } from "./repositoryOf.ts";
 import type { FleetIntegration } from "./index.ts";
 
 // A board's side of Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine):
@@ -63,14 +63,19 @@ export function createSailSync(deps: {
   let timer: NodeJS.Timeout | null = null;
   let unsubscribe: (() => void) | null = null;
 
-  /** The projects a pinned automation runs in, as the machine clones them: by repository. */
-  const projectsFor = async (projectIds: readonly string[]): Promise<CopiedProject[]> => {
+  /**
+   * The projects a pinned automation runs in, as the machine clones them: by repository, or a folder on that very
+   * machine (cortex.md#projects-by-machine-and-folder).
+   */
+  const projectsFor = async (projectIds: readonly string[], machineId: string): Promise<CopiedProject[]> => {
     const out: CopiedProject[] = [];
     for (const id of projectIds) {
       const project = services().projects.get(id);
       const found = await repositoryOf(project, deps.runGit);
-      // Only a project with a repository can be cloned there.
+      const { folder } = folderFor(project, machineId);
+      // Only a project with a repository can be cloned there, and a folder is only on its own machine.
       if (found) out.push({ id, title: project.title, ...found });
+      else if (folder) out.push({ id, title: project.title, remote: null, remoteUrl: null, folder });
     }
     return out;
   };
@@ -79,7 +84,7 @@ export function createSailSync(deps: {
     const { pinnedProjects, ...rest } = services().sail.machineConfig(machineId, {
       projectWork: deps.fleet.can(machineId, "projectWork") === true,
     });
-    const body = { ...rest, projects: await projectsFor(pinnedProjects) };
+    const body = { ...rest, projects: await projectsFor(pinnedProjects, machineId) };
     // What is sent names itself: the same Sail gives the same revision, so an unchanged one isn't sent again.
     const revision = createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 16);
     return { revision, ...body };

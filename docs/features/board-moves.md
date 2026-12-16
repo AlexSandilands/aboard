@@ -74,10 +74,14 @@ that receives them.
 ### What fits the other server
 
 - **To Cortex**, a project keeps its repository and loses its folder, key and machine. One with no repository reads its
-  folder's `origin` first; one with none at all is kept, and listed in the preview, as agents there can name it only by
-  id. Cortex also runs `assertCloudDump` on what arrives.
-- **To a computer**, a project gets the folder a board on that computer has for the same repository, unless two moved
-  projects would share it; otherwise none, to be chosen later.
+  folder's `origin` first. One with none at all becomes its folder on the computer's machine
+  ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)): the manifest lists the installs of the
+  computer's runners (its board's own and its background service, `runners`), and Cortex takes whichever is one of its
+  machines. With none of them there, the project is kept with no key, and listed in the preview, until the owner
+  chooses its machine and folder or its repository in its settings. Cortex also runs `assertCloudDump` on what arrives.
+- **To a computer**, a project gets the folder a board on that computer has for the same repository, or its own folder
+  when its machine is one of this computer's runners (`folderMachines` in the manifest), unless two moved projects
+  would share it; otherwise none, to be chosen later.
 - **On Cortex, moved tasks count as approved** (`how: "moved"`, by the owner's device that said yes). A task whose origin
   says it came from an email still waits ([Approval](cortex.md#approval)).
 - **The new board starts with Sail paused** and its backup off. Nothing in [NOT_MOVED](../../packages/contracts/src/moves.ts)

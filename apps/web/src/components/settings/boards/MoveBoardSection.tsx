@@ -103,8 +103,10 @@ function PreviewFacts({ preview, direction }: { preview: MovePreview; direction:
       ) : null}
       {preview.withoutRepository.length > 0 ? (
         <Hint>
-          No repository: {preview.withoutRepository.map((p) => p.title).join(", ")}. Agents on Cortex can only name
-          these by id until you set one in the project&apos;s settings there.
+          No repository: {preview.withoutRepository.map((p) => p.title).join(", ")}. On Cortex each is its folder on
+          this computer&apos;s machine, when this computer already runs tasks for that Cortex. Otherwise agents there
+          can only name it by id until you choose its machine and folder, or its repository, in the project&apos;s
+          settings.
         </Hint>
       ) : null}
     </div>

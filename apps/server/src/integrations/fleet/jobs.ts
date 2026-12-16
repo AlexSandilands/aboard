@@ -1,5 +1,5 @@
 import type { MachineJobError, MachineJobState } from "@repo/contracts";
-import { RunAbandonedError, WorktreeHeadError } from "../../sail/types.ts";
+import { MachineWaitError, RunAbandonedError, WorktreeHeadError } from "../../sail/types.ts";
 import { messageOf } from "../util.ts";
 
 // A runner's jobs (docs/features/fleet.md#work-on-the-machine): work its board asked for on a task held
@@ -102,6 +102,8 @@ export function reviveJobError(error: MachineJobError | undefined): Error {
   }
   // The run was stopped there on purpose (fleet.md#stopping-a-running-task): not a failure.
   if (error?.name === "RunAbandonedError") return new RunAbandonedError(error.message);
+  // Waiting for the machine (another run busy in a project's plain folder): the task waits for a later pass.
+  if (error?.name === "MachineWaitError") return new MachineWaitError(error.message);
   return new Error(error?.message ?? "The machine's job failed");
 }
 
