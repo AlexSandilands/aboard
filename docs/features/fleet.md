@@ -1240,7 +1240,8 @@ machine), then this machine. A machine the board no longer has counts as no choi
   offers "Take back without Engine…", the panel's forced pull-back with its words); a runner without the `codeState`
   capability; commits on the task's branches that origin doesn't have, or uncommitted changes in its worktrees
   (`integrations/codeState.ts` `taskCodeState`: a runner answers `GET /fleet/tasks/:id/code` from its runs' and
-  sessions' worktrees, the board reads its own checkout). The launch checks again (`launchOn.around` →
+  sessions' worktrees, the board reads its own checkout; `POST` with the task carried is Orchestrate's
+  [machine_status](sail.md#work-on-another-machine), which works without a copy there). The launch checks again (`launchOn.around` →
   `moveThenLaunch`), then pulls the task back when a machine holds it (`sync.pullBack`, which fetches here), hands it
   to the new machine alone (not what it blocks), and starts the session; a launch that fails there takes the task
   back, as for a Backlog hand-over. Moved, the session starts from what is pushed: the launch options list the branches

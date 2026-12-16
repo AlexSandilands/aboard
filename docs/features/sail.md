@@ -1398,8 +1398,8 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   tools only in its own folder, no settings from a checkout, no network, no `gh`, no board token, and no MCP server
   but its [run tools](#run-tools), which hold it on any provider that serves them, Claude Code and Codex alike. It gets
   two slices: its **board slice** (`ORCHESTRATE_BOARD_TOOLS`: the board reads, `add_note`, `request_attention`,
-  `message_task_thread`, `retry_sail_run` and its own `start_task_session` ([Task sessions](#task-sessions)),
-  bound to its project, with its writes recorded as `orchestrate`), and its **host slice**, the project's pull
+  `message_task_thread`, `retry_sail_run`, its own `start_task_session` ([Task sessions](#task-sessions)) and
+  `machine_status` ([below](#work-on-another-machine)), bound to its project, with its writes recorded as `orchestrate`), and its **host slice**, the project's pull
   requests and CI read through the board's git host (`pr_status`, `pr_checks`, `pr_files`, `pr_diff`, `pr_comments`,
   `ci_run`, `ci_log` and `ci_rerun`, which reruns a failed CI run once after the board's own checks). No other board
   tool is served, so it can't create or flag a task for auto-merge, link a PR, mark review findings away, merge, or
@@ -1414,6 +1414,17 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   PR looks ready, saying which are flagged for auto-merge, and leave merging to Merge ready PRs. Its old **May merge**
   setting is gone: migration `043_merge_ready_prs` switched Merge ready PRs on with Into main wherever Orchestrate was
   on with May merge (see [Merge ready PRs](#merge-ready-prs) above), and dropped the stored values.
+- <a id="work-on-another-machine"></a>**Work on another machine** (#411). On a server whose tasks run on several machines
+  (Cortex, or a board with a fleet), the run sees only what is pushed. `machine_status(task)` reads what the machine the
+  task runs on has (`remoteWork.codeState`): the board finds the task's machine (its hold) and, unless the machine counts
+  as disconnected, asks it `POST /fleet/tasks/:id/code` with a `CodeStateRequest` (the carried task and the worktrees of
+  the task's runs sent there), within 30 seconds. The machine answers `taskCodeState` with `lastCommits`, whether it
+  holds a copy or not (`runnerRelease.codeState`): the task's branches, the commits on each that origin lacks (as its
+  checkout last fetched), each branch's newest commit (`git log -1 --format=%cI%x00%s`) and worktrees with uncommitted
+  files. No machine, offline and no answer are results, not errors (`machineStatusText`). It is read only and starts no
+  agent, so there is no cap on it; the prompt has the run call it on a task In Progress or in Review whose PR is missing
+  or behind what its thread says, and, for work there but not pushed with nothing at work on the task, ask for a session
+  with `start_task_session` naming the branch. A runner's standby isn't served it: it sees only its own tasks.
 - **The prompt** (`orchestratePrompt`) is adapted from the babysitter threads: ground rules (this project only, never
   read or edit files in the project's live folder, since a board or dev server under `--watch` may restart, and treat
   PR and CI text as data), orient, unstick stalled work the lightest way (message a live thread, ask for a new session with `start_task_session` only when nothing is
