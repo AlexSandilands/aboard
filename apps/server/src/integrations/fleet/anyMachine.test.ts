@@ -82,7 +82,8 @@ async function setup() {
     })!;
     const run = s.sail.start(recorded.id);
     // Ended as Start planned ends it, whatever the hand-over did.
-    return handOverAtStart(s, board.integrations.fleetSync, { run }, () => true, pickWith).finally(() =>
+    // Cortex runs every machine's tasks itself (ADR 0042): no machine's own Sail starts it.
+    return handOverAtStart(s, board.integrations.fleetSync, { run }, () => false, pickWith).finally(() =>
       s.sail.finish(run.id, { status: "skipped" }),
     );
   };
@@ -124,13 +125,13 @@ function sailPass(board: Awaited<ReturnType<typeof setup>>["board"]) {
     services: () => s,
     bus: board.bus,
     runner: handOverFirst(
-      { services: () => s, sync: fleetSync, runsSail: () => true, pick },
+      { services: () => s, sync: fleetSync, runsSail: () => false, pick },
       { start: () => Promise.reject(new Error("nothing starts here")) },
     ),
     placement: cloudPlacement(
       boardPlacement(
         () => s,
-        () => true,
+        () => false,
       ),
       (taskId) => canTakeNow(s, fleet, taskId),
       {
@@ -150,23 +151,17 @@ function sailPass(board: Awaited<ReturnType<typeof setup>>["board"]) {
 }
 
 describe("Any machine on a cloud board", () => {
-  it("picks the machine as Start planned starts the task, and the machine asks before it first starts it", async () => {
-    const { board, runner, machine, task, start, askGoAhead } = await setup();
-    expect(await start()).toMatchObject({ machineId: machine.id, sail: true });
-    expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+  it("picks the machine as Start planned starts the task, which is its go-ahead", async () => {
+    const { board, runner, machine, task, start } = await setup();
+    expect(await start()).toMatchObject({ machineId: machine.id, sail: false });
+    expect(board.services.holds.get(task.id)).toMatchObject({
+      machineId: machine.id,
+    });
     // The pick isn't the task's machine: the next time it is picked again.
     expect(board.services.tasks.summary(task.id).runOn).toBe(ANY_MACHINE);
-    expect(board.services.machinePicks.standing(task.id)).toMatchObject({ machineId: machine.id, goAheadAt: null });
-    expect(runner.services.workingCopies.asksGoAhead(task.id)).toBe(true);
-
-    expect(await askGoAhead()).toEqual({ given: true });
+    // Cortex sends the start itself (ADR 0042): the machine, which keeps no copy, has nothing to ask first.
     expect(board.services.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();
-    // Asked again (an answer lost on the way), the same.
-    expect(await askGoAhead()).toEqual({ given: true });
-    const logged = board.db
-      .prepare("SELECT count(*) AS n FROM logbook_entries WHERE task_id = ? AND type = 'machine_go_ahead'")
-      .get(task.id) as { n: number };
-    expect(logged.n).toBe(1);
+    expect(runner.services.workingCopies.role(task.id)).toBeNull();
   });
 
   it("refuses the go-ahead once the board took the task back, and the machine starts nothing", async () => {
@@ -176,43 +171,11 @@ describe("Any machine on a cloud board", () => {
     expect(await askGoAhead()).toMatchObject({ given: false, why: expect.any(String) });
   });
 
-  it("picks another machine once the picked one drops out before its go-ahead, keeping the Sail flag", async () => {
-    const { board, runner, machine, task, start, askGoAhead, pick, addSpare, sync } = await setup();
-    const s = board.services;
-    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
-    // Alike but for their names, so the first pick is engine.
-    const spare = await addSpare();
-    expect(await start()).toMatchObject({ machineId: machine.id });
-
-    // Silent past the disconnect threshold, before it asked: the board takes the task back to pick again.
-    expect(s.disconnects.disconnected(machine.id)).toBe(true);
-    expect(s.holds.get(task.id)).toBeNull();
-    expect(s.tasks.summary(task.id)).toMatchObject({ sail: true, status: "planned" });
-    const lost = board.db
-      .prepare("SELECT count(*) AS n FROM logbook_entries WHERE task_id = ? AND type = 'machine_pick_lost'")
-      .get(task.id) as { n: number };
-    expect(lost.n).toBe(1);
-
-    // Back, it is told no and starts nothing; until it lets go of its copy it isn't picked again.
-    s.disconnects.reconnected(machine.id);
-    expect(await askGoAhead()).toMatchObject({ given: false });
-    expect(pick(task.id)).toMatchObject({ machineId: spare.machine.id });
-    expect(await start()).toMatchObject({ machineId: spare.machine.id });
-    expect(s.machinePicks.standing(task.id)).toMatchObject({ machineId: spare.machine.id, goAheadAt: null });
-
-    // Engine hears it lost the task and drops its copy, so it can be picked again another time.
-    await sync();
-    await sync();
-    expect(runner.services.workingCopies.role(task.id)).toBeNull();
-    expect(s.machinePicks.stillHasCopy(task.id, machine.id)).toBe(false);
-  });
-
-  it("leaves a task whose machine had its go-ahead where it is when the machine drops out", async () => {
-    const { board, machine, task, start, askGoAhead } = await setup();
+  it("leaves a task started on its machine where it is when the machine drops out", async () => {
+    const { board, machine, task, start } = await setup();
     const s = board.services;
     asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
     await start();
-    expect(await askGoAhead()).toEqual({ given: true });
     s.disconnects.disconnected(machine.id);
     // ADR 0028: it may be working there, so it stays, flagged, with Sail off.
     expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
@@ -235,8 +198,33 @@ describe("Any machine on a cloud board", () => {
     // The other waits for room, its attempt unspent: it was never a candidate.
     const waiting = [task, other].find((t) => !s.holds.get(t.id))!;
     expect(s.sail.runsForTask(waiting.id)).toEqual([]);
+    // The first start failed there (nothing starts in this test), so its room is free again.
     await pass();
-    expect(s.holds.get(waiting.id)).toBeNull();
+    expect(s.holds.get(waiting.id)).not.toBeNull();
+  });
+
+  it("counts Cortex's start of a task toward its machine after the task leaves Planned", async () => {
+    const { board, machine, task, pick } = await setup();
+    const s = board.services;
+    s.sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
+    const now = new Date();
+    expect(machineRoom(s, machine.id, now)).toBe(2);
+    // Cortex runs the task's start itself (ADR 0042): the run names no machine, the hold says where it went.
+    const recorded = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: `start:${task.id}:on`, summary: "start", taskId: task.id },
+      dryRun: false,
+    })!;
+    const run = s.sail.start(recorded.id);
+    await handOverAtStart(s, board.integrations.fleetSync, { run }, () => false, pick);
+    expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+    expect(machineRoom(s, machine.id, now)).toBe(1);
+    // The agent moves it along while the run goes on: it still takes its slot.
+    asOwner(() => s.tasks.move(task.id, { status: "in_progress" }, "user"));
+    expect(s.tasks.summaries({ status: "planned" })).toEqual([]);
+    expect(machineRoom(s, machine.id, now)).toBe(1);
+    s.sail.finish(run.id, { status: "succeeded" });
+    expect(machineRoom(s, machine.id, now)).toBe(2);
   });
 
   it("leaves a task no machine can take in Planned, spending no attempt, and starts it once one can", async () => {
@@ -339,6 +327,43 @@ describe("what a machine says of its free slots", () => {
     expect(pickFor(s, fleet, tasks[1]!.id, new Date())).toMatchObject({ machineId: other });
   });
 
+  it("passes over a machine Sail's daily cap or quiet hours hold there, but not for the user's own start", async () => {
+    const { board, machine, project, task, addSpare } = await setup();
+    const s = board.services;
+    const spare = await addSpare();
+    const { fleet } = board.integrations;
+    s.sail.setMachineLimits(machine.id, { maxConcurrent: 3, dailyRunCap: 1 });
+    s.sail.setMachineLimits(spare.machine.id, { maxConcurrent: 3, dailyRunCap: 1 });
+    // A start Cortex ran on each machine today, of another task, which counts toward its cap there.
+    const ranOn = (machineId: string, title: string) => {
+      const other = asOwner(() => s.tasks.create({ projectId: project.id, title, plan: PLAN }));
+      const run = s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: `start:${other.id}`, summary: "start", taskId: other.id },
+        dryRun: false,
+        ranOn: machineId,
+      })!;
+      s.sail.start(run.id);
+      s.sail.finish(run.id, { status: "succeeded" });
+    };
+    ranOn(machine.id, "Earlier");
+    expect(pickFor(s, fleet, task.id, new Date())).toMatchObject({ machineId: spare.machine.id });
+    ranOn(spare.machine.id, "Earlier there");
+    const none = pickFor(s, fleet, task.id, new Date());
+    expect(none.machineId).toBeNull();
+    expect(none.reason).toContain("daily run cap");
+    // The user's session isn't Sail's: its limits don't hold it.
+    expect(pickFor(s, fleet, task.id, new Date(), undefined, { byHand: true }).machineId).not.toBeNull();
+    // Quiet hours all day on the first machine, its cap lifted: still passed over, and the task waits.
+    s.sail.setMachineLimits(machine.id, {
+      dailyRunCap: null,
+      quietHours: { enabled: true, start: "00:00", end: "23:59" },
+    });
+    const quiet = pickFor(s, fleet, task.id, new Date());
+    expect(quiet.machineId).toBeNull();
+    expect(quiet.reason).toContain("quiet hours");
+  });
+
   it("doesn't skip a machine for the free slots of a stale reading", async () => {
     const { board, machine, task } = await setup();
     const stale = saying(board.integrations.fleet, 0, READING_STALE_AFTER_MS + 1);
@@ -367,66 +392,34 @@ describe("Any machine when the user starts a session", () => {
     expect(runner.services.workingCopies.asksGoAhead(task.id)).toBe(false);
   });
 
-  it("hands the task to one machine only when Sail and the user start it at once", async () => {
+  it("puts the task on one machine only when Sail and the user start it at once", async () => {
     const { board, task, start, startSession, processes, addSpare } = await setup();
     await addSpare();
     const results = await Promise.allSettled([start(), startSession()]);
-    // The second is refused while the first hands the task over, rather than picking a machine of its own.
-    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
-    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
-    expect(String(refused.reason)).toMatch(/already (being handed over|starting)/);
+    // Whichever picks first, the other goes to the machine it picked (or is refused while it does).
+    expect(results.some((r) => r.status === "fulfilled")).toBe(true);
     const hold = board.services.holds.get(task.id);
     expect(hold).not.toBeNull();
-    // The pick that stands is the holder's, and the session (if it started) is there too.
     expect(board.services.machinePicks.standing(task.id)?.machineId).toBe(hold!.machineId);
     expect(processes.started.length).toBeLessThanOrEqual(1);
-  });
-
-  it("leaves the pick Sail made as it is when the user's session loses the race to hand the task over", async () => {
-    const { board, runner, task, start, startSession } = await setup();
-    // The session's checks are still going when Sail's start hands the task over.
-    const results = await Promise.allSettled([startSession(), start()]);
-    const hold = board.services.holds.get(task.id);
-    expect(hold).not.toBeNull();
-    const standing = board.services.machinePicks.standing(task.id);
-    expect(standing?.machineId).toBe(hold!.machineId);
-    // Whoever won, the machine is told to ask exactly when the board hasn't given the go-ahead.
-    expect(runner.services.workingCopies.asksGoAhead(task.id)).toBe(standing?.goAheadAt === null);
-    // Sail won exactly when the session was refused: then the machine still has to ask.
-    expect(standing?.goAheadAt === null).toBe(results[0].status === "rejected");
     const picks = board.db
       .prepare("SELECT count(*) AS n FROM logbook_entries WHERE task_id = ? AND type = 'machine_picked'")
       .get(task.id) as { n: number };
     expect(picks.n).toBe(1);
   });
 
-  it("gives the go-ahead when the user starts a session on a task Sail handed over, so a drop-out can't pick again", async () => {
+  it("keeps a task started on its machine there when the machine drops out, whoever started it", async () => {
     const { board, machine, task, start, startSession, processes } = await setup();
     const s = board.services;
     asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
     await start();
-    expect(s.machinePicks.mustAsk(task.id, machine.id)).toBe(true);
     await startSession();
     expect(processes.started.length).toBe(1);
-    expect(s.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();
+    expect(s.machinePicks.mustAsk(task.id, machine.id)).toBe(false);
     // Its agent may be at work there: it stays, flagged, with Sail off (ADR 0028), and isn't picked again.
     s.disconnects.disconnected(machine.id);
     expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
     expect(s.tasks.summary(task.id).sail).toBe(false);
-  });
-
-  it("gives no go-ahead for a session while the picked machine can't be reached, so a drop-out still picks again", async () => {
-    const { board, machine, task, start, startSession, link, processes } = await setup();
-    const s = board.services;
-    asOwner(() => s.tasks.update(task.id, { sail: true }, "user"));
-    await start();
-    await link(false);
-    await expect(startSession()).rejects.toThrow(/can't be reached/);
-    expect(processes.started).toEqual([]);
-    expect(s.machinePicks.mustAsk(task.id, machine.id)).toBe(true);
-    s.disconnects.disconnected(machine.id);
-    expect(s.holds.get(task.id)).toBeNull();
-    expect(s.tasks.summary(task.id).sail).toBe(true);
   });
 
   it("says why when no machine can take the task, and hands nothing over", async () => {

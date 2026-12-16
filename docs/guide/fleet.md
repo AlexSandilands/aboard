@@ -364,8 +364,8 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   `#E7`, and keeps it. Use it like any other number: `#E7` finds the task in search, and is a link in notes.
 - **With Cortex, an agent on the machine uses the board itself.** It can read and change any task, plan an epic or
   file new tasks, which get Cortex's numbers, and the Logbook says which machine it was on ("claude-code on devbox").
-  While Cortex can't be reached, the agent is told so and keeps working on the code; only the tasks the machine holds
-  can be changed meanwhile.
+  The machine keeps no copy of the task: Cortex has it, and sends the work with it. While Cortex can't be reached, the
+  agent is told so and keeps working on the code, and the board's tasks can't be changed from the machine meanwhile.
 
 **When the machine can't be reached**, the chip reads **devbox · offline**, the card's letter is greyed and struck
 through, and the panel says since when, with **Try now**. The agent on the machine carries on meanwhile.
@@ -427,7 +427,8 @@ connected too. The machine you pick has to be connected, with the project set up
   Logbook lists what it stopped and pushed, with what couldn't be pushed and where it is: files that
   look like secrets, for one, stay on devbox.
 - **What devbox changed on the task meanwhile isn't applied**, so it can't undo laptop's work. It is in the
-  Logbook in full: the steps it marked, its notes and its handover.
+  Logbook in full: the steps it marked, its notes and its handover. With Cortex there is nothing to hold back: the task
+  moves to laptop at once, and what an agent on devbox does to it goes to the board like any change.
 - If Sail was turned off, turn it on to have laptop start, or start a session yourself.
 
 ## Let this machine run another board's tasks

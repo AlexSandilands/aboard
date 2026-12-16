@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { FLEET_TASKS_PATH, type LogbookEntry } from "@repo/contracts";
+import { FLEET_TASKS_PATH, fleetTaskCleanPath, type LogbookEntry } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { testEnv } from "../../test/gitEnv.ts";
@@ -12,6 +14,9 @@ import { createWorktree } from "../../sail/worktrees.ts";
 import { defaultRunGit, type RunGit } from "../backup.ts";
 import type { IntegrationOverrides } from "../index.ts";
 import type { FetchFn } from "../t3.ts";
+import { pickCandidates } from "./picking.ts";
+import { HAND_BACK_RETRY_MS } from "./sync.ts";
+import { AppError } from "../../errors.ts";
 
 // Reassigning a task from a machine that went away to another one (docs/features/fleet.md#reassigning-a-task), with
 // real git: one origin, and each machine's own clone and worktrees. "engine" has the task, "laptop" takes it over.
@@ -760,5 +765,151 @@ describe("reassigning a task", () => {
       from: first,
       retired: [t.worktree.branch, first],
     });
+  });
+});
+
+describe("moving a Cortex task to another machine", () => {
+  async function cortexPair() {
+    const pair = await createBoardAndRunner({ boardRole: "cortex", autoSetUp: false });
+    stops.push(pair.stop);
+    const { board, runner: engine, machine } = pair;
+    const laptop = await pair.addRunner("laptop");
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    const copied = { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` };
+    const folders = mkdtempSync(join(tmpdir(), "cortex-move-"));
+    stops.push(() => rmSync(folders, { recursive: true, force: true }));
+    for (const [name, app] of [
+      ["engine", engine],
+      ["laptop", laptop.app],
+    ] as const) {
+      mkdirSync(join(folders, name));
+      app.services.workingCopies.setCheckout(copied, join(folders, name));
+    }
+    await board.integrations.fleet.check(machine.id);
+    await board.integrations.fleet.check(laptop.machine.id);
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const giveUps = () =>
+      pair.net.sent.filter((r) => r.path === `${FLEET_TASKS_PATH}/${task.id}/give-up` && r.method === "POST").length;
+    return { ...pair, engine, laptop, task, giveUps };
+  }
+
+  it("moves it at once, with the old machine told to stop and push, and no copy on either", async () => {
+    const { board, engine, laptop, machine, task, giveUps } = await cortexPair();
+
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(board.services.tasks.summary(task.id)).toMatchObject({
+      hold: { machineId: laptop.machine.id },
+      runOn: laptop.machine.id,
+    });
+    expect(giveUps()).toBe(1);
+    const { events } = board.services.tasks.detail(task.id);
+    expect(typed(events, "reassigned")).toEqual([{ from: "engine", to: "laptop" }]);
+    for (const app of [engine, laptop.app]) expect(() => app.services.tasks.summary(task.id)).toThrow("Task not found");
+    // Nothing the engine lost waits to be given up: the task can go back there at once.
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, machine.id, "user"));
+    expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(machine.id);
+  });
+
+  it("tells an old machine that couldn't be reached to stop and push once it is", async () => {
+    const { board, laptop, machine, net, task, giveUps } = await cortexPair();
+    net.up = false;
+
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(laptop.machine.id);
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([task.id]);
+
+    // The task went on at once: Sail, merges and the card don't wait for the engine, only a new pick keeps off it.
+    expect(board.services.holds.lettingGo(task.id)).toEqual([]);
+    expect(board.services.tasks.summary(task.id).lettingGo).toBeUndefined();
+    expect(board.services.holds.stillToTell(task.id)).toEqual([machine.id]);
+
+    net.up = true;
+    await board.integrations.fleet.check(machine.id);
+    // Ready as far as the test's machine can be, but for the task it hasn't been told to give up.
+    const fleet = { ...board.integrations.fleet, waitFor: () => null, can: () => true, clonesProjects: () => true };
+    const engineWait = () =>
+      pickCandidates(board.services, fleet, task.id, new Date()).find((c) => c.id === machine.id)?.wait;
+    expect(engineWait()).toEqual({ detail: "engine hasn't let go of this task yet" });
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    await vi.waitFor(() => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }));
+    expect(giveUps()).toBe(1);
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
+    expect(engineWait()).toBeNull();
+    // Told once: the next read has nothing to tell it.
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(giveUps()).toBe(1);
+  });
+
+  it("asks an old machine that refused to give the task up again only after a while", async () => {
+    const { board, engine, laptop, machine, task, giveUps, clock } = await cortexPair();
+    const refuse = vi
+      .spyOn(engine.integrations.runnerHost.release, "giveUp")
+      .mockRejectedValue(new AppError("CONFLICT", "busy"));
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(giveUps()).toBe(1);
+
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(giveUps()).toBe(1);
+
+    refuse.mockRestore();
+    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
+    expect(giveUps()).toBe(2);
+  });
+
+  it("goes back to an old machine that hasn't been told yet without telling it", async () => {
+    const { board, laptop, machine, net, task, giveUps } = await cortexPair();
+    net.up = false;
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    net.up = true;
+    await board.integrations.fleet.check(machine.id);
+
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, machine.id, "user"));
+    expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(machine.id);
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(giveUps()).toBe(0);
+  });
+});
+
+describe("taking a Cortex task back from its machine", () => {
+  it.each([
+    [false, true],
+    [true, true],
+    [false, false],
+  ])("has the machine stop and push (forced: %s, folder there: %s)", async (force, hasFolder) => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex", autoSetUp: false });
+    stops.push(pair.stop);
+    const { board, runner, machine, net } = pair;
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    const folder = mkdtempSync(join(tmpdir(), "cortex-take-back-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    runner.services.workingCopies.setCheckout(
+      { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` },
+      folder,
+    );
+    await board.integrations.fleet.check(machine.id);
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const giveUps = () =>
+      net.sent.filter((r) => r.path === `${FLEET_TASKS_PATH}/${task.id}/give-up` && r.method === "POST");
+
+    if (!hasFolder) {
+      // Unchosen since, or a replaced install: nothing there to push, and the give-up still answers.
+      vi.spyOn(runner.services.workingCopies, "carried").mockImplementation(() => {
+        throw new AppError("CONFLICT", "App isn't set up on engine");
+      });
+    }
+    await asOwner(() => board.integrations.fleetSync.release(task.id, { force }, "user"));
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    await vi.waitFor(() => expect(giveUps()).toHaveLength(1));
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
+    // What it pushed is safe: its worktrees for the task are cleaned up after.
+    await vi.waitFor(() => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }));
   });
 });

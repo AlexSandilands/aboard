@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import {
   AgentSessionRef,
   ApiErrorBody,
+  CarriedThread,
+  T3ThreadRef,
+  type CarriedTask,
+  type TaskLink,
   MACHINE_ATTACHMENT_FILENAME_HEADER,
   FLEET_JOBS_PATH,
   FLEET_SESSIONS_PATH,
@@ -43,14 +47,15 @@ import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "../scriptRunner.ts";
 import type { TranscriptRead } from "../sessionTranscript.ts";
+import type { CarriedThreadLaunch, TaskThreadLaunch } from "../t3.ts";
 import type { SentWork, ShellRequest, ShellResult } from "../shellCommand.ts";
 import { taskBranches } from "../taskBranches.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
 import { providersInUse } from "./providersInUse.ts";
-import { folderFor, repositoryOf } from "./repositoryOf.ts";
-import { machineSettingsOf, SESSION_UPDATE } from "./runnerWork.ts";
+import { carriedTask, copiedProject } from "./repositoryOf.ts";
+import { machineSettingsOf, SESSION_UPDATE, THREAD_UPDATE } from "./runnerWork.ts";
 import { catchUp, createSilence, type CatchUpDeps } from "./silence.ts";
 
 // A board's side of work on a connected machine (docs/features/fleet.md#work-on-the-machine): a run, a
@@ -133,6 +138,8 @@ export interface RemoteWork {
     args: z.input<Args>,
     opts?: TasklessOptions,
   ): Promise<unknown>;
+  /** The task as a job to the machine carries it, its project named as the machine finds its folder (ADR 0042). */
+  carried(taskId: string, machineId: string): Promise<CarriedTask>;
   /** Reads a page of the transcript of a session that ran on a connected machine; null when it ran here. */
   transcript(ref: AgentSessionRef, offset: number): Promise<TranscriptRead> | null;
   /**
@@ -209,6 +216,11 @@ export function createRemoteWork(deps: {
    * Absent, it isn't read first.
    */
   pump?: CatchUpDeps["pump"];
+  /**
+   * False on Cortex, whose machines keep no copies (ADR 0042): the work of a task they run goes there carrying the task,
+   * and the thread or session it starts is linked here.
+   */
+  copies?: boolean;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   log?: Logger;
@@ -395,18 +407,34 @@ export function createRemoteWork(deps: {
    */
   const linkingSession =
     (runId: string, onUpdate: (patch: Record<string, unknown>) => void) => (update: Record<string, unknown>) => {
-      const { [SESSION_UPDATE]: said, ...patch } = update;
+      const { [SESSION_UPDATE]: said, [THREAD_UPDATE]: started, ...patch } = update;
       if (Object.keys(patch).length > 0) onUpdate(patch);
       const session = said === undefined ? null : AgentSessionRef.safeParse(said).data;
-      if (!session) return;
+      // The thread the run started in the machine's T3 Code, for a task it carried (ADR 0042).
+      const thread = started === undefined ? null : T3ThreadRef.safeParse(started).data;
+      if (!session && !thread) return;
       const s = services();
       try {
         const run = s.sail.run(runId);
-        if (run.taskId) s.links.add(run.taskId, { agentSession: session, label: run.summary }, "sail");
+        if (!run.taskId) return;
+        if (session) s.links.add(run.taskId, { agentSession: session, label: run.summary }, "sail");
+        if (thread) s.links.add(run.taskId, { t3Thread: thread }, "sail");
       } catch (error) {
-        log.warn(`[fleet] couldn't link the session of run ${runId}: ${messageOf(error)}`);
+        log.warn(`[fleet] couldn't link what run ${runId} started: ${messageOf(error)}`);
       }
     };
+
+  /** A task as it goes to the machine it runs on, with work for it (ADR 0042). */
+  const carriedOf = async (machine: { id: string }, taskId: string): Promise<CarriedTask> => {
+    const task = services().tasks.summary(taskId);
+    return carriedTask(task, services().projects.get(task.projectId), machine.id, deps.runGit);
+  };
+
+  /** Links the thread a machine started for a task it carried, as a launch here links its own. */
+  const linkCarried = (taskId: string, answer: unknown, actor: string): TaskLink => {
+    const { thread, followUp } = CarriedThread.parse(answer);
+    return services().links.add(taskId, { t3Thread: thread }, actor, followUp ? { role: "followup" } : {});
+  };
 
   const forgetJob: RemoteWork["forgetJob"] = (machineId, jobId) => {
     void deps.fleet.request(machineId, fleetJobPath(jobId), { method: "DELETE" }).catch(() => {});
@@ -661,14 +689,15 @@ export function createRemoteWork(deps: {
    * Sends one image to the machine as the task's. The machine stores it under the task, claimed or not here. False
    * for a machine from before images travelled (a 404).
    */
+  /** `taskId` null: sent unclaimed, for a machine of Cortex, which has no copy of the task to give it to (ADR 0042). */
   const putImage = async (
     machineId: string,
-    taskId: string,
+    taskId: string | null,
     image: { id: string; filename: string; mime: string },
   ): Promise<boolean> => {
     await deps.bringImage?.(image.id);
     const { bytes } = services().attachments.read(image.id);
-    const query = new URLSearchParams({ taskId, filename: image.filename });
+    const query = new URLSearchParams({ ...(taskId ? { taskId } : {}), filename: image.filename });
     const res = await deps.fleet.request(machineId, `${fleetAttachmentPath(image.id)}?${query.toString()}`, {
       method: "PUT",
       headers: { "content-type": image.mime },
@@ -839,7 +868,7 @@ export function createRemoteWork(deps: {
     for (const image of images) {
       let sent: boolean;
       try {
-        sent = await putImage(machine.id, taskId, image);
+        sent = await putImage(machine.id, deps.copies === false ? null : taskId, image);
       } catch (error) {
         throw new AppError("CONFLICT", `Couldn't send ${image.filename} to ${machine.name}: ${messageOf(error)}`);
       }
@@ -935,17 +964,10 @@ export function createRemoteWork(deps: {
       throw new Error(`${machine.name} runs a version that can't run things without a task it holds; update it first`);
     }
     const project = services().projects.get(projectId);
-    const repository = await repositoryOf(project, deps.runGit);
     return {
       id: job.id,
       kind: job.kind,
-      project: {
-        id: project.id,
-        title: project.title,
-        remote: repository?.remote ?? null,
-        remoteUrl: repository?.remoteUrl ?? null,
-        ...folderFor(project, machine.id),
-      },
+      project: await copiedProject(project, machine.id, deps.runGit),
       params: { request: job.request },
     };
   };
@@ -961,18 +983,27 @@ export function createRemoteWork(deps: {
     const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
     if (!run.projectId) throw new Error("A run sent to a machine needs a project");
     const task = run.taskId ? s.tasks.summary(run.taskId) : null;
-    // The server's own defaults resolved here, as for a held task's run. No T3 Code thread: its agent couldn't read
-    // a task the machine doesn't hold, and one without a task has none to show it on.
-    const options = { ...readRunnerOptions(request.options, s.sail.engine().agentDefaults), runner: "headless" };
+    // Its agent runs there, so the run counts toward that machine's caps, wherever the task goes later.
+    if (task && !run.sentTo) s.sail.ranOn(run.id, machine.id);
+    // The server's own defaults resolved here, as for a held task's run. A run with its task picks T3 Code or headless
+    // as the task does, its agent reading the task from here (ADR 0042); one without has no thread to show it on.
+    const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults);
+    const runner = task ? effectiveRunner(configured.runner, task, request.operation) : "headless";
+    // A terminal opens only where someone sees it: on a machine the run is headless.
+    const options = {
+      ...configured,
+      runner: runner === "terminal" ? "headless" : runner,
+    };
     const job = await projectJob(machine, run.projectId, {
       id: run.id,
       kind: "project-run",
       request: {
         ...sent,
         options: { ...request.options, ...options },
-        ...(task ? { unheldTask: task } : {}),
+        ...(task ? { carriedTask: task } : {}),
       },
     });
+    if (task) job.taskId = task.id;
     await syncSettings(machine.id).catch(() => {
       // The job's own request says what is wrong with the machine.
     });
@@ -1034,6 +1065,12 @@ export function createRemoteWork(deps: {
     }
     const machine = holderOf(request.taskId);
     if (!machine || !request.taskId) return null;
+    // Cortex's machines keep no copy of the task: it runs in their folder for its project (ADR 0042).
+    if (deps.copies === false) {
+      const { cwd: _folder, taskId, sentTo: _sentTo, signal: _signal, ...rest } = request;
+      const projectId = services().tasks.summary(taskId).projectId;
+      return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest);
+    }
     // The folder is the machine's own checkout, and the task goes as the job's.
     const { cwd: _cwd, taskId, ...rest } = request;
     return runJob(
@@ -1051,8 +1088,35 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
-        if (request.op === "start") await sendLaunchImages(machine, taskId, request.input.attachmentIds ?? []);
-        return askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, request);
+        if (deps.copies !== false) {
+          if (request.op === "start") await sendLaunchImages(machine, taskId, request.input.attachmentIds ?? []);
+          return askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, request);
+        }
+        // Cortex's machines keep no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
+        const images = request.op === "start" ? (request.input.attachmentIds ?? []) : [];
+        await sendLaunchImages(machine, taskId, images);
+        const carried = await carriedOf(machine, taskId);
+        const answer = await askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, { ...request, carried });
+        if (request.op === "start") {
+          const link = linkCarried(taskId, answer, request.actor);
+          // The images now belong to the task, as `startThread` gives them. After the link: T3 has its own copy.
+          if (images.length) {
+            try {
+              services().attachments.claimIds(taskId, images);
+            } catch (error) {
+              log.warn(`[fleet] couldn't give the launch's images to the task: ${messageOf(error)}`);
+            }
+          }
+          return link;
+        }
+        if (request.op === "launch") {
+          const { thread: _thread, followUp: _followUp, url: _url, ...launched } = answer as CarriedThreadLaunch;
+          return {
+            ...launched,
+            link: linkCarried(taskId, answer, request.actor),
+          } satisfies TaskThreadLaunch;
+        }
+        return answer;
       })();
     },
 
@@ -1070,14 +1134,23 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
+        const carried = deps.copies === false ? await carriedOf(machine, taskId) : undefined;
         const answer = await askNow(
           machine,
           request.start ? "detachedSessions" : "sessions",
           request.start ? "start a session by itself" : "start sessions",
           FLEET_SESSIONS_PATH,
-          request,
+          carried ? { ...request, carried } : request,
         );
-        return { ...MachineSessionResult.parse(answer), machine };
+        const result = MachineSessionResult.parse(answer);
+        // A machine with no copy of the task answers the session it made, which is linked here (ADR 0042).
+        if (!carried || !result.session) return { ...result, machine };
+        const link = services().links.add(
+          taskId,
+          { agentSession: result.session, label: request.label },
+          request.actor,
+        );
+        return { ...result, linkId: link.id, machine };
       })();
     },
 
@@ -1102,7 +1175,13 @@ export function createRemoteWork(deps: {
           "No connected machine holds this session's task, so it can't be opened from here",
         );
       }
-      const request: MachineDetachedSessionRequest = { op: "open", taskId, linkId };
+      const carried = deps.copies === false ? await carriedOf(machine, taskId) : undefined;
+      const request: MachineDetachedSessionRequest = {
+        op: "open",
+        taskId,
+        linkId,
+        ...(carried ? { carried } : {}),
+      };
       const answer = await askNow(
         machine,
         "detachedSessions",
@@ -1120,6 +1199,8 @@ export function createRemoteWork(deps: {
         // A nudge goes into the task's thread through the board's T3 integration, which reaches a thread in the
         // holding machine's T3 Code through that machine (withMachineThreads).
         if (!machine || request.kind === "nudge") return local.start(request, update);
+        // Cortex's machines keep no copy: the run goes with its task (ADR 0042).
+        if (deps.copies === false) return sendRun(machine, request, update);
         return startThere(machine, services().tasks.summary(request.run.taskId!), request, update);
       },
     }),
@@ -1128,6 +1209,7 @@ export function createRemoteWork(deps: {
     script: (request) => command<ScriptResult>("script", request),
 
     taskless,
+    carried: (taskId, machineId) => carriedOf({ id: machineId }, taskId),
 
     transcript(ref, offset) {
       if (!ref.machine) return null;

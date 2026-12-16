@@ -67,6 +67,7 @@ export const CLOUD_STANDS = {
   machineFixes: HERE,
   reattach: HERE,
   readSessionTranscript: { rejects: "Reading a session's transcript" },
+  linkStatus: { rejects: "Reading a session's status" },
   start: HERE,
   stop: HERE,
   // A GitHub issue or milestone is read through GitHub's API. A ticket needs an agent; the imports service refuses it.

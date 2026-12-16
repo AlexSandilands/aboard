@@ -111,16 +111,14 @@ export const RUNNER_INSTRUCTIONS =
   "refused with both tasks' ids: call again with the id of the one you mean.";
 
 /**
- * Appended on a machine that works for a Cortex (ADR 0042): every call goes to the board there, except one about the
- * tasks the machine holds to work on, which is answered on their copy (until #405 removes the copies). In place of
- * `RUNNER_INSTRUCTIONS`.
+ * Appended on a machine that works for a Cortex (ADR 0042): every call goes to the board there, which keeps every task
+ * the machine works on. In place of `RUNNER_INSTRUCTIONS`.
  */
 export const PASS_THROUGH_INSTRUCTIONS =
   "\n- This server runs on one of the user's machines, which works for their board on Cortex (get_task's Board line). " +
   "Your calls here go to Cortex and act on the board itself, so you can read and change any task, epic or project " +
-  "there, with Cortex's own rules, and a task you create gets its number there. A task handed to this machine to work " +
-  "on (get_task says Held by: this machine) is read and changed on its copy here instead, which reaches the board by " +
-  "itself, also while Cortex is out of reach; that changes nothing in how you call. " +
+  "there, with Cortex's own rules, and a task you create gets its number there. The task you work on is Cortex's too: " +
+  "this machine keeps no copy of it, so read it with get_task rather than from memory. " +
   "Pass workspacePath (and update_task's moveToWorkspacePath) as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
   "folder with a git remote names the project with that repository. A folder with no git remote names a project of its " +
   "own on Cortex, that folder on this machine, made the first time you name it; its tasks run on this machine only. Paths you pass, such as update_step's images, are " +
@@ -129,8 +127,11 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "are Cortex's: draft_automation saves a new one switched off, with no import page, until the user says yes to it, " +
   "and get_automation reads them. A task's images that get_task lists are fetched to this " +
   "machine and named by their path here. Starting or messaging T3 Code threads and reading session transcripts are " +
-  "for the user on the board, not for you here, and start_review works only on a task this machine holds.\n" +
-  "- When Cortex can't be reached, every call not about such a task answers UNAVAILABLE with its address and since " +
+  "for the user on the board, not for you here. start_review works for a task that runs on this machine, where its " +
+  "reviewer reads the code. Once a task is finished (Done, Won't do or archived) and nothing works on it here, this " +
+  "machine removes its worktrees that hold nothing unpushed, and if the user moves a task to another machine, this one " +
+  "is told to stop and push: push your work as you go.\n" +
+  "- When Cortex can't be reached, every call answers UNAVAILABLE with its address and since " +
   "when, and nothing is queued: keep working on the code, try the call again later, and tell the user if it keeps " +
   "failing. Don't make a note of it elsewhere or file the work somewhere else. An UNAVAILABLE that says the answer was " +
   "lost means the call may have been made: read the task again before you repeat it.\n" +
@@ -161,11 +162,6 @@ export function taskRefs(args: Args): string[] {
   if (Array.isArray(args.tasks)) refs.push(...args.tasks.filter((t): t is string => typeof t === "string"));
   return refs;
 }
-
-/** The arguments that change an existing task's blockers (update_task). */
-const BLOCKER_ARGS = ["addBlockedBy", "removeBlockedBy"] as const;
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 
 /** Tools that may take a while on Cortex itself: a merge, or a task made from a ticket or an issue it reads first. */
 const LONG_TOOLS: ReadonlySet<string> = new Set(["merge_task_pr", "create_task", "add_to_backlog"]);
@@ -490,59 +486,25 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
   };
 
   /**
-   * Whether every task the call names is one this machine holds: one handed to it to work on. Its copy is changed
-   * here, as before, and reaches Cortex with the machine's log; the work on it (its review loop, its sessions) reads
-   * that copy. Until held copies go for good (ADR 0042), the rest of the board is Cortex's.
+   * The refusal for a call Cortex answers only for its own page and Sail's runs; null for any other. Cortex's own
+   * refusal would say a runner is needed, to an agent on one.
    */
-  const heldHere = (args: Args): boolean => {
-    // A blocker is a task too: only this machine's copies are changed here, so a relation to one it doesn't hold is
-    // Cortex's to make, which keeps both tasks' sides of it.
-    const refs = [...taskRefs(args), ...BLOCKER_ARGS.flatMap((key) => strings(args[key]))];
+  const refusedHere = (name: string): string | null => {
+    if (!THREAD_TOOLS.has(name)) return null;
     return (
-      refs.length > 0 &&
-      refs.every((ref) => {
-        try {
-          return services.workingCopies.role(services.tasks.resolveId(ref)) === "held";
-        } catch {
-          return false;
-        }
-      })
+      `CONFLICT: ${name} isn't available to an agent on ${machine()}: ${cortex.board.name} starts and messages T3 Code ` +
+      "threads and reads transcripts from the task's panel and in Sail's runs. Ask the user to do it there."
     );
   };
 
-  /**
-   * The refusal for a call that needs this machine's own copy of the task, or that Cortex answers only for its own page
-   * and Sail's runs; null for any other. Cortex's own refusal would say a runner is needed, to an agent on one.
-   */
-  const refusedHere = (name: string, args: Args): string | null => {
-    if (THREAD_TOOLS.has(name)) {
-      return (
-        `CONFLICT: ${name} isn't available to an agent on ${machine()}: ${cortex.board.name} starts and messages T3 Code ` +
-        "threads and reads transcripts from the task's panel and in Sail's runs. Ask the user to do it there."
-      );
-    }
-    if (name === "start_review" && !heldHere(args)) {
-      const task = typeof args.task === "string" ? args.task : "The task";
-      return (
-        `CONFLICT: Local review of ${task} runs on the machine working on it, and ${machine()} doesn't hold it. A task ` +
-        `comes to a machine when work on it starts there: ask the user to choose ${machine()} under Run on in the ` +
-        `task's panel and start the work (a session, or Sail), then call start_review from that work.`
-      );
-    }
-    return null;
-  };
-
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
-  type Handler = (args: Args, extra: unknown) => CallToolResult | Promise<CallToolResult>;
-  server.registerTool = ((name: string, config: { inputSchema?: unknown }, handler: Handler) =>
-    register(name, config, (args: Args, extra: unknown) => {
+  // Every call goes to Cortex: this machine keeps no copy of a task to answer one on (ADR 0042).
+  server.registerTool = ((name: string, config: { inputSchema?: unknown }) =>
+    register(name, config, (args: Args) => {
       // A tool with no input is called with only the request's extras, and names no task.
       if (!config.inputSchema) return passOn(name, {});
-      const input = args ?? {};
-      const refused = refusedHere(name, input);
+      const refused = refusedHere(name);
       if (refused) return errorResult(refused);
-      // A new task is always Cortex's, numbered there, even one in a held epic or blocked only by held tasks.
-      if (!BOARD_ONLY_TOOLS.has(name) && !CREATING_TOOLS.has(name) && heldHere(input)) return handler(input, extra);
-      return passOn(name, input);
+      return passOn(name, args ?? {});
     })) as typeof server.registerTool;
 }

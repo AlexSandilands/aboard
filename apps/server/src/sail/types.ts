@@ -1,5 +1,6 @@
 import type {
   AgentSessionRef,
+  T3ThreadRef,
   AgentHarness,
   SailEngineSettings,
   SailRunDeferral,
@@ -365,12 +366,15 @@ export interface RunnerRequest {
    */
   signal?: AbortSignal;
   /**
-   * The run's task, for a run sent to a machine that doesn't hold it (a cloud server's automation set off by a task no
-   * machine has): the machine has no copy to read it from. Headless always.
+   * The run's task, for a run a Cortex sent to a machine, which keeps no copy of its tasks (ADR 0042): read from this,
+   * its project mapped to the machine's own. Nothing about it is written here: what the run would record on the task
+   * (its session's or thread's link, a note) goes to `onSession`, `onThread` and the run's detail instead.
    */
-  unheldTask?: TaskSummary;
-  /** With `unheldTask`: told of the agent's session, which its task can't be linked to here. */
+  carriedTask?: TaskSummary;
+  /** With `carriedTask`: told of the agent's session, which Cortex links on the task. */
   onSession?: (ref: AgentSessionRef) => void;
+  /** With `carriedTask`: told of the T3 Code thread started for the task, which Cortex links on it. */
+  onThread?: (ref: T3ThreadRef) => void;
 }
 
 /**

@@ -8,6 +8,7 @@ import type { ThreadLink } from "../t3.ts";
 import type { LaunchSpec } from "../terminal.ts";
 import { tmuxSessionName } from "../remoteTerminal.ts";
 import { asOwner } from "../../test/signIn.ts";
+import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
 import { machineT3Status } from "./runnerInteractive.ts";
 import type { SpawnSsh } from "./ssh.ts";
 
@@ -102,6 +103,53 @@ describe("T3 Code threads of a task a machine holds", () => {
   });
 });
 
+describe("T3 Code threads of a Cortex task on a machine", () => {
+  it("start in the machine's T3 Code from the task carried there, and are linked on Cortex alone", async () => {
+    const t3 = fakeMachineT3();
+    stops.push(() => rmSync(t3.t3Home, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerT3Home: t3.t3Home, runner: t3.overrides });
+    stops.push(pair.stop);
+    const { board, runner, machine, net } = pair;
+    runner.services.settings.update({ t3Token: "tok" });
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    const copied = { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` };
+    await pair.setUpFor(copied);
+    t3.projects.push({ id: "t3-app", title: "App", workspaceRoot: runner.services.workingCopies.checkoutOf(copied)! });
+    await board.integrations.fleet.check(machine.id);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    expect(net.sent.map((r) => r.path)).not.toContain("/fleet/tasks");
+
+    // Pasted into the dialog: nobody's yet. The machine has no copy to give it to, so it goes there unclaimed.
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const image = board.services.attachments.upload({
+      taskId: null,
+      filename: "bug.png",
+      mime: "image/png",
+      bytes: png,
+    });
+
+    const link = await asOwner(() =>
+      board.integrations.startT3Thread(task.id, { ...START, attachmentIds: [image.id] }, "user"),
+    );
+    expect(net.sent).toContainEqual({ path: `/fleet/attachments/${image.id}`, method: "PUT" });
+    // Started: the image is the task's on Cortex, as on a board.
+    expect(board.services.attachments.forTask(task.id)).toMatchObject([{ id: image.id, filename: "bug.png" }]);
+    expect(link).toMatchObject({
+      kind: "t3_thread",
+      ref: { environmentId: "env-engine", machine: { name: "engine" } },
+    });
+    expect(board.services.tasks.detail(task.id).links.filter((l) => l.kind === "t3_thread")).toHaveLength(1);
+    expect(t3.socket.sent.map((f) => f.tag)).toEqual(["attachments.createUploadUrl", "orchestration.launchThread"]);
+    expect(t3.uploads).toHaveLength(1);
+    // Nothing of the task stays on the machine: no copy, so no link there either.
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
+    expect(runner.services.links.listByKind("t3_thread")).toEqual([]);
+  });
+});
+
 describe("CLI sessions of a task a machine holds", () => {
   it("get their folder and link from the machine, which the board sees with the machine named", async () => {
     const { board, runner, task, engine, sync } = await setup();
@@ -162,7 +210,8 @@ describe("a CLI session of a project that is a folder on the machine", () => {
       }),
     );
     await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    expect(runner.services.projects.get(runner.services.tasks.summary(task.id).projectId).workspaceRoot).toBe(folder);
+    // No copy goes there (ADR 0042): the session's request carries the task.
+    expect(runner.services.workingCopies.role(task.id)).toBeNull();
 
     const prepared = await board.integrations.remoteWork.prepareSession(task.id, {
       taskId: task.id,
@@ -172,7 +221,17 @@ describe("a CLI session of a project that is a folder on the machine", () => {
       workspace: { mode: "new_worktree", baseRef: null },
       actor: "user",
     });
-    expect(prepared).toMatchObject({ cwd: folder, branch: null, machine: { name: "engine" } });
+    expect(prepared).toMatchObject({
+      cwd: folder,
+      branch: null,
+      machine: { name: "engine" },
+    });
+    // Linked on Cortex, which has the task: the machine has nothing to link it on.
+    const link = board.services.tasks.summary(task.id).links.find((l) => l.id === prepared?.linkId);
+    expect(link).toMatchObject({
+      kind: "agent_session",
+      ref: { cwd: folder, machine: { name: "engine" } },
+    });
   });
 });
 

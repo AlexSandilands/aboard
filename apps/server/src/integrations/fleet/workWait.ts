@@ -54,7 +54,7 @@ export function machineWorkWait(
 }
 
 /** Why a machine's limits hold an agent there now, as a reason it is passed over. */
-const HELD: Record<AgentHold, (name: string) => string> = {
+export const HELD: Record<AgentHold, (name: string) => string> = {
   "quiet hours": (name) => `it's quiet hours on ${name}`,
   concurrency: (name) => `${name} has no free slot`,
   "daily run cap": (name) => `${name} reached its daily run cap`,

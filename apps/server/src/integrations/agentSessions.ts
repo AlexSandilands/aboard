@@ -601,6 +601,11 @@ type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
 export interface AgentSessionsIntegration {
   /** Reads every linked session's status and stores what changed. */
   pollLive(): Promise<void>;
+  /**
+   * Reads the status of sessions this machine started that no link here names: a Cortex's tasks, whose links live on
+   * Cortex alone (ADR 0042). Keyed by `sessionKey`; a session it can't read is left out.
+   */
+  statusOf(refs: readonly AgentSessionRef[]): Promise<Map<string, AgentSessionSnapshot>>;
   /** Refreshes one link. False when it isn't an agent session. */
   refresh(link: TaskLink): Promise<boolean>;
   /** Refreshes the link of this session, if the board has one: its Sail run was linked or ended. */
@@ -669,26 +674,28 @@ export function createAgentSessionsIntegration(deps: {
       .filter((l): l is SessionLink => l.kind === "agent_session" && here(l));
 
   /**
-   * Reads and stores each link's status. A headless session Sail ran takes it from the run: working while the run
-   * goes, finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
+   * Reads each session's status. A headless session Sail ran takes it from the run: working while the run goes,
+   * finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
    */
-  const store = async (links: readonly SessionLink[]): Promise<Map<string, AgentSessionSnapshot>> => {
+  const read = async (
+    refs: readonly AgentSessionRef[],
+  ): Promise<Map<string, { snapshot: AgentSessionSnapshot; going: boolean }>> => {
     const s = deps.services();
     const runs = new Map(
-      links.flatMap((l) => {
-        const run = s.sail.runForSession(l.ref.sessionId);
+      refs.flatMap((ref) => {
+        const run = s.sail.runForSession(ref.sessionId);
         // A terminal run ends once its session opens, which then goes on in its terminal: its files say how it is.
-        return run && run.runner !== "terminal" ? [[l.id, run] as const] : [];
+        return run && run.runner !== "terminal" ? [[sessionKey(ref), run] as const] : [];
       }),
     );
-    const read = await reader.read(
-      links.filter((l) => !runIsGoing(runs.get(l.id) ?? { status: "succeeded" })).map((l) => l.ref),
+    const files = await reader.read(
+      refs.filter((ref) => !runIsGoing(runs.get(sessionKey(ref)) ?? { status: "succeeded" })),
     );
-    const snapshots = new Map<string, AgentSessionSnapshot>();
-    for (const link of links) {
-      const key = sessionKey(link.ref);
-      const run = runs.get(link.id);
-      const live = read.get(key);
+    const out = new Map<string, { snapshot: AgentSessionSnapshot; going: boolean }>();
+    for (const ref of refs) {
+      const key = sessionKey(ref);
+      const run = runs.get(key);
+      const live = files.get(key);
       // A run's snapshot says nothing of the session's title, which a label-less link falls back on: keep the one read.
       const fromRun = run && (runIsGoing(run) || !isRunningSession(live?.status));
       const snapshot = !run
@@ -696,12 +703,26 @@ export function createAgentSessionsIntegration(deps: {
         : fromRun
           ? { ...runSnapshot(run), ...(live?.title ? { title: live.title } : {}) }
           : live;
-      if (!snapshot) continue;
+      if (snapshot) out.set(key, { snapshot, going: !!run && runIsGoing(run) });
+    }
+    return out;
+  };
+
+  /** Reads and stores each link's status. */
+  const store = async (links: readonly SessionLink[]): Promise<Map<string, AgentSessionSnapshot>> => {
+    const s = deps.services();
+    const statuses = await read(links.map((l) => l.ref));
+    const snapshots = new Map<string, AgentSessionSnapshot>();
+    for (const link of links) {
+      const key = sessionKey(link.ref);
+      const got = statuses.get(key);
+      if (!got) continue;
+      const { snapshot, going } = got;
       snapshots.set(key, snapshot);
       s.links.setSnapshot(link.id, snapshot);
       // A live session's tokens are read as it works; the sweep (services/usage.ts) catches the rest.
       // Not awaited: the status poll doesn't wait on a long transcript, and reads of one session queue behind each other.
-      if (isRunningSession(snapshot.status) || (run && runIsGoing(run))) {
+      if (isRunningSession(snapshot.status) || going) {
         void s.usage
           ?.scanSession({ harness: link.ref.harness, sessionId: link.ref.sessionId, cwd: link.ref.cwd })
           // An unreadable transcript doesn't stop the status poll.
@@ -848,6 +869,10 @@ export function createAgentSessionsIntegration(deps: {
 
   return {
     pollLive,
+
+    async statusOf(refs) {
+      return new Map([...(await read(refs))].map(([key, { snapshot }]) => [key, snapshot]));
+    },
 
     async refresh(link) {
       if (link.kind !== "agent_session") return false;

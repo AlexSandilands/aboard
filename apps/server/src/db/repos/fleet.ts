@@ -58,6 +58,7 @@ const NAMES_A_MACHINE = [
   ["sail_runs", "machine_id"],
   ["sail_runs", "unreachable_machine_id"],
   ["sail_runs", "sent_to_id"],
+  ["sail_runs", "ran_on_id"],
   ["sail_machines", "machine_id"],
   ["sail_work", "machine_id"],
   ["session_usage", "machine_id"],

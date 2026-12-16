@@ -182,6 +182,8 @@ export interface RecordRunInput {
   dryRun: boolean;
   /** The machine the run is sent to (`placement.sendsTo`). */
   sentTo?: RunMachine | null;
+  /** On a cloud server, the machine a task's run goes to with its task (`placement.countsOn`), whose caps it counts toward. */
+  ranOn?: string | null;
 }
 
 /** Sail settings, the engine's limits and pause, and the run history (docs/features/sail.md). */
@@ -288,6 +290,13 @@ export interface SailService {
     since: string,
     machineId?: string | null,
   ): { started: number; spendUsd: number; active: number };
+  /**
+   * The machine a run works on: the one it was replayed from or sent to, and on Cortex, for a run of a task on a machine,
+   * that machine, where it went with the task (ADR 0042). Null for this server's own.
+   */
+  workedOn(run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null;
+  /** On a cloud server: the run's agent went to this machine with its task, so it counts toward the machine's caps. */
+  ranOn(runId: string, machineId: string): void;
   /**
    * On a board: keeps a run a machine's own Sail made, as the machine's log says it stands, under its id and
    * tagged with the machine. A run that newly failed counts toward pausing its automation in the project, as one
@@ -798,6 +807,11 @@ export function createSailService(
     return automation.needs(on);
   };
 
+  const workedOn = (run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null =>
+    run.machine?.id ??
+    run.sentTo?.id ??
+    (repos.inCloud && run.taskId ? (repos.holds.get(run.taskId)?.machineId ?? null) : null);
+
   const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => {
     const agents = new Set(agentAutomations);
     return {
@@ -805,8 +819,11 @@ export function createSailService(
       spendUsd: repos.sailRuns.spendSince(since, machineId),
       active: repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter(
         (r) =>
-          // Each machine's limits count its own runs: one replayed from a machine, or sent to it, is that machine's.
-          (r.machine?.id ?? r.sentTo?.id ?? null) === machineId &&
+          // Each machine's limits count its own runs: one replayed from a machine, or sent to it, is that machine's. On
+          // Cortex one of a task on a machine is that machine's too, by where the task is now, as the run goes on there;
+          // its agent runs nowhere else, so Cortex's own limits leave it out. Its caps go by `ran_on_id` (startedSince),
+          // which stays with the run once the task has left the machine.
+          workedOn(r) === machineId &&
           !r.dryRun &&
           agents.has(r.automation) &&
           !r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX) &&
@@ -1403,7 +1420,11 @@ export function createSailService(
     settingChangedAt,
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
     usage,
-    record({ automation, candidate, dryRun, sentTo = null }) {
+    workedOn,
+    ranOn(runId, machineId) {
+      core.write(() => repos.sailRuns.setRanOn(runId, machineId));
+    },
+    record({ automation, candidate, dryRun, sentTo = null, ranOn = null }) {
       const at = nowIso();
       const run: SailRun = {
         id: randomUUID(),
@@ -1436,6 +1457,7 @@ export function createSailService(
       return core.write((fx) => {
         if (repos.sailRuns.exists(automation, candidate.dedupeKey, dryRun)) return null;
         repos.sailRuns.insert(run);
+        if (ranOn && !dryRun) repos.sailRuns.setRanOn(run.id, ranOn);
         written(run);
         if (dryRun) logRun(fx, run);
         fx.sail();

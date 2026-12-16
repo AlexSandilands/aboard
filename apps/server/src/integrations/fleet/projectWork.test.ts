@@ -57,8 +57,12 @@ const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent:
   sailRunner: {
     async start(request, update) {
       did.agents.push(request);
-      update?.({ runner: "headless", sessionId: "11111111-2222-4333-8444-555555555555", costUsd: 0.5 });
-      if (request.unheldTask) {
+      update?.({
+        runner: "headless",
+        sessionId: "11111111-2222-4333-8444-555555555555",
+        costUsd: 0.5,
+      });
+      if (request.carriedTask) {
         request.onSession?.({
           harness: "claude-code",
           sessionId: "11111111-2222-4333-8444-555555555555",
@@ -498,7 +502,11 @@ describe("an automation set off by a task no machine holds", () => {
     finish(one.id);
     await passes(board);
     expect(did.agents).toMatchObject([
-      { options: { runner: "headless" }, unheldTask: { id: one.id, title: "One" }, run: { taskId: null } },
+      {
+        options: { runner: "headless" },
+        carriedTask: { id: one.id, title: "One" },
+        run: { taskId: null },
+      },
     ]);
     expect(runs(key)).toMatchObject([
       { status: "succeeded", taskId: one.id, sentTo: { id: machine.id }, costUsd: 0.5 },
@@ -571,8 +579,8 @@ describe("an automation set off by a task no machine holds", () => {
     const handing = board.integrations.fleetSync.handOver(moved.id, machine.id, "user");
     await passes(board);
     await handing;
-    runner.services.tasks.move(moved.id, { status: "in_progress" }, "claude");
-    // The server hears of the move before the machine's Sail looked: the task is the machine's all the same.
+    asOwner(() => board.services.tasks.move(moved.id, { status: "in_progress" }, "claude"));
+    // Cortex runs it, on the machine the task is on: the machine keeps no copy to run it again (ADR 0042).
     await sync();
     await passes(board, runner, board);
     await sync();
@@ -811,68 +819,5 @@ describe("a restart while a machine works for a task nobody holds", () => {
     await passes(board, board);
     expect(did.agents).toHaveLength(1);
     expect(runs(key)).toMatchObject([{ status: "failed", needsAttention: true }]);
-  });
-});
-
-// A runner from before ADR 0042, which holds copies: one that passes every call on may do anything any agent may
-// (passThrough.test.ts).
-describe("what an agent sent to a machine that holds copies may do to the task it is about", () => {
-  const call = async (pair: Pair, name: string, args: Record<string, unknown>) => {
-    const state = { settled: false };
-    const answered = Promise.resolve(
-      pair.runner.app.request("/mcp", {
-        method: "POST",
-        headers: {
-          host: "127.0.0.1:4318",
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-      }),
-    ).finally(() => (state.settled = true));
-    while (!state.settled) {
-      await pair.sync();
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    const body = (await (await answered).json()) as {
-      result: { isError?: boolean; content: Array<{ text: string }> };
-    };
-    return { refused: body.result.isError === true, text: body.result.content[0]!.text };
-  };
-
-  it("notes and links it on the server while its run goes, and changes nothing else", async () => {
-    const all = await setup();
-    const { board, machine, hold, runOn, automation, task, finish, later, did, sync } = all;
-    const can = board.integrations.fleet.can.bind(board.integrations.fleet);
-    vi.spyOn(board.integrations.fleet, "can").mockImplementation((id, what) => what !== "passThrough" && can(id, what));
-    runOn(machine.id);
-    automation("Write it up", ON_DONE, AGENT);
-    const [done, other] = [task("One"), task("Two")];
-    const label = (id: string) => `#${board.services.tasks.summary(id).number}`;
-    await sync();
-    expect(await call(all, "add_note", { task: label(done.id), text: "Too early" })).toMatchObject({ refused: true });
-
-    let end!: () => void;
-    hold.agent = new Promise((resolve) => (end = resolve));
-    later(1);
-    finish(done.id);
-    const pass = board.integrations.sailSettled();
-    await expect.poll(() => did.agents.length).toBe(1);
-    await sync();
-    expect(await call(all, "add_note", { task: label(done.id), text: "Wrote it up" })).toMatchObject({
-      refused: false,
-    });
-    expect(board.services.tasks.detail(done.id).lastNote).toMatchObject({ text: "Wrote it up" });
-    // Not another task, and not what moves or rewrites this one.
-    expect(await call(all, "add_note", { task: label(other.id), text: "Hi" })).toMatchObject({ refused: true });
-    for (const name of ["move_task", "update_task", "close_task"]) {
-      const args = { task: label(done.id), status: "planned", title: "Mine", outcome: "wont_do", reason: "no" };
-      expect((await call(all, name, args)).refused).toBe(true);
-    }
-    expect(board.services.tasks.summary(done.id)).toMatchObject({ status: "done", title: "One" });
-
-    end();
-    await pass;
-    expect(await call(all, "add_note", { task: label(done.id), text: "Too late" })).toMatchObject({ refused: true });
   });
 });

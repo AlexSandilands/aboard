@@ -251,16 +251,23 @@ export function createApprovalsService(
     for (const task of repos.tasks.getMany(tasks)) {
       if (!task.approval) continue;
       const started = !notStartedYet(task.status);
-      // Agents start on machines only, and only there can one be told from a task somebody moved. One that was rewritten
-      // first has nothing approved to start on.
-      const begins = !inCloud && !task.approval.drifted && workedOn.includes(task.id) && !sentHere.has(task.id);
+      // Agents start on machines only, and only there can one be told from a task somebody moved. On Cortex the machine
+      // keeps no copy and passes its agents' calls on as itself (ADR 0042): the one the task runs on vouches for its own
+      // agent, nobody else's credential does. One that was rewritten first has nothing approved to start on.
+      const by = currentRequester();
+      const fromItsMachine = inCloud
+        ? by?.kind === "runner" && by.id !== null && by.id === repos.holds.get(task.id)?.machineId
+        : !sentHere.has(task.id);
+      const begins = fromItsMachine && !task.approval.drifted && workedOn.includes(task.id);
       const approval = { ...task.approval, begun: started && (task.approval.begun || begins) };
       // A plan written on its machine is a change however far behind the rest of the machine's copy is.
       if (task.kind === "epic" || (behind.has(task.id) && !rewritten.has(task.id))) continue;
       const next = sealed(task, approval);
       // A held task is where it was sent: its project's choice of machine is for those that haven't gone yet. Only the
-      // owner moves it from there (`assertMayReassign`), which is then where they want it.
-      if (inCloud && !owner && approval.place !== null && repos.holds.get(task.id)) next.place = approval.place;
+      // owner moves it from there (`assertMayReassign`), which is then where they want it. Its project is still the
+      // task's own, which anybody can change and the owner then has to approve.
+      if (inCloud && !owner && approval.place !== null && repos.holds.get(task.id))
+        next.place = placeText(task.projectId, approval.place.slice(approval.place.indexOf("\n") + 1));
       const changed =
         approval.content !== next.content ||
         approval.place !== next.place ||

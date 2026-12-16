@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { claudeProjectSlug } from "../claudeSessionTitle.ts";
-import { SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
+import { MachineReview, REVIEW_TASK_OPERATION, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
 import { createReviewFallbacks, machineWorktreeOf } from "../reviewFallbacks.ts";
 import { InterpreterMissingError } from "../scriptRunner.ts";
 import { createRemoteWork } from "./remoteWork.ts";
@@ -11,6 +11,7 @@ import type { RunHeadless } from "../headlessReview.ts";
 
 type HeadlessRequest = Parameters<RunHeadless>[0];
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { asOwner } from "../../test/signIn.ts";
 
 const stops: Array<() => void> = [];
 afterEach(() => {
@@ -154,6 +155,94 @@ describe("review rounds of a task a machine holds", () => {
     runner.services.reviews.resolveFinding(task.id, "R1.1", { status: "fixed" }, "claude");
     await board.integrations.fleetSync.release(task.id, {}, "user");
     expect(board.services.reviews.list(task.id)[0]!.findings[0]).toMatchObject({ status: "fixed" });
+  });
+});
+
+describe("review rounds of a Cortex task on a machine", () => {
+  it("are nudged in the machine's thread, then reviewed by the machine's reviewer in the task's worktree there", async () => {
+    const asked: HeadlessRequest[] = [];
+    const findings = [{ severity: "major" as const, title: "Unchecked input", file: "src/a.ts", line: 3 }];
+    const pair = await createBoardAndRunner({
+      boardRole: "cortex",
+      runner: {
+        runHeadless: (request) => {
+          asked.push(request);
+          return Promise.resolve({ summary: "One problem", findings, costUsd: 0.2, usage: [] });
+        },
+      },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    board.services.settings.update({
+      autoReview: true,
+      headlessReviewEnabled: true,
+      providers: [{ id: "claude-code", enabled: true }],
+    });
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    await pair.setUpFor({ id: project.id, title: "App", remote, remoteUrl: `https://${remote}` });
+    await board.integrations.fleet.check(machine.id);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    // Its session ran in a worktree on the machine, which Cortex has the link of and the machine no copy.
+    const worktree = mkdtempSync(join(tmpdir(), "cortex-review-"));
+    stops.push(() => rmSync(worktree, { recursive: true, force: true }));
+    const engine = { id: runner.instanceId, name: "engine" };
+    const session = {
+      harness: "claude-code" as const,
+      sessionId: "6f1c7f2e-2d8f-4f0b-9a57-0c7f0e5b1d2a",
+      cwd: worktree,
+    };
+    board.services.links.add(task.id, { agentSession: { ...session, machine: engine } }, "claude");
+    board.services.links.add(
+      task.id,
+      { t3Thread: { environmentId: "env-engine", threadId: "thread-1", machine: engine } },
+      "claude",
+    );
+    board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    board.services.plans.updateStep(task.phases[0]!.steps[0]!.id, { status: "done" }, "claude");
+    board.services.tasks.move(task.id, { status: "review" }, "claude");
+    expect(board.services.reviews.list(task.id)).toMatchObject([{ round: 1, status: "pending" }]);
+
+    const nudged: Array<{ machine: string | undefined; text: string }> = [];
+    const watchdog = createReviewFallbacks({
+      services: () => board.services,
+      // As Cortex's own: a thread on a machine is messaged through it (remoteT3).
+      t3: {
+        sendToThread: (link, text) => {
+          nudged.push({ machine: link.ref.machine?.name, text });
+          return Promise.resolve();
+        },
+        threadWorkspace: () => Promise.resolve(null),
+      },
+      runHeadless: () => Promise.reject(new Error("Cortex runs no reviewer of its own")),
+      reviewsThere: () => false,
+      reviewOn: async (machineId, held, job) =>
+        MachineReview.parse(
+          await board.integrations.remoteWork.taskless(
+            machineId,
+            { scope: "project", projectId: held.projectId },
+            REVIEW_TASK_OPERATION,
+            { carried: await board.integrations.remoteWork.carried(held.id, machineId), ...job },
+          ),
+        ),
+      graceMs: 0,
+      agentGraceMs: 0,
+      log: { warn: () => {} },
+    });
+    await watchdog.tick();
+    expect(nudged).toMatchObject([{ machine: "engine", text: expect.stringContaining("review round 1") }]);
+    expect(asked).toEqual([]);
+
+    await watchdog.tick();
+    await watchdog.idle();
+    expect(asked).toMatchObject([{ cwd: worktree, provider: "claude-code" }]);
+    expect(asked[0]!.prompt).toContain("Ship it");
+    const [round] = board.services.reviews.list(task.id);
+    expect(round).toMatchObject({ status: "submitted", reviewer: "board reviewer" });
+    expect(round!.findings).toMatchObject([{ severity: "major", title: "Unchecked input", status: "open" }]);
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 });
 

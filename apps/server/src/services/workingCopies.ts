@@ -10,6 +10,7 @@ import {
   type SailRun,
   type NotifyInput,
   type ChangesResponse,
+  type CarriedTask,
   type CopiedProject,
   type CopiedUsage,
   type TaskState,
@@ -22,6 +23,7 @@ import {
   type Project,
   type ReferencesUpdate,
   type TaskReference,
+  type TaskSummary,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -84,6 +86,11 @@ export interface WorkingCopiesService {
    * the board points it at another folder. Throws CONFLICT for a folder that isn't there.
    */
   folderProject(project: CopiedProject): Project;
+  /**
+   * A task Cortex sent with work for it (ADR 0042), in this machine's project for it: a runner of Cortex keeps no copy.
+   * Throws CONFLICT while that project has no folder here.
+   */
+  carried(carried: CarriedTask): TaskSummary;
   /**
    * The folder the user chose for one of the board's projects here (ADR 0019), recorded for its project; null when the
    * runner has no such project or none was chosen. A clone the runner made by itself before is never one.
@@ -475,7 +482,7 @@ export function createWorkingCopiesService(
     }
   };
 
-  return {
+  const service: WorkingCopiesService = {
     role: (taskId) => copies.get(taskId)?.role ?? null,
     heldIds: () => copies.heldIds(),
 
@@ -504,6 +511,19 @@ export function createWorkingCopiesService(
     },
 
     adoptProject: adopt,
+
+    carried(carried) {
+      const project =
+        carried.project.remote === null ? service.folderProject(carried.project) : service.projectFor(carried.project);
+      if (!project?.workspaceRoot) {
+        const machine = deps.services().settings.get().machineName;
+        throw new AppError(
+          "CONFLICT",
+          `${carried.project.title} isn't set up on ${machine}: choose its folder under Settings › Fleet`,
+        );
+      }
+      return { ...carried.task, projectId: project.id };
+    },
 
     folderProject(project) {
       const mapping = copies.projectFor(project.id, project.remote);
@@ -987,6 +1007,7 @@ export function createWorkingCopiesService(
 
     boardProjectOf: (projectId) => (projectId ? (copies.project(projectId)?.boardId ?? null) : null),
   };
+  return service;
 }
 
 /** A dedupe key with one project's id swapped for another's: keys travel between board and runner in the board's. */

@@ -141,6 +141,22 @@ export interface HoldsService {
     opts?: { from?: string; forked?: boolean },
   ): TaskDetail;
   /**
+   * Cortex's hand-over (ADR 0042): records that the task runs on the machine from now on, with no copy behind the hold
+   * and nothing sent. With `from`, it moves there from that machine at once; the caller has that one stop and push.
+   * Refused as `prepare` refuses.
+   */
+  place(taskId: string, machineId: string, actor: string, opts?: { forRun?: string; from?: string }): TaskDetail;
+  /**
+   * Cortex's take-back: ends a hold with no copy behind it, so nothing comes back from the machine. `why` goes in the
+   * Logbook. Nothing for a task no machine holds.
+   */
+  unplace(taskId: string, actor: string, why?: Record<string, unknown>): void;
+  /**
+   * On Cortex, the tasks the machine no longer has and hasn't been told to stop and push yet (`lost` until its report
+   * comes): a take-back or a move while it was away, or that it didn't answer (ADR 0042).
+   */
+  toGiveUp(machineId: string): string[];
+  /**
    * Takes a task back without its machine. What the machine changed and the board hasn't applied isn't: it is written in
    * the Logbook once the machine is heard from (`lost`).
    */
@@ -168,6 +184,11 @@ export interface HoldsService {
    * gives its copy up and releases it, its log no longer has the task, or it is removed; never by time.
    */
   lettingGo(taskId: string): Array<{ machineId: string; machineName: string; lostAt: string }>;
+  /**
+   * The machines a task was moved or taken from that still have to be told to stop and push it (`toGiveUp`). On Cortex
+   * only, where nothing else waits for them: the task went on at once, so only a new pick on Any machine keeps off them.
+   */
+  stillToTell(taskId: string): string[];
   /**
    * Writes down what the machine did when it was told it lost the task, or as it made way for a reassign that failed
    * (it still holds the task then). Once per report for a loss; nothing to say, nothing written.
@@ -221,6 +242,11 @@ export function createHoldsService(
     automationTitle?: (key: string) => string;
     /** Takes back the session requests the board passed to the machine for the task, once its hold ends. */
     takeBackRequests?: (taskId: string, machineId: string, opts: { forced: boolean }) => void;
+    /**
+     * False on Cortex, whose machines keep no copies (ADR 0042): a hold says only where the task runs, and stays when a
+     * machine's database is replaced.
+     */
+    copies?: boolean;
   },
 ): HoldsService {
   const { repos } = core;
@@ -494,6 +520,58 @@ export function createHoldsService(
     dropHold(task.id, machine, machine.name, handBack ? { handedBack: handBack.reason, kept: handBack.kept } : {}, fx);
   };
 
+  /** Throws why the task can't go to the machine now, `from` being the one it is taken over from. */
+  const refuseHandOver = (task: TaskRecord, machine: MachineRecord, opts: { forRun?: string; from?: string }): void => {
+    const taskId = task.id;
+    const machineId = machine.id;
+    const label = taskLabel(task);
+    if (task.kind === "epic") {
+      throw new AppError("VALIDATION", `${label} is an epic; hand over its tasks, which are what an agent works on`);
+    }
+    if (task.manual) throw new AppError("VALIDATION", `${label} is a manual task, which no machine works on`);
+    if (task.archivedAt !== null) throw new AppError("VALIDATION", `${label} is archived; unarchive it first`);
+    notMerging(task);
+    // The project waits for its held tasks to come back; handing it another would keep it waiting.
+    const waiting = deps.projects.get(task.projectId).waiting;
+    if (waiting) {
+      const done = waiting.action === "delete" ? "deleted" : "archived";
+      throw new AppError(
+        "CONFLICT",
+        `${label} isn't handed over: its project is ${done} once ${waiting.tasks.join(", ")} ` +
+          `${waiting.tasks.length === 1 ? "is" : "are"} back from ${waiting.machines.join(", ") || "their machine"}. ` +
+          "The user can cancel that in the project's settings, then hand it over",
+      );
+    }
+    const hold = holds.get(taskId);
+    if (hold && hold.machineId !== opts.from) {
+      const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
+      throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
+    }
+    // On Cortex nothing waits for it there: going back to that machine, it no longer has anything to give up (place).
+    if (deps.copies !== false && holds.lost(taskId, machineId)) {
+      throw new AppError(
+        "CONFLICT",
+        `${machine.name} had ${label} before and hasn't given it up yet; try again once it's connected and has`,
+      );
+    }
+    // A reassigned task goes on as it was, with its machine told what the board knows: approved or not.
+    if (!opts.from) deps.approvals.assertApproved(taskId);
+    // On Cortex its own Sail is the only one, and sends its runs where the task is (ADR 0042).
+    if (deps.copies === false) return;
+    // A run going here would go on with the task held there, and its key no longer stops the machine's Sail
+    // doing the same work: one engine per task. Start planned's own hand-over is the run that sends it.
+    const going = repos.sailRuns
+      .forTask(taskId, HANDOVER_RUNS)
+      .find(
+        (run) => !run.dryRun && !run.machine && run.id !== opts.forRun && SAIL_ACTIVE_STATUSES.includes(run.status),
+      );
+    if (going) {
+      const title = deps.automationTitle?.(going.automation) ?? "A Sail run";
+      const what = going.status === "queued" ? "is queued" : "is running";
+      throw new AppError("CONFLICT", `${title} ${what} for ${label}; hand it over once that finishes`);
+    }
+  };
+
   return {
     get: (taskId) => holds.get(taskId),
     forMachine: (machineId) => holds.forMachine(machineId),
@@ -501,49 +579,7 @@ export function createHoldsService(
     prepare(taskId, machineId, remote, opts = {}) {
       const task = taskOf(taskId);
       const machine = machineOf(machineId);
-      const label = taskLabel(task);
-      if (task.kind === "epic") {
-        throw new AppError("VALIDATION", `${label} is an epic; hand over its tasks, which are what an agent works on`);
-      }
-      if (task.manual) throw new AppError("VALIDATION", `${label} is a manual task, which no machine works on`);
-      if (task.archivedAt !== null) throw new AppError("VALIDATION", `${label} is archived; unarchive it first`);
-      notMerging(task);
-      // The project waits for its held tasks to come back; handing it another would keep it waiting.
-      const waiting = deps.projects.get(task.projectId).waiting;
-      if (waiting) {
-        const done = waiting.action === "delete" ? "deleted" : "archived";
-        throw new AppError(
-          "CONFLICT",
-          `${label} isn't handed over: its project is ${done} once ${waiting.tasks.join(", ")} ` +
-            `${waiting.tasks.length === 1 ? "is" : "are"} back from ${waiting.machines.join(", ") || "their machine"}. ` +
-            "The user can cancel that in the project's settings, then hand it over",
-        );
-      }
-      const hold = holds.get(taskId);
-      if (hold && hold.machineId !== opts.from) {
-        const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
-        throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
-      }
-      if (holds.lost(taskId, machineId)) {
-        throw new AppError(
-          "CONFLICT",
-          `${machine.name} had ${label} before and hasn't given it up yet; try again once it's connected and has`,
-        );
-      }
-      // A reassigned task goes on as it was, with its machine told what the board knows: approved or not.
-      if (!opts.from) deps.approvals.assertApproved(taskId);
-      // A run going here would go on with the task held there, and its key no longer stops the machine's Sail
-      // doing the same work: one engine per task. Start planned's own hand-over is the run that sends it.
-      const going = repos.sailRuns
-        .forTask(taskId, HANDOVER_RUNS)
-        .find(
-          (run) => !run.dryRun && !run.machine && run.id !== opts.forRun && SAIL_ACTIVE_STATUSES.includes(run.status),
-        );
-      if (going) {
-        const title = deps.automationTitle?.(going.automation) ?? "A Sail run";
-        const what = going.status === "queued" ? "is queued" : "is running";
-        throw new AppError("CONFLICT", `${title} ${what} for ${label}; hand it over once that finishes`);
-      }
+      refuseHandOver(task, machine, opts);
       const project = deps.projects.get(task.projectId);
       const state = readTaskState(repos, task);
       const approval = deps.approvals.toMachine(taskId);
@@ -616,6 +652,61 @@ export function createHoldsService(
       return deps.detail(taskId);
     },
 
+    place(taskId, machineId, actor, opts = {}) {
+      core.write((fx) => {
+        const task = taskOf(taskId);
+        const machine = machineOf(machineId);
+        refuseHandOver(task, machine, opts);
+        // Back on a machine still to be told it lost the task: it goes on with it there instead.
+        holds.deleteLost(taskId, machineId);
+        const from = opts.from ? machineOf(opts.from) : null;
+        if (from) {
+          // Told to stop and push now when it is connected, else once it is (sync.ts, giveUpThere).
+          loseHold(task, from, `${taskLabel(task)} was moved from ${from.name} to ${machine.name}`);
+          endHold(taskId, from, false);
+        }
+        holds.insert({
+          taskId,
+          machineId,
+          heldAt: core.now().toISOString(),
+          afterLogId: holds.sync(machineId).appliedLogId,
+        });
+        const pick = repos.machinePicks.get(taskId);
+        if (pick?.dropped.includes(machineId)) {
+          repos.machinePicks.put({
+            ...pick,
+            dropped: pick.dropped.filter((id) => id !== machineId),
+          });
+        }
+        repos.tasks.update({
+          ...task,
+          ranOn: ranOnOf(machine),
+          ...(from ? { runOn: machine.id } : {}),
+        });
+        if (from)
+          fx.log(taskId, actor, "reassigned", {
+            from: from.name,
+            to: machine.name,
+          });
+        else fx.log(taskId, actor, "handed_over", { machine: machine.name });
+      });
+      return deps.detail(taskId);
+    },
+
+    unplace(taskId, actor, why = {}) {
+      core.write((fx) => {
+        const hold = holds.get(taskId);
+        if (!hold) return;
+        const machine = machineOf(hold.machineId);
+        // A finished task's hand-back has cleaned up there already; a take-back still has the machine stop and push.
+        if (!why.handedBack)
+          loseHold(taskOf(taskId), machine, `${taskLabel(taskOf(taskId))} was taken back from ${machine.name}`);
+        dropHold(taskId, machine, actor, why, fx);
+      });
+    },
+
+    toGiveUp: (machineId) => holds.lostBy(machineId),
+
     forceRelease(taskId, actor) {
       core.write((fx) => {
         const task = taskOf(taskId);
@@ -634,14 +725,24 @@ export function createHoldsService(
         for (const { taskId, branch } of holds.forMachine(machineId)) {
           const task = repos.tasks.getAny(taskId);
           const started = task?.archivedAt === null && (task.status === "in_progress" || task.status === "review");
+          // On Cortex the task still runs there: the new install has its id, and nothing kept there to lose but the
+          // worktree, whose unpushed work the flag below names. The old install can push nowhere, so no fork either.
+          const stays = deps.copies === false;
           if (started) {
             deps.endMachineRuns?.(machineId, `${machine.name} was replaced by a new install`, taskId);
-            holds.setReplaced({ taskId, machineId, replacedAt, branch, handOver: true });
-          } else if (branch) {
+            if (!stays)
+              holds.setReplaced({
+                taskId,
+                machineId,
+                replacedAt,
+                branch,
+                handOver: true,
+              });
+          } else if (branch && !stays) {
             // Put back or finished after work on it was pushed: it stays here, but the old install may push there still.
             holds.setReplaced({ taskId, machineId, replacedAt, branch, handOver: false });
           }
-          endHold(taskId, machine, true);
+          if (!stays) endHold(taskId, machine, true);
           if (!task) continue;
           // Losing contact turned it off; on again since, it would start on an install that has nothing set up yet.
           const sailOff = task.status !== "done" && task.sail === true;
@@ -670,6 +771,8 @@ export function createHoldsService(
 
     lost: (taskId, machineId) => holds.lost(taskId, machineId),
     lettingGo: (taskId) => {
+      // On Cortex there is no copy to let go of: the task went on at once (stillToTell).
+      if (deps.copies === false) return [];
       // A machine that lost a task on Any machine before its go-ahead started nothing on it (ADR 0039).
       const dropped = repos.machinePicks.get(taskId)?.dropped ?? [];
       return holds.lostOf(taskId).flatMap((lost) => {
@@ -678,13 +781,18 @@ export function createHoldsService(
       });
     },
     unforked: (taskId) => holds.unforked(taskId),
+    stillToTell: (taskId) => (deps.copies === false ? holds.lostOf(taskId).map((lost) => lost.machineId) : []),
 
     gaveUp(taskId, machineId, report) {
       core.write((fx) => {
         const lost = holds.lost(taskId, machineId);
         const stays = !lost && holds.get(taskId)?.machineId === machineId;
-        if (!stays && (!lost || lost.reportId === report.id)) return;
-        if (lost) holds.setLost({ ...lost, reportId: report.id });
+        // On Cortex the task left at once, and this is the one report of its move (ADR 0042).
+        const moved = deps.copies === false && !stays;
+        if (!stays && !moved && (!lost || lost.reportId === report.id)) return;
+        // On Cortex its report is all a loss waits for: there is no copy to release after it.
+        if (lost && deps.copies === false) holds.deleteLost(taskId, machineId);
+        else if (lost) holds.setLost({ ...lost, reportId: report.id });
         const { stopped, left, pushed, kept } = report;
         if (stopped.length + left.length + pushed.length + kept.length === 0) return;
         fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {
@@ -724,7 +832,8 @@ export function createHoldsService(
           // Another log: the machine's database was replaced, and its ids start again. The copies it had are gone.
           cursor = 0;
           holds.resetLogPositions(machineId);
-          for (const hold of holds.forMachine(machineId)) {
+          // On Cortex a hold has no copy behind it to lose.
+          for (const hold of deps.copies === false ? [] : holds.forMachine(machineId)) {
             if (!response.held.includes(hold.taskId)) dropHold(hold.taskId, machine, BOARD_ACTOR, { lost: true }, fx);
           }
           // The runs it had going are gone with its database: nothing will end them but this.
@@ -817,6 +926,8 @@ export function createHoldsService(
     allocateNumber: () => core.write(() => repos.tasks.nextNumber()),
 
     assertNotHeld(taskIds, what) {
+      // Cortex orders every task itself: a machine it runs on has no copy to keep in step (ADR 0042).
+      if (deps.copies === false) return;
       const held = holds.forTasks(taskIds);
       const first = [...held.values()][0];
       if (!first) return;
