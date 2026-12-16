@@ -166,5 +166,15 @@ export const TaskCodeState = z.object({
   unpushed: z.array(z.object({ branch: z.string(), commits: z.number().int().positive() })),
   /** Its worktrees with changes not committed. */
   dirty: z.array(z.object({ path: z.string(), branch: z.string().nullable(), files: z.number().int().positive() })),
+  /**
+   * The newest commit on each of its branches this machine has, pushed or not: when it was made and its subject. Only
+   * when asked for (a `CodeStateRequest`, Orchestrate's machine_status); a move check leaves it out.
+   */
+  lastCommits: z.array(z.object({ branch: z.string(), at: z.string(), subject: z.string() })).optional(),
+  /**
+   * With `lastCommits`: the machine has no folder for the project, so it read nothing, and `branch` is only the one the
+   * task's links name, not checked on origin.
+   */
+  noCheckout: z.literal(true).optional(),
 });
 export type TaskCodeState = z.infer<typeof TaskCodeState>;
