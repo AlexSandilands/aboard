@@ -1,4 +1,5 @@
 import {
+  ANY_MACHINE,
   SAIL_ORCHESTRATE,
   customAutomationKey,
   type CustomAutomation,
@@ -17,7 +18,7 @@ import { whereScopes } from "./where.logic";
 
 const NO_MACHINES: SailMachine[] = [];
 
-/** A machine, or the project's own: what a schedule and Orchestrate let the owner pick. */
+/** A machine, Any machine, or the project's own: what a schedule and Orchestrate let the owner pick. */
 function MachineSelect({
   label,
   follow,
@@ -34,10 +35,11 @@ function MachineSelect({
 }) {
   const machines = useSailMachines().data ?? NO_MACHINES;
   // One removed since counts as no choice.
-  const known = machines.some((m) => m.id === value);
+  const known = value === ANY_MACHINE || machines.some((m) => m.id === value);
   const current = value && known ? value : PROJECTS_MACHINE;
   const options = [
     { value: PROJECTS_MACHINE, label: follow },
+    { value: ANY_MACHINE, label: "Any machine" },
     ...machines.map((m) => ({ value: m.id, label: m.name })),
   ];
   return (

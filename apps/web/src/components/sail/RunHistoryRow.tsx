@@ -12,13 +12,14 @@ import { useSessionActions } from "~/components/sessions/useSessionActions";
 import { useRetrySailRun } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { formatCost, runStatusLabel, runStatusVariant, scheduledAnswerOf } from "./sail.logic";
-import { runSessionLink, shortSessionId, threadLinkLabel } from "./runHistory.logic";
+import { runMachineOf, runSessionLink, shortSessionId, threadLinkLabel } from "./runHistory.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
 import { useInCloud } from "~/state/queries";
 
-/** Where a run a connected machine's Sail made ran, beside its automation. */
-export function RunMachineBadge({ name, folder }: { name: string; folder?: string | null | undefined }) {
-  return <MachineLabel name={name} folder={folder} title={`Ran on ${name}, by its own Sail`} />;
+/** The machine a run ran on, beside its automation: one whose own Sail made it, or one the board sent it to. */
+export function RunMachineBadge({ run }: { run: Pick<SailRun, "machine" | "sentTo" | "checkoutPath"> }) {
+  const on = runMachineOf(run);
+  return on ? <MachineLabel name={on.name} folder={run.checkoutPath} title={`Ran on ${on.name}, ${on.how}`} /> : null;
 }
 
 /** Web URLs and T3 Code deep links; a runner's thread URL is shown as a link only if it is one of those. */
@@ -113,7 +114,7 @@ export function RunHistoryRow({
               <span className="min-w-0 truncate font-medium text-foreground">{automation}</span>
               <RunReviewerLabel run={run} />
               {where ? <span className="min-w-0 truncate text-muted-foreground">· {where}</span> : null}
-              {run.machine ? <RunMachineBadge name={run.machine.name} folder={run.checkoutPath} /> : null}
+              <RunMachineBadge run={run} />
             </span>
             {run.error ? (
               <span className="text-destructive-foreground [overflow-wrap:anywhere]">{run.error}</span>
@@ -153,7 +154,8 @@ function RunDetail({ run, summary, cost }: { run: SailRun; summary: string; cost
   if (cost) rows.push(["Cost", cost]);
   if (model) rows.push(["Model", model]);
   if (run.runner) rows.push(["Runner", run.runner]);
-  if (run.machine) rows.push(["Machine", `${run.machine.name}, by its own Sail`]);
+  const on = runMachineOf(run);
+  if (on) rows.push(["Machine", `${on.name}, ${on.how}`]);
   if (run.checkoutPath)
     rows.push([
       "Folder",

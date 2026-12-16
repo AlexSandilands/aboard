@@ -218,7 +218,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "board.time-zone.zone",
     "This board's time zone",
-    "The clock for digests, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats. Agents on a machine go by that machine's clock.",
+    "The clock for automations' schedules, Orchestrate's checks, digests, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
     ["timezone", "time zone", "clock", "utc", "gmt", "local time", "schedule", "hour", "travel", "summer time"],
   ),
   // Board › Desktop app (only in the desktop shell)

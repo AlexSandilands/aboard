@@ -80,6 +80,10 @@ describe("orchestrateLine", () => {
     expect(orchestrateLine(state({ hold: "quiet_hours", machineName: "attic" }), now).text).toBe(
       "Quiet hours on attic: no checks until 07:00",
     );
+    const full = { reason: "none-free" as const, detail: "attic has no free slot" };
+    expect(orchestrateLine(state({ hold: "machine", machineName: null, wait: full }), now).text).toBe(
+      "No machine can take it now: attic has no free slot",
+    );
   });
 
   it("counts to the slot of the clock where it runs", () => {

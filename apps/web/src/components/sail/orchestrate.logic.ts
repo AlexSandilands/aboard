@@ -84,6 +84,8 @@ export function orchestrateLine(
 /** Which machine Orchestrate waits for on a cloud server, and why, or that none is chosen. */
 function machineHold({ machineName, wait }: Pick<OrchestrateState, "machineName" | "wait">): string {
   if (wait?.reason === "no-repository") return wait.detail;
+  // On Any machine: none has room now, and the next look picks again.
+  if (wait?.reason === "none-free") return `No machine can take it now: ${wait.detail}`;
   if (!machineName) return `${CHOOSE_A_MACHINE}: no checks until you do`;
   // Letting go names the machine it waits for, which isn't this one.
   if (wait?.reason === "letting-go") return wait.detail;

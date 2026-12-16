@@ -94,28 +94,47 @@ const standbyKey = (projectId: string, slot: Date) => `orchestrate:${projectId}:
 
 /** Whose clock and limits a project's looks go by. */
 interface LookPlace {
-  /** The machine a cloud server sends them to (ADR 0032); null there without one, undefined where they run here. */
+  /**
+   * The machine a cloud server sends them to (ADR 0044): the one named, or on Any machine the one a run would pick now;
+   * null there without one, undefined where they run here.
+   */
   machineId: string | null | undefined;
   machineName: string | null;
+  /** On a cloud server, the project is on Any machine: each look picks its own. */
+  any: boolean;
+  /** Whose clock the slots go by: the board's. */
   zone: string;
+  /** Whose clock the limits go by (quiet hours, the day of a cap): the machine's own, which they are set in. */
+  limitsZone: string;
   limits: SailLimits;
 }
 
-function lookPlace(services: Services, projectId: string): LookPlace {
-  const here = { zone: localTimeZone(), limits: services.sail.engine() };
-  if (services.sail.runsAgents()) return { machineId: undefined, machineName: null, ...here };
-  const { machineId, machineName } = services.workPlaces.placeOf(SAIL_ORCHESTRATE, projectId);
-  if (!machineId) return { machineId: null, machineName: null, ...here };
+/** Where a cloud server would send a look now (`sailPlace`): the machine, or why none can take it. */
+export interface LookAt {
+  machineId: string | null;
+  machineName: string | null;
+  wait: WorkWait | null;
+}
+
+function lookPlace(services: Services, projectId: string, at: LookAt | null = null): LookPlace {
+  // A cloud server's process runs on the board's clock (services/timeZone.ts), which its slots go by too (ADR 0044).
+  const here = { zone: localTimeZone(), limitsZone: localTimeZone(), limits: services.sail.engine() };
+  if (services.sail.runsAgents()) return { machineId: undefined, machineName: null, any: false, ...here };
+  const named = services.workPlaces.placeOf(SAIL_ORCHESTRATE, projectId);
+  const machineId = named.machineId ?? at?.machineId ?? null;
+  if (!machineId) return { machineId: null, machineName: null, any: named.any, ...here };
   return {
     machineId,
-    machineName,
-    zone: services.fleet.get(machineId).timeZone ?? here.zone,
+    machineName: named.machineName ?? at?.machineName ?? null,
+    any: named.any,
+    zone: here.zone,
+    limitsZone: services.fleet.get(machineId).timeZone ?? here.zone,
     limits: services.sail.machineLimits(machineId).here,
   };
 }
 
 const quietAt = (place: LookPlace, at: Date): boolean =>
-  inQuietHours(place.limits.quietHours, minuteOfDayIn(place.zone, at));
+  inQuietHours(place.limits.quietHours, minuteOfDayIn(place.limitsZone, at));
 
 /**
  * A runner stands in for its board's Orchestrate once the board hasn't polled it for this many of the project's
@@ -620,10 +639,10 @@ function holdAt(
 ): OrchestrateHold | null {
   if (!enabled) return "off";
   if (services.sail.status().paused) return "paused";
-  if (wait || place.machineId === null) return "machine";
+  if (wait || (place.machineId === null && !place.any)) return "machine";
   if (quietAt(place, slot)) return "quiet_hours";
   // The caps as they stand now; a slot after midnight starts a new day, so they don't hold it.
-  const sameDay = startOfDayIn(place.zone, slot).getTime() === startOfDayIn(place.zone, now).getTime();
+  const sameDay = startOfDayIn(place.limitsZone, slot).getTime() === startOfDayIn(place.limitsZone, now).getTime();
   if (sameDay && dailyCapHold(services, place.limits, now, place.machineId)) return "daily_cap";
   // As the check will find it at the slot: a session at work then is activity then.
   const fingerprint = orchestrateFingerprint(fingerprintTasks(services, projectId, slot), slot);
@@ -633,20 +652,21 @@ function holdAt(
 }
 
 /**
- * Orchestrate in one project: its switch, the next slot and what holds it back, Run now and the latest run. `wait` is
- * why its machine can't take a look now, on a cloud server.
+ * Orchestrate in one project: its switch, the next slot and what holds it back, Run now and the latest run. `at` is
+ * where a cloud server would send a look now, and why it can't.
  */
 export function orchestrateState(
   services: Services,
   projectId: string,
   now: Date,
-  wait: WorkWait | null = null,
+  at: LookAt | null = null,
 ): OrchestrateState {
+  const wait = at?.wait ?? null;
   const project = services.projects.get(projectId);
   const resolved = services.sail.resolve(orchestrateIn(services), project.id);
   const config = schema.safeParse(resolved.config);
   const everyMinutes = config.success ? config.data.everyMinutes : defaults.everyMinutes;
-  const place = lookPlace(services, project.id);
+  const place = lookPlace(services, project.id, at);
   const { next } = minutesSlotsIn(place.zone, everyMinutes, now);
   const requested = resolved.enabled ? services.sail.runRequest(SAIL_ORCHESTRATE, project.id) : null;
   const dryRun = services.sail.engine().dryRun || resolved.preview;
@@ -679,11 +699,12 @@ export function requestOrchestrateRun(
   services: Services,
   projectId: string,
   now: Date,
-  wait: WorkWait | null = null,
+  at: LookAt | null = null,
 ): OrchestrateState {
+  const wait = at?.wait ?? null;
   const project = services.projects.get(projectId);
-  const state = orchestrateState(services, project.id, now, wait);
-  const place = lookPlace(services, project.id);
+  const state = orchestrateState(services, project.id, now, at);
+  const place = lookPlace(services, project.id, at);
   const refusal = ((): string | null => {
     if (!state.enabled) return `Orchestrate is off in ${project.title}`;
     if (services.sail.status().paused) return "Sail is paused: resume it to run Orchestrate";
@@ -692,8 +713,13 @@ export function requestOrchestrateRun(
     if (machineId === null && project.repository === null) {
       return `${project.title} has no repository, so no machine can run Orchestrate there`;
     }
-    if (machineId === null) return `${project.title} has no machine for Orchestrate to run on: choose one first`;
-    if (wait) return `Orchestrate can't run in ${project.title} on ${machineName} now: ${wait.detail}`;
+    if (machineId === null && !place.any) {
+      return `${project.title} has no machine for Orchestrate to run on: choose one first`;
+    }
+    if (wait) {
+      const on = machineName ? ` on ${machineName}` : "";
+      return `Orchestrate can't run in ${project.title}${on} now: ${wait.detail}`;
+    }
     const hold = machineId
       ? machineAgentHold(services, machineId, now)
       : agentHold(services, services.sail.engine(), now);
@@ -712,5 +738,5 @@ export function requestOrchestrateRun(
   })();
   if (refusal) throw new AppError("CONFLICT", refusal);
   services.sail.requestRun(SAIL_ORCHESTRATE, project.id);
-  return orchestrateState(services, project.id, now, wait);
+  return orchestrateState(services, project.id, now, at);
 }
