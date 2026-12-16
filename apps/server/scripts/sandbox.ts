@@ -603,6 +603,8 @@ async function start(argv: string[]): Promise<void> {
         ...env,
         [brandEnv("PORT")]: String(cortexPort),
         [brandEnv("HOME")]: join(cortexHome, "data"),
+        // Its old board server's folder is the sandbox board's, never the user's real one.
+        [brandEnv("BOARD_HOME")]: dataDir,
         [brandEnv("WEB_DIST")]: outDir,
         ...(standIn
           ? {

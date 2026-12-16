@@ -82,11 +82,23 @@ describe("the first run", () => {
     expect(text("linux")).not.toContain("always on");
   });
 
-  it("says the board from before stays as it is, and offers to keep using it", () => {
+  it("says where the boards from before go on each path, and offers a file or keeping them for now", () => {
     const content = shellPageContent(firstRun({ oldBoard: "/home/u/.board" }));
     expect(content.notice).toContain("/home/u/.board");
-    expect(content.notice).toContain("stays as it is");
-    expect(content.buttons.map((b) => b.action)).toEqual(["keep-board"]);
+    expect(content.notice).toContain("Nothing in that folder changes");
+    expect(content.notice).toContain("Choose This computer, and Cortex's Settings");
+    expect(content.notice).toContain("export them to a file");
+    expect(content.buttons.map((b) => b.action)).toEqual(["export-old-boards", "keep-board"]);
+  });
+
+  it("follows an export of the old boards to a file", () => {
+    const page = (status: "writing" | "written" | "failed") =>
+      shellPageContent({ kind: "old-boards-export", status, file: "/home/u/x.boards", lines: "said" });
+    expect(page("writing").busy).toBe(true);
+    expect(page("writing").text).toContain("/home/u/x.boards");
+    expect(page("written").buttons.map((b) => b.action)).toEqual(["show-old-boards-file", "choose-again"]);
+    expect(page("written").detail).toBe("said");
+    expect(page("failed").buttons.map((b) => b.action)).toEqual(["export-old-boards", "choose-again"]);
   });
 
   it("says why a choice changed nothing, beside the board from before", () => {
@@ -94,14 +106,14 @@ describe("the first run", () => {
     const notice = shellPageContent(
       firstRun({ refused: "The runner didn't stop.", oldBoard: "/home/u/.board" }),
     ).notice;
-    expect(notice).toMatch(/^The runner didn't stop\. Nothing was changed\. This computer has a board/);
+    expect(notice).toMatch(/^The runner didn't stop\. Nothing was changed\. This computer has boards/);
   });
 
   it("goes back unchanged when shown again from the tray after a choice", () => {
     const back = shellPageContent(firstRun({ back: true })).buttons;
     expect(back).toEqual([{ action: "retry", label: "Back" }]);
     expect(shellPageContent(firstRun({ oldBoard: "/home/u/.board", back: true })).buttons.map((b) => b.action)).toEqual(
-      ["keep-board", "retry"],
+      ["export-old-boards", "keep-board", "retry"],
     );
   });
 

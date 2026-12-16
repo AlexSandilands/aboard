@@ -44,6 +44,8 @@ export interface SetupDeps {
   setSwitches: (switches: ServiceSwitches) => void;
   /** The data dir of this computer's old board (the board role), when it has one. */
   oldBoard: () => string | null;
+  /** `<id>-server old-boards export`: the old boards written to a file for a Cortex elsewhere (#410). */
+  exportOld: () => Promise<number>;
   /** The board or Cortex this machine's runner connects to (its connection file), if any. */
   connectedTo: () => { name: string; url: string } | null;
   /** The port this computer's own Cortex listens on, the only address its runner's connection may name. */
@@ -143,18 +145,38 @@ async function elsewhere(choice: SetupChoice, given: string | undefined, code: s
   return deps.service(["install"]);
 }
 
+/**
+ * The boards of the board server this computer ran before Cortex (#410), whose folder nothing changes: this machine's
+ * Cortex reads it and brings them in from its Settings; a Cortex elsewhere imports them from a file written here.
+ */
+async function offerOldBoards(choice: SetupChoice, old: string, deps: SetupDeps): Promise<void> {
+  const where = "Settings › Integrations › Boards";
+  if (choice === "this-machine") {
+    deps.out(
+      `This computer has boards from before Cortex, in ${old}, left as they are. Cortex brings them in with all ` +
+        `their history: open http://127.0.0.1:${deps.cortexPort} and go to ${where}.`,
+    );
+    return;
+  }
+  deps.out(
+    `This computer has boards from before Cortex, in ${old}, left as they are. To bring them to that Cortex, ` +
+      `write them to a file and import it there, under ${where}.`,
+  );
+  const wanted = deps.ask ? !/^n/i.test((await deps.ask("Write the file now? [Y/n] ")).trim()) : false;
+  if (!wanted) {
+    deps.out(`Write it when you like with \`${SERVER_LAUNCHER_NAME} old-boards export\`.`);
+    return;
+  }
+  await deps.exportOld();
+}
+
 /** Runs `setup` and returns the exit code. */
 export async function runSetupCommand(args: string[], deps: SetupDeps = defaultDeps()): Promise<number> {
   try {
     const { choice, url, code } = await choose(args, deps);
     const old = deps.oldBoard();
     const exitCode = choice === "this-machine" ? await thisMachine(deps) : await elsewhere(choice, url, code, deps);
-    if (old) {
-      deps.out(
-        `This computer's board from before is left as it is, in ${old}. To move its boards into Cortex, with their ` +
-          `history, run its server and then \`${SERVER_LAUNCHER_NAME} migrate <cortex-url>\`.`,
-      );
-    }
+    if (old && exitCode === 0) await offerOldBoards(choice, old, deps);
     return exitCode;
   } catch (error) {
     if (!(error instanceof SetupError)) throw error;
@@ -189,6 +211,8 @@ function defaultDeps(): SetupDeps {
     cortexPort: Number(env[brandEnv("CORTEX_PORT")]) || DEFAULT_CORTEX_PORT,
     switches: () => readSwitches(runnerHome),
     setSwitches: (switches) => writeSwitches(runnerHome, switches),
-    oldBoard: () => (existsSync(join(boardHome, "data.sqlite")) ? boardHome : null),
+    oldBoard: () =>
+      existsSync(join(boardHome, "data.sqlite")) || existsSync(join(boardHome, "server.sqlite")) ? boardHome : null,
+    exportOld: async () => (await import("../oldBoards/cli.ts")).runOldBoardsCommand(["export"]),
   };
 }

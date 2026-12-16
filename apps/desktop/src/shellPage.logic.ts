@@ -14,6 +14,8 @@ export const SHELL_ACTIONS = [
   "choose-again",
   "connect",
   "keep-board",
+  "export-old-boards",
+  "show-old-boards-file",
   "open-hosting-guide",
   "retry",
   "show-local",
@@ -78,6 +80,11 @@ export type ShellPage =
     }
   /** The address of a Cortex elsewhere, as typed, and why it wasn't taken; `cloud` came from In the cloud. */
   | { kind: "cortex-address"; cloud: boolean; address: string; error: string | null; checking: boolean }
+  /**
+   * The old board server's boards written to a file for a Cortex elsewhere (#410): under way, written, or why not.
+   * `lines` are what the command said: where the file is, how to import it, the machines to connect again.
+   */
+  | { kind: "old-boards-export"; status: "writing" | "written" | "failed"; file: string; lines: string }
   /** This computer's Cortex is starting. */
   | { kind: "cortex-starting" }
   /** This computer's Cortex didn't start, or stopped. */
@@ -162,6 +169,8 @@ export function shellPageContent(page: ShellPage): PageContent {
           { action: "choose-again", label: "Back" },
         ],
       };
+    case "old-boards-export":
+      return oldBoardsExportContent(page);
     case "cortex-starting":
       return {
         title: "Starting the server",
@@ -218,7 +227,7 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
       [
         page.refused ? `${page.refused} Nothing was changed.` : null,
         page.oldBoard
-          ? `This computer has a board from before Cortex, in ${page.oldBoard}. It stays as it is, and the app keeps it running until you choose. To move its boards into a Cortex with all their history, keep using it for now, then open its Settings › Integrations › Boards › Migrate into Cortex.`
+          ? `This computer has boards from before Cortex, in ${page.oldBoard}, and the app keeps them running until you choose. Nothing in that folder changes. Choose This computer, and Cortex's Settings › Integrations › Boards brings them in with all their history. For a Cortex in the cloud or elsewhere, export them to a file below and import it there, in the same place.`
           : null,
       ]
         .filter(Boolean)
@@ -242,10 +251,43 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
       },
     ],
     buttons: [
-      ...(page.oldBoard ? [{ action: "keep-board", label: "Keep using this computer's board for now" } as Button] : []),
+      ...(page.oldBoard
+        ? [
+            { action: "export-old-boards", label: "Export the old boards to a file…" } as Button,
+            { action: "keep-board", label: "Keep using this computer's board for now" } as Button,
+          ]
+        : []),
       ...(page.back ? [{ action: "retry", label: "Back" } as Button] : []),
     ],
   };
+}
+
+function oldBoardsExportContent(page: Extract<ShellPage, { kind: "old-boards-export" }>): PageContent {
+  const back: Button = { action: "choose-again", label: "Back" };
+  switch (page.status) {
+    case "writing":
+      return {
+        title: "Exporting the old boards",
+        text: `Writing every board, with its history and images, to ${page.file}. The old board server stops while it reads them and starts again after.`,
+        detail: null,
+        busy: true,
+        buttons: [],
+      };
+    case "written":
+      return {
+        title: "The old boards are in a file",
+        text: "Import it on your Cortex, in Settings › Integrations › Boards › Import a board file. It holds every task on them: keep it private.",
+        detail: page.lines,
+        buttons: [{ action: "show-old-boards-file", label: "Show the file", primary: true }, back],
+      };
+    case "failed":
+      return {
+        title: "The old boards weren't exported",
+        text: "Nothing was changed. What it said:",
+        detail: page.lines,
+        buttons: [{ action: "export-old-boards", label: "Try again", primary: true }, back],
+      };
+  }
 }
 
 function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, toLocal: Button): PageContent {
