@@ -85,9 +85,11 @@ bring it too, or migrate again for it afterwards.
    Tasks a machine numbered, such as `#E7`, get numbers of the board; `#E7` still finds them.
 3. Click **Continue on Cortex** and say yes there. Each board is turned off here before it is copied, so it is never in
    use in both places.
-4. Your other machines are told to join Cortex. One that isn't connected shows the command to run on it. A Cortex on
-   this computer has to listen on your network for them to reach it (start it with `ABOARD_BIND=private`); until it
-   does, the machines are listed with that, to point again once it listens.
+4. Your other machines are told to join Cortex. One that isn't connected shows the command to run on it. Machines are
+   given the address Cortex's **Add machine** shows: its public address, or its tailnet address for a Cortex on this
+   computer started with `ABOARD_BIND=private`. A Cortex with neither (one that answers on this computer only, or on
+   your network without Tailscale) points none: each is listed with the command to run on it, with Cortex's address on
+   your network.
 5. Look the boards over on Cortex, then **Remove old data…** deletes the copies left here. Until then they stay,
    read-only. A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so
    rename yours and archive the empty one in Cortex's Settings › Integrations › Boards. A folder Cortex couldn't make

@@ -141,13 +141,16 @@ export function createMigration(
   };
 
   /** The archived copies here of the boards that moved, this migration's and earlier ones', for Remove old data. */
-  const oldBoardsOf = (record: MigrationRecord) =>
-    [...(record.earlierMoveIds ?? []), ...record.moveIds]
-      .map((id) => store.moves.get(id))
-      .flatMap((m) => {
-        const board = m?.state === "done" && m.boardId ? store.boards.get(m.boardId) : undefined;
-        return board?.moved?.state === "moved" ? [board] : [];
-      });
+  const oldBoardsOf = (record: MigrationRecord) => {
+    // A board turned back on and migrated again has a move in each migration: it is one old copy.
+    const boards = new Map<string, NonNullable<ReturnType<typeof store.boards.get>>>();
+    for (const id of [...(record.earlierMoveIds ?? []), ...record.moveIds]) {
+      const move = store.moves.get(id);
+      const board = move?.state === "done" && move.boardId ? store.boards.get(move.boardId) : undefined;
+      if (board?.moved?.state === "moved") boards.set(board.id, board);
+    }
+    return [...boards.values()];
+  };
 
   const viewOf = (record: MigrationRecord): MigrationView => ({
     id: record.id,
@@ -314,10 +317,8 @@ export function createMigration(
     const record = read();
     if (!record) return;
     const committed = record.moveIds.map((id) => store.moves.get(id)).find((m) => m?.state === "done");
-    const address = machineAddress(
-      record.cortexUrl,
-      (committed?.data as { machineUrl?: string | null } | undefined)?.machineUrl,
-    );
+    const said = committed?.data as { machineUrl?: string | null; machineListens?: boolean } | undefined;
+    const address = machineAddress(record.cortexUrl, said?.machineUrl);
     const before = new Map(record.machines.map((m) => [m.id, m]));
     const results: MigratedMachine[] = [];
     const firstBoard = record.boardIds[0] ? host.moving.contextOf(record.boardIds[0]) : null;
@@ -342,7 +343,9 @@ export function createMigration(
         results.push(
           byHand(
             "unreached",
-            `Cortex answers on this computer only, so other machines can't reach it: start it with ${brandEnv("BIND")}=private, then point them again`,
+            said?.machineListens
+              ? "Cortex has no address of its own to give machines: connect each one to Cortex's address on your network"
+              : `Cortex answers on this computer only, so other machines can't reach it: start it with ${brandEnv("BIND")}=private on a tailnet, then point them again`,
           ),
         );
         continue;
@@ -438,9 +441,10 @@ export function createMigration(
       const lastMove = store.moves.all("computer")[0];
       return {
         boards: previews,
+        // Boards a move already put on Cortex aren't left behind: restoring one would copy it there again.
         archived: host
           .list()
-          .filter((b) => b.state !== "open")
+          .filter((b) => b.state !== "open" && b.moved?.state !== "moved")
           .map((b) => b.name),
         machines: machinesHere(),
         cortexUrl: last?.cortexUrl ?? (lastMove ? (lastMove.data as { cortexUrl?: string }).cortexUrl : null) ?? null,
@@ -494,8 +498,11 @@ export function createMigration(
           state,
           moveIds: [],
           earlierMoveIds,
-          // Machines that joined Cortex in the last one are on it already, and aren't tried again.
-          machines: record ? record.machines.filter((m) => m.state === "joined" || m.state === "already") : [],
+          // Machines that joined this Cortex in the last one are on it already, and aren't tried again.
+          machines:
+            record?.cortexUrl === parsed.url
+              ? record.machines.filter((m) => m.state === "joined" || m.state === "already")
+              : [],
           error: null,
           oldRemoved: false,
           createdAt: at,
@@ -637,7 +644,9 @@ export function createMigration(
         // Boards that moved before a failure, or in an earlier migration, are on Cortex all the same.
         const moved = oldBoardsOf(record);
         if (moved.length === 0) throw new AppError("CONFLICT", "No board moved, so there are no old copies to remove");
-        for (const board of moved) await host.moving.removeLeft(board.id);
+        for (const board of moved) {
+          if (store.boards.get(board.id)) await host.moving.removeLeft(board.id);
+        }
         logInfo(log, "moves", `removed the old copies of ${moved.length} migrated board(s)`);
         forgetKeys(record);
         return viewOf(save({ oldRemoved: true }));

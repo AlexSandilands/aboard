@@ -172,6 +172,8 @@ export const CortexMoveStatus = z.object({
    * computer only.
    */
   machineUrl: z.string().nullable().default(null),
+  /** A migration's: whether Cortex answers other computers at all, with an address to give them or not. */
+  machineListens: z.boolean().default(false),
 });
 export type CortexMoveStatus = z.infer<typeof CortexMoveStatus>;
 

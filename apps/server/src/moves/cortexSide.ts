@@ -286,6 +286,7 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
         why: data.why ?? null,
         checkouts: data.checkouts ?? [],
         machineUrl: data.kind === "migration" ? machineUrl() : null,
+        machineListens: data.kind === "migration" && joinAddressOf(host.config).listens,
       };
     },
 

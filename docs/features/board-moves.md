@@ -140,10 +140,10 @@ under one yes, and amends [ADR 0037](../decisions/0037-a-board-moves-by-copy-and
 1. On the old board, **Settings › Integrations › Boards › Migrate into Cortex**, then **Migrate…** (or
    `<id>-server migrate <cortex-url>` at a terminal, below). The dialog takes Cortex's address and shows, for each board
    that runs here, what moves: its counts, what each project becomes, tasks a machine numbered, tasks taken back from
-   their machines, and anything in the way. Archived boards, and any that can't be opened, stay here; one restored
-   moves with the rest, or in a migration of its own afterwards, whose **Remove old data…** removes the earlier ones'
-   old boards too (`earlierMoveIds`). It also lists the machines and whether they can
-   be told to join.
+   their machines, and anything in the way. Archived boards, and any that can't be opened, stay here (boards already
+   on Cortex aren't listed among them); one restored moves with the rest, or in a migration of its own afterwards,
+   whose **Remove old data…** removes the earlier ones' old boards too, each once (`earlierMoveIds`). It also lists the
+   machines and whether they can be told to join.
 2. **Continue on Cortex** opens Cortex's question, which names every board. One yes moves them all.
 3. The screen follows the migration: each board's move, **Try again now** while Cortex can't be reached, **Cancel**
    until a board is being put on Cortex's list, then the machines.
@@ -173,10 +173,11 @@ committed move's key, kept for this until the migration is dismissed or the old 
 and sends it with Cortex's address over the machine's connection (`POST /fleet/join-server`). The address is the one
 Cortex gives machines (`machineUrl` in its commit answer: its public address, or its tailnet one when it listens beyond
 this computer), else the one the owner typed; one of this computer's own (loopback) is no use to another machine, so
-then none is pointed and each is listed with how to open Cortex up. The machine joins as it would with `connect`,
+then none is pointed. Each is listed with why: Cortex answers on this computer only (`machineListens` false: start it
+with `BIND=private` on a tailnet), or it listens but has no address to give (connect each to its network address). The machine joins as it would with `connect`,
 writes its connection file and revokes the old server's credentials. Its state is `joined`, `already` (it was
 Cortex's), `own` (this server's own runner), or `unreached` / `refused`, with the command to run on it. Machines that
-joined in an earlier migration are carried into the next one as they were and aren't tried again. Cortex makes these
+joined in an earlier migration to the same Cortex are carried into the next one as they were and aren't tried again. Cortex makes these
 codes for a day after the commit only: after that it refuses, and the owner adds machines in Machines.
 While a migration is under way or done and not dismissed, its archived boards still let machines connect
 (`keepsMachines`), so they can be reached.

@@ -88,14 +88,14 @@ function history(ctx: MovingContext, taskId: string, projectId: string) {
 /** Where the tests' Cortex says machines reach it; it really answers on this computer only. */
 const TAILNET_CORTEX = "http://100.64.0.9:4319";
 
-/** The computer's calls to Cortex, with Cortex's commit giving `machineUrl` as the address machines reach it at. */
+/** The computer's calls to Cortex, with Cortex's commit saying `machineUrl` is where machines reach it. */
 const facing =
-  (machineUrl: string): typeof fetch =>
+  (machineUrl: string | null, machineListens = true): typeof fetch =>
   async (input, init) => {
     const res = await fetch(input, init);
     const url = input instanceof Request ? input.url : String(input);
     if (!res.ok || !url.endsWith("/commit")) return res;
-    return Response.json({ ...((await res.json()) as object), machineUrl });
+    return Response.json({ ...((await res.json()) as object), machineUrl, machineListens });
   };
 
 /**
@@ -327,7 +327,7 @@ describe("migrating a computer's boards into Cortex", () => {
   });
 
   it("points no machine at a Cortex that answers on this computer only, and says how to open it up", async () => {
-    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    const [home, cloud] = await Promise.all([computer({ moveFetch: facing(null, false) }), cortex()]);
     await seed(home);
     const machines = withMachines(home);
     const migration = await migrate(home, cloud);
@@ -336,9 +336,26 @@ describe("migrating a computer's boards into Cortex", () => {
       ["engine", "unreached"],
       ["laptop", "unreached"],
     ]);
-    expect(migration.machines[0]!.why).toContain("_BIND=private");
+    expect(migration.machines[0]!.why).toContain("_BIND=private on a tailnet");
     expect(migration.machines[0]!.command).toContain("connect <Cortex's address> <code>");
     expect(machines.told).toEqual([]);
+  });
+
+  it("gives machines the address Cortex has for them, and says when it has none of its own", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    await seed(home);
+    const machines = withMachines(home);
+    // The tests' Cortex listens, but its only address is this computer's, which is no use to another machine.
+    const migration = await migrate(home, cloud);
+    expect(migration.machines[0]!.why).toContain("no address of its own to give machines");
+    expect(machines.told).toEqual([]);
+    // Cortex's own answer, once it knows its public address: the one its Add machine gives.
+    Object.assign(cloud.host.config, { signIn: { ...cloud.host.config.signIn!, origin: "https://cortex.test" } });
+    const move = cloud.host.store.moves.all("cortex")[0]!;
+    expect(cloud.host.moves.cortex!.status(move)).toMatchObject({
+      machineUrl: "https://cortex.test",
+      machineListens: true,
+    });
   });
 
   it("moves the boards one after the other when the server starts again mid-way", async () => {
@@ -508,12 +525,27 @@ describe("migrating a computer's boards into Cortex", () => {
     const first = await migrate(home, cloud);
     expect(first.boards.map((b) => b.boardName)).toEqual(["Main"]);
     expect((await home.request(`${BOARDS_PATH}/${later.id}/restore`, { method: "POST" })).status).toBe(200);
+    // Main is on Cortex already, so it isn't among the boards that stay behind.
+    expect((await home.json<MigrationPreview>(`${LOCAL_MIGRATION_PATH}/preview`)).archived).toEqual([]);
     const second = await migrate(home, cloud);
     expect([second.stage, second.boards.map((b) => b.boardName)]).toEqual(["done", ["Later"]]);
     expect(arrived(cloud).size).toBe(2);
     await home.json<MigrationView>(`${LOCAL_MIGRATION_PATH}/remove-old`, { method: "POST" });
     // Both old boards are gone, the first migration's too.
     expect((await home.list()).filter((b) => b.name === "Main" || b.name === "Later")).toEqual([]);
+  });
+
+  it("removes the old copy of a board turned back on and migrated again once", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    await seed(home);
+    const mainId = home.host.defaultId();
+    await migrate(home, cloud);
+    expect((await home.request(`${BOARDS_PATH}/${mainId}/restore`, { method: "POST" })).status).toBe(200);
+    const second = await migrate(home, cloud);
+    expect([second.stage, second.oldBoards]).toEqual(["done", ["Main"]]);
+    const removed = await home.json<MigrationView>(`${LOCAL_MIGRATION_PATH}/remove-old`, { method: "POST" });
+    expect([removed.oldRemoved, removed.oldBoards]).toEqual([true, []]);
+    expect((await home.list()).map((b) => b.id)).not.toContain(mainId);
   });
 
   it("is refused by an agent's request, which sends no Origin", async () => {
