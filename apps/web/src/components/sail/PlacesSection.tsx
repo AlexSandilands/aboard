@@ -105,7 +105,7 @@ export function PlacesSection({
                   disabled={setPick.isPending}
                   onChange={(machineId) => setPick.mutate({ projectId: place.projectId, machineId })}
                 />
-              ) : place.machineId === null ? (
+              ) : place.machineId === null && !place.any ? (
                 <Button
                   size="xs"
                   variant="outline"
