@@ -250,6 +250,10 @@ describe("Any machine (ADR 0039)", () => {
       ["bridge", true],
     ]);
     expect(options[2]).toMatchObject({ detail: OTHER_MACHINES_FOLDER, group: "waiting", needsSetUp: false });
+    // Its card says the task goes nowhere else, not that another machine can be chosen.
+    expect(placementTitle(placementOf(task({}), notes, machines, true))).toMatch(
+      /^Runs on engine, where its project's folder is: .* and to no other machine\./,
+    );
   });
 
   it("says why the board picked the machine, which machines dropped out, and whose choice a machine is", () => {

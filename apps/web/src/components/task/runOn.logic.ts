@@ -81,6 +81,8 @@ export type Placement =
       lost?: readonly string[];
       /** On a cloud board, whose choice the machine is: the task's own, or its epic's or project's. */
       source?: RunOnSource;
+      /** The project is a folder on this machine (cortex.md#projects-by-machine-and-folder), so it runs nowhere else. */
+      folder?: true;
     }
   /**
    * A cloud board's task on Any machine that hasn't gone yet: the board picks the machine when Sail or a session starts
@@ -158,6 +160,7 @@ export function placementOf(
     machine,
     atLaunch,
     ...(inCloud ? { inCloud: true as const, source: resolved.source } : {}),
+    ...(inCloud && project?.onMachine ? { folder: true as const } : {}),
   };
 }
 
@@ -719,6 +722,9 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
       if (placement.picked) {
         const why = placement.reason ? ` (${placement.reason})` : "";
         return `Going to ${name}: the board picked it to run this task${why}, and hands it over now.${lostText(placement.lost)}`;
+      }
+      if (placement.folder) {
+        return `Runs on ${name}, where its project's folder is: it goes there when Sail or a session starts it, and to no other machine. Until then it stays on this board.`;
       }
       if (placement.inCloud) {
         return `Runs on ${name}${whoseChoice(placement.source)}: it goes there when Sail or a session starts it. Until then it stays on this board, and you can choose another machine.`;
