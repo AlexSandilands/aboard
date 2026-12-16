@@ -15,6 +15,8 @@ import { defaultRunGit, type RunGit } from "../backup.ts";
 import type { IntegrationOverrides } from "../index.ts";
 import type { FetchFn } from "../t3.ts";
 import { pickCandidates } from "./picking.ts";
+import { HAND_BACK_RETRY_MS } from "./sync.ts";
+import { AppError } from "../../errors.ts";
 
 // Reassigning a task from a machine that went away to another one (docs/features/fleet.md#reassigning-a-task), with
 // real git: one origin, and each machine's own clone and worktrees. "engine" has the task, "laptop" takes it over.
@@ -832,13 +834,31 @@ describe("moving a Cortex task to another machine", () => {
       pickCandidates(board.services, fleet, task.id, new Date()).find((c) => c.id === machine.id)?.wait;
     expect(engineWait()).toEqual({ detail: "engine hasn't let go of this task yet" });
     await board.integrations.fleetSync.handBackFinished(machine.id);
+    await vi.waitFor(() => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }));
     expect(giveUps()).toBe(1);
     expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
-    expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" });
     expect(engineWait()).toBeNull();
     // Told once: the next read has nothing to tell it.
     await board.integrations.fleetSync.handBackFinished(machine.id);
     expect(giveUps()).toBe(1);
+  });
+
+  it("asks an old machine that refused to give the task up again only after a while", async () => {
+    const { board, engine, laptop, machine, task, giveUps, clock } = await cortexPair();
+    const refuse = vi
+      .spyOn(engine.integrations.runnerHost.release, "giveUp")
+      .mockRejectedValue(new AppError("CONFLICT", "busy"));
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(giveUps()).toBe(1);
+
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(giveUps()).toBe(1);
+
+    refuse.mockRestore();
+    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
+    expect(giveUps()).toBe(2);
   });
 
   it("goes back to an old machine that hasn't been told yet without telling it", async () => {

@@ -260,6 +260,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   const sentReferences = new Map<string, string>();
   /** Tasks machines are being told they lost, as `machine:task`, each with its answer still to come. */
   const givingUp = new Map<string, Promise<boolean>>();
+  /** When a machine last refused a give-up on Cortex, by `machine:task`: the read pass asks again after HAND_BACK_RETRY_MS. */
+  const giveUpRefusedAt = new Map<string, number>();
   /** Per machine, when its tasks' branches were last read. */
   const branchesRead = new Map<string, number>();
   /** Per machine, the log position replay is stuck at, once it has been reported. */
@@ -1002,7 +1004,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           json({ carried: await carriedTo(taskId, machineId) } satisfies CarriedTaskBody),
           { timeoutMs: GIVE_UP_TIMEOUT_MS },
         );
-        if (!res.ok) throw new Error(await refusal(res, name));
+        if (!res.ok) {
+          // It answered, and would likely answer the same: asked again after a while, not on every read.
+          giveUpRefusedAt.set(key, now().getTime());
+          throw new Error(await refusal(res, name));
+        }
         services().holds.gaveUp(taskId, machineId, GaveUp.parse(await res.json()));
         // What it pushed is safe: what is left there of the task is only in the way. Not again if this fails.
         const task = services().tasks.summary(taskId);
@@ -1017,6 +1023,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
             logInfo(log, "fleet", `${name} kept ${taskLabel(task)}'s worktrees: ${messageOf(error)}`);
           }
         }
+        giveUpRefusedAt.delete(key);
         return true;
       } catch (error) {
         log.warn(`[fleet] ${name} couldn't stop and push a task it no longer has: ${messageOf(error)}`);
@@ -1253,7 +1260,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       if (deps.copies !== false && deps.freshness && !deps.freshness.settled(machineId)) return;
       if (deps.copies === false) {
         // Tasks it lost while it was away, or that it didn't answer for: told now.
-        for (const taskId of s.holds.toGiveUp(machineId)) await giveUpThere(machineId, taskId);
+        // Not waited for: one that takes long (it pushes) doesn't hold up what this pass reads and judges.
+        for (const taskId of s.holds.toGiveUp(machineId)) {
+          const refused = giveUpRefusedAt.get(`${machineId}:${taskId}`);
+          if (refused !== undefined && now().getTime() - refused < HAND_BACK_RETRY_MS) continue;
+          void giveUpThere(machineId, taskId);
+        }
         // What its sessions and threads are doing, which nothing else brings here: judged on below.
         if (!(await readLinksThere(machineId))) return;
       }
@@ -1340,8 +1352,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
   /**
    * Cortex's reassign (ADR 0042): the task runs on the other machine at once, and the old one is told to stop and push
-   * what it had, which the Logbook then says. One that can't be reached is told nothing: its agents' calls about the
-   * task come here, and what it pushes later is on the task's branch all the same.
+   * what it had, which the Logbook then says. One that can't be reached now is told once it is (handBackFinished); until
+   * then only a new pick on Any machine keeps off it.
    */
   async function moveTo(
     task: TaskSummary,
