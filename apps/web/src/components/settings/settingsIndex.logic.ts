@@ -953,6 +953,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["workspace", "path", "directory", "repo", "root"],
   ),
   draft(
+    "project.general.on-machine",
+    "Folder on a machine",
+    "On a board in the cloud, the machine and folder a project with no repository is known by, and where its work runs.",
+    ["machine", "folder", "no repository", "no remote", "path", "re-point", "removed machine"],
+  ),
+  draft(
     "project.general.repository",
     "Repository",
     "The address agents match the project by and machines clone, on a board in the cloud.",

@@ -35,7 +35,7 @@ export function ProjectOnMachineRow({ project, onMachine }: { project: Project; 
   };
   return (
     <SettingsRow
-      id="project.general.machine-folder"
+      id="project.general.on-machine"
       title="Folder"
       description={
         <span className="flex min-w-0 flex-col gap-1">
