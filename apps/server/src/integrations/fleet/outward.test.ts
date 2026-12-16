@@ -38,6 +38,7 @@ import { withoutProcesses } from "../../test/harness.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
 import { asRequester } from "../../services/requester.ts";
 import { asOwner } from "../../test/signIn.ts";
+import type { Runner } from "../../sail/types.ts";
 import type { IntegrationOverrides } from "../index.ts";
 import { createConnectionFile } from "./connectionFile.ts";
 import { bytesOf, decodeFrame, encodeFrame, keepAlive } from "./socket.ts";
@@ -817,8 +818,8 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
 
 describe("a task of a board in the cloud and the machine it runs on", { timeout: 30_000 }, () => {
   /** A cloud board with one project, and a machine by each name with the project's folder set up (`without`: not) and
-   *  an agent signed in (`signedOut`: not). */
-  async function cloudWith(names: string[], without: string[] = [], signedOut: string[] = []) {
+   *  an agent signed in (`signedOut`: not). `sailRunner` carries out the machines' Sail runs in place of their own. */
+  async function cloudWith(names: string[], without: string[] = [], signedOut: string[] = [], sailRunner?: Runner) {
     // With its pollers, which Sail is one of.
     const cortex = await startCortex({}, { pollers: true });
     const { services, integrations } = cortex.ctx;
@@ -838,7 +839,10 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
         run: () => Promise.resolve({ code: signedOut.includes(name) ? 1 : 0, stdout: "", stderr: "" }),
       };
       const { runnerHost } = outwardEvery({ heartbeatEveryMs: 30_000 });
-      const runner = await start({ role: "runner", userHome: home }, { runnerHost: { ...runnerHost, logins } });
+      const runner = await start(
+        { role: "runner", userHome: home },
+        { runnerHost: { ...runnerHost, logins }, ...(sailRunner ? { sailRunner } : {}) },
+      );
       connectTo(runner, cortex, services.devices.add({ kind: "runner", name }).token);
       const { id } = await vi.waitFor(() => {
         const machine = machinesOf(cortex).find((m) => m.name === name && m.connection === "connected");
@@ -1085,7 +1089,23 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
   });
 
   it("gives a machine only as many tasks as it has room for, and keeps the rest free to change", async () => {
-    const { services, integrations, machines, planned, passes, holder } = await cloudWith(["bridge", "engine"]);
+    // Starts that keep going: one that failed would free its room (the next test), however slow the machine is.
+    let release!: () => void;
+    const going = new Promise<void>((resolve) => (release = resolve));
+    const sailRunner: Runner = {
+      start: async () => {
+        await going;
+        return { runner: "headless", result: "Done" };
+      },
+    };
+    const { services, integrations, machines, planned, passes, holder } = await cloudWith(
+      ["bridge", "engine"],
+      [],
+      [],
+      sailRunner,
+    );
+    // Before the servers close: cleanups run last first.
+    cleanups.push(() => release());
     services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 2 });
     const ids = ["One", "Two", "Three", "Four"].map((title) => planned(title, machines.engine!.id));
     const held = () => ids.filter((id) => holder(id) === "engine");
