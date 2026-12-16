@@ -677,6 +677,10 @@ revoked, and its runs end as the board last knew them. Asked twice, the second d
 | Started | Back on the board, set to run there, with Sail off and an attention request that says unpushed work is gone. They are handed over as a [handover branch](#handover-branches) from what was last pushed |
 | Done | They keep saying they ran there |
 
+**On Cortex** no task comes back: its holds stay with the machine, as there was no copy to lose. A started one still
+gets Sail off, the attention request and its runs ended, and goes on from what was last pushed (`holds.comeBackReplaced`,
+[tasks on a machine of Cortex](#tasks-on-a-machine-of-cortex)).
+
 **Started tasks wait** for their project to be set up on the new install. `replaced_holds` keeps which, and
 `fleetSync.handOverReplaced` looks at it each time the machine is reached, so a restart loses nothing. One in the trash, or
 with an agent at work on it on the board's own computer, waits until that changes. No agent starts by itself.
@@ -992,9 +996,9 @@ proxy that adds none is not caught.
 
 The board owns every task. Handing one to a machine gives that machine a **working copy** and makes it the one
 place where changes to the task are ordered: an agent there changes the copy, the runner records each change in a
-log, and the board applies the log. On a machine of a Cortex only calls about the tasks it holds change a copy; every
-other call goes to Cortex ([tools on a machine](#tools-on-a-machine)), and #405 takes the copies away
-([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). While a machine holds a task, the board's `task_holds` row says so, and the
+log, and the board applies the log. A machine of a Cortex keeps no copies: Cortex's hold only says where the task
+runs, and the work comes with the task ([tasks on a machine of Cortex](#tasks-on-a-machine-of-cortex),
+[ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). While a machine holds a task, the board's `task_holds` row says so, and the
 task's summary carries `hold: {machineId, machineName, since, waiting}`, which the card and the panel show as
 `On <machine>` (the panel's chip and the card's number, [below](#choosing-the-machine)).
 
@@ -1321,6 +1325,61 @@ machine), then this machine. A machine the board no longer has counts as no choi
   comes back by itself once finished, or when the user pulls it back), and `Ran on: devbox` once it is back. The choice is
   the user's: an agent sets the machine they name and never picks one ([Machines](mcp.md#machines)).
 
+### Tasks on a machine of Cortex
+
+A machine of a [Cortex](cortex.md) keeps no copy of a task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)).
+Cortex is the one writer: every call an agent on the machine makes goes to it ([tools on a machine](#tools-on-a-machine)),
+and what this section's siblings say of working copies, change logs, held edits and hand-backs is for a board on a
+computer only, until #401 removes that role. On Cortex, `holds`, `fleetSync` and `remoteWork` are built with
+`copies: false`.
+
+- **The hold is where the task runs.** Starting a task, or a session or thread on it, records Cortex's `task_holds` row
+  (`holds.place`, logged `handed_over`), with no prepare, confirm or copy behind it. The task's summary carries `hold`
+  as on any board, the card and panel show `On <machine>`, and get_task says `Held by:` as where it runs. Edits apply on
+  Cortex at once: `routeHeldEdits` isn't installed there, and nothing reads a log, sends edits, syncs references or
+  reads branches.
+- **Work carries the task.** Every run of a held task goes as a `project-run` job with `carriedTask` (the task's
+  summary), and sessions, T3 threads, detached terminals, stops and clean-ups carry a `CarriedTask` (summary and
+  project, `contracts/carriedTask.ts`). The machine maps the project to its own folder (`workingCopies.carried`), makes
+  the epic branch from what came, and starts the run with the runner the task asks for (T3 Code or headless; a terminal
+  runner becomes headless). What a run records of the task, its session or thread, comes back in the job's updates
+  (`agentSession`, `t3Thread`) or in the answer (`MachineSessionResult.session`, `CarriedThread`), and Cortex links it.
+- **Cortex's Sail runs every automation of the task.** `runsSail` is false for every machine on Cortex, and a runner of
+  a Cortex stands in for no orchestration (`runnerPlacement` with `ofCortex`); see [Choosing a machine on
+  Cortex](#choosing-a-machine-on-cortex) for which automations go where. Scheduled automations pinned to a machine stay
+  there.
+- **The machine's limits hold them.** An agent run of a task on a machine, or set to run on one, starts only when the
+  machine's limits (**Limits per machine**, below), quiet hours and daily caps let it, by the machine's clock: the engine asks
+  `machineAgentHold` for the machine `cloudPlacement.countsOn` names, starts included, though they hand the task over.
+  The run counts toward that machine, not Cortex's own limits: while it goes, toward its concurrency by where the task
+  is; for the caps, by `sail_runs.ran_on_id`, set as the run is recorded or sent (`sail.ranOn`, for a machine picked on
+  Any machine) and kept when the task leaves the machine.
+- **Review.** Cortex keeps a task's [review rounds](local-review.md#a-task-a-machine-holds): its watchdog nudges the
+  task's T3 thread on the machine (`withMachineThreads` sends the message as a job), then runs the board reviewer there
+  through the task-less operation `review.task` (`contracts/reviewJobs.ts`, `integrations/fleet/reviewOperation.ts`).
+- **A moved or taken-back task is given up there** (`fleetSync.moveTo`, `release`). The hold moves to the new machine
+  (logged `reassigned`) or goes (`released`), and the old machine gets a `lost_holds` row, which here only means "still
+  to be told". It is sent `give-up` with the carried task (`giveUpThere`): it stops what runs and pushes what it has, as
+  [below](#the-old-machine-gives-up), with no copy to drop, and its report removes the row; then Cortex cleans up its
+  worktrees for the task. A machine that was away or didn't answer is told on its next read pass (`holds.toGiveUp`),
+  and only a new Any-machine pick keeps off it until then (`holds.stillToTell`). Nothing else waits for it: the task
+  went on at once, so `lettingGo`, which holds off Sail, merges and the card's "letting go" on a board on a computer,
+  is empty on Cortex. Moving the task back to it first just deletes the row. The new
+  machine starts from what was pushed. A hand-back of a finished task cleans up instead.
+- **Its sessions' and threads' status is read from the machine.** Nothing on the machine links them, so before
+  `handBackFinished` judges, Cortex asks for the status of the sessions and T3 threads linked to its tasks on that
+  machine (`POST /fleet/links/status`, `LinkStatusRequest`), read there as the machine's own pollers read them
+  (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. When the machine can't say, nothing is
+  judged that pass.
+- **A finished task is let go.** Once it is Done, Won't do or archived and nothing works on it there
+  (`handBackFinished`, after each read pass, with no `releaseIfIdle` or freshness gate), Cortex sends
+  `POST /fleet/tasks/:id/clean` (`CleanTaskRequest`: the carried task and the worktrees of its runs), and then drops the
+  hold (`holds.unplace`, logged `released` with what was kept). The machine removes each worktree of the task under its
+  worktrees folder that holds nothing unpushed or uncommitted and answers the rest (`runnerRelease.clean`); while a job
+  runs for the task it answers `CONFLICT`, and Cortex tries again later, also when an away machine is back.
+- **A replaced machine keeps its tasks.** [Replacing](#replacing-a-machine) it on Cortex moves nothing back: the holds
+  stay with the machine, and a task that had started is flagged for attention as work that may be lost.
+
 ### Choosing a machine on Cortex
 
 A [cloud server](cortex.md) has no computer of its own, so every task of its board needs a machine: its own `runOn`, or
@@ -1385,7 +1444,9 @@ such choice: it refuses `any` (VALIDATION), and its epics have no Run on.
 - **What it picks** (`pickMachine` in `packages/contracts/src/machinePick.ts`). The candidates are the board's machines
   that could take a pinned task now: ready by [`machineWait`](#waiting-for-a-machine), with the project set up, a free
   slot by `machineRoom` and by what the machine said of itself, and the `goAhead` capability (an older runner is
-  skipped as "outdated"). What it said counts only its agents at work, so the board takes off it the tasks it handed
+  skipped as "outdated"). For Sail's start, a machine in its quiet hours or past its daily run or spend cap
+  (`machineAgentHold`, by its clock and its runs Cortex counts toward it) is passed over too: Cortex starts the agent
+  there itself. A session the user starts isn't Sail's, so its pick leaves them out (`byHand`). What it said counts only its agents at work, so the board takes off it the tasks it handed
   the machine that haven't started and those it counted out for it this pass (`machineRoomOf`'s `pending`, in
   `integrations/fleet/picking.ts`); otherwise a machine that says one free slot would win every task of a pass. It skips one whose fresh reading has its processor 95% busy or more, or 5% of its memory or
   less free. Of the rest it prefers, in order: always on over often offline; the most free slots; the most spare
@@ -1490,6 +1551,8 @@ can't be reached, which the panel offers only then), sets the task to `here`, an
 checkout so the branch the machine pushed is here. A fetch that fails is logged, not fatal.
 
 ### Handing a finished task back
+
+On Cortex there is no copy to hand back: Cortex cleans the task's worktrees on the machine and drops the hold ([tasks on a machine of Cortex](#tasks-on-a-machine-of-cortex)).
 
 A finished task the machine holds comes back by itself, so it doesn't sit held for ever after its PR merged
 (`fleetSync.handBackFinished`). Nothing about it shows but one Logbook line; there is no prompt, toast or confirm.
@@ -1656,6 +1719,8 @@ every 8 seconds), a check of its link. It looks every 15 seconds.
 - **No notification.** Contact is lost whenever a laptop sleeps, so there is the card's flag and no more.
 
 ### Reassigning a task
+
+On Cortex the task moves at once, and the old machine is told to stop and push ([tasks on a machine of Cortex](#tasks-on-a-machine-of-cortex)).
 
 `POST /api/tasks/:id/reassign {machineId}` (`fleetSync.reassign`) moves a held task to another machine. In the panel it
 is **Reassign to <machine>…** in the held chip's popover, with one entry per other machine (off with why, as in the
@@ -1952,6 +2017,8 @@ fix to run in the project's folder there. There is no tile per project: the list
 
 ### Work on the machine
 
+On Cortex every run of a task is a `project-run` job that carries the task, as the machine keeps no copy ([tasks on a machine of Cortex](#tasks-on-a-machine-of-cortex)).
+
 A task a machine holds is worked on there, with the code a board runs locally. A machine that runs Sail itself
 (the `sail` capability) decides its own runs ([below](#sail-on-the-machine)); for a runner from before
 that, and for what the board starts by hand, the board decides and sends the work as a job:
@@ -2232,6 +2299,8 @@ machine's log after the board starts also looks at every task it holds, for imag
   "Image missing" otherwise ([attachments](attachments.md#on-a-connected-machine)).
 
 ### Sail on the machine
+
+On Cortex no machine runs Sail over a task: Cortex does, and sends each run as a job that carries the task ([tasks on a machine of Cortex](#tasks-on-a-machine-of-cortex)).
 
 A machine with the `sail` capability runs the same engine as a board ([ADR 0008](../decisions/0008-autopilot-engine.md)),
 by the board's switches and automations, over the tasks it holds. So a chain of flagged tasks goes on while the board
@@ -2584,8 +2653,7 @@ first:
 | `create_epic`, merging, threads, Sail, suggestions, transcripts | Refused: those are the board's                               |
 
 **On a machine of a Cortex** ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)) the table
-doesn't apply (`passEveryCallOn`). A call that names only tasks the machine holds runs here, on the copy, as before: the
-machine's jobs, sessions and review loop read that copy until #405 takes the copies away. Every other call is asked of
+doesn't apply (`passEveryCallOn`): the machine keeps no copies, and every call is asked of
 Cortex over the connection (`callTool`), whatever the tool, and Cortex runs it as `<agent> on <machine>` through
 `createMachineToolCaller` with no allow-list, as the machine's device (so its approval rules are the machine's). On the
 way:
@@ -2609,17 +2677,12 @@ way:
 - `add_to_backlog`, `create_task`, `create_epic`: the first value in `links` that this machine's T3 Code reads as a
   thread goes as the new task's `t3Thread`, and Cortex records a `t3Thread` passed on as on the calling machine, as
   on `link`.
-- A call that names a blocker (`addBlockedBy`, `removeBlockedBy`) the machine doesn't hold goes to Cortex, even when
-  its task is held here: the copy can't name the blocker, and Cortex keeps both sides of the relation.
-- `add_to_backlog` and `create_task` always go to Cortex, even in a held epic or blocked only by held tasks: a new task
-  gets Cortex's number, never a machine's `#E`.
 - The tools and fields a cloud board offers are offered here too (`boardInCloud`): Cortex's `draft_automation` and
   `get_automation`, and `cameFrom` on the creating tools. Registered with the runner's own schemas, they would drop
   what Cortex reads.
 - Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`,
-  `get_session_transcript`), which Cortex's MCP refuses to every agent, and `start_review` on a task the machine doesn't
-  hold, since the review loop runs on the machine working on it. Cortex's own refusal would tell an agent on a machine
-  to find one (`refusedHere`).
+  `get_session_transcript`), which Cortex's MCP refuses to every agent. Cortex's own refusal would tell an agent on a
+  machine to find one (`refusedHere`). `start_review` goes on: Cortex opens rounds for a task that runs on a machine.
 - A task the agent creates is Cortex's from the start, with Cortex's number: no machine prefix.
 - While Cortex can't be reached, the call answers `UNAVAILABLE` with Cortex's address and since when, and nothing is
   queued (`cortexLink.ts`). An ask that was sent and then lost its socket or ran out of time (`sent` on

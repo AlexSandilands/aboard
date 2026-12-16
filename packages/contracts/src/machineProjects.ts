@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { defineMachineOperation } from "./machineJobs.ts";
+import { defineMachineOperation } from "./machineOperations.ts";
 import { MachineProjectChecks } from "./projectChecks.ts";
 import { CopiedProject } from "./workingCopies.ts";
 

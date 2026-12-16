@@ -265,10 +265,15 @@ describe("a cloud server's guard", () => {
     expect((await browser.request("/api/projects", folder)).status).not.toBe(403);
   });
 
-  it("lets the server call itself for a machine that holds tasks", async () => {
+  it("lets the server call itself for a machine's agent", async () => {
     const h = createTestHarness({ role: "cortex" });
+    const machine = h.services.fleet.add({
+      instanceId: "engine-install",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "engine" }],
+    });
     const call = createMachineToolCaller(h.app, h);
-    const answer = await call({ name: "board_overview", arguments: {}, actor: "engine" }, "machine");
+    const answer = await call({ name: "board_overview", arguments: {}, actor: "claude" }, machine.id);
     expect(answer.isError).toBe(false);
     // Only that very request: one that looks the same from outside is refused.
     const headers = { host: "127.0.0.1:4317", [ACTOR_HEADER]: "engine" };

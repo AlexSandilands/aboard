@@ -33,10 +33,12 @@ export const CORTEX_INSTRUCTIONS =
   "result says the app isn't installed on a repository, tell the user to install it from Settings, under GitHub; " +
   "don't work around it. An epic's integration branch is made on GitHub with the app too, once it is connected.\n" +
   "- What needs the user's computer answers NEEDS_RUNNER: starting or messaging threads, reading session " +
-  "transcripts, local review rounds, importing a ticket by its key, and update_step's " +
+  "transcripts, importing a ticket by its key, and update_step's " +
   "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +
   "it; carry on without it. Don't " +
-  "link your own session or thread, even where a prompt asks you to. Moving a task to review opens no review round, " +
+  "link your own session or thread, even where a prompt asks you to.\n" +
+  "- Local review runs where the task runs: on one of the user's machines. Moving a task that runs on one to review " +
+  "opens a round as on any board, and start_review works for it; one that runs on no machine answers NEEDS_RUNNER, " +
   "so link the PR first.";
 
 /** Tools that only ever act on the user's computer, with what each does. The rest refuse where they reach it. */
@@ -44,7 +46,6 @@ const REFUSED_TOOLS: ReadonlyMap<string, string> = new Map([
   ["start_task_thread", "Starting a T3 Code thread"],
   ["message_task_thread", "Messaging a T3 Code thread"],
   ["get_session_transcript", "Reading a session's transcript"],
-  ["start_review", "Local review"],
 ]);
 
 /**

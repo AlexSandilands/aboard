@@ -9,7 +9,9 @@ import {
   AgentHarness,
   cliSessionAvailability,
   harnessCliSetting,
+  MachineReview,
   providerActive,
+  REVIEW_TASK_OPERATION,
   taskLabel,
   epicBranchName,
   repositoryAt,
@@ -26,6 +28,7 @@ import {
   type TaskLink,
   remoteRepo,
   tmuxAttachCommand,
+  type TaskSummary,
 } from "@repo/contracts";
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
@@ -44,7 +47,7 @@ import type { SignInProvider } from "./signIn/types.ts";
 import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
 import { createAgentModels, type AgentModelProbes } from "./agentModels.ts";
-import { createAgentSessionsIntegration, type ProcessProbe } from "./agentSessions.ts";
+import { createAgentSessionsIntegration, type ProcessProbe, sessionKey } from "./agentSessions.ts";
 import { createRepoGate, gateFetches } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
@@ -70,7 +73,7 @@ import { mergeTaskPr } from "./mergeTaskPr.ts";
 import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
 import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
-import type { RunHeadless } from "./headlessReview.ts";
+import { createHeadlessReviewer, type RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
@@ -124,6 +127,7 @@ import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
+import { reviewTaskOperation } from "./fleet/reviewOperation.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
@@ -337,7 +341,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     polledElsewhere: (taskId) => {
       if (deps.config.role === "runner") return false;
       const hold = deps.services().holds.get(taskId);
-      return hold !== null && fleet.can(hold.machineId, "sail") !== false;
+      return hold !== null && runsSail(hold.machineId) !== false;
     },
     ...(overrides.log ? { log: overrides.log } : {}),
   });
@@ -374,6 +378,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     });
   const isRunner = deps.config.role === "runner";
   const isCortex = deps.config.role === "cortex";
+  /**
+   * Whether a machine runs Sail for the tasks it holds. Never on Cortex, whose machines keep no copies: its own Sail runs
+   * them, and sends their work there (ADR 0042).
+   */
+  const runsSail = (machineId: string): boolean | null => (isCortex ? false : fleet.can(machineId, "sail"));
   /** This server as a link made on it names it, on a runner. */
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
   // What this board starts on this computer reaches every board of the server over `/mcp`, so it is told which is its own.
@@ -410,8 +419,23 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     t3,
     executor: headless,
-    // Unknown until the machine has answered once: then it is taken to, as every machine on this version does.
-    reviewsThere: (machineId) => fleet.can(machineId, "runs") !== false,
+    // Unknown until the machine has answered once: then it is taken to, as every machine on this version does. On
+    // Cortex none does: its rounds are its own, and its board review runs on the task's machine (ADR 0042).
+    reviewsThere: (machineId) => !isCortex && fleet.can(machineId, "runs") !== false,
+    ...(isCortex
+      ? {
+          reviewOn: async (machineId, task, job) => {
+            const carried = await remoteWork.carried(task.id, machineId);
+            const answer = await remoteWork.taskless(
+              machineId,
+              { scope: "project", projectId: task.projectId },
+              REVIEW_TASK_OPERATION,
+              { carried, ...job },
+            );
+            return MachineReview.parse(answer);
+          },
+        }
+      : {}),
     ...(deps.config.role === "runner"
       ? {
           worktreeOf: (task) => machineWorktreeOf(task, deps.config.instanceId),
@@ -698,9 +722,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
    * since have been deleted, and the board may be off.
    */
   const ensureEpicBranchHere = async (taskId: string | null): Promise<void> => {
-    if (!taskId) return;
+    if (taskId) await ensureEpicBranchOf(deps.services().tasks.summary(taskId));
+  };
+  /** The same for a task read from what came with its run: a Cortex's, which this machine keeps no copy of. */
+  const ensureEpicBranchOf = async (task: TaskSummary): Promise<void> => {
     const s = deps.services();
-    const task = s.tasks.summary(taskId);
     const root = s.projects.get(task.projectId).workspaceRoot;
     if (task.kind === "epic" || !task.integrationBranch || !root) return;
     await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, root, task.integrationBranch);
@@ -758,7 +784,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             {
               services: deps.services,
               sync: fleetSync,
-              runsSail: (machineId) => fleet.can(machineId, "sail"),
+              runsSail,
               ...(isCortex
                 ? {
                     waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId),
@@ -779,11 +805,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.sailGit ?? defaultRunGit,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const onBoard = boardPlacement(
-    deps.services,
-    (machineId) => fleet.can(machineId, "sail"),
-    (taskId) => fleetSync.handingOver(taskId),
-  );
+  const onBoard = boardPlacement(deps.services, runsSail, (taskId) => fleetSync.handingOver(taskId));
   const ownPlacement = isCortex
     ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId), {
         services: deps.services,
@@ -819,7 +841,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's: a runner's Sail acts on the tasks it holds (fleet.md).
-    placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId, bridge) : ownPlacement,
+    placement: isRunner
+      ? runnerPlacement(deps.services, deps.config.instanceId, bridge, () => deps.runner?.cortex() != null)
+      : ownPlacement,
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -940,6 +964,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.runGit ?? defaultRunGit,
     // Built below; only called once a job has ended.
     pump: (machineId) => fleetSync.pump(machineId),
+    copies: !isCortex,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const projectChecks = createProjectChecks({
@@ -976,7 +1001,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   let restartRunner: (() => void) | null = null;
   const stuckStarts = createStuckStarts({
     services: deps.services,
-    runsSail: (machineId) => fleet.can(machineId, "sail"),
+    runsSail,
     inCloud: isCortex,
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -998,6 +1023,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     machineFor: overrides.machineFor ?? ((taskId) => (isCortex ? null : taskRunsOn(deps.services(), taskId).machineId)),
     // A start handed to a machine that never gets going there is the user's to hear of.
     afterRead: (machineId, result) => stuckStarts.read(machineId, result),
+    copies: !isCortex,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -1013,7 +1039,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         remote: () => remoteWork,
         runGit: overrides.sailGit ?? defaultRunGit,
         inCloud: isCortex,
-        ...(isCortex ? { pick: (taskId: string) => pickFor(deps.services(), fleet, taskId, new Date()) } : {}),
+        // The user's own start: Sail's quiet hours and caps don't hold it.
+        ...(isCortex
+          ? {
+              pick: (taskId: string) =>
+                pickFor(deps.services(), fleet, taskId, new Date(), undefined, { byHand: true }),
+            }
+          : {}),
         ...(overrides.log ? { log: overrides.log } : {}),
       });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.
@@ -1108,6 +1140,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       services: deps.services,
       jobs,
       runner: machineStarts,
+      ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
@@ -1123,6 +1156,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           },
         }),
         ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
+        reviewTaskOperation({
+          instanceId: deps.config.instanceId,
+          runHeadless: overrides.runHeadless ?? createHeadlessReviewer(headless),
+          cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
+          threadWorkspace: (link) => ownT3.threadWorkspace(link),
+        }),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
@@ -1210,6 +1249,19 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
     },
     readSessionTranscript: (ref, offset) => transcripts.readSession(ref, offset),
+    async linkStatus(request) {
+      const [sessionsRead, threads] = await Promise.all([
+        sessions.statusOf(request.sessions),
+        ownT3.threadStatus(request.threads),
+      ]);
+      return {
+        sessions: request.sessions.flatMap((ref) => {
+          const snapshot = sessionsRead.get(sessionKey(ref));
+          return snapshot ? [{ sessionId: ref.sessionId, snapshot }] : [];
+        }),
+        threads: [...(threads ?? [])].map(([threadId, snapshot]) => ({ threadId, snapshot })),
+      };
+    },
     start() {
       if (!deps.config.pollers || started) return;
       started = true;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
-import { defineMachineOperation } from "./machineJobs.ts";
+import { defineMachineOperation } from "./machineOperations.ts";
 import type { MachineFix, MachineOs, PackageManager } from "./fleet.ts";
 
 // Fixing what a machine is missing (docs/features/fleet.md#fixing-from-the-board): the one table of fix

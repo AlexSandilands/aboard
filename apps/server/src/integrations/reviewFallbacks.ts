@@ -11,6 +11,7 @@ import {
   reviewIsDone,
   reviewLoopInstructions,
   harnessCliSetting,
+  type CliEffort,
   type TaskSummary,
 } from "@repo/contracts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
@@ -19,7 +20,14 @@ import { renderTaskDetail } from "../mcp/format.ts";
 import type { Services } from "../services/types.ts";
 import { messageOf } from "./util.ts";
 import type { HeadlessExecutor } from "./headlessExecutor.ts";
-import { createHeadlessReviewer, headlessPrompt, runHeadlessReview, type RunHeadless } from "./headlessReview.ts";
+import {
+  createHeadlessReviewer,
+  headlessPrompt,
+  runHeadlessReview,
+  type HeadlessJob,
+  type HeadlessReview,
+  type RunHeadless,
+} from "./headlessReview.ts";
 import type { T3Integration, ThreadLink } from "./t3.ts";
 import type { Logger } from "./util.ts";
 
@@ -51,6 +59,11 @@ export function machineWorktreeOf(
   );
 }
 
+/** What a board review runs with, wherever it runs: the folder and the CLI are where it runs. */
+export type MachineReviewJob = Required<Pick<HeadlessJob, "provider" | "budgetUsd" | "model" | "prompt">> & {
+  effort: CliEffort | null;
+};
+
 export interface ReviewFallbacks {
   /** One pass over pending rounds; resolves when any nudge is sent (not when a headless review ends). */
   tick(): Promise<void>;
@@ -81,6 +94,11 @@ export function createReviewFallbacks(deps: {
    * doesn't, so its tasks keep the board's own watchdog. Unset, every machine does.
    */
   reviewsThere?: (machineId: string) => boolean;
+  /**
+   * On Cortex: runs the board review of a task that runs on a machine there, in its worktree (ADR 0042). The prompt and
+   * model are this server's; the machine's own CLI runs it.
+   */
+  reviewOn?: (machineId: string, task: TaskSummary, job: MachineReviewJob) => Promise<HeadlessReview>;
   now?: () => number;
   graceMs?: number;
   agentGraceMs?: number;
@@ -123,50 +141,67 @@ export function createReviewFallbacks(deps: {
     }
   };
 
+  /** The board review in this server's own folder for the task: its thread's worktree, else the project's. */
+  const reviewHere = async (
+    task: TaskSummary,
+    thread: ThreadLink | null,
+    job: MachineReviewJob,
+    images: ReadonlyArray<{ path: string }>,
+  ): Promise<HeadlessReview> => {
+    const project = deps.services().projects.get(task.projectId);
+    const workspace = thread ? await deps.t3.threadWorkspace(thread) : null;
+    // On a runner the project's own folder is a clone nobody works in, on the default branch: a reviewer there
+    // would find no change and pass the round unread. Without the task's worktree the round fails, saying so.
+    const cwd = workspace?.worktreePath ?? (deps.worktreeOf ? deps.worktreeOf(task) : project.workspaceRoot);
+    if (!cwd) {
+      throw new Error(
+        deps.worktreeOf
+          ? `${taskLabel(task)} has no worktree on this machine to review in: its work was done elsewhere, or its worktree was cleaned up`
+          : `${project.title} has no workspace folder to review in`,
+      );
+    }
+    return runHeadless({
+      ...job,
+      cli: harnessCliSetting(deps.services().settings.get(), job.provider),
+      cwd,
+      ...(images.length ? { addDirs: [...new Set(images.map((i) => dirname(i.path)))] } : {}),
+    });
+  };
+
   const reviewHeadless = async (round: ReviewRecord, task: TaskSummary, thread: ThreadLink | null) => {
     const s = deps.services();
     // Claim the round only if nobody reviewed it in the meantime.
     if (!s.reviews.setRoundStatus(round.id, "running", { actor: BOARD_REVIEWER, from: ["pending"] })) return;
     try {
       const project = s.projects.get(task.projectId);
-      const workspace = thread ? await deps.t3.threadWorkspace(thread) : null;
-      // On a runner the project's own folder is a clone nobody works in, on the default branch: a reviewer there
-      // would find no change and pass the round unread. Without the task's worktree the round fails, saying so.
-      const cwd = workspace?.worktreePath ?? (deps.worktreeOf ? deps.worktreeOf(task) : project.workspaceRoot);
-      if (!cwd) {
-        throw new Error(
-          deps.worktreeOf
-            ? `${taskLabel(task)} has no worktree on this machine to review in: its work was done elsewhere, or its worktree was cleaned up`
-            : `${project.title} has no workspace folder to review in`,
-        );
-      }
       const settings = s.settings.get();
       const resolved = s.reviews.boardReviewerModel(task.id);
       // No provider that can run it: the round stalls with the reason, rather than running something else.
       if (!resolved.ok) throw new Error(resolved.reason);
+      // On Cortex the change is in the task's worktree on its machine, which reads no images in this data dir.
+      const { reviewOn } = deps;
+      const there = task.hold && reviewOn ? task.hold.machineId : null;
       // The task's screenshots live in the data dir, outside the checkout: the reviewer may read that folder.
-      const images = s.attachments.forTask(task.id);
-      const result = await runHeadless({
+      const images = there ? [] : s.attachments.forTask(task.id);
+      const job: MachineReviewJob = {
         provider: resolved.provider,
-        cli: harnessCliSetting(settings, resolved.provider),
-        cwd,
         budgetUsd: settings.headlessReviewBudgetUsd,
         model: resolved.model,
-        effort: resolved.effort,
-        ...(images.length ? { addDirs: [...new Set(images.map((i) => dirname(i.path)))] } : {}),
+        effort: resolved.effort ?? null,
         prompt: headlessPrompt({
           taskNumber: taskNumberValue(task),
           round: round.round,
           taskText: renderTaskDetail(s.tasks.detail(task.id), project, {
             logbook: 0,
-            ticketSystems: s.settings.get().ticketSystems,
+            ticketSystems: settings.ticketSystems,
             images,
           }),
           skill: s.reviews.skillFor(task.id),
           baseRef: null,
           hasImages: images.length > 0,
         }),
-      });
+      };
+      const result = there && reviewOn ? await reviewOn(there, task, job) : await reviewHere(task, thread, job, images);
       // The reviewer keeps no session, so its own output is the only record of what it used.
       await s.usage.recordRun({
         harness: resolved.provider,

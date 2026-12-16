@@ -6,6 +6,7 @@ import { migrate } from "../db/database.ts";
 import { notStartable } from "../sail/automations/startPlanned.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
+import { machineRequester } from "./holds.ts";
 import { asRequester, currentRequester } from "./requester.ts";
 import { sessionRefusal } from "./taskSessions.ts";
 import type { Services } from "./types.ts";
@@ -315,6 +316,41 @@ describe("what cancels an approval before the task starts", () => {
     const done = asAgent(() => services.tasks.create({ projectId: project.id, title: "Done", plan }));
     asAgent(() => services.tasks.close(done.id, { resolution: "wont_do" }, "agent"));
     expect(gate(done.id).needed).toBe(false);
+  });
+});
+
+describe("an agent on the machine a Cortex task runs on (ADR 0042)", () => {
+  /** Its calls reach Cortex passed on by the machine, as the machine itself. */
+  const asMachine = <T>(services: Services, machineId: string, fn: () => T): T =>
+    asRequester(machineRequester(services.fleet.get(machineId)), fn);
+  const startAndRewrite = (services: Services, id: string) => {
+    services.tasks.move(id, { status: "in_progress" }, "agent");
+    services.tasks.update(id, { title: "As it turned out" }, "agent");
+  };
+
+  it("starts the approved task there, so what it writes after keeps it approved", async () => {
+    const { services, ownerMakes, gate } = await cloud();
+    const task = await ownerMakes();
+    const machine = addMachine(services);
+    services.holds.place(task.id, machine, "user");
+
+    asMachine(services, machine, () => startAndRewrite(services, task.id));
+    expect(gate(task.id).needed).toBe(false);
+  });
+
+  it("vouches for nothing from another machine or a credential of its own", async () => {
+    const { services, ownerMakes, gate, asAgent } = await cloud();
+    const machine = addMachine(services);
+    const other = addMachine(services);
+    const elsewhere = await ownerMakes();
+    services.holds.place(elsewhere.id, machine, "user");
+    asMachine(services, other, () => startAndRewrite(services, elsewhere.id));
+    expect(gate(elsewhere.id).needed).toBe(true);
+
+    const client = await ownerMakes({ title: "Client" });
+    services.holds.place(client.id, machine, "user");
+    asAgent(() => startAndRewrite(services, client.id));
+    expect(gate(client.id).needed).toBe(true);
   });
 });
 

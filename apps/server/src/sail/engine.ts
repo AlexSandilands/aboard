@@ -419,13 +419,14 @@ export function createSailEngine(deps: {
       // Its host's API limit ran out: unrecorded, so the first pass after the reset starts it.
       if (candidate.gitHost && held.has(candidate.gitHost.toLowerCase())) continue;
       // Held candidates aren't recorded: a later pass picks them up once there is room.
-      // Sent to a machine, it is that machine's: its limits and its clock hold it.
+      // Sent to a machine, or going there with its task, it is that machine's: its limits and its clock hold it.
       const sentTo = deps.placement?.sendsTo?.(candidate, automation) ?? null;
-      if (automation.needsAgent && !candidate.startsNoAgent) {
-        if (sentTo ? machineAgentHold(s, sentTo.id, at) : agentHold(s, engine, at)) continue;
-      }
+      const ranOn = sentTo ? null : (deps.placement?.countsOn?.(candidate, automation) ?? null);
+      const agent = (automation.needsAgent && !candidate.startsNoAgent) || ranOn !== null;
+      const on = sentTo?.id ?? ranOn;
+      if (agent && (on ? machineAgentHold(s, on, at) : agentHold(s, engine, at))) continue;
       if (automation.background && !automation.needsAgent && background >= SAIL_BACKGROUND_MAX) continue;
-      const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo }));
+      const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo, ranOn }));
       if (!run) continue;
       const done = launch(automation, run, candidate, config, standby);
       // Quick board changes run one after another; agent runs and slow actions (shell commands, digests) go on in

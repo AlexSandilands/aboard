@@ -1,4 +1,4 @@
-import type { CopiedProject, Project } from "@repo/contracts";
+import type { CarriedTask, CopiedProject, Project, TaskSummary } from "@repo/contracts";
 import type { RunGit } from "../backup.ts";
 import { remoteIdentity } from "./checkouts.ts";
 
@@ -25,4 +25,26 @@ export async function repositoryOf(
  */
 export function folderFor(project: Pick<Project, "onMachine">, machineId: string): Pick<CopiedProject, "folder"> {
   return project.onMachine?.machineId === machineId ? { folder: project.onMachine.folder } : {};
+}
+
+/** The project as `machineId` is sent it, with its repository read here. */
+export async function copiedProject(project: Project, machineId: string, runGit: RunGit): Promise<CopiedProject> {
+  const repository = await repositoryOf(project, runGit);
+  return {
+    id: project.id,
+    title: project.title,
+    remote: repository?.remote ?? null,
+    remoteUrl: repository?.remoteUrl ?? null,
+    ...folderFor(project, machineId),
+  };
+}
+
+/** A task as Cortex sends it with work to the machine it runs on, which keeps no copy (ADR 0042). */
+export async function carriedTask(
+  task: TaskSummary,
+  project: Project,
+  machineId: string,
+  runGit: RunGit,
+): Promise<CarriedTask> {
+  return { task, project: await copiedProject(project, machineId, runGit) };
 }

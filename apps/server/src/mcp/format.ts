@@ -1014,6 +1014,8 @@ export function renderTaskDetail(
     startsOn?: { machineName: string; source: "task" | "epic" | "project" } | null;
     /** On a cloud server, the line that says where the task runs instead (mcp/machines.ts). */
     machineLine?: string | null;
+    /** On a cloud server, whose machines keep no copy of a task they run (ADR 0042): the hold only says where it runs. */
+    copyFreeHolds?: boolean;
     /** Which board the task is on (boardWhere), under its project. */
     boardLine?: string | null;
     /** The caller is the user's connector, which may record their approval (approvalLine). */
@@ -1045,7 +1047,14 @@ export function renderTaskDetail(
   }
   const runsOn = opts.modelSettings ? runsOnText(task, opts.modelSettings) : null;
   if (runsOn) lines.push(`Runs on: ${runsOn}`);
-  if (task.hold) {
+  if (task.hold && opts.copyFreeHolds) {
+    lines.push(
+      `Held by: ${task.hold.machineName} (the machine this task runs on: its work goes there, and every change, yours ` +
+        "included, is made on the board). Once it is finished (Done, Won't do or archived) and nothing works on it there, " +
+        "the board lets it go and that machine removes its worktrees that hold nothing unpushed. The user can move it to " +
+        "another machine at any time, which tells this one to stop and push",
+    );
+  } else if (task.hold) {
     const waiting =
       task.hold.waiting > 0
         ? `; ${task.hold.waiting} ${task.hold.waiting === 1 ? "change" : "changes"} made on the board ${task.hold.waiting === 1 ? "is" : "are"} waiting for it and may still be refused`
@@ -1293,6 +1302,7 @@ export function renderTaskShort(
     selfLink?: SelfLinkAsk;
     selfLinkHints?: boolean;
     machineLine?: string | null;
+    copyFreeHolds?: boolean;
     canApprove?: boolean;
   } = {},
 ): string {

@@ -2,6 +2,12 @@ import type { RunCaller } from "../../mcp/sentRunTools.ts";
 import {
   SAIL_ACTIVE_STATUSES,
   RUN_HERE,
+  CleanedTask,
+  fleetTaskCleanPath,
+  type CarriedTask,
+  type CarriedTaskBody,
+  type CleanTaskRequest,
+  type KeptWorktree,
   agentAtWorkOn,
   ApiErrorBody,
   CallToolParams,
@@ -16,6 +22,10 @@ import {
   fleetTaskPath,
   fleetTaskCodePath,
   fleetTaskGiveUpPath,
+  fleetLinkStatusPath,
+  linkMachineOf,
+  LinkStatusReply,
+  type LinkStatusRequest,
   fleetTaskStopPath,
   GaveUp,
   GoAheadParams,
@@ -48,7 +58,7 @@ import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { taskBranches } from "../taskBranches.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
-import { repositoryOf } from "./repositoryOf.ts";
+import { carriedTask, repositoryOf } from "./repositoryOf.ts";
 import type { MachineContact } from "./contact.ts";
 import type { HeldFreshness } from "./freshness.ts";
 import type { FleetIntegration } from "./index.ts";
@@ -100,7 +110,8 @@ export type CallTool = (params: CallToolParams, machineId: string) => Promise<Ca
 
 export interface FleetSyncDeps {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "list" | "can" | "clonesProjects" | "refresh" | "check" | "checkouts">;
+  fleet: Pick<FleetIntegration, "request" | "list" | "can" | "clonesProjects" | "refresh" | "check" | "checkouts"> &
+    Partial<Pick<FleetIntegration, "waitFor">>;
   /** What a machine needs before it works on a task: the board's settings, and the task's images. */
   work?: Pick<RemoteWork, "syncSettings" | "observeSettings" | "sendImages" | "fetchImages" | "unpushed">;
   /** Sends a machine the board's Sail when it changed, so it runs the tasks it holds by it. */
@@ -124,6 +135,11 @@ export interface FleetSyncDeps {
   contact?: Pick<MachineContact, "start" | "stop">;
   /** Told how each round ended, so what judges a held task waits for its log after a wake. */
   freshness?: HeldFreshness;
+  /**
+   * False on Cortex, whose machines keep no copies (ADR 0042): handing a task over records where it runs, taking it
+   * back ends that, and a finished task's worktrees there are cleaned up. Nothing is replayed from the machine's log.
+   */
+  copies?: boolean;
   now?: () => Date;
   log?: Logger;
 }
@@ -244,6 +260,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   const sentReferences = new Map<string, string>();
   /** Tasks machines are being told they lost, as `machine:task`, each with its answer still to come. */
   const givingUp = new Map<string, Promise<boolean>>();
+  /** When a machine last refused a give-up on Cortex, by `machine:task`: the read pass asks again after HAND_BACK_RETRY_MS. */
+  const giveUpRefusedAt = new Map<string, number>();
   /** Per machine, when its tasks' branches were last read. */
   const branchesRead = new Map<string, number>();
   /** Per machine, the log position replay is stuck at, once it has been reported. */
@@ -329,7 +347,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       } else if (request.method === "callTool") {
         if (!callTool) throw new Error("This board can't run tools for a machine yet");
         reply = { id: request.id, ok: true, result: await callTool(CallToolParams.parse(request.params), machineId) };
-      } else if (request.method === "attachment" && deps.fleet.can(machineId, "passThrough") === true) {
+      } else if (request.method === "attachment" && deps.copies === false) {
         // An image of a task, for an agent on a machine that keeps no copies (ADR 0042) to open as a file there.
         const { id } = AttachmentParams.parse(request.params);
         const { attachment, bytes } = services().attachments.read(id);
@@ -339,7 +357,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           data: bytes.toString("base64"),
         };
         reply = { id: request.id, ok: true, result };
-      } else if (request.method === "findTask" && deps.fleet.can(machineId, "passThrough") === true) {
+      } else if (request.method === "findTask" && deps.copies === false) {
         const { ref } = FindTaskParams.parse(request.params);
         let found: FoundTaskReply = null;
         try {
@@ -370,6 +388,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * finished is what lets the machine's Sail start what it blocked, the board away or not afterwards.
    */
   async function syncReferences(machineId: string): Promise<void> {
+    if (deps.copies === false) return;
     const body = JSON.stringify(services().holds.referencesFor(machineId));
     const { version, instanceId } = services().fleet.get(machineId);
     const text = `${instanceId}\n${version ?? ""}\n${body}`;
@@ -774,7 +793,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     handing.add(taskId);
     try {
       opts.owned?.();
-      return await handOverNow(task, machineId, actor, opts);
+      return deps.copies === false
+        ? place(task, machineId, actor, opts)
+        : await handOverNow(task, machineId, actor, opts);
     } finally {
       handing.delete(taskId);
     }
@@ -881,6 +902,183 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     }
   }
 
+  /** Cortex's hand-over (ADR 0042): the task runs on the machine from now on, and nothing is sent it. */
+  function place(
+    task: TaskSummary,
+    machineId: string,
+    actor: string,
+    opts: HandOverOptions,
+    from?: string,
+  ): TaskDetail {
+    const machine = services().fleet.get(machineId);
+    // Switched off for this board, it takes nothing new from it (ADR 0038).
+    if (deps.fleet.list().machines.find((m) => m.id === machineId)?.worksHere === false) {
+      throw new AppError(
+        "CONFLICT",
+        `${machine.name} doesn't work for this board. Switch it on for this board in its card under Fleet to give it tasks.`,
+      );
+    }
+    // What the user must do comes first: approving the task, as a hand-over says (holds.place checks it again).
+    if (!from) services().approvals.assertApproved(task.id);
+    // Nothing would start there meanwhile, and the task is free to go elsewhere until it is.
+    if (!connectedTo(machineId)) throw new AppError("CONFLICT", `${machine.name} isn't connected`);
+    // Nor in a project the machine has no folder for: the user chooses it there first (ADR 0019).
+    const project = services().projects.get(task.projectId);
+    const wait = deps.fleet.waitFor?.(machineId, project);
+    if (wait?.reason === "not-set-up") {
+      throw new AppError(
+        "CONFLICT",
+        `${wait.detail}: choose its folder there under Settings › Fleet › ${machine.name} › Projects`,
+      );
+    }
+    const detail = services().holds.place(task.id, machineId, actor, {
+      ...(opts.forRun ? { forRun: opts.forRun } : {}),
+      ...(from ? { from } : {}),
+    });
+    logInfo(log, "fleet", `${taskLabel(task)} runs on ${machine.name}${opts.forRun ? " for a run" : ""}`);
+    try {
+      opts.onHeld?.();
+    } catch (error) {
+      log.warn(`[fleet] after setting ${taskLabel(task)} to run on ${machine.name}: ${messageOf(error)}`);
+    }
+    return detail;
+  }
+
+  /** The task as it goes to the machine it runs on, with work for it (ADR 0042). */
+  const carriedTo = async (taskId: string, machineId: string): Promise<CarriedTask> => {
+    const task = services().tasks.summary(taskId);
+    return carriedTask(task, services().projects.get(task.projectId), machineId, deps.runGit);
+  };
+
+  /**
+   * Cortex telling a machine it has done with a task there (ADR 0042): it removes the worktrees it made for it that hold
+   * nothing to lose, and answers the ones it kept. Throws when the machine can't be reached or is busy with the task.
+   */
+  async function cleanThere(task: TaskSummary, machineId: string): Promise<KeptWorktree[]> {
+    const machine = services().fleet.get(machineId);
+    // Cortex has no worktrees of its own: a run's is the machine's. The machine keeps only those under its own folder.
+    const worktrees = services()
+      .sail.runsForTask(task.id, 50)
+      .flatMap((run) => (run.worktreePath ? [run.worktreePath] : []));
+    const body: CleanTaskRequest = {
+      carried: await carriedTo(task.id, machineId),
+      mergedHeads: mergedHeadsOf(task.links),
+      worktrees: [...new Set(worktrees)],
+    };
+    const res = await deps.fleet.request(machineId, fleetTaskCleanPath(task.id), json(body), {
+      timeoutMs: HAND_BACK_TIMEOUT_MS,
+    });
+    if (res.status === 409) throw new HandBackRefused(await refusal(res, machine.name));
+    if (!res.ok) throw new AppError("CONFLICT", await refusal(res, machine.name));
+    return CleanedTask.parse(await res.json()).kept;
+  }
+
+  /**
+   * Cortex telling a machine it no longer has a task (ADR 0042): it stops what works on it there and pushes what it
+   * can, and its report goes in the Logbook. Then its worktrees for the task that hold nothing to lose are removed.
+   * True once it has answered; a machine away or busy is asked again with its next read (handBackFinished).
+   */
+  function giveUpThere(machineId: string, taskId: string): Promise<boolean> {
+    const key = `${machineId}:${taskId}`;
+    const going = givingUp.get(key);
+    if (going) return going;
+    const next = (async () => {
+      const { name } = services().fleet.get(machineId);
+      try {
+        if (!connectedTo(machineId)) return false;
+        if (!onBoard(taskId)) {
+          // Deleted since: there is nothing to carry, and nothing on the board for its work to go to.
+          services().holds.gaveUp(taskId, machineId, {
+            id: `gone:${taskId}`,
+            stopped: [],
+            left: [],
+            pushed: [],
+            branches: [],
+            kept: [],
+          });
+          return true;
+        }
+        const res = await deps.fleet.request(
+          machineId,
+          fleetTaskGiveUpPath(taskId),
+          json({ carried: await carriedTo(taskId, machineId) } satisfies CarriedTaskBody),
+          { timeoutMs: GIVE_UP_TIMEOUT_MS },
+        );
+        if (!res.ok) {
+          // It answered, and would likely answer the same: asked again after a while, not on every read.
+          giveUpRefusedAt.set(key, now().getTime());
+          throw new Error(await refusal(res, name));
+        }
+        services().holds.gaveUp(taskId, machineId, GaveUp.parse(await res.json()));
+        // What it pushed is safe: what is left there of the task is only in the way. Not again if this fails.
+        const task = services().tasks.summary(taskId);
+        if (services().holds.get(taskId)?.machineId !== machineId) {
+          try {
+            const kept = await cleanThere(task, machineId);
+            if (kept.length) {
+              const where = kept.map((k) => `${k.path} (${k.why})`).join(", ");
+              logInfo(log, "fleet", `${name} kept worktrees of ${taskLabel(task)}: ${where}`);
+            }
+          } catch (error) {
+            logInfo(log, "fleet", `${name} kept ${taskLabel(task)}'s worktrees: ${messageOf(error)}`);
+          }
+        }
+        giveUpRefusedAt.delete(key);
+        return true;
+      } catch (error) {
+        log.warn(`[fleet] ${name} couldn't stop and push a task it no longer has: ${messageOf(error)}`);
+        return false;
+      } finally {
+        givingUp.delete(key);
+      }
+    })();
+    givingUp.set(key, next);
+    return next;
+  }
+
+  /**
+   * On Cortex: asks the machine how the sessions and threads it started for the tasks it holds are doing, and stores
+   * each answer on its link (ADR 0042). With no copy there, nothing else brings their status back, and whether a
+   * finished task may be let go is judged on it. False when the machine couldn't be asked: nothing is judged then.
+   */
+  async function readLinksThere(machineId: string): Promise<boolean> {
+    const s = services();
+    const { instanceId, name } = s.fleet.get(machineId);
+    const links = s.holds.forMachine(machineId).flatMap((hold) => {
+      try {
+        return s.tasks.summary(hold.taskId).links.filter((link) => linkMachineOf(link) === instanceId);
+      } catch {
+        return [];
+      }
+    });
+    const sessions = links.flatMap((l) => (l.kind === "agent_session" ? [l] : []));
+    const threads = links.flatMap((l) => (l.kind === "t3_thread" ? [l] : []));
+    if (!sessions.length && !threads.length) return true;
+    try {
+      const body: LinkStatusRequest = {
+        sessions: sessions.slice(0, 500).map((l) => l.ref),
+        threads: [...new Set(threads.map((l) => l.ref.threadId))].slice(0, 500),
+      };
+      const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
+      if (!res.ok) throw new Error(await refusal(res, name));
+      const reply = LinkStatusReply.parse(await res.json());
+      const sessionStatus = new Map(reply.sessions.map((r) => [r.sessionId.toLowerCase(), r.snapshot]));
+      const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
+      for (const link of sessions) {
+        const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
+        if (snapshot) s.links.setSnapshot(link.id, snapshot);
+      }
+      for (const link of threads) {
+        const snapshot = threadStatus.get(link.ref.threadId);
+        if (snapshot) s.links.setSnapshot(link.id, snapshot);
+      }
+      return true;
+    } catch (error) {
+      log.warn(`[fleet] couldn't read what ${name}'s sessions are doing: ${messageOf(error)}`);
+      return false;
+    }
+  }
+
   /** Whether the task is still on the board: an action that waited for it may have deleted it meanwhile. */
   const onBoard = (taskId: string): boolean => {
     try {
@@ -920,6 +1118,19 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const task = services().tasks.summary(taskId);
     if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
     const machine = services().fleet.get(hold.machineId);
+    if (deps.copies === false) {
+      // No copy to give back (ADR 0042): it no longer runs there, and its agents' calls came here all along.
+      const kept = opts.handBack ? await cleanThere(task, machine.id) : null;
+      services().holds.unplace(
+        taskId,
+        actor,
+        opts.handBack ? { handedBack: opts.handBack.reason, kept } : opts.force ? { forced: true } : {},
+      );
+      logInfo(log, "fleet", `${taskLabel(task)} no longer runs on ${machine.name}`);
+      // Taken back: what still works on it there stops and pushes (with its next read, when it is away).
+      if (!opts.handBack) void giveUpThere(machine.id, taskId);
+      return onBoard(taskId) ? services().tasks.detail(taskId) : null;
+    }
     if (opts.force) {
       services().holds.forceRelease(taskId, actor);
       const told = await giveUp(machine.id, taskId);
@@ -1040,12 +1251,24 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     handingBack.add(machineId);
     try {
       const s = services();
-      // A machine from before hand-backs can't say whether the task is busy there: the user pulls it back.
-      if (deps.fleet.can(machineId, "releaseIfIdle") !== true) return;
+      // A machine from before hand-backs can't say whether the task is busy there: the user pulls it back. Cortex's
+      // machines keep no copies, and Cortex has the task as it is (ADR 0042).
+      if (deps.copies !== false && deps.fleet.can(machineId, "releaseIfIdle") !== true) return;
       const connected = deps.fleet.list().machines.find((m) => m.id === machineId)?.connection === "connected";
       if (!connected) return;
       // What is judged is the board's copy of each task: only once the machine's log has been read through since a wake.
-      if (deps.freshness && !deps.freshness.settled(machineId)) return;
+      if (deps.copies !== false && deps.freshness && !deps.freshness.settled(machineId)) return;
+      if (deps.copies === false) {
+        // Tasks it lost while it was away, or that it didn't answer for: told now.
+        // Not waited for: one that takes long (it pushes) doesn't hold up what this pass reads and judges.
+        for (const taskId of s.holds.toGiveUp(machineId)) {
+          const refused = giveUpRefusedAt.get(`${machineId}:${taskId}`);
+          if (refused !== undefined && now().getTime() - refused < HAND_BACK_RETRY_MS) continue;
+          void giveUpThere(machineId, taskId);
+        }
+        // What its sessions and threads are doing, which nothing else brings here: judged on below.
+        if (!(await readLinksThere(machineId))) return;
+      }
       const at = now().getTime();
       const holds = s.holds.forMachine(machineId);
       const waiting = s.heldIntents.waitingFor(holds.map((h) => h.taskId));
@@ -1071,7 +1294,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   }
 
   async function handOverReplaced(machineId: string): Promise<void> {
-    if (resuming.has(machineId)) return;
+    // Cortex's tasks stay where they run when a machine's install is replaced: nothing was kept there to lose.
+    if (deps.copies === false || resuming.has(machineId)) return;
     resuming.add(machineId);
     try {
       for (const { taskId } of services().holds.replacedOn(machineId)) {
@@ -1108,7 +1332,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   async function readBranches(machineId: string): Promise<void> {
     const at = now().getTime();
     const last = branchesRead.get(machineId);
-    if (last !== undefined && at - last < BRANCH_LOOK_MS) return;
+    // A reassign on Cortex has the old machine push before the task moves (ADR 0042): no branch to guess at.
+    if (deps.copies === false || (last !== undefined && at - last < BRANCH_LOOK_MS)) return;
     if (deps.fleet.can(machineId, "codeState") !== true) return;
     branchesRead.set(machineId, at);
     for (const hold of services().holds.forMachine(machineId)) {
@@ -1123,6 +1348,25 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         // Not reached, or gone meanwhile: the next look tries again.
       }
     }
+  }
+
+  /**
+   * Cortex's reassign (ADR 0042): the task runs on the other machine at once, and the old one is told to stop and push
+   * what it had, which the Logbook then says. One that can't be reached now is told once it is (handBackFinished); until
+   * then only a new pick on Any machine keeps off it.
+   */
+  async function moveTo(
+    task: TaskSummary,
+    from: { id: string; name: string },
+    to: { id: string; name: string },
+    actor: string,
+  ): Promise<TaskDetail> {
+    if (!connectedTo(to.id)) throw new AppError("CONFLICT", `${to.name} isn't connected`);
+    place(task, to.id, actor, {}, from.id);
+    logInfo(log, "fleet", `moved ${taskLabel(task)} from ${from.name} to ${to.name}`);
+    // Away, it is told with its next read: until then the hold's loss keeps it out of the picks.
+    await giveUpThere(from.id, task.id);
+    return services().tasks.detail(task.id);
   }
 
   async function reassign(taskId: string, machineId: string, actor: string): Promise<TaskDetail> {
@@ -1141,6 +1385,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     }
     handing.add(taskId);
     try {
+      if (deps.copies === false) return await moveTo(task, from, to, actor);
       // Everything that would refuse the new machine, before the old one is made to stop.
       if (!connectedTo(to.id)) throw new AppError("CONFLICT", `${to.name} isn't connected`);
       await assertTakesForks(to);
@@ -1218,7 +1463,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const machine = services().fleet.get(hold.machineId);
     let res: Response;
     try {
-      res = await deps.fleet.request(machine.id, fleetTaskStopPath(taskId), json({}), { timeoutMs: STOP_TIMEOUT_MS });
+      // Cortex's machines have no copy of the task: it goes with the stop (ADR 0042).
+      const body: CarriedTaskBody = deps.copies === false ? { carried: await carriedTo(taskId, machine.id) } : {};
+      res = await deps.fleet.request(machine.id, fleetTaskStopPath(taskId), json(body), { timeoutMs: STOP_TIMEOUT_MS });
     } catch (error) {
       throw new AppError("CONFLICT", `${machine.name} can't be reached, so nothing was stopped: ${messageOf(error)}`);
     }

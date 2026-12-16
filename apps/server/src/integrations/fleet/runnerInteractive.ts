@@ -14,6 +14,7 @@ import {
   resumeArgv,
   taskLabel,
   taskNumberValue,
+  type CarriedTask,
   type ConnectMachineT3Result,
   type MachineSessionOpened,
   type MachineSessionOptions,
@@ -21,6 +22,8 @@ import {
   type MachineT3Status,
   type T3Access,
   type T3IntegrationStatus,
+  type TaskLink,
+  type TaskSummary,
 } from "@repo/contracts";
 import { createWorktree } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
@@ -120,6 +123,8 @@ export function createRunnerInteractive(deps: {
     | "projectLaunchOptions"
     | "startThread"
     | "launchTaskThread"
+    | "startCarriedThread"
+    | "launchCarriedThread"
     | "sendToThread"
     | "status"
     | "connect"
@@ -169,6 +174,17 @@ export function createRunnerInteractive(deps: {
     return s.tasks.summary(taskId);
   };
 
+  /** The task a request is for: the one it carries, else this machine's copy, which it must hold. */
+  const taskFor = (taskId: string, carried: CarriedTask | undefined): TaskSummary =>
+    carried ? deps.services().workingCopies.carried(carried) : held(taskId);
+
+  /** One of the task's links, from what Cortex sent of it or from this machine's copy. */
+  const linkOf = (taskId: string, linkId: string, carried: CarriedTask | undefined): TaskLink | null => {
+    if (carried) return carried.task.links.find((l) => l.id === linkId) ?? null;
+    const link = deps.services().links.get(linkId);
+    return link.taskId === taskId ? link : null;
+  };
+
   const detachedHost = (): DetachedHost => {
     if (!deps.detached || !deps.mcpUrl) {
       throw new AppError("VALIDATION", `${deps.machine().name} can't start a session by itself`);
@@ -207,20 +223,24 @@ export function createRunnerInteractive(deps: {
           ...(request.choice ? { choice: request.choice } : {}),
         });
       }
-      held(request.taskId);
+      const task = taskFor(request.taskId, request.carried);
       switch (request.op) {
         case "options":
-          return deps.t3.launchOptions(request.taskId, request.choice);
+          if (!request.carried) return deps.t3.launchOptions(request.taskId, request.choice);
+          return deps.t3.projectLaunchOptions(task.projectId, {
+            task: { labels: task.labels, suggestedModel: task.suggestedModel },
+            ...(request.choice ? { choice: request.choice } : {}),
+          });
         case "start": {
           // A thread from origin's copy of a branch (a task moved here, #234): fetched first, as a worktree the
           // board's sessions make here is, so it starts from what the machine it came from pushed.
           const workspace = request.input.workspace;
           if (workspace.mode === "new_worktree" && workspace.baseRef?.startsWith("origin/")) {
-            const root = deps
-              .services()
-              .projects.get(deps.services().tasks.summary(request.taskId).projectId).workspaceRoot;
+            const root = deps.services().projects.get(task.projectId).workspaceRoot;
             if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
           }
+          // A Cortex's task: the thread goes back, and Cortex links it.
+          if (request.carried) return deps.t3.startCarriedThread(task, request.input);
           return deps.t3.startThread(request.taskId, request.input, request.actor);
         }
         case "launch": {
@@ -229,15 +249,13 @@ export function createRunnerInteractive(deps: {
             throw new AppError("VALIDATION", "A thread started without the dialog makes its own new worktree");
           }
           // The board built the choice from its own settings and the hand-off; this machine only carries it out.
-          return deps.t3.launchTaskThread(
-            request.taskId,
-            { ...input, ...(workspace ? { workspace } : {}) },
-            request.actor,
-          );
+          const launch = { ...input, ...(workspace ? { workspace } : {}) };
+          if (request.carried) return deps.t3.launchCarriedThread(task, launch);
+          return deps.t3.launchTaskThread(request.taskId, launch, request.actor);
         }
         case "message": {
-          const link = deps.services().links.get(request.linkId);
-          if (link.kind !== "t3_thread" || link.taskId !== request.taskId) {
+          const link = linkOf(request.taskId, request.linkId, request.carried);
+          if (link?.kind !== "t3_thread") {
             throw new AppError("NOT_FOUND", "That thread isn't linked to this task");
           }
           await deps.t3.sendToThread(link, request.text, request.commandId);
@@ -268,7 +286,7 @@ export function createRunnerInteractive(deps: {
 
     async session(raw) {
       const request = MachineSessionRequest.parse(raw);
-      const task = held(request.taskId);
+      const task = taskFor(request.taskId, request.carried);
       const s = deps.services();
       const { start } = request;
       if (start && !request.tmux) throw new AppError("VALIDATION", "A session started here needs its tmux session");
@@ -300,23 +318,21 @@ export function createRunnerInteractive(deps: {
         }
       }
       // Linked here, on this machine's copy, so the link says where the session's files are; the board gets it
-      // through the change log. A CLI that picks its own id links itself, as on a board.
-      const linkId = request.sessionId
-        ? s.links.add(
-            task.id,
-            {
-              agentSession: {
-                harness: request.harness,
-                sessionId: request.sessionId,
-                cwd,
-                machine: deps.machine(),
-                ...(request.tmux ? { tmux: request.tmux } : {}),
-              },
-              label: request.label,
-            },
-            request.actor,
-          ).id
+      // through the change log. A Cortex's task has no copy here: the session goes back, and Cortex links it. A CLI that
+      // picks its own id links itself, as on a board.
+      const session: AgentSessionRef | null = request.sessionId
+        ? {
+            harness: request.harness,
+            sessionId: request.sessionId,
+            cwd,
+            machine: deps.machine(),
+            ...(request.tmux ? { tmux: request.tmux } : {}),
+          }
         : null;
+      const linkId =
+        session && !request.carried
+          ? s.links.add(task.id, { agentSession: session, label: request.label }, request.actor).id
+          : null;
       if (!request.sessionId && request.tmux) {
         awaiting.set(request.tmux, {
           tmux: request.tmux,
@@ -358,7 +374,7 @@ export function createRunnerInteractive(deps: {
         }
         logInfo(console, "sessions", `started ${request.harness} for ${taskLabel(task)} in tmux ${request.tmux}`);
       }
-      return { cwd, branch, linkId };
+      return { cwd, branch, linkId, ...(request.carried ? { session } : {}) };
     },
 
     async detached(raw) {
@@ -381,9 +397,9 @@ export function createRunnerInteractive(deps: {
           clis: cliStatuses(host, found),
         };
       }
-      held(request.taskId);
-      const link = s.links.get(request.linkId);
-      if (link.kind !== "agent_session" || link.taskId !== request.taskId) {
+      taskFor(request.taskId, request.carried);
+      const link = linkOf(request.taskId, request.linkId, request.carried);
+      if (link?.kind !== "agent_session") {
         throw new AppError("NOT_FOUND", "That session isn't linked to this task");
       }
       const parsed = AgentSessionRef.safeParse(link.ref);

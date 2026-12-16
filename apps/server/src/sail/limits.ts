@@ -128,7 +128,7 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
     const run = s.sail
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
-    if (run?.machine?.id !== machineId) return false;
+    if (!run || s.sail.workedOn(run) !== machineId) return false;
     // The board polls none of a machine's threads: the machine sends a thread's snapshot only when it changes, stamped
     // with the task's last change. So the copy here is the machine's latest word as of the board's read, however long
     // ago the task was stamped, and a busy thread on one long step keeps its slot as it does on the machine.

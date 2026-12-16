@@ -1,6 +1,9 @@
 import {
   BRAND,
   BridgeReply,
+  CarriedTaskBody,
+  CleanTaskRequest,
+  type CleanedTask,
   CONNECTION_PATH,
   ChangesQuery,
   HandOverRequest,
@@ -24,6 +27,9 @@ import {
   FLEET_JOBS_PATH,
   FLEET_SETTINGS_PATH,
   FLEET_TRANSCRIPT_PATH,
+  fleetLinkStatusPath,
+  LinkStatusRequest,
+  type LinkStatusReply,
   FLEET_T3_PATH,
   FLEET_T3_CONNECT_PATH,
   FLEET_SESSIONS_PATH,
@@ -113,7 +119,6 @@ export const CAPABILITIES: MachineCapability[] = [
   "boards",
   "manageBoards",
   "goAhead",
-  "passThrough",
 ];
 
 /**
@@ -385,16 +390,32 @@ export function registerFleetApiRoutes(
     `${FLEET_TASKS_PATH}/:id/stop`,
     handle(async (c) => {
       const id = idParam(c);
-      if (copies.role(id) !== "held") throw new AppError("NOT_FOUND", "This machine doesn't hold that task");
+      // A task Cortex runs here comes with the stop (ADR 0042): there is no copy of it.
+      const { carried } = await parseBody(c, CarriedTaskBody);
+      if (!carried && copies.role(id) !== "held")
+        throw new AppError("NOT_FOUND", "This machine doesn't hold that task");
+      const reason = "it was stopped from the board";
       return c.json(
-        (await integrations.runnerHost.stopper.stop(id, "it was stopped from the board")) satisfies StoppedWork,
+        (await integrations.runnerHost.stopper.stop(id, reason, carried?.task.links)) satisfies StoppedWork,
       );
     }),
   );
   // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up), and taking that back.
   app.post(
     `${FLEET_TASKS_PATH}/:id/give-up`,
-    handle(async (c) => c.json((await integrations.runnerHost.release.giveUp(idParam(c))) satisfies GaveUp)),
+    handle(async (c) => {
+      const { carried } = await parseBody(c, CarriedTaskBody);
+      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried)) satisfies GaveUp);
+    }),
+  );
+  // Cortex done with a task here (ADR 0042): the worktrees made for it that hold nothing to lose go.
+  app.post(
+    `${FLEET_TASKS_PATH}/:id/clean`,
+    handle(async (c) => {
+      const request = await parseBody(c, CleanTaskRequest);
+      if (request.carried.task.id !== idParam(c)) throw new AppError("VALIDATION", "The task isn't the one named");
+      return c.json((await integrations.runnerHost.release.clean(request)) satisfies CleanedTask);
+    }),
   );
   app.delete(
     `${FLEET_TASKS_PATH}/:id/give-up`,
@@ -612,6 +633,15 @@ export function registerFleetApiRoutes(
       return c.json(await integrations.readSessionTranscript({ sessionId, cwd }, offset));
     }),
   );
+  // Cortex asking how the sessions and threads started here for its tasks are doing (ADR 0042), read only, as this
+  // machine's own pollers read them.
+  app.post(
+    fleetLinkStatusPath,
+    handle(async (c) => {
+      const request = await parseBody(c, LinkStatusRequest);
+      return c.json((await integrations.linkStatus(request)) satisfies LinkStatusReply);
+    }),
+  );
   // The board acting in this machine's T3 Code for a task held here; the body is checked by the handler.
   app.post(
     FLEET_T3_PATH,
@@ -636,7 +666,8 @@ export function registerFleetApiRoutes(
     FLEET_DETACHED_SESSIONS_PATH,
     handle(async (c) => c.json(await integrations.runnerHost.interactive.detached(await c.req.json()))),
   );
-  // One of a held task's pasted images, so the paths in the board's prompts resolve here.
+  // One of a held task's pasted images, so the paths in the board's prompts resolve here. With no task, one pasted into a
+  // launch for a Cortex task, which has no copy here (ADR 0042).
   app.put(
     `${FLEET_ATTACHMENTS_PATH}/:id`,
     bodyLimit({
@@ -646,11 +677,11 @@ export function registerFleetApiRoutes(
     handle(async (c) => {
       const { taskId, filename } = parseQuery(
         c,
-        z.object({ taskId: z.string().min(1), filename: z.string().max(200) }),
+        z.object({ taskId: z.string().min(1).optional(), filename: z.string().max(200) }),
       );
       services.attachments.adopt({
         id: idParam(c),
-        taskId,
+        taskId: taskId ?? null,
         filename,
         mime: (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase(),
         bytes: new Uint8Array(await c.req.arrayBuffer()),

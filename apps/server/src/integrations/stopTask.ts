@@ -25,8 +25,11 @@ export interface TaskStopper {
     what: "command" | "script",
     inner: (request: R) => Promise<T>,
   ): (request: R) => Promise<T>;
-  /** Stops what works on the task here. Never throws: what it couldn't stop is in `left`, as a short phrase each. */
-  stop(taskId: string, reason: string): Promise<StoppedWork>;
+  /**
+   * Stops what works on the task here. Never throws: what it couldn't stop is in `left`, as a short phrase each. `links`
+   * are the task's for one this machine has no copy of (ADR 0042), as Cortex sent them.
+   */
+  stop(taskId: string, reason: string, links?: readonly TaskLink[]): Promise<StoppedWork>;
 }
 
 export function createTaskStopper(deps: {
@@ -59,8 +62,8 @@ export function createTaskStopper(deps: {
     }
   };
 
-  const stopThreads = async (taskId: string, reason: string, out: StoppedWork): Promise<void> => {
-    for (const link of linksOf(taskId)) {
+  const stopThreads = async (links: readonly TaskLink[], reason: string, out: StoppedWork): Promise<void> => {
+    for (const link of links) {
       if (link.kind !== "t3_thread" || !deps.ownThread(link)) continue;
       const name = `the T3 Code thread "${link.snapshot?.title ?? link.ref.threadId}"`;
       try {
@@ -74,9 +77,9 @@ export function createTaskStopper(deps: {
     }
   };
 
-  const stopSessions = async (taskId: string, out: StoppedWork): Promise<void> => {
+  const stopSessions = async (links: readonly TaskLink[], out: StoppedWork): Promise<void> => {
     const root = canonicalPath(deps.worktreesDir);
-    for (const link of linksOf(taskId)) {
+    for (const link of links) {
       if (link.kind !== "agent_session") continue;
       if (link.ref.machine && link.ref.machine.id !== deps.instanceId) continue;
       const name = `the ${AGENT_HARNESSES[link.ref.harness].label} session in ${link.ref.cwd}`;
@@ -127,7 +130,8 @@ export function createTaskStopper(deps: {
   return {
     runner: (inner) => ({
       async start(request, update) {
-        const { taskId } = request.run;
+        // A task Cortex sent with the run has no copy here, and the run none of its own (ADR 0042).
+        const taskId = request.carriedTask?.id ?? request.run.taskId;
         if (!taskId) return inner.start(request, update);
         return stoppable(taskId, request.label ?? request.run.automation, async (signal) => {
           const result = await inner.start(
@@ -139,7 +143,11 @@ export function createTaskStopper(deps: {
             update,
           );
           // Its thread started while it was being stopped.
-          if (signal.aborted) await stopThreads(taskId, messageOf(signal.reason), { stopped: [], left: [] });
+          if (signal.aborted)
+            await stopThreads(linksOf(taskId), messageOf(signal.reason), {
+              stopped: [],
+              left: [],
+            });
           return result;
         });
       },
@@ -153,7 +161,7 @@ export function createTaskStopper(deps: {
       );
     },
 
-    async stop(taskId, reason) {
+    async stop(taskId, reason, links) {
       const out: StoppedWork = { stopped: [], left: [] };
       const runs = [...(going.get(taskId) ?? [])];
       for (const run of runs) run.controller.abort(new RunAbandonedError(reason));
@@ -169,8 +177,8 @@ export function createTaskStopper(deps: {
         }),
       );
       // After the runs: a thread one of them was starting is linked by now.
-      await stopThreads(taskId, reason, out);
-      await stopSessions(taskId, out);
+      await stopThreads(links ?? linksOf(taskId), reason, out);
+      await stopSessions(links ?? linksOf(taskId), out);
       const { tasks } = deps.services();
       let label = taskId;
       try {

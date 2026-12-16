@@ -186,14 +186,14 @@ const machineCalls = new WeakMap<Request, { name: string; passedOn: PassedOnCall
 
 /**
  * Runs a tool for a machine's agent. A runner of a Cortex (ADR 0042) passes every call on, which runs as any call from
- * that machine's credential: every tool, as `<agent> on <machine>`, its approvals the machine's. A runner that holds
- * copies of a board's tasks passes on only reads of the tasks it doesn't hold, and what a run sent to it may change
+ * that machine's credential: every tool, as `<agent> on <machine>`, its approvals the machine's. A runner of a board on
+ * a computer holds copies of its tasks: it passes on only reads of the tasks it doesn't hold, and what a run sent to it may change
  * (fleet.md#tools-on-a-machine); anything else is refused.
  */
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
   return async ({ name, arguments: args, actor, files, tmux, origins }, machineId) => {
     const record = ctx.services.fleet.list().find((m) => m.id === machineId);
-    const passesOn = ctx.config.role === "cortex" && ctx.integrations.fleet.can(machineId, "passThrough") === true;
+    const passesOn = ctx.config.role === "cortex";
     const changes = passesOn || SENT_TASK_TOOLS.has(name);
     if (passesOn) {
       if (!record) return { text: "CONFLICT: This board doesn't have that machine any more", isError: true };

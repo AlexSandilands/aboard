@@ -214,7 +214,10 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
     },
 
     stopFor(taskId, reason) {
-      const going = [...jobs.values()].filter((j) => j.state === "running" && j.taskId === taskId && j.kind !== "run");
+      // A run is stopped as one (stopTask.ts), which says what it was.
+      const going = [...jobs.values()].filter(
+        (j) => j.state === "running" && j.taskId === taskId && j.kind !== "run" && j.kind !== "project-run",
+      );
       for (const job of going) job.controller.abort(new JobCancelledError(reason));
       return going.map((job) => job.kind);
     },
