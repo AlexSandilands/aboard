@@ -167,6 +167,11 @@ export const CortexMoveStatus = z.object({
   why: z.string().nullable(),
   /** A migration's checkouts on this computer's runner that Cortex couldn't set, each in a sentence. */
   checkouts: z.array(z.string()).default([]),
+  /**
+   * A migration's: where other machines reach Cortex, for the join it tells them about. Null when it answers on its own
+   * computer only.
+   */
+  machineUrl: z.string().nullable().default(null),
 });
 export type CortexMoveStatus = z.infer<typeof CortexMoveStatus>;
 
@@ -430,6 +435,8 @@ export const MigrationView = z.object({
   error: z.string().nullable(),
   /** The owner removed the old copies of the boards that moved. */
   oldRemoved: z.boolean(),
+  /** The archived copies here of boards on Cortex, this migration's and earlier ones': Remove old data deletes them. */
+  oldBoards: z.array(z.string()),
   startedAt: z.string(),
   updatedAt: z.string(),
 });

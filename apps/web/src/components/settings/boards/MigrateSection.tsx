@@ -415,7 +415,7 @@ function MigrationProgress({ migration, allowUrl }: { migration: MigrationView; 
         open={removing}
         onOpenChange={setRemoving}
         title="Remove the old boards?"
-        description={`Deletes the archived copies here of ${moved.map((b) => b.boardName ?? "a board").join(", ")}, with their images. The boards on Cortex stay as they are. This can't be undone.`}
+        description={`Deletes the archived copies here of ${migration.oldBoards.join(", ")}, with their images. The boards on Cortex stay as they are. This can't be undone.`}
         confirmLabel="Remove"
         onConfirm={() => remove.mutate()}
       />

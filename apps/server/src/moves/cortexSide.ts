@@ -21,6 +21,7 @@ import {
 import type { BoardHost } from "../boards/host.ts";
 import type { MoveRecord } from "../db/repos/moves.ts";
 import { AppError } from "../errors.ts";
+import { joinAddressOf } from "../http/addresses.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { assertCloudDump, upgradeDump, upgradeMigration } from "../services/backup/restore.ts";
 import { moveRefusals } from "./checks.ts";
@@ -136,6 +137,11 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
     return next;
   };
   const fresh = (move: MoveRecord): MoveRecord => store.moves.get(move.id) ?? move;
+  /** Where another computer gets an answer from this Cortex, as its Add machine shows it. */
+  const machineUrl = (): string | null => {
+    const address = joinAddressOf(host.config);
+    return address.listens ? address.url : null;
+  };
   const parts = (move: MoveRecord) => partsDir(host.config.homeDir, move.id);
   const requireState = (move: MoveRecord, ...states: CortexMoveState[]): void => {
     if (states.includes(move.state as CortexMoveState)) return;
@@ -175,7 +181,7 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       if (seen.has(id)) continue;
       seen.add(id);
       if (!machineId) {
-        notes.push(`${folder}: this computer's runner isn't one of this server's machines yet`);
+        notes.push(`${folder}: this computer's runner isn't one of Cortex's machines yet`);
         continue;
       }
       try {
@@ -279,6 +285,7 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
         board: record && listed ? { id: record.id, name: record.name, color: record.color, path: listed.path } : null,
         why: data.why ?? null,
         checkouts: data.checkouts ?? [],
+        machineUrl: data.kind === "migration" ? machineUrl() : null,
       };
     },
 

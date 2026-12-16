@@ -83,6 +83,8 @@ interface ComputerData {
   madeBoard?: { name: string; path: string } | null;
   /** A migration's checkouts Cortex couldn't set, as it said. */
   checkouts?: string[];
+  /** A migration's: where other machines reach Cortex, as it said at the commit. */
+  machineUrl?: string | null;
   dismissed?: boolean;
   /** Absent before migrations: a `move`. */
   kind?: MoveKind;
@@ -489,6 +491,7 @@ export function createComputerMoves(
           oldNote,
           madeBoard,
           checkouts: status.checkouts,
+          machineUrl: status.machineUrl,
           progress: null,
           error: null,
           // A migration still asks Cortex for the machines' join codes with it; the migration clears it once they joined.

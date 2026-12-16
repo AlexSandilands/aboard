@@ -23,6 +23,7 @@ const migration = (over: Partial<MigrationView> = {}): MigrationView => ({
   machines: [],
   error: null,
   oldRemoved: false,
+  oldBoards: [],
   startedAt: "",
   updatedAt: "",
   ...over,
@@ -61,13 +62,19 @@ describe("migrationActions", () => {
 
   it("once done, removes the old copies once, and points the machines not reached again", () => {
     const unreached = { id: "x", name: "x", state: "unreached", why: null, command: "c" } as const;
-    const done = migration({ stage: "done", boards: [move("done")], machines: [unreached] });
+    const done = migration({ stage: "done", boards: [move("done")], machines: [unreached], oldBoards: ["Main"] });
     expect(migrationActions(done)).toMatchObject({ removeOld: true, machinesAgain: true, dismiss: true });
-    expect(migrationActions({ ...done, oldRemoved: true }).removeOld).toBe(false);
+    expect(migrationActions({ ...done, oldBoards: [] }).removeOld).toBe(false);
     expect(migrationActions(migration({ stage: "cancelled", boards: [move("cancelled")] }))).toMatchObject({
       removeOld: false,
       dismiss: true,
     });
+  });
+
+  it("removes the old copies of boards that moved before a migration ended otherwise, but not while it runs", () => {
+    const failed = migration({ stage: "failed", boards: [move("done"), move("failed")], oldBoards: ["Main"] });
+    expect(migrationActions(failed)).toMatchObject({ removeOld: true, machinesAgain: false });
+    expect(migrationActions({ ...failed, stage: "moving" }).removeOld).toBe(false);
   });
 });
 

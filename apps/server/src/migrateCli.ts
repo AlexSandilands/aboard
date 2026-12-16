@@ -126,7 +126,7 @@ function printResult(migration: View, deps: MigrateDeps): void {
       deps.out(`  Choose this folder again on Cortex, on this computer's machine under Projects: ${line}`);
   }
   for (const machine of migration.machines) deps.out(migratedMachineLine(machine));
-  if (migration.stage === "done" && !migration.oldRemoved) {
+  if (isMigrationOver(migration.stage) && migration.oldBoards.length > 0) {
     deps.out(
       `The old boards stay here, archived and read-only, in ${deps.boardHome}. Once you have checked them on Cortex: ` +
         `\`${SERVER_LAUNCHER_NAME} migrate remove-old\`.`,

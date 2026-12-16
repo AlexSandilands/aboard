@@ -170,16 +170,22 @@ Running work still refuses, per board, before anything starts.
 
 Once every board is on Cortex, the old server asks Cortex for a join code (`POST /moves/<id>/join-code`, with a
 committed move's key, kept for this until the migration is dismissed or the old data removed) for each machine it had,
-and sends it with Cortex's address over the machine's connection (`POST /fleet/join-server`). The machine joins as it
-would with `connect`, writes its connection file and revokes the old server's credentials. Its state is `joined`,
-`already` (it was Cortex's), `own` (this server's own runner), or `unreached` / `refused`, with the command to run on it.
+and sends it with Cortex's address over the machine's connection (`POST /fleet/join-server`). The address is the one
+Cortex gives machines (`machineUrl` in its commit answer: its public address, or its tailnet one when it listens beyond
+this computer), else the one the owner typed; one of this computer's own (loopback) is no use to another machine, so
+then none is pointed and each is listed with how to open Cortex up. The machine joins as it would with `connect`,
+writes its connection file and revokes the old server's credentials. Its state is `joined`, `already` (it was
+Cortex's), `own` (this server's own runner), or `unreached` / `refused`, with the command to run on it. Machines that
+joined in an earlier migration are carried into the next one as they were and aren't tried again. Cortex makes these
+codes for a day after the commit only: after that it refuses, and the owner adds machines in Machines.
 While a migration is under way or done and not dismissed, its archived boards still let machines connect
 (`keepsMachines`), so they can be reached.
 
 ### When it fails
 
 A board that fails or is cancelled ends the migration: the boards after it are cancelled with Cortex and run here again,
-as a failed move's board does. The boards before it stay on Cortex, and the error says how many. A restart picks the
+as a failed move's board does. The boards before it stay on Cortex, and the error says how many; **Remove old data…**
+removes their old copies all the same (`oldBoards` lists them, this migration's and earlier ones'). A restart picks the
 migration up where it was (`resume`): the board under way carries on, and the boards after it, which have changed nothing
 yet, wait their turn rather than starting with the restart.
 

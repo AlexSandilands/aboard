@@ -85,6 +85,74 @@ function history(ctx: MovingContext, taskId: string, projectId: string) {
     );
 }
 
+/** Where the tests' Cortex says machines reach it; it really answers on this computer only. */
+const TAILNET_CORTEX = "http://100.64.0.9:4319";
+
+/** The computer's calls to Cortex, with Cortex's commit giving `machineUrl` as the address machines reach it at. */
+const facing =
+  (machineUrl: string): typeof fetch =>
+  async (input, init) => {
+    const res = await fetch(input, init);
+    const url = input instanceof Request ? input.url : String(input);
+    if (!res.ok || !url.endsWith("/commit")) return res;
+    return Response.json({ ...((await res.json()) as object), machineUrl });
+  };
+
+/**
+ * Two machines on the computer's board, engine connected and answering and laptop not. The board is opened again as it
+ * is archived, so each context the migration reaches it by is given the same fleet.
+ */
+function withMachines(home: BoardsServer) {
+  const ctx = home.host.moving.contextOf(home.host.defaultId())!;
+  const engine = ctx.services.fleet.add({
+    instanceId: "i-engine",
+    name: "engine",
+    routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+  });
+  const laptop = ctx.services.fleet.add({
+    instanceId: "i-laptop",
+    name: "laptop",
+    routes: [{ kind: "direct", url: "http://100.64.0.2:4318" }],
+  });
+  const told: unknown[] = [];
+  let reachable = new Set([engine.id]);
+  const patched = new WeakSet<object>();
+  const patch = (board: MovingContext): MovingContext => {
+    const fleet = board.integrations.fleet;
+    if (patched.has(fleet)) return board;
+    patched.add(fleet);
+    const listed = fleet.list.bind(fleet);
+    vi.spyOn(fleet, "list").mockImplementation(() => {
+      const list = listed();
+      return {
+        ...list,
+        machines: list.machines.map((m) => ({ ...m, connection: reachable.has(m.id) ? "connected" : m.connection })),
+      };
+    });
+    vi.spyOn(fleet, "request").mockImplementation(async (machineId, path, init) => {
+      if (!reachable.has(machineId) || path !== FLEET_JOIN_SERVER_PATH) throw new Error("not connected");
+      told.push(JSON.parse(init?.body as string));
+      return Response.json({ already: false });
+    });
+    return board;
+  };
+  const contextOf = home.host.moving.contextOf.bind(home.host.moving);
+  vi.spyOn(home.host.moving, "contextOf").mockImplementation((id) => {
+    const board = contextOf(id);
+    return board ? patch(board) : board;
+  });
+  const contexts = home.host.contexts.bind(home.host);
+  vi.spyOn(home.host, "contexts").mockImplementation(() => contexts().map(patch));
+  return {
+    engine,
+    laptop,
+    told,
+    reach: (...ids: string[]) => {
+      reachable = new Set(ids);
+    },
+  };
+}
+
 describe("migrating a computer's boards into Cortex", () => {
   it("moves every board with its history, renumbers machine numbers and combines projects of one repository", async () => {
     const [home, cloud] = await Promise.all([computer({ moveRunners: () => ["runner-of-home"] }), cortex()]);
@@ -196,51 +264,12 @@ describe("migrating a computer's boards into Cortex", () => {
     expect(new Set(numbers).size).toBe(numbers.length);
   });
 
-  it("re-points a connected machine, and gives the command for one that isn't", async () => {
-    const [home, cloud] = await Promise.all([computer(), cortex()]);
+  it("re-points a connected machine at Cortex's address for machines, and gives the command for one that isn't", async () => {
+    const [home, cloud] = await Promise.all([computer({ moveFetch: facing(TAILNET_CORTEX) }), cortex()]);
     await seed(home);
-    const ctx = home.host.moving.contextOf(home.host.defaultId())!;
-    const engine = ctx.services.fleet.add({
-      instanceId: "i-engine",
-      name: "engine",
-      routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
-    });
-    const laptop = ctx.services.fleet.add({
-      instanceId: "i-laptop",
-      name: "laptop",
-      routes: [{ kind: "direct", url: "http://100.64.0.2:4318" }],
-    });
-    // The engine is connected and answers; the laptop isn't. The board is opened again as it is archived, so each
-    // context the migration reaches it by is given the same fleet.
-    const told: unknown[] = [];
-    let reachable = new Set([engine.id]);
-    const patched = new WeakSet<object>();
-    const patch = (board: MovingContext): MovingContext => {
-      const fleet = board.integrations.fleet;
-      if (patched.has(fleet)) return board;
-      patched.add(fleet);
-      const listed = fleet.list.bind(fleet);
-      vi.spyOn(fleet, "list").mockImplementation(() => {
-        const list = listed();
-        return {
-          ...list,
-          machines: list.machines.map((m) => ({ ...m, connection: reachable.has(m.id) ? "connected" : m.connection })),
-        };
-      });
-      vi.spyOn(fleet, "request").mockImplementation(async (machineId, path, init) => {
-        if (!reachable.has(machineId) || path !== FLEET_JOIN_SERVER_PATH) throw new Error("not connected");
-        told.push(JSON.parse(init?.body as string));
-        return Response.json({ already: false });
-      });
-      return board;
-    };
-    const contextOf = home.host.moving.contextOf.bind(home.host.moving);
-    vi.spyOn(home.host.moving, "contextOf").mockImplementation((id) => {
-      const board = contextOf(id);
-      return board ? patch(board) : board;
-    });
-    const contexts = home.host.contexts.bind(home.host);
-    vi.spyOn(home.host, "contexts").mockImplementation(() => contexts().map(patch));
+    const later = await home.add("Later");
+    expect((await home.request(`${BOARDS_PATH}/${later.id}/archive`, { method: "POST" })).status).toBe(200);
+    const machines = withMachines(home);
 
     const preview = await home.json<MigrationPreview>(`${LOCAL_MIGRATION_PATH}/preview`);
     expect(preview.machines.map((m) => [m.name, m.reach])).toEqual([
@@ -251,20 +280,65 @@ describe("migrating a computer's boards into Cortex", () => {
     expect(migration.stage).toBe("done");
     expect(migration.machines.map((m) => [m.name, m.state, m.command])).toEqual([
       ["engine", "joined", null],
-      ["laptop", "unreached", expect.stringContaining(`connect ${cloud.server.url} <code>`)],
+      ["laptop", "unreached", expect.stringContaining(`connect ${TAILNET_CORTEX} <code>`)],
     ]);
-    // The engine was given Cortex's address and a join code of the board that moved there.
-    expect(told).toEqual([{ url: cloud.server.url, code: expect.any(String) }]);
+    // The engine was given the address Cortex gives machines, not the one this computer reaches it at, and a join code
+    // of the board that moved there.
+    expect(machines.told).toEqual([{ url: TAILNET_CORTEX, code: expect.any(String) }]);
 
     // The owner connects the laptop later and asks again: only it is tried, and the engine stays joined.
-    told.length = 0;
-    reachable = new Set([engine.id, laptop.id]);
+    machines.told.length = 0;
+    machines.reach(machines.engine.id, machines.laptop.id);
     const again = await home.json<MigrationView>(`${LOCAL_MIGRATION_PATH}/machines`, { method: "POST" });
     expect(again.machines.map((m) => [m.name, m.state])).toEqual([
       ["engine", "joined"],
       ["laptop", "joined"],
     ]);
-    expect(told).toEqual([{ url: cloud.server.url, code: expect.any(String) }]);
+    expect(machines.told).toEqual([{ url: TAILNET_CORTEX, code: expect.any(String) }]);
+
+    // A board turned back on comes in a migration of its own, which leaves the machines already on Cortex as they are.
+    machines.told.length = 0;
+    machines.reach();
+    expect((await home.request(`${BOARDS_PATH}/${later.id}/restore`, { method: "POST" })).status).toBe(200);
+    const second = await migrate(home, cloud);
+    expect(second.machines.map((m) => [m.name, m.state])).toEqual([
+      ["engine", "joined"],
+      ["laptop", "joined"],
+    ]);
+    expect(machines.told).toEqual([]);
+  });
+
+  it("tells the owner when Cortex's day to point machines is over", async () => {
+    const [home, cloud] = await Promise.all([computer({ moveFetch: facing(TAILNET_CORTEX) }), cortex()]);
+    await seed(home);
+    const machines = withMachines(home);
+    await migrate(home, cloud);
+    for (const move of cloud.host.store.moves.all("cortex")) {
+      cloud.host.store.moves.put({
+        ...move,
+        data: { ...move.data, pointUntil: new Date(Date.now() - 1).toISOString() },
+      });
+    }
+    machines.reach(machines.laptop.id);
+    const again = await home.json<MigrationView>(`${LOCAL_MIGRATION_PATH}/machines`, { method: "POST" });
+    expect(again.machines.find((m) => m.name === "laptop")?.why).toContain(
+      "The migration's day to point machines is over. Add them in Machines with a code.",
+    );
+  });
+
+  it("points no machine at a Cortex that answers on this computer only, and says how to open it up", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    await seed(home);
+    const machines = withMachines(home);
+    const migration = await migrate(home, cloud);
+    expect(migration.stage).toBe("done");
+    expect(migration.machines.map((m) => [m.name, m.state])).toEqual([
+      ["engine", "unreached"],
+      ["laptop", "unreached"],
+    ]);
+    expect(migration.machines[0]!.why).toContain("_BIND=private");
+    expect(migration.machines[0]!.command).toContain("connect <Cortex's address> <code>");
+    expect(machines.told).toEqual([]);
   });
 
   it("moves the boards one after the other when the server starts again mid-way", async () => {
@@ -364,6 +438,10 @@ describe("migrating a computer's boards into Cortex", () => {
       ["Side", "open"],
     ]);
     expect(arrived(cloud).size).toBe(1);
+    // Main is on Cortex all the same, so its old copy can go.
+    expect(migration.oldBoards).toEqual(["Main"]);
+    await home.json<MigrationView>(`${LOCAL_MIGRATION_PATH}/remove-old`, { method: "POST" });
+    expect((await home.list()).map((b) => b.name)).not.toContain("Main");
   });
 
   it("turns every board here back on when the owner cancels, and Cortex keeps none of them", async () => {
@@ -414,8 +492,9 @@ describe("migrating a computer's boards into Cortex", () => {
     expect(early.status).toBe(409);
     await migrate(home, cloud);
     expect((await home.list()).map((b) => b.state)).toEqual(["archived"]);
+    expect((await current(home)).oldBoards).toEqual(["Main"]);
     const removed = await home.json<MigrationView>(`${LOCAL_MIGRATION_PATH}/remove-old`, { method: "POST" });
-    expect(removed.oldRemoved).toBe(true);
+    expect([removed.oldRemoved, removed.oldBoards]).toEqual([true, []]);
     // The moved board is gone; an empty board takes its place, as deleting a moved board leaves.
     expect((await home.list()).map((b) => [b.state, b.moved ?? null])).toEqual([["open", null]]);
     expect(arrived(cloud).size).toBe(1);

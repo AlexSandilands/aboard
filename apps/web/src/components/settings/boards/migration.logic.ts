@@ -50,7 +50,7 @@ export interface MigrationActions {
 
 /** What the owner can do with the migration now. A board being put on Cortex's list can only finish. */
 export function migrationActions(
-  migration: Pick<MigrationView, "stage" | "boards" | "machines" | "oldRemoved">,
+  migration: Pick<MigrationView, "stage" | "boards" | "machines" | "oldBoards">,
 ): MigrationActions {
   const going = migration.boards.find((b) => b.stage !== "done" && b.stage !== "failed" && b.stage !== "cancelled");
   const done = migration.stage === "done";
@@ -61,7 +61,8 @@ export function migrationActions(
       migration.stage === "allowing" ||
       (migration.stage === "moving" && going?.stage !== "committing" && going?.stage !== "finishing"),
     machinesAgain: done && migration.machines.some((m) => m.state === "unreached" || m.state === "refused"),
-    removeOld: done && !migration.oldRemoved && migration.boards.some((b) => b.stage === "done"),
+    // Boards that moved before a failure, or in an earlier migration, leave old copies all the same.
+    removeOld: isMigrationOver(migration.stage) && migration.oldBoards.length > 0,
     dismiss: isMigrationOver(migration.stage),
   };
 }
