@@ -1447,7 +1447,9 @@ such choice: it refuses `any` (VALIDATION), and its epics have no Run on.
 - **What it picks** (`pickMachine` in `packages/contracts/src/machinePick.ts`). The candidates are the board's machines
   that could take a pinned task now: ready by [`machineWait`](#waiting-for-a-machine), with the project set up, a free
   slot by `machineRoom` and by what the machine said of itself, and the `goAhead` capability (an older runner is
-  skipped as "outdated"). What it said counts only its agents at work, so the board takes off it the tasks it handed
+  skipped as "outdated"). For Sail's start, a machine in its quiet hours or past its daily run or spend cap
+  (`machineAgentHold`, by its clock and its runs Cortex counts toward it) is passed over too: Cortex starts the agent
+  there itself. A session the user starts isn't Sail's, so its pick leaves them out (`byHand`). What it said counts only its agents at work, so the board takes off it the tasks it handed
   the machine that haven't started and those it counted out for it this pass (`machineRoomOf`'s `pending`, in
   `integrations/fleet/picking.ts`); otherwise a machine that says one free slot would win every task of a pass. It skips one whose fresh reading has its processor 95% busy or more, or 5% of its memory or
   less free. Of the rest it prefers, in order: always on over often offline; the most free slots; the most spare

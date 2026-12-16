@@ -1053,7 +1053,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         remote: () => remoteWork,
         runGit: overrides.sailGit ?? defaultRunGit,
         inCloud: isCortex,
-        ...(isCortex ? { pick: (taskId: string) => pickFor(deps.services(), fleet, taskId, new Date()) } : {}),
+        // The user's own start: Sail's quiet hours and caps don't hold it.
+        ...(isCortex
+          ? {
+              pick: (taskId: string) =>
+                pickFor(deps.services(), fleet, taskId, new Date(), undefined, { byHand: true }),
+            }
+          : {}),
         ...(overrides.log ? { log: overrides.log } : {}),
       });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.
