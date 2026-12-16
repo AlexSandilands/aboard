@@ -375,8 +375,8 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
   const polls = pollsOf.get(ctx.services) ?? new Map<string, ProjectPoll>();
   pollsOf.set(ctx.services, polls);
   for (const { project, config } of ctx.projects) {
-    // A project with no folder has no repository to read (General): that is its nature, not a failed read.
-    if (config.otherPrs !== true || !project.workspaceRoot) continue;
+    // A project with no folder or address has no repository to read (General): that is its nature, not a failed read.
+    if (config.otherPrs !== true || (!project.workspaceRoot && !project.repository)) continue;
     if (ctx.reviewsOthersIn?.(project.id) === false) continue;
     const settings = otherPrsSettings(config);
     if (settings.authors.size === 0) continue;
@@ -808,8 +808,9 @@ export async function actRepoPr(
       untrustedInput: true,
       outputSchema: REPO_PR_REVIEW_OUTPUT_SCHEMA,
       repo: project.workspaceRoot,
-      // A fork's branch isn't on origin: that review reads through the tools alone.
-      ...(project.workspaceRoot && !item.crossRepository
+      // A fork's branch isn't on origin: that review reads through the tools alone. Sent to a machine, it checks the
+      // branch out in that machine's checkout.
+      ...((project.workspaceRoot || run.sentTo) && !item.crossRepository
         ? { checkout: { branch: item.headRef, tag: `pr${item.number}` }, expectHead: item.headOid }
         : {}),
     });

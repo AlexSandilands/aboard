@@ -15,6 +15,7 @@ import {
   type NotifyInput,
   type ServerRole,
   type T3IntegrationStatus,
+  type RunMachine,
   type WorkWait,
 } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
@@ -106,6 +107,14 @@ export interface ServiceDeps {
     folder(machineId: string, projectId: string): string | null;
     /** Why the machine can't do work without a task in the project now; null when it can. */
     wait(machineId: string, projectId: string, needsAgent: boolean): WorkWait | null;
+    /**
+     * Where a run of work without a task goes now (ADR 0044): the automation's machine in the project, or the task's;
+     * on Any machine, the one picked for it. With why none can take it.
+     */
+    runsOn(
+      work: { automation: string; projectId: string; taskId: string | null },
+      needsAgent: boolean,
+    ): { machine: RunMachine; wait: null } | { machine: null; wait: WorkWait };
   };
   /** Runs custom automations' shell commands; tests swap in a fake. */
   runShell?: RunShell;
@@ -308,26 +317,25 @@ export function createServices(deps: ServiceDeps): Services {
   const repoUrl = createRepoUrls(deps.runGit ?? defaultRunGit);
   const boardVariables = () => settings.get().automationVariables;
   const workPlaces = createWorkPlacesService(core);
-  const placed = (automation: string, projectId: string) => {
-    const { machineId, machineName } = workPlaces.placeOf(automation, projectId);
-    return { id: machineId, name: machineName };
-  };
   /** A cloud server tests a script on the machine the automation would run it on, and for the signed-in owner only. */
   const testOn = (input: { projectId: string; taskId: string | null; automationId: string | null }) => {
     if (!isOwner()) throw new AppError("NEEDS_APPROVAL", "Only the user tests a script, signed in on the board");
     const { projectId } = input;
-    const forTask = input.taskId ? workPlaces.machineForTask(input.taskId) : null;
-    const key = input.automationId ? customAutomationKey(input.automationId) : "";
-    const { id: machineId, name } = forTask ?? placed(key, projectId);
-    if (!machineId) {
-      const { title, repository } = projects.get(projectId);
-      if (repository === null)
+    const automation = input.automationId ? customAutomationKey(input.automationId) : "";
+    const where = deps.heldWork?.runsOn({ automation, projectId, taskId: input.taskId }, false);
+    if (!where) throw new AppError("CONFLICT", "No machine can run the test");
+    if (where.wait) {
+      const { title } = projects.get(projectId);
+      if (where.wait.reason === "no-repository") {
         throw new AppError("CONFLICT", `${title} has no repository, so no machine can run the test`);
-      throw new AppError("CONFLICT", `${CHOOSE_A_MACHINE} for ${title} first: the test runs there`);
+      }
+      if (where.wait.reason === "no-machine") {
+        throw new AppError("CONFLICT", `${CHOOSE_A_MACHINE} for ${title} first: the test runs there`);
+      }
+      throw new AppError("CONFLICT", `The test can't run now: ${where.wait.detail}`);
     }
-    const wait = deps.heldWork?.wait(machineId, projectId, false);
-    if (wait) throw new AppError("CONFLICT", `The test can't run now: ${wait.detail}`);
-    return { machineId, machineName: name!, projectId, folder: deps.heldWork?.folder(machineId, projectId) ?? null };
+    const { id: machineId, name: machineName } = where.machine;
+    return { machineId, machineName, projectId, folder: deps.heldWork?.folder(machineId, projectId) ?? null };
   };
   const customAutomations = createCustomAutomationsService(core, {
     runScript: inCloud ? taskScript : runScriptFile,
@@ -351,6 +359,13 @@ export function createServices(deps: ServiceDeps): Services {
         repoUrl,
         boardVariables,
         folderOn: (machineId, projectId) => deps.heldWork?.folder(machineId, projectId) ?? null,
+        // In the cloud a check script runs on the machine its slot goes to, and waits while none can take it.
+        ...(inCloud && deps.heldWork
+          ? {
+              checkOn: (automation: string, projectId: string) =>
+                deps.heldWork!.runsOn({ automation, projectId, taskId: null }, false).machine,
+            }
+          : {}),
       }),
     ),
   ];
@@ -415,7 +430,6 @@ export function createServices(deps: ServiceDeps): Services {
         }
       : {}),
     notifications,
-    workPlaces,
     services: () => all!,
     // Recurring rules keep their own schedule, and custom automations only act on what happens from now: switching
     // one on, or lifting Pause Sail, doesn't catch up.

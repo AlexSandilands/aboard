@@ -11,6 +11,7 @@ import {
   runHistoryParams,
   RunHistorySearch,
   runsOfPages,
+  runMachineOf,
 } from "./runHistory.logic";
 
 const now = new Date("2026-03-10T12:00:00.000Z");
@@ -155,5 +156,14 @@ describe("automationChoices", () => {
     expect(choices.slice(4).every((c) => c.label.endsWith("(retired)"))).toBe(true);
     // A part whose automation isn't listed still has its runs.
     expect(automationChoices([], parts)[0]).toEqual({ value: "task_sessions", label: "Task sessions" });
+  });
+});
+
+describe("runMachineOf", () => {
+  it("names the machine a run ran on, and how it got there", () => {
+    const attic = { id: "m", name: "attic" };
+    expect(runMachineOf({ machine: attic })).toEqual({ name: "attic", how: "by its own Sail" });
+    expect(runMachineOf({ machine: null, sentTo: attic })).toEqual({ name: "attic", how: "sent there by the board" });
+    expect(runMachineOf({ machine: null, sentTo: null })).toBeNull();
   });
 });

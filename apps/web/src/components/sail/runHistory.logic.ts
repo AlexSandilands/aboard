@@ -188,3 +188,13 @@ export function automationChoices(
       .map(([key, label]) => ({ value: key, label: `${label} (retired)` })),
   ];
 }
+
+/**
+ * The machine a run ran on, and how it got there: a connected machine's own Sail made it, or this server sent it there
+ * (work without a task on a cloud board, ADR 0044). Null for a run made here.
+ */
+export function runMachineOf(run: Pick<SailRun, "machine" | "sentTo">): { name: string; how: string } | null {
+  if (run.machine) return { name: run.machine.name, how: "by its own Sail" };
+  if (run.sentTo) return { name: run.sentTo.name, how: "sent there by the board" };
+  return null;
+}

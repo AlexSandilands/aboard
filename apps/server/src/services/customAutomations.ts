@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  ANY_MACHINE,
   awaitsFirstYes,
   actionScripts,
   AUTOMATION_DRAFT_TTL_DAYS,
@@ -197,6 +198,14 @@ export function createCustomAutomationsService(
       throw new AppError(
         "VALIDATION",
         `${def.name} runs on tasks, so it runs wherever each task is; only a scheduled automation is pinned`,
+      );
+    }
+    // Each run picks its own on a cloud server (ADR 0044); a board on a computer runs it itself or on one machine.
+    if (machineId === ANY_MACHINE) {
+      if (repos.inCloud) return;
+      throw new AppError(
+        "VALIDATION",
+        "Any machine is a cloud board's: here an automation runs on one machine or this one",
       );
     }
     if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);

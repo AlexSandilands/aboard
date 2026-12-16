@@ -193,8 +193,9 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
           .min(1)
           .optional()
           .describe(
-            "For a schedule: the machine to run it on, by name or id, only when the user named one. Left out, each " +
-              "project's own machine runs it. One set off by a task runs where the task does.",
+            'For a schedule: the machine to run it on, by name or id, or "any" (Any machine: each run goes to whichever ' +
+              "has room), only when the user said so. Left out, each project's own machine runs it. One set off by a " +
+              "task runs where the task does.",
           ),
         note: z
           .string()
@@ -227,7 +228,7 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
             ...(args.projects
               ? { projectIds: [...new Set(args.projects.map((ref) => projectOf(services, ref).id))] }
               : {}),
-            ...(args.machine ? { machineId: machineRef(ctx, args.machine) } : {}),
+            ...(args.machine ? { machineId: machineRef(ctx, args.machine, { any: true }) } : {}),
           },
         );
         const first =

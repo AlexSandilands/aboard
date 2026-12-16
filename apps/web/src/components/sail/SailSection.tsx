@@ -215,7 +215,7 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
         </Badge>
         <span className="min-w-0 truncate font-medium text-foreground/90">{title}</span>
         <RunReviewerLabel run={run} />
-        {run.machine ? <RunMachineBadge name={run.machine.name} folder={run.checkoutPath} /> : null}
+        <RunMachineBadge run={run} />
         <span className="ms-auto shrink-0 tabular-nums text-secondary-label" title={new Date(at).toLocaleString()}>
           {formatElapsedDurationLabel(at)}
         </span>
