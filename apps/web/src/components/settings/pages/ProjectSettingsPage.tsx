@@ -39,6 +39,7 @@ import { heldDeleteNote, heldInProject, projectWaitingText, projectWaitToast } f
 import { useUnarchiveProject } from "../useArchivedProjects";
 import { ProjectChecklistSection } from "~/components/settings/ProjectChecklistSection";
 import { ProjectMachineFolderRows } from "~/components/settings/ProjectMachineFolderRows";
+import { ProjectOnMachineRow } from "~/components/settings/ProjectOnMachineRow";
 import { ProjectRepositoryRow } from "~/components/settings/ProjectRepositoryRow";
 import { ProjectRunOnRow } from "~/components/settings/ProjectRunOnRow";
 
@@ -202,6 +203,13 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: (() =>
               </>
             }
           />
+          {inCloud && (project.onMachine || (!project.repository && board.data?.generalProjectId !== project.id)) ? (
+            <ProjectOnMachineRow
+              key={project.onMachine ? `${project.onMachine.machineId}:${project.onMachine.folder}` : "none"}
+              project={project}
+              onMachine={project.onMachine ?? null}
+            />
+          ) : null}
           {inCloud ? (
             <ProjectRepositoryRow key={project.repository} project={project} />
           ) : (

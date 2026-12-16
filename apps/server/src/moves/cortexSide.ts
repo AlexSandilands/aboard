@@ -244,7 +244,9 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       let dump: BoardDump = upgradeDump(assembledDump(dir, manifest));
       // Its projects have lost their folders below; two of one repository can't both be found by it here.
       assertCloudDump({ ...dump, projects: dump.projects.map((p) => ({ ...p, workspace_root: null })) });
-      dump = fitForCortex(dump, { origins: new Map(), by: data.by, at: now().toISOString() });
+      // The computer's folders are on whichever of its runners is one of this server's machines.
+      const machineId = (manifest.runners ?? []).map((id) => store.machines.byInstance(id)?.id).find(Boolean) ?? null;
+      dump = fitForCortex(dump, { origins: new Map(), folderMachine: machineId, by: data.by, at: now().toISOString() });
       // A build the server stopped in the middle of left its board behind; it is never listed, so it goes.
       if (move.newBoardId) host.moving.dropStaged(move.newBoardId);
       const staged = host.moving.stage();
@@ -302,6 +304,12 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
           dumpSha256: sha256,
           parts: pieces.length,
           images: boardImages(dump, host.moving.attachmentsDirOf(boardId)).images,
+          folderMachines: [
+            ...new Set(dump.projects.flatMap((p) => (p.machine_id ? [String(p.machine_id)] : []))),
+          ].flatMap((id) => {
+            const machine = store.machines.get(id);
+            return machine ? [{ id, instanceId: machine.instanceId }] : [];
+          }),
         };
         const dir = parts(move);
         pieces.forEach((piece, index) => writeDumpPart(dir, index, manifest, piece));

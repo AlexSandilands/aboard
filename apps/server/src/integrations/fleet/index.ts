@@ -190,7 +190,7 @@ export interface FleetIntegration {
    * Why the machine can't start a task of `project` now, from what it last said (contracts' machineWait); null when
    * it can. Throws NOT_FOUND.
    */
-  waitFor(id: string, project: Pick<Project, "id" | "title" | "repository"> | null): MachineWait | null;
+  waitFor(id: string, project: Pick<Project, "id" | "title" | "repository" | "onMachine"> | null): MachineWait | null;
   /**
    * Whether the machine is a board's own runner (ADR 0017), which keeps cloning projects by itself: it is part of that
    * install and chooses no folders. A Cortex's runner is part of its install too, but has folders the user chose.

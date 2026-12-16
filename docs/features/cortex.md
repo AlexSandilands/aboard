@@ -875,8 +875,9 @@ requests belong to no task, so no machine holds them. The server decides every r
 
 Any of those choices can be **Any machine**. `services/workPlaces.ts` says what was chosen; `integrations/fleet/workWait.ts`
 (`workMachine`, `taskWorkMachine`) says where a run goes now. Nothing picks a machine for the owner: without a choice nothing runs, no
-run is recorded and the Sail page says **Choose a machine**. A project with no repository address, such as General, has none to
-choose, as no machine can clone it.
+run is recorded and the Sail page says **Choose a machine**. A project with neither a repository address nor
+[a folder on a machine](#projects-by-machine-and-folder), such as General, has none to choose, as no machine can clone it; a
+folder project's work, a task's included, goes to the folder's machine whatever was chosen, Any machine too.
 
 **Any machine picks per run**, as the run is recorded, with the [same pick](fleet.md#any-machine) as a task's (`pickForWork`,
 `pickMachine`): a machine that can do project work there now, with room by its limit, not nearly full; then always on first, the most
@@ -1007,13 +1008,13 @@ The REST project routes take and return it, and the MCP tools take it as `reposi
 
 | | On a board | In Cortex |
 | - | ---------- | --------- |
-| Key | The folder. Two projects may share a repository | The repository. A second project of one is a `CONFLICT`; an archived one comes back instead |
+| Key | The folder. Two projects may share a repository | The repository. A second project of one is a `CONFLICT`; an archived one comes back instead. One with none: [a folder on a machine](#projects-by-machine-and-folder) |
 | `projectId` | Wins | Wins |
-| `workspacePath` | Wins over the repository | Ignored beside a repository. Alone it is `NEEDS_RUNNER`, saying what to pass |
+| `workspacePath` | Wins over the repository | From a machine's server, the folder project on that machine that holds the path, when the repository matches none. Sent straight here, alone it is `NEEDS_RUNNER`, saying what to pass |
 | `repository` | Used when no folder matches. If several projects share it, the call is refused and lists them | Finds the project |
-| Neither matches, on a write that may create | A project with the folder, and the address if given | A project named after the repository |
+| Neither matches, on a write that may create | A project with the folder, and the address if given | A project named after the repository, else from a machine's server the folder on that machine |
 
-A project with no repository, such as General, works in both.
+A project with no key at all, such as General, works in both.
 
 Backups match projects between boards by the same address, so a machine's tasks can be imported into Cortex and the
 other way round. A local review round still waiting for its reviewer is left behind, as it would hold the PR back for good. A whole board's backup is refused if its projects have folders or share a repository
@@ -1030,6 +1031,50 @@ read again. A folder with no usable `origin` is asked once per start. With the p
 
 In Cortex the web app shows it in the project's settings, where it can be changed.
 
+### Projects by machine and folder
+
+Board task: #396 ([ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md#projects-without-a-repository-stay)).
+
+A project with no repository, a plain folder or a git repository with no `origin`, is kept in Cortex too, keyed by the
+machine it is on and the folder there: `Project.onMachine` (`{machineId, folder}`), in `projects.machine_id`,
+`machine_folder` and `machine_folder_key` (migration `085`). The folder has a column of its own, not `workspace_root`,
+which stays null in Cortex, as code reads it as a folder on this computer. One machine has one project for a folder:
+a unique index on the machine and the folder's key (`normalizeWorkspaceKey`). A project has a repository or a folder on
+a machine, never both; General has neither.
+
+- **Naming it.** Only a call an agent's machine [passes on](fleet.md) names it by `workspacePath`. Its runner sends the
+  folder: a linked worktree's main checkout, a repository's root, or the folder itself (`passEveryCallOn.projectOf`),
+  and with the repository too when there is one. The machine is the one the call came from (`tc.passedOn.machineId`,
+  from the runner's credential), never one the call names, so an agent can't name another machine's folder. Cortex
+  finds the deepest folder project on that machine that holds the path, and a write that may create makes one for the
+  exact folder, named after it. A `workspacePath` sent straight to Cortex is still `NEEDS_RUNNER`; `projectId` names
+  it anywhere.
+- **Its work runs on its machine only.** Its **Runs on** is that machine and can't be changed (`folderOnMachine`), a task
+  can't be set to another or to Any machine (`machineChoice`), and `machineWait` says every other machine
+  `not-set-up` ("… is a folder on another machine") while its own needs no folder chosen. Work without a task goes to
+  that machine whatever was picked (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
+  adopts it as its project there (`workingCopies.folderProject`) rather than cloning: a project of its own at exactly
+  that folder, even inside another project's folder (`/notes/drafts` beside `/notes`). Each job Cortex sends there
+  adopts the folder as it starts, so a run after the folder or machine is changed works in the new one, with no task
+  handed over first, and it refuses work while the folder is gone. In a folder inside no git repository (`isPlainFolder`, which looks above it too, so a project at
+  `<repo>/apps/web` still gets worktrees) there is no worktree to make: a session asked
+  for a new worktree works in the folder itself, and so does a task's headless Sail run, which records no worktree, so
+  cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time; the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
+  worktree; an automation that runs only in T3 Code says why it can't. Making such a project of a folder through REST
+  (`POST /api/projects` with `onMachine`) is the owner's at a browser; an agent names its folder through its machine.
+- **A removed machine** leaves its projects, with nothing running for them: Sail says `MACHINE_REMOVED`, and the
+  project's settings show **Machine removed**.
+- **Settings › Projects › General › Folder** shows the machine and the folder, and **Change** points the project at a
+  folder on that machine or another. A project with neither key, as a move can leave one, gets **Choose**. **Run on**
+  shows its machine only, others disabled with the reason.
+- **Giving it a repository** in the Repository row keys it by the repository from then on (the folder is dropped).
+  Until then a folder that gains an `origin` still files into its project: when no project has that repository, the
+  exact folder on the calling machine is tried before a new project is made. Nothing yet notices the new `origin` by
+  itself and suggests the change. Merging into a project that has the repository already is a
+  [project move](project-moves.md).
+- **A board moved to Cortex** keeps each such project as its folder on the computer's machine, when one of the
+  computer's runners is already one of Cortex's machines ([board moves](board-moves.md#what-fits-the-other-server)).
+
 ## Decisions
 
 - **The server writes the sign-in screen, not the web app.** The guard then has no list of files a stranger may load,
@@ -1044,6 +1089,10 @@ In Cortex the web app shows it in the project's settings, where it can be change
   rule is in `services/projects.ts`.
 - **A workspace path isn't turned into a repository.** The server can't read the folder, and the agent can: one
   command gives it the address.
+- **A folder project's machine is the caller's, not an argument.** The runner's credential says which machine a passed-on
+  call came from; a machine id in the call could name a folder on someone else's machine.
+- **Its folder isn't `workspace_root`.** Everything that reads `workspaceRoot` takes it for a folder on the server's own
+  computer, and in Cortex none is.
 
 - **An unreadable bucket stops the start.** Starting anyway would make an empty board on a new volume and copy it over the
   one in the bucket. A host that keeps restarting the container is louder than that.

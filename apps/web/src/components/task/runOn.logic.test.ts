@@ -46,6 +46,8 @@ import {
   runOnGroups,
   runOnMenuLabel,
   runOnOptions,
+  runsOnMachines,
+  OTHER_MACHINES_FOLDER,
   withFolder,
   withoutPlace,
   type CheckoutOf,
@@ -232,6 +234,26 @@ describe("Any machine (ADR 0039)", () => {
     expect(inEpic[0]).toMatchObject({ value: null, label: "Epic's choice", detail: "engine" });
     const forEpic = runOnOptions(project, machines, undefined, undefined, true, undefined, { epic: true });
     expect(forEpic.map((o) => o.value).slice(0, 2)).toEqual([null, "any"]);
+  });
+
+  it("offers only the machine a project's folder is on, on a cloud board", () => {
+    const notes = {
+      workspaceRoot: null,
+      runOn: "engine",
+      onMachine: { machineId: "engine", folder: "/home/me/notes" },
+    };
+    expect(runsOnMachines(notes, true)).toBe(true);
+    const options = runOnOptions(notes, [engine, machine("bridge")], undefined, undefined, true);
+    expect(options.map((o) => [o.value, o.disabled])).toEqual([
+      [null, false],
+      ["engine", false],
+      ["bridge", true],
+    ]);
+    expect(options[2]).toMatchObject({ detail: OTHER_MACHINES_FOLDER, group: "waiting", needsSetUp: false });
+    // Its card says the task goes nowhere else, not that another machine can be chosen.
+    expect(placementTitle(placementOf(task({}), notes, machines, true))).toMatch(
+      /^Runs on engine, where its project's folder is: .* and to no other machine\./,
+    );
   });
 
   it("says why the board picked the machine, which machines dropped out, and whose choice a machine is", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WorktreeHeadError } from "../../sail/types.ts";
+import { MachineWaitError, WorktreeHeadError } from "../../sail/types.ts";
 import { createMachineJobs, jobError, reviveJobError, type JobHandler } from "./jobs.ts";
 
 const request = (id: string, kind = "run") => ({ id, kind, taskId: "task-1", params: {} });
@@ -127,6 +127,9 @@ describe("a runner's jobs", () => {
     const moved = reviveJobError(jobError(new WorktreeHeadError("The branch moved on", "abc1234", true)));
     expect(moved).toBeInstanceOf(WorktreeHeadError);
     expect(moved).toMatchObject({ message: "The branch moved on", head: "abc1234", moved: true });
+    const busy = reviveJobError(jobError(new MachineWaitError("another of Sail's runs is working in /notes")));
+    expect(busy).toBeInstanceOf(MachineWaitError);
+    expect(busy.message).toBe("another of Sail's runs is working in /notes");
     expect(reviveJobError(jobError("plain"))).toMatchObject({ message: "plain" });
     expect(reviveJobError(undefined).message).toBe("The machine's job failed");
   });

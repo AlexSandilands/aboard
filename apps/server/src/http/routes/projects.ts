@@ -12,6 +12,8 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
+import { ownerAtBrowser } from "../caller.ts";
+import { forbidden } from "../guard.ts";
 import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, queryFlag, idParam } from "../respond.ts";
 
@@ -26,7 +28,15 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
   );
   app.post(
     "/api/projects",
-    handle(async (c) => c.json(services.projects.create(await parseBody(c, CreateProjectInput)), 201)),
+    handle(async (c) => {
+      const input = await parseBody(c, CreateProjectInput);
+      // Which machine's folder a project is decides where its work runs, as every other change to a project does
+      // (OWNERS_WRITES): only the owner says so here. An agent's folder is named through its own machine's runner.
+      if (input.onMachine && !ownerAtBrowser(c)) {
+        return forbidden(c, "Only the owner can make a project of a folder on a machine, signed in with a browser");
+      }
+      return c.json(services.projects.create(input), 201);
+    }),
   );
   // The lane for work with no code project; brought back if it was archived or deleted.
   app.post(
