@@ -219,6 +219,25 @@ describe("the boards of a server", TIMEOUT, () => {
     expect((await s.json<BoardList>(`${at}${BOARDS_PATH}`)).current).toBe(personal.id);
   });
 
+  it("answers from an archived board rather than one that can't be opened", async () => {
+    const first = await boardsServer();
+    const personal = await first.add("Personal");
+    await first.stop();
+    rmSync(personal.folder, { recursive: true });
+    const s = await boardsServer(first.config, quiet);
+    const [main] = await s.list();
+    // A migration archives every board that opens, the last one too.
+    await s.host.moving.leave(main!.id, { to: "http://cortex.test", direction: "to-cortex", kind: "migration" });
+    s.host.moving.left(main!.id, "http://cortex.test");
+    expect(s.host.defaultId()).toBe(main!.id);
+    expect((await s.request(BOARDS_PATH)).status).toBe(200);
+    // And it starts again like that, to show where the board went.
+    await s.stop();
+    const again = await boardsServer(first.config, quiet);
+    expect(again.host.defaultId()).toBe(main!.id);
+    expect((await again.list()).map((b) => b.state)).toEqual(["archived", "failed"]);
+  });
+
   it("doesn't start a board whose database is gone as an empty one", async () => {
     const first = await boardsServer();
     const personal = await first.add("Personal");

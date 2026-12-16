@@ -38,7 +38,16 @@ async function migrate(home: BoardsServer, cloud: BoardsServer) {
     json: { cortexUrl: cloud.server.url },
   });
   expect(started.migration.stage).toBe("allowing");
-  const { landed } = await allow(await ownerBrowser(cloud), started.allowUrl);
+  const browser = await ownerBrowser(cloud);
+  // The owner is asked about every board at once, each named.
+  const question = await (await browser.request(started.allowUrl)).text();
+  const names = home.host
+    .list()
+    .filter((b) => b.state === "open")
+    .map((b) => `“${b.name}”`);
+  expect(question).toContain(names.length === 1 ? "Move the board of" : `Move all ${names.length} boards of`);
+  expect(question).toContain(`${names.join(", ")} move${names.length === 1 ? "s" : ""} here with all`);
+  const { landed } = await allow(browser, started.allowUrl);
   expect(landed.status).toBe(200);
   await home.host.moves.migration!.idle();
   return current(home);

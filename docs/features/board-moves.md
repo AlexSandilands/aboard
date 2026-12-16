@@ -128,8 +128,73 @@ that receives them.
 - **The last board that runs** can move away: the server then shows it read-only, and the screen offers **New local
   board…**. Deleting the old copy of the last board makes an empty board first (`madeBoard`).
 
+## Migrating into Cortex
+
+Board task: #399. A computer whose boards ran on the old board server (before Cortex was the only server,
+[ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)) moves **every** board into a
+Cortex once, keeping its history. It is a kind of move (`kind: "migration"`), one per board, run one after the other
+under one yes, and amends [ADR 0037](../decisions/0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md#amendment-migrating-every-board-into-cortex-399).
+
+### From the owner's side
+
+1. On the old board, **Settings › Integrations › Boards › Migrate into Cortex**, then **Migrate…** (or
+   `<id>-server migrate <cortex-url>` at a terminal, below). The dialog takes Cortex's address and shows, for each board
+   that runs here, what moves: its counts, what each project becomes, tasks a machine numbered, tasks taken back from
+   their machines, and anything in the way. Archived boards, and any that can't be opened, stay here. It also lists the machines and whether they can
+   be told to join.
+2. **Continue on Cortex** opens Cortex's question, which names every board. One yes moves them all.
+3. The screen follows the migration: each board's move, **Try again now** while Cortex can't be reached, **Cancel**
+   until a board is being put on Cortex's list, then the machines.
+4. At the end it links each board on Cortex, says what became of each machine, with the `connect` command for any not
+   reached, and offers **Point the machines again** and **Remove old data…**. Until the owner removes them, the old
+   boards stay here, archived and read-only, saying where they went.
+
+### What it keeps that a move doesn't
+
+| What                                         | How                                                                                                                                                                                                                                        |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sail's run history, digests and auto-pauses   | `MIGRATION_TABLES`, carried beside the dump as `MigrationExtras`, upgraded with it and checked by row count and foreign key on arrival. Machine ids in them are cleared, as Cortex's machines have their own.                        |
+| Notifications, social posts, session requests, PR reviews, imports | The same                                                                                                                                                                                              |
+| This computer's settings                      | `THIS_COMPUTERS` (T3 Code token and access, terminal, social feed); nothing else of the server's settings is taken on arrival                                                                                                             |
+| Approvals                                     | Kept as they were (`keepApprovals`); a task with none gets the move's, as a move does                                                                                                                                                      |
+| Held tasks                                    | Taken back from their machines before the board is checked (`takeBackHeld`). One whose run is still on the machine stays held, and refuses the board as a move would                                                                       |
+| Projects of one repository                    | Combined on arrival, where a move refuses them: the project kept is the unarchived one with the most tasks, then the oldest; the other's tasks, Sail scopes and references follow it. Tasks keep their numbers, as the board has one counter |
+| Tasks a machine numbered (`#E7`)              | Get the board's next free numbers. `moved_from_json` keeps the old number with `sameBoard: true`, so `#E7` still finds the task in the API, MCP and links (`byNumberRefAny`), and the card says **was #E7**                              |
+| Folders                                       | As a move fits them; each folder also travels in the manifest (`migration.checkouts`) and becomes that project's checkout on this computer's runner on Cortex, when the runner is one of Cortex's machines                                 |
+
+Running work still refuses, per board, before anything starts.
+
+### Machines
+
+Once every board is on Cortex, the old server asks Cortex for a join code (`POST /moves/<id>/join-code`, with a
+committed move's key, kept for this until the migration is dismissed or the old data removed) for each machine it had,
+and sends it with Cortex's address over the machine's connection (`POST /fleet/join-server`). The machine joins as it
+would with `connect`, writes its connection file and revokes the old server's credentials. Its state is `joined`,
+`already` (it was Cortex's), `own` (this server's own runner), or `unreached` / `refused`, with the command to run on it.
+While a migration is under way or done and not dismissed, its archived boards still let machines connect
+(`keepsMachines`), so they can be reached.
+
+### When it fails
+
+A board that fails or is cancelled ends the migration: the boards after it are cancelled with Cortex and run here again,
+as a failed move's board does. The boards before it stay on Cortex, and the error says how many. A restart picks the
+migration up where it was (`resume`).
+
+### At the terminal
+
+`<id>-server migrate <cortex-url>` calls the running old board server's `/api/migration` as its page does, prints the
+plan, asks before it starts (`--yes` where there is no terminal), and prints the address to allow it at. A browser on
+this computer comes back by itself; one on another device ends on this computer's address, which it can't open, and that
+address is pasted at the prompt. `status`, `cancel`, `machines` and `remove-old` do the rest.
+
 ## Decisions
 
+- **Projects of one repository are combined in the dump, not by a project move after arrival.** A project move
+  ([0040](../decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md)) is between two boards; here both
+  projects arrive on one board, so combining them before it is built needs no second copy and leaves no half-combined
+  board.
+- **The migration's state is a record in `server.sqlite`'s settings** (`migration`), beside its moves in `moves`, so the
+  moves table didn't change.
 - **The screen is beside the boards, not under Board › Data.** The board that leaves is archived while it moves, and
   Board › Data is disabled on an archived board; the move's Cancel has to work there.
 - **A held task refuses the move** rather than being taken back by it, as taking one back waits on its machine.
@@ -157,6 +222,11 @@ See [ADR 0037](../decisions/0037-a-board-moves-by-copy-and-the-old-one-goes-off-
 | [apps/web/src/components/settings/boards/MoveBoardSection.tsx](../../apps/web/src/components/settings/boards/MoveBoardSection.tsx) | The move screen, its dialog and its progress                                   |
 | [apps/web/src/components/boards/ArchivedBanner.tsx](../../apps/web/src/components/boards/ArchivedBanner.tsx)                       | The banner of an archived or moved board                                       |
 | [apps/server/src/moves/moves.test.ts](../../apps/server/src/moves/moves.test.ts)                                                   | Two real servers on free ports: both ways, refusals, failures, restarts        |
+| [apps/server/src/moves/migration.ts](../../apps/server/src/moves/migration.ts)                                                     | The migration: preview, start, one move per board, machines, remove old data   |
+| [apps/server/src/moves/migration.test.ts](../../apps/server/src/moves/migration.test.ts)                                           | Migrating two boards, history, renumbering, combining, machines, cancel        |
+| [apps/server/src/serverMoves/joinServer.ts](../../apps/server/src/serverMoves/joinServer.ts)                                       | A machine told to join Cortex by the server it leaves                          |
+| [apps/server/src/migrateCli.ts](../../apps/server/src/migrateCli.ts)                                                               | `<id>-server migrate`                                                          |
+| [apps/web/src/components/settings/boards/MigrateSection.tsx](../../apps/web/src/components/settings/boards/MigrateSection.tsx)     | The migration screen, its dialog and its progress                              |
 
 ## The move screen
 

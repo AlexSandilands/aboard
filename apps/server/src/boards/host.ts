@@ -241,7 +241,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const defaultId = (): string => {
     const all = records();
-    return (all.find((b) => b.archivedAt === null) ?? all[0]!).id;
+    // A board that couldn't be opened answers nothing, not even the migration screen: once a migration has archived
+    // every other board, the one it left read-only serves the server's own pages instead.
+    const opens = (b: BoardRecord) => !runtimes.get(b.id)?.error;
+    return (
+      all.find((b) => b.archivedAt === null && opens(b)) ??
+      all.find(opens) ??
+      all.find((b) => b.archivedAt === null) ??
+      all[0]!
+    ).id;
   };
   const running = (): Array<{ record: BoardRecord; ctx: BoardContext }> =>
     records().flatMap((record) => {
@@ -973,8 +981,13 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     const zone = config.role === "cortex" ? storedTimeZone(store) : null;
     if (zone) applyTimeZone(zone);
     for (const record of records()) runtimes.set(record.id, open(record));
-    // Every board archived happens only by a move (ADR 0037): the server starts, to show where they went.
-    const allMoved = records().every((b) => b.archivedAt !== null) && host.readable().length > 0;
+    // No board left running happens only by moves (ADR 0037): the server starts, to show where they went. A migration
+    // moves every board that opens and leaves one that doesn't where it was.
+    const broken = (b: BoardRecord) => b.archivedAt === null && Boolean(runtimes.get(b.id)?.error);
+    const allMoved =
+      records().every((b) => b.archivedAt !== null || broken(b)) &&
+      (!records().some(broken) || records().some((b) => b.archivedAt !== null && b.moved)) &&
+      host.readable().length > 0;
     if (running().length === 0 && !allMoved) {
       const failed = records().find((b) => b.archivedAt === null) ?? records()[0]!;
       throw runtimes.get(failed.id)?.cause ?? new Error("No board could be opened");

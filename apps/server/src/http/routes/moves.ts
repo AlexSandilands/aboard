@@ -232,6 +232,23 @@ function registerCortexRoutes(app: Hono, ctx: AppContext, server: BoardScope): v
     const cancel =
       `<form method="post" action="${MOVE_ALLOW_PATH}">${fields}` +
       `<button name="decision" value="cancel">Cancel</button></form>`;
+    if (direction === "to-cortex" && request.data.kind === "migration") {
+      const names = board.split("\n").filter(Boolean);
+      const one = names.length === 1;
+      return page(
+        c,
+        200,
+        `Move ${one ? "the board" : `all ${names.length} boards`} of ${computer} here?`,
+        `${names.map((name) => `“${name}”`).join(", ")} ` +
+          (one
+            ? `moves here with all its history and is archived on ${computer}, read-only, until you remove it there. Its tasks`
+            : `move here with all their history, one after the other, each archived on ${computer}, read-only, until you remove it there. Their tasks`) +
+          ` count as approved by you, except any from an email, and the machines connected to ${computer} are pointed here. Say yes only if you just asked for this on that computer.`,
+        `<form method="post" action="${MOVE_ALLOW_PATH}">${fields}` +
+          `<button class="primary" name="decision" value="allow">Move ${one ? "it" : "them"} here</button></form>${cancel}`,
+        formTo,
+      );
+    }
     if (direction === "to-cortex") {
       const old = deleteOld === "1" ? `then deleted on ${computer}` : `then archived on ${computer}, read-only`;
       return page(

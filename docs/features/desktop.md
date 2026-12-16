@@ -38,7 +38,9 @@ the user's side is the [install guide](../guide/install.md)). Each answer is one
 - **An old board.** When the old board's data is there (`data.sqlite` in `brandEnv("HOME")` or `~/.<id>`), the first
   run says it stays as it is, and the app keeps running that board until a choice is made, so agents' MCP keeps
   working. **Keep using this computer's board for now** saves `board`, and forgets this computer's own Cortex as the
-  Cortex address if it was that. Nothing here touches its data: moving it into a Cortex is #399.
+  Cortex address if it was that. Nothing here touches its data: its own Settings migrate it into a Cortex
+  ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). The app doesn't yet run the old board and this
+  computer's Cortex together for that (#409): `<id>-server --cortex` beside it does.
 - **Windows** has no background service, so the first run says this computer's Cortex runs while the app is open, and to
   put Cortex on an always-on machine for work overnight.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as

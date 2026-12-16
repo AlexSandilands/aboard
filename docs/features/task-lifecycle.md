@@ -200,7 +200,9 @@ keep the uuid.
 A task that moved with its project keeps its number where it is free on the other board: no task or pointer has it there, and it is past the numbers
 that board has handed out. One whose number is taken there
 gets the next one and keeps the old in `moved_from_json` (`movedFrom`), shown as **was #12 on Main**. The old board
-doesn't give the number to another task: its pointer holds it.
+doesn't give the number to another task: its pointer holds it. A task a machine numbered (`#E7`) gets the board's next
+number when its board [migrates into Cortex](board-moves.md#migrating-into-cortex), shown as **was #E7**, and `#E7` still
+finds it there (`sameBoard`).
 
 Archiving, deleting or moving to another project a task a connected machine holds ([held
 tasks](fleet.md#held-tasks)) waits until the machine gives it back, and is then done

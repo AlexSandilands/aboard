@@ -449,3 +449,58 @@ export const NOT_MIGRATED = [
   "The backup to git: Cortex backs up with a key of its own, set up in its Settings under Backup",
   "Archived boards, which stay here",
 ] as const;
+
+// The migration's words, the same in the app's screen and at the terminal (`<id>-server migrate`).
+
+/** What one project becomes on Cortex, in a line. */
+export function migrationProjectLine(project: MigrationProject): string {
+  const archived = project.archived ? " (archived)" : "";
+  switch (project.fate) {
+    case "repository":
+      return `${project.title}${archived}: ${project.repository}${
+        project.folder ? `, with ${project.folder} as this computer's checkout` : ""
+      }`;
+    case "folder":
+      return `${project.title}${archived}: the folder ${project.folder} on this computer's machine`;
+    case "combined":
+      return `${project.title}${archived}: combined into ${project.into?.title ?? "another project"}, which has the same repository`;
+    case "as-is":
+      return `${project.title}${archived}: as it is`;
+  }
+}
+
+/** Where the migration stands, in a line. */
+export function migrationStageLine(migration: Pick<MigrationView, "stage" | "boards" | "boardNames">): string {
+  const total = migration.boardNames.length;
+  switch (migration.stage) {
+    case "allowing":
+      return "Waiting for you to allow it on Cortex";
+    case "moving": {
+      const done = migration.boards.filter((b) => b.stage === "done").length;
+      return `Moving the boards: ${done} of ${total} on Cortex`;
+    }
+    case "machines":
+      return "Every board is on Cortex. Pointing the machines at it";
+    case "done":
+      return total === 1 ? "The board is on Cortex" : `All ${total} boards are on Cortex`;
+    case "failed":
+      return "The migration didn't finish";
+    case "cancelled":
+      return "Cancelled";
+  }
+}
+
+/** What became of one machine, in a line. */
+export function migratedMachineLine(machine: MigratedMachine): string {
+  switch (machine.state) {
+    case "joined":
+      return `${machine.name}: joined Cortex`;
+    case "already":
+      return `${machine.name}: was on Cortex already`;
+    case "own":
+      return `${machine.name}: this computer's own machine, with nothing to do`;
+    case "unreached":
+    case "refused":
+      return `${machine.name}: ${machine.why ?? "not reached"}. Run there, with a code from Cortex's Add machine: ${machine.command}`;
+  }
+}
