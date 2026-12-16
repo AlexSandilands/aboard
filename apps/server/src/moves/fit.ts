@@ -35,13 +35,6 @@ const originOf = (row: BackupRow): TaskOrigin | null => {
 };
 
 /**
- * A computer's board as a cloud board: each project keeps its repository (or the one its folder's `origin` names, from
- * `origins`) and loses its folder and its machine, and every task counts as approved by the owner's move, except one
- * known to have come from an email, which waits as it did. A project with no repository whose folder is on
- * `folderMachine`, the computer's machine on Cortex, becomes that folder on it (cortex.md#projects-by-machine-and-folder);
- * with no such machine it is left with neither key.
- */
-/**
  * An approval kept as it was, but sealed again when the board opens: what it was sealed against names the other server's
  * machines, which aren't here, so the next write would take it for a task moved since. One marked as changed since it
  * was approved keeps that mark, and what it was sealed against, as it no longer covers the task.
@@ -57,6 +50,13 @@ function keptApproval(json: unknown): string | null {
   }
 }
 
+/**
+ * A computer's board as a cloud board: each project keeps its repository (or the one its folder's `origin` names, from
+ * `origins`) and loses its folder and its machine, and every task counts as approved by the owner's move, except one
+ * known to have come from an email, which waits as it did. A project with no repository whose folder is on
+ * `folderMachine`, the computer's machine on Cortex, becomes that folder on it (cortex.md#projects-by-machine-and-folder);
+ * with no such machine it is left with neither key.
+ */
 export function fitForCortex(
   dump: BoardDump,
   {
