@@ -3,6 +3,7 @@ import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
 import type { BoardMoves } from "./host.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
+import type { ServerMoves } from "../serverMoves/index.ts";
 import type { ServerData } from "../services/core.ts";
 import type { AppSignInCodes } from "../services/appSignIn.ts";
 import type { FailureLimit } from "../services/failureLimit.ts";
@@ -83,6 +84,8 @@ export interface BoardScope extends ServerData {
   moves: () => BoardMoves;
   /** Moves of a project from one board here to another (ADR 0040). */
   projectMoves: () => ProjectMoves;
+  /** A Cortex's moves of the whole server to or from another host (ADR 0043); null on any other server. */
+  serverMoves: () => ServerMoves | null;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
 }

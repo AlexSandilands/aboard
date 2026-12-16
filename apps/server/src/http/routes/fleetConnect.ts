@@ -20,7 +20,12 @@ export function registerFleetConnectRoute(app: Hono, { services, integrations, i
       if (device?.kind !== "runner") return forbidden(c, "Only a machine's credential connects a machine");
       // Devices are the server's, but a machine works for the board that let it join.
       if (services.devices.ofAnotherBoard(device.id)) return forbidden(c, "This machine works for another board here");
-      if (server?.readOnly()) return forbidden(c, "This board is archived, so machines don't connect to it");
+      // Whose board it is, a machine may ask even of an archived one: it checks a server that moved (ADR 0043) before it
+      // follows it there. While the server moves away, machines stay connected: a Move back reaches its machine so.
+      const opening = c.req.header("upgrade")?.toLowerCase() === "websocket";
+      if (opening && server?.readOnly() && !server.serverMoves()?.leaving()) {
+        return forbidden(c, "This board is archived, so machines don't connect to it");
+      }
       return next();
     },
     // Goes on to the next handler when the request asks for no upgrade.

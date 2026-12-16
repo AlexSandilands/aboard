@@ -17,6 +17,15 @@ export const SERVICE_FLAG = "--service";
 /** In the runner's data dir. Missing: the defaults below. */
 export const SERVICE_SWITCHES_FILE = "service.json";
 
+/**
+ * In the runner's data dir: the service's Cortex stopped because the whole server moved to `url` (ADR 0043). The
+ * desktop app, which may be attached to that Cortex or closed at the time, follows it there and then removes the file.
+ */
+export const SERVER_MOVED_FILE = "server-moved.json";
+
+export const ServiceMovedNotice = z.object({ url: z.url().max(300), at: z.string() });
+export type ServiceMovedNotice = z.infer<typeof ServiceMovedNotice>;
+
 export const ServicePart = z.enum(["runner", "server", "cortex"]);
 export type ServicePart = z.infer<typeof ServicePart>;
 

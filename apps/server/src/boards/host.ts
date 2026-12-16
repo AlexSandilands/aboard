@@ -41,6 +41,8 @@ import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktre
 import { moveRefusals, refusalText } from "../moves/checks.ts";
 import { createComputerMoves } from "../moves/computerSide.ts";
 import { createCortexMoves } from "../moves/cortexSide.ts";
+import { createServerMoves, type ServerMoves } from "../serverMoves/index.ts";
+import { applySwitch } from "../serverMoves/staged.ts";
 import { createProjectMoves, type ProjectMoves } from "../projectMoves/index.ts";
 import { partsDir, partsFolders, removeParts } from "../moves/parts.ts";
 import { createAppSignInCodes, type AppSignInCodes } from "../services/appSignIn.ts";
@@ -86,6 +88,8 @@ export interface BoardHostDeps {
   closedApp(host: BoardHost, board: { id: string; why: string }): BoardFetch;
   /** The runner this server hosts, which every board shows and hands calls to. */
   hostedRunner?: () => HostedRunner | undefined;
+  /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
+  ownRunner?: () => string | null;
 }
 
 export interface BoardHost extends Boards {
@@ -114,6 +118,8 @@ export interface BoardHost extends Boards {
   moves: BoardMoves;
   /** Moves of a project from one board here to another (ADR 0040). */
   projectMoves: ProjectMoves;
+  /** A Cortex's: moves of the whole server to or from another host (ADR 0043). */
+  serverMoves: ServerMoves | null;
 }
 
 export interface BoardMoves {
@@ -183,6 +189,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const { config, overrides } = deps;
   const log = overrides?.log ?? console;
   const inMemory = config.dbPath === ":memory:";
+  // A server move's copy goes in place before anything opens the old files (ADR 0043).
+  if (config.role === "cortex" && !inMemory) applySwitch(config.homeDir);
   const store = openServerStore(inMemory ? ":memory:" : join(config.homeDir, SERVER_DB_FILE));
   const runtimes = new Map<string, Runtime>();
   const priceList = newPriceList();
@@ -252,6 +260,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     homeDir: inMemory ? null : config.homeDir,
     boardFolders: () => records().map((record) => dirname(boardConfig(config, record).dbPath)),
     running: machineBoards,
+    // While the whole server moves away (ADR 0043) its boards are archived, and its machines stay connected through
+    // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way.
+    leaving: () =>
+      host.serverMoves?.leaving()
+        ? records().flatMap((record) => {
+            const ctx = runtimes.get(record.id)?.ctx;
+            return ctx ? [{ id: record.id, ctx }] : [];
+          })
+        : [],
     boardOfDevice(deviceId) {
       const boardId = store.devices.get(deviceId)?.boardId;
       return machineBoards().find((board) => board.id === boardId) ?? null;
@@ -326,6 +343,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     machines,
     moves: () => host.moves,
     projectMoves: () => host.projectMoves,
+    serverMoves: () => host.serverMoves,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -578,6 +596,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const host: BoardHost = {
     moving,
     moves: { computer: null, cortex: null },
+    serverMoves: null,
     projectMoves: null as unknown as ProjectMoves,
     store,
     config,
@@ -811,6 +830,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (config.pollers) copies?.start();
       tidyMoves();
       host.moves.computer?.resume();
+      host.serverMoves?.start();
       const { cortex } = host.moves;
       if (cortex) {
         void cortex.sweep();
@@ -819,6 +839,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     close() {
       host.moves.computer?.close();
+      host.serverMoves?.close();
       clearInterval(sweepTimer);
       copies?.stop();
       mirror.flush();
@@ -870,6 +891,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             port: () => config.port,
           }),
         };
+  host.serverMoves =
+    config.role === "cortex"
+      ? createServerMoves(host, {
+          log,
+          now,
+          ...(overrides?.moveFetch ? { fetch: overrides.moveFetch } : {}),
+          ownRunner: () => deps.ownRunner?.() ?? null,
+        })
+      : null;
   host.projectMoves = createProjectMoves(host, {
     log,
     ...(overrides?.projectMoveCrash ? { crash: overrides.projectMoveCrash } : {}),

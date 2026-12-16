@@ -1,0 +1,950 @@
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  BRAND,
+  brandEnv,
+  DEVICES_PATH,
+  LOCAL_SERVER_MOVES_PATH,
+  SIGN_IN_PATH,
+  type CurrentServerMove,
+  type ServerMovePreview,
+  type ServerMoveView,
+  type StartedServerMove,
+} from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoardHost } from "../boards/host.ts";
+import type { IntegrationOverrides } from "../integrations/index.ts";
+import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
+import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
+import { startServer, type RunningServer, type ServiceParts } from "../server.ts";
+import { loadSignIn } from "../signInConfig.ts";
+import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
+import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
+import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
+import { signInFileEnv } from "./signInFile.ts";
+
+// Moving a whole Cortex to another one (ADR 0043), with both running for real and the owner's browser in between.
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+beforeEach(() => {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+afterEach(async () => {
+  await stopServers();
+  vi.restoreAllMocks();
+});
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+/** A Cortex that starts again, on the same port and data dir, when a move switches it to the copy. */
+async function cortex(
+  overrides: IntegrationOverrides = {},
+): Promise<{ now: () => BoardsServer; restarted: () => Promise<void> }> {
+  let current = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port: await freePort() }, overrides);
+  let restarting: Promise<void> = Promise.resolve();
+  const hook = (s: BoardsServer) =>
+    s.server.onServerMove({
+      relaunch: () => {
+        restarting = (async () => {
+          current = await s.restart(overrides);
+          hook(current);
+        })();
+      },
+    });
+  hook(current);
+  return { now: () => current, restarted: () => restarting };
+}
+
+/** The owner's browser on one Cortex: it keeps its cookie and follows nothing by itself. */
+async function ownerBrowser(server: BoardsServer) {
+  const cookies = new Map<string, string>();
+  const request = async (path: string, init: RequestInit & { json?: unknown } = {}) => {
+    const { json, ...rest } = init;
+    const headers = new Headers(rest.headers);
+    if (cookies.size > 0) headers.set("cookie", [...cookies].map(([n, v]) => `${n}=${v}`).join("; "));
+    if (rest.method && rest.method !== "GET") headers.set("origin", server.server.url);
+    headers.set("accept", json === undefined ? "text/html" : "application/json");
+    if (json !== undefined) headers.set("content-type", "application/json");
+    const res = await fetch(new URL(path, server.server.url), {
+      ...rest,
+      headers,
+      redirect: "manual",
+      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+    });
+    for (const line of res.headers.getSetCookie()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
+      cookies.set(name!, value!);
+    }
+    return res;
+  };
+  const started = await request(SIGN_IN_PATH);
+  const standIn = new URL(started.headers.get("location")!, server.server.url);
+  expect(standIn.pathname).toBe(STAND_IN_PATH);
+  const code = `owner.${standIn.searchParams.get("code_challenge")}`;
+  const signedIn = await request(
+    `/auth/callback?${new URLSearchParams({ state: standIn.searchParams.get("state")!, code }).toString()}`,
+  );
+  expect(signedIn.status).toBe(302);
+  const json = async <T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> => {
+    const res = await request(path, init);
+    if (!res.ok) throw new Error(`${path} answered ${res.status}: ${await res.text()}`);
+    return (await res.json()) as T;
+  };
+  return { request, json };
+}
+
+const byId = (a: string[], b: string[]) => a[0]!.localeCompare(b[0]!);
+
+type Browser = Awaited<ReturnType<typeof ownerBrowser>>;
+
+async function seed(server: BoardsServer) {
+  const ctx = server.server.ctx;
+  const project = ctx.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  const task = ctx.services.tasks.create({
+    projectId: project.id,
+    title: "Do it",
+    plan: { context: "Why", phases: [{ title: "One", steps: [{ title: "First" }] }] },
+  });
+  ctx.services.attachments.upload({ taskId: task.id, filename: "shot.png", mime: "image/png", bytes: PNG });
+  ctx.services.secrets.set("github-token", "a board's secret");
+  const second = await server.host.create({ name: "Side", color: 200 }, server.host.defaultId());
+  const side = server.host.moving.contextOf(second.id)!;
+  const other = side.services.projects.create({ title: "Notes" });
+  side.services.tasks.create({ projectId: other.id, title: "On the second board", manual: true });
+  // A machine that isn't connected now: it comes along, and is listed as not told.
+  server.host.store.write(() =>
+    server.host.store.machines.put({
+      id: "m-engine",
+      instanceId: "0b8f1f4e-2d4c-4d6b-9a0e-1f2a3b4c5d6e",
+      name: "engine",
+      routes: [],
+      note: null,
+      replacedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      prefix: "E",
+      knownAs: server.server.ctx.instanceId,
+    }),
+  );
+  return { task, second };
+}
+
+/** Starts a move to `to` and lets the owner allow it there; the browser comes back to the old Cortex. */
+async function startMove(from: Browser, to: Browser, url: string): Promise<ServerMoveView> {
+  const { allowUrl } = await from.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+    method: "POST",
+    json: { target: { kind: "address", url } },
+  });
+  expect(allowUrl).toBeTruthy();
+  const question = await to.request(allowUrl!);
+  expect(question.status).toBe(200);
+  expect(await question.text()).toContain("Move a whole server here?");
+  const fields = Object.fromEntries(new URL(allowUrl!).searchParams);
+  const answer = await to.request("/auth/server-move", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ ...fields, decision: "allow" }).toString(),
+  });
+  expect(answer.status).toBe(303);
+  const back = new URL(answer.headers.get("location")!);
+  expect(back.pathname).toBe("/api/server-moves/allowed");
+  const landed = await from.request(`${back.pathname}${back.search}`);
+  expect(landed.status).toBe(200);
+  return (await from.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+}
+
+/** Waits for the move to reach `stage`, nudging it past the waits a restart of the new Cortex makes. */
+async function until(from: Browser, stage: ServerMoveView["stage"]): Promise<ServerMoveView> {
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    const { move } = await from.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    if (move?.stage === stage) return move;
+    if (move && ["failed", "cancelled"].includes(move.stage) && stage !== move.stage) {
+      throw new Error(`the move ${move.stage}: ${move.error}`);
+    }
+    if (Date.now() > deadline) throw new Error(`the move is at ${move?.stage}: ${move?.error}`);
+    if (move?.stage === "waiting")
+      await from.request(`${LOCAL_SERVER_MOVES_PATH}/${move.id}/retry`, { method: "POST" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+describe("moving the whole server to another Cortex", () => {
+  it("copies every board, secret and image, archives the old one, and the new one runs once confirmed", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    const { task, second } = await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+
+    const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+    expect(preview.refusals).toEqual([]);
+    expect(preview.counts).toMatchObject({ boards: 2, tasks: 2, images: 1 });
+
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    expect(started.targetKind).toBe("address");
+    const verifying = await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(verifying.runners).toEqual([expect.objectContaining({ name: "engine", state: "unreached" })]);
+    // The one that wasn't told joins the new host by hand.
+    expect(verifying.connectCommand).toContain(`connect ${fresh.now().server.url}`);
+
+    // The old one's boards are archived, as moved to the new address.
+    const oldBoards = old.now().host.list();
+    expect(oldBoards.every((b) => b.state === "archived")).toBe(true);
+    expect(oldBoards[0]!.moved).toMatchObject({ state: "moved", to: fresh.now().server.url });
+
+    // The new one runs the same boards, with the same ids, tasks and images, and the secrets sealed again.
+    const now = fresh.now();
+    const boards = now.host.list();
+    expect(boards.map((b) => [b.id, b.state]).toSorted(byId)).toEqual(
+      oldBoards.map((b) => [b.id, "open"]).toSorted(byId),
+    );
+    const first = now.host.moving.contextOf(now.host.defaultId())!;
+    expect(first.services.tasks.detail(task.id).title).toBe("Do it");
+    expect(first.services.secrets.get("github-token")).toEqual({ state: "ok", value: "a board's secret" });
+    const images = join(now.config.homeDir, "attachments");
+    expect(readdirSync(images, { recursive: true }).some((name) => String(name).endsWith(".png"))).toBe(true);
+    const side = now.host.moving.contextOf(second.id)!;
+    expect(side.services.tasks.summaries().map((t) => t.title)).toEqual(["On the second board"]);
+    // Devices and machines came along, credentials and all: nothing joins again.
+    const oldDevices = old
+      .now()
+      .host.store.devices.list()
+      .map((d) => [d.id, d.secretHash]);
+    expect(now.host.store.devices.list().map((d) => [d.id, d.secretHash])).toEqual(oldDevices);
+    expect(now.host.store.machines.all().map((m) => m.name)).toEqual(["engine"]);
+    // What the new Cortex had before is kept apart, not deleted.
+    expect(existsSync(join(now.config.homeDir, "server-moves"))).toBe(true);
+
+    const done = await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, {
+      method: "POST",
+    });
+    expect(done.stage).toBe("done");
+    expect(done.keptUntil).toBeTruthy();
+    const current = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(current.movedTo?.address).toBe(now.server.url);
+  }, 30_000);
+
+  it("rolls back: the new one stands down and the old one's boards run again", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+
+    const back = await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, {
+      method: "POST",
+    });
+    expect(back.stage).toBe("rolled-back");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+    expect(
+      fresh
+        .now()
+        .host.list()
+        .every((b) => b.state === "archived"),
+    ).toBe(true);
+  }, 30_000);
+
+  it("sends a connected machine to the new address, and back again on rollback", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const runner = await startServer(
+      serverConfig({ role: "runner" }),
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+      }),
+    );
+    const runnerHome = (runner.ctx.config as unknown as { homeDir: string }).homeDir;
+    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
+    const oldUrl = old.now().server.url;
+    createConnectionFile(runnerHome).write({
+      url: oldUrl,
+      token,
+      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
+    });
+    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
+
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    const verifying = await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(verifying.runners).toEqual(expect.arrayContaining([expect.objectContaining({ state: "moved" })]));
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url, token });
+
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST" });
+    await vi.waitFor(() => expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: oldUrl, token }), {
+      timeout: 10_000,
+    });
+    await runner.close();
+    rmSync(runnerHome, { recursive: true, force: true });
+  }, 45_000);
+
+  it("sends back a machine that only reaches the new address after the rollback", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const runnerConfig = serverConfig({ role: "runner" });
+    const runnerDeps = () =>
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+      });
+    let runner = await startServer(runnerConfig, runnerDeps());
+    const runnerHome = runnerConfig.homeDir;
+    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
+    const oldUrl = old.now().server.url;
+    createConnectionFile(runnerHome).write({
+      url: oldUrl,
+      token,
+      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
+    });
+    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
+
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url, token });
+    // The machine is off when the owner rolls back, so the new host can't tell it then.
+    await runner.close();
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST" });
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url });
+
+    // It comes back and connects to the rolled-back host, which still takes it, and sends it back.
+    runner = await startServer(runnerConfig, runnerDeps());
+    await vi.waitFor(() => expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: oldUrl, token }), {
+      timeout: 15_000,
+    });
+    await runner.close();
+    rmSync(runnerHome, { recursive: true, force: true });
+  }, 60_000);
+
+  it("after Finish, tells a machine that was off during the move where the server went", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const runnerConfig = serverConfig({ role: "runner" });
+    const runnerDeps = () =>
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+      });
+    const runnerHome = runnerConfig.homeDir;
+    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
+    const oldUrl = old.now().server.url;
+    createConnectionFile(runnerHome).write({
+      url: oldUrl,
+      token,
+      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
+    });
+    let runner = await startServer(runnerConfig, runnerDeps());
+    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
+    // It is off for the whole move, and the owner finishes without it.
+    await runner.close();
+
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    const verifying = await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(verifying.runners).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "laptop", state: "unreached" })]),
+    );
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: oldUrl });
+
+    // It comes back to the old Cortex, whose boards are archived: it still connects, and the sweep sends it on.
+    runner = await startServer(runnerConfig, runnerDeps());
+    const sender = old.now().host.serverMoves!.sender;
+    await vi.waitFor(
+      async () => {
+        await sender.sweep();
+        expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: fresh.now().server.url, token });
+      },
+      { timeout: 15_000, interval: 200 },
+    );
+    await runner.close();
+    rmSync(runnerHome, { recursive: true, force: true });
+  }, 60_000);
+
+  it("lets the owner take the server back when the new host goes quiet after the confirm", async () => {
+    let clock = Date.now();
+    let quiet = false;
+    // The confirm never arrives, and the new host doesn't answer again.
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (String(input instanceof Request ? input.url : input).endsWith("/confirm")) quiet = true;
+      if (quiet) throw new TypeError("connect ECONNREFUSED");
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch, now: () => new Date(clock) }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    // Past the new host's restart, to the confirm that never arrives.
+    await vi.waitFor(
+      async () => {
+        const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+        if (move?.stage === "waiting")
+          await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/retry`, { method: "POST" });
+        expect(quiet).toBe(true);
+      },
+      { timeout: 20_000, interval: 200 },
+    );
+    await until(atOld, "waiting");
+    await fresh.restarted();
+    const cancel = () => atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST", json: {} });
+
+    // It may still be starting: the move waits for it.
+    expect((await cancel()).status).toBe(409);
+    clock += 6 * 60_000;
+    expect((await cancel()).status).toBe(200);
+    const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(move).toMatchObject({ stage: "failed" });
+    expect(move?.error).toContain("took the server back here");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+  }, 45_000);
+
+  it("doesn't take the server back while an attempt is confirming the new host", async () => {
+    let clock = Date.now();
+    let mode: "pass" | "quiet" | "hold" = "pass";
+    let held: (() => void) | null = null;
+    let isHolding = () => {};
+    const holding = new Promise<void>((resolve) => (isHolding = resolve));
+    // Quiet from the commit on, then one attempt's call waits while the owner cancels; any other call meanwhile fails.
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (mode === "hold" && !held) {
+        const gate = new Promise<void>((resolve) => (held = resolve));
+        isHolding();
+        await gate;
+        return fetch(input, init);
+      }
+      if (mode !== "pass") throw new TypeError("connect ECONNREFUSED");
+      const res = await fetch(input, init);
+      if (String(input instanceof Request ? input.url : input).endsWith("/commit")) mode = "quiet";
+      return res;
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch, now: () => new Date(clock) }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "waiting");
+    await fresh.restarted();
+
+    mode = "hold";
+    clock += 6 * 60_000;
+    await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/retry`, { method: "POST" });
+    await holding;
+    const cancelled = atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST", json: {} });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    mode = "pass";
+    held!();
+
+    // The attempt found the new host on the copy and confirmed it: the owner rolls back from there instead.
+    expect((await cancelled).status).toBe(409);
+    await until(atOld, "verifying");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state !== "open"),
+    ).toBe(true);
+  }, 45_000);
+
+  it("refuses changes to devices on the old host from the copy on, which wouldn't reach the new one", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+
+    // Revoked here, it would still work there, where the server runs now.
+    const revoke = () => atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} });
+    const during = await revoke();
+    expect(during.status).toBe(409);
+    expect(await during.text()).toContain(`moving to ${fresh.now().server.url}`);
+    expect((await atOld.request(DEVICES_PATH)).status).toBe(200);
+
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+    const after = await revoke();
+    expect(after.status).toBe(409);
+    expect(await after.text()).toContain(`moved to ${fresh.now().server.url}`);
+    expect(
+      old
+        .now()
+        .host.store.devices.list()
+        .some((d) => d.id === lost.device.id),
+    ).toBe(true);
+  }, 45_000);
+
+  it("goes on past an hour while the parts keep coming, as a big server on a slow line does", async () => {
+    let clock = Date.now();
+    let parts = 0;
+    // Each part takes twenty minutes on the new host's clock.
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (init?.method === "PUT" && /\/files\/\d+\/\d+$/.test(url)) {
+        parts += 1;
+        clock += 20 * 60_000;
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex({ now: () => new Date(clock) })]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    expect(parts * 20).toBeGreaterThan(60);
+  }, 45_000);
+
+  it("cancels at once when the owner cancels while a step waits on the new host", async () => {
+    let release: (() => void) | null = null;
+    let isHolding = () => {};
+    const holding = new Promise<void>((resolve) => (isHolding = resolve));
+    // The manifest's call hangs, then fails: the step ends unreachable after the owner cancelled.
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (init?.method === "POST" && url.endsWith("/files") && !release) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          isHolding();
+        });
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await holding;
+    const cancelled = atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release!();
+    expect((await cancelled).stage).toBe("cancelled");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+  }, 45_000);
+
+  it("refuses a Cortex that isn't empty, and changes nothing", async () => {
+    const [old, full] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    await seed(full.now());
+    const [atOld, atFull] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(full.now())]);
+    const { allowUrl } = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "address", url: full.now().server.url } },
+    });
+    const question = await atFull.request(allowUrl!);
+    expect(question.status).toBe(400);
+    expect(await question.text()).toContain("isn&#39;t empty");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+  }, 30_000);
+
+  it("refuses to start while an agent is at work on a board", async () => {
+    const old = await cortex();
+    const { task } = await seed(old.now());
+    const ctx = old.now().server.ctx;
+    ctx.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: "6f1c2a52-8a43-4d0e-9a35-0d4b5e2f7c11", cwd: "/work" } },
+      "claude-code",
+    );
+    const atOld = await ownerBrowser(old.now());
+    const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+    expect(preview.refusals.length).toBeGreaterThan(0);
+    const res = await atOld.request(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "address", url: "http://127.0.0.1:1" } },
+    });
+    expect(res.status).toBe(409);
+  }, 30_000);
+});
+
+describe("moving back", () => {
+  it("brings the server back to the Cortex it left within the week, with what changed since", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    const { task } = await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+
+    // The new host runs on the copy, whose devices are the old one's: the owner signs in there again.
+    const there = await ownerBrowser(fresh.now());
+    const arrived = await there.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(arrived.arrived).toMatchObject({ from: old.now().server.url, canMoveBack: true, canDeleteOld: false });
+    const preview = await there.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+    expect(preview.back).toMatchObject({ address: old.now().server.url });
+    const moving = fresh.now().host.moving.contextOf(fresh.now().host.defaultId())!;
+    moving.services.tasks.update(task.id, { title: "Changed on the new host" }, "owner");
+
+    // A first try the owner cancels: Move back is still open after it, with the same return key.
+    const first = await there.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "back" } },
+    });
+    await there.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${first.move.id}/cancel`, { method: "POST" });
+    await until(there, "cancelled");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "archived"),
+    ).toBe(true);
+
+    const back = await there.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "back" } },
+    });
+    // The return key is the yes: nothing to allow in a browser.
+    expect(back.allowUrl).toBeNull();
+    expect(back.move.targetKind).toBe("back");
+    await until(there, "verifying");
+    await old.restarted();
+    const done = await there.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${back.move.id}/finish`, {
+      method: "POST",
+    });
+    expect(done.stage).toBe("done");
+
+    const home = old.now();
+    expect(home.host.list().every((b) => b.state === "open")).toBe(true);
+    const ctx = home.host.moving.contextOf(home.host.defaultId())!;
+    expect(ctx.services.tasks.detail(task.id).title).toBe("Changed on the new host");
+    expect(
+      fresh
+        .now()
+        .host.list()
+        .every((b) => b.state === "archived"),
+    ).toBe(true);
+  }, 45_000);
+
+  it("moving back to a machine's own Cortex keeps its runner here until Finish, so verify and Roll back reach it", async () => {
+    const quiet = withoutProcesses({
+      log: { warn: () => {}, info: () => {} },
+      runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+    });
+    // The machine: its Cortex, with this computer's runner inside it, and its service's runner once that Cortex stops.
+    const cortexHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-cortex-`));
+    const runnerHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-runner-`));
+    const cortexPort = await freePort();
+    const local = (runner: boolean) =>
+      localCortexConfig(
+        { homeDir: cortexHome, dbPath: join(cortexHome, "data.sqlite"), port: cortexPort },
+        { runner, runnerHome },
+      );
+    let machineCortex: RunningServer | null = await startServer(local(true), quiet);
+    let serviceRunner = null as RunningServer | null;
+    const service: ServiceParts = {
+      runner: () => null,
+      server: () => null,
+      runnerOn: () => null,
+      cortexConfig: () => local(false),
+      // As the supervisor does: the runner stops, and the Cortex starts on the copy with the runner inside it.
+      switchToCortex: () => {
+        void (async () => {
+          await serviceRunner?.close();
+          serviceRunner = null;
+          machineCortex = await startServer(local(true), quiet);
+        })();
+      },
+    };
+    machineCortex.onServerMove({
+      stopsAfterMove: true,
+      // As the supervisor does once the server moved away: the Cortex stops and the runner runs alone.
+      stopHere: () => {
+        void (async () => {
+          await machineCortex?.close();
+          machineCortex = null;
+          serviceRunner = await startServer(serverConfig({ role: "runner", homeDir: runnerHome }), quiet, service);
+        })();
+      },
+    });
+    const ctx = machineCortex.ctx;
+    const project = ctx.services.projects.create({ title: "App" });
+    ctx.services.tasks.create({ projectId: project.id, title: "Do it", manual: true });
+    await vi.waitFor(() => expect(ctx.integrations.fleet.list().machines).toHaveLength(1), { timeout: 10_000 });
+    // `local`: whoever is at this computer is the owner.
+    const atMachine = {
+      request: (path: string, init: RequestInit & { json?: unknown } = {}) => {
+        const { json, ...rest } = init;
+        return fetch(new URL(path, machineCortex!.url), {
+          ...rest,
+          redirect: "manual",
+          headers: { origin: machineCortex!.url, "content-type": "application/json", accept: "application/json" },
+          ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+        });
+      },
+      json: async <T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> => {
+        const res = await atMachine.request(path, init);
+        if (!res.ok) throw new Error(`${path} answered ${res.status}: ${await res.text()}`);
+        return (await res.json()) as T;
+      },
+    };
+
+    // The server moves from the machine to a Cortex of its own, and the machine's runner follows it there.
+    const elsewhere = await cortex();
+    const started = await startMove(atMachine, await ownerBrowser(elsewhere.now()), elsewhere.now().server.url);
+    await until(atMachine, "verifying");
+    await elsewhere.restarted();
+    await atMachine.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+    await vi.waitFor(() => expect(serviceRunner).not.toBeNull(), { timeout: 10_000 });
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: elsewhere.now().server.url });
+
+    // Back to the machine's Cortex, which only its runner reaches.
+    const there = await ownerBrowser(elsewhere.now());
+    await vi.waitFor(
+      async () => {
+        const preview = await there.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+        expect(preview.back).toBeTruthy();
+      },
+      { timeout: 10_000 },
+    );
+    const back = await there.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "back" } },
+    });
+    const verifying = await until(there, "verifying");
+    expect(verifying.error).toBeNull();
+    // Its runner is still connected here: it is the way to that Cortex until the owner finishes or rolls back.
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: elsewhere.now().server.url });
+
+    await there.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${back.move.id}/rollback`, { method: "POST" });
+    await until(there, "rolled-back");
+    expect(
+      elsewhere
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+
+    await machineCortex?.close();
+    await serviceRunner?.close();
+    rmSync(cortexHome, { recursive: true, force: true });
+    rmSync(runnerHome, { recursive: true, force: true });
+  }, 60_000);
+
+  it("still opens when the answer to the confirm was lost", async () => {
+    let lost = 0;
+    const moveFetch: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      // The new host confirms and turns on, but the answer never reaches the old one, which asks again.
+      if (lost === 0 && String(input instanceof Request ? input.url : input).endsWith("/confirm")) {
+        lost += 1;
+        throw new TypeError("socket hang up");
+      }
+      return res;
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(lost).toBe(1);
+
+    // The return key the new host keeps is the one the old host will take.
+    const kept = fresh.now().host.contexts()[0]!.services.serverSecrets.get(RETURN_KEY_SECRET);
+    expect(kept?.state).toBe("ok");
+    const value = kept?.state === "ok" ? kept.value : "";
+    expect(old.now().host.store.serverMoves.get(started.id)?.returnKeyHash).toBe(keyHashOf(value));
+  }, 45_000);
+
+  it("isn't offered once the week is over", async () => {
+    let clock = Date.now();
+    const overrides = { now: () => new Date(clock) };
+    const [old, fresh] = await Promise.all([cortex(overrides), cortex(overrides)]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, { method: "POST" });
+
+    clock += 8 * 24 * 60 * 60_000;
+    const there = await ownerBrowser(fresh.now());
+    const { arrived } = await there.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(arrived).toMatchObject({ canMoveBack: false });
+    expect((await there.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`)).back).toBeNull();
+    const res = await there.request(LOCAL_SERVER_MOVES_PATH, { method: "POST", json: { target: { kind: "back" } } });
+    expect(res.status).toBe(409);
+  }, 45_000);
+});
+
+describe("moving the whole server to a joined machine", () => {
+  it("never writes the sign-in's secret or, once over, the move's key to the database", async () => {
+    const old = await cortex();
+    await seed(old.now());
+    const atOld = await ownerBrowser(old.now());
+    const clientSecret = "the-provider's-client-secret";
+    // To "engine", which isn't connected: the move waits for it.
+    const started = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: {
+        target: {
+          kind: "machine",
+          machineId: "m-engine",
+          signIn: {
+            kind: "oidc",
+            publicUrl: "https://engine.example.com",
+            ownerEmail: "owner@example.com",
+            oidc: { issuer: "https://id.example.com", clientId: "board-client", clientSecret },
+            workos: null,
+          },
+        },
+      },
+    });
+    const row = () => old.now().host.store.serverMoves.get(started.move.id)!;
+    await until(atOld, "waiting");
+    expect(JSON.stringify(row().data)).not.toContain(clientSecret);
+    expect(row().data).toMatchObject({ signIn: { kind: "oidc", oidc: null } });
+    expect(row().data.key).toBeTruthy();
+
+    await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.move.id}/cancel`, { method: "POST" });
+    await until(atOld, "cancelled");
+    expect(row().data.key).toBeUndefined();
+  }, 30_000);
+
+  it("its runner starts the new Cortex, the copy goes over its connection, and it follows the server there", async () => {
+    const old = await cortex();
+    const { task } = await seed(old.now());
+    const fleetTiming = { runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } } };
+    // The machine: a runner in its background service, whose Cortex has a data dir and a port of its own.
+    const cortexHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-cortex-`));
+    const cortexPort = await freePort();
+    let runnerHome = "";
+    let serviceCortex: RunningServer | null = null;
+    const cortexConfig = () =>
+      serverConfig({
+        role: "cortex",
+        homeDir: cortexHome,
+        port: cortexPort,
+        // `local` until a move brings a sign-in of its own, as the service's Cortex has.
+        signIn: loadSignIn(
+          { [brandEnv("SIGN_IN")]: "local", ...signInFileEnv(runnerHome) },
+          { bind: "loopback", proxy: null },
+        ),
+      });
+    const service: ServiceParts = {
+      runner: () => null,
+      server: () => null,
+      runnerOn: () => null,
+      cortexConfig,
+      // As the supervisor does: the service starts the Cortex on the copy.
+      switchToCortex: () => {
+        void (async () => {
+          serviceCortex = await startServer(cortexConfig(), withoutProcesses());
+        })();
+      },
+    };
+    const runner = await startServer(
+      serverConfig({ role: "runner" }),
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        // On the owner's tailnet, as `tailscale status` says.
+        tailnetName: () => Promise.resolve("engine.tail1.ts.net"),
+        ...fleetTiming,
+      }),
+      service,
+    );
+    runnerHome = (runner.ctx.config as unknown as { homeDir: string }).homeDir;
+    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "engine" });
+    createConnectionFile(runnerHome).write({
+      url: old.now().server.url,
+      token,
+      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
+    });
+    await vi.waitFor(() => expect(old.now().host.store.machines.all()).toHaveLength(2), { timeout: 10_000 });
+    const machine = old
+      .now()
+      .host.store.machines.all()
+      .find((m) => m.routes.length > 0)!;
+
+    const atOld = await ownerBrowser(old.now());
+    const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+    expect(preview.machines.find((m) => m.id === machine.id)).toMatchObject({
+      connected: true,
+      host: { service: true, dataDir: "empty", port: cortexPort, tailnetName: "engine.tail1.ts.net" },
+      why: null,
+    });
+    const address = `http://127.0.0.1:${cortexPort}`;
+    // `local` trusts whoever is at that computer, so a move never sets it up on another.
+    const local = await atOld.request(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: {
+        target: {
+          kind: "machine",
+          machineId: machine.id,
+          signIn: { kind: "local", publicUrl: address, ownerEmail: "", oidc: null, workos: null },
+        },
+      },
+    });
+    expect(local.status).toBe(400);
+    expect(await local.text()).toContain("can't sign in with local");
+    const started = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: {
+        target: {
+          kind: "machine",
+          machineId: machine.id,
+          signIn: { kind: "passkey", publicUrl: address, ownerEmail: "", oidc: null, workos: null },
+        },
+      },
+    });
+    expect(started.allowUrl).toBeNull();
+    const verifying = await until(atOld, "verifying");
+    // A passkey is bound to the address, so the owner adds one there with this link.
+    expect(verifying.setupLink).toMatch(new RegExp(`^${address}/auth/passkey/new#code=`));
+    expect(verifying.runners).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: machine.name, state: "moved" })]),
+    );
+
+    // The runner connects to the server at its new address, with the same credential.
+    expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: address, token });
+    const moved: RunningServer = serviceCortex!;
+    const ctx = (moved.boards as BoardHost).moving.contextOf(moved.boards!.defaultId())!;
+    expect(ctx.services.tasks.detail(task.id).title).toBe("Do it");
+    await vi.waitFor(
+      () => expect(moved.ctx.integrations.fleet.list().machines.some((m) => m.connection === "connected")).toBe(true),
+      { timeout: 10_000 },
+    );
+
+    await moved.close();
+    await runner.close();
+    rmSync(cortexHome, { recursive: true, force: true });
+    rmSync(runnerHome, { recursive: true, force: true });
+  }, 30_000);
+});

@@ -670,6 +670,15 @@ A single project doesn't move between a computer and Cortex: it [moves to a new 
 first, and that board moves. On Cortex a project moving to another board whose project has the same repository can only
 go into it, since Cortex keeps one project per repository.
 
+### Moving the server
+
+The whole server [moves](server-moves.md) to a machine that has joined it or to an empty Cortex installed elsewhere,
+from **Settings › Integrations › Move server**: every board, `server.sqlite` and every image as one copy, so devices and
+machines come along and every machine is told the new address. The new host signs in otherwise than `local`; moving to
+passkeys, it makes a one-time link that adds the owner's first passkey at its address. The old copy stays archived for a
+week, with Move back on the new host. While it runs on the owner's computer and a machine could take it, the Fleet
+section offers it as **Put your server on an always-on machine**.
+
 ### What needs a runner
 
 Anything that uses the user's own computer answers `NEEDS_RUNNER` (HTTP 409), and the message names what was asked

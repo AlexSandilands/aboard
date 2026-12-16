@@ -6,6 +6,8 @@ import {
   MOVE_ALLOW_PATH,
   MOVE_KEY_PATH,
   PASSKEY_NEW_OPTIONS_PATH,
+  SERVER_MOVE_ALLOW_PATH,
+  SERVER_MOVE_KEY_PATH,
   PASSKEY_NEW_PATH,
   PASSKEY_PATH,
   PASSKEY_SCRIPT_PATH,
@@ -57,10 +59,14 @@ const OPEN_PATHS = new Set([
   // trades its code.
   MOVE_ALLOW_PATH,
   MOVE_KEY_PATH,
+  // Moving the whole server here (ADR 0043), the same way.
+  SERVER_MOVE_ALLOW_PATH,
+  SERVER_MOVE_KEY_PATH,
 ]);
 
 /** Paths a program calls, which get a 401 to act on. Anything else a browser opens is a page: it goes to sign in. */
-const isProgramPath = (path: string) => /^\/(?:api|mcp|events|fleet|machine|auth|moves)(?:\/|$)/.test(path);
+const isProgramPath = (path: string) =>
+  /^\/(?:api|mcp|events|fleet|machine|auth|moves|server-moves)(?:\/|$)/.test(path);
 
 /** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
 const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;
