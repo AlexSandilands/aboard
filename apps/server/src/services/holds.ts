@@ -152,6 +152,11 @@ export interface HoldsService {
    */
   unplace(taskId: string, actor: string, why?: Record<string, unknown>): void;
   /**
+   * On Cortex, the tasks the machine no longer has and hasn't been told to stop and push yet (`lost` until its report
+   * comes): a take-back or a move while it was away, or that it didn't answer (ADR 0042).
+   */
+  toGiveUp(machineId: string): string[];
+  /**
    * Takes a task back without its machine. What the machine changed and the board hasn't applied isn't: it is written in
    * the Logbook once the machine is heard from (`lost`).
    */
@@ -537,7 +542,8 @@ export function createHoldsService(
       const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
       throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
     }
-    if (holds.lost(taskId, machineId)) {
+    // On Cortex nothing waits for it there: going back to that machine, it no longer has anything to give up (place).
+    if (deps.copies !== false && holds.lost(taskId, machineId)) {
       throw new AppError(
         "CONFLICT",
         `${machine.name} had ${label} before and hasn't given it up yet; try again once it's connected and has`,
@@ -646,8 +652,14 @@ export function createHoldsService(
         const task = taskOf(taskId);
         const machine = machineOf(machineId);
         refuseHandOver(task, machine, opts);
+        // Back on a machine still to be told it lost the task: it goes on with it there instead.
+        holds.deleteLost(taskId, machineId);
         const from = opts.from ? machineOf(opts.from) : null;
-        if (from) endHold(taskId, from, false);
+        if (from) {
+          // Told to stop and push now when it is connected, else once it is (sync.ts, giveUpThere).
+          loseHold(task, from, `${taskLabel(task)} was moved from ${from.name} to ${machine.name}`);
+          endHold(taskId, from, false);
+        }
         holds.insert({
           taskId,
           machineId,
@@ -680,9 +692,15 @@ export function createHoldsService(
       core.write((fx) => {
         const hold = holds.get(taskId);
         if (!hold) return;
-        dropHold(taskId, machineOf(hold.machineId), actor, why, fx);
+        const machine = machineOf(hold.machineId);
+        // A finished task's hand-back has cleaned up there already; a take-back still has the machine stop and push.
+        if (!why.handedBack)
+          loseHold(taskOf(taskId), machine, `${taskLabel(taskOf(taskId))} was taken back from ${machine.name}`);
+        dropHold(taskId, machine, actor, why, fx);
       });
     },
+
+    toGiveUp: (machineId) => holds.lostBy(machineId),
 
     forceRelease(taskId, actor) {
       core.write((fx) => {
@@ -764,7 +782,9 @@ export function createHoldsService(
         // On Cortex the task left at once, and this is the one report of its move (ADR 0042).
         const moved = deps.copies === false && !stays;
         if (!stays && !moved && (!lost || lost.reportId === report.id)) return;
-        if (lost) holds.setLost({ ...lost, reportId: report.id });
+        // On Cortex its report is all a loss waits for: there is no copy to release after it.
+        if (lost && deps.copies === false) holds.deleteLost(taskId, machineId);
+        else if (lost) holds.setLost({ ...lost, reportId: report.id });
         const { stopped, left, pushed, kept } = report;
         if (stopped.length + left.length + pushed.length + kept.length === 0) return;
         fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {

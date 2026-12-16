@@ -47,7 +47,7 @@ import type { SignInProvider } from "./signIn/types.ts";
 import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
 import { createAgentModels, type AgentModelProbes } from "./agentModels.ts";
-import { createAgentSessionsIntegration, type ProcessProbe } from "./agentSessions.ts";
+import { createAgentSessionsIntegration, type ProcessProbe, sessionKey } from "./agentSessions.ts";
 import { createRepoGate, gateFetches } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
@@ -1263,6 +1263,19 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
     },
     readSessionTranscript: (ref, offset) => transcripts.readSession(ref, offset),
+    async linkStatus(request) {
+      const [sessionsRead, threads] = await Promise.all([
+        sessions.statusOf(request.sessions),
+        ownT3.threadStatus(request.threads),
+      ]);
+      return {
+        sessions: request.sessions.flatMap((ref) => {
+          const snapshot = sessionsRead.get(sessionKey(ref));
+          return snapshot ? [{ sessionId: ref.sessionId, snapshot }] : [];
+        }),
+        threads: [...(threads ?? [])].map(([threadId, snapshot]) => ({ threadId, snapshot })),
+      };
+    },
     start() {
       if (!deps.config.pollers || started) return;
       started = true;

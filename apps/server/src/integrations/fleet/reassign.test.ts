@@ -766,10 +766,10 @@ describe("reassigning a task", () => {
 });
 
 describe("moving a Cortex task to another machine", () => {
-  it("moves it at once, with the old machine told to stop and push, and no copy on either", async () => {
+  async function cortexPair() {
     const pair = await createBoardAndRunner({ boardRole: "cortex", autoSetUp: false });
     stops.push(pair.stop);
-    const { board, runner: engine, machine, net } = pair;
+    const { board, runner: engine, machine } = pair;
     const laptop = await pair.addRunner("laptop");
     const remote = "github.com/acme/app";
     const project = board.services.projects.create({ title: "App", repository: remote });
@@ -787,18 +787,84 @@ describe("moving a Cortex task to another machine", () => {
     await board.integrations.fleet.check(laptop.machine.id);
     const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN }));
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const giveUps = () =>
+      pair.net.sent.filter((r) => r.path === `${FLEET_TASKS_PATH}/${task.id}/give-up` && r.method === "POST").length;
+    return { ...pair, engine, laptop, task, giveUps };
+  }
+
+  it("moves it at once, with the old machine told to stop and push, and no copy on either", async () => {
+    const { board, engine, laptop, machine, task, giveUps } = await cortexPair();
 
     await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
     expect(board.services.tasks.summary(task.id)).toMatchObject({
       hold: { machineId: laptop.machine.id },
       runOn: laptop.machine.id,
     });
-    expect(net.sent).toContainEqual({ path: `${FLEET_TASKS_PATH}/${task.id}/give-up`, method: "POST" });
+    expect(giveUps()).toBe(1);
     const { events } = board.services.tasks.detail(task.id);
     expect(typed(events, "reassigned")).toEqual([{ from: "engine", to: "laptop" }]);
     for (const app of [engine, laptop.app]) expect(() => app.services.tasks.summary(task.id)).toThrow("Task not found");
     // Nothing the engine lost waits to be given up: the task can go back there at once.
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
     await asOwner(() => board.integrations.fleetSync.reassign(task.id, machine.id, "user"));
     expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(machine.id);
+  });
+
+  it("tells an old machine that couldn't be reached to stop and push once it is", async () => {
+    const { board, laptop, machine, net, task, giveUps } = await cortexPair();
+    net.up = false;
+
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(laptop.machine.id);
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([task.id]);
+
+    net.up = true;
+    await board.integrations.fleet.check(machine.id);
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(giveUps()).toBe(1);
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
+    // Told once: the next read has nothing to tell it.
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(giveUps()).toBe(1);
+  });
+
+  it("goes back to an old machine that hasn't been told yet without telling it", async () => {
+    const { board, laptop, machine, net, task, giveUps } = await cortexPair();
+    net.up = false;
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    net.up = true;
+    await board.integrations.fleet.check(machine.id);
+
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, machine.id, "user"));
+    expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(machine.id);
+    expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(giveUps()).toBe(0);
+  });
+});
+
+describe("taking a Cortex task back from its machine", () => {
+  it.each([false, true])("has the machine stop and push (forced: %s)", async (force) => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex", autoSetUp: false });
+    stops.push(pair.stop);
+    const { board, runner, machine, net } = pair;
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    const folder = mkdtempSync(join(tmpdir(), "cortex-take-back-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    runner.services.workingCopies.setCheckout(
+      { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` },
+      folder,
+    );
+    await board.integrations.fleet.check(machine.id);
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const giveUps = () =>
+      net.sent.filter((r) => r.path === `${FLEET_TASKS_PATH}/${task.id}/give-up` && r.method === "POST");
+
+    await asOwner(() => board.integrations.fleetSync.release(task.id, { force }, "user"));
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    await vi.waitFor(() => expect(giveUps()).toHaveLength(1));
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
   });
 });

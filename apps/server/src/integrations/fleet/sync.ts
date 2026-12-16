@@ -22,6 +22,10 @@ import {
   fleetTaskPath,
   fleetTaskCodePath,
   fleetTaskGiveUpPath,
+  fleetLinkStatusPath,
+  linkMachineOf,
+  LinkStatusReply,
+  type LinkStatusRequest,
   fleetTaskStopPath,
   GaveUp,
   GoAheadParams,
@@ -967,6 +971,101 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     return CleanedTask.parse(await res.json()).kept;
   }
 
+  /**
+   * Cortex telling a machine it no longer has a task (ADR 0042): it stops what works on it there and pushes what it
+   * can, and its report goes in the Logbook. Then its worktrees for the task that hold nothing to lose are removed.
+   * True once it has answered; a machine away or busy is asked again with its next read (handBackFinished).
+   */
+  function giveUpThere(machineId: string, taskId: string): Promise<boolean> {
+    const key = `${machineId}:${taskId}`;
+    const going = givingUp.get(key);
+    if (going) return going;
+    const next = (async () => {
+      const { name } = services().fleet.get(machineId);
+      try {
+        if (!connectedTo(machineId)) return false;
+        if (!onBoard(taskId)) {
+          // Deleted since: there is nothing to carry, and nothing on the board for its work to go to.
+          services().holds.gaveUp(taskId, machineId, {
+            id: `gone:${taskId}`,
+            stopped: [],
+            left: [],
+            pushed: [],
+            branches: [],
+            kept: [],
+          });
+          return true;
+        }
+        const res = await deps.fleet.request(
+          machineId,
+          fleetTaskGiveUpPath(taskId),
+          json({ carried: await carriedTo(taskId, machineId) } satisfies CarriedTaskBody),
+          { timeoutMs: GIVE_UP_TIMEOUT_MS },
+        );
+        if (!res.ok) throw new Error(await refusal(res, name));
+        services().holds.gaveUp(taskId, machineId, GaveUp.parse(await res.json()));
+        // What it pushed is safe: what is left there of the task is only in the way. Not again if this fails.
+        const task = services().tasks.summary(taskId);
+        if (services().holds.get(taskId)?.machineId !== machineId) {
+          await cleanThere(task, machineId).catch((error: unknown) => {
+            logInfo(log, "fleet", `${name} kept ${taskLabel(task)}'s worktrees: ${messageOf(error)}`);
+          });
+        }
+        return true;
+      } catch (error) {
+        log.warn(`[fleet] ${name} couldn't stop and push a task it no longer has: ${messageOf(error)}`);
+        return false;
+      } finally {
+        givingUp.delete(key);
+      }
+    })();
+    givingUp.set(key, next);
+    return next;
+  }
+
+  /**
+   * On Cortex: asks the machine how the sessions and threads it started for the tasks it holds are doing, and stores
+   * each answer on its link (ADR 0042). With no copy there, nothing else brings their status back, and whether a
+   * finished task may be let go is judged on it. False when the machine couldn't be asked: nothing is judged then.
+   */
+  async function readLinksThere(machineId: string): Promise<boolean> {
+    const s = services();
+    const { instanceId, name } = s.fleet.get(machineId);
+    const links = s.holds.forMachine(machineId).flatMap((hold) => {
+      try {
+        return s.tasks.summary(hold.taskId).links.filter((link) => linkMachineOf(link) === instanceId);
+      } catch {
+        return [];
+      }
+    });
+    const sessions = links.flatMap((l) => (l.kind === "agent_session" ? [l] : []));
+    const threads = links.flatMap((l) => (l.kind === "t3_thread" ? [l] : []));
+    if (!sessions.length && !threads.length) return true;
+    try {
+      const body: LinkStatusRequest = {
+        sessions: sessions.slice(0, 500).map((l) => l.ref),
+        threads: [...new Set(threads.map((l) => l.ref.threadId))].slice(0, 500),
+      };
+      const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
+      if (!res.ok) throw new Error(await refusal(res, name));
+      const reply = LinkStatusReply.parse(await res.json());
+      const sessionStatus = new Map(reply.sessions.map((r) => [r.sessionId.toLowerCase(), r.snapshot]));
+      const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
+      for (const link of sessions) {
+        const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
+        if (snapshot) s.links.setSnapshot(link.id, snapshot);
+      }
+      for (const link of threads) {
+        const snapshot = threadStatus.get(link.ref.threadId);
+        if (snapshot) s.links.setSnapshot(link.id, snapshot);
+      }
+      return true;
+    } catch (error) {
+      log.warn(`[fleet] couldn't read what ${name}'s sessions are doing: ${messageOf(error)}`);
+      return false;
+    }
+  }
+
   /** Whether the task is still on the board: an action that waited for it may have deleted it meanwhile. */
   const onBoard = (taskId: string): boolean => {
     try {
@@ -1015,6 +1114,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         opts.handBack ? { handedBack: opts.handBack.reason, kept } : opts.force ? { forced: true } : {},
       );
       logInfo(log, "fleet", `${taskLabel(task)} no longer runs on ${machine.name}`);
+      // Taken back: what still works on it there stops and pushes (with its next read, when it is away).
+      if (!opts.handBack) void giveUpThere(machine.id, taskId);
       return onBoard(taskId) ? services().tasks.detail(taskId) : null;
     }
     if (opts.force) {
@@ -1144,6 +1245,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       if (!connected) return;
       // What is judged is the board's copy of each task: only once the machine's log has been read through since a wake.
       if (deps.copies !== false && deps.freshness && !deps.freshness.settled(machineId)) return;
+      if (deps.copies === false) {
+        // Tasks it lost while it was away, or that it didn't answer for: told now.
+        for (const taskId of s.holds.toGiveUp(machineId)) await giveUpThere(machineId, taskId);
+        // What its sessions and threads are doing, which nothing else brings here: judged on below.
+        if (!(await readLinksThere(machineId))) return;
+      }
       const at = now().getTime();
       const holds = s.holds.forMachine(machineId);
       const waiting = s.heldIntents.waitingFor(holds.map((h) => h.taskId));
@@ -1237,23 +1344,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     actor: string,
   ): Promise<TaskDetail> {
     if (!connectedTo(to.id)) throw new AppError("CONFLICT", `${to.name} isn't connected`);
-    const detail = place(task, to.id, actor, {}, from.id);
+    place(task, to.id, actor, {}, from.id);
     logInfo(log, "fleet", `moved ${taskLabel(task)} from ${from.name} to ${to.name}`);
-    if (!connectedTo(from.id)) return detail;
-    try {
-      const res = await deps.fleet.request(
-        from.id,
-        fleetTaskGiveUpPath(task.id),
-        json({
-          carried: await carriedTo(task.id, from.id),
-        } satisfies CarriedTaskBody),
-        { timeoutMs: GIVE_UP_TIMEOUT_MS },
-      );
-      if (!res.ok) throw new Error(await refusal(res, from.name));
-      services().holds.gaveUp(task.id, from.id, GaveUp.parse(await res.json()));
-    } catch (error) {
-      log.warn(`[fleet] ${from.name} couldn't stop and push ${taskLabel(task)}: ${messageOf(error)}`);
-    }
+    // Away, it is told with its next read: until then the hold's loss keeps it out of the picks.
+    await giveUpThere(from.id, task.id);
     return services().tasks.detail(task.id);
   }
 

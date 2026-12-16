@@ -1354,9 +1354,18 @@ computer only, until #401 removes that role. On Cortex, `holds`, `fleetSync` and
 - **Review.** Cortex keeps a task's [review rounds](local-review.md#a-task-a-machine-holds): its watchdog nudges the
   task's T3 thread on the machine (`withMachineThreads` sends the message as a job), then runs the board reviewer there
   through the task-less operation `review.task` (`contracts/reviewJobs.ts`, `integrations/fleet/reviewOperation.ts`).
-- **A moved task moves at once** (`fleetSync.moveTo`). The hold moves to the new machine (logged `reassigned`), and the
-  old one is sent `give-up` with the carried task: it stops what runs and pushes what it has, as
-  [below](#the-old-machine-gives-up), with no copy to drop. The new machine starts from what was pushed.
+- **A moved or taken-back task is given up there** (`fleetSync.moveTo`, `release`). The hold moves to the new machine
+  (logged `reassigned`) or goes (`released`), and the old machine gets a `lost_holds` row, which here only means "still
+  to be told". It is sent `give-up` with the carried task (`giveUpThere`): it stops what runs and pushes what it has, as
+  [below](#the-old-machine-gives-up), with no copy to drop, and its report removes the row; then Cortex cleans up its
+  worktrees for the task. A machine that was away or didn't answer is told on its next read pass (`holds.toGiveUp`),
+  and is left out of Any-machine picks until then. Moving the task back to it first just deletes the row. The new
+  machine starts from what was pushed. A hand-back of a finished task cleans up instead.
+- **Its sessions' and threads' status is read from the machine.** Nothing on the machine links them, so before
+  `handBackFinished` judges, Cortex asks for the status of the sessions and T3 threads linked to its tasks on that
+  machine (`POST /fleet/links/status`, `LinkStatusRequest`), read there as the machine's own pollers read them
+  (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. When the machine can't say, nothing is
+  judged that pass.
 - **A finished task is let go.** Once it is Done, Won't do or archived and nothing works on it there
   (`handBackFinished`, after each read pass, with no `releaseIfIdle` or freshness gate), Cortex sends
   `POST /fleet/tasks/:id/clean` (`CleanTaskRequest`: the carried task and the worktrees of its runs), and then drops the

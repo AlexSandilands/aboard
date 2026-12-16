@@ -512,6 +512,11 @@ export interface T3Integration {
   discover(): Promise<T3IntegrationStatus>;
   /** One live-status poll: shell request + snapshot updates for matching thread links. */
   pollLive(): Promise<void>;
+  /**
+   * The status of threads in this machine's T3 Code that no link here names: a Cortex's tasks, whose links live on
+   * Cortex alone (ADR 0042). A thread T3 Code doesn't have is left out; null when T3 Code can't be asked.
+   */
+  threadStatus(threadIds: readonly string[]): Promise<Map<string, T3ThreadSnapshot> | null>;
   listProjects(): Promise<T3ProjectCandidate[]>;
   importProjects(ids: string[]): Promise<Project[]>;
   /** T3 Code's projects as its live shell has them now. Throws a sentence when T3 can't be asked. */
@@ -1310,6 +1315,18 @@ export function createT3Integration(deps: {
     },
     discover,
     pollLive,
+
+    async threadStatus(threadIds) {
+      await ensureDiscovered().catch(() => null);
+      const shell = await loadShell();
+      if (!shell) return null;
+      const wanted = new Set(threadIds);
+      return new Map(
+        [...shell.threads, ...(shell.archivedThreads ?? [])]
+          .filter((thread) => wanted.has(thread.id))
+          .map((thread) => [thread.id, mapThreadSnapshot(thread)] as const),
+      );
+    },
     threadUsage,
     listProjects,
     liveProjects,

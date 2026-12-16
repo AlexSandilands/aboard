@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CarriedTask } from "./carriedTask.ts";
 import { CopiedProject } from "./copiedProject.ts";
 import { ApprovingVersion } from "./approvals.ts";
-import { AgentHarness } from "./agentSessions.ts";
+import { AgentHarness, AgentSessionRef, AgentSessionSnapshot } from "./agentSessions.ts";
 import { renamedChangeLogPayload } from "./legacyNames.ts";
 import { RepoPrReviewed } from "./repoPrReview.ts";
 import { SailRun } from "./sail.ts";
@@ -21,6 +21,7 @@ import {
   StepStatus,
   TaskKind,
   TaskResolution,
+  T3ThreadSnapshot,
   TaskStatus,
   WorkingBranch,
 } from "./schemas.ts";
@@ -786,3 +787,23 @@ export const fleetTaskCleanPath = (taskId: string): string => `${fleetTaskPath(t
 
 export const CleanedTask = z.object({ kept: z.array(KeptWorktree) });
 export type CleanedTask = z.infer<typeof CleanedTask>;
+
+/**
+ * Cortex asking a machine how the sessions and T3 Code threads it started for Cortex's tasks are doing
+ * (`POST /fleet/links/status`, ADR 0042): with no copy there, nothing else brings their status back. Each is read there
+ * as the machine's own pollers would; one it can't read is left out of the answer.
+ */
+export const LinkStatusRequest = z.object({
+  sessions: z.array(AgentSessionRef).max(500),
+  /** T3 Code thread ids in the machine's own T3 Code. */
+  threads: z.array(z.string().min(1).max(200)).max(500),
+});
+export type LinkStatusRequest = z.infer<typeof LinkStatusRequest>;
+
+export const fleetLinkStatusPath = "/fleet/links/status";
+
+export const LinkStatusReply = z.object({
+  sessions: z.array(z.object({ sessionId: z.string(), snapshot: AgentSessionSnapshot })),
+  threads: z.array(z.object({ threadId: z.string(), snapshot: T3ThreadSnapshot })),
+});
+export type LinkStatusReply = z.infer<typeof LinkStatusReply>;

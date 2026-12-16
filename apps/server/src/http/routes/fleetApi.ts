@@ -27,6 +27,9 @@ import {
   FLEET_JOBS_PATH,
   FLEET_SETTINGS_PATH,
   FLEET_TRANSCRIPT_PATH,
+  fleetLinkStatusPath,
+  LinkStatusRequest,
+  type LinkStatusReply,
   FLEET_T3_PATH,
   FLEET_T3_CONNECT_PATH,
   FLEET_SESSIONS_PATH,
@@ -650,6 +653,15 @@ export function registerFleetApiRoutes(
     handle(async (c) => {
       const { sessionId, cwd, offset } = await parseBody(c, MachineTranscriptRequest);
       return c.json(await integrations.readSessionTranscript({ sessionId, cwd }, offset));
+    }),
+  );
+  // Cortex asking how the sessions and threads started here for its tasks are doing (ADR 0042), read only, as this
+  // machine's own pollers read them.
+  app.post(
+    fleetLinkStatusPath,
+    handle(async (c) => {
+      const request = await parseBody(c, LinkStatusRequest);
+      return c.json((await integrations.linkStatus(request)) satisfies LinkStatusReply);
     }),
   );
   // The board acting in this machine's T3 Code for a task held here; the body is checked by the handler.
