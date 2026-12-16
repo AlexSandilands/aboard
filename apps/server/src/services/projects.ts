@@ -324,9 +324,12 @@ export function createProjectsService(
     }
     // A path says more than a repository, which several folders can share. One the board doesn't know may still be a
     // checkout of a repository it does.
+    // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until the owner gives
+    // that project its repository: never a second project for the same folder.
     const match =
       (path && !hooks.byRepository ? matchPath(path) : null) ??
-      (repository ? matchRepository(addressOf(repository)) : null);
+      (repository ? matchRepository(addressOf(repository)) : null) ??
+      (hooks.byRepository && path && ref.machineId ? matchOnMachine(ref.machineId, path, true) : null);
     if (match) {
       // Writing tools bring an archived lane back rather than silently filing into a hidden one.
       if (writing && match.archivedAt) return service.update(match.id, { archived: false });

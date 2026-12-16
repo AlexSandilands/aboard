@@ -17,7 +17,11 @@ export function ProjectRepositoryRow({ project }: { project: Project }) {
     <SettingsRow
       id="project.general.repository"
       title="Repository"
-      description="Its address, which agents match the project by and machines clone. Any form of a git remote works."
+      description={
+        project.onMachine
+          ? "None: it is known by its folder on a machine. Once that folder has a git remote, give its address here and the project is known by that instead, and any machine can work on it."
+          : "Its address, which agents match the project by and machines clone. Any form of a git remote works."
+      }
       control={
         <Input
           aria-label="Repository address"

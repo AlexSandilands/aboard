@@ -3,6 +3,7 @@ import {
   ANY_MACHINE_IS_FOR_TASKS,
   CustomAction,
   customAutomationKey,
+  MACHINE_REMOVED,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   type CustomTrigger,
@@ -506,6 +507,31 @@ describe("an automation set off by a task no machine holds", () => {
     await sync();
     await passes(board, runner);
     expect(did.agents).toHaveLength(1);
+  });
+});
+
+describe("an automation of a project that is a folder on one machine", () => {
+  it("runs on that machine, in the folder, and waits once the machine is removed", async () => {
+    const { board, runner, machine, did, automation, passes, sync, later, runs } = await setup();
+    const folder = mkdtempSync(join(tmpdir(), "project-work-notes-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const notes = asOwner(() => board.services.projects.create({ onMachine: { machineId: machine.id, folder } }));
+    expect(notes.runOn).toBe(machine.id);
+    const { key } = automation("Release", ON_DONE, SHELL);
+    const done = asOwner(() => board.services.tasks.create({ projectId: notes.id, title: "Tidy", plan: PLAN }));
+    later(1);
+    asOwner(() => board.services.tasks.move(done.id, { status: "done" }, "user"));
+    await passes(board, runner);
+    expect(did.commands).toMatchObject([{ command: "make release", cwd: folder }]);
+    expect(runs(key)).toMatchObject([{ status: "succeeded", taskId: done.id, sentTo: { id: machine.id } }]);
+    // The machine's own project is the folder, not a clone.
+    expect(runner.services.projects.list().map((project) => project.workspaceRoot)).toContain(folder);
+
+    await sync();
+    await board.integrations.fleet.remove(machine.id);
+    expect(sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: notes.id })).toMatchObject(
+      { machineId: null, wait: { reason: "no-machine", detail: MACHINE_REMOVED } },
+    );
   });
 });
 

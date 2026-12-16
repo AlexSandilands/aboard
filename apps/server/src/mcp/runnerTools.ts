@@ -332,11 +332,12 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     if (boardId) return { [ids.projectId]: boardId };
     const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
     const repository = origin?.code === 0 ? origin.stdout.trim() : "";
-    if (repository) return { [ids.repository]: repository };
-    // No remote: the folder itself, on this machine, is the project's key (cortex.md#projects-by-machine-and-folder).
-    // Cortex adds which machine from the connection, never from the call. A checkout's root, as a board on a computer
-    // makes one: a worktree's main checkout, or the folder itself when it isn't in a repository.
-    return { [ids.folder]: mainCheckoutOf(path)?.main ?? repositoryRootOf(path) };
+    // The folder too: without a remote it is the project's key (cortex.md#projects-by-machine-and-folder), and with one
+    // it still names the project it was keyed as before it had one. Cortex adds which machine from the connection,
+    // never from the call. A checkout's root, as a board on a computer makes one: a worktree's main checkout, or the
+    // folder itself when it isn't in a repository.
+    const folder = { [ids.folder]: mainCheckoutOf(path)?.main ?? repositoryRootOf(path) };
+    return repository ? { [ids.repository]: repository, ...folder } : folder;
   };
 
   /**

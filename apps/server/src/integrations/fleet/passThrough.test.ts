@@ -362,6 +362,23 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     });
     expect(services.tasks.summaries({ projectId: services.projects.general().id })).toEqual([]);
 
+    // The repository gains a remote: its tasks still go to the folder's project until the owner gives it the repository.
+    const inRepo = services.projects.list().find((p) => p.title === "plain-repo")!;
+    git(plain, "remote", "add", "origin", "git@github.com:acme/plain.git");
+    const after = await agent.call("add_to_backlog", { workspacePath: plain, title: "Still here" });
+    expect(after).toMatchObject({ isError: false });
+    expect(after.text).not.toContain("NEW project");
+    asOwner(() => services.projects.update(inRepo.id, { repository: "github.com/acme/plain" }));
+    expect(services.projects.get(inRepo.id).onMachine).toBeNull();
+    expect((await agent.call("add_to_backlog", { workspacePath: plain, title: "Keyed" })).text).not.toContain(
+      "NEW project",
+    );
+    expect(services.tasks.summaries({ projectId: inRepo.id }).map((t) => t.title)).toEqual([
+      "In the repo",
+      "Still here",
+      "Keyed",
+    ]);
+
     // Straight to Cortex, a folder names nothing: there is no machine to say where it is.
     const direct = cortex.ctx.services.projects.knows({ workspacePath: notes });
     expect(direct).toBe(false);

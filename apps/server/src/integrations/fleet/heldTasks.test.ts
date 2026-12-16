@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { boardPlacement } from "../../sail/placement.ts";
@@ -125,6 +128,22 @@ describe("handing a task to a machine", () => {
     const { board, runner, machine, task } = await setup({ autoSetUp: false });
     await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
     expect(runner.services.workingCopies.role(task.id)).toBe("held");
+  });
+
+  it("works in the folder a project with no repository names on this machine, and follows it when it moves", async () => {
+    const { runner } = await setup();
+    const first = mkdtempSync(join(tmpdir(), "held-notes-"));
+    const second = mkdtempSync(join(tmpdir(), "held-notes-"));
+    stops.push(() => {
+      for (const folder of [first, second]) rmSync(folder, { recursive: true, force: true });
+    });
+    const notes = { id: "notes-on-board", title: "Notes", remote: null, remoteUrl: null };
+    const copies = runner.services.workingCopies;
+    const adopted = copies.folderProject({ ...notes, folder: first });
+    expect(adopted.workspaceRoot).toBe(first);
+    expect(copies.folderProject(notes).id).toBe(adopted.id);
+    expect(copies.folderProject({ ...notes, folder: second })).toMatchObject({ id: adopted.id, workspaceRoot: second });
+    expect(() => copies.folderProject({ ...notes, folder: join(second, "gone") })).toThrow("isn't there any more");
   });
 
   it("refuses a hand-over from a board that doesn't set projects up, saying to update it", async () => {

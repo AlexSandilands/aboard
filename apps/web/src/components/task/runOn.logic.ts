@@ -38,16 +38,19 @@ import {
 
 export type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
   Partial<Pick<TaskSummary, "ranOn" | "gate" | "epicRunOn" | "machinePick">>;
-type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository">>;
+type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository" | "onMachine">>;
 
 /**
  * Whether a machine can have the project: it has a folder here or, on a cloud board, where no project has one, the
- * address of the repository to clone there.
+ * address of the repository to clone there, or a folder on one machine (cortex.md#projects-by-machine-and-folder).
  */
 export const runsOnMachines = (
-  project: (Pick<Project, "workspaceRoot"> & Partial<Pick<Project, "repository">>) | undefined,
+  project: (Pick<Project, "workspaceRoot"> & Partial<Pick<Project, "repository" | "onMachine">>) | undefined,
   inCloud: boolean,
-): boolean => !!(project?.workspaceRoot || (inCloud && project?.repository));
+): boolean => !!(project?.workspaceRoot || (inCloud && (project?.repository || project?.onMachine)));
+
+/** What the Run on menu says of a machine other than the one a project's folder is on. */
+export const OTHER_MACHINES_FOLDER = "The project's folder is on another machine";
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
   Partial<Pick<Machine, "ssh" | "readiness" | "t3" | "note">>;
 
@@ -374,6 +377,16 @@ export function runOnOptions(
 ): RunOnOption[] {
   const fromEpic = !scope.epic && !!scope.epicRunOn && scope.epicRunOn !== RUN_HERE;
   const fallback = choiceName(fromEpic ? scope.epicRunOn : project?.runOn, machines);
+  // A folder on a machine is worked on there only: no other machine, no Any machine, and no "no machine" to choose.
+  const folderOn = inCloud ? (project?.onMachine?.machineId ?? null) : null;
+  if (folderOn) {
+    const all = runOnOptions({ ...project!, onMachine: null }, machines, checkoutOf, loading, inCloud, waitOf, scope);
+    return all.flatMap((option): RunOnOption[] => {
+      if (option.value === RUN_HERE || option.value === ANY_MACHINE) return [];
+      if (option.value === null || option.value === folderOn) return [option];
+      return [{ ...option, detail: OTHER_MACHINES_FOLDER, disabled: true, group: "waiting", needsSetUp: false }];
+    });
+  }
   return [
     {
       value: null,
