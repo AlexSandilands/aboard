@@ -135,7 +135,15 @@ export interface ComputerMoves {
 
 export function createComputerMoves(
   host: BoardHost,
-  deps: { fetch: typeof fetch; runGit: RunGit; log: Logger; now: () => Date; port: () => number },
+  deps: {
+    fetch: typeof fetch;
+    runGit: RunGit;
+    log: Logger;
+    now: () => Date;
+    port: () => number;
+    /** The installs of this computer's runners, whose folders its projects are. */
+    runners: () => string[];
+  },
 ): ComputerMoves {
   const { store } = host;
   const { log, now } = deps;
@@ -312,6 +320,7 @@ export function createComputerMoves(
       dumpSha256: sha256,
       parts: parts.length,
       images: boardImages(filled, attachmentsDir).images,
+      runners: deps.runners(),
     };
     const missing = (await tried(() => json(move, movePath(move, "/manifest"), { json: manifest }))) as {
       parts: number[];
@@ -374,7 +383,13 @@ export function createComputerMoves(
     const staged = host.moving.stage();
     save(move.id, { newBoardId: staged.id });
     try {
-      buildBoard(fitForComputer(dump, folders), staged, { imagesFrom: join(dir, "images"), images: manifest.images });
+      // A project's folder on Cortex is one here when its machine is one of this computer's runners.
+      const runners = new Set(deps.runners());
+      const own = new Set((manifest.folderMachines ?? []).filter((m) => runners.has(m.instanceId)).map((m) => m.id));
+      buildBoard(fitForComputer(dump, folders, own), staged, {
+        imagesFrom: join(dir, "images"),
+        images: manifest.images,
+      });
     } catch (error) {
       host.moving.dropStaged(staged.id);
       save(move.id, { newBoardId: null });

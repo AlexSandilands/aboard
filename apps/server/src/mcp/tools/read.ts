@@ -32,6 +32,7 @@ import {
   summaryLine,
 } from "../format.ts";
 import {
+  callerMachine,
   boardUrl,
   boardWhere,
   childLogbook,
@@ -136,7 +137,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           }
         }
         if (hasProjectRef(args)) {
-          const project = findProject(services, args);
+          const project = findProject(services, args, callerMachine(tc));
           lines.push("");
           if (!project) {
             lines.push(
@@ -189,7 +190,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         if (from >= to) throw new AppError("VALIDATION", "since must be before until");
         let projectId: string | undefined;
         if (hasProjectRef(args)) {
-          const project = findProject(services, args);
+          const project = findProject(services, args, callerMachine(tc));
           if (!project) return textResult(`No Logbook for ${projectRefText(args)}: no such project.`);
           projectId = project.id;
         }
@@ -227,7 +228,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
     },
     (args) =>
       run(() => {
-        const project = hasProjectRef(args) ? findProject(services, args) : null;
+        const project = hasProjectRef(args) ? findProject(services, args, callerMachine(tc)) : null;
         const templates = services.templates.list(project ? { projectId: project.id } : undefined);
         // An unknown project has no templates of its own, only the board-wide ones.
         const shown = hasProjectRef(args) && !project ? templates.filter((t) => t.projectId === null) : templates;
@@ -266,7 +267,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
       run(() => {
         let projectId: string | undefined;
         if (hasProjectRef(args)) {
-          const project = findProject(services, args);
+          const project = findProject(services, args, callerMachine(tc));
           if (!project) return textResult(`No tasks yet for ${projectRefText(args)}.`);
           projectId = project.id;
         }

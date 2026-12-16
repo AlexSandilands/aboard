@@ -6,6 +6,7 @@ import { createTestHarness } from "../test/harness.ts";
 import { createSailEngine, RATE_LIMIT_FALLBACK_MS, type SailEngine } from "./engine.ts";
 import {
   defineAutomation,
+  MachineWaitError,
   type Candidate,
   type CheckContext,
   type Runner,
@@ -572,6 +573,21 @@ describe("failures and attention", () => {
 
     s.tasks.move(task.id, { status: "in_progress" }, "user");
     expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
+  });
+
+  it("skips a run the machine can't take yet, flagging nothing, and starts it again on a later pass", async () => {
+    const { s, engine, task, runs, started } = setup();
+    s.sail.setScope("board", null, "agent", { mode: "on" });
+    await engine.pass();
+    started[0]!.reject(new MachineWaitError("another of Sail's runs is working in /work/alpha"));
+    await engine.idle();
+    expect(runs("agent")).toMatchObject([
+      { status: "skipped", summary: "Waits: another of Sail's runs is working in /work/alpha", needsAttention: false },
+    ]);
+    expect(s.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("sail");
+    // The key was given up: the next pass starts it again.
+    await engine.pass();
+    expect(started).toHaveLength(2);
   });
 
   it("lists a failed run in the overview's Needs you until it is dismissed, with today's runs and the last run", async () => {

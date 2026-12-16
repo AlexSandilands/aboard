@@ -30,7 +30,19 @@ export type WaitMachine = Pick<
   Machine,
   "name" | "connection" | "logins" | "t3" | "readiness" | "runsSail" | "projectsSetUp"
 > &
-  Partial<Pick<Machine, "worksHere">>;
+  Partial<Pick<Machine, "worksHere" | "id">>;
+
+/** What machineWait reads of a project. */
+export interface WaitProject {
+  id: string;
+  title: string;
+  repository?: string | null;
+  onMachine?: { machineId: string } | null;
+}
+
+/** Why a machine other than its own can't take work in a project keyed by a machine and a folder there. */
+export const otherMachinesFolder = (title: string): string =>
+  `${title} is a folder on another machine, so its work runs only there`;
 
 /**
  * Why `machine` can't start a task now, or null when it can. With `project`, also whether that project has a folder
@@ -38,7 +50,7 @@ export type WaitMachine = Pick<
  */
 export function machineWait(
   machine: WaitMachine,
-  project: { id: string; title: string; repository?: string | null } | null,
+  project: WaitProject | null,
   providersInUse?: readonly ProviderId[],
 ): MachineWait | null {
   const { name } = machine;
@@ -55,6 +67,10 @@ export function machineWait(
     return { reason: "offline", detail: `${name} no longer accepts this board; pair it again` };
   }
   if (machine.connection !== "connected") return { reason: "offline", detail: `${name} is offline` };
+  // A project keyed by a folder on a machine is set up there, by its runner, and nowhere else.
+  if (project?.onMachine && machine.id !== undefined && machine.id !== project.onMachine.machineId) {
+    return { reason: "not-set-up", detail: otherMachinesFolder(project.title) };
+  }
   // A project with no repository has nothing to check out, so it needs no folder.
   if (project?.repository && machine.projectsSetUp && !machine.projectsSetUp.includes(project.id)) {
     return { reason: "not-set-up", detail: `${project.title} isn't set up on ${name}` };

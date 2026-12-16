@@ -1,5 +1,6 @@
 import {
   CHOOSE_A_MACHINE,
+  MACHINE_REMOVED,
   NO_REPOSITORY,
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
@@ -130,6 +131,19 @@ function machineFor(
   return { machine: null, wait: { reason: "no-machine", detail: CHOOSE_A_MACHINE } };
 }
 
+/**
+ * Why no machine can work in the project at all: it has no repository to clone and no folder on a machine
+ * (cortex.md#projects-by-machine-and-folder), or its folder's machine was removed. Null when one may.
+ */
+function folderWait(services: Services, projectId: string): WorkWait | null {
+  const { repository, onMachine } = services.projects.get(projectId);
+  if (onMachine) {
+    const known = services.fleet.list().some((m) => m.id === onMachine.machineId);
+    return known ? null : { reason: "no-machine", detail: MACHINE_REMOVED };
+  }
+  return repository === null ? { reason: "no-repository", detail: NO_REPOSITORY } : null;
+}
+
 /** Where one run of an automation's work in a project goes now (ADR 0044). */
 export function workMachine(
   services: Services,
@@ -138,9 +152,8 @@ export function workMachine(
   needsAgent: boolean,
   now = new Date(),
 ): WorkMachine {
-  if (services.projects.get(projectId).repository === null) {
-    return { machine: null, wait: { reason: "no-repository", detail: NO_REPOSITORY } };
-  }
+  const early = folderWait(services, projectId);
+  if (early) return { machine: null, wait: early };
   // A machine that ran it by itself before ADR 0044 acts on it until it has let go, so nothing else does meanwhile.
   const owner = services.workPlaces.ownerOf(automation, projectId);
   const before = owner ? services.fleet.list().find((m) => m.id === owner) : undefined;
@@ -163,9 +176,12 @@ export function taskWorkMachine(
   now = new Date(),
 ): WorkMachine {
   const task = services.tasks.summary(taskId);
-  if (services.projects.get(task.projectId).repository === null) {
-    return { machine: null, wait: { reason: "no-repository", detail: NO_REPOSITORY } };
-  }
+  const early = folderWait(services, task.projectId);
+  if (early) return { machine: null, wait: early };
+  // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there.
+  const { onMachine } = services.projects.get(task.projectId);
+  if (onMachine)
+    return machineFor(services, fleet, { machineId: onMachine.machineId, any: false }, task.projectId, needsAgent, now);
   const where = taskRunsOn(services, taskId);
   const ranOn = task.ranOn?.machineId;
   const known = (id: string | null | undefined): id is string => !!id && services.fleet.list().some((m) => m.id === id);

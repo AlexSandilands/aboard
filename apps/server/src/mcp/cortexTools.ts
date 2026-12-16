@@ -11,7 +11,9 @@ export const CORTEX_INSTRUCTIONS =
   "\n- This board runs in the cloud, not on the computer you run on, so it can't read your folders. Identify the " +
   "project with `repository`, the address of its git remote (`git remote get-url origin`, or " +
   '"github.com/owner/repo"), wherever a tool says to pass workspacePath: a workspacePath alone is refused. Each ' +
-  "repository is one project here.\n" +
+  "repository is one project here. A folder with no git remote is a project of its own, known by the machine it is " +
+  "on and the folder: its tasks run on that machine only, and you name it with workspacePath only through the board's " +
+  "server on that machine, which passes calls on to this one, or by projectId.\n" +
   "- This board runs nothing itself: every task runs on one of the user's machines, the one set on the task, its epic " +
   "or its project, and nowhere else. A task with none stays in Planned. Set to Any machine, the board picks a ready " +
   "machine with room as the task starts, and get_task says which and why. When a result says a task has no " +

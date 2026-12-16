@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { machineWait, type WaitMachine } from "./machineWait.ts";
+import { machineWait, otherMachinesFolder, type WaitMachine } from "./machineWait.ts";
 import type { ProviderId } from "./providers.ts";
 import { needsMachine } from "./runOn.ts";
 
@@ -68,6 +68,29 @@ describe("why a machine can't take a task now", () => {
     expect(reasonOf({ projectsSetUp: null, logins: null, runsSail: null })).toBeNull();
     expect(reasonOf({ projectsSetUp: [] }, { id: "general", title: "General", repository: null })).toBeNull();
     expect(reasonOf({ projectsSetUp: [] }, null)).toBeNull();
+  });
+});
+
+describe("a project that is a folder on one machine", () => {
+  const notes = {
+    id: "notes",
+    title: "Notes",
+    repository: null,
+    onMachine: { machineId: "m-1", folder: "/home/me/notes" },
+  };
+
+  it("runs on that machine without being set up there, and on no other", () => {
+    expect(machineWait({ ...engine, id: "m-1", projectsSetUp: [] }, notes, ["claude-code"])).toBeNull();
+    expect(machineWait({ ...engine, id: "m-2" }, notes, ["claude-code"])).toEqual({
+      reason: "not-set-up",
+      detail: otherMachinesFolder("Notes"),
+    });
+  });
+
+  it("says first that the machine is offline, as for any project", () => {
+    expect(machineWait({ ...engine, id: "m-2", connection: "unreachable" }, notes, ["claude-code"])?.reason).toBe(
+      "offline",
+    );
   });
 });
 

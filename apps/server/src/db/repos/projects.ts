@@ -1,5 +1,6 @@
 import {
   AutomationVariables,
+  normalizeWorkspaceKey,
   type PlanSkillRef,
   type Project,
   overrideValue,
@@ -19,6 +20,9 @@ interface ProjectRow {
   workspace_root: string | null;
   workspace_key: string | null;
   repository: string | null;
+  machine_id: string | null;
+  machine_folder: string | null;
+  machine_folder_key: string | null;
   icon_json: string | null;
   t3_project_id: string | null;
   review_skill_json: string | null;
@@ -40,6 +44,7 @@ const toProject = (r: ProjectRow): Project => ({
   workspaceRoot: r.workspace_root,
   workspaceKey: r.workspace_key,
   repository: r.repository,
+  onMachine: r.machine_id && r.machine_folder ? { machineId: r.machine_id, folder: r.machine_folder } : null,
   icon: parseJson<ProjectIcon>(r.icon_json),
   t3ProjectId: r.t3_project_id,
   reviewSkill: parseJson<ReviewSkillRef>(r.review_skill_json),
@@ -63,6 +68,9 @@ const toRow = (p: Project): ProjectRow => ({
   workspace_root: p.workspaceRoot,
   workspace_key: p.workspaceKey,
   repository: p.repository,
+  machine_id: p.onMachine?.machineId ?? null,
+  machine_folder: p.onMachine?.folder ?? null,
+  machine_folder_key: p.onMachine ? normalizeWorkspaceKey(p.onMachine.folder) : null,
   icon_json: p.icon ? JSON.stringify(p.icon) : null,
   t3_project_id: p.t3ProjectId,
   review_skill_json: p.reviewSkill ? JSON.stringify(p.reviewSkill) : null,
@@ -152,6 +160,10 @@ export function createProjectsRepo(sql: Sql) {
       return sql
         .all<ProjectRow>("SELECT * FROM projects WHERE repository = ? ORDER BY position, id", address)
         .map(toProject);
+    },
+    /** The projects keyed by a folder on the machine, archived ones too (cortex.md#projects-by-machine-and-folder). */
+    onMachine(machineId: string): Project[] {
+      return sql.all<ProjectRow>("SELECT * FROM projects WHERE machine_id = ?", machineId).map(toProject);
     },
     withWorkspace(): Project[] {
       return sql.all<ProjectRow>("SELECT * FROM projects WHERE workspace_key IS NOT NULL").map(toProject);

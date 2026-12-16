@@ -166,6 +166,18 @@ export const ProjectWaiting = z.object({
 });
 export type ProjectWaiting = z.infer<typeof ProjectWaiting>;
 
+/**
+ * On a board in the cloud, where a project with no repository is: the machine its folder is on and the folder there,
+ * which together are its key (docs/features/cortex.md#projects-by-machine-and-folder).
+ */
+export const ProjectOnMachine = z.object({
+  /** The machine's id on the board (`machines`); kept when the machine is removed, which the board then says. */
+  machineId: z.string().min(1),
+  /** The folder's absolute path on that machine, as its runner read it. */
+  folder: z.string().min(1).max(1024),
+});
+export type ProjectOnMachine = z.infer<typeof ProjectOnMachine>;
+
 export const Project = z.object({
   id: z.string(),
   title: z.string(),
@@ -176,6 +188,11 @@ export const Project = z.object({
    * given. In the cloud it is the project's key (docs/features/cortex.md#projects-by-repository).
    */
   repository: z.string().nullable(),
+  /**
+   * In the cloud, a project with no repository: the machine and folder that are its key instead, and the only machine
+   * its work runs on. Null (or absent) for every other project, General included.
+   */
+  onMachine: ProjectOnMachine.nullable().optional(),
   icon: ProjectIcon.nullable(),
   t3ProjectId: z.string().nullable(),
   /** Overrides the global review skill for this project's tasks; null inherits it. */
@@ -997,6 +1014,8 @@ export const CreateProjectInput = z.object({
   workspaceRoot: z.string().trim().min(1).optional(),
   /** A git remote or `host/owner/repo`, stored as the address. Read from the folder's remote when left out. */
   repository: z.string().trim().min(1).max(500).optional(),
+  /** In the cloud, instead of a repository: the machine and folder a project with none is keyed by. */
+  onMachine: ProjectOnMachine.optional(),
   icon: ProjectIcon.nullable().optional(),
   t3ProjectId: z.string().optional(),
 });
@@ -1007,6 +1026,11 @@ export const UpdateProjectInput = z.object({
   workspaceRoot: z.string().trim().min(1).nullable().optional(),
   /** As on create; null forgets it. A new folder without one has it read again. */
   repository: z.string().trim().min(1).max(500).nullable().optional(),
+  /**
+   * In the cloud: points a project with no repository at a folder, on its machine or another. Giving such a project a
+   * `repository` keys it by that instead, and its machine and folder go.
+   */
+  onMachine: ProjectOnMachine.optional(),
   icon: ProjectIcon.nullable().optional(),
   collapsed: z.boolean().optional(),
   archived: z.boolean().optional(),

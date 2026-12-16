@@ -38,16 +38,19 @@ import {
 
 export type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
   Partial<Pick<TaskSummary, "ranOn" | "gate" | "epicRunOn" | "machinePick">>;
-type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository">>;
+type RunOnProject = Pick<Project, "workspaceRoot" | "runOn"> & Partial<Pick<Project, "repository" | "onMachine">>;
 
 /**
  * Whether a machine can have the project: it has a folder here or, on a cloud board, where no project has one, the
- * address of the repository to clone there.
+ * address of the repository to clone there, or a folder on one machine (cortex.md#projects-by-machine-and-folder).
  */
 export const runsOnMachines = (
-  project: (Pick<Project, "workspaceRoot"> & Partial<Pick<Project, "repository">>) | undefined,
+  project: (Pick<Project, "workspaceRoot"> & Partial<Pick<Project, "repository" | "onMachine">>) | undefined,
   inCloud: boolean,
-): boolean => !!(project?.workspaceRoot || (inCloud && project?.repository));
+): boolean => !!(project?.workspaceRoot || (inCloud && (project?.repository || project?.onMachine)));
+
+/** What the Run on menu says of a machine other than the one a project's folder is on. */
+export const OTHER_MACHINES_FOLDER = "The project's folder is on another machine";
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
   Partial<Pick<Machine, "ssh" | "readiness" | "t3" | "note">>;
 
@@ -78,6 +81,8 @@ export type Placement =
       lost?: readonly string[];
       /** On a cloud board, whose choice the machine is: the task's own, or its epic's or project's. */
       source?: RunOnSource;
+      /** The project is a folder on this machine (cortex.md#projects-by-machine-and-folder), so it runs nowhere else. */
+      folder?: true;
     }
   /**
    * A cloud board's task on Any machine that hasn't gone yet: the board picks the machine when Sail or a session starts
@@ -155,6 +160,7 @@ export function placementOf(
     machine,
     atLaunch,
     ...(inCloud ? { inCloud: true as const, source: resolved.source } : {}),
+    ...(inCloud && project?.onMachine ? { folder: true as const } : {}),
   };
 }
 
@@ -374,6 +380,16 @@ export function runOnOptions(
 ): RunOnOption[] {
   const fromEpic = !scope.epic && !!scope.epicRunOn && scope.epicRunOn !== RUN_HERE;
   const fallback = choiceName(fromEpic ? scope.epicRunOn : project?.runOn, machines);
+  // A folder on a machine is worked on there only: no other machine, no Any machine, and no "no machine" to choose.
+  const folderOn = inCloud ? (project?.onMachine?.machineId ?? null) : null;
+  if (folderOn) {
+    const all = runOnOptions({ ...project!, onMachine: null }, machines, checkoutOf, loading, inCloud, waitOf, scope);
+    return all.flatMap((option): RunOnOption[] => {
+      if (option.value === RUN_HERE || option.value === ANY_MACHINE) return [];
+      if (option.value === null || option.value === folderOn) return [option];
+      return [{ ...option, detail: OTHER_MACHINES_FOLDER, disabled: true, group: "waiting", needsSetUp: false }];
+    });
+  }
   return [
     {
       value: null,
@@ -706,6 +722,9 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
       if (placement.picked) {
         const why = placement.reason ? ` (${placement.reason})` : "";
         return `Going to ${name}: the board picked it to run this task${why}, and hands it over now.${lostText(placement.lost)}`;
+      }
+      if (placement.folder) {
+        return `Runs on ${name}, where its project's folder is: it goes there when Sail or a session starts it, and to no other machine. Until then it stays on this board.`;
       }
       if (placement.inCloud) {
         return `Runs on ${name}${whoseChoice(placement.source)}: it goes there when Sail or a session starts it. Until then it stays on this board, and you can choose another machine.`;

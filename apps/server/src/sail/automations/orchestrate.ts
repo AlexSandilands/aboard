@@ -1,4 +1,5 @@
 import {
+  MACHINE_REMOVED,
   SAIL_ACTIVE_STATUSES,
   SAIL_ACTOR,
   SAIL_AUTO_PAUSE_FAILURES,
@@ -710,9 +711,10 @@ export function requestOrchestrateRun(
     if (services.sail.status().paused) return "Sail is paused: resume it to run Orchestrate";
     if (state.running) return `Orchestrate is already running in ${project.title}`;
     const { machineId, machineName, limits } = place;
-    if (machineId === null && project.repository === null) {
+    if (machineId === null && project.repository === null && !project.onMachine) {
       return `${project.title} has no repository, so no machine can run Orchestrate there`;
     }
+    if (machineId === null && project.onMachine) return `${project.title}: ${MACHINE_REMOVED}`;
     if (machineId === null && !place.any) {
       return `${project.title} has no machine for Orchestrate to run on: choose one first`;
     }

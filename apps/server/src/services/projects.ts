@@ -10,6 +10,7 @@ import {
   workspaceBasename,
   type MachineProjectState,
   type Project,
+  type ProjectOnMachine,
 } from "@repo/contracts";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
@@ -42,6 +43,15 @@ export function repositoryRootOf(path: string): string {
     if (parent === dir) return path;
     dir = parent;
   }
+}
+
+/**
+ * Whether `path` is an existing folder outside any git repository: none in it or any folder above it. A project rooted
+ * in a subfolder of a checkout (`<repo>/apps/web`) is in one, so Sail and sessions make worktrees of that repository.
+ */
+export function isPlainFolder(path: string): boolean {
+  if (!existsSync(path)) return false;
+  return !existsSync(resolve(repositoryRootOf(path), ".git"));
 }
 
 /** Where a path inside a linked git worktree sits: the worktree's root, the main checkout's, and the same path there. */
@@ -104,6 +114,9 @@ export function machineChoice(
   setUp?: { project: Project; checkout: MachineCheckoutLookup },
 ): string | null {
   if (runOn === null || runOn === RUN_HERE) return null;
+  // A project keyed by a folder on a machine runs there and nowhere else (cortex.md#projects-by-machine-and-folder).
+  const fixed = setUp?.project.onMachine;
+  if (fixed && runOn !== fixed.machineId) throw folderOnMachine(repos, setUp.project, fixed);
   if (runOn === ANY_MACHINE) {
     if (!repos.inCloud) throw new AppError("VALIDATION", "Any machine is for a board in the cloud; choose a machine");
     return ANY_MACHINE;
@@ -128,6 +141,18 @@ export function machineChoice(
   }
   return runOn;
 }
+
+/** The name of the machine a project's folder is on, or that it was on, for a removed one. */
+export const onMachineName = (repos: Core["repos"], onMachine: ProjectOnMachine): string =>
+  repos.fleet.get(onMachine.machineId)?.name ?? "a machine that was removed";
+
+/** The refusal for choosing another machine than the one a project's folder is on. */
+const folderOnMachine = (repos: Core["repos"], project: Project, onMachine: ProjectOnMachine): AppError =>
+  new AppError(
+    "CONFLICT",
+    `${project.title} is the folder ${onMachine.folder} on ${onMachineName(repos, onMachine)}, so its tasks run there only`,
+    { projectId: project.id, machineId: onMachine.machineId },
+  );
 
 /**
  * A project's checkout on a machine as the machine last reported it (ADR 0019); `unknown` when it can't say (not
@@ -219,6 +244,35 @@ export function createProjectsService(
     return matches[0] ?? null;
   };
 
+  /**
+   * The project keyed by a folder on `machineId` that holds `path` (the deepest, for nested ones), archived ones too;
+   * with `exact`, only one keyed by that very folder.
+   */
+  const matchOnMachine = (machineId: string, path: string, exact = false): Project | undefined => {
+    const key = normalizeWorkspaceKey(path);
+    return repos.projects
+      .onMachine(machineId)
+      .map((p) => ({ p, folder: normalizeWorkspaceKey(p.onMachine!.folder) }))
+      .filter(({ folder }) => (exact ? key === folder : isWithinWorkspace(key, folder)))
+      .sort((a, b) => b.folder.length - a.folder.length)[0]?.p;
+  };
+
+  /** Checks a machine and folder a project is to be keyed by: a machine of this board's, and no other project's. */
+  const assertOnMachineFree = (onMachine: ProjectOnMachine, selfId?: string) => {
+    const machine = repos.fleet.get(onMachine.machineId);
+    if (!machine) throw new AppError("VALIDATION", `No connected machine has the id ${onMachine.machineId}`);
+    const existing = matchOnMachine(onMachine.machineId, onMachine.folder, true);
+    if (existing && existing.id !== selfId) {
+      throw new AppError(
+        "CONFLICT",
+        `A project already uses ${onMachine.folder} on ${machine.name}: ${existing.title}`,
+        {
+          projectId: existing.id,
+        },
+      );
+    }
+  };
+
   const storedGeneralId = (): string | null => {
     const id = repos.settings.all().get(GENERAL_PROJECT_KEY);
     return typeof id === "string" ? id : null;
@@ -263,17 +317,28 @@ export function createProjectsService(
       throw new AppError("VALIDATION", "Provide projectId, workspacePath or repository to identify the project");
     }
     if (hooks.byRepository && !repository) {
+      // A folder is a project's key here only with the machine it is on, which only that machine's runner can say.
+      if (path && ref.machineId) {
+        const match = matchOnMachine(ref.machineId, path);
+        if (match) return writing && match.archivedAt ? service.update(match.id, { archived: false }) : match;
+        if (!writing) throw notFound("Project for folder", path);
+        return null;
+      }
       const refusal = needsRunner("Finding a project by its folder");
       throw new AppError(
         refusal.code,
-        `${refusal.message} Pass repository, the address of its git remote (git remote get-url origin), or projectId.`,
+        `${refusal.message} Pass repository, the address of its git remote (git remote get-url origin), or projectId. ` +
+          "A folder with no git remote is named by the machine it is on: call through the board's server on that machine.",
       );
     }
     // A path says more than a repository, which several folders can share. One the board doesn't know may still be a
     // checkout of a repository it does.
+    // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until the owner gives
+    // that project its repository: never a second project for the same folder.
     const match =
       (path && !hooks.byRepository ? matchPath(path) : null) ??
-      (repository ? matchRepository(addressOf(repository)) : null);
+      (repository ? matchRepository(addressOf(repository)) : null) ??
+      (hooks.byRepository && path && ref.machineId ? matchOnMachine(ref.machineId, path, true) : null);
     if (match) {
       // Writing tools bring an archived lane back rather than silently filing into a hidden one.
       if (writing && match.archivedAt) return service.update(match.id, { archived: false });
@@ -322,10 +387,12 @@ export function createProjectsService(
       if (!storedGeneralId()) service.general();
     },
 
-    knows({ projectId, workspacePath, repository }) {
+    knows(ref) {
+      const { projectId, workspacePath, repository } = ref;
       if (projectId) return repos.projects.get(projectId) !== null;
       const path = workspacePath?.trim();
       if (path && !hooks.byRepository && matchPath(path)) return true;
+      if (path && hooks.byRepository && ref.machineId && matchOnMachine(ref.machineId, path)) return true;
       const address = repository?.trim() ? repositoryAddressOf(repository.trim()) : null;
       return address !== null && repos.projects.byRepository(address).length > 0;
     },
@@ -339,6 +406,9 @@ export function createProjectsService(
       if (found) return { project: found, created: false };
       const repository = ref.repository?.trim() ? { repository: ref.repository } : {};
       const path = ref.workspacePath?.trim();
+      if (hooks.byRepository && path && ref.machineId && !ref.repository?.trim()) {
+        return { project: service.create({ onMachine: { machineId: ref.machineId, folder: path } }), created: true };
+      }
       if (!path || hooks.byRepository) return { project: service.create(repository), created: true };
       // Never a lane named after a worktree: the project is the main repo's, however the agent got here.
       // The main checkout's root, not the mapped path: a folder that exists only on the worktree's branch isn't there.
@@ -354,9 +424,33 @@ export function createProjectsService(
         const workspaceRoot = input.workspaceRoot ?? null;
         if (workspaceRoot && hooks.byRepository) throw needsRunner("Giving a project a folder");
         const repository = input.repository ? addressOf(input.repository) : null;
+        const onMachine = input.onMachine ?? null;
+        if (onMachine) {
+          if (!hooks.byRepository) {
+            throw new AppError(
+              "VALIDATION",
+              "A project here is keyed by its folder on this computer: pass workspaceRoot",
+            );
+          }
+          if (repository) {
+            throw new AppError(
+              "VALIDATION",
+              "A project is keyed by its repository or by a machine and folder, not both",
+            );
+          }
+          const archived = matchOnMachine(onMachine.machineId, onMachine.folder, true);
+          if (archived?.archivedAt) return service.update(archived.id, { archived: false });
+          assertOnMachineFree(onMachine);
+        }
         const title =
           input.title ??
-          (workspaceRoot ? workspaceBasename(workspaceRoot) : repository ? repositoryName(repository) : null);
+          (workspaceRoot
+            ? workspaceBasename(workspaceRoot)
+            : repository
+              ? repositoryName(repository)
+              : onMachine
+                ? workspaceBasename(onMachine.folder)
+                : null);
         if (!title) throw new AppError("VALIDATION", "A project needs a title, a workspace folder or a repository");
         const workspaceKey = workspaceRoot ? normalizeWorkspaceKey(workspaceRoot) : null;
         // Re-adding an archived project's folder brings that project back instead of conflicting.
@@ -373,13 +467,15 @@ export function createProjectsService(
           workspaceRoot,
           workspaceKey,
           repository,
+          onMachine,
           icon: input.icon ?? null,
           t3ProjectId: input.t3ProjectId ?? null,
           reviewSkill: null,
           reviewModel: null,
           planSkill: null,
           variables: [],
-          runOn: null,
+          // Its folder's machine is where it runs, fixed.
+          runOn: onMachine?.machineId ?? null,
           checklist: null,
           position: nextPosition(),
           collapsed: false,
@@ -413,15 +509,38 @@ export function createProjectsService(
         if (input.repository !== undefined) {
           next.repository = input.repository === null ? null : addressOf(input.repository);
           assertRepositoryFree(next.repository, id);
+          // Keyed by its repository from now on: the folder that was its key on a machine goes.
+          if (next.repository) next.onMachine = null;
+        }
+        if (input.onMachine !== undefined) {
+          if (!hooks.byRepository) {
+            throw new AppError(
+              "VALIDATION",
+              "A project here is keyed by its folder on this computer: set workspaceRoot",
+            );
+          }
+          if (next.repository) {
+            throw new AppError("VALIDATION", `${current.title} is keyed by its repository, ${next.repository}`);
+          }
+          if (id === storedGeneralId()) {
+            throw new AppError("VALIDATION", "The General project belongs to no folder");
+          }
+          assertOnMachineFree(input.onMachine, id);
+          next.onMachine = input.onMachine;
+          // Its machine is where it runs, as for a new one.
+          next.runOn = input.onMachine.machineId;
         }
         if (input.icon !== undefined) next.icon = input.icon;
         if (input.reviewSkill !== undefined) next.reviewSkill = input.reviewSkill;
         if (input.reviewModel !== undefined) next.reviewModel = overrideValue(input.reviewModel);
         if (input.planSkill !== undefined) next.planSkill = input.planSkill;
+        if (next.onMachine && input.runOn !== undefined && input.runOn !== next.onMachine.machineId) {
+          throw folderOnMachine(repos, next, next.onMachine);
+        }
         // Re-saving the machine already chosen isn't refused: only a change is checked.
-        if (input.runOn !== undefined && input.runOn !== (current.runOn ?? null)) {
+        if (input.runOn !== undefined && input.runOn !== (next.runOn ?? null)) {
           next.runOn = machineChoice(repos, input.runOn, {
-            project: current,
+            project: next,
             checkout: hooks.checkout ?? unknownCheckout,
           });
         }
@@ -435,6 +554,10 @@ export function createProjectsService(
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
         fx.project(id);
+        // Where its work without a task runs follows its folder's machine or its repository (workPlaces.placeOf): the
+        // Sail page and machines' configs are refreshed now, not at the next Sail change.
+        const onMachineOf = (p: Project) => (p.onMachine ? `${p.onMachine.machineId}\n${p.onMachine.folder}` : null);
+        if (onMachineOf(next) !== onMachineOf(current) || next.repository !== current.repository) fx.sail();
         // Its tasks not started yet follow the default: their cards say when they have no machine to start on, and the
         // machine is part of what the owner approved (approvals.ts).
         if (repos.inCloud && next.runOn !== current.runOn) {

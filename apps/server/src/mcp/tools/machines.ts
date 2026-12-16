@@ -2,10 +2,20 @@ import { AppError } from "../../errors.ts";
 import { ANY_MACHINE, taskLabel, type Project } from "@repo/contracts";
 import { statusLabel } from "../format.ts";
 import { waitOf } from "../machines.ts";
-import { findProject, hasProjectRef, inCloud, projectFields, run, textResult, type ToolRegistrar } from "../shared.ts";
+import {
+  callerMachine,
+  findProject,
+  hasProjectRef,
+  inCloud,
+  projectFields,
+  run,
+  textResult,
+  type ToolRegistrar,
+} from "../shared.ts";
 
 /** list_machines: the connected machines and whether each can take work now (docs/features/mcp.md#machines). */
-export const registerMachineTools: ToolRegistrar = (server, { services, ctx }) => {
+export const registerMachineTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx } = tc;
   server.registerTool(
     "list_machines",
     {
@@ -48,7 +58,7 @@ export const registerMachineTools: ToolRegistrar = (server, { services, ctx }) =
             "The board knows its machines, and it can't be reached from this one right now. Try again once it is back.",
           );
         }
-        const project: Project | null = hasProjectRef(args) ? findProject(services, args) : null;
+        const project: Project | null = hasProjectRef(args) ? findProject(services, args, callerMachine(tc)) : null;
         if (hasProjectRef(args) && !project) return textResult("The board has no such project yet.");
         const machines = ctx.integrations.fleet.list().machines;
         if (machines.length === 0) {

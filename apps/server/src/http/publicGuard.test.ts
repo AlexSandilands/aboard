@@ -251,6 +251,18 @@ describe("a cloud server's guard", () => {
     const browser = await signInBrowser(h);
     expect((await browser.request("/api/settings", handoff)).status).toBe(200);
     expect((await browser.request("/api/sail/board/start_planned", on)).status).toBe(200);
+
+    // A project anyone may add, but which machine's folder it is (where its work runs) only the owner says.
+    const folder = {
+      method: "POST",
+      json: { title: "Notes", onMachine: { machineId: "m-1", folder: "/home/me/notes" } },
+    };
+    const refused = await h.request("/api/projects", folder);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("Only the owner can make a project of a folder on a machine");
+    expect((await h.request("/api/projects", { method: "POST", json: { title: "Notes" } })).status).not.toBe(403);
+    // Past the guard: the service refuses a machine the board doesn't have.
+    expect((await browser.request("/api/projects", folder)).status).not.toBe(403);
   });
 
   it("lets the server call itself for a machine that holds tasks", async () => {

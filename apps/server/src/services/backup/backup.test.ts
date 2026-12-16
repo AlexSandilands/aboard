@@ -554,6 +554,9 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           run_on: _ro,
           checklist_json: _cl,
           repository: _re,
+          machine_id: _mi,
+          machine_folder: _mf,
+          machine_folder_key: _mk,
           ...project
         }) => project,
       ),

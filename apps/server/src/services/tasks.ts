@@ -953,8 +953,10 @@ export function createTasksService(
           );
         }
         if (runOn === current.runOn) return;
+        // A project keyed by a folder on a machine runs there only, so Any machine is refused for it too.
+        const fixed = runOn === ANY_MACHINE && !!deps.projects.get(current.projectId).onMachine;
         const next =
-          runOn === null || runOn === RUN_HERE || runOn === ANY_MACHINE
+          (runOn === null || runOn === RUN_HERE || runOn === ANY_MACHINE) && !fixed
             ? runOn
             : deps.projects.machineChoice(current.projectId, runOn);
         if (next === current.runOn) return;

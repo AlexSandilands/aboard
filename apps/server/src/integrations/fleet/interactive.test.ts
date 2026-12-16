@@ -1,9 +1,13 @@
 import type { StartSessionResult, StartT3ThreadInput, T3IntegrationStatus } from "@repo/contracts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import type { ThreadLink } from "../t3.ts";
 import type { LaunchSpec } from "../terminal.ts";
 import { tmuxSessionName } from "../remoteTerminal.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { machineT3Status } from "./runnerInteractive.ts";
 import type { SpawnSsh } from "./ssh.ts";
 
@@ -139,6 +143,36 @@ describe("CLI sessions of a task a machine holds", () => {
     await expect(runner.integrations.runnerHost.interactive.session(request)).rejects.toThrow(
       "isn't held by this machine",
     );
+  });
+});
+
+describe("a CLI session of a project that is a folder on the machine", () => {
+  it("opens in the folder itself, with no worktree, even when one was asked for", async () => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const folder = mkdtempSync(join(tmpdir(), "interactive-notes-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const notes = asOwner(() => board.services.projects.create({ onMachine: { machineId: machine.id, folder } }));
+    const task = asOwner(() =>
+      board.services.tasks.create({
+        projectId: notes.id,
+        title: "Tidy the notes",
+        plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+      }),
+    );
+    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    expect(runner.services.projects.get(runner.services.tasks.summary(task.id).projectId).workspaceRoot).toBe(folder);
+
+    const prepared = await board.integrations.remoteWork.prepareSession(task.id, {
+      taskId: task.id,
+      harness: "claude-code",
+      sessionId: "0b9b8f9e-2a43-4c55-9d3a-6f2c1e7d8a91",
+      label: "Implementing",
+      workspace: { mode: "new_worktree", baseRef: null },
+      actor: "user",
+    });
+    expect(prepared).toMatchObject({ cwd: folder, branch: null, machine: { name: "engine" } });
   });
 });
 
