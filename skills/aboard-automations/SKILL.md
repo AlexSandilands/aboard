@@ -24,8 +24,8 @@ to their connector. A change waits beside the automation, which goes on as it wa
 
 - Pass what the import page would ask for: `projects`, `inputs`, and the tools for each slot in `slots`, all as the user said. It
   can't be switched on with an empty slot or a variable that has no value.
-- It runs on one of the user's machines, by that machine's clock: the project's, or for a schedule the one named in
-  `machine`. Pass that only when the user names one.
+- It runs on one of the user's machines: the project's, or for a schedule the one named in `machine`, or `"any"` for
+  whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
 - It can't bring a skill of its own. Put what the skill says in the prompt.
 
 Read what is there with `get_automation`. To correct one that still waits, call `draft_automation` again with `replaces`.

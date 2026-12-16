@@ -273,6 +273,34 @@ describe("custom automations: triggers", () => {
     expect(s.sail.runsForProject(project.id)[0]!.dedupeKey).toMatch(/^schedule:/);
   });
 
+  it("runs a slot whose start passed before the last slot's run was recorded", async () => {
+    pinClockInSlot();
+    const { s, define, pass, runsOf, project, shellRuns, shell } = setup();
+    const custom = define({
+      name: "Hourly",
+      trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
+      projectIds: [project.id],
+      action: shell(),
+    });
+    // The 13:00 slot's run, held until just after 14:00 (by quiet hours, say) before it was recorded.
+    vi.setSystemTime(Date.UTC(2026, 9, 17, 14, 0, 10));
+    const late = s.sail.record({
+      automation: customAutomationKey(custom.id),
+      candidate: {
+        dedupeKey: `schedule:${project.id}:${new Date(Date.UTC(2026, 9, 17, 13)).toISOString()}`,
+        summary: "run",
+        projectId: project.id,
+      },
+      dryRun: false,
+    })!;
+    s.sail.start(late.id);
+    s.sail.finish(late.id, { status: "succeeded", summary: "done" });
+    await pass();
+    // The 14:00 slot is its own, so it still runs.
+    expect(shellRuns).toHaveLength(1);
+    expect(runsOf()[0]!.dedupeKey).toBe(`schedule:${project.id}:${new Date(Date.UTC(2026, 9, 17, 14)).toISOString()}`);
+  });
+
   describe("an agent on a schedule", () => {
     beforeEach(pinClockInSlot);
     const minutes = (everyMinutes: number) => ({

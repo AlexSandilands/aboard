@@ -861,51 +861,62 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
 
 ### Work without a task
 
-Orchestrate's look over a project, a custom automation on a schedule and the review of other people's pull requests belong to no
-task, so no machine holds them. Each runs on the project's machine
-([ADR 0032](../decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)):
+Orchestrate's look over a project, a custom automation (on a schedule, or set off by a task) and the review of other people's pull
+requests belong to no task, so no machine holds them. The server decides every run of them and sends it to one machine as a job
+([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md), amending
+[0032](../decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)). A machine's own Sail runs none of it:
 
-| Work | Decided by | Runs on |
-| ---- | ---------- | ------- |
-| Orchestrate in a project | The server: its slots, its fingerprint, Run now | The machine picked for it there, else the project's **Runs on** |
-| A custom automation on a schedule | The machine's own Sail | The machine picked for the automation, else the project's |
-| A custom automation set off by a task | Whoever has the task: the machine holding it, else the server | The task's machine, else the project's |
-| Other people's pull requests | The machine's own Sail | The project's |
+| Work | Runs on |
+| ---- | ------- |
+| Orchestrate in a project | The machine picked for it there, else the project's **Runs on** |
+| A custom automation on a schedule | The machine picked for the automation, else the project's |
+| A custom automation set off by a task | The task's Run on, else the machine it ran on, else the project's |
+| Other people's pull requests | The project's |
 
-`services/workPlaces.ts` answers where. Nothing picks a machine for the owner: without a choice nothing runs, no run is recorded and
-the Sail page says **Choose a machine**. A project whose tasks run on [Any machine](fleet.md#any-machine) is no
-different: that pick is for tasks only, and the page says so. A project with no repository address, such as General, has none to choose, as no machine
-can clone it.
+Any of those choices can be **Any machine**. `services/workPlaces.ts` says what was chosen; `integrations/fleet/workWait.ts`
+(`workMachine`, `taskWorkMachine`) says where a run goes now. Nothing picks a machine for the owner: without a choice nothing runs, no
+run is recorded and the Sail page says **Choose a machine**. A project with no repository address, such as General, has none to
+choose, as no machine can clone it.
 
-**One machine at a time.** `sail_work` holds which machine has each automation in each project. A machine's config lists what is
-its (`MachineSailConfig.work`), and its Sail acts on nothing else that has no task (`runnerPlacement`). The switches and
-variables go for every project, not only those it works on: a task of another project can be handed to it or made there at any
-moment, and must find what is off there. After a change of
-machine the old one keeps the row until it has answered with the revision of a config without it and the server has read
-its log to the end (`workPlaces.release`, called by `sailSync.ts`). Only then is the new one sent it, with the history of the runs, so a
-slot never runs twice. Removing a machine frees what it had.
+**Any machine picks per run**, as the run is recorded, with the [same pick](fleet.md#any-machine) as a task's (`pickForWork`,
+`pickMachine`): a machine that can do project work there now, with room by its limit, not nearly full; then always on first, the most
+free slots, the most spare processor and memory, the name. For an agent, a machine its own quiet hours or daily caps hold now is passed
+over too: unlike a task, which the machine's Sail starts by them, a sent run waits on the server for them, so it would sit there while
+another machine is free. A command or a script takes no slot. The engine records a run before the
+next candidate is placed, so the runs of one pass spread over the machines. There is no go-ahead: the server sends the job in the same
+step as it picks. A task-triggered run of a task on Any machine with no machine yet picks one the same way.
 
-**Waiting.** `integrations/fleet/workWait.ts` says why work doesn't run now: no machine, the old one hasn't let go, or the
-machine is offline, outdated, not set up or signed out. A command or script only needs the machine to be there and set up.
-It is asked before a run is recorded, so waiting fails nothing. A schedule's missed slots become one run when the machine is back, and
-Orchestrate looks once at the newest slot.
+**Schedules go by the board's clock** (Settings → Board → Time zone), whichever machine runs them. A slot is keyed by its instant
+(`schedule:<project>:<ISO>`), and a slot at or before the slot of the last scheduled run of the automation in the project never runs
+(`lastSlotRunAt` in `sail/custom.ts`), so a change of time zone, or a schedule a machine ran by itself before this version, never
+repeats one. A check script runs on the machine its slot picks (`checkOn`), and each item it prints is a run that picks its own.
+Orchestrate's slots go by the board's clock too; a machine's quiet hours and caps go by the machine's.
 
-**A run sent to a machine** (`integrations/fleet/remoteWork.ts`, for Orchestrate and for a task's event with no holder) is fixed to one
-machine as it is recorded (`sail_runs.sent_to_id`). It goes there as a job the machine builds itself from the run's id
-(`runnerWork.ts`), behind the `projectWork` capability: a runner without it is asked to update. The machine's limits, quiet hours
-and caps apply, by its clock, and both servers find a run that outlived a restart of either.
+**Waiting.** `workWait.ts` says why work doesn't run now: no machine, on Any machine none that can take it (the pick's reason), a
+machine that ran it by itself hasn't let go yet, or the machine is offline, outdated, not set up or signed out. A command or script only
+needs the machine to be there and set up. It is asked before a run is recorded, so waiting fails nothing. However many slots of a
+schedule were missed, the latest runs once when a machine can take it, and Orchestrate looks once at the newest slot.
+
+**No lists.** A machine's config lists no work without a task (`MachineSailConfig.work` is empty) and no scheduled automation, so its
+Sail acts on none. `sail_work` only drains: a machine that ran some by itself before ADR 0044 keeps a row until it has answered with
+the revision of a config without it and the server has read its log to the end (`workPlaces.release`, called by `sailSync.ts`). Until
+then that work waits, so a slot never runs twice. Removing a machine frees what it had. Nothing writes a row any more.
+
+**A run sent to a machine** (`integrations/fleet/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
+which the run's row on the Sail page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),
+behind the `projectWork` capability: a runner without it is asked to update. A shell command or script goes as a command with the
+run's id. The machine's limits, quiet hours and caps apply, by its clock, and both servers find a run that outlived a restart of
+either.
 
 **Orchestrate's tools** that read or change the board are called back through the runner's bridge
 ([Fleet](fleet.md#asking-the-board)). The machine sends the run's id, a tool and its arguments. `mcp/sentRunTools.ts` works out the rest
 from the server's own record: the run has to be Orchestrate's, going, and on the machine asking, and its project is the only one it
 reaches. Its GitHub tools use the machine's `gh` there. What it asks for on a task goes to the machine that holds it.
 
-**A machine standing in** for Orchestrate while the server is away is [the same as at home](fleet.md#orchestrate-while-the-board-is-away).
-
-**On the Sail page**, `PlacesSection.tsx` lists the projects an automation is on in, with the machine, what it waits for and the next run in
-the machine's time (`GET /api/sail/places`). Orchestrate's machine is picked there per project
-(`PUT /api/sail/orchestrate/:id/machine`), a schedule's for the whole automation. The script **Test** button runs on the same machine,
-for the signed-in owner only (`services/testScript.ts`).
+**On the Sail page**, `PlacesSection.tsx` lists the projects an automation is on in, with the machine (on Any machine, the one a run
+would pick now), what it waits for and the next run in the board's time (`GET /api/sail/places`). Orchestrate's machine is picked there
+per project (`PUT /api/sail/orchestrate/:id/machine`), a schedule's for the whole automation (`PUT /api/sail/custom/:id/machine`); both
+take `any`. The script **Test** button runs on the machine a run would go to now, for the signed-in owner only.
 
 Limits:
 
@@ -913,20 +924,22 @@ Limits:
 - Its token usage by model stays in the machine's own records. The run on the board has the cost.
 - If the machine restarts after Orchestrate finished but before the server read the result, that look's handover is lost
   and the run counts as failed.
-- A check script may run on both machines in the slot in which the machine is changed. What it finds is acted on by one.
 
 ### Other people's pull requests
 
-With **Other people's PRs** on in Review PRs, the project's machine watches its repository, reviews with its own provider and posts with
-its own GitHub login ([Sail](sail.md#other-peoples-prs)). Its config says which pull requests the board's tasks already work on
-(`otherPrs`), as those are reviewed where the task is, and what another machine last did with the rest. A machine that doesn't have the
-project's Review PRs (`sail_work`) reads none of them, though it is on there, and the server drops what one says of them.
+With **Other people's PRs** on in Review PRs, the server's own Review PRs finds the project's open pull requests with its
+[GitHub App](#merging-on-the-server), as it reads its tasks' pull requests, and decides what to review as a board at home does
+([Sail](sail.md#other-peoples-prs)). The reviewing agent runs on the machine the project's choice gives (on Any machine, the one picked
+for the run), in a checkout of the pull request's branch, read-only, with that machine's GitHub login for its pull request tools. The
+server posts what Sail decided, and does what needs the board: the row under **Needs you** for a pull request that is ready for
+approval, and the manual task for one handed to the owner. Without the app on the repository reading them fails, as any failed read
+does: the run says why, once a day. Nothing reads them from a machine instead.
 
-The machine can't reach the owner, so each review that ends is a `repo_pr` entry in its
-[change log](fleet.md#the-change-log). `services/repoPrReviews.ts` keeps it on the server, with the machine, and does what needs the board: the row
-under **Needs you** and its notification for a pull request that is ready for approval, and the manual task for one handed to
-the owner. Both clear when the machine says the pull request was approved, closed or pushed to. Such a run shows in
-the history without a task of its own.
+That is all Review PRs does on the server: a task's own pull request isn't reviewed from here, and nor are its reviews handed over
+(`cloudPlacement` in `sail/placement.ts` keeps both off before anything else, though a hand-off starts no agent).
+
+A `repo_pr` entry in a machine's [change log](fleet.md#the-change-log), from a machine that reviewed them by itself before ADR 0044, is
+still kept by `services/repoPrReviews.ts`, with the machine.
 
 ### Automations agents write
 

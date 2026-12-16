@@ -1463,9 +1463,9 @@ machine that lost it gives up its copy when it is back ([the old machine gives u
 question for the go-ahead is refused meanwhile; it can be picked again only once it has let go (`stillHasCopy`). A task
 that already had its go-ahead is the machine's, as any started task is.
 
-Work without a task (Orchestrate, custom automations) doesn't follow a project's Any machine: it stays
-[one machine's](cortex.md#work-without-a-task), so it waits for a machine chosen for it, and the Sail page says
-"Choose a machine for it: Any machine picks one only for tasks" (`ANY_MACHINE_IS_FOR_TASKS`).
+Work without a task (Orchestrate, custom automations, other people's pull requests) follows a project's Any machine too, and
+can be set to it on the Sail page: each run picks a machine with the same rule as it is recorded, with no go-ahead, since the
+server sends the job in the same step ([work without a task](cortex.md#work-without-a-task), ADR 0044).
 
 ### A machine's note and its limit
 
@@ -2252,9 +2252,10 @@ PRs, Task sessions (the sessions the board's Orchestrate asked for, passed on as
 (`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned to it. Everything else is
 the board's: Recurring tasks, the digest, Orchestrate's look over a project (but for the machine's own look while the
 board is away, [below](#orchestrate-while-the-board-is-away)), Auto-archive, other people's PRs and the
-reminders. A cloud board also gives each machine the work without a task of the projects that run on it
-([one machine at a time](cortex.md#work-without-a-task)): `MachineSailConfig.work` lists it, and the machine's schedules and its
-reviews of other people's PRs go by that list instead of the pins. A runner from before this gets no config and the board keeps sending its runs as jobs.
+reminders. A cloud board gives its machines no work without a task and no scheduled automation, pinned or not
+([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)): it decides every run of it and sends each to a
+machine as a job ([work without a task](cortex.md#work-without-a-task)), so `MachineSailConfig.work` is empty and the machine's
+engine runs only what is on the tasks it holds.
 
 **What the board sends** (`PUT /fleet/sail`, `MachineSailConfig`): every Sail switch and its config,
 by the board's project ids, which the runner maps to its own and keeps for projects it adopts later (a hand-over

@@ -1,4 +1,4 @@
-import { SAIL_REVIEW_PRS, type RepoPrReviewVerdict } from "@repo/contracts";
+import { ANY_MACHINE, SAIL_REVIEW_PRS, type RepoPrReviewVerdict } from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,8 +10,8 @@ import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import type { PostReviewInput, RepoPr } from "../gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../gitHosts.ts";
 
-// Other people's PRs in a cloud server's projects (docs/features/cortex.md#other-peoples-pull-requests): the project's
-// machine reviews them, and what needs the user is on the server.
+// Other people's PRs in a cloud server's projects (docs/features/cortex.md#other-peoples-pull-requests, ADR 0044): the
+// server reads them and posts what Sail decided, and the review's agent runs on the machine picked for it.
 
 const stops: Array<() => void> = [];
 beforeEach(() => resetOtherPrsPolls());
@@ -169,35 +169,44 @@ const ESCALATE: RepoPrReviewVerdict = {
 };
 
 describe("other people's PRs in a cloud server's project", () => {
-  it("are reviewed by the project's machine, and by nobody while it has none", async () => {
-    const { board, runner, machine, hub, asked, onServer, runOn, pass, sync, runs } = await setup();
-    await sync();
-    await pass(board, runner);
-    expect([asked.length, onServer.length]).toEqual([0, 0]);
+  it("are read by the server and reviewed on the project's machine, by nobody while it has none", async () => {
+    const { board, runner, machine, hub, asked, runOn, pass, runs } = await setup();
+    await pass(board);
+    expect(asked).toEqual([]);
+    expect(runs()).toEqual([]);
 
     runOn(machine.id);
-    await sync();
-    await pass(board, runner);
-    expect([asked.length, onServer.length]).toEqual([1, 0]);
+    await pass(board);
+    expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({
       access: "read-only",
       untrustedInput: true,
       repo: runner.services.projects.list()[0]!.workspaceRoot,
+      checkout: { branch: "feat/42" },
     });
+    // The server posts it, with its own login (ADR 0044).
     expect(hub.reviews).toMatchObject([{ number: 42, event: "approve" }]);
-    await sync();
-    expect(runs()).toMatchObject([{ status: "succeeded", machine: { id: machine.id }, costUsd: null }]);
+    expect(runs()).toMatchObject([{ status: "succeeded", sentTo: { id: machine.id }, machine: null }]);
 
-    // Switched off for the project, it is the machine's no more.
+    // With no machine again, nothing is reviewed.
     hub.change(42, { headOid: NEXT_HEAD });
     runOn(null);
-    await sync();
-    await pass(board, runner);
+    await pass(board);
     expect(asked).toHaveLength(1);
   });
 
-  it("leaves a PR alone that a task the machine knows nothing of works on", async () => {
-    const { board, runner, machine, hub, asked, project, runOn, pass, sync } = await setup();
+  it("are no machine's own to read or review, though it is on everywhere", async () => {
+    const { board, runner, machine, hub, asked, runOn, pass, sync } = await setup({}, { everywhere: true });
+    runOn(machine.id);
+    await sync();
+    await pass(runner);
+    expect([hub.read.lists, asked.length]).toEqual([0, 0]);
+    await pass(board);
+    expect([hub.read.lists, asked.length]).toEqual([1, 1]);
+  });
+
+  it("leaves a PR alone that a task works on", async () => {
+    const { board, machine, hub, asked, project, runOn, pass } = await setup();
     asOwner(() =>
       board.services.tasks.create({
         projectId: project.id,
@@ -207,38 +216,31 @@ describe("other people's PRs in a cloud server's project", () => {
     );
     hub.pulls.set(43, pull(43));
     runOn(machine.id);
-    await sync();
-    await pass(runner);
+    await pass(board);
     expect(hub.reviews.map((r) => r.number)).toEqual([43]);
     expect(asked).toHaveLength(1);
   });
 
-  it("shows a PR ready for approval on the server until it is dealt with", async () => {
-    const { board, runner, machine, hub, runOn, pass, sync, waiting } = await setup({ otherApprove: false });
+  it("shows a PR ready for approval until it is dealt with", async () => {
+    const { board, machine, hub, runOn, pass, waiting } = await setup({ otherApprove: false });
     runOn(machine.id);
-    await sync();
-    await pass(runner);
-    expect(waiting()).toEqual([]);
-    await sync();
+    await pass(board);
     expect(waiting()).toMatchObject([{ pr: "acme/app#42", author: "alice", title: "Change 42" }]);
     const notice = () => board.services.notifications.list().items.filter((n) => n.kind === "pr_ready");
     expect(notice()).toMatchObject([{ title: "Ready for your approval: acme/app#42", readAt: null }]);
 
     // Approved on GitHub.
     hub.change(42, { latestReviews: [{ author: ME, state: "APPROVED", body: "LGTM" }] });
-    await pass(runner);
-    await sync();
+    await pass(board);
     expect(waiting()).toEqual([]);
     expect(notice()[0]?.readAt).not.toBeNull();
   });
 
-  it("makes the hand-off task on the server, once, and closes it when Sail approves after all", async () => {
-    const { board, runner, machine, hub, answer, runOn, pass, sync, handOffs } = await setup();
+  it("makes the hand-off task once, and closes it when Sail approves after all", async () => {
+    const { board, machine, hub, answer, runOn, pass, handOffs } = await setup();
     runOn(machine.id);
     answer.verdict = ESCALATE;
-    await sync();
-    await pass(runner);
-    await sync();
+    await pass(board);
     const [task] = handOffs();
     expect(handOffs()).toHaveLength(1);
     expect(task).toMatchObject({ title: "Review PR #42: Change 42", manual: true, hold: null });
@@ -246,8 +248,6 @@ describe("other people's PRs in a cloud server's project", () => {
     expect(task!.gate).toMatchObject({ needed: false });
     expect(task!.attentionRequest).toMatchObject({ message: "PR #42: it drops SQLite" });
     expect(board.services.tasks.detail(task!.id).description).toContain("- [ ] src/db.ts");
-    // It is the server's: the machine has no copy.
-    expect(runner.services.tasks.summaries({}).filter((t) => t.manual)).toEqual([]);
 
     // Handed over again for the same reason: a note, not a second task.
     const later = new Date(Date.now() - 30 * 60_000).toISOString();
@@ -255,8 +255,7 @@ describe("other people's PRs in a cloud server's project", () => {
       headOid: NEXT_HEAD,
       commits: [...hub.pulls.get(42)!.commits, { oid: NEXT_HEAD, committedDate: later, parents: 1 }],
     });
-    await pass(runner);
-    await sync();
+    await pass(board);
     expect(hub.comments).toHaveLength(2);
     expect(handOffs()).toHaveLength(1);
 
@@ -266,14 +265,13 @@ describe("other people's PRs in a cloud server's project", () => {
       headOid: last,
       commits: [...hub.pulls.get(42)!.commits, { oid: last, committedDate: later, parents: 1 }],
     });
-    await pass(runner);
-    await sync();
+    await pass(board);
     expect(hub.reviews).toMatchObject([{ event: "approve" }]);
     expect(handOffs()).toMatchObject([{ status: "done", attentionRequest: null }]);
   });
 
-  it("goes on from where the last machine was when the project moves to another", async () => {
-    const { board, runner, machine, hub, asked, project, runOn, pass, sync, waiting, addRunner, machineOverrides } =
+  it("goes on from where it was on another machine, and on Any machine picks one for each review", async () => {
+    const { board, machine, hub, asked, project, runOn, pass, waiting, addRunner, machineOverrides, runs } =
       await setup({ otherApprove: false });
     const second: RunnerRequest[] = [];
     const spare = await addRunner("spare", { integrations: machineOverrides(second) });
@@ -282,39 +280,29 @@ describe("other people's PRs in a cloud server's project", () => {
     spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
     spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
     await board.integrations.fleet.check(spare.machine.id);
-    const spareSync = () => board.integrations.fleetSync.pump(spare.machine.id);
     runOn(machine.id);
-    await sync();
-    await pass(runner);
-    await sync();
+    await pass(board);
     expect(waiting()).toHaveLength(1);
 
     runOn(spare.machine.id);
-    await sync();
-    await sync();
-    await spareSync();
-    await pass(runner, spare.app);
-    await spareSync();
+    await pass(board);
     // Nothing is reviewed again, and the PR still waits.
     expect([asked.length, second.length]).toEqual([1, 0]);
     expect(waiting()).toHaveLength(1);
 
-    // Merged: the machine that has the project now says so.
-    hub.change(42, { state: "merged" });
-    await pass(runner, spare.app);
-    await spareSync();
-    expect(waiting()).toEqual([]);
-  });
+    runOn(ANY_MACHINE);
+    const later = new Date(Date.now() - 30 * 60_000).toISOString();
+    hub.change(42, {
+      headOid: NEXT_HEAD,
+      commits: [...hub.pulls.get(42)!.commits, { oid: NEXT_HEAD, committedDate: later, parents: 1 }],
+    });
+    await pass(board);
+    expect(asked.length + second.length).toBe(2);
+    expect(runs()[0]!.sentTo).not.toBeNull();
 
-  it("are read by no machine that doesn't have the project, though it is on everywhere", async () => {
-    const { runner, machine, hub, asked, runOn, pass, sync } = await setup({}, { everywhere: true });
-    await sync();
-    await pass(runner);
-    expect([hub.read.lists, asked.length]).toEqual([0, 0]);
-    runOn(machine.id);
-    await sync();
-    await pass(runner);
-    expect([hub.read.lists, asked.length]).toEqual([1, 1]);
+    hub.change(42, { state: "merged" });
+    await pass(board);
+    expect(waiting()).toEqual([]);
   });
 
   it("are read by no machine of a board at home, which reviews them itself", async () => {
@@ -324,60 +312,14 @@ describe("other people's PRs in a cloud server's project", () => {
     expect([hub.read.lists, asked.length]).toEqual([0, 0]);
   });
 
-  it("keeps one waiting that the next machine found, whatever the last one knows", async () => {
-    const { board, runner, machine, hub, project, runOn, pass, sync, waiting, addRunner, machineOverrides } =
-      await setup({ otherApprove: false }, { everywhere: true });
-    const second: RunnerRequest[] = [];
-    const spare = await addRunner("spare", { integrations: machineOverrides(second) });
-    const root = mkdtempSync(join(tmpdir(), "other-prs-"));
-    stops.push(() => rmSync(root, { recursive: true, force: true }));
-    spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
-    spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
-    await board.integrations.fleet.check(spare.machine.id);
-    const spareSync = () => board.integrations.fleetSync.pump(spare.machine.id);
+  it("wait while the machine can't be reached, and are reviewed once it can be", async () => {
+    const { board, machine, hub, runOn, pass, link, asked } = await setup();
     runOn(machine.id);
-    await sync();
-    await pass(runner);
-    await sync();
-    expect(waiting()).toHaveLength(1);
-
-    runOn(spare.machine.id);
-    await sync();
-    await sync();
-    await spareSync();
-    const later = new Date(Date.now() - 30 * 60_000).toISOString();
-    hub.change(42, {
-      headOid: NEXT_HEAD,
-      commits: [...hub.pulls.get(42)!.commits, { oid: NEXT_HEAD, committedDate: later, parents: 1 }],
-    });
-    await pass(spare.app);
-    await spareSync();
-    expect(second).toHaveLength(1);
-    expect(waiting()).toHaveLength(1);
-
-    await pass(runner);
-    await sync();
-    expect(waiting()).toHaveLength(1);
-
-    // Nor does the server take the last machine's word for it.
-    const { taskId: _taskId, ...state } = board.services.repoPrReviews.get("github.com", "acme/app", 42)!;
-    const gone = { state: { ...state, readySince: null }, closes: null, handoff: null };
-    board.services.repoPrReviews.keepFromMachine(gone, machine.id);
-    expect(waiting()).toHaveLength(1);
-    board.services.repoPrReviews.keepFromMachine(gone, spare.machine.id);
-    expect(waiting()).toEqual([]);
-  });
-
-  it("keeps reviewing while the server can't be reached, and tells it once it can", async () => {
-    const { runner, machine, hub, runOn, pass, sync, link, waiting } = await setup({ otherApprove: false });
-    runOn(machine.id);
-    await sync();
     await link(false);
-    await pass(runner);
-    expect(hub.comments).toHaveLength(1);
-    expect(waiting()).toEqual([]);
+    await pass(board);
+    expect([asked.length, hub.reviews.length]).toEqual([0, 0]);
     await link(true);
-    await sync();
-    expect(waiting()).toHaveLength(1);
+    await pass(board);
+    expect([asked.length, hub.reviews.length]).toEqual([1, 1]);
   });
 });

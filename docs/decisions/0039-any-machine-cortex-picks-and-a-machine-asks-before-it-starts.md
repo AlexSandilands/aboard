@@ -1,6 +1,7 @@
 # 0039 On a cloud board a task can run on any machine: the board picks one when it starts, and the machine asks before it does
 
-Status: Accepted
+Status: Accepted. Amended by [0044](0044-cortex-decides-every-run-of-work-without-a-task.md): work without a task
+follows Any machine too, with a pick for each run and no go-ahead.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
 
@@ -97,7 +98,7 @@ prefer ones that are always on, and look again just before sending.
   has its copy until it gives it up, and the board doesn't hand it that task again before.
 - Work without a task (0032) doesn't follow its project's Any machine: it stays one machine's from run to run, so it
   waits for a machine chosen for it, and its Sail page says so. Picking a machine for it is left for a decision of its
-  own.
+  own. (Since [0044](0044-cortex-decides-every-run-of-work-without-a-task.md) it does, a pick for each run.)
 - The heartbeat says more, so the board can't keep a reading for a machine that only answers its calls (an older one):
   its reading is missing, which loses ties.
 - Preferring a machine for some work (a GPU, a weaker laptop to spare) needs a decision of its own.

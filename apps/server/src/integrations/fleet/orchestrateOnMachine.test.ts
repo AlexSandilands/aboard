@@ -1,4 +1,5 @@
 import {
+  ANY_MACHINE,
   OFFERED_PROVIDERS,
   PROVIDERS,
   SAIL_ORCHESTRATE,
@@ -21,9 +22,12 @@ import { asOwner } from "../../test/signIn.ts";
 // and what it does to the board is asked of the server, which alone knows what the run may do.
 
 const stops: Array<() => void> = [];
+const zone = process.env.TZ;
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
   vi.useRealTimers();
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
 });
 
 const COPIED = { title: "App", remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app" };
@@ -168,7 +172,7 @@ describe("Orchestrate from a cloud server", () => {
         board.services,
         project.id,
         new Date(),
-        board.integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE)?.wait ?? null,
+        board.integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE),
       );
     await pass();
     expect(runs()).toEqual([]);
@@ -177,7 +181,9 @@ describe("Orchestrate from a cloud server", () => {
 
     // Its own machine on the Sail page stands over the project's, which has none here.
     asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, machine.id));
-    expect(state()).toMatchObject({ hold: null, wait: null, timeZone: "Europe/London" });
+    // Its slots go by the board's clock, not the machine's (ADR 0044).
+    board.services.settings.update({ timeZone: "Asia/Tokyo" });
+    expect(state()).toMatchObject({ hold: null, wait: null, timeZone: "Asia/Tokyo" });
     await pass();
     expect(looks()).toHaveLength(1);
     const here = runner.services.projects.list()[0]!;
@@ -204,6 +210,10 @@ describe("Orchestrate from a cloud server", () => {
     asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, null));
     expect(state().hold).toBe("machine");
     runOn(machine.id);
+    expect(state().hold).not.toBe("machine");
+    // On Any machine it names the one a look would go to now.
+    asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, ANY_MACHINE));
+    expect(state()).toMatchObject({ machineName: machine.name, wait: null });
     expect(state().hold).not.toBe("machine");
   });
 
@@ -259,8 +269,9 @@ describe("Orchestrate from a cloud server", () => {
     );
   });
 
-  it("looks again after the clock moves either way", async () => {
-    const { machine, inZone, runOn, stalled, pass, looks, later } = await setup();
+  it("looks again after the board's clock moves either way", async () => {
+    const { board, machine, runOn, stalled, pass, looks, later } = await setup();
+    const inZone = (timeZone: string) => board.services.settings.update({ timeZone });
     runOn(machine.id);
     stalled("One");
     await pass();
@@ -294,8 +305,8 @@ describe("Orchestrate from a cloud server", () => {
     await pass();
     expect(looks()).toHaveLength(1);
     await link(false);
-    const wait = board.integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE)!.wait;
-    expect(() => requestOrchestrateRun(board.services, project.id, new Date(), wait)).toThrow("can't run in App on");
+    const at = board.integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE)!;
+    expect(() => requestOrchestrateRun(board.services, project.id, new Date(), at)).toThrow("can't run in App on");
   });
 
   it("starts nothing on a machine whose version can't do it", async () => {
