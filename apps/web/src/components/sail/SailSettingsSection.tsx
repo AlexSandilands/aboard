@@ -22,7 +22,7 @@ import {
 import { cn } from "~/lib/utils";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { useUpdateSailEngine } from "~/state/mutations";
-import { useInCloud, useSailOverview } from "~/state/queries";
+import { useSailOverview } from "~/state/queries";
 import { parseLimit } from "./sail.logic";
 import {
   limitMachines,
@@ -184,7 +184,6 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
  * runs the tasks it holds (fleet.md#sail-on-the-machine). Each machine counts only its own runs.
  */
 function LimitsSection({ engine }: { engine: SailEngineSettings }) {
-  const inCloud = useInCloud();
   const machines = limitMachines(useSailMachines().data ?? []);
   const [target, setTarget] = useState<LimitsTarget>("board");
   const machine = targetMachine(target, machines);
@@ -196,13 +195,9 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
     else updateBoard.mutate(input);
   };
   const note = machine ? machineLimitsNote(machine) : null;
-  // A board in the cloud runs no agents itself: its limits are kept by each machine, on that machine's clock.
-  const ownClocks = inCloud && !machine;
-  const clockNote = machine
-    ? " (that machine's local time)"
-    : inCloud
-      ? " (each machine's local time)"
-      : " (local time)";
+  // The server runs no agents itself: its limits are kept by each machine, on that machine's clock.
+  const ownClocks = !machine;
+  const clockNote = machine ? " (that machine's local time)" : " (each machine's local time)";
   const capInfo = ownClocks
     ? "Each machine counts its own runs, from midnight on its own clock. Work this board does itself counts from midnight in its time zone."
     : undefined;

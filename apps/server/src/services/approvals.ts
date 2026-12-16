@@ -9,6 +9,7 @@ import {
   type CameFrom,
   type TaskDetail,
   type TaskOrigin,
+  type ServerRole,
 } from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
 import type { StoredApproval, TaskRecord } from "../db/repos/tasks.ts";
@@ -149,7 +150,7 @@ export interface ApprovalsService {
 export function createApprovalsService(
   core: Core,
   deps: {
-    role: "board" | "runner" | "cortex";
+    role: ServerRole;
     detail: (taskId: string) => TaskDetail;
   },
 ): ApprovalsService {
@@ -322,7 +323,6 @@ export function createApprovalsService(
 
     seal() {
       // A machine's too: the tasks it held when it was updated.
-      if (deps.role === "board") return;
       const tasks = repos.tasks.unsealed();
       if (tasks.length === 0) return;
       core.write(() => {

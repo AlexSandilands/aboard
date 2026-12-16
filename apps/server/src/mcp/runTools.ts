@@ -11,7 +11,7 @@ import { TASK_SESSION_NOTE_MAX, TASK_SESSION_REQUEST_TTL_MS } from "../services/
 import { registerHostSlice } from "./hostTools.ts";
 import { registerResultTool } from "./resultTool.ts";
 import { registerWorkspaceTools } from "./workspaceTools.ts";
-import { RUNNER_READ_TOOLS, guardRunnerTools, taskRefs } from "./runnerTools.ts";
+import { guardRunnerTools } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
 import { messageOf } from "../integrations/util.ts";
@@ -292,6 +292,29 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
   );
 }
 
+/** The board tools that only read, which a run bound to a project may call about any task. */
+const READ_TOOLS: ReadonlySet<string> = new Set([
+  "board_overview",
+  "board_logbook",
+  "list_projects",
+  "list_templates",
+  "list_machines",
+  "list_tasks",
+  "get_task",
+  "epic_overview",
+  "get_handoff_prompt",
+  "list_editable_prompts",
+  "get_editable_prompt",
+]);
+
+/** The task references a call names, wherever a tool takes them. */
+function taskRefs(args: Record<string, unknown>): string[] {
+  const refs: string[] = [];
+  for (const key of ["task", "epic"]) if (typeof args[key] === "string") refs.push(args[key]);
+  if (Array.isArray(args.tasks)) refs.push(...args.tasks.filter((t): t is string => typeof t === "string"));
+  return refs;
+}
+
 /** Registers only the tools named in `allowed`, of those registered on `server` after this call. */
 function onlyNamed(server: McpServer, allowed: ReadonlySet<string>): void {
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
@@ -317,7 +340,7 @@ function boundToProject(server: McpServer, services: Services, projectId: string
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
   server.registerTool = ((name: string, config: unknown, handler: Handler) =>
     register(name, config, (args: Record<string, unknown>, extra: unknown) => {
-      if (!RUNNER_READ_TOOLS.has(name)) {
+      if (!READ_TOOLS.has(name)) {
         const elsewhere = taskRefs(args ?? {}).flatMap((ref) => outside(ref) ?? []);
         if (elsewhere.length > 0) {
           const title = services.projects.get(projectId).title;
@@ -369,7 +392,7 @@ function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext)
     }
     return;
   }
-  // Outermost last: a name filter, then the project's bounds, then a runner's refusals, then the tool.
+  // Outermost last: a name filter, then the project's bounds, then a runner's pass-through to its Cortex, then the tool.
   if (app.config.role === "runner") guardRunnerTools(server, tc);
   if (slice.projectId) boundToProject(server, app.services, slice.projectId);
   onlyNamed(server, allowed);

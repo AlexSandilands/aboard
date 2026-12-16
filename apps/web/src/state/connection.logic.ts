@@ -1,5 +1,4 @@
-// Whether an open cloud board still hears from its server (docs/features/live-sync.md#offline). The board on the
-// user's own computer doesn't use it: there, no server means no board to write to or read from anyway.
+// Whether an open board still hears from its server (docs/features/live-sync.md#offline).
 
 /**
  * How long live updates may be gone before the board says so. A proxy ending a long request, or a restart during an

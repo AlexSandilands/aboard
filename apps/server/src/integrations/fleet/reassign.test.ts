@@ -47,7 +47,6 @@ async function setup() {
   const worktrees = join(repo.root, "engine-worktrees");
   mkdirSync(worktrees);
   const pair = await createBoardAndRunner({
-    remotes: { "/work/app": "git@github.com:acme/app.git" },
     autoSetUp: false,
     runnerWorktreesDir: worktrees,
     runner: { sailGit: recording, log: { warn: () => {} } },
@@ -58,18 +57,16 @@ async function setup() {
     worktreesDir: join(repo.root, "laptop-worktrees"),
     integrations: { sailGit: recording, log: { warn: () => {} } },
   });
-  const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-  const copied = {
-    id: project.id,
-    title: "App",
-    remote: "github.com/acme/app",
-    remoteUrl: "git@github.com:acme/app.git",
-  };
+  const remote = "github.com/acme/app";
+  const project = board.services.projects.create({ title: "App", repository: remote });
+  const copied = { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` };
   engine.services.workingCopies.setCheckout(copied, engineRepo);
   laptop.app.services.workingCopies.setCheckout(copied, laptopRepo);
+  await board.integrations.fleet.check(machine.id);
+  await board.integrations.fleet.check(laptop.machine.id);
 
-  const task = board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN });
-  await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+  const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN }));
+  await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
 
   // The agent on engine: a worktree of its own, one commit pushed, its session linked on the board (ADR 0042).
   const worktree = await createWorktree(defaultRunGit, {
@@ -101,7 +98,7 @@ async function setup() {
   board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
 
   const onBoard = () => board.services.tasks.detail(task.id);
-  const reassign = () => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user");
+  const reassign = () => asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
   /** The board's pass after a read of engine's log, which tells it of the task it lost, and waits for its answer. */
   const tellEngine = async () => {
     await board.integrations.fleetSync.handBackFinished(machine.id);
@@ -269,19 +266,20 @@ describe("reassigning a task", () => {
   it("is refused for a machine that isn't there, the one that has it, a finished task and one nobody holds", async () => {
     const t = await setup();
     const { fleetSync, fleet } = t.board.integrations;
-    await expect(fleetSync.reassign(t.task.id, t.machine.id, "user")).rejects.toThrow("engine already has #1");
+    const reassign = (taskId: string, to: string) => asOwner(() => fleetSync.reassign(taskId, to, "user"));
+    await expect(reassign(t.task.id, t.machine.id)).rejects.toThrow("engine already has #1");
     t.laptop.net.up = false;
     await fleet.check(t.laptop.machine.id).catch(() => {});
-    await expect(fleetSync.reassign(t.task.id, t.laptop.machine.id, "user")).rejects.toThrow("laptop isn't connected");
+    await expect(reassign(t.task.id, t.laptop.machine.id)).rejects.toThrow("laptop isn't connected");
     // Refused before anything moved: the old machine has nothing to give up.
     expect(t.onBoard().hold?.machineName).toBe("engine");
     expect(t.board.services.holds.toGiveUp(t.machine.id)).toEqual([]);
     t.laptop.net.up = true;
     await fleet.check(t.laptop.machine.id);
     t.board.services.tasks.move(t.task.id, { status: "done" }, "claude");
-    await expect(fleetSync.reassign(t.task.id, t.laptop.machine.id, "user")).rejects.toThrow("is finished");
-    const own = t.board.services.tasks.create({ projectId: t.project.id, title: "Here", plan: PLAN });
-    await expect(fleetSync.reassign(own.id, t.machine.id, "user")).rejects.toThrow("isn't held by a machine");
+    await expect(reassign(t.task.id, t.laptop.machine.id)).rejects.toThrow("is finished");
+    const own = asOwner(() => t.board.services.tasks.create({ projectId: t.project.id, title: "Here", plan: PLAN }));
+    await expect(reassign(own.id, t.machine.id)).rejects.toThrow("isn't held by a machine");
   });
 });
 

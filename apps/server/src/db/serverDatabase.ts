@@ -201,6 +201,11 @@ const MIGRATIONS: readonly string[] = [
     updated_at TEXT NOT NULL
   ) STRICT;
   `,
+  // No board moves between servers any more (ADR 0041): only the whole server moves. A board a server move archived
+  // keeps where it went in `boards.moved_json`.
+  `
+  DROP TABLE IF EXISTS moves;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

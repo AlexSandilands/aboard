@@ -91,9 +91,10 @@ describe("providers in the list", () => {
     expect(providerOfTarget(null)).toBeNull();
   });
 
-  it("shows only Providers on Agents until one is added, and every other group's sections", () => {
+  it("shows only Providers and Custom hand-offs on Agents until one is added, and every other group's sections", () => {
     const agents = settingsGroup("agents");
-    expect(visibleSections(agents, []).map((s) => s.id)).toEqual(["agents.providers"]);
+    // No provider can be added yet, but a machine starts the custom hand-offs.
+    expect(visibleSections(agents, []).map((s) => s.id)).toEqual(["agents.providers", "agents.handoffs"]);
     expect(visibleSections(agents, [{ id: "codex" }]).map((s) => s.id)).toEqual([
       "agents.providers",
       "agents.models",
@@ -103,60 +104,34 @@ describe("providers in the list", () => {
     expect(visibleSections(settingsGroup("tasks"), undefined)).toBe(settingsGroup("tasks").sections);
   });
 
-  it("keeps Custom hand-offs in the cloud, where no provider can be added but a machine starts them", () => {
-    const ids = visibleSections(settingsGroup("agents"), [], false, true).map((s) => s.id);
-    expect(ids).toEqual(["agents.providers", "agents.handoffs"]);
-  });
-
   it("shows Board's Desktop app only in the desktop shell", () => {
     const board = settingsGroup("board");
     expect(visibleSections(board, undefined).map((s) => s.id)).not.toContain("board.desktop");
     expect(visibleSections(board, undefined, true).map((s) => s.id)).toContain("board.desktop");
   });
 
-  it("shows the board's Time zone only in the cloud, in the nav and the palette", () => {
-    const ids = (inCloud: boolean) =>
-      visibleSections(settingsGroup("board"), undefined, false, inCloud).map((s) => s.id);
-    expect(ids(true)).toContain("board.time-zone");
-    expect(ids(false)).not.toContain("board.time-zone");
-    const entries = (inCloud: boolean) => settingsPaletteEntries(inCloud).map((e) => e.target);
-    expect(entries(true)).toContain("board.time-zone");
-    expect(entries(false)).not.toContain("board.time-zone");
-    expect([true, false].map((inCloud) => rowIsShown("board.time-zone.zone", inCloud))).toEqual([true, false]);
+  it("shows the board's Time zone, in the nav and the palette", () => {
+    expect(visibleSections(settingsGroup("board"), undefined).map((s) => s.id)).toContain("board.time-zone");
+    expect(settingsPaletteEntries().map((e) => e.target)).toContain("board.time-zone");
+    expect(rowIsShown("board.time-zone.zone")).toBe(true);
   });
 
-  it("shows Devices, right below Fleet, only in the cloud: nobody signs in to a board at home", () => {
-    const ids = (inCloud: boolean) =>
-      visibleSections(settingsGroup("integrations"), undefined, false, inCloud).map((s) => s.id);
-    expect(ids(true)[ids(true).indexOf("integrations.fleet") + 1]).toBe("integrations.devices");
-    expect(ids(false)).toEqual(ids(true).filter((id) => id !== "integrations.devices" && id !== "integrations.server"));
-    const entries = (inCloud: boolean) => settingsPaletteEntries(inCloud).map((e) => e.target);
-    expect(entries(true)).toContain("integrations.devices");
-    expect(entries(false).filter((target) => target.startsWith("integrations.devices"))).toEqual([]);
-    expect([true, false].map((inCloud) => rowIsShown("integrations.devices.add", inCloud))).toEqual([true, false]);
+  it("shows Devices right below Fleet, then Boards, then Move server", () => {
+    const ids = visibleSections(settingsGroup("integrations"), undefined).map((s) => s.id);
+    const after = (id: string) => ids[ids.indexOf(id) + 1];
+    expect([after("integrations.fleet"), after("integrations.devices"), after("integrations.boards")]).toEqual([
+      "integrations.devices",
+      "integrations.boards",
+      "integrations.server",
+    ]);
+    expect(settingsPaletteEntries().map((e) => e.target)).toContain("integrations.devices");
+    expect(
+      ["integrations.devices.add", "integrations.boards.new", "integrations.server.move"].every((id) => rowIsShown(id)),
+    ).toBe(true);
   });
 
-  it("shows Boards everywhere, beside Devices in the cloud", () => {
-    const ids = (inCloud: boolean) =>
-      visibleSections(settingsGroup("integrations"), undefined, false, inCloud).map((s) => s.id);
-    expect(ids(false)).toContain("integrations.boards");
-    expect(ids(true)[ids(true).indexOf("integrations.devices") + 1]).toBe("integrations.boards");
-    expect([true, false].map((inCloud) => rowIsShown("integrations.boards.new", inCloud))).toEqual([true, true]);
-  });
-
-  it("shows Move server after Boards, only in the cloud: a board at home moves by board", () => {
-    const ids = (inCloud: boolean) =>
-      visibleSections(settingsGroup("integrations"), undefined, false, inCloud).map((s) => s.id);
-    expect(ids(true)[ids(true).indexOf("integrations.boards") + 1]).toBe("integrations.server");
-    expect(ids(false)).not.toContain("integrations.server");
-    expect([true, false].map((inCloud) => rowIsShown("integrations.server.move", inCloud))).toEqual([true, false]);
-  });
-
-  it("leaves a project's checks out in the cloud, where it has no folder to check", () => {
-    const ids = (inCloud: boolean) =>
-      visibleSections(settingsGroup("project"), undefined, false, inCloud).map((s) => s.id);
-    expect(ids(false)).toContain("project.checks");
-    expect(ids(true)).toEqual(ids(false).filter((id) => id !== "project.checks"));
+  it("leaves a project's checks out, since it has no folder here to check", () => {
+    expect(visibleSections(settingsGroup("project"), undefined).map((s) => s.id)).not.toContain("project.checks");
   });
 });
 
@@ -273,24 +248,10 @@ describe("the Sail tabs", () => {
 });
 
 describe("rowIsShown", () => {
-  it("swaps the folder for the repository in the cloud, and leaves out what sets up a computer", () => {
-    const rows = [
-      "project.general.folder",
-      "project.general.repository",
-      "integrations.terminal.app",
-      "agents.providers",
-    ];
-    expect(rows.filter((id) => rowIsShown(id, false))).toEqual([rows[0], rows[2], rows[3]]);
-    expect(rows.filter((id) => rowIsShown(id, true))).toEqual([rows[1], rows[3]]);
-    expect(rowIsShown("project.overrides.reviewer", true)).toBe(false);
-    expect(rowIsShown("tasks.new-tasks.import-budget", true)).toBe(false);
-    expect(rowIsShown("project.overrides.plan-skill", true)).toBe(true);
-    expect(rowIsShown("integrations.fleet.list", true)).toBe(true);
-    expect(rowIsShown("board.data.backup-folder", true)).toBe(false);
-    expect(rowIsShown("board.data.backup-github", true)).toBe(true);
-    expect(rowIsShown("board.data.backup-bucket", false)).toBe(false);
-    expect(rowIsShown("board.data.backup-restore", true)).toBe(true);
-    expect(rowIsShown("project.checks", true)).toBe(false);
-    expect(rowIsShown("project.checks", false)).toBe(true);
+  it("leaves out a project's checks, rows and all", () => {
+    expect(rowIsShown("project.checks")).toBe(false);
+    expect(rowIsShown("project.checks.list")).toBe(false);
+    expect(rowIsShown("project.general.repository")).toBe(true);
+    expect(rowIsShown("board.data.backup-github")).toBe(true);
   });
 });

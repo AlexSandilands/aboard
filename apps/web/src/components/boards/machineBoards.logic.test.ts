@@ -1,48 +1,6 @@
-import type { Machine, MachineLocalBoard, MachineLocalBoards, SailLimits } from "@repo/contracts";
+import type { SailLimits } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  boardCell,
-  boardRowNote,
-  editMachineLimit,
-  editOverride,
-  machineBoardActions,
-  machinePlaces,
-  placeBoards,
-  placeStatus,
-  type MachinePlace,
-} from "./machineBoards.logic";
-
-const board = (over: Partial<MachineLocalBoard> = {}): MachineLocalBoard => ({
-  id: "aaaaaaaa",
-  name: "Main",
-  color: 1,
-  state: "open",
-  error: null,
-  isDefault: true,
-  createdAt: "2026-12-01T00:00:00.000Z",
-  lastUsedAt: null,
-  archivedAt: null,
-  taskCount: 3,
-  ...over,
-});
-
-const local = (over: Partial<MachineLocalBoards> = {}): MachineLocalBoards => ({
-  boards: [board(), board({ id: "bbbbbbbb", name: "Side", isDefault: false })],
-  at: "2026-12-15T10:00:00.000Z",
-  live: true,
-  why: null,
-  ...over,
-});
-
-const place = (over: Partial<Machine> = {}, boards: Partial<MachineLocalBoards> = {}): MachinePlace =>
-  ({
-    id: "m1",
-    name: "bridge",
-    connection: "connected",
-    lastSeenAt: null,
-    ...over,
-    localBoards: local(boards),
-  }) as MachinePlace;
+import { boardCell, boardRowNote, editMachineLimit, editOverride } from "./machineBoards.logic";
 
 const totals: SailLimits = {
   maxConcurrent: 4,
@@ -50,53 +8,6 @@ const totals: SailLimits = {
   dailySpendCapUsd: null,
   quietHours: { enabled: false, start: "22:00", end: "07:00" },
 };
-
-describe("the boards on other machines", () => {
-  it("lists the machines that said which boards they have, by name", () => {
-    const machines = [
-      place({ id: "2", name: "engine" }),
-      { id: "3", name: "attic", localBoards: null } as unknown as Machine,
-      place({ id: "1", name: "bridge" }),
-    ];
-    expect(machinePlaces(machines).map((m) => m.name)).toEqual(["bridge", "engine"]);
-  });
-
-  it("says when an offline machine was last seen, and why a connected one can't be changed", () => {
-    expect(placeStatus(place())).toMatchObject({ online: true, label: "Online", text: "Online" });
-    const away = placeStatus(place({ connection: "unreachable", lastSeenAt: null }, { live: false, why: "x" }));
-    expect(away).toMatchObject({
-      online: false,
-      label: "Offline",
-      text: "Not seen yet · nothing can be changed until it is back",
-    });
-    const closed = placeStatus(place({}, { live: false, why: "No board server runs on bridge now." }));
-    expect(closed).toMatchObject({ label: "Can't be changed now", text: "No board server runs on bridge now." });
-    expect(closed.empty).toBe("None known: its board server hasn't listed them.");
-  });
-
-  it("puts archived boards last", () => {
-    const boards = [board({ id: "a", state: "archived" }), board({ id: "b" })];
-    expect(placeBoards(local({ boards })).map((b) => b.id)).toEqual(["b", "a"]);
-  });
-
-  it("offers what the Boards page there does, only while it can be changed and to whoever manages boards", () => {
-    const list = local();
-    expect(machineBoardActions(list.boards[0]!, list, true)).toEqual({
-      rename: true,
-      archive: true,
-      restore: false,
-      retry: false,
-      delete: false,
-    });
-    // Nothing while it is offline, or for someone who doesn't manage boards.
-    expect(Object.values(machineBoardActions(list.boards[0]!, { ...list, live: false }, true))).not.toContain(true);
-    expect(Object.values(machineBoardActions(list.boards[0]!, list, false))).not.toContain(true);
-    // The last one in use isn't archived; an archived one is restored or deleted.
-    const archived = local({ boards: [board(), board({ id: "x", state: "archived" })] });
-    expect(machineBoardActions(archived.boards[0]!, archived, true).archive).toBe(false);
-    expect(machineBoardActions(archived.boards[1]!, archived, true)).toMatchObject({ restore: true, delete: true });
-  });
-});
 
 describe("the machine's table of boards", () => {
   it("shows a board's own value, or the machine's in gray", () => {

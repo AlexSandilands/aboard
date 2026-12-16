@@ -40,7 +40,7 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
  * - `start`: the owner started a thread on it from the board.
  * - `spoken`: the owner said yes to the connector, which called approve_task.
  * - `before_gate`: the task is older than the gate.
- * - `moved`: the owner moved the board it is on from a computer, signed in (ADR 0037).
+ * - `moved`: the owner brought the board it is on into Cortex, signed in (#410), or moved it here before (ADR 0037).
  */
 export const ApprovalHow = z.enum(["own", "start", "spoken", "before_gate", "moved"]);
 export type ApprovalHow = z.infer<typeof ApprovalHow>;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import type { ThreadLink } from "../t3.ts";
-import { asOwner } from "../../test/signIn.ts";
+import { asOwner, signInBrowser } from "../../test/signIn.ts";
 import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
 import { machineT3Status } from "./runnerInteractive.ts";
 
@@ -15,16 +15,22 @@ afterEach(() => {
 });
 
 async function setup() {
-  const pair = await createBoardAndRunner({ remotes: { "/work/app": "git@github.com:acme/app.git" } });
+  const pair = await createBoardAndRunner();
   stops.push(pair.stop);
   const { board, machine } = pair;
-  const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-  const task = board.services.tasks.create({
-    projectId: project.id,
-    title: "Ship the thing",
-    plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-  });
-  await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+  const remote = "github.com/acme/app";
+  const project = board.services.projects.create({ title: "App", repository: remote });
+  // The user chooses the project's folder on the machine first (ADR 0019).
+  await pair.setUpFor({ id: project.id, title: "App", remote, remoteUrl: `https://${remote}` });
+  await board.integrations.fleet.check(machine.id);
+  const task = asOwner(() =>
+    board.services.tasks.create({
+      projectId: project.id,
+      title: "Ship the thing",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    }),
+  );
+  await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
   const engine = { id: pair.runner.instanceId, name: "engine" };
   return { ...pair, project, task, engine };
 }
@@ -48,7 +54,7 @@ describe("T3 Code threads of a task a machine holds", () => {
       bytes: png,
     });
     await expect(
-      board.integrations.startT3Thread(task.id, { ...START, attachmentIds: [image.id] }, "user"),
+      asOwner(() => board.integrations.startT3Thread(task.id, { ...START, attachmentIds: [image.id] }, "user")),
     ).rejects.toThrow("On engine: T3 Code is not running");
     const sent = net.sent.map((r) => r.path);
     expect(sent.indexOf(`/fleet/attachments/${image.id}`)).toBeLessThan(sent.indexOf("/fleet/t3"));
@@ -79,8 +85,8 @@ describe("T3 Code threads of a task a machine holds", () => {
     const link = board.services.tasks.detail(task.id).links.find((l) => l.kind === "t3_thread") as ThreadLink;
     expect(link.ref).toEqual({ environmentId: "env-engine", threadId: "thread-1", machine: engine });
     expect(link.snapshot).toMatchObject({ status: "working" });
-    // The board neither refuses nor reads a thread in another machine's T3 Code.
-    await expect(board.integrations.refreshLink(link.id)).resolves.toBeUndefined();
+    // Cortex reads no thread itself: its state comes from the machine.
+    await expect(board.integrations.refreshLink(link.id)).rejects.toThrow("needs a runner");
     await expect(board.integrations.messageT3Thread(link, "Carry on")).rejects.toThrow(
       "On engine: T3 Code is not running",
     );
@@ -96,11 +102,13 @@ describe("T3 Code threads of a task a machine holds", () => {
 
   it("aren't sent anywhere for a task the board holds", async () => {
     const { board, project } = await setup();
-    const own = board.services.tasks.create({
-      projectId: project.id,
-      title: "Mine",
-      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-    });
+    const own = asOwner(() =>
+      board.services.tasks.create({
+        projectId: project.id,
+        title: "Mine",
+        plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+      }),
+    );
     expect(board.integrations.remoteWork.t3(own.id, { op: "options", taskId: own.id })).toBeNull();
   });
 });
@@ -182,7 +190,7 @@ describe("CLI sessions of a task a machine holds", () => {
 
   it("aren't sent for a task the machine no longer holds, and the machine refuses one that comes without it", async () => {
     const { board, runner, task } = await setup();
-    await board.integrations.fleetSync.release(task.id, {}, "user");
+    await asOwner(() => board.integrations.fleetSync.release(task.id, {}, "user"));
     const request = {
       taskId: task.id,
       harness: "claude-code",
@@ -276,8 +284,9 @@ describe("a machine's T3 Code as its status reports it", () => {
 });
 
 describe("connecting a machine's T3 Code from the board", () => {
-  const connect = (board: Awaited<ReturnType<typeof setup>>["board"], machineId: string, value: string) =>
-    board.request(`/api/fleet/${machineId}/t3/connect`, { method: "POST", json: { value } });
+  // A change to the Fleet is the owner's, from a browser.
+  const connect = async (board: Awaited<ReturnType<typeof setup>>["board"], machineId: string, value: string) =>
+    (await signInBrowser(board)).request(`/api/fleet/${machineId}/t3/connect`, { method: "POST", json: { value } });
 
   it("passes the token straight to the machine and answers its status, read again, without the token", async () => {
     const { board, runner, machine, net } = await setup();

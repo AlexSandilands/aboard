@@ -32,7 +32,7 @@ function setup() {
     return engine;
   };
   const engine = newEngine();
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const bump = s.templates.create({ name: "Bump", titlePattern: "Bump dependencies {{date}}", labels: ["deps"] });
   const audit = s.templates.create({
     name: "Audit",

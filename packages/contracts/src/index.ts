@@ -11,7 +11,6 @@ export * from "./reviewPrompt.ts";
 export * from "./planPrompt.ts";
 export * from "./boardSkill.ts";
 export * from "./boards.ts";
-export * from "./machineBoards.ts";
 export * from "./moves.ts";
 export * from "./oldBoards.ts";
 export * from "./serverMoves.ts";

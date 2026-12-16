@@ -19,8 +19,8 @@ export interface RunnerBackend {
 }
 
 export interface ThisComputerDeps {
-  /** This computer's runner; null while the app runs a board server of its own, which has none. */
-  backend: () => RunnerBackend | null;
+  /** This computer's runner. */
+  backend: RunnerBackend;
   /** The Cortex address the app keeps, as an origin. */
   cortexUrl: () => string | null;
   /** Shows the question in a native dialog; true when the user goes ahead. */
@@ -29,20 +29,6 @@ export interface ThisComputerDeps {
 
 /** A join code is eight characters with a dash; anything much longer isn't one, and isn't sent. */
 const MAX_CODE = 40;
-
-const stopped = (error: string): DesktopThisComputer => ({
-  status: "stopped",
-  instanceId: null,
-  name: null,
-  board: null,
-  notConnected: null,
-  error,
-});
-
-/** A board server runs no tasks for Cortex: its boards go into Cortex first, and then this computer runs a runner. */
-export const BOARD_HAS_NO_RUNNER =
-  "This computer runs a board server, which can't run tasks for Cortex: move its boards into Cortex first, under " +
-  "Settings › Boards › Migrate into Cortex.";
 
 /** The dialog's words, naming the Cortex by its address: the page can't put anything of its own in them. */
 export function joinQuestion(cortexUrl: string, computer: DesktopThisComputer): ThisComputerQuestion {
@@ -60,9 +46,7 @@ export function createThisComputer(deps: ThisComputerDeps) {
   // One question at a time: a page that asks again while the dialog is open gets no second one.
   let asking = false;
 
-  async function read(): Promise<DesktopThisComputer> {
-    return (await deps.backend()?.read()) ?? stopped(BOARD_HAS_NO_RUNNER);
-  }
+  const read = (): Promise<DesktopThisComputer> => deps.backend.read();
 
   async function use(code: unknown): Promise<DesktopUseThisComputerResult> {
     const cortexUrl = deps.cortexUrl();
@@ -73,8 +57,7 @@ export function createThisComputer(deps: ThisComputerDeps) {
     if (asking) return { outcome: "failed", error: "The app is asking already: answer its dialog." };
     asking = true;
     try {
-      const own = deps.backend();
-      if (!own) return { outcome: "failed", error: BOARD_HAS_NO_RUNNER };
+      const own = deps.backend;
       const computer = await own.read();
       if (computer.status === "stopped") return { outcome: "failed", error: computer.error ?? "Not running." };
       if (computer.board) {

@@ -14,8 +14,6 @@ import { PrRef, T3ThreadSnapshot } from "./schemas.ts";
 
 export const FLEET_TASKS_PATH = "/fleet/tasks";
 export const FLEET_CHANGES_PATH = "/fleet/changes";
-/** `POST`: the board's answer to what the runner asked over its poll (`BridgeReply`). */
-export const FLEET_REPLIES_PATH = "/fleet/replies";
 export const fleetTaskPath = (taskId: string): string => `${FLEET_TASKS_PATH}/${encodeURIComponent(taskId)}`;
 
 /**
@@ -193,33 +191,13 @@ export type GaveUp = z.infer<typeof GaveUp>;
 export const ReassignInput = z.object({ machineId: z.string().min(1) });
 export type ReassignInput = z.infer<typeof ReassignInput>;
 
-/** What a runner may ask of its board, carried back on the board's own poll, also over a connection the runner opened. */
-export const BridgeRequestMethod = z.enum([
-  "callTool",
-  "callRunTool",
-  "findRunPr",
-  // Over a runner's connection to a Cortex only (ADR 0042): one of a task's images, for an agent on the machine to open,
-  // and which task a reference names, for a machine that works for several boards.
-  "attachment",
-  "findTask",
-]);
+/**
+ * What a runner may ask of its Cortex, over the connection the runner opened (ADR 0042): a tool call, a run's tool call
+ * or pull request, one of a task's images for an agent on the machine to open, and which task a reference names, for a
+ * machine that works for several boards.
+ */
+export const BridgeRequestMethod = z.enum(["callTool", "callRunTool", "findRunPr", "attachment", "findTask"]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
-
-export const BridgeRequest = z.object({
-  id: z.string(),
-  method: z.string(),
-  params: z.unknown(),
-});
-export type BridgeRequest = z.infer<typeof BridgeRequest>;
-
-/** `POST /fleet/replies`: the board's answer to a `BridgeRequest`. */
-export const BridgeReply = z.object({
-  id: z.string(),
-  ok: z.boolean(),
-  result: z.unknown().optional(),
-  error: z.string().optional(),
-});
-export type BridgeReply = z.infer<typeof BridgeReply>;
 
 /** An image file an agent on a machine named by its path there, read by the machine and sent with its call. */
 export const CarriedFile = z.object({
@@ -315,8 +293,6 @@ export const ChangesResponse = z.object({
   epoch: z.string(),
   head: z.number().int().nonnegative(),
   entries: z.array(StoredChangeLogEntry),
-  /** What the runner asks of its board, answered with `POST /fleet/replies`. */
-  requests: z.array(BridgeRequest),
   /**
    * The board's Sail as the runner has it: the revision it last took (null when it never got one) and whether
    * it is paused. Absent from a runner from before Sail ran on machines.

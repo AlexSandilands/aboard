@@ -97,8 +97,8 @@ failure. They are in a folder beside the database's, `<ABOARD_BUCKET_PATH>-image
   before the deletion finds it.
 
 
-A [move](board-moves.md) carries each image by itself, checked against its SHA-256 on the side that receives it, so
-the new board on Cortex has them in its bucket too. An image with a row and no file isn't moved; the preview counts it.
+A board [brought into Cortex](board-moves.md) carries each image by itself, checked against its SHA-256 as the board is
+built, so the new board has them in its bucket too. An image with a row and no file isn't brought.
 
 ## Backup
 

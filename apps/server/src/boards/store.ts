@@ -3,7 +3,6 @@ import { createBoardsRepo, type BoardsRepo } from "../db/repos/boards.ts";
 import { createConnectorAccessRepo, type ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
 import { createPasskeysRepo } from "../db/repos/passkeys.ts";
 import { createDevicesRepo, type DevicesRepo } from "../db/repos/devices.ts";
-import { createMovesRepo, type MovesRepo } from "../db/repos/moves.ts";
 import { createProjectMovesRepo, type ProjectMovesRepo } from "../db/repos/projectMoves.ts";
 import { createSecretsRepo } from "../db/repos/secrets.ts";
 import { createServerMovesRepo, type ServerMovesRepo } from "../db/repos/serverMoves.ts";
@@ -22,8 +21,6 @@ export interface ServerStore extends ServerData {
   settings: SettingsRepo;
   /** The machines connected to the server, which work for all of its boards (ADR 0038). */
   machines: ServerMachinesRepo;
-  /** Moves of a board to or from another server (ADR 0037). */
-  moves: MovesRepo;
   /** Moves of a project between two boards here (ADR 0040). */
   projectMoves: ProjectMovesRepo;
   /** Moves of the whole server to or from another host (ADR 0043). */
@@ -46,7 +43,6 @@ export function openServerStore(path: string): ServerStore {
     settings: createSettingsRepo(sql),
     secrets: createSecretsRepo(sql),
     machines: createServerMachinesRepo(sql),
-    moves: createMovesRepo(sql),
     projectMoves: createProjectMovesRepo(sql),
     serverMoves: createServerMovesRepo(sql),
     write(fn) {

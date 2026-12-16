@@ -48,7 +48,7 @@ function instanceIdIn(db: Db, make: () => string): string {
 
 type ContextConfig = Pick<
   Config,
-  "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs"
+  "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs" | "role"
 > &
   Partial<
     Pick<
@@ -59,7 +59,6 @@ type ContextConfig = Pick<
       | "harnessHomes"
       | "demo"
       | "modelPricesPath"
-      | "role"
       | "bind"
       | "releaseUrl"
       | "insideCortex"
@@ -159,7 +158,7 @@ function wire(
     prHostHoldsTasks: (host) => integrations.prHostHoldsTasks(host),
     fetchThreadUsage: (threadId) => integrations.t3ThreadUsage(threadId),
     modelPrices: () => integrations.modelPrices.current(),
-    role: config.role ?? "board",
+    role: config.role,
     machineCan: (machineId, capability) => integrations.fleet.can(machineId, capability),
     machineCheckout: (machineId, projectId) => integrations.machineProjects.state(machineId, projectId),
     heldWork: {

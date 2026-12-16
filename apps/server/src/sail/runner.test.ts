@@ -108,7 +108,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       terminal?: false | ((input: StartSessionInput) => Partial<StartSessionResult>);
     } = {},
   ) {
-    const h = createTestHarness();
+    const h = createTestHarness({ role: "runner" });
     // Every CLI added, Claude Code first: a run goes to the first that can do what it needs (resolveOperationModel).
     h.services.settings.update({ providers: ALL_PROVIDERS });
     const project = h.services.projects.create({ title: "App", workspaceRoot: repo.checkout });

@@ -14,9 +14,6 @@ import {
   MODEL_TIERS,
   NOTIFICATION_KINDS,
   OPERATIONS,
-  ProviderId,
-  providerOffered,
-  LOCAL_MCP_NAME,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "./keybindings.logic";
@@ -51,13 +48,11 @@ const draft = (id: string, title: string, description: string, keywords: Readonl
 });
 
 /**
- * Cards and rows whose ids can't be listed: one per GitHub host `gh` is signed in to, one per repository a cloud
- * server's GitHub App is asked about, one per custom model, one per
- * custom hand-off, one per ticket system and a project's folder on each machine. A row may use one of these prefixes
- * without an entry of its own.
+ * Cards and rows whose ids can't be listed: one per repository the server's GitHub App is asked about, one per custom
+ * model, one per custom hand-off, one per ticket system and a project's folder on each machine. A row may use one of
+ * these prefixes without an entry of its own.
  */
 export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
-  "integrations.github.host-",
   "integrations.github.repo-",
   "agents.models.custom.",
   "agents.handoffs.",
@@ -101,11 +96,6 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
     description: "Writes a daily digest of what changed on the board, as a plain list or written by an agent.",
   },
 ];
-
-const MCP = `Register the ${LOCAL_MCP_NAME} MCP server.`;
-const BOARD_SKILL =
-  "Install the board's skills, which teach agents the workflow and how to write custom automations, and keep them updated with the app. A copy you edited is never overwritten without asking.";
-const BOARD_SKILL_KEYWORDS = ["install", "sync", "update", "agents", "instructions", "workflow", "automations"];
 
 const WRITTEN: ReadonlyArray<Draft> = [
   // Board › Appearance
@@ -214,7 +204,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "No pop-up while quiet hours are on; they still land in the inbox.",
     ["silence", "do not disturb", "night"],
   ),
-  // Board › Time zone (only in the cloud)
+  // Board › Time zone
   draft(
     "board.time-zone.zone",
     "This board's time zone",
@@ -265,28 +255,16 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["release notes", "what's new", "after update", "changelog"],
   ),
   // Board › Data
-  draft("board.data.backup", "Backup", "Writes the board as JSON into a git repo and commits when it changes.", [
-    "git",
-    "export",
-    "restore",
-    "import",
-  ]),
   draft(
-    "board.data.backup-setup",
-    "Set up backup",
-    "Pick a folder, connect a private GitHub repo and take the first backup.",
-    ["backup", "github", "setup", "wizard", "repo"],
-  ),
-  draft(
-    "board.data.backup-local-only",
-    "Connect GitHub",
-    "Shown when backups only commit locally: push them to a private GitHub repo.",
-    ["backup", "github", "push", "local only", "remote"],
+    "board.data.backup",
+    "Backup",
+    "Copies the board to the server's bucket, and to a GitHub repository of yours.",
+    ["git", "export", "restore", "import"],
   ),
   draft(
     "board.data.backup-none",
     "Backup missing",
-    "Shown when a board in the cloud has neither a bucket nor a GitHub repository.",
+    "Shown when the server has neither a bucket nor a GitHub repository.",
     ["backup", "warning", "none", "lost"],
   ),
   draft(
@@ -300,28 +278,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "GitHub backup",
     "Backs the board up to a private repository of yours: connect it, replace its key, or disconnect it.",
     ["backup", "deploy key", "ssh", "repository", "connect", "disconnect", "public"],
-  ),
-  draft(
-    "board.data.backup-enabled",
-    "Back up to git",
-    "Writes the board as JSON into a git repo and commits when it changes. Restore with pnpm backup import.",
-    ["backup", "commit", "repo", "restore"],
-  ),
-  draft("board.data.backup-folder", "Backup folder", "The git repo the board is written into.", [
-    "folder",
-    "backup",
-    "directory",
-    "path",
-    "repo",
-    "clear",
-    "unset",
-    "remove",
-  ]),
-  draft(
-    "board.data.backup-remote",
-    "Backup remote",
-    "Optional. Use a private repo: task text stays in its history for good. Pushes use git's own sign-in.",
-    ["backup", "push", "origin", "git remote", "private repo"],
   ),
   draft(
     "board.data.machine-name",
@@ -351,12 +307,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Tasks from another machine",
     "Move or copy tasks from another machine that backs up to the same repo.",
     ["move", "copy", "transfer", "machine", "laptop", "desktop", "import"],
-  ),
-  draft(
-    "board.data.backup-reset",
-    "Reset backup settings",
-    "Forget the folder, remote and machine name and turn backup off, so Set up backup starts over.",
-    ["clear", "unset", "remove", "folder", "remote", "start over", "setup"],
   ),
   draft(
     "board.data.archived-projects",
@@ -391,55 +341,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and an agent fills it in.",
     ["ticket", "github issue", "milestone", "import", "claude"],
   ),
-  draft(
-    "tasks.new-tasks.import-enabled",
-    "Fill in imported tasks",
-    "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and an agent fills in its description.",
-    ["issue import", "ticket", "github issue", "claude", "autofill"],
-  ),
-  draft(
-    "tasks.new-tasks.import-budget",
-    "Budget per import",
-    "The most one import may spend, in US dollars (claude --max-budget-usd).",
-    ["issue import", "cost", "spend", "dollars", "limit"],
-  ),
   // Tasks › Planning
   draft(
     "tasks.planning.skill",
     "Planning skill",
     "What a session started with Plan tasks… follows to plan the picked tasks with you. A project can pick one of its own under Projects.",
     ["plan tasks", "bulk planning", "planner", "prompt", "skill"],
-  ),
-  // Tasks › Review
-  draft(
-    "tasks.review.before-pr",
-    "Review before the PR",
-    "When an agent moves a task to Review, it runs a review loop with a fresh reviewer subagent and fixes what it finds before opening the pull request.",
-    ["local review", "auto review", "reviewer", "subagent", "pull request"],
-  ),
-  draft(
-    "tasks.review.skill",
-    "Review skill",
-    "What the reviewer follows. Skills installed for Claude Code, Copilot or Codex are listed. A project can pick one of its own under Projects.",
-    ["local review", "reviewer", "prompt", "skill"],
-  ),
-  draft(
-    "tasks.review.rounds",
-    "Review rounds",
-    "The agent stops after this many rounds; open blocking or major findings then flag the card.",
-    ["rounds", "local review", "limit", "findings", "max rounds"],
-  ),
-  draft(
-    "tasks.review.board-reviewer",
-    "Board reviewer",
-    "When no agent reviews a round, the board runs an agent headless to review it.",
-    ["local review", "headless", "claude", "codex", "fallback", "automatic"],
-  ),
-  draft(
-    "tasks.review.budget",
-    "Budget per review",
-    "The most one board review may spend, in US dollars (claude --max-budget-usd).",
-    ["board reviewer", "cost", "spend", "dollars", "limit"],
   ),
   // Sail › automations
   draft(
@@ -544,162 +451,11 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Values custom automations read as {{vars.name}}, an environment variable or vars on stdin. An automation that needs one doesn't run in a project where it has no value. Not for secrets.",
     ["vars", "parameters", "environment variable", "stdin", "{{vars", "project", "per project", "override"],
   ),
-  // Providers › T3 Code
-  draft(
-    "agents.providers.t3-code.status",
-    "T3 Code connection",
-    "Whether the board can reach the T3 Code app on this machine.",
-    ["status", "detected", "running"],
-  ),
-  draft(
-    "agents.providers.t3-code.open-links-in",
-    "Open thread links in",
-    "Where “Open in T3 Code” goes. The other target stays in the link's menu.",
-    ["desktop app", "browser", "deep link"],
-  ),
-  draft(
-    "agents.providers.t3-code.pairing",
-    "T3 Code pairing",
-    "Optional. Live thread status and starting threads from a task.",
-    ["pairing code", "token", "connect", "credentials", "link"],
-  ),
-  draft(
-    "agents.providers.t3-code.agent-threads",
-    "Let agents start threads",
-    "An agent orchestrating an epic may start its tasks in new T3 threads and message them in your name.",
-    ["epic", "orchestrator", "subagent", "worktree", "permission"],
-  ),
-  draft(
-    "agents.providers.t3-code.handoff-menus",
-    "Show T3 Code in hand-off menus",
-    "Offer “New T3 Code thread…” on tasks and lanes. Off hides it from the board's menus.",
-    ["hide", "show", "menu", "hand off", "handoff", "new thread", "new session", "disable", "start"],
-  ),
-  // Providers › Claude Code
-  draft(
-    "agents.providers.own-mcp",
-    "Your own MCP servers",
-    "The provider whose MCP servers ticket imports and automations with such tools run through. The board never installs one: set it up in that CLI.",
-    ["mcp", "mcp server", "ticket import", "jira", "tool slot", "own servers", "which provider"],
-  ),
-  draft("agents.providers.claude-code.mcp", "Claude Code MCP server", MCP, [
-    "add mcp",
-    "claude mcp add",
-    "register",
-    "command",
-  ]),
-  draft(
-    "agents.providers.claude-code.skill",
-    "Claude Code board skills",
-    `${BOARD_SKILL} In ~/.claude/skills.`,
-    BOARD_SKILL_KEYWORDS,
-  ),
-  draft(
-    "agents.providers.claude-code.cli-path",
-    "Claude Code CLI path",
-    "What the board runs headless for the board reviewer, issue import and the settings Ask, and opens for a new Claude Code session. Leave empty to use claude from your PATH.",
-    ["claude path", "executable", "binary", "headless", "session"],
-  ),
-  draft(
-    "agents.providers.claude-code.handoff-menus",
-    "Show Claude Code in hand-off menus",
-    "Offer “New Claude Code session…” on tasks and lanes. Off hides it from the board's menus.",
-    ["hide", "show", "menu", "hand off", "handoff", "new thread", "new session", "disable", "start"],
-  ),
-  // Providers › GitHub Copilot, Codex
-  draft("agents.providers.copilot-cli.mcp", "Copilot CLI MCP server", `${MCP} In ~/.copilot/mcp-config.json.`, [
-    "add mcp",
-    "github copilot",
-    "register",
-    "mcp-config",
-  ]),
-  draft(
-    "agents.providers.copilot-cli.vscode",
-    "Copilot in VS Code",
-    "Add the MCP server to your VS Code user profile, or to .vscode/mcp.json.",
-    ["github copilot", "mcp.json", "editor", "servers"],
-  ),
-  draft("agents.providers.copilot-cli.skill", "Copilot board skills", `${BOARD_SKILL} In ~/.copilot/skills.`, [
-    "github copilot",
-    ...BOARD_SKILL_KEYWORDS,
-  ]),
-  draft(
-    "agents.providers.copilot-cli.cli-path",
-    "Copilot CLI path",
-    "What the board opens for a new Copilot CLI session. Leave empty to use copilot from your PATH.",
-    ["github copilot", "executable", "binary", "session"],
-  ),
-  draft(
-    "agents.providers.copilot-cli.handoff-menus",
-    "Show Copilot CLI in hand-off menus",
-    "Offer “New Copilot CLI session…” on tasks and lanes. Off hides it from the board's menus.",
-    ["github copilot", "hide", "show", "menu", "hand off", "handoff", "new thread", "new session", "disable", "start"],
-  ),
-  // Providers › Antigravity
-  draft(
-    "agents.providers.antigravity.mcp",
-    "Antigravity MCP server",
-    `${MCP} agy writes it to ~/.gemini/config/mcp_config.json; the board only reads it.`,
-    ["agy", "gemini", "google", "add mcp", "register", "mcp_config", "command"],
-  ),
-  draft(
-    "agents.providers.antigravity.skill",
-    "Antigravity board skills",
-    `${BOARD_SKILL} In ~/.gemini/config/skills.`,
-    ["agy", "gemini", "google", ...BOARD_SKILL_KEYWORDS],
-  ),
-  draft(
-    "agents.providers.antigravity.t3-links",
-    "T3 Code's Antigravity skills",
-    "Shown when a stray file stops T3 Code linking your ~/.gemini skills into its Antigravity profile, with a Repair.",
-    ["agy", "gemini", "t3 code", "skills", "link", "symlink", "intxlnk", "placeholder", "repair", "broken"],
-  ),
-  draft(
-    "agents.providers.antigravity.cli-path",
-    "agy CLI path",
-    "Antigravity's own CLI: what the board asks for its version and models, and opens for a new Antigravity session. Leave empty to use agy from your PATH.",
-    ["antigravity", "agy", "gemini", "executable", "binary", "session"],
-  ),
-  draft(
-    "agents.providers.antigravity.handoff-menus",
-    "Show Antigravity in hand-off menus",
-    "Offer “New Antigravity session…” on tasks and lanes. Off hides it from the board's menus.",
-    ["agy", "gemini", "hide", "show", "menu", "hand off", "handoff", "new session", "disable", "start"],
-  ),
-  draft("agents.providers.codex.mcp", "Codex MCP server", MCP, ["openai", "add mcp", "register", "command"]),
-  draft(
-    "agents.providers.codex.cli-path",
-    "Codex CLI path",
-    "What the board opens for a new Codex session, and what headless Sail runs start for a model that runs on Codex. Leave empty to use codex from your PATH.",
-    ["openai", "executable", "binary", "headless", "sail", "session"],
-  ),
-  draft(
-    "agents.providers.codex.handoff-menus",
-    "Show Codex in hand-off menus",
-    "Offer “New Codex session…” on tasks and lanes. Off hides it from the board's menus.",
-    ["openai", "hide", "show", "menu", "hand off", "handoff", "new session", "disable", "start"],
-  ),
-  draft("agents.providers.codex.skill", "Codex board skills", `${BOARD_SKILL} In ~/.codex/skills.`, [
-    "openai",
-    ...BOARD_SKILL_KEYWORDS,
-  ]),
-  draft(
-    "agents.providers.codex.snippet",
-    "AGENTS.md snippet",
-    "Copy the board's instructions for your AGENTS.md, for agents that don't read skills. Says when it changed since you copied it.",
-    ["agents.md", "instructions", "copy", "other agents", "workflow"],
-  ),
   // Integrations › GitHub, Ticket systems
-  draft(
-    "integrations.github.cli",
-    "GitHub CLI",
-    "The gh command the board uses to read pull requests, and whether it is signed in.",
-    ["gh", "login", "auth", "sign in", "token"],
-  ),
   draft(
     "integrations.github.app",
     "GitHub App",
-    "On a board in the cloud: the server's own GitHub App, which reads and merges pull requests. Connect it, see the repositories it reaches, or disconnect it from every board.",
+    "The server's own GitHub App, which reads and merges pull requests. Connect it, see the repositories it reaches, or disconnect it from every board.",
     ["connect github", "disconnect", "install", "repositories", "app", "merge", "manifest", "cortex", "cloud"],
   ),
   draft(
@@ -713,31 +469,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Ticket systems",
     "The issue trackers whose keys and URLs become links, and whose tickets can be imported as tasks.",
     ["jira", "linear", "issue key", "ticket", "link template", "key pattern", "import tools", "preset"],
-  ),
-  // Integrations › Terminal
-  draft(
-    "integrations.terminal.terminal",
-    "Open sessions in",
-    "Where Open in terminal resumes a linked Claude Code or Copilot CLI session.",
-    ["terminal", "windows terminal", "powershell", "cmd", "iterm", "resume"],
-  ),
-  draft(
-    "integrations.terminal.open-in",
-    "Windows Terminal: open in",
-    "Windows Terminal only: a new tab in the window you used last (a new window if none is open), or always a new window. Command Prompt, PowerShell and custom commands always open as their command says.",
-    ["open in", "tab", "window", "windows terminal"],
-  ),
-  draft(
-    "integrations.terminal.command",
-    "Terminal command",
-    "One command line, run by cmd on Windows and sh elsewhere. {cwd} and {command} are filled in.",
-    ["command", "custom terminal", "placeholder", "shell"],
-  ),
-  draft(
-    "integrations.terminal.preview",
-    "Terminal preview",
-    "What opening a session runs, for an example session in your home folder.",
-    ["runs", "command line", "example"],
   ),
   // Integrations › Fleet
   draft(
@@ -781,7 +512,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Let this board run tasks on the computer this app runs on, with its runner. The app asks you first.",
     ["desktop app", "this computer", "runner", "join", "cortex", "laptop"],
   ),
-  // Integrations › Devices (only in the cloud)
+  // Integrations › Devices
   draft(
     "integrations.devices.sign-in",
     "Sign-in",
@@ -859,24 +590,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ],
   ),
   draft(
-    "integrations.boards.machines",
-    "Boards on other machines",
-    "The boards stored on each connected machine's own computer, as it last said. Make, rename, archive, restore or delete them there while it is online.",
-    [
-      "machine",
-      "remote",
-      "desktop app",
-      "other computer",
-      "offline",
-      "last seen",
-      "rename",
-      "archive",
-      "delete",
-      "new board",
-      "fleet",
-    ],
-  ),
-  draft(
     "integrations.boards.new",
     "New board",
     "Make another board with its own projects, tasks, settings and Sail, such as one for personal things.",
@@ -918,24 +631,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Upload a board file and build its boards here, with their history. Sail is paused on each.",
     ["import", "upload", "file", "boards file", "migrate", "restore", "transfer"],
   ),
-  draft(
-    "integrations.boards.move",
-    "Move board",
-    "Move a board between this computer and Cortex: copied whole, then the copy it leaves is turned off.",
-    ["cortex", "cloud", "migrate", "transfer", "copy", "server", "move to cortex", "move from cortex"],
-  ),
-  draft(
-    "integrations.boards.move-board",
-    "Move a board to Cortex or from it",
-    "Copies a board whole to the other server and turns this copy off, so its agents carry on there.",
-    ["cortex", "cloud", "migrate", "transfer", "upload", "download", "delete the old board"],
-  ),
-  draft(
-    "integrations.boards.move-progress",
-    "Board move",
-    "Where a move stands, with Try again, Cancel and the link to the new board once it is done.",
-    ["cortex", "moving", "progress", "cancel", "retry", "failed"],
-  ),
   // Integrations › Model prices
   draft(
     "integrations.model-prices.fetch",
@@ -963,23 +658,19 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "avatar",
   ]),
   draft(
-    "project.general.folder",
-    "Workspace folder",
-    "The project's folder on disk, which agents work in and the board finds skills from.",
-    ["workspace", "path", "directory", "repo", "root"],
-  ),
-  draft(
     "project.general.on-machine",
     "Folder on a machine",
-    "On a board in the cloud, the machine and folder a project with no repository is known by, and where its work runs.",
+    "The machine and folder a project with no repository is known by, and where its work runs.",
     ["machine", "folder", "no repository", "no remote", "path", "re-point", "removed machine"],
   ),
-  draft(
-    "project.general.repository",
-    "Repository",
-    "The address agents match the project by and machines clone, on a board in the cloud.",
-    ["git", "remote", "github", "clone", "address", "url"],
-  ),
+  draft("project.general.repository", "Repository", "The address agents match the project by and machines clone.", [
+    "git",
+    "remote",
+    "github",
+    "clone",
+    "address",
+    "url",
+  ]),
   draft(
     "project.general.run-on",
     "Runs on",
@@ -998,28 +689,11 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Each check the board runs on the project's machines: accept the agent's drafts, edit or add your own.",
     ["checklist", "accept", "draft", "pnpm", "node", "version", "add a check"],
   ),
-  draft("project.general.t3-project", "Linked T3 project", "Set when the project is imported from T3 Code.", [
-    "t3 code",
-    "import",
-    "link",
-  ]),
   draft(
     "project.overrides.plan-skill",
     "Project's planning skill",
     "The skill a Plan tasks… session in this project follows instead of the board's: one of its folder's, or yours.",
     ["plan tasks", "planner", "skill", "per project", "override"],
-  ),
-  draft(
-    "project.overrides.review-skill",
-    "Project's review skill",
-    "The skill the reviewer of this project's tasks follows instead of the board's: one of its folder's, or yours.",
-    ["local review", "reviewer", "skill", "per project", "override"],
-  ),
-  draft(
-    "project.overrides.reviewer",
-    "Project's reviewer model",
-    "The model that reviews this project's tasks, for the reviewer subagent and the board reviewer, instead of the board's.",
-    ["model", "reviewer", "board reviewer", "per project", "override"],
   ),
   draft(
     "project.danger-zone.archive",
@@ -1166,15 +840,6 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "sail.limits.variables",
 ]);
 
-/**
- * A row of a provider the board doesn't offer (the Copilot CLI, ADR 0022): its settings aren't on the page, so search
- * and the settings Ask never list them.
- */
-export function ofHiddenProvider(id: string): boolean {
-  const provider = ProviderId.safeParse(/^agents\.providers\.([^.]+)\./.exec(id)?.[1]);
-  return provider.success && !providerOffered(provider.data);
-}
-
 /** Every sub-section, card and row of the settings page, in page order. */
 export function settingsIndex(): SettingsIndexEntry[] {
   const sections: SettingsIndexEntry[] = SETTINGS_GROUPS.flatMap((group) =>
@@ -1191,9 +856,9 @@ export function settingsIndex(): SettingsIndexEntry[] {
       foldedIn: null,
     })),
   );
-  const rows = [...WRITTEN, ...generated()]
-    .filter((entry) => !ofHiddenProvider(entry.id))
-    .map((entry) => resolve(CARD_IDS.has(entry.id) ? { ...entry, kind: "card" } : entry));
+  const rows = [...WRITTEN, ...generated()].map((entry) =>
+    resolve(CARD_IDS.has(entry.id) ? { ...entry, kind: "card" } : entry),
+  );
   const order = new Map(SETTINGS_GROUPS.flatMap((g) => g.sections).map((s, i) => [s.id, i] as const));
   // A stable sort: within a sub-section, the section itself first, then its entries as written above.
   return [...sections, ...rows].sort(

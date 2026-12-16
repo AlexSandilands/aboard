@@ -110,8 +110,7 @@ describe("the Boards page", () => {
     expect(boardFacts(broken, "en-GB")[0]).toBe("Created 10 Dec 2026");
   });
 
-  it("names the server a cloud board is stored on", () => {
-    expect(boardPlace(null)).toBe("Stored in");
+  it("names the server a board is stored on", () => {
     expect(boardPlace("boards.example.com")).toBe("Stored on boards.example.com, in");
   });
 
@@ -175,14 +174,13 @@ describe("the Boards page", () => {
   });
 
   it("says what deleting takes along", () => {
-    const local = { inCloud: false, bucket: false };
+    const local = { bucket: false };
     expect(deleteText({ taskCount: 1200 }, local)).toContain(`its ${(1200).toLocaleString()} tasks for good`);
     expect(deleteText({ taskCount: 1 }, local)).toContain("its one task for good");
     expect(deleteText({ taskCount: 0 }, local)).toContain("everything on it for good");
     expect(deleteText({ taskCount: null }, local)).toContain("its tasks for good");
     expect(deleteText({ taskCount: 1 }, local)).not.toContain("bucket");
-    expect(deleteText({ taskCount: 1 }, local)).toContain("worktrees");
-    const cloud = deleteText({ taskCount: 1 }, { inCloud: true, bucket: true });
+    const cloud = deleteText({ taskCount: 1 }, { bucket: true });
     expect(cloud).toContain("The bucket keeps its copy for seven more days");
     expect(cloud).not.toContain("worktrees");
     // Its machines stay, for the other boards; a board on another computer leaves its machines to that server.

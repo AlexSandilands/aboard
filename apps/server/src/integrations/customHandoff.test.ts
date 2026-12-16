@@ -38,8 +38,9 @@ const handoff = (patch: Partial<CustomHandoff> = {}): CustomHandoff => ({
 });
 
 /**
- * A board with T3 Code and Claude Code set up, one project in a temp folder (or `repo`) and one task. T3 launches are
- * recorded instead of opening a socket; the terminal is a POSIX one that records what it would run.
+ * A machine's runner with T3 Code and Claude Code set up, one project in a temp folder (or `repo`) and one task: a
+ * hand-off starts on the machine with the folder, which Cortex hasn't (cortex.ts). T3 launches are recorded instead of
+ * opening a socket; the terminal is a POSIX one that records what it would run.
  */
 function appWith(handoffs: CustomHandoff[], opts: { repo?: string; worktrees?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), "handoff-"));
@@ -55,6 +56,7 @@ function appWith(handoffs: CustomHandoff[], opts: { repo?: string; worktrees?: s
     which: (name) => (name === "x-terminal-emulator" ? "/usr/bin/x-terminal-emulator" : null),
   };
   const ctx = createTestHarness({
+    role: "runner",
     ...(opts.worktrees ? { worktreesDir: opts.worktrees } : {}),
     integrations: {
       terminalHost: () => host,

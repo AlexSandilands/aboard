@@ -472,7 +472,7 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       const reason = str(p.reason);
       return line("other", `took back a change made here: the machine refused it${reason ? ` (${reason})` : ""}`);
     }
-    // The approval gate of a board in the cloud (cortex.md#approval).
+    // The approval gate (cortex.md#approval).
     case "approved":
       return line(
         "other",

@@ -47,13 +47,12 @@ const numbered = (row: Row) => ({ number: Number(row.number), numberPrefix: Stri
 export const named = (row: Row): string => `${taskLabel(numbered(row))} ${String(row.title)}`;
 
 /**
- * A project on the other board that may be this one: the same id, the same folder, or the same repository. Only the
- * last can stay apart, and not on a cloud server, which has one project for each repository. A project keyed by a
- * folder on a machine whose folder has gained a git remote since (cortex.md#projects-by-machine-and-folder) is of that
- * repository here.
+ * A project on the other board that is this one: the same id, the same folder, or the same repository, as a board has
+ * one project for each repository. A project keyed by a folder on a machine whose folder has gained a git remote since
+ * (cortex.md#projects-by-machine-and-folder) is of that repository here.
  */
-function sameProject(target: Db, project: Row, cloud: boolean): MovePlan["existing"] {
-  const repository = project.repository ?? (cloud ? project.machine_folder_remote : null);
+function sameProject(target: Db, project: Row): MovePlan["existing"] {
+  const repository = project.repository ?? project.machine_folder_remote ?? null;
   const found = (row: Row | undefined, why: SameProjectWhy, required: boolean): MovePlan["existing"] =>
     row ? { id: String(row.id), title: String(row.title), why, required } : null;
   return (
@@ -73,7 +72,7 @@ function sameProject(target: Db, project: Row, cloud: boolean): MovePlan["existi
             repository,
           ),
           "repository",
-          cloud,
+          true,
         )
       : null)
   );
@@ -188,7 +187,7 @@ export function planMove(
   source: Db,
   target: Db,
   rows: ProjectRows,
-  { into, fromBoard, cloud, at }: { into: string | null; fromBoard: string; cloud: boolean; at: string },
+  { into, fromBoard, at }: { into: string | null; fromBoard: string; at: string },
 ): MovePlan {
   const ids = JSON.stringify([...rows.taskIds]);
   const missing = (table: string, key: string, list: readonly Row[]) => {
@@ -200,7 +199,7 @@ export function planMove(
     return list.filter((r) => !there.has(r[key]));
   };
   return {
-    existing: sameProject(target, rows.project, cloud),
+    existing: sameProject(target, rows.project),
     into,
     ...numbersFor(source, target, rows, fromBoard, at),
     tasksThere: all(target, `SELECT number, number_prefix, title FROM tasks WHERE id ${IN} ORDER BY number`, ids).map(
@@ -283,7 +282,7 @@ export function planRefusals(plan: MovePlan, toName: string): ProjectMoveRefusal
     const why = {
       id: "is this project",
       folder: "has the same folder",
-      repository: "has the same repository, and a board in the cloud has one project for each",
+      repository: "has the same repository, and a board has one project for each",
     }[existing.why];
     refusals.push({
       kind: "into",

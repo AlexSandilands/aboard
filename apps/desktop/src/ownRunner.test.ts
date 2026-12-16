@@ -144,7 +144,7 @@ describe("this computer's runner beside a Cortex", () => {
     const { runner, ran } = setup();
     const asked: string[] = [];
     const computer = createThisComputer({
-      backend: () => runner,
+      backend: runner,
       cortexUrl: () => CORTEX,
       ask: async (question) => {
         asked.push(question.detail);

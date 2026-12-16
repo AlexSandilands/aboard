@@ -20,7 +20,6 @@ import {
   selfLinkLookups,
   selfLinkReminder,
   type AgentHarness,
-  attachmentIdsIn,
   TASK_STATUSES,
   checksWaitText,
   shownChecksWait,
@@ -625,25 +624,6 @@ export function captureStepHint(task: TaskDetail): string | null {
   );
 }
 
-/**
- * How many images the plan's steps carry: the captures an agent attached with update_step. An image pasted into the
- * description (the bug report's screenshot) doesn't count, or a UI bug fix would never be asked for its own capture.
- */
-export const stepImageCount = (task: Pick<TaskDetail, "phases">): number =>
-  new Set(task.phases.flatMap((p) => p.steps.flatMap((s) => attachmentIdsIn(s.notes)))).size;
-
-/** The warning, when a ui task moves to Review with no capture attached to a step. The move still happens. */
-export function missingScreenshotsWarning(task: TaskDetail): string | null {
-  if (!isUiTask(task) || task.kind === "epic" || task.manual || task.resolution || stepImageCount(task) > 0) {
-    return null;
-  }
-  return (
-    "Warning: this task is labelled ui and no plan step has a screenshot attached. Open the changed surface in a real browser " +
-    "in each state you introduced, look at your screenshots and fix anything wrong, then attach them with " +
-    `update_step(task: "${taskLabel(task)}", step, images: [absolute paths]) before you open the PR.`
-  );
-}
-
 /** A nudge, at planning moments, to suggest a model tier for a planned open task that has none. */
 export function suggestedModelHint(task: TaskDetail): string | null {
   if (task.suggestedModel || task.manual || task.progress.total === 0 || task.resolution || task.status === "done") {
@@ -1007,12 +987,7 @@ export function renderTaskDetail(
     modelSettings?: ModelSettings;
     /** For a Done task: its epic's branch while its code is only there (epicBranchOf), so it isn't read as on main. */
     epicBranch?: string | null;
-    /**
-     * Where the task is set to run when it hasn't started and no machine holds it yet (services/runOn.ts): the
-     * connected machine's name and whose choice it is. Null or absent for this machine.
-     */
-    startsOn?: { machineName: string; source: "task" | "epic" | "project" } | null;
-    /** On a cloud server, the line that says where the task runs instead (mcp/machines.ts). */
+    /** The line that says where the task runs, when no machine holds it (mcp/machines.ts). */
     machineLine?: string | null;
     /** Which board the task is on (boardWhere), under its project. */
     boardLine?: string | null;
@@ -1054,18 +1029,6 @@ export function renderTaskDetail(
     );
   } else if (opts.machineLine) {
     lines.push(opts.machineLine);
-  } else if (opts.startsOn) {
-    const whose = WHOSE_CHOICE[opts.startsOn.source];
-    // A Backlog task goes there with the first session the user starts on it from the board (ADR 0020).
-    const goes =
-      task.status === "backlog"
-        ? "a session the user starts on it from the board hands the task to it first, and Sail starts it there"
-        : "Sail hands the task to it when it starts the task";
-    lines.push(
-      `Machine: ${opts.startsOn.machineName} (${whose}; ${goes}. Until then the board still holds it, so it can be ` +
-        `changed on the board but not from ${opts.startsOn.machineName}; the user can hand it over now by picking ` +
-        `${opts.startsOn.machineName} under Run on in the task's panel. Change it with update_task(machine) only when the user says so)`,
-    );
   } else if (task.ranOn) {
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
   }

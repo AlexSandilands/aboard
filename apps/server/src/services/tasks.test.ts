@@ -10,7 +10,7 @@ const plan = (...titles: string[]): PlanInput => ({
 
 function setup() {
   const h = createTestHarness();
-  const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   return { ...h, s: h.services, project };
 }
 
@@ -481,7 +481,7 @@ describe("events", () => {
       s.tasks.purge([second.id], "user");
       expect(s.tasks.create({ projectId: project.id, title: "Four" }).number).toBe(4);
 
-      const other = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+      const other = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
       s.tasks.create({ projectId: other.id, title: "Five" });
       s.projects.delete(other.id);
       expect(s.tasks.create({ projectId: project.id, title: "Six" }).number).toBe(6);
@@ -605,7 +605,7 @@ describe("events", () => {
 
     it("refreshes cards in other projects when their resolver's project is deleted", () => {
       const { s, project, events } = setup();
-      const other = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+      const other = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
       const original = s.tasks.create({ projectId: other.id, title: "Original" });
       const dupe = s.tasks.create({ projectId: project.id, title: "Dupe" });
       s.tasks.close(dupe.id, { resolution: "duplicate", byTaskId: original.id }, "user");
@@ -620,7 +620,7 @@ describe("events", () => {
 
       // The other direction: deleting the closed task's project refreshes its resolver's detail.
       const keeper = s.tasks.create({ projectId: project.id, title: "Keeper" });
-      const gone = s.projects.create({ title: "Gamma", workspaceRoot: "/work/gamma" });
+      const gone = s.projects.create({ title: "Gamma", repository: "github.com/acme/gamma" });
       const closed = s.tasks.create({ projectId: gone.id, title: "Closed" });
       s.tasks.close(closed.id, { resolution: "completed", byTaskId: keeper.id }, "user");
       events.length = 0;

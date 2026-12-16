@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACTOR_HEADER, attachmentToken, SELF_LINK_T3_REFUSED } from "@repo/contracts";
@@ -25,6 +25,8 @@ const RUN_BOARD_SETS: Record<string, readonly string[]> = {
  * agents outside Sail's limits. A tool the board adds is placed here or in a set above on purpose.
  */
 const NEVER_IN_A_RUN = new Set([
+  // A custom automation's whole text is the user's, read before asking them about it; a run doesn't decide that.
+  "get_automation",
   // Where a task runs is the user's choice, and a run can't ask them.
   "list_machines",
   "add_to_backlog",
@@ -49,6 +51,7 @@ const NEVER_IN_A_RUN = new Set([
   "start_task_thread",
 ]);
 import { TEST_JIRA } from "../test/fixtures.ts";
+import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
@@ -61,7 +64,7 @@ async function connect(h: Harness, name = "test-agent") {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -111,14 +114,14 @@ describe("MCP endpoint", () => {
           const url = new URL(input instanceof Request ? input.url : String(input));
           const headers = new Headers(init?.headers);
           headers.set("host", "127.0.0.1:4317");
-          return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+          return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
         },
       }),
     );
-    const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
     await pinned.callTool({
       name: "add_to_backlog",
-      arguments: { title: "Pinned", workspacePath: "/work/alpha", actor: "someone-else" },
+      arguments: { title: "Pinned", repository: "github.com/acme/alpha", actor: "someone-else" },
     });
     await pinned.close();
     const task = h.services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Pinned")!;
@@ -164,11 +167,11 @@ describe("MCP endpoint", () => {
   });
 
   it("drives a backlog task through plan, progress, links and notes", async () => {
-    const workspacePath = "C:\\Fake\\proj";
+    const repository = "github.com/acme/proj";
 
     const created = await client.callTool({
       name: "add_to_backlog",
-      arguments: { title: "Add dark mode", description: "Users asked for it", workspacePath },
+      arguments: { title: "Add dark mode", description: "Users asked for it", repository },
     });
     expect(created.isError).toBeFalsy();
     expect(text(created)).toMatch(/#\d+/);
@@ -221,7 +224,7 @@ describe("MCP endpoint", () => {
 
     const detail = text(await client.callTool({ name: "get_task", arguments: { task } }));
     expect(detail).toContain("Add dark mode");
-    expect(detail).toMatch(/\nBoard: this computer \([^)]+\)\n/);
+    expect(detail).toMatch(/\nBoard: Cortex\n/);
     expect(detail).toContain("1.1 [x] Add theme tokens");
     expect(detail).toContain("Use CSS variables.");
     expect(detail).not.toContain("Images");
@@ -229,15 +232,15 @@ describe("MCP endpoint", () => {
     expect(detail).toContain("claude-code: note: Handover: toggle wiring next.");
     expect(detail).toContain('step "Add theme tokens" todo -> done');
 
-    const listed = text(await client.callTool({ name: "list_tasks", arguments: { workspacePath } }));
+    const listed = text(await client.callTool({ name: "list_tasks", arguments: { repository } }));
     expect(listed).toContain(`#${number} Add dark mode`);
 
-    const overview = text(await client.callTool({ name: "board_overview", arguments: { workspacePath } }));
+    const overview = text(await client.callTool({ name: "board_overview", arguments: { repository } }));
     expect(overview).toContain("In Progress 1");
   });
 
   it("links a pasted T3 thread id as a thread and passes on the warning", async () => {
-    const project = h.services.projects.create({ workspaceRoot: "C:\\Fake\\proj" });
+    const project = h.services.projects.create({ repository: "github.com/acme/proj" });
     const task = h.services.tasks.create({ projectId: project.id, title: "Link a thread" });
     const threadId = "bca46358-2812-4417-93f7-e151c0f96292";
     vi.spyOn(h.integrations, "resolveLinkInput").mockResolvedValue({
@@ -252,7 +255,7 @@ describe("MCP endpoint", () => {
 
   describe("a bare T3 thread id when creating a task", () => {
     const threadId = "bca46358-2812-4417-93f7-e151c0f96292";
-    const workspacePath = "C:/Fake/proj";
+    const repository = "github.com/acme/proj";
     const plan = { markdown: "## P\n- [ ] s" };
 
     it.each([
@@ -260,30 +263,30 @@ describe("MCP endpoint", () => {
       ["create_task", plan],
       ["create_epic", {}],
     ] as const)("%s links it as a thread", async (name, extra) => {
-      h.services.projects.create({ workspaceRoot: workspacePath });
+      h.services.projects.create({ repository });
       vi.spyOn(h.integrations, "resolveLinkInput").mockResolvedValue({
         input: { t3Thread: { environmentId: "env-1", threadId } },
         warning: "Linked without checking the thread exists",
       });
       const created = await client.callTool({
         name,
-        arguments: { title: "Linked", workspacePath, links: [threadId], ...extra },
+        arguments: { title: "Linked", repository, links: [threadId], ...extra },
       });
       expect(created.isError).toBeFalsy();
       expect(text(created)).toContain("Warning: Linked without checking the thread exists.");
-      const project = h.services.projects.resolve({ workspacePath }, { autoCreate: false });
+      const project = h.services.projects.resolve({ repository }, { autoCreate: false });
       const task = h.services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Linked");
       expect(h.services.tasks.detail(task!.id).links).toMatchObject([{ kind: "t3_thread", ref: { threadId } }]);
     });
 
     it("still creates the task, and says why, when the thread can't be found", async () => {
-      h.services.projects.create({ workspaceRoot: workspacePath });
+      h.services.projects.create({ repository });
       vi.spyOn(h.integrations, "resolveLinkInput").mockRejectedValue(
         new AppError("VALIDATION", `No T3 Code thread with ID ${threadId}`),
       );
       const created = await client.callTool({
         name: "create_task",
-        arguments: { title: "Linked", workspacePath, links: [threadId], ...plan },
+        arguments: { title: "Linked", repository, links: [threadId], ...plan },
       });
       expect(created.isError).toBeFalsy();
       expect(text(created)).toContain(`Not linked: ${threadId} (No T3 Code thread with ID ${threadId}).`);
@@ -291,7 +294,7 @@ describe("MCP endpoint", () => {
     });
 
     it("link points a refused bare id at the explicit form", async () => {
-      const project = h.services.projects.create({ workspaceRoot: workspacePath });
+      const project = h.services.projects.create({ repository });
       const task = h.services.tasks.create({ projectId: project.id, title: "Linked" });
       vi.spyOn(h.integrations, "resolveLinkInput").mockRejectedValue(
         new AppError("VALIDATION", "T3 Code isn't running"),
@@ -302,173 +305,22 @@ describe("MCP endpoint", () => {
     });
   });
 
-  it("get_task lists the task's pasted images with their absolute paths", async () => {
-    const project = h.services.projects.create({ workspaceRoot: "C:\\Fake\\proj" });
-    const task = h.services.tasks.create({ projectId: project.id, title: "Fix the layout" });
-    const image = h.services.attachments.upload({
-      taskId: task.id,
-      filename: "bug.png",
-      mime: "image/png",
-      bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
-    });
-    const detail = text(await client.callTool({ name: "get_task", arguments: { task: `#${task.number}` } }));
-    const [stored] = h.services.attachments.forTask(task.id);
-    expect(stored!.id).toBe(image.id);
-    expect(detail).toContain("Images");
-    expect(detail).toContain(`- ${stored!.path} (bug.png, 7 B)`);
-  });
-
-  it("update_step attaches screenshots from disk and writes their tokens into the step's notes", async () => {
-    const project = h.services.projects.create({ workspaceRoot: "C:\\Fake\\proj" });
-    const task = h.services.tasks.create({ projectId: project.id, title: "Add a menu" });
-    h.services.plans.setPlan(task.id, { phases: [{ title: "Build", steps: [{ title: "Screen capture" }] }] }, "test");
-    const dir = mkdtempSync(join(tmpdir(), "mcp-shots-"));
-    try {
-      const shot = join(dir, "menu-open.png");
-      writeFileSync(shot, Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
-      const ref = `#${task.number}`;
-
-      // A bad path anywhere attaches nothing and leaves the step's notes alone.
-      const bad = await client.callTool({
-        name: "update_step",
-        arguments: { task: ref, step: "1.1", status: "done", images: [shot, join(dir, "gone.png")] },
-      });
-      expect(bad.isError).toBe(true);
-      expect(text(bad)).toContain("gone.png");
-      expect(h.services.attachments.forTask(task.id)).toEqual([]);
-      expect(h.services.tasks.detail(task.id).phases[0]!.steps[0]).toMatchObject({ status: "todo", notes: null });
-
-      const ok = await client.callTool({
-        name: "update_step",
-        arguments: { task: ref, step: "1.1", status: "done", appendNotes: "Looks right.", images: [shot] },
-      });
-      expect(ok.isError).toBeFalsy();
-      const [stored] = h.services.attachments.forTask(task.id);
-      expect(stored).toMatchObject({ filename: "menu-open.png", mime: "image/png" });
-      expect(h.services.tasks.detail(task.id).phases[0]!.steps[0]).toMatchObject({
-        status: "done",
-        notes: `Looks right.\n\n${attachmentToken(stored!.id, "menu-open.png")}`,
-      });
-      expect(text(ok)).toContain("Attached 1 image(s) to the task.");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("asks a ui task's plan for a screen capture step, and warns when it reaches Review without screenshots", async () => {
-    const project = h.services.projects.create({ workspaceRoot: "C:\\Fake\\proj" });
-    const task = h.services.tasks.create({ projectId: project.id, title: "Add a menu", labels: ["ui"] });
-    const other = h.services.tasks.create({ projectId: project.id, title: "Add an index", labels: ["backend"] });
-    const plan = (ref: number, steps: string[]) =>
-      client.callTool({
-        name: "set_plan",
-        arguments: { task: `#${ref}`, markdown: `## Build\n${steps.map((t) => `- [ ] ${t}`).join("\n")}` },
-      });
-
-    expect(text(await plan(other.number, ["Add the index"]))).not.toContain("screen capture");
-    expect(text(await plan(task.number, ["Build the menu"]))).toContain("Missing screen capture step:");
-    expect(text(await plan(task.number, ["Build the menu", "Screen capture of each state"]))).not.toContain(
-      "Missing screen capture step",
-    );
-
-    const toReview = (ref: number) =>
-      client.callTool({ name: "move_task", arguments: { task: `#${ref}`, status: "review" } });
-    const moved = text(await toReview(task.number));
-    expect(moved).toContain("Moved #");
-    expect(moved).toContain("labelled ui and no plan step has a screenshot attached");
-    expect(h.services.tasks.summary(task.id).status).toBe("review");
-    expect(text(await toReview(other.number))).not.toContain("screenshots");
-  });
-
-  it("counts only captures attached to steps, not a screenshot pasted into the description", async () => {
-    const project = h.services.projects.create({ workspaceRoot: "C:\\Fake\\proj" });
-    const dir = mkdtempSync(join(tmpdir(), "mcp-shots-"));
-    try {
-      const shot = join(dir, "menu.png");
-      writeFileSync(shot, Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
-      const plan = { phases: [{ title: "Build", steps: [{ title: "Screen capture" }] }] };
-      const pasted = h.services.attachments.upload({
-        taskId: null,
-        filename: "bug.png",
-        mime: "image/png",
-        bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 9, 9, 9]),
-      });
-      const bug = h.services.tasks.create({
-        projectId: project.id,
-        title: "Fix the menu",
-        labels: ["ui"],
-        description: `Looks like this ${attachmentToken(pasted.id)}`,
-        plan,
-      });
-      const done = h.services.tasks.create({ projectId: project.id, title: "Add a tray", labels: ["ui"], plan });
-      const toReview = (n: number) =>
-        client.callTool({ name: "move_task", arguments: { task: `#${n}`, status: "review" } });
-
-      // The bug report's own picture isn't a capture.
-      expect(h.services.attachments.forTask(bug.id)).toHaveLength(1);
-      expect(text(await toReview(bug.number))).toContain("no plan step has a screenshot attached");
-
-      const attached = await client.callTool({
-        name: "update_step",
-        arguments: { task: `#${done.number}`, step: "1.1", status: "done", images: [shot] },
-      });
-      expect(attached.isError).toBeFalsy();
-      expect(text(await toReview(done.number))).not.toContain("screenshot attached");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("asks for the capture step from update_plan and when the ui label arrives, not once the task is in Review", async () => {
-    const project = h.services.projects.create({ workspaceRoot: "C:\\Fake\\proj" });
-    const task = h.services.tasks.create({
-      projectId: project.id,
-      title: "Add a menu",
-      plan: { phases: [{ title: "Build", steps: [{ title: "Build the menu" }] }] },
-    });
-    const ref = `#${task.number}`;
-    const hint = "Missing screen capture step:";
-
-    expect(
-      text(await client.callTool({ name: "update_task", arguments: { task: ref, labels: ["backend"] } })),
-    ).not.toContain(hint);
-    expect(text(await client.callTool({ name: "update_task", arguments: { task: ref, labels: ["ui"] } }))).toContain(
-      hint,
-    );
-    expect(
-      text(
-        await client.callTool({ name: "update_plan", arguments: { task: ref, steps: [{ step: "1.1", notes: "n" }] } }),
-      ),
-    ).toContain(hint);
-    // A plain status or title change doesn't nag.
-    expect(
-      text(await client.callTool({ name: "update_task", arguments: { task: ref, title: "Add a colour menu" } })),
-    ).not.toContain(hint);
-
-    h.services.tasks.move(task.id, { status: "review" }, "test");
-    expect(
-      text(
-        await client.callTool({ name: "update_plan", arguments: { task: ref, steps: [{ step: "1.1", notes: "m" }] } }),
-      ),
-    ).not.toContain(hint);
-  });
-
   it("puts the full detail in the text and sends no structuredContent", async () => {
     // Clients such as Claude Code show structuredContent instead of the text when both are present.
-    const workspacePath = "C:\\Fake\\proj";
-    const project = h.services.projects.create({ workspaceRoot: workspacePath });
+    const repository = "github.com/acme/proj";
+    const project = h.services.projects.create({ repository });
     const task = h.services.tasks.create({ projectId: project.id, title: "Ship search", description: "Index titles" });
     const getTask = { name: "get_task", arguments: { task: `#${task.number}` } };
 
     const calls = [
       { name: "set_plan", arguments: { task: `#${task.number}`, markdown: "## Build\n- [ ] Add FTS table" } },
       getTask,
-      { name: "list_tasks", arguments: { workspacePath } },
-      { name: "board_overview", arguments: { workspacePath } },
+      { name: "list_tasks", arguments: { repository } },
+      { name: "board_overview", arguments: { repository } },
       { name: "add_note", arguments: { task: `#${task.number}`, text: "Handover" } },
       { name: "link", arguments: { task: `#${task.number}`, value: "https://example.com" } },
       { name: "move_task", arguments: { task: `#${task.number}`, status: "in_progress" } },
-      { name: "add_to_backlog", arguments: { title: "Later", workspacePath } },
+      { name: "add_to_backlog", arguments: { title: "Later", repository } },
     ];
     for (const call of calls) {
       const result = await client.callTool(call);
@@ -490,7 +342,7 @@ describe("MCP endpoint", () => {
     let task: string;
 
     beforeEach(() => {
-      const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
+      const project = h.services.projects.create({ repository: "github.com/acme/proj" });
       const created = h.services.tasks.create({ projectId: project.id, title: "Big task" });
       task = `#${created.number}`;
     });
@@ -592,21 +444,21 @@ describe("MCP endpoint", () => {
   });
 
   it("update_task only moves projects through the explicit moveTo params", async () => {
-    const home = h.services.projects.create({ workspaceRoot: "C:/Fake/home" });
-    const other = h.services.projects.create({ workspaceRoot: "C:/Fake/other" });
+    const home = h.services.projects.create({ repository: "github.com/acme/home" });
+    const other = h.services.projects.create({ repository: "github.com/acme/other" });
     const task = h.services.tasks.create({ projectId: home.id, title: "Stay put" });
 
-    // Agents habitually pass workspacePath; it must not move the task.
+    // Agents habitually pass repository; it must not move the task.
     const edited = await client.callTool({
       name: "update_task",
-      arguments: { task: task.id, title: "Renamed", workspacePath: "C:/Fake/other" },
+      arguments: { task: task.id, title: "Renamed", repository: "github.com/acme/other" },
     });
     expect(edited.isError).toBeFalsy();
     expect(h.services.tasks.summary(task.id)).toMatchObject({ title: "Renamed", projectId: home.id });
 
     const unknown = await client.callTool({
       name: "update_task",
-      arguments: { task: task.id, moveToWorkspacePath: "C:/Fake/nowhere" },
+      arguments: { task: task.id, moveToRepository: "github.com/acme/nowhere" },
     });
     expect(unknown.isError).toBe(true);
     expect(text(unknown)).toMatch(/^NOT_FOUND: /);
@@ -614,14 +466,14 @@ describe("MCP endpoint", () => {
 
     const moved = await client.callTool({
       name: "update_task",
-      arguments: { task: task.id, moveToWorkspacePath: "C:/Fake/other/src" },
+      arguments: { task: task.id, moveToRepository: "https://github.com/acme/other.git" },
     });
     expect(moved.isError).toBeFalsy();
     expect(h.services.tasks.summary(task.id).projectId).toBe(other.id);
   });
 
   it("update_task archives an epic with its Done tasks", async () => {
-    const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
+    const project = h.services.projects.create({ repository: "github.com/acme/proj" });
     const epic = h.services.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
     const task = h.services.tasks.create({
       projectId: project.id,
@@ -643,7 +495,7 @@ describe("MCP endpoint", () => {
   it("has no delete tool, and says when a task was deleted rather than not found", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).not.toContain("delete_task");
-    const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
+    const project = h.services.projects.create({ repository: "github.com/acme/proj" });
     const task = h.services.tasks.create({ projectId: project.id, title: "Scrap me" });
     h.services.tasks.delete([task.id], {}, "user");
     const result = await client.callTool({ name: "get_task", arguments: { task: `#${task.number}` } });
@@ -658,7 +510,7 @@ describe("MCP endpoint", () => {
     expect(text(neither)).toMatch(/^VALIDATION: .*general: true/);
     const both = await client.callTool({
       name: "add_to_backlog",
-      arguments: { title: "Both", general: true, workspacePath: "C:/Fake/proj" },
+      arguments: { title: "Both", general: true, repository: "github.com/acme/proj" },
     });
     expect(both.isError).toBe(true);
     expect(h.services.projects.list()).toEqual([]);
@@ -692,7 +544,7 @@ describe("MCP endpoint", () => {
   });
 
   it("treats an unknown workspace as empty for read-only tools", async () => {
-    const result = await client.callTool({ name: "list_tasks", arguments: { workspacePath: "C:\\Nowhere" } });
+    const result = await client.callTool({ name: "list_tasks", arguments: { repository: "github.com/acme/nowhere" } });
     expect(result.isError).toBeFalsy();
     expect(text(result)).toContain("No tasks yet");
   });
@@ -704,8 +556,8 @@ describe("MCP endpoint", () => {
   });
 
   it("still reads the old idea status as backlog", async () => {
-    const workspacePath = "C:/Fake/proj";
-    const project = h.services.projects.create({ workspaceRoot: workspacePath });
+    const repository = "github.com/acme/proj";
+    const project = h.services.projects.create({ repository });
     const task = h.services.tasks.create({
       projectId: project.id,
       title: "Old agent",
@@ -716,13 +568,13 @@ describe("MCP endpoint", () => {
     expect(moved.isError).toBeFalsy();
     expect(h.services.tasks.summary(task.id).status).toBe("backlog");
 
-    const listed = text(await client.callTool({ name: "list_tasks", arguments: { workspacePath, status: "idea" } }));
+    const listed = text(await client.callTool({ name: "list_tasks", arguments: { repository, status: "idea" } }));
     expect(listed).toContain(`#${task.number} Old agent`);
   });
 
   it("closes a task as done by another and shows it on both tasks", async () => {
-    const workspacePath = "C:/Fake/proj";
-    const project = h.services.projects.create({ workspaceRoot: workspacePath });
+    const repository = "github.com/acme/proj";
+    const project = h.services.projects.create({ repository });
     const shipped = h.services.tasks.create({ projectId: project.id, title: "Ship search" });
     const unplanned = h.services.tasks.create({ projectId: project.id, title: "Search titles" });
 
@@ -750,12 +602,12 @@ describe("MCP endpoint", () => {
     const delivering = text(await client.callTool({ name: "get_task", arguments: { task: `#${shipped.number}` } }));
     expect(delivering).toContain(`Also resolved: #${unplanned.number} Search titles (done by this)`);
 
-    const listed = text(await client.callTool({ name: "list_tasks", arguments: { workspacePath, status: "done" } }));
+    const listed = text(await client.callTool({ name: "list_tasks", arguments: { repository, status: "done" } }));
     expect(listed).toContain(`#${unplanned.number} Search titles — done by #${shipped.number}`);
   });
 
   it("closes an epic with its open tasks, and reopens it with move_task", async () => {
-    const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
+    const project = h.services.projects.create({ repository: "github.com/acme/proj" });
     const epic = h.services.tasks.create({ projectId: project.id, title: "Checkout", kind: "epic" });
     const plan = { phases: [{ title: "Build", steps: [{ title: "a" }] }] };
     const open = h.services.tasks.create({ projectId: project.id, title: "Open", epicId: epic.id, plan });
@@ -793,8 +645,8 @@ describe("MCP endpoint", () => {
 
   it("lists missing ticket and T3 thread links until they are added, and never on done tasks", async () => {
     h.services.settings.update({ ticketSystems: [TEST_JIRA] });
-    const workspacePath = "C:/Fake/proj";
-    const project = h.services.projects.create({ workspaceRoot: workspacePath });
+    const repository = "github.com/acme/proj";
+    const project = h.services.projects.create({ repository });
     const task = h.services.tasks.create({
       projectId: project.id,
       title: "CORE-1245 Fix login",
@@ -829,7 +681,7 @@ describe("MCP endpoint", () => {
 
   it("hints a title key only for a system that doesn't link title keys itself", async () => {
     h.services.settings.update({ ticketSystems: [{ ...TEST_JIRA, autoLink: false }] });
-    const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
+    const project = h.services.projects.create({ repository: "github.com/acme/proj" });
     const manual = h.services.tasks.create({ projectId: project.id, title: "CORE-5 Fix login" });
     const manualRef = `#${manual.number}`;
     const hinted = text(await client.callTool({ name: "get_task", arguments: { task: manualRef } }));
@@ -845,7 +697,7 @@ describe("MCP endpoint", () => {
 
   it("unlink removes a link and refuses one the task doesn't have", async () => {
     h.services.settings.update({ ticketSystems: [TEST_JIRA] });
-    const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
+    const project = h.services.projects.create({ repository: "github.com/acme/proj" });
     const task = h.services.tasks.create({ projectId: project.id, title: "CORE-9 Fix login" });
     const ref = `#${task.number}`;
     const removed = await client.callTool({ name: "unlink", arguments: { task: ref, value: "CORE-9" } });
@@ -863,7 +715,7 @@ describe("MCP endpoint", () => {
       name: "add_to_backlog",
       arguments: {
         title: "Retry flaky upload",
-        workspacePath: "C:/Fake/proj",
+        repository: "github.com/acme/proj",
         links: ["PAY-12", "https://example.com/spec"],
         t3Thread: { environmentId: "env-1", threadId: "thread-1" },
       },
@@ -879,7 +731,7 @@ describe("MCP endpoint", () => {
       name: "create_task",
       arguments: {
         title: "Add login",
-        workspacePath: "C:/Fake/proj",
+        repository: "github.com/acme/proj",
         markdown: "## Build\n- [ ] Write it",
         links: ["PAY-12", "https://example.com/spec"],
       },
@@ -893,7 +745,7 @@ describe("MCP endpoint", () => {
 
   it("move_task says when a task with merged PRs went on to Done", async () => {
     const s = h.services;
-    const project = s.projects.create({ workspaceRoot: "C:/Fake/proj" });
+    const project = s.projects.create({ repository: "github.com/acme/proj" });
     const task = s.tasks.create({
       projectId: project.id,
       title: "Ship it",
@@ -930,17 +782,17 @@ describe("MCP endpoint", () => {
       expect(result.isError ? body : null).toBeNull();
       return body;
     };
-    const workspacePath = "C:/Fake/proj";
-    await call("add_to_backlog", { title: "Polish header", workspacePath, labels: ["UI", "polish"] });
+    const repository = "github.com/acme/proj";
+    await call("add_to_backlog", { title: "Polish header", repository, labels: ["UI", "polish"] });
     await call("create_task", {
       title: "Add endpoint",
-      workspacePath,
+      repository,
       markdown: "## Build\n- [ ] route",
       labels: ["backend"],
     });
-    await call("add_to_backlog", { title: "Write docs", workspacePath });
+    await call("add_to_backlog", { title: "Write docs", repository });
 
-    const listed = await call("list_tasks", { workspacePath, labels: ["ui", "Backend"] });
+    const listed = await call("list_tasks", { repository, labels: ["ui", "Backend"] });
     expect(listed).toContain("Polish header [polish] [ui]");
     expect(listed).toContain("Add endpoint [backend]");
     expect(listed).not.toContain("Write docs");
@@ -964,10 +816,10 @@ describe("MCP endpoint", () => {
       expect(result.isError ? body : null).toBeNull();
       return body;
     };
-    const workspacePath = "C:/Fake/proj";
+    const repository = "github.com/acme/proj";
     const markdown = "## Build\n- [ ] route";
-    await call("add_to_backlog", { title: "Tagged", workspacePath, labels: ["ui", "bug"] });
-    await call("add_to_backlog", { title: "Untagged", workspacePath });
+    await call("add_to_backlog", { title: "Tagged", repository, labels: ["ui", "bug"] });
+    await call("add_to_backlog", { title: "Untagged", repository });
 
     const planned = await call("set_plan", { task: "#2", markdown });
     expect(planned).toContain("Missing labels:");
@@ -979,8 +831,8 @@ describe("MCP endpoint", () => {
       "Missing labels:",
     );
 
-    expect(await call("create_task", { title: "New", workspacePath, markdown })).toContain("Missing labels:");
-    expect(await call("create_task", { title: "Labelled", workspacePath, markdown, labels: ["ui"] })).not.toContain(
+    expect(await call("create_task", { title: "New", repository, markdown })).toContain("Missing labels:");
+    expect(await call("create_task", { title: "Labelled", repository, markdown, labels: ["ui"] })).not.toContain(
       "Missing labels:",
     );
 
@@ -996,19 +848,19 @@ describe("MCP endpoint", () => {
       expect(result.isError ? body : null).toBeNull();
       return body;
     };
-    const workspacePath = "C:/Fake/proj";
+    const repository = "github.com/acme/proj";
     const markdown = "## Build\n- [ ] route";
 
     const created = await call("create_task", {
       title: "Endpoint",
-      workspacePath,
+      repository,
       markdown,
       suggestedModel: { tier: "light", reason: "One route" },
     });
     expect(created).toContain("Suggested model: light (One route)");
     expect(created).not.toContain("Missing suggested model:");
 
-    await call("add_to_backlog", { title: "Bare", workspacePath });
+    await call("add_to_backlog", { title: "Bare", repository });
     const planned = await call("set_plan", { task: "#2", markdown });
     expect(planned).toContain("Missing suggested model:");
     expect(planned).toContain('update_task(task: "#2", suggestedModel:');
@@ -1033,7 +885,7 @@ describe("MCP endpoint", () => {
   it("offers generic label examples only when the board has no labels yet", async () => {
     const created = await client.callTool({
       name: "create_task",
-      arguments: { title: "First", workspacePath: "C:/Fake/proj", markdown: "## Build\n- [ ] route" },
+      arguments: { title: "First", repository: "github.com/acme/proj", markdown: "## Build\n- [ ] route" },
     });
     expect(text(created)).toContain("No labels are in use yet; pick short type labels such as ui");
     expect(text(created)).not.toContain("Prefer labels already on the board");
@@ -1041,7 +893,7 @@ describe("MCP endpoint", () => {
 
   it("lets an agent flag a task for the user and clear it again", async () => {
     const task = h.services.tasks.create({
-      projectId: h.services.projects.create({ workspaceRoot: "C:/Fake/proj" }).id,
+      projectId: h.services.projects.create({ repository: "github.com/acme/proj" }).id,
       title: "Plans",
       plan: { phases: [{ title: "Write", steps: [{ title: "a" }] }] },
     });
@@ -1068,7 +920,7 @@ describe("MCP endpoint", () => {
 
   it("leaves a flag the user dismissed out of what agents read", async () => {
     const task = h.services.tasks.create({
-      projectId: h.services.projects.create({ workspaceRoot: "C:/Fake/proj" }).id,
+      projectId: h.services.projects.create({ repository: "github.com/acme/proj" }).id,
       title: "Plans",
       plan: { phases: [{ title: "Write", steps: [{ title: "a" }] }] },
     });
@@ -1077,10 +929,89 @@ describe("MCP endpoint", () => {
     const read = async (name: string, args: Record<string, unknown>) =>
       text(await client.callTool({ name, arguments: args }));
     expect(await read("get_task", { task: "#1" })).toContain("Needs attention: Blocked: a");
-    expect(await read("list_tasks", { workspacePath: "C:/Fake/proj", attentionOnly: true })).toContain("#1");
+    expect(await read("list_tasks", { repository: "github.com/acme/proj", attentionOnly: true })).toContain("#1");
 
     h.services.attention.dismissAll(task.id, "user");
     expect(await read("get_task", { task: "#1" })).not.toContain("Needs attention");
-    expect(await read("list_tasks", { workspacePath: "C:/Fake/proj", attentionOnly: true })).not.toContain("#1");
+    expect(await read("list_tasks", { repository: "github.com/acme/proj", attentionOnly: true })).not.toContain("#1");
+  });
+});
+
+// An agent on a machine names files on that machine, which its runner reads and fetches for it: Cortex has no disk of
+// its own to read them from (cortex.mcp.test.ts has what it answers there).
+describe("images over MCP, for an agent on a machine", () => {
+  let pair: Awaited<ReturnType<typeof createBoardAndRunner>>;
+  let board: Harness;
+  let agent: Client;
+
+  beforeEach(async () => {
+    pair = await createBoardAndRunner({ boardRole: "cortex" });
+    board = pair.board;
+    agent = await connect(pair.runner);
+  });
+  afterEach(async () => {
+    await agent.close();
+    pair.stop();
+  });
+
+  it("get_task lists the task's pasted images by the paths they were saved at on the machine", async () => {
+    const project = board.services.projects.create({ repository: "github.com/acme/proj" });
+    const task = board.services.tasks.create({ projectId: project.id, title: "Fix the layout" });
+    const image = board.services.attachments.upload({
+      taskId: task.id,
+      filename: "bug.png",
+      mime: "image/png",
+      bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
+    });
+    const detail = text(await agent.callTool({ name: "get_task", arguments: { task: `#${task.number}` } }));
+    const [stored] = board.services.attachments.forTask(task.id);
+    expect(stored!.id).toBe(image.id);
+    expect(detail).toContain("Images");
+    // Fetched from Cortex and saved on the machine, where the agent can open it.
+    const path = new RegExp(`\\n- (\\S+${image.id}\\.png) \\(bug\\.png, 7 B\\)`).exec(detail)?.[1];
+    expect(path).toBeDefined();
+    expect(path).not.toBe(stored!.path);
+    expect(readFileSync(path!)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+  });
+
+  it("update_step attaches screenshots from the machine's disk and writes their tokens into the step's notes", async () => {
+    const project = board.services.projects.create({ repository: "github.com/acme/proj" });
+    const task = board.services.tasks.create({ projectId: project.id, title: "Add a menu" });
+    board.services.plans.setPlan(
+      task.id,
+      { phases: [{ title: "Build", steps: [{ title: "Screen capture" }] }] },
+      "test",
+    );
+    const dir = mkdtempSync(join(tmpdir(), "mcp-shots-"));
+    try {
+      const shot = join(dir, "menu-open.png");
+      writeFileSync(shot, Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+      const ref = `#${task.number}`;
+
+      // A bad path anywhere attaches nothing and leaves the step's notes alone.
+      const bad = await agent.callTool({
+        name: "update_step",
+        arguments: { task: ref, step: "1.1", status: "done", images: [shot, join(dir, "gone.png")] },
+      });
+      expect(bad.isError).toBe(true);
+      expect(text(bad)).toContain("gone.png");
+      expect(board.services.attachments.forTask(task.id)).toEqual([]);
+      expect(board.services.tasks.detail(task.id).phases[0]!.steps[0]).toMatchObject({ status: "todo", notes: null });
+
+      const ok = await agent.callTool({
+        name: "update_step",
+        arguments: { task: ref, step: "1.1", status: "done", appendNotes: "Looks right.", images: [shot] },
+      });
+      expect(ok.isError).toBeFalsy();
+      const [stored] = board.services.attachments.forTask(task.id);
+      expect(stored).toMatchObject({ filename: "menu-open.png", mime: "image/png" });
+      expect(board.services.tasks.detail(task.id).phases[0]!.steps[0]).toMatchObject({
+        status: "done",
+        notes: `Looks right.\n\n${attachmentToken(stored!.id, "menu-open.png")}`,
+      });
+      expect(text(ok)).toContain("Attached 1 image(s) to the task.");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -7,32 +7,27 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
-import { useInCloud, useIntegrationsStatus, useSettings } from "~/state/queries";
+import { useSettings } from "~/state/queries";
 import { AgentsPage } from "../agents/AgentsPage";
 import { AppearanceSection } from "../AppearanceSection";
 import { ArchivedProjectsSection } from "../ArchivedProjectsSection";
 import { RecentlyDeletedSection } from "../RecentlyDeletedSection";
-import { BackupSection } from "../BackupSection";
 import { CloudBackupSection } from "../CloudBackupSection";
-import { GitHostsSection, GithubAppSection } from "../IntegrationsSections";
-import { IssueImportSection } from "../IssueImportSection";
+import { GithubAppSection } from "../IntegrationsSections";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { BoardsSection } from "../boards/BoardsSection";
 import { BoardFilesSection } from "../boards/BoardFilesSection";
-import { MoveBoardSection } from "../boards/MoveBoardSection";
 import { DevicesSection } from "../devices/DevicesSection";
 import { FleetSection } from "../fleet/FleetSection";
 import { NeedsRunnerSection } from "../NeedsRunnerSection";
 import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
-import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
 import { SettingsSubsection } from "../settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
 import { isSettingsGroup, type SettingsGroupId } from "../settingsNav.logic";
 import { TemplatesSection } from "../TemplatesSection";
 import { ModelPricesSection } from "../ModelPricesSection";
-import { TerminalSection } from "../TerminalSection";
 import { TicketSystemsSection } from "../TicketSystemsSection";
 import { TimeZoneSection } from "../TimeZoneSection";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
@@ -68,16 +63,10 @@ function GroupPage({ group }: { group: SettingsGroupId }) {
 }
 
 function BoardBackupSection() {
-  const inCloud = useInCloud();
-  return (
-    <WithSettings>
-      {(settings) => (inCloud ? <CloudBackupSection settings={settings} /> : <BackupSection settings={settings} />)}
-    </WithSettings>
-  );
+  return <WithSettings>{(settings) => <CloudBackupSection settings={settings} />}</WithSettings>;
 }
 
 function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail" | "integrations"> }) {
-  const inCloud = useInCloud();
   switch (group) {
     case "board":
       return (
@@ -88,11 +77,9 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "
           <SettingsSubsection id="board.notifications">
             <WithSettings>{(settings) => <NotificationsSection settings={settings} />}</WithSettings>
           </SettingsSubsection>
-          {inCloud ? (
-            <SettingsSubsection id="board.time-zone">
-              <WithSettings>{(settings) => <TimeZoneSection settings={settings} />}</WithSettings>
-            </SettingsSubsection>
-          ) : null}
+          <SettingsSubsection id="board.time-zone">
+            <WithSettings>{(settings) => <TimeZoneSection settings={settings} />}</WithSettings>
+          </SettingsSubsection>
           {desktopBridge() ? (
             <SettingsSubsection id="board.desktop">
               <DesktopAppSection />
@@ -116,32 +103,23 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "
 }
 
 function TasksContent() {
-  const inCloud = useInCloud();
   return (
     <>
       <SettingsSubsection id="tasks.new-tasks">
         <TemplatesSection />
-        {inCloud ? (
-          <NeedsRunnerSection id="tasks.new-tasks.issue-import" title="Issue import">
-            Paste a GitHub issue or milestone URL as a new task&apos;s title and it is imported as it is written, with
-            no agent. A ticket needs a runner: an agent reads it through your own MCP server.
-          </NeedsRunnerSection>
-        ) : (
-          <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
-        )}
+        <NeedsRunnerSection id="tasks.new-tasks.issue-import" title="Issue import">
+          Paste a GitHub issue or milestone URL as a new task&apos;s title and it is imported as it is written, with no
+          agent. A ticket needs a runner: an agent reads it through your own MCP server.
+        </NeedsRunnerSection>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.planning">
         <WithSettings>{(settings) => <PlanSkillSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.review">
-        {inCloud ? (
-          <NeedsRunnerSection title="Local review">
-            Needs a runner. A local review reads the changes in the project&apos;s folder, so a board in the cloud opens
-            none. Pull requests are reviewed on their host.
-          </NeedsRunnerSection>
-        ) : (
-          <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
-        )}
+        <NeedsRunnerSection title="Local review">
+          Needs a runner. A local review reads the changes in the project&apos;s folder, so the server opens none. Pull
+          requests are reviewed on their host.
+        </NeedsRunnerSection>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.suggestions">
         <SuggestionsSection />
@@ -155,34 +133,20 @@ function AgentsContent() {
 }
 
 function IntegrationsContent() {
-  const inCloud = useInCloud();
-  const integrations = useIntegrationsStatus();
   return (
     <div className="space-y-8">
       <EditingControls className="space-y-8">
         <SettingsSubsection id="integrations.github">
-          <WithSettings>
-            {(settings) =>
-              inCloud ? (
-                <GithubAppSection settings={settings} />
-              ) : (
-                <GitHostsSection settings={settings} statuses={integrations.data?.gitHosts} />
-              )
-            }
-          </WithSettings>
+          <WithSettings>{(settings) => <GithubAppSection settings={settings} />}</WithSettings>
         </SettingsSubsection>
         <SettingsSubsection id="integrations.tickets">
           <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
         </SettingsSubsection>
         <SettingsSubsection id="integrations.terminal">
-          {inCloud ? (
-            <NeedsRunnerSection title="Terminal">
-              Needs a computer of yours. A session starts on the machine that has the task, in tmux, so there is no
-              terminal to choose here: Copy command gives the line that attaches to it there.
-            </NeedsRunnerSection>
-          ) : (
-            <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
-          )}
+          <NeedsRunnerSection title="Terminal">
+            Needs a computer of yours. A session starts on the machine that has the task, in tmux, so there is no
+            terminal to choose here: Copy command gives the line that attaches to it there.
+          </NeedsRunnerSection>
         </SettingsSubsection>
         <SettingsSubsection id="integrations.fleet">
           <FleetSection />
@@ -190,21 +154,16 @@ function IntegrationsContent() {
       </EditingControls>
       {/* The server's, so they work on an archived board too: it is restored here. */}
       <EditingControls ofServer className="space-y-8">
-        {inCloud ? (
-          <SettingsSubsection id="integrations.devices">
-            <DevicesSection />
-          </SettingsSubsection>
-        ) : null}
+        <SettingsSubsection id="integrations.devices">
+          <DevicesSection />
+        </SettingsSubsection>
         <SettingsSubsection id="integrations.boards">
           <BoardsSection />
           <BoardFilesSection />
-          <MoveBoardSection />
         </SettingsSubsection>
-        {inCloud ? (
-          <SettingsSubsection id="integrations.server">
-            <MoveServerSection />
-          </SettingsSubsection>
-        ) : null}
+        <SettingsSubsection id="integrations.server">
+          <MoveServerSection />
+        </SettingsSubsection>
       </EditingControls>
       <EditingControls className="space-y-8">
         <SettingsSubsection id="integrations.model-prices">

@@ -69,7 +69,6 @@ async function setup() {
   const home = mkdtempSync(join(tmpdir(), "taskless-"));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
   const pair = await createBoardAndRunner({
-    remotes: { "/work/app": "git@github.com:acme/app.git" },
     runner: {
       runnerHost: {
         operations: OPERATIONS,
@@ -121,7 +120,7 @@ describe("a job on a machine without a task", () => {
 
   it("runs a project's operation in the machine's checkout of it, and refuses a project it hasn't got", async () => {
     const { board, runner, work, machine, setUpFor } = await setup();
-    const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
+    const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
     const other = board.services.projects.create({ title: "Other" });
     // The user chose the project's folder on the machine (ADR 0019).
     const copied = {

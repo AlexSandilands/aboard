@@ -7,8 +7,8 @@ the server copies all of it, as one copy, to another host: a machine that has jo
 installed somewhere else. The old Cortex goes read-only first, the new one starts on the copy, and every machine is told
 the new address with the credential it already has, so nothing joins again. The old copy stays archived for a week, with
 **Move back**. People start with Cortex on their own computer (`local` sign-in) and want it on a machine that stays on
-once a second one has joined; a [board move](board-moves.md) moves one board and leaves devices and machines behind. The
-decision, and why it is made this way, is
+once a second one has joined. A single board doesn't move between servers any more
+([Bringing boards into Cortex](board-moves.md)). The decision, and why it is made this way, is
 [ADR 0043](../decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md).
 
 ## How it works
@@ -41,8 +41,8 @@ decision, and why it is made this way, is
 
 ### Refusals
 
-The same as a board move's, for every board at once (`moveRefusals(…, "from-cortex")`): anything running (agent
-sessions, Sail runs, reviews, imports), a task a machine holds, a board or project move under way. A server move runs
+For every board at once (`moveRefusals` in `serverMoves/checks.ts`): anything running (agent sessions, Sail runs,
+reviews, imports), a task a machine holds, a project move under way. A server move runs
 alone: none of the others starts while it does. A target is refused when it isn't empty (an installed Cortex with tasks,
 projects beyond General, or machines), can't be reached, speaks another protocol, or is older than this server's
 schemas; a machine is refused outside the background service or with a Cortex already running on its data.

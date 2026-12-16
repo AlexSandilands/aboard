@@ -82,20 +82,15 @@ describe("customHandoffStarts", () => {
     customHandoffsFor(
       { projectId: "p1" },
       [handoff("t3-code"), handoff("codex")],
-      customHandoffStarts({ inCloud: true, canStartT3: false, heldT3: null, clis: [], ...over }),
+      customHandoffStarts({ heldT3: null, clis: [], ...over }),
     ).map((h) => h.id);
 
-  it("offers the T3 Code ones in the cloud once the task's machine can start a thread", () => {
+  it("offers the T3 Code ones once the task's machine can start a thread", () => {
     expect(offered({ heldT3: { enabled: true } })).toEqual(["t3-code"]);
   });
 
-  it("offers none in the cloud without a machine, or while its T3 Code can't start one", () => {
+  it("offers none without a machine, or while its T3 Code can't start one", () => {
     expect(offered({})).toEqual([]);
     expect(offered({ heldT3: { enabled: false } })).toEqual([]);
-  });
-
-  it("goes by the board's own T3 Code and CLIs on a computer", () => {
-    expect(offered({ inCloud: false, canStartT3: true, clis: ["codex"] })).toEqual(["t3-code", "codex"]);
-    expect(offered({ inCloud: false, heldT3: { enabled: true } })).toEqual([]);
   });
 });

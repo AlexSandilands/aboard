@@ -3,6 +3,13 @@ import { machineNameFrom, resolveOperationModel } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
+
+/** Settings decide what an approved task runs, so only the owner's signed-in browser changes them. */
+const ownerPatch = (h: ReturnType<typeof createTestHarness>) => {
+  const browser = signInBrowser(h);
+  return async (json: unknown) => (await browser).request("/api/settings", { method: "PATCH", json });
+};
 
 describe("custom models", () => {
   it("keeps the stored models that still parse when one doesn't, and the first of a repeated id", () => {
@@ -139,7 +146,7 @@ describe("operation models", () => {
 
   it("merges each change, and null puts an operation back to its default", async () => {
     const h = createTestHarness();
-    const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
+    const patch = ownerPatch(h);
     await patch({
       operationModels: { issueImport: { tier: "light" }, reviewer: { provider: "codex", model: "gpt-5.5" } },
     });
@@ -155,7 +162,7 @@ describe("operation models", () => {
 
   it("refuses a model that couldn't go on a command line, an unknown operation, a tier or provider that doesn't exist", async () => {
     const h = createTestHarness();
-    const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
+    const patch = ownerPatch(h);
     expect(
       (await patch({ operationModels: { ask: { provider: "claude-code", model: "haiku; rm -rf /" } } })).status,
     ).toBe(400);
@@ -177,7 +184,7 @@ describe("hidden hand-off targets", () => {
       "copilot-cli": true,
       antigravity: true,
     });
-    const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
+    const patch = ownerPatch(h);
     await patch({ handoffMenus: { "copilot-cli": false } });
     await patch({ handoffMenus: { "t3-code": false } });
     await patch({ handoffMenus: { codex: false } });
@@ -196,7 +203,7 @@ describe("providers", () => {
   it("starts with none added, and saves the list with blank CLI paths as none", async () => {
     const h = createTestHarness();
     expect(h.services.settings.get().providers).toEqual([]);
-    const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
+    const patch = ownerPatch(h);
     const res = await patch({
       providers: [
         { id: "claude-code", enabled: true, cliPath: "  /opt/claude  " },
@@ -214,7 +221,7 @@ describe("providers", () => {
 
   it("refuses a provider it doesn't know or one listed twice", async () => {
     const h = createTestHarness();
-    const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
+    const patch = ownerPatch(h);
     expect((await patch({ providers: [{ id: "gemini", enabled: true }] })).status).toBe(400);
     const twice = [
       { id: "codex", enabled: true },
@@ -236,7 +243,7 @@ describe("providers", () => {
 
   it("hides the Copilot CLI: the route refuses it, and a stored entry reads as off and runs nothing", async () => {
     const h = createTestHarness();
-    const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
+    const patch = ownerPatch(h);
     const refused = await patch({ providers: [{ id: "copilot-cli", enabled: true }] });
     expect(refused.status).toBe(400);
     expect(await refused.text()).toContain("GitHub Copilot can't be added yet");
@@ -300,7 +307,7 @@ describe("machine name", () => {
 
   it("refuses a name that can't be a folder", async () => {
     const h = createTestHarness();
-    const res = await h.request("/api/settings", { method: "PATCH", json: { machineName: "../up" } });
+    const res = await ownerPatch(h)({ machineName: "../up" });
     expect(res.status).toBe(400);
   });
 });

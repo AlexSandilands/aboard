@@ -98,46 +98,19 @@ The old board keeps a note of each task, so an old link, number or search leads 
 that use an old number are told where it went. Tasks keep their ids. To undo a move, move the project back; tasks get their
 old numbers again.
 
-A project can't move to a server you host this way. Move it to a new board, then move that board (below).
+A project moves only between boards of the same server. To copy a board to another server, see below.
 
-## Move a board to a server you host, or back
+## Copy a board to another server
 
-A board can move between your computer and [a server you host](hosting.md) (Cortex), whichever way. The whole board is
-copied, with its tasks, plans, notes, reviews, labels, templates, automations, trash and images, to a new board there,
-and the copy it leaves is turned off, so you never work on two copies by mistake. You always start it on your computer,
-as the server can't reach a computer at home.
+A single board doesn't move between servers. Instead:
 
-1. On your computer, open **Settings → Integrations → Boards → Move board** and click **Move…**.
-2. Pick **This board to Cortex** or **A board from Cortex**, and type the server's address.
-3. Check what it says will move. If something is in the way, it says what and how to fix it:
-   - **A task is running**: a Sail run, an agent session or a T3 Code thread at work. Stop it, or wait for it.
-   - **A task is held by a machine**: take it back from the machine first.
-   - **Two projects share a repository**: the server keeps one project per repository. Move the tasks of one to the
-     other, then delete the empty one.
-   - **The server is too old**, or this app is: update the one it names.
-4. Leave **Delete the old board** off unless you are sure. Click **Continue on Cortex**.
-5. Your browser opens the server. Sign in if it asks, check what it says, and click to allow the move. Moving from the
-   server, pick the board there. The browser comes back to your computer.
-6. The move screen shows each step. When it is done, click the link to open the new board.
-
-Then:
-
-- Sail starts paused on the new board. Turn it on when you are ready.
-- Your [machines](fleet.md) aren't moved: add them to the new board again. Connect your agents to the new board's address.
-- Moving to the server, each project keeps its repository. Moving to your computer, a project gets its folder from
-  another board here with the same repository, or you choose one in its settings.
-- Sail's run history, the inbox and settings that belong to the computer, such as the backup setup, stay behind.
-- On the server, the moved tasks count as approved by you, apart from any that came from an email.
-
-The old board stays in the list, archived and read-only, and says where it went. Agents that still use it are told the
-new address. **Turn back on…** makes it a working board again, separate from the new one: changes on one don't reach the
-other. With **Delete the old board** on, it is deleted instead, once the new board has been checked; a board backed up to
-GitHub gets one last backup first.
-
-If the connection drops, the move waits and tries again by itself; **Try again now** doesn't wait. **Cancel move** stops it
-and turns the old board back on. If it fails, nothing is moved: the board is where it was, and the screen says why. In the
-rare case the computer can't tell the server that the move stopped, the board here stays archived; look on the server,
-and if the board isn't there, turn this one back on.
+- To bring in the boards your computer had before Cortex, see
+  [Bringing your old boards into Cortex](install.md#bringing-your-old-boards-into-cortex).
+- To copy a board to another Cortex, open **Settings → Integrations → Boards → Board files**, pick the board under
+  **Export** and click **Download**. On the other server, click **Import…** under **Import a board file** and choose the
+  file. The board here keeps running: archive or delete it once you use the copy. Each project's folder is chosen again
+  there.
+- To move everything, every board with your devices and machines, [move the server](hosting.md#moving-your-server).
 
 ## Backups
 

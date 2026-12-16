@@ -6,7 +6,6 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
-import { useInCloud } from "~/state/queries";
 import {
   useCheckMachine,
   useCheckMachineReadiness,
@@ -32,7 +31,6 @@ import { ThisComputerRow } from "./ThisComputerRow";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
 import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
 import { asSentence, machineSummary, t3Line, versionLine } from "./fleet.logic";
-import { canJoinAt } from "./joinMachine.logic";
 
 /** What stands between the board and the machine, with the one thing to do about it. */
 function ConnectionCallout({ machine }: { machine: Machine }) {
@@ -309,8 +307,8 @@ function NotePart({ machine }: { machine: Machine }) {
 }
 
 /**
- * On a cloud board: how many of its tasks the machine runs at once, which the board stores and sends it. The Run on
- * menu changes the same limit. A local board has it among Sail's limits.
+ * How many of the board's tasks the machine runs at once, which the board stores and sends it. The Run on menu
+ * changes the same limit.
  */
 function LimitPart({ machine }: { machine: Machine }) {
   const limits = useSailMachines().data?.find((m) => m.id === machine.id)?.limits;
@@ -369,7 +367,6 @@ function MachineRow({
   onShown: () => void;
 }) {
   const summary = machineSummary(machine, providersInUse);
-  const inCloud = useInCloud();
   const t3Ref = useRef<HTMLDivElement>(null);
   const readyRef = useRef<HTMLDivElement>(null);
   const checkReadiness = useCheckMachineReadiness();
@@ -436,7 +433,7 @@ function MachineRow({
           />
           <ReplacePart machine={machine} machines={machines} />
           <NotePart machine={machine} />
-          {inCloud && !machine.boards ? <LimitPart machine={machine} /> : null}
+          {machine.boards ? null : <LimitPart machine={machine} />}
           <MachineBoardsPart machine={machine} />
           <VersionPart machine={machine} />
           <MachineProjectsPart machine={machine} />
@@ -452,7 +449,6 @@ function MachineRow({
 }
 
 function MachineList({ data, onAdd }: { data: FleetResponse; onAdd: () => void }) {
-  const inCloud = useInCloud();
   // What the user opened or closed; a machine they haven't touched opens by itself when it needs something.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   // A machine the user was sent to opens, whatever they did with it before.
@@ -464,9 +460,8 @@ function MachineList({ data, onAdd }: { data: FleetResponse; onAdd: () => void }
           <ServerIcon className="size-5 text-muted-foreground" aria-hidden />
           <p className="text-sm font-semibold">No machines yet</p>
           <p className="max-w-md text-xs text-muted-foreground">
-            {inCloud
-              ? "Agents run on your own computers, which connect to this board by themselves. Add the one your agents work on to start tasks from here."
-              : "Add a server or a second computer to run tasks on. The task stays on this board; its agents run there, and keep going when this machine is off."}
+            Agents run on your own computers, which connect to this board by themselves. Add the one your agents work on
+            to start tasks from here.
           </p>
           <Button id="integrations.fleet.add" size="sm" className="mt-1" onClick={() => onAdd()}>
             <PlusIcon /> Add machine
@@ -502,15 +497,14 @@ function MachineList({ data, onAdd }: { data: FleetResponse; onAdd: () => void }
  * name; a machine that needs something opens by itself.
  */
 export function FleetSection() {
-  const inCloud = useInCloud();
   const machines = useFleet();
   const [adding, setAdding] = useState(false);
   const join = useJoinCode();
   const data = machines.data;
   const open = () => {
     setAdding(true);
-    // Where the board answers, the code is there at once. Otherwise the window says what to set up first.
-    if (inCloud || (data && canJoinAt(data.joinAddress.url, data.joinAddress))) join.make();
+    // The code is there at once.
+    join.make();
   };
   const close = () => {
     setAdding(false);
@@ -529,8 +523,8 @@ export function FleetSection() {
           ) : null
         }
       />
-      {data && inCloud ? <ThisComputerRow data={data} /> : null}
-      {inCloud ? <AlwaysOnOffer /> : null}
+      {data ? <ThisComputerRow data={data} /> : null}
+      <AlwaysOnOffer />
       {data ? (
         <MachineList data={data} onAdd={open} />
       ) : (
@@ -538,7 +532,7 @@ export function FleetSection() {
           <SettingsNote>{machines.error ? machines.error.message : "Loading machines..."}</SettingsNote>
         </SettingsGroup>
       )}
-      {data && adding ? <AddMachineDialog data={data} inCloud={inCloud} join={join} onClose={close} /> : null}
+      {data && adding ? <AddMachineDialog data={data} join={join} onClose={close} /> : null}
     </section>
   );
 }

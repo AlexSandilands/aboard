@@ -125,13 +125,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   const scopeOf = (boardId: string | null): RunnerScope => ({
     boardId,
     workInFlight,
-    machine:
-      boardId === null
-        ? null
-        : {
-            updater: firstStore.ctx.integrations.runnerHost.updater,
-            localBoard: () => firstStore.ctx.integrations.runnerHost.localBoard(),
-          },
+    machine: boardId === null ? null : { updater: firstStore.ctx.integrations.runnerHost.updater },
     stores: () => all().map((store) => ({ boardId: store.boardId, services: store.ctx.services })),
     dropStore: (deleted) => drop(deleted),
     cortex: () => {

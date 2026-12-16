@@ -72,7 +72,7 @@ files under each app.
 - [Appearance](features/appearance.md): themes (T3 Code's palettes, custom themes, the editor, import), contrast, glass, panel animations, fonts, the boot paint
 - [Boards](features/boards.md): several boards on one server, their addresses, archiving and deleting, what they share
 - [Moving a project](features/project-moves.md): a project with all of its tasks to another board of the same server, the pointers it leaves, old numbers
-- [Moving a board](features/board-moves.md): copying a board between a computer and Cortex, either way, and turning the old copy off; bringing old boards into Cortex; board files
+- [Bringing boards into Cortex](features/board-moves.md): the old board server's boards from its folder; board files, export and import
 - [Moving the server](features/server-moves.md): the whole Cortex to another machine or an installed Cortex, re-pointing runners, rolling back and moving back
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
 - [Board filters and saved views](features/saved-views.md): filters as URL params, matching, named views kept on the server

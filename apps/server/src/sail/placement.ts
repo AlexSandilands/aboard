@@ -12,7 +12,7 @@ import {
 } from "@repo/contracts";
 import { taskRunsOn } from "../services/runOn.ts";
 import type { Services } from "../services/types.ts";
-import type { Automation, Candidate, Standby } from "./types.ts";
+import type { Automation, Candidate } from "./types.ts";
 
 // Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). The board runs every task's Sail and
 // sends a run to the task's machine with the task (ADR 0042); a machine runs only the scheduled automations pinned to
@@ -55,8 +55,6 @@ export interface Placement {
    * Any machine is noted as the run is sent, `sail.ranOn`) or the run starts no agent.
    */
   countsOn?(candidate: Candidate, automation: Automation): string | null;
-  /** On a runner while its board is away, for Orchestrate: it runs as the board's stand-in. Null otherwise. */
-  standby?(automation: Automation): Standby | null;
   /**
    * Whether starting this task here only hands it to the machine it is set to run on, whose own Sail then
    * starts it (fleet.md#handing-over-at-start). Such a start runs no agent here. A board's only.
@@ -114,8 +112,8 @@ const customOf = (s: Services, key: string): CustomAutomation | null => {
 };
 
 /**
- * A board's: everything, except the tasks held by a machine that runs Sail itself and the scheduled automations
- * pinned to a machine. `runsSail` says whether a machine does: false for a runner from before it (the board then
+ * A board's, which a cloud server's builds on: everything, except the tasks held by a machine that runs Sail itself and
+ * the scheduled automations pinned to a machine. `runsSail` says whether a machine does: false for a runner from before it (the board then
  * sends that machine its runs, as it did), null while unknown, which counts as yes.
  * A task on its way to a machine (`handingOver`) is left alone too: a start here meanwhile would hand it over twice.
  */
@@ -152,12 +150,6 @@ export function boardPlacement(
     looksAt(automation) {
       const custom = customOf(services(), automation.key);
       return custom?.trigger.kind !== "schedule" || !pinnedAway(custom);
-    },
-    handsOver(taskId) {
-      const s = services();
-      if (s.holds.get(taskId)) return false;
-      const { machineId } = taskRunsOn(s, taskId);
-      return machineId !== null && runsSail(machineId) !== false;
     },
   };
 }

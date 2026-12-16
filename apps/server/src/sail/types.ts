@@ -87,8 +87,6 @@ export interface CheckContext<C> {
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
   /** Whether other people's PRs in the project are this server's to review (Placement.reviewsOthersIn). */
   reviewsOthersIn?: (projectId: string) => boolean;
-  /** Set on a runner whose board is away, for the automation that stands in for it there (Placement.standby). */
-  standby?: Standby;
   /**
    * Whether starting this task only hands it to a machine whose own Sail starts it (Placement.handsOver): such a
    * start runs no agent here. Unset on a runner.
@@ -103,15 +101,6 @@ export interface CheckContext<C> {
    * holds. The engine drops the others anyway; a check that shares out room leaves them out first.
    */
   ownsTask?: (taskId: string) => boolean;
-}
-
-/**
- * A runner standing in for its board while the board is away (docs/features/fleet.md#orchestrate-while-the-board-is-away):
- * how long it has been away, and a signal aborted when it polls again, which ends what the stand-in started.
- */
-export interface Standby {
-  awayMs: number;
-  signal: AbortSignal;
 }
 
 /** What a runner recorded about an agent action. `needsAttention` flags the run however its action ends. */
@@ -149,8 +138,6 @@ export interface ActionContext<C> {
   actor: string;
   /** Records runner details on the run while the action is still going. */
   update(patch: RunPatch): void;
-  /** As CheckContext's, when the candidate came from a standby check: the run ends once the board is back. */
-  standby?: Standby;
 }
 
 export interface ActionResult extends RunPatch {
@@ -361,8 +348,8 @@ export interface RunnerRequest {
    */
   stillWanted?: () => boolean;
   /**
-   * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason. A
-   * runner's standby Orchestrate passes the one aborted when the board is back.
+   * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason: the
+   * task was stopped (integrations/stopTask.ts).
    */
   signal?: AbortSignal;
   /**

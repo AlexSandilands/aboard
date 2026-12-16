@@ -1416,21 +1416,26 @@ export const ApiErrorBody = z.object({
 export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
 
 /**
- * What a server is for. `board` serves the board and its web app; `runner` is the headless server on another
- * machine that runs tasks for a board (docs/features/fleet.md) and serves no web app; `cortex` serves a board from the
- * cloud, with nothing that needs the user's own computer (docs/features/cortex.md).
+ * What a server is for. `cortex` serves the board and its web app, on this computer or in the cloud
+ * (docs/features/cortex.md); `runner` is the headless server on a machine that runs its tasks (docs/features/fleet.md)
+ * and serves no web app.
  */
-export const ServerRole = z.enum(["board", "runner", "cortex"]);
+export const ServerRole = z.enum(["runner", "cortex"]);
 export type ServerRole = z.infer<typeof ServerRole>;
+
+/** A role as another server may answer it: `board` is an old board server, which this version only reads from. */
+export const AnyServerRole = z.enum(["board", ...ServerRole.options]);
+export type AnyServerRole = z.infer<typeof AnyServerRole>;
 
 /**
  * `GET /api/health`. `id` lets a client (the desktop shell) tell our server apart from whatever else holds the port;
- * `role` tells a board from a runner. Servers from before runners didn't send it, and were all boards.
+ * `role` what it is. A `board` is an old board server, from before Cortex served every board; servers from before
+ * runners didn't send a role, and were all boards.
  */
 export const Health = z.object({
   ok: z.literal(true),
   id: z.string(),
   version: z.string(),
-  role: ServerRole.default("board"),
+  role: AnyServerRole.default("board"),
 });
 export type Health = z.infer<typeof Health>;

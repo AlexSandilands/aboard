@@ -4,7 +4,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { PrRef } from "@repo/contracts";
 import { pageDiff, type GitHostReads, type HostPrFile } from "../integrations/gitHost.ts";
+import { asInternal } from "../http/publicGuard.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
 import { createRunTokens, RUN_TOKEN_MAX_TTL_MS, type RunToolScope } from "./runTokens.ts";
 import { PR_REVIEW_TOOLS, RUN_TOOLS_PATH, START_TASK_SESSION } from "./runTools.ts";
 
@@ -96,14 +98,29 @@ const fetchVia = (h: Harness) => (input: string | URL | Request, init?: RequestI
   const url = new URL(input instanceof Request ? input.url : String(input));
   const headers = new Headers(init?.headers);
   headers.set("host", "127.0.0.1:4317");
-  return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+  return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
 };
 
+/**
+ * As Cortex calls a run's board tools for a run it sent to a machine (sentRunTools.ts): a request of its own, past the
+ * guard, made for the automation. No agent reaches a Cortex's `/mcp/run` itself; a machine's agent reaches its runner's.
+ */
+const internalFetch = (h: Harness) => (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  const headers = new Headers(init?.headers);
+  headers.set("host", "127.0.0.1:4317");
+  const request = new Request(`http://127.0.0.1:4317${url.pathname}${url.search}`, { ...init, headers });
+  return Promise.resolve(
+    h.app.request(asInternal(request, { kind: "automation", id: "orchestrate", name: "Orchestrate" })),
+  );
+};
+
+/** A run's agent on the tools `token` opens: on a runner, as its agent; on Cortex, as Cortex calls them for a machine's run. */
 async function connect(h: Harness, token: string) {
   const client = new Client({ name: "run-agent", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:4317${RUN_TOOLS_PATH}`), {
-      fetch: fetchVia(h),
+      fetch: h.config.role === "runner" ? fetchVia(h) : internalFetch(h),
       requestInit: { headers: { authorization: `Bearer ${token}` } },
     }),
   );
@@ -157,6 +174,7 @@ describe("run tokens", () => {
   });
 });
 
+// A run reading a pull request runs on a machine, which serves its tools and reads the PR with its own sign-in.
 describe("/mcp/run/:token", () => {
   let h: Harness;
   let fake: ReturnType<typeof fakeHost>;
@@ -164,6 +182,7 @@ describe("/mcp/run/:token", () => {
   beforeEach(() => {
     fake = fakeHost(filesOf(3, 5));
     h = createTestHarness({
+      role: "runner",
       token: "board-secret",
       integrations: { gitHost: fake.host },
     });
@@ -254,7 +273,7 @@ describe("/mcp/run/:token", () => {
   it("pages a huge diff so every line is read, fetching the files once per run", async () => {
     fake = fakeHost(filesOf(20, 500));
     h.db.close();
-    h = createTestHarness({ integrations: { gitHost: fake.host } });
+    h = createTestHarness({ role: "runner", integrations: { gitHost: fake.host } });
     const { token } = h.integrations.runTools.tokens.mint("run-1", PR, 60_000);
     const client = await connect(h, token);
     try {
@@ -305,10 +324,11 @@ describe("/mcp/run/:token", () => {
   });
 });
 
+// What a run Cortex sent to a machine may do to the board is Cortex's to judge: it serves the run's board tools itself.
 describe("Orchestrate's run tools", () => {
   let h: Harness;
   beforeEach(() => {
-    h = createTestHarness({ token: "board-secret" });
+    h = createTestHarness();
   });
   afterEach(() => h.db.close());
 
@@ -318,17 +338,25 @@ describe("Orchestrate's run tools", () => {
     const s = h.services;
     const alpha = s.projects.create({
       title: "Alpha",
-      workspaceRoot: "/work/alpha",
+      repository: "github.com/acme/alpha",
     });
     const beta = s.projects.create({
       title: "Beta",
-      workspaceRoot: "/work/beta",
+      repository: "github.com/acme/beta",
     });
     const task = s.tasks.create({
       projectId: alpha.id,
       title: "Stalled",
       plan,
     });
+    // On a Cortex nothing starts on a task its owner hasn't approved, or with no machine to run on.
+    asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate?.version ?? ""));
+    const machine = s.fleet.add({
+      instanceId: crypto.randomUUID(),
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "device-engine" }],
+    });
+    asOwner(() => s.projects.update(alpha.id, { runOn: machine.id }));
     s.tasks.move(task.id, { status: "in_progress" }, "agent");
     const elsewhere = s.tasks.create({
       projectId: beta.id,
@@ -387,7 +415,6 @@ describe("Orchestrate's run tools", () => {
     await board.connect(
       new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
         fetch: fetchVia(h),
-        requestInit: { headers: { authorization: "Bearer board-secret" } },
       }),
     );
     expect((await board.listTools()).tools.map((t) => t.name)).not.toContain("start_task_session");
@@ -395,11 +422,12 @@ describe("Orchestrate's run tools", () => {
   });
 });
 
+// Cortex serves a run's board slice (for a run it sent to a machine); a machine serves the rest of the run's tools, and
+// asks Cortex for the board's (onServer, runnerWork.ts).
 describe("a run's board slice", () => {
   let h: Harness;
   beforeEach(() => {
     h = createTestHarness({
-      token: "board-secret",
       integrations: { gitHost: fakeHost(filesOf(1, 1)).host },
     });
   });
@@ -407,12 +435,12 @@ describe("a run's board slice", () => {
 
   const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 
-  async function boardTools() {
+  /** The tools `/mcp` lists to an agent, on `on` (the test's Cortex unless given). */
+  async function boardTools(on: Harness = h) {
     const board = new Client({ name: "claude-code", version: "1.0.0" });
     await board.connect(
       new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
-        fetch: fetchVia(h),
-        requestInit: { headers: { authorization: "Bearer board-secret" } },
+        fetch: fetchVia(on),
       }),
     );
     const { tools } = await board.listTools();
@@ -421,30 +449,33 @@ describe("a run's board slice", () => {
   }
 
   it("gives no tool a pattern an RE2 engine can't read, so an agent on Go (agy) can load them all", async () => {
-    const alpha = h.services.projects.create({
+    // Every tool a run's agent loads, as the machine that runs it serves them, the board's asked of Cortex.
+    const runner = createTestHarness({ role: "runner" });
+    const alpha = runner.services.projects.create({
       title: "Alpha",
       workspaceRoot: "/work/alpha",
     });
-    const names = (await boardTools()).map((t) => t.name);
+    const names = (await boardTools(runner)).map((t) => t.name);
     const schema = {
       type: "object",
       properties: { answer: { type: "string" } },
       required: ["answer"],
     };
-    const { token } = h.integrations.runTools.tokens.mint(
+    const { token } = runner.integrations.runTools.tokens.mint(
       "run-1",
       {
         board: {
           tools: [...names, START_TASK_SESSION],
           projectId: alpha.id,
           actor: "orchestrate",
+          onServer: true,
         },
         workspace: { root: "/work/alpha", readDirs: [] },
         result: { schema, box: { value: undefined, calls: 0 } },
       },
       60_000,
     );
-    const client = await connect(h, token);
+    const client = await connect(runner, token);
     try {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["git_diff", "submit_result", "get_task"]));
@@ -463,13 +494,14 @@ describe("a run's board slice", () => {
       expect(patterns.filter((p) => /\(\?<?[=!]|\\[1-9]/.test(p))).toEqual([]);
     } finally {
       await client.close();
+      runner.db.close();
     }
   });
 
   it("serves only the tools it names, as /mcp describes them, and refuses the rest", async () => {
     const alpha = h.services.projects.create({
       title: "Alpha",
-      workspaceRoot: "/work/alpha",
+      repository: "github.com/acme/alpha",
     });
     const names = ["get_task", "add_note", START_TASK_SESSION];
     const { token } = h.integrations.runTools.tokens.mint(
@@ -500,7 +532,7 @@ describe("a run's board slice", () => {
   it("records its writes under the pinned actor, whatever the agent passes", async () => {
     const alpha = h.services.projects.create({
       title: "Alpha",
-      workspaceRoot: "/work/alpha",
+      repository: "github.com/acme/alpha",
     });
     const task = h.services.tasks.create({
       projectId: alpha.id,
@@ -541,11 +573,11 @@ describe("a run's board slice", () => {
   it("reads any task but changes none outside its project", async () => {
     const alpha = h.services.projects.create({
       title: "Alpha",
-      workspaceRoot: "/work/alpha",
+      repository: "github.com/acme/alpha",
     });
     const beta = h.services.projects.create({
       title: "Beta",
-      workspaceRoot: "/work/beta",
+      repository: "github.com/acme/beta",
     });
     const own = h.services.tasks.create({
       projectId: alpha.id,
@@ -603,7 +635,9 @@ describe("a run's board slice", () => {
   });
 
   it("combines with a pull request slice on one run", async () => {
-    const { token } = h.integrations.runTools.tokens.mint(
+    // On the machine that runs it, which reads the pull request.
+    const runner = createTestHarness({ role: "runner", integrations: { gitHost: fakeHost(filesOf(1, 1)).host } });
+    const { token } = runner.integrations.runTools.tokens.mint(
       "run-1",
       {
         ...PR,
@@ -611,11 +645,12 @@ describe("a run's board slice", () => {
       },
       60_000,
     );
-    const client = await connect(h, token);
+    const client = await connect(runner, token);
     try {
       expect((await client.listTools()).tools.map((t) => t.name)).toEqual([...PR_REVIEW_TOOLS, "get_task"]);
     } finally {
       await client.close();
+      runner.db.close();
     }
   });
 

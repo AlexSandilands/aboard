@@ -28,7 +28,7 @@ describe("MCP on a cloud server", () => {
         const headers = new Headers(init?.headers);
         headers.set("host", "127.0.0.1:4317");
         headers.set("authorization", `Bearer ${h.credential}`);
-        return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+        return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
       },
     });
     await client.connect(transport);
@@ -225,7 +225,8 @@ describe("MCP on a cloud server", () => {
   });
 
   it("takes a computer's task without the review round it was waiting on", async () => {
-    const board = createTestHarness();
+    // The old board on a computer, whose dump is what Cortex brings in: a machine's own server keeps the same tables.
+    const board = createTestHarness({ role: "runner" });
     const project = board.services.projects.create({ title: "App", repository });
     const task = board.services.tasks.create({ title: "First", projectId: project.id });
     const round = () => board.services.reviews.openRound(task.id, { trigger: "manual", actor: "agent", force: true });

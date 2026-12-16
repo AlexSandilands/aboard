@@ -594,7 +594,8 @@ describe("providers: an expired answer", () => {
   });
 });
 
-describe("providers: checks behind served answers, on the board", () => {
+// A machine's runner checks its own agent apps; Cortex has none (cortex.ts refuses providers and agentModels).
+describe("providers: checks behind served answers, on a machine's runner", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -615,6 +616,7 @@ describe("providers: checks behind served answers, on the board", () => {
       antigravityModels: vi.fn<() => Promise<string>>(() => Promise.resolve("gemini")),
     };
     const h = createTestHarness({
+      role: "runner",
       pollers: true,
       integrations: {
         providerProbes: {
@@ -786,10 +788,12 @@ describe("providers: seeding from detection", () => {
   });
 });
 
+// As a machine's runner answers them, for the machine's own agent apps.
 describe("GET /api/providers", () => {
   it("serves the status and refreshes on request", async () => {
     const version = vi.fn<(exe: string) => Promise<string>>(() => Promise.resolve("2.0.0"));
     const h = createTestHarness({
+      role: "runner",
       integrations: {
         providerProbes: {
           resolve: (command) => `/bin/${command}`,
@@ -814,6 +818,7 @@ describe("GET /api/providers", () => {
 describe("GET /api/providers/:id/mcp-servers", () => {
   it("answers with the servers that provider's CLI lists, null when it can't say, and refuses an unknown one", async () => {
     const h = createTestHarness({
+      role: "runner",
       integrations: {
         listUserMcpServers: (provider) => Promise.resolve(provider === "codex" ? ["jira", "github"] : null),
       },
@@ -836,6 +841,7 @@ describe("GET /api/providers: T3 Code started after the board", () => {
     mkdirSync(join(t3Home, "userdata"));
     const origin = "http://127.0.0.1:3773";
     const h = createTestHarness({
+      role: "runner",
       t3Home,
       integrations: {
         providerProbes: { resolve: () => null, version: () => Promise.resolve("2.0.0"), readFile: () => null },

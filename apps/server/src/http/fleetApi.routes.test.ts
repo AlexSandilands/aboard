@@ -76,7 +76,6 @@ describe("machine descriptor", () => {
         "projectWork",
         "detachedSessions",
         "boards",
-        "manageBoards",
         "goAhead",
         "checkouts",
         "t3Projects",
@@ -85,12 +84,14 @@ describe("machine descriptor", () => {
     });
   });
 
-  it("is served by a board too, to this machine only, and a board has no other machine route", async () => {
+  it("is served by a Cortex too, at its own address only, and a Cortex has no other machine route", async () => {
     const h = createTestHarness();
     const local = await h.request("/machine/descriptor");
-    expect(MachineDescriptor.parse(await local.json())).toMatchObject({ role: "board", capabilities: [] });
+    expect(MachineDescriptor.parse(await local.json())).toMatchObject({ role: "cortex", capabilities: [] });
     expect((await h.request("/machine/descriptor", { headers: { host: TAILNET_HOST } })).status).toBe(403);
-    expect((await h.request("/fleet/session")).status).toBe(404);
+    // Past the guard with a machine's credential, which opens the machine API alone.
+    const { token } = h.services.devices.add({ kind: "runner", name: "engine" });
+    expect((await h.request("/fleet/session", { headers: { authorization: `Bearer ${token}` } })).status).toBe(404);
   });
 });
 

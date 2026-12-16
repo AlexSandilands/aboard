@@ -33,7 +33,8 @@ const cliResult = (structured: unknown, extra: Record<string, unknown> = {}) =>
   });
 
 function setup(runAgent: RunAgent) {
-  const h = createTestHarness({ integrations: { runAgent } });
+  // A machine's runner asks its own agent; Cortex has none (cortex.ts refuses askSettings).
+  const h = createTestHarness({ role: "runner", integrations: { runAgent } });
   h.services.settings.update({
     providers: [{ id: "claude-code", enabled: true }],
     modelTiers: { light: { description: null, t3: null, cli: { "claude-code": "haiku" } } },
@@ -210,7 +211,7 @@ describe("settings Ask", () => {
 
   it("answers with the reason, without spawning anything, when the CLI isn't found", async () => {
     // No fake runner: the real one would spawn, so reaching it would throw instead of returning the reason.
-    const h = createTestHarness({ integrations: { runAgent: undefined as unknown as RunAgent } });
+    const h = createTestHarness({ role: "runner", integrations: { runAgent: undefined as unknown as RunAgent } });
     h.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: "/nonexistent/claude" }] });
     expect(await ask(h)).toEqual({ ok: false, error: "The Claude Code CLI wasn't found at /nonexistent/claude." });
   });

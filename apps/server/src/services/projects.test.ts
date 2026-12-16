@@ -21,9 +21,12 @@ const codeOf = (fn: () => unknown): string | undefined => {
   return undefined;
 };
 
+/** A machine's own server: it keeps its projects by their folders on it (a Cortex keys them by repository). */
+const machineServer = () => createTestHarness({ role: "runner" });
+
 describe("projects", () => {
   it("resolves exact, nested and case-insensitive Windows paths", () => {
-    const { services: s } = createTestHarness();
+    const { services: s } = machineServer();
     const outer = s.projects.create({ workspaceRoot: "C:\\Code\\acme" });
     const inner = s.projects.create({ workspaceRoot: "C:\\Code\\acme\\apps\\web" });
     const unix = s.projects.create({ workspaceRoot: "/home/me/proj" });
@@ -41,7 +44,7 @@ describe("projects", () => {
   });
 
   it("auto-creates unknown workspaces and rejects duplicates", () => {
-    const { services: s, events } = createTestHarness();
+    const { services: s, events } = machineServer();
     const created = s.projects.resolve({ workspacePath: "D:\\Repos\\api" }, { autoCreate: true });
     expect(created).toMatchObject({ title: "api", workspaceRoot: "D:\\Repos\\api" });
     expect(events).toEqual([{ type: "project.upserted", project: created }]);
@@ -49,11 +52,11 @@ describe("projects", () => {
     expect(codeOf(() => s.projects.create({ workspaceRoot: "d:\\repos\\API\\" }))).toBe("CONFLICT");
   });
 
-  describe("by repository, on a board", () => {
+  describe("by repository, on a machine", () => {
     const remote = "git@github.com:Acme/App.git";
 
     it("finds the project by any form of the address, and the folder wins over it", () => {
-      const { services: s } = createTestHarness();
+      const { services: s } = machineServer();
       const app = s.projects.create({ workspaceRoot: "/code/app", repository: remote });
       const other = s.projects.create({ workspaceRoot: "/code/other" });
       expect(app.repository).toBe("github.com/acme/app");
@@ -69,7 +72,7 @@ describe("projects", () => {
     });
 
     it("refuses to guess between two folders of one repository, unless one is archived", () => {
-      const { services: s } = createTestHarness();
+      const { services: s } = machineServer();
       const web = s.projects.create({ workspaceRoot: "/code/mono/web", repository: remote });
       const api = s.projects.create({ workspaceRoot: "/code/mono/api", repository: remote });
       expect(() => s.projects.resolve({ repository: remote })).toThrow(api.id);
@@ -79,7 +82,7 @@ describe("projects", () => {
     });
 
     it("keeps the address of a new project, and forgets it with a move to another folder", () => {
-      const { services: s } = createTestHarness();
+      const { services: s } = machineServer();
       const { project } = s.projects.resolveOrCreate({ workspacePath: "/code/app", repository: remote });
       expect(project).toMatchObject({ workspaceRoot: "/code/app", repository: "github.com/acme/app" });
       expect(s.projects.update(project.id, { title: "Mine" }).repository).toBe("github.com/acme/app");
@@ -303,13 +306,13 @@ describe("projects", () => {
     });
 
     it("is keyed by a folder only in the cloud", () => {
-      const { services: s } = createTestHarness();
+      const { services: s } = machineServer();
       expect(codeOf(() => s.projects.create({ onMachine: { machineId: "m", folder: "/x" } }))).toBe("VALIDATION");
     });
   });
 
   it("creates a project from a title alone, with no folder to resolve it by", () => {
-    const { services: s } = createTestHarness();
+    const { services: s } = machineServer();
     const general = s.projects.create({ title: "General" });
     expect(general).toMatchObject({ title: "General", workspaceRoot: null, workspaceKey: null });
     // Two folderless projects never conflict, and no workspace path resolves to either.
@@ -380,7 +383,7 @@ describe("projects", () => {
   });
 
   it("unarchives an archived project when its folder is re-added or auto-resolved", () => {
-    const { services: s } = createTestHarness();
+    const { services: s } = machineServer();
     const project = s.projects.create({ workspaceRoot: "D:/Repos/api" });
     s.projects.update(project.id, { archived: true });
     // Read-only resolve still finds the archived project without changing it.
@@ -560,7 +563,7 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
   it("resolves a worktree path to the main checkout's project, deepest first", () => {
     withWorktree(({ main, worktree }) => {
-      const { services: s } = createTestHarness();
+      const { services: s } = machineServer();
       const repo = s.projects.create({ workspaceRoot: main });
       const web = s.projects.create({ workspaceRoot: join(main, "apps", "web") });
       expect(s.projects.resolve({ workspacePath: worktree }).id).toBe(repo.id);
@@ -573,7 +576,7 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("finds the deepest main-checkout project for a worktree inside the main repo", () => {
     withWorktree(
       ({ main, worktree }) => {
-        const { services: s } = createTestHarness();
+        const { services: s } = machineServer();
         const repo = s.projects.create({ workspaceRoot: main });
         const web = s.projects.create({ workspaceRoot: join(main, "apps", "web") });
         // The worktree path lies inside the repo's own project, but the mapped path is deeper.
@@ -586,7 +589,7 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
   it("prefers a project bound to the worktree itself", () => {
     withWorktree(({ main, worktree }) => {
-      const { services: s } = createTestHarness();
+      const { services: s } = machineServer();
       s.projects.create({ workspaceRoot: main });
       const bound = s.projects.create({ workspaceRoot: worktree });
       expect(s.projects.resolve({ workspacePath: join(worktree, "apps") }).id).toBe(bound.id);
@@ -595,7 +598,7 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
   it("creates an unknown worktree's project at the main checkout", () => {
     withWorktree(({ main, worktree }) => {
-      const { services: s } = createTestHarness();
+      const { services: s } = machineServer();
       const { project, created } = s.projects.resolveOrCreate({ workspacePath: join(worktree, "apps", "web") });
       expect(created).toBe(true);
       expect(key(project.workspaceRoot)).toBe(key(main));
@@ -617,7 +620,7 @@ describe("git worktrees on another branch", { timeout: PROCESS_TEST_TIMEOUT }, (
       git(main, "worktree", "add", "--quiet", "-b", "wt", worktree);
       const fresh = join(worktree, "packages", "new");
       mkdirSync(fresh, { recursive: true });
-      const { services: s } = createTestHarness();
+      const { services: s } = machineServer();
       const { project, created } = s.projects.resolveOrCreate({ workspacePath: fresh });
       expect(created).toBe(true);
       expect(normalizeWorkspaceKey(project.workspaceRoot!)).toBe(normalizeWorkspaceKey(main));

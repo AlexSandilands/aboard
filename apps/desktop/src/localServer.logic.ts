@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import {
   BRAND,
   DEFAULT_CORTEX_PORT,
@@ -15,9 +15,8 @@ import {
 /**
  * - `this-computer`: a Cortex on this computer, with `local` sign-in and this computer's runner inside it (ADR 0041).
  * - `elsewhere`: a Cortex on another machine or in the cloud; this computer runs its runner alone, joined to it.
- * - `board`: this computer's board from before Cortex, until moving it into Cortex comes (#399).
  */
-export const DESKTOP_SETUPS = ["this-computer", "elsewhere", "board"] as const;
+export const DESKTOP_SETUPS = ["this-computer", "elsewhere"] as const;
 export type DesktopSetup = (typeof DESKTOP_SETUPS)[number];
 
 type Env = Record<string, string | undefined>;
@@ -53,22 +52,31 @@ export function runnerPlace(env: Env, home: string): { home: string; port: numbe
 export const localCortexUrl = (env: Env): string =>
   `http://127.0.0.1:${portOf(env[brandEnv("CORTEX_PORT")], DEFAULT_CORTEX_PORT)}`;
 
+/**
+ * Why a sandbox shell (`pnpm sandbox --desktop`) would reach this computer's real Cortex or runner; null when both are
+ * the sandbox's. The shell attaches to that Cortex and reads and joins the runner inside it, so the Cortex needs a port
+ * of its own, and the runner one too, with its data dir in the sandbox's home. Each is named, never left to a default,
+ * which is the user's.
+ */
+export function sandboxPlaceProblem(env: Env, sandboxHome: string): string | null {
+  if (localCortexUrl(env) === localCortexUrl({})) {
+    return `${brandEnv("CORTEX_PORT")} must be the sandbox's Cortex, not ${DEFAULT_CORTEX_PORT}`;
+  }
+  if (runnerPlace(env, sandboxHome).port === DEFAULT_RUNNER_PORT) {
+    return `${brandEnv("RUNNER_PORT")} must be the sandbox's runner, not ${DEFAULT_RUNNER_PORT}`;
+  }
+  const runnerHome = env[brandEnv("RUNNER_HOME")] ?? "";
+  const inside = relative(sandboxHome, runnerHome);
+  if (!runnerHome || !inside || inside.startsWith("..") || isAbsolute(inside)) {
+    return `${brandEnv("RUNNER_HOME")} must be a folder in the sandbox's home, not ${runnerHome || "unset"}`;
+  }
+  return null;
+}
+
 /** The process the app looks after for `setup`. */
-export function managedServer(
-  setup: DesktopSetup,
-  { env, home, boardPort }: { env: Env; home: string; boardPort: number },
-): ManagedServer {
+export function managedServer(setup: DesktopSetup, { env, home }: { env: Env; home: string }): ManagedServer {
   const runner = runnerPlace(env, home);
   switch (setup) {
-    case "board":
-      return {
-        role: "board",
-        port: boardPort,
-        args: [],
-        env: { [brandEnv("PORT")]: String(boardPort) },
-        servicePart: "server",
-        name: "server",
-      };
     case "this-computer": {
       const port = Number(new URL(localCortexUrl(env)).port);
       return {
@@ -79,7 +87,7 @@ export function managedServer(
           // Sign-in is `local`, set here and never left to its default, which is WorkOS (ADR 0041).
           ...localCortexEnv(env, runner),
           [brandEnv("PORT")]: String(port),
-          // The board's token: Cortex takes none, and would refuse to start with one.
+          // A token is for a runner: Cortex takes none, and would refuse to start with one.
           [brandEnv("TOKEN")]: undefined,
         },
         servicePart: "cortex",
@@ -115,11 +123,11 @@ export function withEnv(base: Env, overrides: Env): Env {
  * is false everywhere when there is no service).
  */
 export function serviceHandover(setup: DesktopSetup, runs: (part: ServicePart) => boolean): string[][] {
-  const installed = runs("runner") || runs("server") || runs("cortex");
+  const installed = runs("runner") || runs("cortex");
   if (!installed) return [];
   if (setup === "this-computer" && !runs("cortex")) return [["service", "cortex", "on"]];
-  // Elsewhere, and the old board kept after This computer: this computer's Cortex isn't the choice any more.
-  if (setup !== "this-computer" && runs("cortex")) {
+  // Elsewhere: this computer's Cortex isn't the choice any more.
+  if (setup === "elsewhere" && runs("cortex")) {
     return [
       ["service", "cortex", "off"],
       ["service", "runner", "on"],

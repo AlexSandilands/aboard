@@ -1,14 +1,16 @@
 import { SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createSailEngine } from "../../sail/engine.ts";
-import { boardPlacement, runnerPlacement } from "../../sail/placement.ts";
+import { boardPlacement, cloudPlacement } from "../../sail/placement.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
-import { handOverFirst } from "./startOn.ts";
+import { asOwner } from "../../test/signIn.ts";
+import { canTakeNow, handOverFirst } from "./startOn.ts";
+import { taskWorkMachine, workMachine } from "./workWait.ts";
 
 // Sail with a connected machine (docs/features/fleet.md#sail-on-the-machine): the board runs every task's Sail and
-// sends a run to the task's machine with the task (ADR 0042); the machine runs the scheduled automations pinned to it,
-// takes the board's Sail settings, and its runs and notifications come back through its log.
+// sends a run to the task's machine with the task (ADR 0042), and decides every run of work without a task (ADR 0044);
+// the machine takes the board's Sail settings, and its runs and notifications come back through its log.
 
 const stops: Array<() => void> = [];
 afterEach(() => {
@@ -37,23 +39,13 @@ const copiedOf = (project: { id: string; title: string }) => ({
 });
 
 async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
-  const pair = await createBoardAndRunner({
-    remotes: { "/work/app": "git@github.com:acme/app.git" },
-    ...options,
-  });
+  const pair = await createBoardAndRunner(options);
   stops.push(pair.stop);
   const { board, runner } = pair;
-  const project = board.services.projects.create({
-    title: "App",
-    workspaceRoot: "/work/app",
-  });
+  const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
   board.services.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
   const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-  const first = board.services.tasks.create({
-    projectId: project.id,
-    title: "First",
-    plan,
-  });
+  const first = board.services.tasks.create({ projectId: project.id, title: "First", plan });
   board.services.tasks.move(first.id, { status: "planned" }, "user");
   board.services.tasks.update(first.id, { sail: true }, "user");
 
@@ -63,12 +55,22 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
   const boardEngine = createSailEngine({
     services: () => board.services,
     bus: board.bus,
-    // As the board's own runner: a start of a task set to run on a machine hands it over first.
+    // As Cortex's own runner: a start of a task set to run on a machine hands it over first.
     runner: handOverFirst(
       { services: () => board.services, sync: board.integrations.fleetSync, runsSail },
       agentOn(board, onBoard),
     ),
-    placement: boardPlacement(() => board.services, runsSail),
+    // As Cortex's own: a start goes with the task to a machine that can take it now.
+    placement: cloudPlacement(
+      boardPlacement(() => board.services, runsSail),
+      (taskId) => canTakeNow(board.services, board.integrations.fleet, taskId),
+      {
+        services: () => board.services,
+        workMachine: (work, needsAgent) => workMachine(board.services, board.integrations.fleet, work, needsAgent),
+        taskWorkMachine: (taskId, needsAgent) =>
+          taskWorkMachine(board.services, board.integrations.fleet, taskId, needsAgent),
+      },
+    ),
     log: { warn: () => {} },
   });
   const boardPass = async () => {
@@ -122,56 +124,6 @@ describe("Sail on a machine", () => {
     expect(runner.services.sail.engine().maxConcurrent).toBe(3);
     expect(board.services.sail.engine().maxConcurrent).toBe(1);
     expect(board.integrations.sailSync.machines()).toMatchObject([{ pauseDelivered: true, synced: true }]);
-  });
-
-  it("runs a scheduled automation pinned to the machine there, and not on the board", async () => {
-    const { board, runner, machine, project, sync, cloned, setUpFor } = await setup();
-    const custom = board.services.customAutomations.create({
-      name: "Nightly",
-      trigger: {
-        kind: "schedule",
-        schedule: { kind: "hourly", everyHours: 1 },
-      },
-      action: { kind: "shell", command: "echo hi" },
-      projectIds: [project.id],
-    });
-    board.services.customAutomations.setMachine(custom.id, machine.id);
-    await sync();
-    const there = runner.services.customAutomations.get(custom.id);
-    expect(there.machineId).toBe(runner.instanceId);
-    const key = `custom:${custom.id}`;
-    const automation = (s: typeof board.services) => s.sail.automations().find((a) => a.key === key)!;
-    const candidate = { dedupeKey: "x", summary: "run", projectId: project.id };
-    expect(
-      boardPlacement(
-        () => board.services,
-        () => true,
-      ).owns(candidate, automation(board.services)),
-    ).toBe(false);
-    const runnerSide = runnerPlacement(() => runner.services, runner.instanceId);
-    expect(runnerSide.runsHere(automation(runner.services))).toBe(true);
-    expect(runnerSide.owns(candidate, automation(runner.services))).toBe(true);
-
-    // The machine waits for the project it runs in to be set up there (ADR 0019), then switches the automation on
-    // there, as the board has it.
-    expect(cloned).toEqual([]);
-    await setUpFor({
-      id: project.id,
-      title: project.title,
-      remote: "github.com/acme/app",
-      remoteUrl: "git@github.com:acme/app.git",
-    });
-    const cloneThere = await vi.waitFor(() => {
-      const found = runner.services.workingCopies.projectFor({
-        id: project.id,
-        title: "",
-        remote: null,
-        remoteUrl: null,
-      });
-      expect(found).not.toBeNull();
-      return found!;
-    });
-    expect(runner.services.sail.resolve(automation(runner.services), cloneThere.id).enabled).toBe(true);
   });
 
   it("keeps a machine's run when the board tried the same work before pinning it there", async () => {
@@ -240,47 +192,6 @@ describe("Sail on a machine", () => {
     expect(board.integrations.sailSync.machines()).toMatchObject([{ synced: true, pauseDelivered: true }]);
   });
 
-  it("moves a pinned automation's history with the pin, and its task-less retries", async () => {
-    const { board, runner, machine, project, sync, setUpThere } = await setup();
-    const runnerProject = (await setUpThere()).id;
-    const custom = board.services.customAutomations.create({
-      name: "Nightly",
-      trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
-      action: { kind: "shell", command: "echo hi" },
-      projectIds: [project.id],
-    });
-    const key = `custom:${custom.id}`;
-    board.services.sail.setScope("project", project.id, key, { mode: "on" });
-    // The board ran this slot before the pin.
-    const ran = board.services.sail.record({
-      automation: key,
-      candidate: { dedupeKey: `schedule:${project.id}:0900`, summary: "run", projectId: project.id },
-      dryRun: false,
-    })!;
-    board.services.sail.finish(ran.id, { status: "failed", error: "exit 2" });
-    board.services.customAutomations.setMachine(custom.id, machine.id);
-    await sync();
-    expect(runner.services.sail.hasRun(key, `schedule:${runnerProject}:0900`, false)).toBe(true);
-    // A retry of what the board did before the pin, which the machine has as history, reaches it.
-    board.services.sail.retry(ran.id, "user");
-    await sync();
-    expect(runner.services.sail.hasRun(key, `schedule:${runnerProject}:0900`, false)).toBe(false);
-
-    // The machine's own run comes back under the board's id for the project, and a retry on the board reaches it.
-    const own = runner.services.sail.record({
-      automation: key,
-      candidate: { dedupeKey: `schedule:${runnerProject}:1000`, summary: "run", projectId: runnerProject },
-      dryRun: false,
-    })!;
-    runner.services.sail.finish(own.id, { status: "failed", error: "exit 1" });
-    await sync();
-    const kept = board.services.sail.runsForProject(project.id).find((r) => r.id === own.id)!;
-    expect(kept).toMatchObject({ dedupeKey: `schedule:${project.id}:1000`, machine: { name: "engine" } });
-    board.services.sail.retry(own.id, "user");
-    await sync();
-    expect(runner.services.sail.hasRun(key, `schedule:${runnerProject}:1000`, false)).toBe(false);
-  });
-
   it("ends a machine's runs on the board when nothing on the machine will", async () => {
     const { board, runner, machine, project, sync, setUpThere } = await setup();
     const runnerProject = (await setUpThere()).id;
@@ -322,8 +233,24 @@ describe("Sail on a machine", () => {
 
 describe("Starting a task set to run on a machine", () => {
   it("hands the task over as it starts it, and sends the start there under its own key", async () => {
-    const { board, machine, first, onBoard, boardPass } = await setup();
+    // Signed in to Claude there, so an agent can start on it.
+    const signedIn = {
+      logins: {
+        find: (command: string) => `/usr/bin/${command}`,
+        run: () => Promise.resolve({ code: 0, stdout: '{"loggedIn":true}', stderr: "" }),
+      },
+    };
+    const { board, machine, first, onBoard, boardPass, setUpThere } = await setup({
+      runner: { runnerHost: signedIn },
+    });
+    // A machine takes a start only with an agent to run it and the project set up there.
+    board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
+    await setUpThere();
+    await board.integrations.fleet.check(machine.id);
     board.services.tasks.setRunOn(first.id, machine.id, "user");
+    // The owner approved it as it is, so Sail may start it (cortex.md#approval).
+    const gate = board.services.tasks.summary(first.id).gate?.version ?? "";
+    asOwner(() => board.services.approvals.approve(first.id, gate));
     await boardPass();
     // One run, sent on (here to the stand-in for the job), and nothing starts it a second time.
     expect(onBoard.map((r) => r.run.taskId)).toEqual([first.id]);

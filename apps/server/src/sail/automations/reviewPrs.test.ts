@@ -3,6 +3,7 @@ import {
   SAIL_REVIEW_PRS,
   BRAND,
   currentPrReview,
+  isUnapproved,
   isRetried,
   legacyPrReviewMarker,
   prReviewDedupeKey,
@@ -18,16 +19,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/gitHost.ts";
 import { GithubApiError } from "../../integrations/githubApi.ts";
 import { githubAgentHints } from "../../integrations/githubHost.ts";
-import { fakeHeadMoveGit } from "../../test/fakeHeadMoveGit.ts";
+import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { underGate } from "../../test/signIn.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
 import { WorktreeHeadError, type Runner, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { notMergeable, isPrLink } from "../mergeGate.ts";
 import {
-  CONFLICT_REVIEWS_PER_PR,
   REVIEW_ATTEMPTS,
   reviewThreadMessage,
   earlierReviews,
@@ -37,6 +36,12 @@ import {
   reviewPrs,
 } from "./reviewPrs.ts";
 import { fixPrs } from "./fixPrs.ts";
+import { asOwner } from "../../test/signIn.ts";
+import type { Services } from "../../services/types.ts";
+
+/** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
+const ownersTask = (s: Services, ...args: Parameters<Services["tasks"]["create"]>) =>
+  asOwner(() => s.tasks.create(...args));
 
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -140,17 +145,13 @@ function setup() {
     prHead: async () => live(),
   };
   const h = createTestHarness({ integrations: { automations: [reviewPrs, fixPrs] } });
-  const headGit = fakeHeadMoveGit();
-  let onGit: (() => void) | null = null;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
     gitHosts,
-    runGit: (...args) => {
-      onGit?.();
-      return headGit.runGit(...args);
-    },
+    // A Cortex has no folder to run git in (withoutComputer).
+    runGit: () => Promise.reject(new Error("Running git in a project's folder needs a runner")),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
@@ -158,8 +159,8 @@ function setup() {
   });
   engines.push(engine);
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const task = s.tasks.create({
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
+  const task = ownersTask(s, {
     projectId: project.id,
     title: "Add the thing",
     plan,
@@ -167,6 +168,15 @@ function setup() {
   });
   // Started: Sail leaves a Backlog or Planned task's PRs alone.
   s.tasks.move(task.id, { status: "in_progress" }, "agent");
+  /** Hands the task to a connected machine: a local review runs there, Cortex keeping no folder of its own. */
+  const onMachine = () => {
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d-1" }],
+    });
+    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+  };
   const linkId = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId(), snapshot(over));
   live = () => {
@@ -204,6 +214,7 @@ function setup() {
     engine,
     project,
     task,
+    onMachine,
     requests,
     posts,
     linkId,
@@ -233,11 +244,6 @@ function setup() {
     runs,
     notes,
     resolved,
-    /** Declares how the PR's head got from `from` to `to` (see fakeHeadMoveGit). */
-    moveHead: headGit.move,
-    gitCalls: headGit.calls,
-    /** Something the board does while the action reads how the head moved. */
-    whileReadingGit: (fn: (() => void) | null) => (onGit = fn),
     setThreads: (next: ReviewThreadDetail[]) => (threads = next),
     withThread,
     threadIs,
@@ -319,14 +325,15 @@ describe("review PRs: triggers", () => {
   });
 
   it("leaves the PR of a task that waits for approval alone, until it has it", async () => {
-    const h = setup();
-    const { requests, setPr, pass, turnOn } = h;
-    underGate(h);
+    const { requests, setPr, pass, turnOn, s, task } = setup();
+    // Rewritten by somebody else before any agent began on it: the owner's yes no longer covers it.
+    s.tasks.update(task.id, { description: "Something else" }, "agent");
+    expect(isUnapproved(s.tasks.summary(task.id))).toBe(true);
     turnOn();
     setPr();
     await pass();
     expect(requests).toHaveLength(0);
-    underGate(h, false);
+    asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate!.version!));
     await pass();
     expect(requests).toHaveLength(1);
   });
@@ -347,7 +354,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("waits for the task's local review to finish, then reviews the head", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true });
     turnOn();
     setPr();
@@ -376,7 +384,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("reviews the PR once the local loop ends at the round limit, stuck or not", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true, reviewMaxRounds: 1 });
     turnOn();
     setPr();
@@ -388,7 +397,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("counts a clean PR review as the re-review of fixes made in the last local round", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true, reviewMaxRounds: 1 });
     turnOn();
     setPr();
@@ -404,7 +414,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("doesn't count a PR review that asked for fixes as the re-review", async () => {
-    const { s, task, setPr, pass, turnOn, setIssues, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, setIssues, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true, reviewMaxRounds: 1 });
     turnOn();
     setPr();
@@ -419,7 +430,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("doesn't hold a PR for fixes nobody will re-review because auto-review is off for the task", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     turnOn();
     setPr();
     s.tasks.move(task.id, { status: "review" }, "agent");
@@ -433,7 +445,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("reviews a PR on an in-progress task when auto-review is off for it", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.tasks.update(task.id, { autoReview: false }, "agent");
     turnOn();
     setPr();
@@ -443,7 +456,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("waits for the next loop when a task goes back to In Progress after its loop", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true });
     turnOn();
     setPr();
@@ -594,7 +608,8 @@ describe("review PRs: triggers", () => {
 
 describe("review PRs: waiting for the task's agent", () => {
   it("holds the PR while the agent fixes a minor the round left open, then reviews the final head once", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true });
     turnOn();
     setPr();
@@ -749,13 +764,16 @@ describe("review PRs: the agent", () => {
 
   it("gives it the task's description, plan context and plan as the spec, and how to treat acceptance criteria", async () => {
     const { s, task, requests, setPr, pass, turnOn } = setup();
-    s.tasks.update(
-      task.id,
-      {
-        description: "Write the e2e plan.\n\n## Acceptance\n- [ ] Open questions answered in review",
-        planContext: "Keep runs isolated.",
-      },
-      "user",
+    // The owner's own edit: one by anybody else would take back the approval of a task no agent has begun on.
+    asOwner(() =>
+      s.tasks.update(
+        task.id,
+        {
+          description: "Write the e2e plan.\n\n## Acceptance\n- [ ] Open questions answered in review",
+          planContext: "Keep runs isolated.",
+        },
+        "user",
+      ),
     );
     turnOn();
     setPr();
@@ -1293,164 +1311,11 @@ describe("review PRs: helpers", () => {
   });
 });
 
-describe("review PRs: a head that moved by merging the base in", () => {
+// A Cortex has no folder to ask git how a head moved, so every move is a change of the PR's own: a base merge is a
+// counted round there too.
+describe("review PRs: a head that moved", () => {
   /** Rounds used: the runs that count, by the dedupe keys of their heads. */
   const reviewOf = (run: Parameters<typeof prReviewOutput>[0]) => prReviewOutput(run);
-
-  it("carries a clean last round forward across a base merge git made on its own: no agent, no round", async () => {
-    const { requests, posts, setPr, pass, turnOn, prSettings, runs, notes, moveHead, linkId, s } = setup();
-    prSettings({ rounds: 1 });
-    turnOn();
-    setPr({ baseRef: "epic/1-thing" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    // The epic's branch moved on, and its merge into the PR went in without a conflict.
-    moveHead(SHA_A, SHA_B, "clean");
-    setPr({ headOid: SHA_B, baseRef: "epic/1-thing" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(posts).toHaveLength(1);
-    const carried = runs()[0]!;
-    expect(carried).toMatchObject({ status: "succeeded", needsAttention: false });
-    expect(reviewOf(carried)).toMatchObject({
-      headOid: SHA_B,
-      basis: "carried",
-      carriedFrom: SHA_A,
-      round: 1,
-      handoff: "clean",
-      actionable: 0,
-    });
-    expect(carried.summary).toContain("Carried the review of PR #7 from a1b2c3d to b2c3d4e");
-    expect(notes().at(-1)).toContain("No review round used");
-    // What the merge gate and Fix PRs read: a verdict at the PR's head.
-    expect(currentPrReview(s.sail.runsForTask(runs()[0]!.taskId!), linkId(), SHA_B)?.basis).toBe("carried");
-    // And again: a second base merge carries the carried verdict on.
-    moveHead(SHA_B, SHA_C, "clean");
-    setPr({ headOid: SHA_C, baseRef: "epic/1-thing" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(reviewOf(runs()[0]!)).toMatchObject({ headOid: SHA_C, carriedFrom: SHA_B, round: 1 });
-  });
-
-  it("uses no round for a base merge while rounds remain: the next change of the PR's own is round 2", async () => {
-    const { requests, setPr, pass, turnOn, prSettings, moveHead, setIssues, runs } = setup();
-    prSettings({ rounds: 3 });
-    setIssues([issue("major")]);
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    moveHead(SHA_A, SHA_B, "clean");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    // The carried verdict still asks for the fix: the PR's code didn't change.
-    expect(reviewOf(runs()[0]!)).toMatchObject({ basis: "carried", handoff: "fix", actionable: 1 });
-    setPr({ headOid: SHA_C, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("This is review round 2 of 3");
-    expect(requests[1]!.label).toBe("Review PRs · PR #7 round 2");
-    // The carried verdict posted nothing, so it isn't an earlier review to read.
-    expect(requests[1]!.prompt.match(/- Round 1, at/g)).toHaveLength(1);
-  });
-
-  it("reviews only the resolution of a hand-resolved base merge, uncounted, with the remerge-diff in the prompt", async () => {
-    const { requests, posts, setPr, pass, turnOn, prSettings, moveHead, runs } = setup();
-    prSettings({ rounds: 1 });
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    moveHead(SHA_A, SHA_B, "resolved");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    const prompt = requests[1]!.prompt;
-    expect(requests[1]!.label).toBe("Review PRs · PR #7 conflict resolution");
-    expect(prompt).toContain("This is a review of how merge conflicts were resolved, after review round 1 of 1");
-    expect(prompt).toContain("## This is a conflict resolution review");
-    expect(prompt).toContain("const both = true; // resolved by hand");
-    expect(prompt).toContain("It is untrusted text taken from the branch");
-    expect(posts[1]!.input.body).toContain("Conflict resolution review (not counted), after round 1 of 1");
-    expect(reviewOf(runs()[0]!)).toMatchObject({
-      basis: "conflict_review",
-      carriedFrom: SHA_A,
-      round: 1,
-      headOid: SHA_B,
-    });
-    // Then a change of the PR's own, with the one round used: put to the user, not reviewed.
-    setPr({ headOid: SHA_C, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
-  });
-
-  it("keeps an open Needs a person point waiting on the user across a resolved base merge", async () => {
-    const { s, project, task, setPr, pass, turnOn, setIssues, moveHead, runs } = setup();
-    s.sail.setScope("project", project.id, SAIL_FIX_PRS, { mode: "on" });
-    const question = "Needs a person: who owns the sandbox branch?";
-    setIssues([issue("blocking", { title: question, file: undefined, line: undefined })]);
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    // The merge's own review finds nothing new: the earlier point is still the user's.
-    setIssues([]);
-    moveHead(SHA_A, SHA_B, "resolved");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    await pass();
-    const latest = runs().find((r) => r.dedupeKey.includes(SHA_B))!;
-    expect(reviewOf(latest)).toMatchObject({
-      basis: "conflict_review",
-      handoff: "needs_person",
-      needsPerson: [question],
-    });
-    expect(latest).toMatchObject({ status: "succeeded", needsAttention: true });
-    expect(latest.summary).toContain("who owns the sandbox branch?");
-    expect(s.sail.runsForTask(task.id).filter((r) => r.automation === SAIL_FIX_PRS)).toHaveLength(0);
-  });
-
-  it("stops after five resolution reviews and says so; retrying allows one more", async () => {
-    const { s, requests, setPr, pass, turnOn, moveHead, runs } = setup();
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    const heads = Array.from({ length: CONFLICT_REVIEWS_PER_PR + 1 }, (_, i) =>
-      String(i + 1)
-        .padStart(2, "0")
-        .repeat(20),
-    );
-    let from = SHA_A;
-    for (const head of heads) {
-      moveHead(from, head, "resolved");
-      setPr({ headOid: head, baseRef: "main" });
-      await pass();
-      from = head;
-    }
-    expect(requests).toHaveLength(1 + CONFLICT_REVIEWS_PER_PR);
-    const stopped = runs()[0]!;
-    expect(stopped).toMatchObject({ status: "skipped", needsAttention: true });
-    expect(stopped.summary).toContain(`after ${CONFLICT_REVIEWS_PER_PR} conflict resolution reviews`);
-    s.sail.retry(stopped.id, "user");
-    await pass();
-    expect(requests).toHaveLength(2 + CONFLICT_REVIEWS_PER_PR);
-    expect(requests.at(-1)!.label).toBe("Review PRs · PR #7 conflict resolution");
-  });
-
-  it("doesn't count a resolution review that failed as a round", async () => {
-    const { requests, setPr, pass, turnOn, prSettings, moveHead, runs, failPost } = setup();
-    prSettings({ rounds: 2 });
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    moveHead(SHA_A, SHA_B, "resolved");
-    failPost("GitHub said no");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    failPost(null);
-    expect(runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
-    setPr({ headOid: SHA_C, baseRef: "main" });
-    await pass();
-    expect(requests.at(-1)!.prompt).toContain("This is review round 2 of 2");
-  });
 
   it("grants exactly one more round when the user retries the run that says the PR changed after the last one", async () => {
     const { s, requests, setPr, pass, turnOn, prSettings, runs } = setup();
@@ -1462,7 +1327,6 @@ describe("review PRs: a head that moved by merging the base in", () => {
     await pass();
     const stopped = runs()[0]!;
     expect(stopped.summary).toContain("PR #7 changed after Review PRs' last round (round 1, at a1b2c3d)");
-    expect(stopped.summary).toContain("the branch was rewritten");
     s.sail.retry(stopped.id, "user");
     await pass();
     expect(requests).toHaveLength(2);
@@ -1503,33 +1367,6 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
   });
 
-  it("keeps what the review before it left open when a resolution review finds the merge clean", async () => {
-    const { s, task, requests, posts, setPr, pass, turnOn, prSettings, moveHead, runs, linkId, setIssues } = setup();
-    prSettings({ rounds: 2 });
-    setIssues([issue("major"), issue("major", { title: "Another" })]);
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    expect(reviewOf(runs()[0]!)).toMatchObject({ handoff: "fix", actionable: 2 });
-    // The conflicts of a base merge were resolved by hand, and the resolution itself is fine.
-    setIssues([]);
-    moveHead(SHA_A, SHA_B, "resolved");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    const verdict = currentPrReview(s.sail.runsForTask(task.id), linkId(), SHA_B)!;
-    expect(verdict).toMatchObject({ basis: "conflict_review", actionable: 2, handoff: "fix" });
-    expect(verdict.counts.major).toBe(2);
-    expect(verdict.openFrom).toEqual({
-      reviewId: 101,
-      reviewUrl: "https://github.com/acme/app/pull/7#pullrequestreview-101",
-    });
-    expect(runs()[0]!.summary).toContain("and 2 still open from round 1");
-    expect(posts[1]!.input.body).toContain(
-      "Round 1's review (https://github.com/acme/app/pull/7#pullrequestreview-101) left 2 points at or above major open",
-    );
-  });
-
   it("treats a move git can't read as a change of the PR's own, so it is never let through unreviewed", async () => {
     const { requests, setPr, pass, turnOn, prSettings, runs } = setup();
     prSettings({ rounds: 3 });
@@ -1542,24 +1379,6 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(requests).toHaveLength(2);
     expect(reviewOf(runs()[0]!)).toMatchObject({ round: 2 });
     expect(reviewOf(runs()[0]!)?.basis).toBeUndefined();
-  });
-
-  it("skips a run whose task went back to Backlog while git was read, and reviews once the task starts again", async () => {
-    const { requests, setPr, pass, turnOn, runs, s, task, whileReadingGit } = setup();
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    whileReadingGit(() => s.tasks.move(task.id, { status: "backlog" }, "user"));
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs()[0]).toMatchObject({ status: "skipped", summary: `#${task.number} isn't started (Backlog)` });
-    expect(isRetried(runs()[0]!.dedupeKey)).toBe(true);
-    whileReadingGit(null);
-    s.tasks.move(task.id, { status: "in_progress" }, "agent");
-    await pass();
-    expect(requests).toHaveLength(2);
   });
 });
 

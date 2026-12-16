@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
-import { MachineLocalBoards } from "./machineBoards.ts";
-import { ServerRole } from "./schemas.ts";
+import { AnyServerRole } from "./schemas.ts";
 import { SailLimitsOverride } from "./sailLimits.ts";
 import { TimeZone } from "./timeZone.ts";
 
@@ -99,11 +98,6 @@ export const MachineCapability = z.enum([
    * (ADR 0038). Without it a machine works for the board it was paired with only.
    */
   "boards",
-  /**
-   * `/fleet/boards*`: lists the boards on that machine's own computer and lets the server's owner make, rename,
-   * archive, restore and delete them there (ADR 0038).
-   */
-  "manageBoards",
   /** Sends its load and free slots with its heartbeat (ADR 0039). Without it a machine is never picked. */
   "goAhead",
 ]);
@@ -122,7 +116,7 @@ export const MachineDescriptor = z.object({
   name: z.string(),
   version: z.string(),
   protocolVersion: z.number().int().positive(),
-  role: ServerRole,
+  role: AnyServerRole,
   /** Capabilities this board doesn't know yet are dropped, not an error: a newer runner stays readable. */
   capabilities: z.array(z.string()).transform((list) => list.filter((c) => MachineCapability.safeParse(c).success)),
   /** Whether a board is paired with it. A runner serves one board, so a paired one refuses any other. */
@@ -604,8 +598,6 @@ export const Machine = z.object({
   worksHere: z.boolean(),
   /** The boards of the server it may work for, this one among them; null on a server with one board. */
   boards: z.array(MachineBoardState).nullable(),
-  /** The boards on the machine's own computer, as it last reported them; null until it has (ADR 0038). */
-  localBoards: MachineLocalBoards.nullable(),
 });
 export type Machine = z.infer<typeof Machine>;
 

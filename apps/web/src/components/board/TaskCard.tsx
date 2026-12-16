@@ -35,7 +35,7 @@ import { HandoffMenu } from "~/components/handoff/HandoffActions";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
-import { useInCloud, usePrefetchTaskDetail } from "~/state/queries";
+import { usePrefetchTaskDetail } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
 import { TaskProgressLine } from "./TaskProgress";
 
@@ -87,7 +87,6 @@ export const TaskCardContent = memo(function TaskCardContent({
     task,
     projects.find((p) => p.id === task.projectId),
     machines,
-    useInCloud(),
   );
   if (compact)
     return (

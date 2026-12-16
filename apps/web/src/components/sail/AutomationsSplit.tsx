@@ -87,7 +87,7 @@ import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
 import { useDeleteCustomAutomation, useExportCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
-import { useBoardClock, useInCloud, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
 import { useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
@@ -134,7 +134,6 @@ import { useWhere } from "./useWhere";
 import { ownSettingsLabel } from "./where.logic";
 import { PlacesSection } from "./PlacesSection";
 import { RequestNotice } from "./RequestNotice";
-import { RunsOnSection } from "./RunsOnSection";
 import { WhereItRuns } from "./WhereItRuns";
 
 const BUILTIN_ICONS: Record<string, LucideIcon> = {
@@ -498,7 +497,6 @@ function AutomationDetail({
   const off = !switchless && isOffEverywhere(reach);
   const mixed = !switchless && switchState(reach) === "mixed";
   const checkScript = hasCheckScript(custom);
-  const inCloud = useInCloud();
   // Its notice says why it is off.
   const waiting = custom ? awaitsFirstYes(custom) : false;
   const editCustom = (id: string) =>
@@ -651,11 +649,7 @@ function AutomationDetail({
         {switchless ? null : (
           <WhereItRuns automation={automation} everywhereMode={restoreMode(entry, lastRun !== undefined)} />
         )}
-        {inCloud ? (
-          <PlacesSection automation={automation} custom={custom ?? undefined} />
-        ) : custom?.trigger.kind === "schedule" ? (
-          <RunsOnSection custom={custom} />
-        ) : null}
+        <PlacesSection automation={automation} custom={custom ?? undefined} />
       </EditingControls>
       {automation.key === SAIL_ORCHESTRATE ? (
         <p className="px-3 text-xs text-muted-foreground sm:px-4">

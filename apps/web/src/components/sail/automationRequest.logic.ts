@@ -6,7 +6,7 @@ import {
   type AutomationRequest,
 } from "@repo/contracts";
 
-// What an agent asks for on a cloud board's automations, as its page shows it
+// What an agent asks for on the board's automations, as its page shows it
 // (docs/features/cortex.md#automations-agents-write).
 
 /** Where a yes has it run: a sentence, the projects with their machines, and what to know besides. */

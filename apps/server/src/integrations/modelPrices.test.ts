@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { MODEL_PRICES_AS_OF, type ModelPricesStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 import {
   createModelPriceService,
   LITELLM_PRICES_API_URL,
@@ -171,7 +172,8 @@ describe("model price service", () => {
 
 describe("model price routes", () => {
   it("report the status, refresh without the network in tests, and price task usage from the built-in table", async () => {
-    const { request } = createTestHarness();
+    const h = createTestHarness();
+    const { request } = h;
     const status = await (await request("/api/model-prices")).json();
     expect(status).toMatchObject({ source: "built_in", status: "unavailable", models: null });
     const refreshed = (await (
@@ -179,7 +181,11 @@ describe("model price routes", () => {
     ).json()) as ModelPricesStatus;
     expect(refreshed).toMatchObject({ status: "unavailable" });
     expect(refreshed.lastFailedAt).not.toBeNull();
-    await request("/api/settings", { method: "PATCH", json: { modelPriceFetch: false } });
+    // Settings are the owner's to change (publicGuard.ts).
+    const owner = await signInBrowser(h);
+    expect((await owner.request("/api/settings", { method: "PATCH", json: { modelPriceFetch: false } })).status).toBe(
+      200,
+    );
     expect(await (await request("/api/model-prices")).json()).toMatchObject({ status: "off" });
   });
 });

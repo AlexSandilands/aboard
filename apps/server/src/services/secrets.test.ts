@@ -40,8 +40,8 @@ describe("secrets", () => {
     expect(services.secrets.get("a")).toEqual({ state: "unreadable" });
   });
 
-  it("aren't kept by a board at home", () => {
-    expect(() => createTestHarness().services.secrets.set("a", "x")).toThrow("in the cloud");
+  it("aren't kept by a machine's own server", () => {
+    expect(() => createTestHarness({ role: "runner" }).services.secrets.set("a", "x")).toThrow("in the cloud");
   });
 
   it("stay out of a backup, and a private key out of the log", () => {

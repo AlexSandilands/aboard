@@ -224,18 +224,6 @@ describe("a runner's stores", () => {
     expect(unclear.isError).toBe(true);
     expect(unclear.text).toContain(mine.id);
     expect(unclear.text).toContain(theirs.id);
-    // A project of one board's store. The store keeps no task as held (ADR 0042), so its tools only read here what the
-    // store has: a list of the project's tasks shows which store answered.
-    const listed = async (projectId: string, at = "") => {
-      const res = await tool("list_tasks", { projectId }, at);
-      expect(res.isError).toBe(false);
-      return res.text;
-    };
-    expect(await listed(second!.projects.general().id)).toMatch(/Theirs[\s\S]*Only theirs|Only theirs[\s\S]*Theirs/);
-    expect(await listed(first!.projects.general().id)).not.toContain("Theirs");
-    expect(await listed(first!.projects.general().id)).toContain("Mine");
-    const project = second!.projects.create({ title: "Errands" });
-    expect((await tool("list_tasks", { projectId: project.id })).isError).toBe(false);
     // Several calls in one message may each be for another board, so a batch is refused rather than given to the first.
     const batch = await fetch(`${server.url}/mcp`, {
       method: "POST",
@@ -252,10 +240,6 @@ describe("a runner's stores", () => {
     expect(await batch.json()).toMatchObject({
       error: { code: -32600, message: expect.stringContaining("one tool call") },
     });
-    // At a store's own address, as its runs are given, nothing is routed: that board's alone.
-    const own = await tool("list_tasks", {}, "/b/work1234");
-    expect(own.text).toContain("Theirs");
-    expect(own.text).not.toContain("Mine");
     // The REST route of a task, as a script on the machine calls it: an id, or a number only one board has, is that
     // board's.
     const titleOf = async (ref: string) =>

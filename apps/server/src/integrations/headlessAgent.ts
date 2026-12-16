@@ -352,7 +352,7 @@ export interface AgentJob {
   onStdoutLine?: (line: string) => void;
   /** Added to the server's environment once the board's own variables are out, e.g. the push guard's (armPushGuard). */
   env?: Record<string, string>;
-  /** Ends the agent and what it started when aborted (a runner's standby Orchestrate, once the board is back). */
+  /** Ends the agent and what it started when aborted (the task was stopped). */
   signal?: AbortSignal;
 }
 

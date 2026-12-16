@@ -37,7 +37,7 @@ Vite can't stand in front of it: after a change to the web app, start the sandbo
 A Cortex has one owner, and `brandEnv("SIGN_IN")` says how they prove it. Each way is a provider in
 `integrations/signIn/`, of one of three kinds, and all of them end in the same place (`finish` in `http/routes/auth.ts`):
 the owner check, then this browser's device and session cookie, or an app's [confirm page](#connecting-an-app). So
-devices, the desktop app, connecting an app and moving a board work the same whichever it is. Why it is built this way is
+devices, the desktop app, connecting an app and moving the server work the same whichever it is. Why it is built this way is
 in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choice of providers,
 [ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md).
 
@@ -78,7 +78,7 @@ Host and Origin may name it `127.0.0.1`, `localhost` or `[::1]` at its port, as 
 
 Every caller on this computer is the owner, agents included, as on a board: whatever an agent starts counts as
 [approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
-desktop app's sign-in and a board move's allow page) takes a page of this server, as a board's Boards page does: a
+desktop app's sign-in and a server move's allow page) takes a page of this server, as a board's Boards page does: a
 request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
 it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
 (nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner. So `local` is only ever chosen,
@@ -659,17 +659,13 @@ Agents on this computer reach Cortex's MCP over loopback with no token, by [loca
 calls the runner instead reaches the same board: the runner asks Cortex over its connection for every call
 ([tools on a machine](fleet.md#tools-on-a-machine), ADR 0042), as every runner of a Cortex does.
 
-### Moving a board here or away
+### Bringing boards here
 
-A computer's board can be [moved](board-moves.md) to Cortex, and a board here moved to a computer, always started on the
-computer. The owner allows each move on `/auth/move`, which gives the computer a move key for that move alone; the move
-API under `/moves/<id>/` takes only that key. Projects keep their repository and lose their folder, moved tasks count as
-approved by the owner's move, and the new board starts with Sail paused. Cortex cancels a move not committed within the
-hour.
-
-A single project doesn't move between a computer and Cortex: it [moves to a new board](project-moves.md) of its server
-first, and that board moves. On Cortex a project moving to another board whose project has the same repository can only
-go into it, since Cortex keeps one project per repository.
+A single board doesn't move between servers. The old board server's boards are
+[brought in](board-moves.md#migrating-into-cortex) from its folder or a board file, and a board goes to another Cortex as
+a [board file](board-moves.md#board-files). A project [moves to another board](project-moves.md) of this server; on
+Cortex one moving to a board whose project has the same repository can only go into it, since Cortex keeps one project
+per repository.
 
 ### Moving the server
 
@@ -1090,8 +1086,8 @@ a machine, never both; General has neither.
   - a project on another board of this server has it (`GET /api/project-moves/repository?address=`, owner-only):
     **Move to <board>** opens the project move with that board chosen. On Cortex a move counts the noticed remote as the
     project's repository (`sameProject` in `projectMoves/plan.ts`), so its tasks must go into that project.
-- **A board moved to Cortex** keeps each such project as its folder on the computer's machine, when one of the
-  computer's runners is already one of Cortex's machines ([board moves](board-moves.md#what-fits-the-other-server)).
+- **A board brought into Cortex** keeps each such project as its folder on the computer's machine
+  ([Folders](board-moves.md#folders)).
 
 ## Decisions
 

@@ -5,6 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { SAIL_REVIEW_PRS } from "@repo/contracts";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -15,7 +16,7 @@ async function connect(h: Harness, name = "implementer") {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -28,6 +29,21 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { text, isError: result.isError === true };
 }
 
+/**
+ * On a Cortex a local review runs on the machine that holds the task (the implementer's, whose MCP calls its runner
+ * passes through): the task is approved and held by one.
+ */
+function holdOnMachine(h: Harness, taskId: string) {
+  const s = h.services;
+  const machine = s.fleet.add({
+    instanceId: crypto.randomUUID(),
+    name: "engine",
+    routes: [{ kind: "socket", deviceId: "device-engine" }],
+  });
+  asOwner(() => s.approvals.approve(taskId, s.tasks.summary(taskId).gate?.version ?? ""));
+  s.holds.place(taskId, machine.id, "user");
+}
+
 describe("local review loop over MCP", () => {
   let h: Harness;
   let agent: Client;
@@ -36,13 +52,14 @@ describe("local review loop over MCP", () => {
   beforeEach(async () => {
     h = createTestHarness();
     agent = await connect(h);
-    const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
     const task = h.services.tasks.create({
       projectId: project.id,
       title: "Add CSV export",
       plan: { phases: [{ title: "Build", steps: [{ title: "Export" }] }] },
     });
     taskRef = `#${task.number}`;
+    holdOnMachine(h, task.id);
     h.services.tasks.move(task.id, { status: "in_progress" }, "implementer");
   });
   afterEach(async () => {

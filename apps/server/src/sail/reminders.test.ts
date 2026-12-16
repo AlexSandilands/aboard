@@ -26,8 +26,8 @@ function setup() {
     log: { warn: () => {} },
   });
   engines.push(engine);
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const other = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+  const other = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
   const working = (title = "Working", projectId = project.id) => {
     const task = s.tasks.create({ projectId, title, plan });
     s.tasks.move(task.id, { status: "in_progress" }, "agent");

@@ -16,8 +16,8 @@ import {
 } from "@repo/contracts";
 
 // The machine's background service (docs/features/fleet.md#the-service), as the app sees it. When it runs the server the
-// app would (the local board, this computer's Cortex or the runner), the app uses that one and starts none of its own: a
-// second would fight it over the data dir.
+// app would (this computer's Cortex or the runner), the app uses that one and starts none of its own: a second would
+// fight it over the data dir.
 
 export interface ServiceFiles {
   env: NodeJS.ProcessEnv;

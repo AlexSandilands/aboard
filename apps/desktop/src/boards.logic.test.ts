@@ -1,22 +1,18 @@
-import { BRAND, type DesktopBoardGroup } from "@repo/contracts";
+import { BRAND, type DesktopBoardList } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   boardPageUrl,
   choiceOfUrl,
-  originFor,
   cortexAuthPage,
   fromBoardOnScreen,
-  groupNote,
   healthVerdict,
-  mcpAddress,
   isShown,
+  listNote,
   listedBoards,
   notACortex,
   resolveChoice,
   shownName,
 } from "./boards.logic.ts";
-
-const origins = { local: "http://127.0.0.1:4317", cortex: "https://cortex.example.com" };
 
 const board = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -34,12 +30,7 @@ const board = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const group = (boards: DesktopBoardGroup["boards"], server: "local" | "cortex" = "cortex"): DesktopBoardGroup => ({
-  server,
-  status: "ok",
-  boards,
-  error: null,
-});
+const list = (boards: DesktopBoardList["boards"]): DesktopBoardList => ({ status: "ok", boards, error: null });
 
 describe("board pages", () => {
   it("opens a server's default board at its start page and the others under /b/<id>/", () => {
@@ -47,22 +38,21 @@ describe("board pages", () => {
     expect(boardPageUrl("https://cortex.example.com", "k3f9x2ab")).toBe("https://cortex.example.com/b/k3f9x2ab/");
   });
 
-  it("tells which board a page of the window is", () => {
-    expect(choiceOfUrl("http://127.0.0.1:4317/?task=12", origins)).toEqual({ server: "local", board: null });
-    expect(choiceOfUrl("https://cortex.example.com/b/k3f9x2ab/settings", origins)).toEqual({
-      server: "cortex",
+  it("tells which of Cortex's boards a page of the window is", () => {
+    const cortex = "https://cortex.example.com";
+    expect(choiceOfUrl("https://cortex.example.com/?task=12", cortex)).toEqual({ board: null });
+    expect(choiceOfUrl("https://cortex.example.com/b/k3f9x2ab/settings", cortex)).toEqual({
       board: "k3f9x2ab",
     });
-    expect(choiceOfUrl("https://elsewhere.example.com/b/k3f9x2ab/", origins)).toBeNull();
-    expect(choiceOfUrl("data:text/html,hi", origins)).toBeNull();
-    expect(choiceOfUrl("https://cortex.example.com/", { ...origins, cortex: null })).toBeNull();
+    expect(choiceOfUrl("https://elsewhere.example.com/b/k3f9x2ab/", cortex)).toBeNull();
+    expect(choiceOfUrl("data:text/html,hi", cortex)).toBeNull();
+    expect(choiceOfUrl("https://cortex.example.com/", null)).toBeNull();
   });
 
-  it("has only Cortex's once a Cortex was chosen, even when it is on this computer", () => {
-    const one = { local: null, cortex: "http://127.0.0.1:4319" };
-    expect(choiceOfUrl("http://127.0.0.1:4319/b/k3f9x2ab/", one)).toEqual({ server: "cortex", board: "k3f9x2ab" });
-    expect(choiceOfUrl("http://127.0.0.1:4317/", one)).toBeNull();
-    expect(originFor("local", one)).toBeNull();
+  it("knows a board server of an older version on this computer is no page of Cortex's", () => {
+    const cortex = "http://127.0.0.1:4319";
+    expect(choiceOfUrl("http://127.0.0.1:4319/b/k3f9x2ab/", cortex)).toEqual({ board: "k3f9x2ab" });
+    expect(choiceOfUrl("http://127.0.0.1:4317/", cortex)).toBeNull();
   });
 });
 
@@ -94,7 +84,7 @@ describe("the list", () => {
   });
 
   it("keeps a board that was renamed or archived while shown, and falls back when it is gone", () => {
-    const choice = { server: "cortex" as const, board: "bbbbbbbb" };
+    const choice = { board: "bbbbbbbb" };
     const listed = listedBoards(
       {
         boards: [board("aaaaaaaa", { isDefault: true }), board("bbbbbbbb", { name: "Renamed", state: "archived" })],
@@ -103,17 +93,14 @@ describe("the list", () => {
       },
       "bbbbbbbb",
     )!;
-    expect(resolveChoice(choice, group(listed))).toEqual(choice);
-    expect(shownName(choice, [group(listed)])).toBe("Renamed");
+    expect(resolveChoice(choice, list(listed))).toEqual(choice);
+    expect(shownName(choice, list(listed))).toBe("Renamed");
     // Deleted meanwhile.
-    expect(resolveChoice(choice, group(listed.slice(0, 1)))).toEqual({ server: "cortex", board: null });
-    // A server that couldn't be read says nothing of it.
-    expect(resolveChoice(choice, { ...group([]), status: "unreachable" })).toEqual(choice);
-    // The default board is its server's start page.
-    expect(resolveChoice({ server: "cortex", board: "aaaaaaaa" }, group(listed))).toEqual({
-      server: "cortex",
-      board: null,
-    });
+    expect(resolveChoice(choice, list(listed.slice(0, 1)))).toEqual({ board: null });
+    // A list that couldn't be read says nothing of it.
+    expect(resolveChoice(choice, { ...list([]), status: "unreachable" })).toEqual(choice);
+    // The default board is Cortex's start page.
+    expect(resolveChoice({ board: "aaaaaaaa" }, list(listed))).toEqual({ board: null });
   });
 
   it("marks the board on screen, a null choice being the default", () => {
@@ -121,17 +108,15 @@ describe("the list", () => {
       { boards: [board("aaaaaaaa", { isDefault: true }), board("bbbbbbbb")], current: "aaaaaaaa", canManage: true },
       null,
     )!;
-    expect(isShown({ server: "local", board: null }, "local", first!)).toBe(true);
-    expect(isShown({ server: "local", board: null }, "cortex", first!)).toBe(false);
-    expect(isShown({ server: "local", board: "bbbbbbbb" }, "local", second!)).toBe(true);
-    expect(isShown({ server: "local", board: "bbbbbbbb" }, "local", first!)).toBe(false);
+    expect(isShown({ board: null }, first!)).toBe(true);
+    expect(isShown({ board: "bbbbbbbb" }, second!)).toBe(true);
+    expect(isShown({ board: "bbbbbbbb" }, first!)).toBe(false);
   });
 
-  it("says why a group lists nothing", () => {
-    expect(groupNote(group([]))).toBe("No boards");
-    expect(groupNote({ ...group([]), status: "signed-out" })).toBe("Not signed in");
-    expect(groupNote({ ...group([]), status: "unreachable" })).toBe("Can't be reached");
-    expect(groupNote({ ...group([]), status: "stopped" })).toBe("Server not running");
+  it("says why the list has nothing", () => {
+    expect(listNote(list([]))).toBe("No boards");
+    expect(listNote({ ...list([]), status: "signed-out" })).toBe("Not signed in");
+    expect(listNote({ ...list([]), status: "unreachable" })).toBe("Can't be reached");
   });
 });
 
@@ -173,20 +158,5 @@ describe("Cortex's sign-in pages in the window", () => {
     expect(cortexAuthPage(`${cortex}/b/k3f9x2ab/`, cortex, true)).toBeNull();
     expect(cortexAuthPage("http://127.0.0.1:4317/auth", cortex, true)).toBeNull();
     expect(cortexAuthPage(`${cortex}/auth`, null, true)).toBeNull();
-  });
-});
-
-describe("Copy MCP URL", () => {
-  const servers = { localApi: "http://127.0.0.1:4317", token: "s3cret", cortex: "https://cortex.example.com" };
-  it("gives the address of the server whose board is on screen", () => {
-    expect(mcpAddress("local", servers)).toBe("http://127.0.0.1:4317/mcp?token=s3cret");
-    expect(mcpAddress("local", { ...servers, token: null })).toBe("http://127.0.0.1:4317/mcp");
-    expect(mcpAddress("cortex", servers)).toBe("https://cortex.example.com/mcp");
-  });
-
-  it("never puts this computer's token on Cortex's, and has none for a server that isn't there", () => {
-    expect(mcpAddress("cortex", servers)).not.toContain("s3cret");
-    expect(mcpAddress("local", { ...servers, localApi: null })).toBeNull();
-    expect(mcpAddress("cortex", { ...servers, cortex: null })).toBeNull();
   });
 });

@@ -27,7 +27,7 @@ import { ApiError } from "~/lib/api";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
 import { useReadOnly } from "~/state/connection";
-import { useBoard, useInCloud, useSailRuns, useTaskDetail } from "~/state/queries";
+import { useBoard, useSailRuns, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
 import { usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
@@ -388,8 +388,7 @@ function TaskPanelBody({
   // is always in view. Narrower, one column in the panel's saved order, as the docked panel has it.
   const wide = useWiderThan(rootRef, TWO_COLUMNS_FROM, inWindow);
   const hasSailRuns = (useSailRuns({ taskId: task.id }).data?.length ?? 0) > 0;
-  const inCloud = useInCloud();
-  const exclude = SECTION_IDS.filter((id) => !sectionApplies(id, task, { hasSailRuns, inCloud }));
+  const exclude = SECTION_IDS.filter((id) => !sectionApplies(id, task, { hasSailRuns }));
   const showSideNav = useTaskPanelPrefs((s) => s.showSideNav);
   const mainRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);

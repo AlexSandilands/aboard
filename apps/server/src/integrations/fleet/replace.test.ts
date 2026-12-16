@@ -5,8 +5,10 @@ import { join } from "node:path";
 import type { FleetResponse, LogbookEntry, Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import type { createTestHarness } from "../../test/harness.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { createGitFixture } from "../../test/gitRepo.ts";
+import { asOwner, signInBrowser } from "../../test/signIn.ts";
 import { defaultRunGit } from "../backup.ts";
 
 // A wiped machine's new install in its place (docs/features/fleet.md#replacing-a-machine), with real git: "engine" was
@@ -19,6 +21,9 @@ afterEach(() => {
 });
 
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+/** The machines' credentials, beside the tests' own and the owner's browser. */
+const runnerDevices = (services: ReturnType<typeof createTestHarness>["services"]) =>
+  services.devices.list().filter((d) => d.kind === "runner");
 const typed = (events: readonly LogbookEntry[], type: string) =>
   events.filter((e) => e.type === type).map((e) => e.payload);
 
@@ -36,7 +41,6 @@ async function setup() {
   mkdirSync(worktrees);
   const quiet = { sailGit: defaultRunGit, log: { warn: () => {} } };
   const pair = await createBoardAndRunner({
-    remotes: { "/work/app": "git@github.com:acme/app.git" },
     autoSetUp: false,
     runnerWorktreesDir: worktrees,
     runner: quiet,
@@ -48,14 +52,11 @@ async function setup() {
     worktreesDir: join(repo.root, "fresh-worktrees"),
     integrations: quiet,
   });
-  const project = services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-  const copied = {
-    id: project.id,
-    title: "App",
-    remote: "github.com/acme/app",
-    remoteUrl: "git@github.com:acme/app.git",
-  };
+  const remote = "github.com/acme/app";
+  const project = services.projects.create({ title: "App", repository: remote });
+  const copied = { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` };
   engine.services.workingCopies.setCheckout(copied, engineRepo);
+  await board.integrations.fleet.check(machine.id);
 
   /** The credential the machine connects with. */
   const deviceOf = (id: string) => {
@@ -65,8 +66,8 @@ async function setup() {
   };
   const devices = { engine: deviceOf(machine.id), fresh: deviceOf(fresh.machine.id) };
 
-  const add = (title: string) => services.tasks.create({ projectId: project.id, title, plan: PLAN });
-  const handOver = (id: string) => board.integrations.fleetSync.handOver(id, machine.id, "user");
+  const add = (title: string) => asOwner(() => services.tasks.create({ projectId: project.id, title, plan: PLAN }));
+  const handOver = (id: string) => asOwner(() => board.integrations.fleetSync.handOver(id, machine.id, "user"));
   /** A task at work on engine: the work came with it, so nothing of it is kept there but its worktree (ADR 0042). */
   const startOnEngine = async (title: string) => {
     const task = add(title);
@@ -78,11 +79,12 @@ async function setup() {
     await link(false);
     services.disconnects.disconnected(machine.id);
   };
+  // A change to the Fleet is the owner's, from a browser.
+  const owner = await signInBrowser(board);
   const replaceWith = (with_: Machine | { id: string; instanceId: string }) =>
-    board.request(`/api/fleet/${machine.id}/replace`, {
+    owner.request(`/api/fleet/${machine.id}/replace`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ machineId: with_.id, instanceId: with_.instanceId }),
+      json: { machineId: with_.id, instanceId: with_.instanceId },
     });
   const refused = async () => {
     const res = await replaceWith(fresh.machine);
@@ -94,7 +96,11 @@ async function setup() {
     expect(res.status).toBe(200);
     return (await res.json()) as Machine;
   };
-  const setUpOnFresh = () => fresh.app.services.workingCopies.setCheckout(copied, freshRepo);
+  /** Sets the project up on the new install, and has the board look at it again. */
+  const setUpOnFresh = async () => {
+    fresh.app.services.workingCopies.setCheckout(copied, freshRepo);
+    await board.integrations.fleet.check(fresh.machine.id);
+  };
   const detail = (id: string) => services.tasks.detail(id);
   const card = async (id: string) =>
     ((await (await board.request("/api/fleet")).json()) as FleetResponse).machines.find((m) => m.id === id)!;
@@ -127,6 +133,8 @@ describe("replacing a machine", () => {
     services.projects.update(t.project.id, { runOn: machine.id });
     const chosen = t.add("Chosen");
     services.tasks.setRunOn(chosen.id, machine.id, "user");
+    // A task is set to run only on a machine with its project set up.
+    await t.setUpOnFresh();
     const forFresh = t.add("For the new one");
     services.tasks.setRunOn(forFresh.id, fresh.machine.id, "user");
     const limits = services.sail.machineLimits(machine.id);
@@ -149,7 +157,7 @@ describe("replacing a machine", () => {
 
     // The old install's credential is gone, and the new one's goes by the name.
     expect(services.devices.active(t.devices.engine)).toBe(false);
-    expect(services.devices.list().map((d) => [d.id, d.name])).toEqual([[t.devices.fresh, "Big engine"]]);
+    expect(runnerDevices(services).map((d) => [d.id, d.name])).toEqual([[t.devices.fresh, "Big engine"]]);
     await t.board.integrations.fleet.check(machine.id);
     expect((await t.card(machine.id)).connection).toBe("connected");
   });
@@ -163,18 +171,17 @@ describe("replacing a machine", () => {
     await t.wipe();
     expect((await t.card(fresh.machine.id)).replaces).toEqual({ id: machine.id, name: "engine", refusal: null });
 
-    t.setUpOnFresh();
-    await t.board.integrations.fleet.check(fresh.machine.id);
+    await t.setUpOnFresh();
     const own = t.add("Its own");
-    await t.board.integrations.fleetSync.handOver(own.id, fresh.machine.id, "user");
+    await asOwner(() => t.board.integrations.fleetSync.handOver(own.id, fresh.machine.id, "user"));
     expect(await t.refused()).toBe(`engine 2 has tasks of its own: #${own.number}. Take them back to the board first.`);
-    await t.board.integrations.fleetSync.release(own.id, {}, "user");
+    await asOwner(() => t.board.integrations.fleetSync.release(own.id, {}, "user"));
 
     expect((await t.replaceWith({ id: fresh.machine.id, instanceId: randomUUID() })).status).toBe(409);
     expect((await t.replaceWith({ id: "nobody", instanceId: randomUUID() })).status).toBe(404);
     // Nothing of any refusal stuck.
     expect(services.fleet.list()).toHaveLength(2);
-    expect(services.devices.list()).toHaveLength(2);
+    expect(runnerDevices(services)).toHaveLength(2);
     await t.replace();
   });
 

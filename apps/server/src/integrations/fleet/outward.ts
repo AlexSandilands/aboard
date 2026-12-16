@@ -72,8 +72,6 @@ export interface OutwardDeps {
   file: ConnectionFile;
   /** Answers a call of the board's as the runner's own app does, marked as coming from `pairing` (guard.ts). */
   serve: (request: Request, pairing: MachinePairing) => Promise<Response>;
-  /** Why this machine may not work for `board`, in a sentence (it is paired with another); null when it may. */
-  refuse: (board: PairedBoard) => string | null;
   resolve?: (hostname: string) => Promise<string[]>;
   retryDelay?: (failures: number) => number;
   fileCheckMs?: number;
@@ -231,12 +229,6 @@ export function createOutward(deps: OutwardDeps): Outward {
           settleAsk(ws, head, body);
         } else if (head.type === "welcome") {
           if (mine !== generation) return ws.terminate();
-          const why = deps.refuse(head.board);
-          if (why !== null) {
-            refusal = why;
-            ws.close(1000);
-            return;
-          }
           pairing = pairingWith(head.board);
           welcomed(to, head.board, head.protocolVersion, head.asks === true);
           if (head.asks === true) asker = { ws, lastId: 0, waiting: new Map() };
@@ -327,8 +319,6 @@ export function createOutward(deps: OutwardDeps): Outward {
     retryAt = null;
     const startedAt = Date.now();
     try {
-      const why = deps.refuse(to.board);
-      if (why !== null) throw new RefusedError(why);
       const origins = await safeBoardAddresses(to.url, deps.resolve);
       for (const [i, origin] of origins.entries()) {
         if (mine !== generation) return;

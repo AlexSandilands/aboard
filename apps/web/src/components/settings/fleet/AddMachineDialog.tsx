@@ -18,13 +18,11 @@ import { JoinMachinePart } from "./JoinMachinePart";
  */
 export function AddMachineDialog({
   data,
-  inCloud,
   join,
   onByHand,
   onClose,
 }: {
   data: FleetResponse;
-  inCloud: boolean;
   join: JoinCode;
   /** Makes a credential for a script instead of the code. Only the Devices page offers it. */
   onByHand?: () => void;
@@ -41,7 +39,7 @@ export function AddMachineDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">
-          <JoinMachinePart data={data} inCloud={inCloud} join={join} onClose={onClose} />
+          <JoinMachinePart data={data} join={join} onClose={onClose} />
           {onByHand && !join.status?.machine ? (
             <p className="text-xs text-muted-foreground">
               Setting it up with a script?{" "}

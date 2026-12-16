@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 
 function setup() {
   const h = createTestHarness();
-  const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const other = h.services.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+  const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+  const other = h.services.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
   h.services.settings.update({ ticketSystems: [TEST_JIRA] });
   return { ...h, s: h.services, project, other };
 }
@@ -239,9 +240,10 @@ describe("creating a task from a template", () => {
       () => s.tasks.create({ projectId: project.id, template: "Bug", title: "E", kind: "epic" }),
       "VALIDATION",
     );
-    expectCode(() => s.tasks.create({ projectId: project.id, template: "Bug", sourceUrl: "ABC-1" }), "VALIDATION");
+    const issue = "https://github.com/acme/alpha/issues/1";
+    expectCode(() => s.tasks.create({ projectId: project.id, template: "Bug", sourceUrl: issue }), "VALIDATION");
     const plain = s.templates.create({ name: "Plain", description: "Text", labels: ["x"] });
-    const imported = s.tasks.create({ projectId: project.id, template: plain.id, sourceUrl: "ABC-1" });
+    const imported = s.tasks.create({ projectId: project.id, template: plain.id, sourceUrl: issue });
     expect(imported).toMatchObject({ description: null, labels: ["x"] });
   });
 
@@ -272,8 +274,12 @@ describe("creating a task from a template", () => {
 });
 
 describe("template routes", () => {
-  it("lists, creates, updates, duplicates and deletes", async () => {
-    const { request, project } = setup();
+  it("lists, creates, updates, duplicates and deletes, at the owner's browser", async () => {
+    const h = setup();
+    const { project } = h;
+    // A template decides what a task is started with, so only the owner changes them.
+    expect((await h.request("/api/templates", { method: "POST", json: { name: "Chore" } })).status).toBe(403);
+    const { request } = await signInBrowser(h);
     const listed = (await (await request("/api/templates")).json()) as Array<{ name: string }>;
     expect(listed.map((t) => t.name)).toEqual(["Bug", "Feature", "Spike"]);
 

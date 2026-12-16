@@ -81,9 +81,8 @@ export function movedRestoreWarning(moved: BoardMove): string {
     : `This board moved to ${moved.to}. Turned back on, it carries on from where it was when it moved, and changes on either copy don't reach the other. Sail starts paused.`;
 }
 
-/** Where its files are: on this computer, or on the cloud server at `host`. */
-export const boardPlace = (cloudHost: string | null): string =>
-  cloudHost ? `Stored on ${cloudHost}, in` : "Stored in";
+/** Where its files are: on the server at `host`. */
+export const boardPlace = (host: string): string => `Stored on ${host}, in`;
 
 /** What can be done with a board, for whoever may manage them. */
 export interface BoardActions {
@@ -99,8 +98,7 @@ export interface BoardActions {
 export function boardActions(board: ListedBoard, { boards, current, canManage }: BoardList): BoardActions {
   const others = boards.some(({ id, state }) => id !== board.id && state !== "archived");
   const archived = board.state === "archived";
-  // One that is leaving isn't deleted while the move may still need it. Turning it back on stops the move (the server
-  // refuses while the move is being finished), and is the way out when a move ended without settling with Cortex.
+  // One that is leaving isn't deleted while the server's move may still need it.
   const moving = board.moved?.state === "moving";
   return {
     open: board.id !== current && board.error === null,
@@ -111,10 +109,10 @@ export function boardActions(board: ListedBoard, { boards, current, canManage }:
   };
 }
 
-/** What deleting a board takes along, asked before it is done. `bucket` is whether a cloud server copies its boards to one. */
+/** What deleting a board takes along, asked before it is done. `bucket` is whether the server copies its boards to one. */
 export function deleteText(
   { taskCount }: Pick<ListedBoard, "taskCount">,
-  { inCloud, bucket, elsewhere = false }: { inCloud: boolean; bucket: boolean; elsewhere?: boolean },
+  { bucket, elsewhere = false }: { bucket: boolean; elsewhere?: boolean },
 ): string {
   const tasks =
     taskCount === null
@@ -127,10 +125,8 @@ export function deleteText(
   const backups = bucket
     ? "The bucket keeps its copy for seven more days, and a GitHub backup stays where it is."
     : "A backup you made of it stays where it is.";
-  // A cloud server runs nothing itself, so it has no worktrees.
-  const along = inCloud
-    ? "the history, images and settings"
-    : "the history, images, settings and the worktrees in its folder";
+  // The server runs nothing itself, so it has no worktrees.
+  const along = "the history, images and settings";
   // Machines are the server's (ADR 0038): they stay, for its other boards. Those of a board on another computer are that
   // server's to settle.
   const machines = elsewhere

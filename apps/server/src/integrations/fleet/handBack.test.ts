@@ -23,13 +23,19 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
   const pair = await createBoardAndRunner(options);
   stops.push(pair.stop);
   const { board, machine } = pair;
-  const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-  const task = board.services.tasks.create({
-    projectId: project.id,
-    title: "Ship the thing",
-    plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-  });
-  await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+  const remote = "github.com/acme/app";
+  const project = board.services.projects.create({ title: "App", repository: remote });
+  // The user chooses the project's folder on the machine first (ADR 0019).
+  await pair.setUpFor({ id: project.id, title: "App", remote, remoteUrl: `https://${remote}` });
+  await board.integrations.fleet.check(machine.id);
+  const task = asOwner(() =>
+    board.services.tasks.create({
+      projectId: project.id,
+      title: "Ship the thing",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    }),
+  );
+  await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
   const handBack = () => board.integrations.fleetSync.handBackFinished(machine.id);
   // The machine keeps no copy (ADR 0042): a hand-back is the board telling it to clean up after the task.
   const cleans = () => pair.net.sent.filter((r) => r.path === `/fleet/tasks/${task.id}/clean`);

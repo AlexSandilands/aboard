@@ -21,11 +21,11 @@ function setup() {
   const s = h.services;
   const alpha = s.projects.create({
     title: "Alpha",
-    workspaceRoot: "/work/alpha",
+    repository: "github.com/acme/alpha",
   });
   const beta = s.projects.create({
     title: "Beta",
-    workspaceRoot: "/work/beta",
+    repository: "github.com/acme/beta",
   });
   const task = (projectId: string, title: string) => s.tasks.create({ projectId, title, plan });
   const clock = (when: Date) => vi.setSystemTime(when);
@@ -58,13 +58,20 @@ function setup() {
     });
   };
   const week = () => s.logbook.between(at(12, 0), at(19, 0));
-  return { ...h, s, alpha, beta, task, clock, run, week };
+  // On Cortex a task is reviewed on the machine that holds it (ADR 0042).
+  let machine: { id: string } | null = null;
+  const held = (taskId: string) => {
+    machine ??= s.fleet.add({ instanceId: "engine-1", name: "engine", routes: [{ kind: "socket", deviceId: "d" }] });
+    createRepos(h.db).holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
+  };
+  return { ...h, s, alpha, beta, task, clock, run, week, held };
 }
 
 describe("logbook.between", () => {
   it("reports a finished task's time in each status, review rounds, and blocked or skipped steps", () => {
-    const { s, alpha, task, clock, run, week } = setup();
+    const { s, alpha, task, clock, run, week, held } = setup();
     const t = task(alpha.id, "Add exports");
+    held(t.id);
     clock(at(12, 10));
     s.tasks.move(t.id, { status: "in_progress" }, "agent");
     const [stepA, stepB] = s.tasks.detail(t.id).phases[0]!.steps;
@@ -160,9 +167,11 @@ describe("logbook.between", () => {
   });
 
   it("limits everything to the project asked for", () => {
-    const { s, alpha, beta, task, clock, run } = setup();
+    const { s, alpha, beta, task, clock, run, held } = setup();
     const a = task(alpha.id, "In alpha");
     const b = task(beta.id, "In beta");
+    held(a.id);
+    held(b.id);
     clock(at(13));
     for (const t of [a, b]) {
       s.tasks.move(t.id, { status: "done" }, "agent");
@@ -267,8 +276,9 @@ describe("logbook.between", () => {
   });
 
   it("groups findings by severity and area, and keeps PR review verdicts apart", () => {
-    const { s, alpha, task, clock, run, week } = setup();
+    const { s, alpha, task, clock, run, week, held } = setup();
     const t = task(alpha.id, "Reviewed");
+    held(t.id);
     clock(at(13));
     s.reviews.submit(
       t.id,
@@ -320,8 +330,9 @@ describe("logbook.between", () => {
   });
 
   it("reports findings submitted in the window for a round opened before it", () => {
-    const { s, alpha, task, clock, week } = setup();
+    const { s, alpha, task, clock, week, held } = setup();
     const t = task(alpha.id, "Slow review");
+    held(t.id);
     clock(at(11, 23, 50));
     s.reviews.openRound(t.id, { trigger: "manual", actor: "agent" });
     clock(at(12, 0, 20));
@@ -403,9 +414,10 @@ describe("logbook.between", () => {
   });
 
   it("cuts each section to its cap and says how many more", () => {
-    const { s, alpha, task, clock, run } = setup();
+    const { s, alpha, task, clock, run, held } = setup();
     clock(at(13));
     const tasks = Array.from({ length: LOGBOOK_CAPS.finished + 3 }, (_, i) => task(alpha.id, `Done ${i}`));
+    held(tasks[0]!.id);
     for (const [i, t] of tasks.entries()) {
       s.tasks.move(t.id, { status: "done" }, "agent");
       s.tasks.addNote(t.id, `note ${i}`, "agent");

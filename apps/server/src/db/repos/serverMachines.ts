@@ -145,18 +145,6 @@ export function createServerMachinesRepo(sql: Sql) {
     forgetBoard(boardId: string): void {
       sql.run("DELETE FROM machine_boards WHERE board_id = ?", boardId);
     },
-
-    /** The boards on the machine's own computer as it last reported them, as JSON, and when; null before any report. */
-    boardsReport(machineId: string): { json: unknown; at: string } | null {
-      const row = sql.get<{ boards_json: string | null; boards_at: string | null }>(
-        "SELECT boards_json, boards_at FROM machines WHERE id = ?",
-        machineId,
-      );
-      return row?.boards_json && row.boards_at ? { json: parseJson(row.boards_json), at: row.boards_at } : null;
-    },
-    setBoardsReport(machineId: string, report: unknown, at: string): void {
-      sql.run("UPDATE machines SET boards_json = ?, boards_at = ? WHERE id = ?", JSON.stringify(report), at, machineId);
-    },
   };
 }
 export type ServerMachinesRepo = ReturnType<typeof createServerMachinesRepo>;

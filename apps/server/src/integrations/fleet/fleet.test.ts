@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AppError } from "../../errors.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { machineLine } from "../../test/machineSocket.ts";
+import { signInBrowser } from "../../test/signIn.ts";
 import type { ProbeResult } from "./logins.ts";
 
 // A board and a runner, each the real app on its own in-memory database. The runner joins the board as a machine
@@ -247,12 +248,14 @@ describe("the Fleet API", () => {
     expect(list).toMatchObject({ machines: [{ id }], releaseAvailable: false });
     expect(list.installCommand).toContain(`/v${BRAND.version}/install-runner.sh | sh`);
 
-    const checked = await board.request(`/api/fleet/${id}/check`, { method: "POST" });
+    // Checking, renaming and removing a machine decide what tasks are started with: the owner's, from a browser.
+    const owner = await signInBrowser(board);
+    const checked = await owner.request(`/api/fleet/${id}/check`, { method: "POST" });
     expect(await checked.json()).toMatchObject({ connection: "connected" });
-    const renamed = await board.request(`/api/fleet/${id}`, { method: "PATCH", json: { prefix: "x9" } });
+    const renamed = await owner.request(`/api/fleet/${id}`, { method: "PATCH", json: { prefix: "x9" } });
     expect(await renamed.json()).toMatchObject({ prefix: "X9" });
-    expect((await board.request(`/api/fleet/${id}`, { method: "DELETE" })).status).toBe(204);
-    expect((await board.request("/api/fleet/nope/check", { method: "POST" })).status).toBe(404);
+    expect((await owner.request(`/api/fleet/${id}`, { method: "DELETE" })).status).toBe(204);
+    expect((await owner.request("/api/fleet/nope/check", { method: "POST" })).status).toBe(404);
   });
 
   it("is a board's: a runner has no machines to connect to", async () => {

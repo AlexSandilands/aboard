@@ -1,8 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { claudeProjectSlug } from "../claudeSessionTitle.ts";
 import { MachineReview, REVIEW_TASK_OPERATION, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
 import { createReviewFallbacks, machineWorktreeOf } from "../reviewFallbacks.ts";
 import { InterpreterMissingError } from "../scriptRunner.ts";
@@ -28,13 +27,19 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
     headlessReviewEnabled: true,
     providers: [{ id: "claude-code", enabled: true }],
   });
-  const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-  const task = board.services.tasks.create({
-    projectId: project.id,
-    title: "Ship the thing",
-    plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-  });
-  await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+  const remote = "github.com/acme/app";
+  const project = board.services.projects.create({ title: "App", repository: remote });
+  // The user chooses the project's folder on the machine first (ADR 0019).
+  await pair.setUpFor({ id: project.id, title: "App", remote, remoteUrl: `https://${remote}` });
+  await board.integrations.fleet.check(machine.id);
+  const task = asOwner(() =>
+    board.services.tasks.create({
+      projectId: project.id,
+      title: "Ship the thing",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    }),
+  );
+  await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
   return { ...pair, project, task };
 }
 
@@ -153,8 +158,8 @@ describe("what the board shows of work on a machine", async () => {
 
     const link = () => board.services.tasks.summary(task.id).links.find((l) => l.id === there.id);
     expect(link()).toMatchObject({ snapshot: { status: "busy", title: "Fixing the parser" } });
-    // The board's own poll finds no such session on this computer, and leaves what the machine said.
-    await board.integrations.refreshLink(there.id);
+    // Cortex reads no session itself, and leaves what the machine said.
+    await expect(board.integrations.refreshLink(there.id)).rejects.toThrow("needs a runner");
     expect(link()).toMatchObject({ snapshot: { status: "busy" } });
 
     read.mockResolvedValue({
@@ -165,53 +170,6 @@ describe("what the board shows of work on a machine", async () => {
     });
     await askThere();
     expect(link()).toMatchObject({ snapshot: { status: "finished" } });
-  });
-
-  it("reads a session's transcript on the machine it ran on, while the task is held and after", async () => {
-    const claudeDir = mkdtempSync(join(tmpdir(), "machine-transcripts-"));
-    stops.push(() => rmSync(claudeDir, { recursive: true, force: true }));
-    const cwd = "/data/worktrees/app/1-abcd";
-    const folder = join(claudeDir, "projects", claudeProjectSlug(cwd));
-    mkdirSync(folder, { recursive: true });
-    const entry = {
-      type: "user",
-      timestamp: "2026-01-01T10:00:00.000Z",
-      message: { role: "user", content: "Fix the parser" },
-    };
-    writeFileSync(join(folder, `${SESSION}.jsonl`), `${JSON.stringify(entry)}\n`);
-    const { board, runner, task, link } = await setup({
-      runnerSessionDirs: {
-        claudeDir,
-        copilotDir: join(claudeDir, "copilot"),
-        antigravityDir: join(claudeDir, "agy"),
-        antigravityAppDir: join(claudeDir, "agy-app"),
-        codexHome: join(claudeDir, "codex"),
-      },
-    });
-    // Linked on the board, as its agent's `link` there is (ADR 0042).
-    board.services.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: SESSION,
-          cwd,
-          machine: { id: runner.instanceId, name: "engine" },
-        },
-        label: "Implementing",
-      },
-      "claude",
-    );
-
-    const read = await board.integrations.sessionTranscript(task.id, {});
-    expect(read).toMatchObject({ sessionId: SESSION, label: "Implementing" });
-    expect(JSON.stringify(read.page)).toContain("Fix the parser");
-    await board.integrations.fleetSync.release(task.id, {}, "user");
-    expect(JSON.stringify((await board.integrations.sessionTranscript(task.id, {})).page)).toContain("Fix the parser");
-    await link(false);
-    await expect(board.integrations.sessionTranscript(task.id, {})).rejects.toThrow(
-      "ran on engine, which can't be reached",
-    );
   });
 
   it("sends its settings again to a machine that was updated since", async () => {

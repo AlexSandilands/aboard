@@ -9,6 +9,7 @@ import type { AgentJob } from "../headlessAgent.ts";
 import { defaultRunGit } from "../backup.ts";
 import { createRemoteWork } from "./remoteWork.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 
@@ -51,14 +52,13 @@ const runOf = (taskId: string, projectId: string): SailRun => ({
 /** The board's own runner, which a held task's run must never reach. */
 const HERE: Runner = { start: () => Promise.reject(new Error("ran on the board")) };
 
-/** A paired board and runner with one real repository: the board's checkout, and the runner's clone of its origin. */
+/** A Cortex and its runner with one real repository: the runner's clone of its origin is the project's folder there. */
 async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string> } = {}) {
   const repo = createGitFixture();
   cleanups.push(() => repo.cleanup());
   const jobs: AgentJob[] = [];
   const shells: Array<{ command: string; cwd: string }> = [];
   const pair = await createBoardAndRunner({
-    remotes: { [repo.checkout]: REMOTE },
     clone: (_url, dir) => {
       mkdirSync(dirname(dir), { recursive: true });
       git(repo.root, "clone", "--quiet", repo.origin, dir);
@@ -79,16 +79,19 @@ async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string>
   cleanups.push(pair.stop);
   const { board, machine } = pair;
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
-  const project = board.services.projects.create({ title: "App", workspaceRoot: repo.checkout });
-  const task = board.services.tasks.create({
-    projectId: project.id,
-    title: "Ship the thing",
-    plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-  });
+  const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  const task = asOwner(() =>
+    board.services.tasks.create({
+      projectId: project.id,
+      title: "Ship the thing",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    }),
+  );
   // The user chose the project's folder on the machine (ADR 0019): its clone of origin.
   const copied = { id: project.id, title: "App", remote: "github.com/acme/app", remoteUrl: REMOTE };
   await pair.setUpFor(copied);
-  await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+  await board.integrations.fleet.check(machine.id);
+  await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
   /** The machine's project for the board's: its folder is the machine's own checkout. */
   const there = () => pair.runner.services.workingCopies.projectFor(copied)!;
   const patches: RunPatch[] = [];
@@ -134,9 +137,10 @@ describe("a run for a task a machine holds", () => {
       expect(git(jobs[0]!.cwd, "rev-parse", "HEAD")).toBe(git(jobs[0]!.cwd, "rev-parse", "origin/main"));
       expect(patches.some((p) => p.sessionId === session)).toBe(true);
       expect(patches.some((p) => p.worktreePath === out.worktreePath)).toBe(true);
-      // The folder it ran in is the machine's checkout, which the machine says itself, not the board's folder.
+      // The folder it ran in is the machine's checkout, which the machine says itself: Cortex has no folder.
       const checkout = there().workspaceRoot;
-      expect(checkout).not.toBe(board.services.projects.get(task.projectId).workspaceRoot);
+      expect(checkout).toBeTruthy();
+      expect(board.services.projects.get(task.projectId).workspaceRoot).toBeNull();
       expect(patches.findLast((p) => "checkoutPath" in p)?.checkoutPath).toBe(checkout);
       // The machine kept the run as its own while it went, and ended it quietly.
       expect(runner.services.sail.status().active).toEqual([]);

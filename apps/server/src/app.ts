@@ -25,7 +25,6 @@ import { createClientMetadataReader, type ClientMetadataReader } from "./integra
 import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.ts";
 import type { ConnectorAccess } from "./services/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
-import { registerMoveRoutes } from "./http/routes/moves.ts";
 import { registerOldBoardRoutes } from "./http/routes/oldBoards.ts";
 import { registerServerMoveRoutes } from "./http/routes/serverMoves.ts";
 import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
@@ -42,20 +41,11 @@ import type { RunnerScope } from "./runner/types.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
 export interface AppContext {
-  config: Pick<Config, "port" | "webPort" | "token" | "userHome"> &
+  config: Pick<Config, "port" | "webPort" | "token" | "userHome" | "role"> &
     Partial<
       Pick<
         Config,
-        | "webDist"
-        | "demo"
-        | "role"
-        | "bind"
-        | "insideCortex"
-        | "signIn"
-        | "proxy"
-        | "basePath"
-        | "pagePath"
-        | "boardRef"
+        "webDist" | "demo" | "bind" | "insideCortex" | "signIn" | "proxy" | "basePath" | "pagePath" | "boardRef"
       >
     >;
   /** This server's identity (instance.ts), which the machine descriptor reports. */
@@ -123,7 +113,7 @@ export function guardedApp({ config, devices, connectorAccess }: GuardedBy): Hon
     return label ? track(label, next) : next();
   });
   app.get("/api/health", (c) =>
-    c.json({ ok: true, id: BRAND.id, version: BRAND.version, role: config.role ?? "board" } satisfies Health),
+    c.json({ ok: true, id: BRAND.id, version: BRAND.version, role: config.role } satisfies Health),
   );
   return app;
 }
@@ -196,7 +186,6 @@ export function createApp(ctx: AppContext): Hono {
   if (ctx.config.role !== "runner") {
     if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
     if (ctx.server) registerProjectMoveRoutes(app, { config: ctx.config, server: ctx.server });
-    registerMoveRoutes(app, ctx);
     registerOldBoardRoutes(app, ctx);
     registerServerMoveRoutes(app, ctx);
     registerDeviceRoutes(app, {

@@ -67,8 +67,6 @@ import type {
 import type { DigestStart } from "../sail/digest.ts";
 import type { SailRecovery } from "../services/sail.ts";
 import type { RunToolsContext } from "../mcp/runTools.ts";
-import type { Boards } from "../boards/types.ts";
-import type { LocalBoards } from "../runner/localBoards.ts";
 import type { PrAgentHints } from "./gitHost.ts";
 import type { FleetIntegration } from "./fleet/index.ts";
 import type { BridgeChannel } from "./fleet/bridgeChannel.ts";
@@ -94,31 +92,13 @@ import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { SessionTranscript, TranscriptRead } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 
-/** What a runner asks of the server that runs beside it in the machine's background service, with every board on it. */
-export interface LocalBoard {
-  instanceIds: readonly string[];
-  /** Runs going here that a restart of the service would cut short. */
-  workInFlight(): number;
-  /** Its boards, which the runner reports to the server it works for (ADR 0038). */
-  boards: Boards | null;
-}
-
 /** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */
 export interface RunnerHost {
-  /** The board the machine's background service runs beside this runner; null when there is none now. */
-  localBoard(): LocalBoard | null;
-  /** Tells the runner of it, when a service runs both (service/supervisor.ts). */
-  besideBoard(board: () => LocalBoard | null): void;
-  /**
-   * The boards on this computer: of the board server in this process, or of the desktop app's in its own. Null while none
-   * runs (ADR 0038).
-   */
-  localBoards(): Promise<LocalBoards | null>;
   logins: LoginDetector;
   /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
   readiness: ReadinessDetector;
   updater: SelfUpdater;
-  /** How this runner asks its board something: carried back on the board's own polls. */
+  /** How this runner asks its Cortex something, and how a read of its change log waits for more. */
   bridge: BridgeChannel;
   /** Clones of the board's projects in the runner's data dir; a runner's projects are folders the user chose (ADR 0019). */
   checkouts: Checkouts;
@@ -148,8 +128,6 @@ export interface RunnerHost {
 
 /** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
 export interface Integrations {
-  /** What a runner beside this board asks of it. */
-  asLocalBoard(): Pick<LocalBoard, "workInFlight">;
   t3Status(): T3IntegrationStatus;
   /** Each git host kind's CLI and sign-in, as last read. */
   gitHostStatuses(): GitHostStatus[];

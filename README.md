@@ -104,7 +104,7 @@ pnpm install
 Then pick one:
 
 ```sh
-pnpm start              # in the browser: http://127.0.0.1:4317
+pnpm start              # in the browser: http://127.0.0.1:4319
 pnpm desktop:package    # the Windows app: apps/desktop/release/Aboard-Setup-<version>.exe
 ```
 

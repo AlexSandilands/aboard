@@ -8,7 +8,8 @@ import { GhError } from "../integrations/gh.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { Config } from "../config.ts";
-import { STAND_IN_OWNER, type SignInConfig } from "../signInConfig.ts";
+import type { SignInConfig } from "../signInConfig.ts";
+import { TEST_SIGN_IN } from "./serverConfig.ts";
 import type { ClientMetadataReader } from "../integrations/clientMetadata.ts";
 import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { RunnerScope } from "../runner/types.ts";
@@ -69,12 +70,7 @@ export function withoutProcesses(integrations: IntegrationOverrides = {}): Integ
 }
 
 /** A cloud server's sign-in in tests: the stand-in, at the address the harness asks for. */
-export const TEST_SIGN_IN: SignInConfig = {
-  provider: { kind: "stand-in" },
-  ownerEmail: STAND_IN_OWNER,
-  origin: null,
-  cookieSecret: "a cookie secret that only tests use",
-};
+export { TEST_SIGN_IN } from "./serverConfig.ts";
 
 export function createTestHarness(
   overrides: {
@@ -97,7 +93,7 @@ export function createTestHarness(
     integrations?: IntegrationOverrides;
     /** This board's id; a fresh one when unset. */
     instanceId?: string;
-    /** `runner` builds the app a remote machine runs, with the machine API. */
+    /** `runner` builds the app a machine runs, with the machine API; a Cortex unless set. */
     role?: Config["role"];
     bind?: Config["bind"];
     /** A cloud server's sign-in, instead of the stand-in. */
@@ -113,7 +109,7 @@ export function createTestHarness(
     cortex?: () => CortexLink | null;
   } = {},
 ) {
-  const { integrations, readClientMetadata, cortex, ...config } = overrides;
+  const { integrations, readClientMetadata, cortex, role = "cortex", ...config } = overrides;
   // As a runner's first store has it (runner/stores.ts), with this one store only.
   const scope: RunnerScope | undefined = cortex
     ? {
@@ -144,7 +140,8 @@ export function createTestHarness(
       // An in-memory database has no folder to put worktrees next to.
       worktreesDir: join(tmpdir(), `${BRAND.id}-test-worktrees`),
       attachmentsDir: mkdtempSync(join(tmpdir(), `${BRAND.id}-test-attachments-`)),
-      ...(config.role === "cortex" ? { signIn: TEST_SIGN_IN } : {}),
+      role,
+      ...(role === "cortex" ? { signIn: TEST_SIGN_IN } : {}),
       ...config,
     },
     withoutProcesses(integrations),
@@ -156,8 +153,7 @@ export function createTestHarness(
   const events: BoardEvent[] = [];
   ctx.bus.subscribe((e) => events.push(e));
   // On a cloud server `request` is an app the owner added, unless the test sends credentials of its own or none.
-  const credential =
-    overrides.role === "cortex" ? ctx.services.devices.add({ kind: "client", name: "tests" }).token : null;
+  const credential = role === "cortex" ? ctx.services.devices.add({ kind: "client", name: "tests" }).token : null;
   const request = (path: string, init?: RequestInit & { json?: unknown }) => {
     const { json, ...rest } = init ?? {};
     const headers = new Headers(rest.headers);

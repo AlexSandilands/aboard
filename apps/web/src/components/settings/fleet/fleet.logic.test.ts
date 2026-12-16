@@ -50,7 +50,6 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   replaces: null,
   worksHere: true,
   boards: null,
-  localBoards: null,
   timeZone: null,
   createdAt: "2026-11-14T10:00:00.000Z",
   ...over,

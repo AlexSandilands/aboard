@@ -13,7 +13,7 @@ async function connect(h: Harness) {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -29,12 +29,12 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
 describe("task relations over MCP", () => {
   let h: Harness;
   let agent: Client;
-  const workspacePath = "/work/alpha";
+  const repository = "github.com/acme/alpha";
 
   beforeEach(async () => {
     h = createTestHarness();
     agent = await connect(h);
-    h.services.projects.create({ title: "Alpha", workspaceRoot: workspacePath });
+    h.services.projects.create({ title: "Alpha", repository });
   });
   afterEach(async () => {
     await agent.close();
@@ -42,8 +42,8 @@ describe("task relations over MCP", () => {
   });
 
   it("sets blockers at creation and shows them from both sides", async () => {
-    await call(agent, "add_to_backlog", { title: "Migration", workspacePath });
-    const created = await call(agent, "add_to_backlog", { title: "API", workspacePath, blockedBy: ["#1"] });
+    await call(agent, "add_to_backlog", { title: "Migration", repository });
+    const created = await call(agent, "add_to_backlog", { title: "API", repository, blockedBy: ["#1"] });
     expect(created.isError).toBe(false);
 
     const api = await call(agent, "get_task", { task: "#2" });
@@ -51,17 +51,19 @@ describe("task relations over MCP", () => {
     const migration = await call(agent, "get_task", { task: "#1" });
     expect(migration.text).toContain("Blocks: #2 API [Backlog]");
     expect(migration.text).toContain("now blocks #2 API");
-    expect((await call(agent, "list_tasks", { workspacePath })).text).toContain("#2 API — no plan · blocked by #1");
+    expect((await call(agent, "list_tasks", { repository })).text).toContain(
+      "#2 API — no plan · needs approval · blocked by #1",
+    );
   });
 
   it("adds and removes blockers with update_task, and stops showing one once it is Done", async () => {
-    await call(agent, "add_to_backlog", { title: "Migration", workspacePath });
-    await call(agent, "add_to_backlog", { title: "API", workspacePath });
+    await call(agent, "add_to_backlog", { title: "Migration", repository });
+    await call(agent, "add_to_backlog", { title: "API", repository });
     const added = await call(agent, "update_task", { task: "#2", addBlockedBy: ["#1"] });
     expect(added.text).toContain("Blocked by: #1 Migration");
 
     await call(agent, "close_task", { task: "#1", resolution: "wont_do" });
-    const list = (await call(agent, "list_tasks", { workspacePath })).text;
+    const list = (await call(agent, "list_tasks", { repository })).text;
     expect(list).not.toContain("blocked by");
     expect((await call(agent, "get_task", { task: "#2" })).text).toContain("Blocked by: #1 Migration [Done]");
 
@@ -70,8 +72,8 @@ describe("task relations over MCP", () => {
   });
 
   it("refuses a cycle with the chain in the error", async () => {
-    await call(agent, "add_to_backlog", { title: "A", workspacePath });
-    await call(agent, "add_to_backlog", { title: "B", workspacePath, blockedBy: ["#1"] });
+    await call(agent, "add_to_backlog", { title: "A", repository });
+    await call(agent, "add_to_backlog", { title: "B", repository, blockedBy: ["#1"] });
     const refused = await call(agent, "update_task", { task: "#1", addBlockedBy: ["#2"] });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("#2 cannot block #1");

@@ -283,7 +283,7 @@ describe("a cloud server's guard", () => {
   it("won't run without sign-in", () => {
     const h = createTestHarness({ role: "cortex" });
     const { port, webPort, token, userHome, role } = h.config;
-    expect(() => createApp({ ...h, config: { port, webPort, token, userHome, role: role! } })).toThrow(/needs sign-in/);
+    expect(() => createApp({ ...h, config: { port, webPort, token, userHome, role } })).toThrow(/needs sign-in/);
   });
 });
 
@@ -528,6 +528,39 @@ describe("a Cortex with local sign-in", () => {
     }
   });
 
+  it("answers the Vite dev server's port on this computer too, as the localhost guard did, and no other", async () => {
+    const { ask } = localCortex();
+    // What Vite's proxy passes on: the page's Host, and its Origin with a write (the harness's webPort is 5317).
+    for (const name of ["127.0.0.1", "localhost"]) {
+      const vite = { host: `${name}:5317`, origin: `http://${name}:5317` };
+      expect([name, (await ask("/api/board", { headers: { host: vite.host } })).status]).toEqual([name, 200]);
+      const write = await ask(
+        "/api/settings",
+        { method: "PATCH", headers: { ...vite, "content-type": "application/json" } },
+        "{}",
+      );
+      expect([name, write.status]).toEqual([name, 200]);
+    }
+    // Through it, a page from anywhere else is still refused.
+    for (const origin of ["https://evil.example.com", "http://evil.example.com:5317", "http://127.0.0.1:5318"]) {
+      const headers = { host: "127.0.0.1:5317", origin };
+      expect([origin, (await ask("/api/board", { method: "POST", headers })).status]).toEqual([origin, 403]);
+    }
+    expect((await ask("/api/board", { headers: { host: "evil.example.com:5317" } })).status).toBe(403);
+  });
+
+  it("never lets another computer in by Vite's port", async () => {
+    const { h, ask } = localCortex("private");
+    const headers = {
+      host: "127.0.0.1:5317",
+      origin: "http://127.0.0.1:5317",
+      authorization: `Bearer ${h.credential}`,
+    };
+    expect((await ask("/api/board", { peer: "100.64.0.9", method: "POST", headers })).status).toBe(403);
+    const { authorization: _, ...without } = headers;
+    expect((await ask("/api/board", { peer: "100.64.0.9", headers: without })).status).toBe(403);
+  });
+
   it("still checks a credential that comes along: a runner's opens the machine API alone", async () => {
     const { h, ask } = localCortex();
     const { device, token } = h.services.devices.add({ kind: "runner", name: "engine" });
@@ -593,18 +626,16 @@ describe("live updates of a cloud server", () => {
   });
 });
 
-describe("every other server", () => {
-  it("has no sign-in and the localhost guard it had, and only a board hands out credentials", async () => {
-    for (const role of ["board", "runner"] as const) {
-      const h = createTestHarness({ role });
-      expect((await h.request("/api/board")).status).toBe(200);
-      expect((await h.request("/api/board", { headers: { host: "board.example.com" } })).status).toBe(403);
-      for (const path of [SIGN_IN_PAGE_PATH, SESSION_PATH]) {
-        expect([`${role} ${path}`, (await h.request(path)).status]).toEqual([`${role} ${path}`, 404]);
-      }
-      // A board's are for the machines that connect to it (ADR 0027), and behind the same guard.
-      expect((await h.request(DEVICES_PATH)).status).toBe(role === "board" ? 200 : 404);
-      expect((await h.request(DEVICES_PATH, { headers: { host: "board.example.com" } })).status).toBe(403);
+describe("a runner", () => {
+  it("has no sign-in and the localhost guard, and hands out no credentials", async () => {
+    const h = createTestHarness({ role: "runner" });
+    expect((await h.request("/api/board")).status).toBe(200);
+    expect((await h.request("/api/board", { headers: { host: "board.example.com" } })).status).toBe(403);
+    for (const path of [SIGN_IN_PAGE_PATH, SESSION_PATH]) {
+      expect([path, (await h.request(path)).status]).toEqual([path, 404]);
     }
+    // Devices are a Cortex's, for the machines that connect to it (ADR 0027).
+    expect((await h.request(DEVICES_PATH)).status).toBe(404);
+    expect((await h.request(DEVICES_PATH, { headers: { host: "board.example.com" } })).status).toBe(403);
   });
 });

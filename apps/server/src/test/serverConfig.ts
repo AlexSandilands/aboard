@@ -4,6 +4,15 @@ import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import type { Config } from "../config.ts";
 import { harnessHomesFrom } from "../services/skillSync.ts";
+import { STAND_IN_OWNER, type SignInConfig } from "../signInConfig.ts";
+
+/** The sign-in a test's Cortex has unless it says otherwise: the stand-in, as in the cloud with no provider set up. */
+export const TEST_SIGN_IN: SignInConfig = {
+  provider: { kind: "stand-in" },
+  ownerEmail: STAND_IN_OWNER,
+  origin: null,
+  cookieSecret: "a cookie secret that only tests use",
+};
 
 /**
  * The config of a whole server for a test: a free port, a new temp data dir (the test removes `homeDir`) and nothing of
@@ -12,7 +21,7 @@ import { harnessHomesFrom } from "../services/skillSync.ts";
 export function serverConfig(overrides: Partial<Config> = {}): Config {
   const homeDir = overrides.homeDir ?? mkdtempSync(join(tmpdir(), `${BRAND.id}-server-`));
   return {
-    role: "board",
+    role: "cortex",
     port: 0,
     webPort: 5317,
     host: "127.0.0.1",
@@ -35,6 +44,7 @@ export function serverConfig(overrides: Partial<Config> = {}): Config {
     worktreesDir: join(homeDir, "worktrees"),
     attachmentsDir: join(homeDir, "attachments"),
     modelPricesPath: join(homeDir, "model-prices.json"),
+    ...((overrides.role ?? "cortex") === "cortex" ? { signIn: TEST_SIGN_IN } : {}),
     ...overrides,
   };
 }

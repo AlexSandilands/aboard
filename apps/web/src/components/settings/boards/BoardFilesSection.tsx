@@ -33,7 +33,6 @@ import {
   useOldBoards,
   useRemoveOldFolder,
 } from "~/state/boardFiles";
-import { useInCloud } from "~/state/queries";
 import { Callout, Hint } from "../fleet/parts";
 import { CommandSnippet, SettingsRow, SettingsSection } from "../settingsLayout";
 import { fileProblem, sizeLine } from "./boardFiles.logic";
@@ -482,11 +481,10 @@ function ImportRow() {
   );
 }
 
-/** On Cortex, for its owner: the old folder's boards, when this computer has one, and board files out and in. */
+/** For the server's owner: the old folder's boards, when this computer has one, and board files out and in. */
 export function BoardFilesSection() {
-  const inCloud = useInCloud();
   const manages = useBoards().data?.canManage === true;
-  if (!inCloud || !manages) return null;
+  if (!manages) return null;
   return (
     <>
       <OldBoardsSection />

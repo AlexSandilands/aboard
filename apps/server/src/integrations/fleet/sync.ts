@@ -13,7 +13,6 @@ import {
   CallToolParams,
   ChangesResponse,
   FLEET_CHANGES_PATH,
-  FLEET_REPLIES_PATH,
   fleetTaskGiveUpPath,
   fleetLinkStatusPath,
   linkMachineOf,
@@ -27,8 +26,6 @@ import {
   type FoundTaskReply,
   StoppedWork,
   taskLabel,
-  type BridgeReply,
-  type BridgeRequest,
   type CallToolReply,
   type HandBackReason,
   type TaskDetail,
@@ -98,8 +95,6 @@ export interface FleetSyncDeps {
   };
   bus: EventBus;
   runGit: RunGit;
-  /** After each read of a machine's log, with what it applied; null when the machine couldn't be read. */
-  afterRead?: (machineId: string, result: ApplyResult | null) => void;
   /** Notices the machines nothing is heard from (contact.ts), for as long as this runs. */
   contact?: Pick<MachineContact, "start" | "stop">;
   /** Told how each round ended, so what judges a held task waits for its log after a wake. */
@@ -160,10 +155,7 @@ export interface FleetSync {
    * asked. Throws when the machine can't be reached.
    */
   pump(machineId: string, opts?: { wait?: number }): Promise<ApplyResult>;
-  /**
-   * Answers what a machine asked over its connection (ADR 0042), as its poll's questions are answered: the result, or a
-   * throw with why not.
-   */
+  /** Answers what a machine asked over its connection (ADR 0042): the result, or a throw with why not. */
   ask(machineId: string, method: string, params: unknown): Promise<unknown>;
   /** How a machine's tool calls are run; set once the app that serves them exists. */
   setToolCaller(call: CallTool): void;
@@ -204,62 +196,48 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       : `${machineName} answered ${res.status}`;
   };
 
-  /** The answer to what a machine asked, over the poll or its connection. */
-  async function replyTo(machineId: string, request: BridgeRequest): Promise<BridgeReply> {
-    let reply: BridgeReply;
-    try {
-      if (request.method === "callTool") {
-        if (!callTool) throw new Error("This board can't run tools for a machine yet");
-        reply = { id: request.id, ok: true, result: await callTool(CallToolParams.parse(request.params), machineId) };
-      } else if (request.method === "attachment") {
-        // An image of a task, for an agent on a machine that keeps no copies (ADR 0042) to open as a file there.
-        const { id } = AttachmentParams.parse(request.params);
-        const { attachment, bytes } = services().attachments.read(id);
-        const result: AttachmentReply = {
-          filename: attachment.filename,
-          mime: attachment.mime,
-          data: bytes.toString("base64"),
-        };
-        reply = { id: request.id, ok: true, result };
-      } else if (request.method === "findTask") {
-        const { ref } = FindTaskParams.parse(request.params);
-        let found: FoundTaskReply = null;
-        try {
-          const task = services().tasks.summary(services().tasks.resolveId(ref));
-          found = { id: task.id, title: task.title, label: taskLabel(task) };
-        } catch {
-          // Names no task on this board.
-        }
-        reply = { id: request.id, ok: true, result: found };
-      } else if (callRun && (request.method === "callRunTool" || request.method === "findRunPr")) {
-        reply = { id: request.id, ok: true, result: await callRun(request.method, request.params, machineId) };
-      } else {
-        // A newer runner asking for something this board doesn't know: it falls back as if the board were away.
-        reply = { id: request.id, ok: false, error: `This board doesn't know "${request.method}"` };
-      }
-    } catch (error) {
-      reply = { id: request.id, ok: false, error: messageOf(error) };
+  /** The answer to what a Cortex runner asked over its connection (ADR 0042); throws the refusal. */
+  async function answer(machineId: string, method: string, params: unknown): Promise<unknown> {
+    if (method === "callTool") {
+      if (!callTool) throw new Error("This board can't run tools for a machine yet");
+      return callTool(CallToolParams.parse(params), machineId);
     }
-    return reply;
-  }
-
-  async function answer(machineId: string, request: BridgeRequest): Promise<void> {
-    await deps.fleet.request(machineId, FLEET_REPLIES_PATH, json(await replyTo(machineId, request)));
+    if (method === "attachment") {
+      // An image of a task, for an agent on a machine that keeps no copies (ADR 0042) to open as a file there.
+      const { id } = AttachmentParams.parse(params);
+      const { attachment, bytes } = services().attachments.read(id);
+      return {
+        filename: attachment.filename,
+        mime: attachment.mime,
+        data: bytes.toString("base64"),
+      } satisfies AttachmentReply;
+    }
+    if (method === "findTask") {
+      const { ref } = FindTaskParams.parse(params);
+      let found: FoundTaskReply = null;
+      try {
+        const task = services().tasks.summary(services().tasks.resolveId(ref));
+        found = { id: task.id, title: task.title, label: taskLabel(task) };
+      } catch {
+        // Names no task on this board.
+      }
+      return found;
+    }
+    if (callRun && (method === "callRunTool" || method === "findRunPr")) return callRun(method, params, machineId);
+    // A newer runner asking for something this board doesn't know.
+    throw new Error(`This board doesn't know "${method}"`);
   }
 
   async function pump(machineId: string, opts: { wait?: number } = {}): Promise<ApplyResult> {
     const startedAt = now();
-    let result: ApplyResult | null = null;
     try {
-      result = await round(machineId, opts);
+      const result = await round(machineId, opts);
       // An entry the board can't read holds replay where it is: the rest is as current as it will get for now.
       deps.freshness?.round(machineId, startedAt, result.more && !result.error ? "behind" : "caught_up");
       return result;
     } catch (error) {
       deps.freshness?.round(machineId, startedAt, "unreachable");
       throw error;
-    } finally {
-      deps.afterRead?.(machineId, result);
     }
   }
 
@@ -295,14 +273,6 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     }
     if (!result.error) unreadable.delete(machineId);
     if (!result.error && !result.more) deps.sail?.settled?.(machineId, changes.sail);
-    for (const request of changes.requests) {
-      const answered = answer(machineId, request).catch((error: unknown) => {
-        log.warn(`[fleet] couldn't answer a machine's request: ${messageOf(error)}`);
-      });
-      // A run's tool may ask the machine something itself (a message to a thread there), which can take a while: the
-      // log is read on meanwhile.
-      if (request.method !== "callRunTool") await answered;
-    }
     return result;
   }
 
@@ -789,11 +759,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
     pump,
 
-    async ask(machineId, method, params) {
-      const reply = await replyTo(machineId, { id: "connection", method, params });
-      if (!reply.ok) throw new Error(reply.error ?? "The board refused");
-      return reply.result;
-    },
+    ask: (machineId, method, params) => answer(machineId, method, params),
 
     setToolCaller(call) {
       callTool = call;

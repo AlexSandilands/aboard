@@ -1,7 +1,7 @@
 import { approvalText, originText, type TaskGate, type TaskSummary } from "@repo/contracts";
 
 /**
- * Where a task stands at the approval gate of a board in the cloud (docs/features/cortex.md#approval), for its Sail
+ * Where a task stands at the approval gate (docs/features/cortex.md#approval), for its Sail
  * section. `at` is when it was approved.
  */
 export type GateNotice = { needed: true; text: string } | { needed: false; text: string; at: string };

@@ -18,14 +18,7 @@ import { boardMcpUrl } from "../config.ts";
 import type { CallTool } from "../integrations/fleet/sync.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { machineRequester } from "../services/holds.ts";
-import {
-  PASS_THROUGH_INSTRUCTIONS,
-  RUNNER_INSTRUCTIONS,
-  RUNNER_READ_TOOLS,
-  SENT_TASK_TOOLS,
-  guardRunnerTools,
-  refuseSentTaskCall,
-} from "./runnerTools.ts";
+import { PASS_THROUGH_INSTRUCTIONS, guardRunnerTools } from "./runnerTools.ts";
 import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
 import { currentRequester } from "../services/requester.ts";
@@ -100,14 +93,9 @@ function actorFromUserAgent(userAgent: string | null): string | undefined {
 
 function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const runner = ctx.config.role === "runner";
-  const cortex = ctx.config.role === "cortex";
-  const extra = runner
-    ? ctx.runner?.cortex()
-      ? PASS_THROUGH_INSTRUCTIONS
-      : RUNNER_INSTRUCTIONS
-    : cortex
-      ? CORTEX_INSTRUCTIONS
-      : "";
+  const cortex = !runner;
+  // A runner passes every call on to its Cortex, and refuses them all until it has one (guardRunnerTools).
+  const extra = runner ? PASS_THROUGH_INSTRUCTIONS : CORTEX_INSTRUCTIONS;
   const boards = reachesSeveralBoards(ctx, request);
   // The assistant the owner talks to is told only what it can do (ADR 0035).
   const connector = cortex && isConnector();
@@ -128,17 +116,16 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const tc: ToolContext = {
     ctx,
     services: ctx.services,
-    ...(forMachine ? { forMachine: forMachine.name } : {}),
-    ...(forMachine?.passedOn ? { passedOn: forMachine.passedOn } : {}),
+    ...(forMachine ? { forMachine: forMachine.name, passedOn: forMachine } : {}),
     actor: (explicit) =>
       pinnedActor || explicit?.trim() || server.server.getClientVersion()?.name || fallbackActor || "agent",
     client: () => server.server.getClientVersion()?.name || fallbackActor,
   };
   if (boards) withBoards(server, ctx, request);
   guardArchivedBoard(server, ctx);
-  // Before the tools: on a runner or a cloud server each is wrapped as it is registered.
+  // Before the tools: each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
-  if (cortex) guardCortexTools(server);
+  else guardCortexTools(server);
   // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0035).
   if (connector) offerConnectorTools(server);
   registerBoardTools(server, tc);
@@ -180,29 +167,19 @@ const methodNotAllowed = () =>
 
 /**
  * Requests made for a machine's agent (createMachineToolCaller), by the machine's name: replies are worded for it. With
- * the call as it came, from a runner of a Cortex that passes every call on.
+ * the call as it came from the runner, which passes every call on.
  */
-const machineCalls = new WeakMap<Request, { name: string; passedOn: PassedOnCall | null }>();
+const machineCalls = new WeakMap<Request, PassedOnCall>();
 
 /**
- * Runs a tool for a machine's agent. A runner of a Cortex (ADR 0042) passes every call on, which runs as any call from
- * that machine's credential: every tool, as `<agent> on <machine>`, its approvals the machine's. A runner of a board on
- * a computer holds copies of its tasks: it passes on only reads of the tasks it doesn't hold, and what a run sent to it may change
- * (fleet.md#tools-on-a-machine); anything else is refused.
+ * Runs a tool for a machine's agent. A runner (ADR 0042) passes every call on, which runs as any call from that
+ * machine's credential: every tool, as `<agent> on <machine>`, its approvals the machine's.
  */
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
   return async ({ name, arguments: args, actor, files, tmux, origins }, machineId) => {
     const record = ctx.services.fleet.list().find((m) => m.id === machineId);
-    const passesOn = ctx.config.role === "cortex";
-    const changes = passesOn || SENT_TASK_TOOLS.has(name);
-    if (passesOn) {
-      if (!record) return { text: "CONFLICT: This board doesn't have that machine any more", isError: true };
-    } else if (changes) {
-      const refused = refuseSentTaskCall(ctx.services, args, machineId);
-      if (refused) return { text: refused, isError: true };
-    } else if (!RUNNER_READ_TOOLS.has(name))
-      return { text: `CONFLICT: ${name} can't be run for a machine`, isError: true };
-    const who = passesOn && record ? `${actor?.trim() || "agent"} on ${record.name}`.slice(0, 64) : actor;
+    if (!record) return { text: "CONFLICT: This board doesn't have that machine any more", isError: true };
+    const who = `${actor?.trim() || "agent"} on ${record.name}`.slice(0, 64);
     const request = new Request(boardMcpUrl(ctx.config), {
       method: "POST",
       headers: {
@@ -210,27 +187,21 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
         ...(ctx.config.token ? { authorization: `Bearer ${ctx.config.token}` } : {}),
-        ...(who ? { [ACTOR_HEADER]: who } : {}),
+        [ACTOR_HEADER]: who,
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
-    // Named for the Board line of get_task; a machine forgotten mid-call still gets its reply.
-    if (record) {
-      const passedOn: PassedOnCall | null = passesOn
-        ? {
-            machineId,
-            instanceId: record.instanceId,
-            name: record.name,
-            files: (files ?? []).map((file) => ({ ...file, bytes: new Uint8Array(Buffer.from(file.data, "base64")) })),
-            ...(tmux ? { tmux } : {}),
-            ...(origins ? { origins } : {}),
-          }
-        : null;
-      machineCalls.set(request, { name: record.name, passedOn });
-    }
-    const res = await app.request(
-      asInternal(request, changes ? machineRequester(ctx.services.fleet.get(machineId)) : null),
-    );
+    // Named for the Board line of get_task.
+    const passedOn: PassedOnCall = {
+      machineId,
+      instanceId: record.instanceId,
+      name: record.name,
+      files: (files ?? []).map((file) => ({ ...file, bytes: new Uint8Array(Buffer.from(file.data, "base64")) })),
+      ...(tmux ? { tmux } : {}),
+      ...(origins ? { origins } : {}),
+    };
+    machineCalls.set(request, passedOn);
+    const res = await app.request(asInternal(request, machineRequester(ctx.services.fleet.get(machineId))));
     return toolReply(res);
   };
 }

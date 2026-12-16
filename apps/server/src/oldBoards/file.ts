@@ -26,7 +26,7 @@ import {
   type OldWorktree,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
-import { sha256 } from "../moves/parts.ts";
+import { sha256 } from "./build.ts";
 import { parseDump } from "../services/backup/files.ts";
 
 // The board file (#410, docs/features/board-moves.md#board-files): one header line of JSON, then each board's dump and

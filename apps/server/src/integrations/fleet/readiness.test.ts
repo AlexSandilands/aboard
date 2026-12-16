@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { AGENT_HARNESSES, LAUNCHABLE_HARNESSES, type ProviderId } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { createReadinessDetector, loginShellEnvironment, parseSudoCheck, SUDO_CHECK_SCRIPT } from "./readiness.ts";
 
 // What a machine is ready for (docs/features/fleet.md#ready-for): the runner's own check of tmux and the CLIs in use.
@@ -157,7 +158,6 @@ describe("readiness between a board and its machine", () => {
    */
   async function pair(script: string, found = "") {
     const p = await createBoardAndRunner({
-      remotes: { "/work/app": "git@github.com:acme/app.git" },
       runner: {
         detachedSessions: {
           platform: "linux",
@@ -174,19 +174,22 @@ describe("readiness between a board and its machine", () => {
     /** Sets the task's project up on the machine, as the user would, and hands the task to it. */
     const handOver = async (taskId: string) => {
       await p.setUpFor((await p.board.integrations.remoteWork.carried(taskId, p.machine.id)).project);
-      await p.board.integrations.fleetSync.handOver(taskId, p.machine.id, "user");
+      await p.board.integrations.fleet.check(p.machine.id);
+      await asOwner(() => p.board.integrations.fleetSync.handOver(taskId, p.machine.id, "user"));
     };
     return { ...p, machineNow, handOver };
   }
 
   it("reports what the machine found, and a held task's CLI sessions say what is missing there", async () => {
     const { board, machine, machineNow, handOver } = await pair("tmux=no\nos.id=ubuntu\npm=apt-get\nchecked\n");
-    const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-    const task = board.services.tasks.create({
-      projectId: project.id,
-      title: "Ship it",
-      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-    });
+    const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = asOwner(() =>
+      board.services.tasks.create({
+        projectId: project.id,
+        title: "Ship it",
+        plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+      }),
+    );
     await handOver(task.id);
     await board.integrations.fleet.check(machine.id);
     expect(machineNow()).toMatchObject({
@@ -209,12 +212,14 @@ describe("readiness between a board and its machine", () => {
       .map((command) => `${command}\t/usr/bin/${command}`)
       .join("\n");
     const { board, machine, machineNow, handOver } = await pair("tmux=", found);
-    const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-    const task = board.services.tasks.create({
-      projectId: project.id,
-      title: "Ship it",
-      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-    });
+    const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = asOwner(() =>
+      board.services.tasks.create({
+        projectId: project.id,
+        title: "Ship it",
+        plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+      }),
+    );
     await handOver(task.id);
     await board.integrations.fleet.check(machine.id);
     expect(machineNow().readiness).toEqual([expect.objectContaining({ id: "tmux", state: "unknown" })]);

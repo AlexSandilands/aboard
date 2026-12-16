@@ -44,7 +44,7 @@ import {
 import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
-import { useBoard, useFollowupEpicBranch, useInCloud, useMachinePickPreview, useSettings } from "~/state/queries";
+import { useBoard, useFollowupEpicBranch, useMachinePickPreview, useSettings } from "~/state/queries";
 import { useReadOnly } from "~/state/connection";
 import { useBoardPick, useDialogs, type PlanTarget } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
@@ -260,16 +260,15 @@ export function HandoffMenu({
   // A thread or session on a task a machine holds, or that a Backlog task is handed to at launch, starts on that machine:
   // its T3 Code and its CLIs (ADR 0020).
   const runOn = useRunOn(task);
-  const inCloud = useInCloud();
   // On Any machine a session goes to the machine the board would pick now; the launch picks again (ADR 0039).
-  const anyPick = useMachinePickPreview(task.id, inCloud && runOn.placement.state === "any").data;
+  const anyPick = useMachinePickPreview(task.id, runOn.placement.state === "any").data;
   const sessionOn = sessionMachine(runOn.placement, anyPick);
-  // In the cloud a session starts only on that machine, which starts it by itself in tmux there.
-  const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn, inCloud });
+  // A session starts only on that machine, which starts it by itself in tmux there.
+  const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn });
   // What custom hand-offs and the prefetch go by: the CLIs a session can start in.
   const sessionClis = taskClis.filter((cli) => !cli.unavailable).map((cli) => cli.harness);
   // A held task's thread starts in its machine's T3 Code, whatever the board's own (HeldT3Item).
-  const t3Menus = t3InMenus(modelSettings, inCloud);
+  const t3Menus = t3InMenus(modelSettings);
   const heldT3On = sessionOn && t3Menus ? sessionOn : null;
   // The panel asks the machine whether its T3 Code can start the thread; a card only reads an answer already cached
   // (its open menu asks, through HeldT3Item).
@@ -317,14 +316,14 @@ export function HandoffMenu({
               New T3 Code thread…
             </MenuItem>
           </>
-        ) : inCloud && t3Menus ? (
+        ) : t3Menus ? (
           <HintedItem
             icon={<T3Icon className="size-4.5 self-start sm:size-4" />}
             label="New T3 Code thread…"
             hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)}
           />
         ) : null}
-        {inCloud && !sessionOn ? (
+        {!sessionOn ? (
           <HintedItem
             icon={<SquareTerminalIcon className="self-start" />}
             label="New CLI session…"
@@ -339,10 +338,10 @@ export function HandoffMenu({
         />
         <CustomHandoffItems
           task={task}
-          starts={customHandoffStarts({ inCloud, canStartT3, heldT3, clis: sessionClis })}
+          starts={customHandoffStarts({ heldT3, clis: sessionClis })}
           popupProps={cardHandlers}
         />
-        {canStartT3 || heldT3On || taskClis.length || inCloud ? <MenuSeparator /> : null}
+        <MenuSeparator />
         {suggested === "orchestrate" ? (
           // An epic has one prompt: the one that starts its tasks.
           <MenuItem onClick={() => copyHandoffPrompt(task, "orchestrate", modelSettings)}>

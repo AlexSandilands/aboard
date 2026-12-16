@@ -258,8 +258,9 @@ Open the address and sign in. It is the board you know, with a few differences:
 
 A server can hold [several boards](boards.md), all opened with the same sign-in.
 
-To bring the board you have on your computer, [move it](boards.md#move-a-board-to-a-server-you-host-or-back): it is
-copied whole, images included, and the copy on your computer is turned off. A board here can move back the same way.
+To bring the boards you had on your computer before Cortex, see
+[Bringing your old boards into Cortex](install.md#bringing-your-old-boards-into-cortex). To copy a board between two
+servers, use [board files](boards.md#copy-a-board-to-another-server).
 
 ### Terminal sessions
 

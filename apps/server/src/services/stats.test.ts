@@ -22,8 +22,8 @@ function setup() {
   vi.setSystemTime(at(14, 12));
   const h = createTestHarness();
   const s = h.services;
-  const alpha = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const beta = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+  const alpha = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+  const beta = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
   const clock = (when: Date) => vi.setSystemTime(when);
   const task = (projectId: string, title: string) => s.tasks.create({ projectId, title, plan });
   const finish = (id: string) => s.tasks.move(id, { status: "done" }, "agent");
@@ -31,7 +31,13 @@ function setup() {
     s.stats.weekly(weeks, projectId ? [projectId] : undefined);
   const values = async (name: string, weeks: 1 | 4 | 12 | 52 = 4, projectId?: string) =>
     (await stats(weeks, projectId)).series[name]!;
-  return { ...h, s, alpha, beta, clock, task, finish, stats, values };
+  // On Cortex a task is reviewed on the machine that holds it (ADR 0042).
+  let machine: { id: string } | null = null;
+  const held = (taskId: string) => {
+    machine ??= s.fleet.add({ instanceId: "engine-1", name: "engine", routes: [{ kind: "socket", deviceId: "d" }] });
+    createRepos(h.db).holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
+  };
+  return { ...h, s, alpha, beta, clock, task, finish, stats, values, held };
 }
 
 describe("weekBoundaries", () => {
@@ -221,9 +227,10 @@ describe("stats.weekly", () => {
   });
 
   it("counts review rounds, rounds per finished task and findings by severity", async () => {
-    const { s, alpha, clock, task, finish, values } = setup();
+    const { s, alpha, clock, task, finish, values, held } = setup();
     clock(at(12, 9));
     const t = task(alpha.id, "Reviewed");
+    held(t.id);
     const untouched = task(alpha.id, "Untouched");
     s.tasks.move(t.id, { status: "review" }, "agent");
     s.reviews.openRound(t.id, { trigger: "manual", actor: "agent" });
@@ -667,7 +674,7 @@ describe("stats.weekly", () => {
 
   it("limits everything to the projects asked for, in that order, and rejects an unknown one", async () => {
     const { s, alpha, beta, clock, task, finish, stats, values } = setup();
-    const gamma = s.projects.create({ title: "Gamma", workspaceRoot: "/work/gamma" });
+    const gamma = s.projects.create({ title: "Gamma", repository: "github.com/acme/gamma" });
     clock(at(12, 9));
     const a = task(alpha.id, "In alpha");
     const b = task(beta.id, "In beta");
@@ -733,10 +740,14 @@ describe("stats.weekly commits", () => {
     run(dir, stamp, "commit", "--quiet", "-m", file);
   };
 
+  // Commits are read from a project's folder, which only a machine's own server has: Cortex's projects have none.
   function setupCommits(options: { runGit?: RunGit } = {}) {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at(14, 12));
-    const h = createTestHarness(options.runGit ? { integrations: { runGit: options.runGit } } : {});
+    const h = createTestHarness({
+      role: "runner",
+      ...(options.runGit ? { integrations: { runGit: options.runGit } } : {}),
+    });
     return { ...h, s: h.services };
   }
 
@@ -1035,6 +1046,7 @@ describe("model comparison", () => {
     move(a.id, "in_progress", at(12, 10));
     move(a.id, "review", at(12, 11));
     session(a.id, ids.reviewer);
+    h.held(a.id);
     s.reviews.openRound(a.id, { trigger: "manual", actor: "agent" });
     s.reviews.submit(
       a.id,

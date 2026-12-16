@@ -1,17 +1,29 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOARDS_PATH, DEVICES_PATH, type ListedBoard } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Services } from "../services/types.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
+import type { SignInConfig } from "../signInConfig.ts";
 import { READ_TOOLS } from "./boardRouting.ts";
 
 // Which board a tool call is for (docs/features/mcp.md#several-boards).
 
 const TIMEOUT = { timeout: 60_000 };
-const folders: string[] = [];
+
+/**
+ * A Cortex on this computer (ADR 0041): a caller here without a credential is the owner, as an agent on this computer
+ * calls it. The others are a cloud server's, where each device has a credential.
+ */
+const LOCAL: { signIn: SignInConfig } = {
+  signIn: {
+    provider: { kind: "local" },
+    ownerEmail: "",
+    origin: null,
+    cookieSecret: "a cookie secret that only tests use",
+  },
+};
 
 interface Listed {
   name: string;
@@ -52,38 +64,30 @@ const instructions = async (s: BoardsServer, at = "/mcp") =>
   ).instructions;
 
 const servicesOf = (s: BoardsServer, id: string): Services => s.host.readable().find((b) => b.id === id)!.ctx.services;
-const folder = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "routing-"));
-  folders.push(dir);
-  return dir;
-};
 const archive = (s: BoardsServer, id: string) => s.request(`${BOARDS_PATH}/${id}/archive`, { method: "POST" });
 
-/** Main and Personal, each with a project in a folder of its own and a task #1. */
+/** Main and Personal, each with a project of a repository of its own and a task #1. */
 async function twoBoards() {
-  const s = await boardsServer();
+  const s = await boardsServer(LOCAL);
   const personal = await s.add("Personal");
   const [main] = (await s.list()) as [ListedBoard];
   const work = servicesOf(s, main.id);
   const home = servicesOf(s, personal.id);
-  const [workDir, homeDir] = [folder(), folder()];
-  const workProject = work.projects.create({ workspaceRoot: workDir, title: "Work" });
-  const homeProject = home.projects.create({ workspaceRoot: homeDir, title: "Home" });
+  const [workRepo, homeRepo] = ["github.com/acme/work", "github.com/acme/home"];
+  const workProject = work.projects.create({ repository: workRepo, title: "Work" });
+  const homeProject = home.projects.create({ repository: homeRepo, title: "Home" });
   const workTask = work.tasks.create({ projectId: workProject.id, title: "Ship it" });
   const homeTask = home.tasks.create({ projectId: homeProject.id, title: "Buy milk" });
-  return { s, main, personal, work, home, workDir, homeDir, workProject, homeProject, workTask, homeTask };
+  return { s, main, personal, work, home, workRepo, homeRepo, workProject, homeProject, workTask, homeTask };
 }
 
-const cleanUp = async () => {
-  await stopServers();
-  for (const dir of folders.splice(0)) rmSync(dir, { recursive: true, force: true });
-};
+const cleanUp = () => stopServers();
 
 describe("a server with one board", TIMEOUT, () => {
   afterEach(cleanUp);
 
   it("shows agents nothing of boards, and takes every call itself", async () => {
-    const s = await boardsServer();
+    const s = await boardsServer(LOCAL);
     const listed = await tools(s);
     expect(listed.map((t) => t.name)).not.toContain("list_boards");
     expect(listed.filter((t) => t.inputSchema.properties?.board)).toEqual([]);
@@ -98,13 +102,13 @@ describe("a server with one board", TIMEOUT, () => {
   });
 
   it("knows which of its tools only read", async () => {
-    for (const given of [{}, { role: "cortex", signIn: TEST_SIGN_IN } as const]) {
+    for (const given of [LOCAL, { signIn: TEST_SIGN_IN }]) {
       const s = await boardsServer(given);
       await s.host.create({ name: "Personal", color: 1 }, s.host.defaultId());
       const headers =
-        "role" in given
-          ? { authorization: `Bearer ${s.server.ctx.services.devices.add({ kind: "client", name: "t" }).token}` }
-          : {};
+        given.signIn.provider.kind === "local"
+          ? {}
+          : { authorization: `Bearer ${s.server.ctx.services.devices.add({ kind: "client", name: "t" }).token}` };
       const { tools: listed } = await rpc<{ tools: Listed[] }>(s, "tools/list", {}, "/mcp", headers);
       expect(listed.map((t) => t.name)).toContain("list_boards");
       expect(listed.filter((t) => t.annotations?.readOnlyHint && !READ_TOOLS.has(t.name)).map((t) => t.name)).toEqual(
@@ -121,10 +125,10 @@ describe("a server with one board", TIMEOUT, () => {
 describe("a server with several boards", TIMEOUT, () => {
   afterEach(cleanUp);
 
-  it("finds the board from the folder, the project or the task, and says which it was", async () => {
+  it("finds the board from the repository, the project or the task, and says which it was", async () => {
     const t = await twoBoards();
     const { s } = t;
-    const made = await tool(s, "add_to_backlog", { title: "Eggs", workspacePath: t.homeDir });
+    const made = await tool(s, "add_to_backlog", { title: "Eggs", repository: t.homeRepo });
     expect(made).toContain("Eggs");
     expect(made).toMatch(/\n\nBoard: Personal$/);
     expect(t.home.tasks.summaries().map((task) => task.title)).toContain("Eggs");
@@ -133,13 +137,16 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(await tool(s, "list_tasks", { projectId: t.homeProject.id })).toContain("Buy milk");
     expect(await tool(s, "add_note", { task: t.homeTask.id, text: "Oat" })).toMatch(/Board: Personal$/);
     expect(await tool(s, "add_note", { task: "#2", text: "Free range" })).toMatch(/Board: Personal$/);
-    // A session's folder settles a number both have.
+    // The repository a call names settles a number both have.
+    expect(await tool(s, "add_to_backlog", { title: "Bread", repository: t.homeRepo, blockedBy: ["#1"] })).toMatch(
+      /Board: Personal$/,
+    );
     expect(
-      await tool(s, "link", {
-        task: "#1",
-        agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: t.homeDir },
-      }),
-    ).toMatch(/Board: Personal$/);
+      t.home.tasks
+        .summaries()
+        .find((task) => task.title === "Bread")
+        ?.blockedBy.map((b) => b.id),
+    ).toEqual([t.homeTask.id]);
   });
 
   it("refuses a number two boards have, with both tasks, unless the call settles it", async () => {
@@ -159,7 +166,7 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(await tool(s, "get_task", { task: "#1", board: "Enterprise" })).toContain(
       '! NOT_FOUND: There is no board "Enterprise" here. Pass one of them. The boards here: "Main", "Personal".',
     );
-    expect(await tool(s, "create_epic", { title: "E", tasks: ["#1"], workspacePath: t.homeDir })).toMatch(
+    expect(await tool(s, "create_epic", { title: "E", tasks: ["#1"], repository: t.homeRepo })).toMatch(
       /Board: Personal$/,
     );
   });
@@ -170,25 +177,25 @@ describe("a server with several boards", TIMEOUT, () => {
       "! CONFLICT: This call names tasks on different boards",
     );
     expect(
-      await tool(t.s, "add_to_backlog", { title: "X", workspacePath: t.workDir, blockedBy: [t.homeTask.id] }),
+      await tool(t.s, "add_to_backlog", { title: "X", repository: t.workRepo, blockedBy: [t.homeTask.id] }),
     ).toContain('! CONFLICT: The tasks this call names are on "Personal", and the project it names is on "Main".');
     expect(t.work.tasks.summaries()).toHaveLength(1);
   });
 
   it("asks which of two boards with the same repository is meant", async () => {
     const t = await twoBoards();
-    t.home.projects.create({ workspaceRoot: t.workDir, title: "Work too" });
-    const refused = await tool(t.s, "add_to_backlog", { title: "X", workspacePath: t.workDir });
+    t.home.projects.create({ repository: t.workRepo, title: "Work too" });
+    const refused = await tool(t.s, "add_to_backlog", { title: "X", repository: t.workRepo });
     expect(refused).toContain('! CONFLICT: This project is on 2 boards: "Main", "Personal". Pass board');
-    expect(await tool(t.s, "add_to_backlog", { title: "X", workspacePath: t.workDir, board: "Personal" })).toMatch(
+    expect(await tool(t.s, "add_to_backlog", { title: "X", repository: t.workRepo, board: "Personal" })).toMatch(
       /Board: Personal$/,
     );
     expect(t.work.tasks.summaries()).toHaveLength(1);
   });
 
-  it("sends a folder no board knows to the default board, and never guesses for a write that names nothing", async () => {
+  it("sends a repository no board knows to the default board, and never guesses for a write that names nothing", async () => {
     const t = await twoBoards();
-    const made = await tool(t.s, "add_to_backlog", { title: "New", workspacePath: folder() });
+    const made = await tool(t.s, "add_to_backlog", { title: "New", repository: "github.com/acme/new" });
     expect(made).toContain("Created a NEW project");
     expect(made).toMatch(/Board: Main \(the default; pass board for another: Personal\)$/);
     const refused = await tool(t.s, "add_to_backlog", { title: "Call mum", general: true });
@@ -228,8 +235,8 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(await tool(s, "add_note", { task: old.id, text: "x" })).toMatch(
       /^! CONFLICT: The board "Personal" is archived, so nothing on it can be changed/,
     );
-    // A folder it has gets no second project on another board unasked.
-    expect(await tool(s, "add_to_backlog", { title: "X", workspacePath: t.homeDir })).toContain(
+    // A repository it has gets no second project on another board unasked.
+    expect(await tool(s, "add_to_backlog", { title: "X", repository: t.homeRepo })).toContain(
       '! CONFLICT: This project is on "Personal", which is archived',
     );
     // The one board that runs is all a write can mean.
@@ -276,7 +283,7 @@ describe("a server with several boards", TIMEOUT, () => {
       `! CONFLICT: #1 may also be on "Personal", which couldn't be opened. Pass board, or the id of the task on "Main" (${t.workTask.id}).`,
     );
     expect(await tool(s, "add_note", { task: t.workTask.id, text: "x" })).toMatch(/Board: Main$/);
-    expect(await tool(s, "add_to_backlog", { title: "X", workspacePath: t.homeDir })).toContain(
+    expect(await tool(s, "add_to_backlog", { title: "X", repository: t.homeRepo })).toContain(
       '! CONFLICT: No board knows this project, but it may be on "Personal"',
     );
     expect(await tool(s, "get_task", { task: "#1", board: "Personal" })).toContain("couldn't be opened:");

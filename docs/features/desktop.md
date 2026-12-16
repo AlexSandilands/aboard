@@ -213,10 +213,6 @@ be reached, or this computer's server isn't running (with Start it). **Look agai
 - **No copy of a Cortex board is kept.** When it can't be reached the app shows [Can't reach Cortex](#the-apps-own-pages);
   a board already open stays on screen, read only, as a board does when its server goes away.
 
-A board on this computer can be [moved](board-moves.md) to the Cortex the app knows, or one from it brought here, from
-Settings › Integrations › Boards › Move board. The move screen fills in the address of the last move, else the app's
-Cortex address (`useDesktopBoards`).
-
 ### Signing in to Cortex
 
 The app signs in through the system browser, where passkeys work, rather than in its own window, where they aren't

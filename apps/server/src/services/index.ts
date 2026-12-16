@@ -144,7 +144,7 @@ export interface ServiceDeps {
    * `runner` for a server that holds tasks for a board (fleet.md); `cortex` for a board in the cloud, with no local
    * review, ticket imports or project folders (cortex.md); a board otherwise.
    */
-  role?: ServerRole;
+  role: ServerRole;
   /** Whether a connected machine said it can do `capability` (null until it has said). */
   machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   /**
@@ -245,7 +245,7 @@ export function createServices(deps: ServiceDeps): Services {
   let imports: ImportsModule | null = null;
   let relations: RelationsModule | null = null;
   let all: Services | null = null;
-  const role = deps.role ?? "board";
+  const { role } = deps;
   const approvals = createApprovalsService(core, {
     role,
     detail: (id) => all!.tasks.detail(id),

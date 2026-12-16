@@ -12,33 +12,27 @@ const cortexUrl = "https://cortex.example.com";
 const html = (page: ShellPage) => decodeURIComponent(shellPageUrl(page, "Aboard").split(",")[1]!);
 
 describe("the app's own pages", () => {
-  it("offer Try again and Switch to this computer when Cortex can't be reached", () => {
-    const content = shellPageContent({ kind: "unreachable", cortexUrl, error: "timed out" });
+  it("offer Try again and choosing where the server runs when Cortex can't be reached", () => {
+    const content = shellPageContent({ kind: "unreachable", cortexUrl, error: "timed out", canChoose: true });
     expect(content.title).toBe("Can't reach Cortex");
-    expect(content.buttons.map((b) => b.action)).toEqual(["retry", "show-local"]);
+    expect(content.buttons.map((b) => b.action)).toEqual(["retry", "choose-again"]);
     expect(content.detail).toBe("timed out");
   });
 
   it("follow signing in through the browser", () => {
     const actions = (status: Extract<ShellPage, { kind: "sign-in" }>["status"]) =>
-      shellPageContent({ kind: "sign-in", cortexUrl, status, error: null }).buttons.map((b) => b.action);
-    expect(actions("idle")).toEqual(["sign-in", "show-local"]);
+      shellPageContent({ kind: "sign-in", cortexUrl, status, error: null, canChoose: true }).buttons.map(
+        (b) => b.action,
+      );
+    expect(actions("idle")).toEqual(["sign-in", "choose-again"]);
     expect(actions("waiting")).toEqual(["sign-in", "cancel-sign-in"]);
     for (const status of ["cancelled", "expired", "failed", "signed-out"] as const) {
-      expect(actions(status)).toEqual(["sign-in", "show-local"]);
+      expect(actions(status)).toEqual(["sign-in", "choose-again"]);
     }
   });
 
-  it("offer starting this computer's server again, and Cortex when there is one", () => {
-    const page = { kind: "local-stopped", error: "port in use", canRestart: true, hasCortex: true } as const;
-    expect(shellPageContent(page).buttons.map((b) => b.action)).toEqual(["restart-server", "show-cortex", "open-logs"]);
-    expect(shellPageContent({ ...page, canRestart: false, hasCortex: false }).buttons.map((b) => b.action)).toEqual([
-      "open-logs",
-    ]);
-  });
-
   it("run no script, and keep what a server said from being markup", () => {
-    const page = html({ kind: "unreachable", cortexUrl, error: "<script>alert(1)</script>" });
+    const page = html({ kind: "unreachable", cortexUrl, error: "<script>alert(1)</script>", canChoose: true });
     expect(page).toContain("default-src 'none'");
     expect(page).not.toContain("<script>");
     expect(page).toContain("&#60;script&#62;");
@@ -82,13 +76,13 @@ describe("the first run", () => {
     expect(text("linux")).not.toContain("always on");
   });
 
-  it("says where the boards from before go on each path, and offers a file or keeping them for now", () => {
+  it("says where the boards from before go on each path, and offers them in a file", () => {
     const content = shellPageContent(firstRun({ oldBoard: "/home/u/.board" }));
     expect(content.notice).toContain("/home/u/.board");
     expect(content.notice).toContain("Nothing in that folder changes");
     expect(content.notice).toContain("Choose This computer, and Cortex's Settings");
     expect(content.notice).toContain("export them to a file");
-    expect(content.buttons.map((b) => b.action)).toEqual(["export-old-boards", "keep-board"]);
+    expect(content.buttons.map((b) => b.action)).toEqual(["export-old-boards"]);
   });
 
   it("follows an export of the old boards to a file", () => {
@@ -113,7 +107,7 @@ describe("the first run", () => {
     const back = shellPageContent(firstRun({ back: true })).buttons;
     expect(back).toEqual([{ action: "retry", label: "Back" }]);
     expect(shellPageContent(firstRun({ oldBoard: "/home/u/.board", back: true })).buttons.map((b) => b.action)).toEqual(
-      ["export-old-boards", "keep-board", "retry"],
+      ["export-old-boards", "retry"],
     );
   });
 
@@ -152,15 +146,21 @@ describe("the first run", () => {
 
   it("shows this computer's Cortex starting, and what to do when it didn't", () => {
     expect(shellPageContent({ kind: "cortex-starting" })).toMatchObject({ busy: true, buttons: [] });
-    const stopped = shellPageContent({ kind: "cortex-stopped", error: "Port 4319 is in use.", canRestart: true });
+    const page = { kind: "cortex-stopped", error: "Port 4319 is in use.", canRestart: true, canChoose: true } as const;
+    const stopped = shellPageContent(page);
     expect(stopped.detail).toBe("Port 4319 is in use.");
     expect(stopped.buttons.map((b) => b.action)).toEqual(["restart-server", "choose-again", "open-logs"]);
   });
 
-  it("offers choosing again where there is no board on this computer to switch to", () => {
-    const unreachable = { kind: "unreachable", cortexUrl, error: "timed out", hasLocal: false } as const;
-    expect(shellPageContent(unreachable).buttons.map((b) => b.action)).toEqual(["retry", "choose-again"]);
-    const cancelled = { kind: "sign-in", cortexUrl, status: "cancelled", error: null, hasLocal: false } as const;
-    expect(shellPageContent(cancelled).buttons.map((b) => b.action)).toEqual(["sign-in", "choose-again"]);
+  it("offer no choice of where the server runs in a development shell, which only attaches to its Cortex", () => {
+    const actions = (page: ShellPage) => shellPageContent(page).buttons.map((b) => b.action);
+    expect(actions({ kind: "unreachable", cortexUrl, error: null, canChoose: false })).toEqual(["retry"]);
+    expect(actions({ kind: "sign-in", cortexUrl, status: "cancelled", error: null, canChoose: false })).toEqual([
+      "sign-in",
+    ]);
+    expect(actions({ kind: "cortex-stopped", error: null, canRestart: true, canChoose: false })).toEqual([
+      "restart-server",
+      "open-logs",
+    ]);
   });
 });

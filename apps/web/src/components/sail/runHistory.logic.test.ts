@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   automationChoices,
-  runSessionLink,
   shortSessionId,
   threadLinkLabel,
   describeRunFilter,
@@ -117,20 +116,6 @@ describe("filter text", () => {
 });
 
 describe("run links", () => {
-  const sessionLink = {
-    id: "l1",
-    kind: "agent_session" as const,
-    ref: { harness: "claude-code" as const, sessionId: "s-123456789", cwd: "/w" },
-  };
-  const tasks = [{ id: "t1", links: [sessionLink] as never[] }];
-
-  it("finds the session link a run's session was linked as on its task", () => {
-    expect(runSessionLink(tasks, { taskId: "t1", sessionId: "s-123456789" })?.id).toBe("l1");
-    expect(runSessionLink(tasks, { taskId: "t1", sessionId: "other" })).toBeNull();
-    expect(runSessionLink(tasks, { taskId: null, sessionId: "s-123456789" })).toBeNull();
-    expect(runSessionLink(undefined, { taskId: "t1", sessionId: "s-123456789" })).toBeNull();
-  });
-
   it("shortens a session id and names where a thread opens", () => {
     expect(shortSessionId("6f1c2e0a-9d3b-4c52")).toBe("6f1c2e0a");
     expect(threadLinkLabel("t3code://threads/x")).toBe("Open in T3 Code");

@@ -3,7 +3,6 @@ import type {
   ModelPricesStatus,
   DeleteTasksResult,
   AddLinkResult,
-  AgentModels,
   AppSettings,
   AskSettingsInput,
   AskSettingsResult,
@@ -44,7 +43,6 @@ import type {
   T3ThreadRef,
   TaskDetail,
   TaskLink,
-  TaskReview,
   TaskSummary,
   UpdateSailEngineInput,
   UpdateSailSettingInput,
@@ -53,7 +51,6 @@ import type {
   UpdateTaskInput,
   UpdateTemplateInput,
   ProviderSetting,
-  ProvidersStatus,
 } from "@repo/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
@@ -113,11 +110,6 @@ export const useReorderProjects = (opts?: MutationOpts) =>
   useApiMutation((ids: string[]) => api<void>("/api/projects/reorder", { body: { ids } }), opts);
 export const useDeleteProject = (opts?: MutationOpts) =>
   useApiMutation((id: string) => api<void>(`/api/projects/${enc(id)}`, { method: "DELETE" }), opts);
-export const useImportT3Projects = (opts?: MutationOpts) =>
-  useApiMutation(
-    (t3ProjectIds: string[]) => api<Project[]>("/api/integrations/t3/import", { body: { t3ProjectIds } }),
-    opts,
-  );
 
 // ── Tasks ────────────────────────────────────────────────────────────────
 
@@ -199,8 +191,8 @@ export const useReassign = (taskId: string, opts?: MutationOpts) =>
  * it changed since goes in the Logbook instead. The server refuses while a run for the task is going there; the caller shows why.
  */
 /**
- * Hands a task nobody holds to a machine now (fleet.md#held-tasks): on a cloud board, the offer on a stuck PR's flag.
- * `approving`: the task's version as shown, which a start on a cloud board needs from its owner.
+ * Hands a task nobody holds to a machine now (fleet.md#held-tasks): the offer on a stuck PR's flag.
+ * `approving`: the task's version as shown, which a start needs from its owner.
  */
 export const useHandOver = (taskId: string, opts?: MutationOpts) =>
   useApiMutation(
@@ -418,53 +410,12 @@ export function isPlanRequired(error: unknown): boolean {
 
 // ── Local review ─────────────────────────────────────────────────────────
 
-/** Opens the next review round (past the round limit too: it's the user asking). */
-export const useStartReview = (opts?: MutationOpts) =>
-  useApiMutation((taskId: string) => api<TaskReview>(`/api/tasks/${enc(taskId)}/reviews`, { body: {} }), opts);
 export const useResolveFinding = (opts?: MutationOpts) =>
   useApiMutation(
     ({ taskId, finding, ...input }: ResolveFindingInput & { taskId: string; finding: string }) =>
       api<ReviewFinding>(`/api/tasks/${enc(taskId)}/findings/${enc(finding)}`, { method: "PATCH", body: input }),
     opts,
   );
-
-/** Asks the CLIs for their models again, past the server's cache, and shows the answer. */
-export function useRescanAgentModels() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<AgentModels>("/api/agent-models?refresh=1"),
-    onSuccess: (result) => queryClient.setQueryData(queryKeys.agentModels, result),
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: "Couldn't scan for models",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-  });
-}
-
-/** Runs every provider check again, past the server's cache, and shows the answer. */
-export function useRecheckProviders() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<ProvidersStatus>("/api/providers?refresh=1"),
-    onSuccess: (result) => {
-      queryClient.setQueryData(queryKeys.providers, result);
-      // The CLI-only answer the menus read was refreshed with it.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.providerClis });
-    },
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: "Couldn't check the providers",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-  });
-}
-
-/** The review loop prompt for pasting into any harness. */
-export const fetchReviewPrompt = async (taskId: string): Promise<string> =>
-  (await api<{ prompt: string }>(`/api/tasks/${enc(taskId)}/review-prompt`)).prompt;
 
 // ── Plans ────────────────────────────────────────────────────────────────
 
@@ -638,10 +589,7 @@ export function useUpdateProviders() {
   const mutate = useCallback(
     (change: (current: ProviderSetting[]) => ProviderSetting[]) => {
       const current = queryClient.getQueryData<AppSettings>(queryKeys.settings)?.providers ?? [];
-      save(
-        { providers: change(current) },
-        { onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.providers }) },
-      );
+      save({ providers: change(current) });
     },
     [queryClient, save],
   );

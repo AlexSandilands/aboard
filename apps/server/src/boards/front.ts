@@ -133,20 +133,18 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
   const app = guardedApp(by);
   registerSignIn(app, by);
   registerBoardRoutes(app, { config, server: { boardId: id, boards: host } });
-  if (config.role === "cortex") {
-    app.get(
-      SESSION_PATH,
-      handle((c) => {
-        const device = deviceOf(c)!;
-        return c.json({
-          device,
-          owner: device.kind === "browser",
-          local: isLocalOwner(device),
-          signIn: config.signIn?.provider.kind ?? null,
-        } satisfies SessionInfo);
-      }),
-    );
-  }
+  app.get(
+    SESSION_PATH,
+    handle((c) => {
+      const device = deviceOf(c)!;
+      return c.json({
+        device,
+        owner: device.kind === "browser",
+        local: isLocalOwner(device),
+        signIn: config.signIn?.provider.kind ?? null,
+      } satisfies SessionInfo);
+    }),
+  );
   registerDeviceRoutes(app, {
     config,
     devices,

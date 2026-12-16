@@ -14,7 +14,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMarkEpicMerged, useSetEpicDelivery } from "~/state/mutations";
-import { useBoard, useFollowupEpicBranch, useInCloud, useIntegrationsStatus } from "~/state/queries";
+import { useBoard, useFollowupEpicBranch, useIntegrationsStatus } from "~/state/queries";
 
 type EpicLike = Pick<
   TaskSummary,
@@ -35,26 +35,24 @@ export function deliveryDescription(epic: EpicLike): string {
 }
 
 /**
- * Whether this board can make an epic's branch: a board on a computer pushes it with git; one in the cloud makes it on
- * GitHub with its GitHub App, so only once that is connected. Null while the cloud's answer is still on its way.
+ * Whether the board can make an epic's branch: it makes it on GitHub with its GitHub App, so only once that is
+ * connected. Null while the answer is still on its way.
  */
-function useCanMakeBranch(): { inCloud: boolean; ready: boolean | null } {
-  const inCloud = useInCloud();
-  const status = useIntegrationsStatus(inCloud);
-  if (!inCloud) return { inCloud, ready: true };
+function useCanMakeBranch(): boolean | null {
+  const status = useIntegrationsStatus();
   const github = status.data?.gitHosts.find((h) => h.kind === "github");
-  return { inCloud, ready: status.data ? github?.authenticated === true : null };
+  return status.data ? github?.authenticated === true : null;
 }
 
 /**
  * How the epic's tasks are delivered: pull requests to main, or an integration branch of the epic's own. Switching to
- * the integration branch makes it on origin (`epic/<n>-<slug>`), or on GitHub with a cloud board's app; going back is
- * refused once a task has started.
+ * the integration branch makes it on GitHub (`epic/<n>-<slug>`) with the board's GitHub App; going back is refused once
+ * a task has started.
  */
 export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
   const set = useSetEpicDelivery(epic.id);
   const board = useBoard();
-  const { inCloud, ready } = useCanMakeBranch();
+  const ready = useCanMakeBranch();
   const started = startedEpicTasks((board.data?.tasks ?? []).filter((t) => t.parent?.id === epic.id));
   // Nothing is pressed until someone chooses, so choosing main is saved too (and agents stop asking).
   const value: EpicDelivery | null = epic.integrationBranch ? "integration" : epic.delivery;
@@ -83,7 +81,7 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
       </ToggleGroup>
       <p className="text-2xs text-muted-foreground">
         {set.isPending && set.variables === "integration"
-          ? `Making ${epicBranchName(epic)} on ${inCloud ? "GitHub" : "origin"}…`
+          ? `Making ${epicBranchName(epic)} on GitHub…`
           : deliveryDescription(epic)}
       </p>
       {ready === false && value !== "integration" ? (

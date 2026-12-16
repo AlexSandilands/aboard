@@ -110,8 +110,8 @@ describe("how an app finds out to connect", () => {
     expect(server).not.toHaveProperty("scopes_supported");
   });
 
-  it("has none of it on a board at home", async () => {
-    const h = createTestHarness();
+  it("has none of it on a runner, which has no sign-in", async () => {
+    const h = createTestHarness({ role: "runner" });
     expect((await get(h, AUTHORIZATION_SERVER_PATH)).status).toBe(404);
   });
 });

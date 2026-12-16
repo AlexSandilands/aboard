@@ -10,12 +10,13 @@ the code are the rest of `docs/` (start at [docs/README.md](docs/README.md)).
   the root `package.json` (`name`, `displayName`); code reads it through `BRAND` / `brandEnv()` /
   `storageKey()` / `ACTOR_HEADER` in `packages/contracts/src/brand.ts`. Workspace packages use the
   brand-neutral `@repo/*` scope.
-- **Never touch the real `~/.<name>` data dir**, in tests or by hand.
+- **Never touch the real data dirs** (`~/.<name>`, `~/.<name>-cortex`, `~/.<name>-runner`), in tests or by hand.
 - **PR titles follow Conventional Commits**, like the commits: `feat(web): add favicon options`.
-- **Don't run `pnpm dev` or `pnpm desktop` from a worktree.** They use the user's real data dir and the
-  ports of the board the user runs from main (:4317 / :5317), so this branch's code and migrations would
-  run on real data. Use `pnpm sandbox`, which uses a throwaway data dir and free ports; to try the
-  Electron shell, `pnpm sandbox --desktop`.
+- **Don't run `pnpm dev` or `pnpm desktop` from a worktree.** They run this computer's Cortex on the user's
+  real data dirs (`~/.<name>-cortex`, and `~/.<name>-runner` for the runner inside it) and the ports of the
+  Cortex the user runs from main (Cortex :4319, its runner :4318, Vite :5317), so this branch's code and
+  migrations would run on real data. Use `pnpm sandbox`, which uses a throwaway data dir and free ports; to
+  try the Electron shell, `pnpm sandbox --desktop`.
 - **No provider gaps.** A new operation or provider must work on every offered provider, or the provider isn't
   offered; a weaker lockdown is a note, never something the user accepts
   ([ADR 0022](docs/decisions/0022-every-offered-provider-runs-every-operation.md)).
@@ -37,9 +38,9 @@ Each app has its own `AGENTS.md` with the conventions for working in it.
 ## Commands
 
 ```sh
-pnpm sandbox        # this checkout's board on free ports with seeded data; `pnpm sandbox stop` (.claude/skills/sandbox)
+pnpm sandbox        # this checkout's Cortex on free ports with seeded data; `pnpm sandbox stop` (.claude/skills/sandbox)
 pnpm sandbox --desktop   # the same, plus the Electron shell attached to it (stop closes it too)
-pnpm dev            # server :4317 + Vite :5317 (main checkout only, see Must)
+pnpm dev            # this computer's Cortex :4319 (its runner :4318) + Vite :5317 (main checkout only, see Must)
 pnpm desktop        # pnpm dev + Electron window (main checkout only)
 pnpm typecheck      # quick check while iterating
 pnpm --filter @repo/server test -- src/services/tasks.test.ts   # one test file
@@ -69,7 +70,7 @@ and to this table.
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Anything cross-cutting: request flow, tables, env vars, guard                                                                                                                                                                                                                                                         | [docs/architecture.md](docs/architecture.md) and [docs/decisions/](docs/decisions/)                          |
 | Several boards on one server: the list, addresses, which board a call is for, what is shared                                                                                                                                                                                                                          | [docs/features/boards.md](docs/features/boards.md), ADRs 0033, 0038                                          |
-| Moving a board between a computer and Cortex: the move screen, the move key, the steps, what fits the other server; bringing the old board server's boards into Cortex from its folder; board files, export and import                                                                                                | [docs/features/board-moves.md](docs/features/board-moves.md), ADRs 0037, 0045                                |
+| Bringing the old board server's boards into Cortex from its folder; board files, export and import                                                                                                                                                                                                                    | [docs/features/board-moves.md](docs/features/board-moves.md), ADRs 0037, 0045                                |
 | Moving the whole server to a joined machine or another Cortex: the move section, the copy, re-pointing machines, roll back, Move back                                                                                                                                                                                 | [docs/features/server-moves.md](docs/features/server-moves.md), ADR 0043                                     |
 | Moving a project to another board of the same server: the move dialog, what moves, pointers, old numbers, the journal                                                                                                                                                                                                 | [docs/features/project-moves.md](docs/features/project-moves.md), ADR 0039                                   |
 | Statuses, closing, archiving, deleting, numbering                                                                                                                                                                                                                                                                     | [docs/features/task-lifecycle.md](docs/features/task-lifecycle.md)                                           |

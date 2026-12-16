@@ -16,7 +16,7 @@ import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useTestScript } from "~/state/customAutomations";
 import { useCopy } from "~/hooks/useCopy";
-import { useInCloud, useSettings } from "~/state/queries";
+import { useSettings } from "~/state/queries";
 import { testScriptRequest, withLanguage, type CustomForm } from "./customAutomations.logic";
 import { Choice, Field } from "./FormFields";
 import { ScriptEditor } from "./ScriptEditor";
@@ -191,16 +191,15 @@ export function ScriptTest({
   sample,
 }: {
   kind: ScriptRole;
-  /** The saved automation it is the script of; null for a new one. On a cloud board the test runs on its machine. */
+  /** The saved automation it is the script of; null for a new one. The test runs on its machine. */
   automationId?: string | null;
   form: CustomForm;
   projects: readonly Project[];
   sample: TaskSummary | null;
 }) {
   const check = kind === "check";
-  const inCloud = useInCloud();
-  // A project with no folder has nowhere to run. A cloud board has none: the machine has its clone of the repository.
-  const runnable = projects.filter((p) => (inCloud ? p.repository : p.workspaceRoot));
+  // It runs in the machine's clone of the project's repository: a project without one has nowhere to run.
+  const runnable = projects.filter((p) => p.repository);
   const [projectId, setProjectId] = useState("");
   const [withTask, setWithTask] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -243,16 +242,12 @@ export function ScriptTest({
           {check
             ? "Runs the check once, now, and shows the items it prints and the prompt the first one would start."
             : "Runs the script once, now, and shows its exit code and output."}{" "}
-          {inCloud ? "It runs on the machine the automation runs on. " : ""}Nothing is saved or recorded.
+          It runs on the machine the automation runs on. Nothing is saved or recorded.
         </span>
       </div>
 
       {runnable.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {inCloud
-            ? "No project has a repository a machine can run it in."
-            : "No project has a workspace folder to run it in."}
-        </p>
+        <p className="text-xs text-muted-foreground">No project has a repository a machine can run it in.</p>
       ) : (
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-40 flex-col gap-1.5">
@@ -297,9 +292,9 @@ export function ScriptTest({
         <Alert variant="warning">
           <AlertDescription>
             <p>
-              This really runs the {check ? "check" : "script"}, now, in <strong>{chosen.title}</strong>&apos;s folder
-              {inCloud ? " on its machine," : ""} as you. It is not a dry run: anything it does happens, such as
-              approving or merging a pull request, pushing, or sending a message.
+              This really runs the {check ? "check" : "script"}, now, in <strong>{chosen.title}</strong>&apos;s folder{" "}
+              on its machine, as you. It is not a dry run: anything it does happens, such as approving or merging a pull
+              request, pushing, or sending a message.
             </p>
             <div className="mt-2 flex gap-2">
               <Button size="sm" variant="warning-outline" onClick={run}>

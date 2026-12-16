@@ -14,16 +14,18 @@ pnpm install     # also installs the git hooks
 ## Running
 
 ```sh
-pnpm dev         # server on :4317, Vite on http://127.0.0.1:5317
+pnpm dev         # this computer's Cortex on :4319 (its runner on :4318), Vite on http://127.0.0.1:5317
 pnpm desktop     # pnpm dev plus an Electron window on the Vite server
 pnpm sandbox     # this checkout on free ports with a throwaway data dir and example data
 pnpm sandbox --desktop   # the same, plus an Electron window ("Sandbox" in its title) on it
 ```
 
-`pnpm dev` and `pnpm desktop` use your real data folder and the default ports. From a git worktree, or
-whenever you don't want to touch your own board, use `pnpm sandbox` instead (`pnpm sandbox stop` ends
-it). `pnpm sandbox --desktop` is the way to try the Electron shell from a worktree; it can run beside
-your real desktop app.
+`pnpm dev` runs the server as this computer's [Cortex](docs/features/cortex.md): `local` sign-in, so the
+browser and agents on this computer need no credential, and this computer's runner inside it, which joins
+it as a machine. It uses your real data folders (`~/.aboard-cortex`, and `~/.aboard-runner` for the runner)
+and the default ports. From a git worktree, or whenever you don't want to touch your own boards, use
+`pnpm sandbox` instead (`pnpm sandbox stop` ends it). `pnpm sandbox --desktop` is the way to try the
+Electron shell from a worktree; it can run beside your real desktop app.
 
 In `pnpm desktop`, web edits hot-reload and server edits restart the server (the board reconnects on its
 own). Changes under `apps/desktop` need a restart. To try the built app without packaging it:
@@ -36,12 +38,13 @@ Stop with `Ctrl+C`. Each script runs through `cmd`, which asks `Terminate batch 
 holding the ports:
 
 ```sh
-netstat -ano | grep -E "127.0.0.1:(4317|5317) " | grep LISTEN   # empty when everything has stopped
+netstat -ano | grep -E "127.0.0.1:(4318|4319|5317) " | grep LISTEN   # empty when everything has stopped
 taskkill //PID <pid> //T //F                                    # for anything still listed
 ```
 
-`ABOARD_PORT` moves the server and `ABOARD_WEB_PORT` moves Vite. The server only accepts browser writes
-from its own port and the Vite port.
+`ABOARD_CORTEX_PORT` moves the server (Vite follows it), `ABOARD_RUNNER_PORT` this computer's runner and
+`ABOARD_WEB_PORT` Vite; `ABOARD_CORTEX_HOME` and `ABOARD_RUNNER_HOME` move their data. The server only
+accepts browser writes from its own port and the Vite port, and only from this computer.
 
 ### Screenshots
 

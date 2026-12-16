@@ -94,10 +94,9 @@ Below the server's own, a group for each connected machine lists the boards on i
 offline, and every question naming the machine. A machine's card on the Fleet page has which boards it works for and
 each one's own limits ([a machine for several boards](fleet.md#a-machine-for-several-boards)).
 
-A board a move archived ([Moving a board](board-moves.md)) carries `moved` (`{state, to, at}`) on the list: its row says
-**Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it moves, and
-**Turn back on…** warns that the two copies go their own ways. Turned back on while it moves, the move stops; that is
-also the way out of a move that ended without settling with Cortex. Below the list, **Move board** starts and follows a move.
+A board a move of the whole server archived ([Moving the server](server-moves.md)) carries `moved` (`{state, to, at}`)
+on the list: its row says **Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it
+moves, and **Turn back on…** warns that the two copies go their own ways.
 
 ### The list's API
 

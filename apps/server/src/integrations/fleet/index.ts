@@ -12,8 +12,6 @@ import {
   FLEET_STATUS_PATH,
   FLEET_STORES_PATH,
   FLEET_UPDATE_PATH,
-  FLEET_BOARDS_PATH,
-  MachineBoardsReport,
   MachineStatus,
   MachineUpdateState,
   compareReleaseVersions,
@@ -27,9 +25,6 @@ import {
   type Device,
   type Machine,
   type MachineBoardInput,
-  type LocalBoardChange,
-  type MachineConnection,
-  type MachineLocalBoards,
   type MachineBoardState,
   type SailLimitsOverride,
   type MachineCapability,
@@ -53,7 +48,6 @@ import type { MachineConnections } from "./connections.ts";
 import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "./link.ts";
 import { providersInUse } from "./providersInUse.ts";
 import type { OpenRoute } from "./tunnel.ts";
-import type { LocalBoardsReport } from "../../boards/machines.ts";
 
 // The machines a board is connected to, live (docs/features/fleet.md#connecting-a-machine): the connections they open,
 // one link per machine, what each last said of itself, and keeping it on this board's version. What is remembered
@@ -86,14 +80,6 @@ export interface FleetDeps {
    * has the store it always had there, and `/b/<board id>` for every other. Nothing for a board alone on its server.
    */
   addressOn?: (machine: MachineRecord) => string;
-  /**
-   * Where the boards on each machine's own computer are kept as it last reported them: the server's, so every board
-   * shows them (ADR 0038). Kept in memory without.
-   */
-  localBoards?: {
-    get(machineId: string): { report: LocalBoardsReport; at: string } | null;
-    set(machineId: string, report: LocalBoardsReport, at: string): void;
-  };
   /** Which boards of the server a machine works for (ADR 0038); none on a server with one board. */
   boards?: {
     worksHere(machineId: string): boolean;
@@ -200,11 +186,6 @@ export interface FleetIntegration {
    * before stores, which has none. Throws CONFLICT when it can't be reached or refuses, with why.
    */
   dropStore(id: string, boardId: string): Promise<void>;
-  /**
-   * Has the machine change a board on its own computer (ADR 0038), by that computer's rules, and keeps the boards as
-   * they are then. Throws CONFLICT while it isn't connected or can't, and passes on what the machine refuses.
-   */
-  manageBoards(id: string, change: LocalBoardChange): Promise<Machine>;
   start(): void;
   stop(): void;
 }
@@ -224,8 +205,6 @@ interface Live {
   update: MachineUpdateState | null;
   /** What the runner said it can do when it last answered; null until it has. */
   capabilities: readonly string[] | null;
-  /** When it was last asked for the boards on its computer, as a timestamp; 0 before. */
-  boardsAskedAt: number;
   /** Whether it said it updates with the app it is part of, when it last answered. */
   updatesWithApp: boolean;
 }
@@ -236,12 +215,9 @@ const MACHINE_WIDE_PATHS: ReadonlySet<string> = new Set([
   FLEET_SESSION_PATH,
   FLEET_UPDATE_PATH,
   FLEET_T3_CONNECT_PATH,
-  FLEET_BOARDS_PATH,
 ]);
 /** The same for what is under these. */
-const MACHINE_WIDE_UNDER: readonly string[] = [FLEET_STORES_PATH, FLEET_BOARDS_PATH];
-/** How often a connected machine is asked for the boards on its computer. */
-const BOARDS_EVERY_MS = 60_000;
+const MACHINE_WIDE_UNDER: readonly string[] = [FLEET_STORES_PATH];
 
 /** A client error as the API reports it: a state the user can change is a CONFLICT, a bad input a VALIDATION. */
 function asAppError(error: unknown): unknown {
@@ -347,56 +323,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       replaces: replacesOf(record),
       worksHere: deps.boards?.worksHere(record.id) ?? true,
       boards: deps.boards?.list(record.id) ?? null,
-      localBoards: localBoardsOf(record, state.connection, entry),
       ...demoReports.get(record.id),
     };
   };
-
-  const savedBoards = new Map<string, { report: LocalBoardsReport; at: string }>();
-  const boardsStore = deps.localBoards ?? {
-    get: (machineId: string) => savedBoards.get(machineId) ?? null,
-    set: (machineId: string, report: LocalBoardsReport, at: string) => void savedBoards.set(machineId, { report, at }),
-  };
-  /** The boards on the machine's computer as it last said, and whether they can be changed from here now. */
-  function localBoardsOf(
-    record: MachineRecord,
-    connection: MachineConnection,
-    entry: Live | undefined,
-  ): MachineLocalBoards | null {
-    const saved = boardsStore.get(record.id);
-    if (!saved) return null;
-    const why =
-      connection !== "connected"
-        ? `${record.name} isn't connected: its boards are as it last said, and are changed while it is.`
-        : !entry?.capabilities?.includes("manageBoards")
-          ? `${record.name} runs a version that can't change its boards from here; update it first.`
-          : !saved.report.running
-            ? `No board server runs on ${record.name} now: open the app there, or switch on its service's local server.`
-            : null;
-    return { boards: saved.report.boards, at: saved.at, live: why === null, why };
-  }
-  /** Keeps what the machine answered of its boards; when no server of them runs, the boards it said last. */
-  function keepBoards(id: string, answer: MachineBoardsReport): void {
-    const before = boardsStore.get(id)?.report.boards ?? [];
-    boardsStore.set(id, { boards: answer.boards ?? before, running: answer.boards !== null }, new Date().toISOString());
-  }
-  /** Asks a connected machine for the boards on its computer, now and then: they change rarely, and by hand. */
-  async function askBoards(machine: MachineRecord, entry: Live, url: string): Promise<void> {
-    if (!entry.capabilities?.includes("manageBoards")) return;
-    const now = Date.now();
-    const saved = boardsStore.get(machine.id);
-    // Every board of the server reads the same machine: one that asked lately answers for the rest.
-    const latest = Math.max(entry.boardsAskedAt, saved ? Date.parse(saved.at) : 0);
-    if (now - latest < BOARDS_EVERY_MS) return;
-    entry.boardsAskedAt = now;
-    try {
-      const res = await deps.client.request(targetOf(machine, url), FLEET_BOARDS_PATH);
-      const answer = res.ok ? MachineBoardsReport.safeParse(await res.json().catch(() => null)) : null;
-      if (answer?.success) keepBoards(machine.id, answer.data);
-    } catch (error) {
-      log.warn(`[fleet] ${machine.name}: couldn't read its boards: ${messageOf(error)}`);
-    }
-  }
 
   /** Who answers at `url`, for `machine`'s link. Read afresh each time: its version is what an update changes. */
   async function probe(machine: MachineRecord, url: string): Promise<LinkProbe> {
@@ -477,7 +406,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     }
     entry.status = status;
     if (status) entry.update = null;
-    if (found.state === "connected") await askBoards(machine, entry, url);
     if (found.state === "connected") {
       try {
         deps.onConnected?.(id);
@@ -533,7 +461,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       shape: shapeOf(machine),
       status: null,
       capabilities: live.get(machine.id)?.capabilities ?? null,
-      boardsAskedAt: 0,
       updatesWithApp: live.get(machine.id)?.updatesWithApp ?? false,
       update: live.get(machine.id)?.update ?? null,
       link: createMachineLink({
@@ -808,57 +735,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
           `${machine.name} kept its store of the board: ${body.success ? body.data.error.message : res.status}`,
         );
       }
-    },
-
-    async manageBoards(id, change) {
-      const { machine, entry } = entryOf(id);
-      if (!entry.capabilities?.includes("manageBoards")) {
-        throw new AppError(
-          "CONFLICT",
-          `${machine.name} runs a version that can't change its boards from here; update it first.`,
-        );
-      }
-      const json = { "content-type": "application/json" };
-      const one = (boardId: string) => `${FLEET_BOARDS_PATH}/${encodeURIComponent(boardId)}`;
-      const [path, init]: [string, RequestInit] =
-        change.action === "create"
-          ? [FLEET_BOARDS_PATH, { method: "POST", headers: json, body: JSON.stringify(change.board) }]
-          : change.action === "update"
-            ? [one(change.boardId), { method: "PATCH", headers: json, body: JSON.stringify(change.board) }]
-            : change.action === "delete"
-              ? [one(change.boardId), { method: "DELETE", headers: json, body: JSON.stringify({ name: change.name }) }]
-              : [`${one(change.boardId)}/${change.action}`, { method: "POST" }];
-      if (entry.link.state().connection !== "connected") {
-        throw new AppError("CONFLICT", `${machine.name} isn't connected, so nothing was changed there.`);
-      }
-      // Archiving waits for the board's runs to stop there.
-      const res = await request(id, path, init, { timeoutMs: 60_000 }).catch((error: unknown) => {
-        // Lost on the way: the machine may have made the change before it went, so say so rather than that it didn't.
-        const why = error instanceof Error ? error.message : String(error);
-        throw new AppError(
-          "CONFLICT",
-          `Lost ${machine.name} before it answered (${why}), so it may or may not have made the change; its boards here show what it did once it is back.`,
-        );
-      });
-      const body: unknown = await res.json().catch(() => null);
-      if (!res.ok) {
-        const refused = ApiErrorBody.safeParse(body);
-        if (refused.success)
-          throw new AppError(refused.data.error.code, `On ${machine.name}: ${refused.data.error.message}`);
-        throw new AppError("CONFLICT", `${machine.name} answered ${res.status}`);
-      }
-      const answer = MachineBoardsReport.safeParse(body);
-      if (answer.success) {
-        entry.boardsAskedAt = Date.now();
-        keepBoards(id, answer.data);
-      }
-      logInfo(
-        log,
-        "fleet",
-        `${change.action === "create" ? `made the board ${change.board.name}` : `${change.action}d the board ${change.boardId}`} on ${machine.name}`,
-      );
-      changed();
-      return compose(fleet().get(id));
     },
 
     machinesChanged(id) {

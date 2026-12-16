@@ -169,14 +169,10 @@ export interface DesktopBadge {
 }
 
 /**
- * Where the boards the app shows are kept (docs/features/desktop.md#boards-on-a-cortex): the server on this computer, or
- * the one Cortex the app was given the address of.
+ * The board of Cortex's on screen, or to show (docs/features/desktop.md#boards-on-a-cortex); `board` null is its default
+ * board. Every board the app shows is a board of the one Cortex it was given the address of.
  */
-export const DesktopServer = z.enum(["local", "cortex"]);
-export type DesktopServer = z.infer<typeof DesktopServer>;
-
-/** The board on screen, or to show: a board of one of the two servers; `board` null is that server's default board. */
-export const DesktopBoardChoice = z.object({ server: DesktopServer, board: BoardId.nullable() });
+export const DesktopBoardChoice = z.object({ board: BoardId.nullable() });
 export type DesktopBoardChoice = z.infer<typeof DesktopBoardChoice>;
 
 /** A board of the list in the tray and in Settings. */
@@ -191,25 +187,19 @@ export const DesktopListedBoard = z.object({
 export type DesktopListedBoard = z.infer<typeof DesktopListedBoard>;
 
 /**
- * Why a group lists no boards, or `ok`.
+ * Cortex's boards, as the app last read them. `status` says why it lists none, or is `ok`:
  * - `loading`: not asked yet.
  * - `not-set`: the app has no Cortex address.
  * - `signed-out`: Cortex wants the app to sign in.
  * - `unreachable`: no answer, or not a server of ours.
- * - `stopped`: this computer's server didn't start (`error` says why).
  */
-export const DesktopGroupStatus = z.enum(["ok", "loading", "not-set", "signed-out", "unreachable", "stopped"]);
-export type DesktopGroupStatus = z.infer<typeof DesktopGroupStatus>;
-
-/** The boards of one server, as the app last read them. */
-export const DesktopBoardGroup = z.object({
-  server: DesktopServer,
-  status: DesktopGroupStatus,
+export const DesktopBoardList = z.object({
+  status: z.enum(["ok", "loading", "not-set", "signed-out", "unreachable"]),
   boards: z.array(DesktopListedBoard),
   /** What went wrong, in a sentence; null when nothing did. */
   error: z.string().nullable(),
 });
-export type DesktopBoardGroup = z.infer<typeof DesktopBoardGroup>;
+export type DesktopBoardList = z.infer<typeof DesktopBoardList>;
 
 /**
  * Signing the app in to Cortex through the browser (ADR 0036). `waiting`: the browser is open at Cortex's question.
@@ -218,25 +208,15 @@ export type DesktopBoardGroup = z.infer<typeof DesktopBoardGroup>;
 export const DesktopSignInStatus = z.enum(["idle", "waiting", "cancelled", "expired", "failed"]);
 export type DesktopSignInStatus = z.infer<typeof DesktopSignInStatus>;
 
-/** Everything the tray's and Settings' board list shows. Defaults keep a page newer than its shell working. */
+/** Everything the tray's and Settings' board list shows. Fields a newer shell adds are dropped, not refused. */
 export const DesktopBoards = z.object({
   shown: DesktopBoardChoice,
   /** The Cortex address, as an origin (`https://cortex.example.com`); null until one is given. */
   cortexUrl: z.string().nullable(),
-  /** This computer's first, then Cortex's. */
-  groups: z.array(DesktopBoardGroup),
+  list: DesktopBoardList,
   signIn: z.object({ status: DesktopSignInStatus, error: z.string().nullable() }),
-  /** Whether the page asking may change the Cortex address and sign the app out: only this computer's pages may. */
-  canChangeCortex: z.boolean().default(false),
 });
 export type DesktopBoards = z.infer<typeof DesktopBoards>;
-
-/** `setCortexAddress`'s answer: the address was checked and saved, or why it wasn't. */
-export const DesktopCortexAddressResult = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), cortexUrl: z.string().nullable() }),
-  z.object({ ok: z.literal(false), error: z.string() }),
-]);
-export type DesktopCortexAddressResult = z.infer<typeof DesktopCortexAddressResult>;
 
 /**
  * This computer's runner, as Use this computer on a Cortex page shows it (docs/features/desktop.md#use-this-computer).
@@ -352,24 +332,17 @@ export interface DesktopBridge {
   dismissWhatsNew?(stopShowing: boolean): void;
   setShowReleaseNotes?(enabled: boolean): void;
   /**
-   * The boards the app can show, on this computer and on Cortex (`DesktopBoards`). Optional, like the rest: a shell from
-   * before Cortex has none, and the page then shows no list. `getBoards` asks both servers again.
+   * The boards of Cortex's the app can show (`DesktopBoards`). Optional, like the rest: a shell from before Cortex has
+   * none, and the page then shows no list. `getBoards` asks Cortex again.
    */
   getBoards?(): Promise<DesktopBoards>;
   /** Returns the unsubscribe function. */
   onBoards?(listener: (boards: DesktopBoards) => void): () => void;
-  /** Shows that board in the window. A board that isn't in the list is the server's default. */
+  /** Shows that board in the window. A board that isn't in the list is Cortex's default. */
   showBoard?(choice: DesktopBoardChoice): void;
-  /**
-   * Checks that the address is a Cortex and saves it; null forgets it, and signs the app out of it. Only this computer's
-   * pages may (`canChangeCortex`); the answer says why when it isn't saved.
-   */
-  setCortexAddress?(address: string | null): Promise<DesktopCortexAddressResult>;
   /** Opens the browser at Cortex's question to let the app sign in, and waits for its answer. */
   signInToCortex?(): void;
   cancelCortexSignIn?(): void;
-  /** Signs the app out of Cortex and revokes its session. Only this computer's pages may. */
-  signOutOfCortex?(): void;
   /**
    * This computer's runner, for a Cortex page's Use this computer. Only a Cortex page may ask; it never gets the local
    * server's address or token.
@@ -382,23 +355,30 @@ export interface DesktopBridge {
   useThisComputer?(code: string): Promise<DesktopUseThisComputerResult>;
 }
 
-/** The ports the user's own board runs on (`pnpm dev`, the desktop app). A sandbox never uses them. */
+/**
+ * The port of the board server from before Cortex served every board (`pnpm dev` and the desktop app ran it). Nothing
+ * listens there now unless an older install still does, so a sandbox keeps off it too.
+ */
 export const DEFAULT_SERVER_PORT = 4317;
+/** The Vite dev server's, in front of this computer's Cortex (`pnpm dev`). A sandbox never uses it. */
 export const DEFAULT_WEB_PORT = 5317;
 /**
- * A runner's port (docs/features/fleet.md). Not the board's, so a machine with the desktop app can run a
- * runner too without either locking the other out.
+ * A runner's port (docs/features/fleet.md), this computer's too, inside its Cortex. Not Cortex's, so the two run side by
+ * side, and a runner beside an older install's board doesn't collide with it.
  */
 export const DEFAULT_RUNNER_PORT = 4318;
-/** The cloud server's, so one tried beside a board or a runner on the same machine doesn't collide with them. */
+/** This computer's Cortex's (`pnpm dev`, the desktop app, the service), and a cloud server's tried on a computer. */
 export const DEFAULT_CORTEX_PORT = 4319;
 
 /** What `pnpm sandbox --desktop` tells the shell about the sandbox it opens. */
 export interface DesktopSandbox {
   /** The sandbox's throwaway home; the shell keeps its profile in here, so `pnpm sandbox stop` removes it. */
   home: string;
+  /** The sandbox's Cortex, which the shell attaches to as this computer's. */
   serverPort: number;
   webPort: number;
+  /** This computer's runner inside that Cortex, which the shell reads and joins as its own: a data dir in `home`. */
+  runner: { home: string; port: number };
 }
 
 /** Env var that makes the shell a sandbox shell. Its value is `DesktopSandbox.home`. */
@@ -407,16 +387,19 @@ export const DESKTOP_SANDBOX_ENV = brandEnv("DESKTOP_SANDBOX");
 type Env = Record<string, string | undefined>;
 
 /**
- * The environment for a shell opened on a sandbox: attach to its server and load its Vite, with none of the
- * user's own token, data dir or run-as-node setting inherited.
+ * The environment for a shell opened on a sandbox: attach to its Cortex, take its runner for this computer's and load its
+ * Vite, with none of the user's own token, data dirs or run-as-node setting inherited.
  */
 export function desktopSandboxEnv(base: Env, sandbox: DesktopSandbox): Env {
   const env: Env = { ...base };
   delete env[brandEnv("TOKEN")];
   delete env[brandEnv("HOME")];
+  delete env[brandEnv("CORTEX_HOME")];
   // Terminals inside Electron apps (T3 Code, VS Code) export this, which would start Electron as plain Node.
   delete env.ELECTRON_RUN_AS_NODE;
-  env[brandEnv("PORT")] = String(sandbox.serverPort);
+  env[brandEnv("CORTEX_PORT")] = String(sandbox.serverPort);
+  env[brandEnv("RUNNER_HOME")] = sandbox.runner.home;
+  env[brandEnv("RUNNER_PORT")] = String(sandbox.runner.port);
   env[brandEnv("WEB_PORT")] = String(sandbox.webPort);
   env[brandEnv("DEV_URL")] = `http://127.0.0.1:${sandbox.webPort}/`;
   env[DESKTOP_SANDBOX_ENV] = sandbox.home;
@@ -430,25 +413,35 @@ function portOf(value: string | undefined, fallback: number): number {
   return Number.isInteger(port) && port > 0 && port < 65_536 ? port : fallback;
 }
 
+/** The ports of this computer's own servers and Vite, and of an older install's board. */
+const REAL_PORTS = [DEFAULT_SERVER_PORT, DEFAULT_WEB_PORT, DEFAULT_RUNNER_PORT, DEFAULT_CORTEX_PORT];
+
 /**
  * Reads the sandbox the shell was opened on: null for a normal run, an error message when the environment would
- * point a sandbox shell at the user's real board (its ports or data dir) or isn't a complete sandbox setup.
- * The shell exits on an error instead of starting.
+ * point a sandbox shell at the user's real Cortex or runner (their ports or data dirs) or isn't a complete sandbox
+ * setup. Each port is read where the shell reads it. The shell exits on an error instead of starting.
  */
 export function readDesktopSandbox(env: Env, realHome: string): DesktopSandbox | { error: string } | null {
   const home = env[DESKTOP_SANDBOX_ENV];
   if (home === undefined) return null;
   const real = normalizeDir(realHome);
+  // `~/.<id>`, and beside it the Cortex's and the runner's (`~/.<id>-cortex`, `~/.<id>-runner`).
+  const realDirs = [real, `${real}-cortex`, `${real}-runner`];
+  const isReal = (dir: string) => realDirs.some((r) => dir === r || dir.startsWith(`${r}/`));
   const dir = normalizeDir(home);
   if (!/^([a-z]:)?\//i.test(dir)) return { error: `the sandbox home ${home || "(empty)"} is not an absolute path` };
-  if (dir === real || dir.startsWith(`${real}/`)) {
-    return { error: `the sandbox home ${home || "(empty)"} is the real data dir` };
+  if (isReal(dir)) return { error: `the sandbox home ${home || "(empty)"} is a real data dir` };
+  const runnerHome = env[brandEnv("RUNNER_HOME")] ?? "";
+  const runnerDir = normalizeDir(runnerHome);
+  if (!runnerDir.startsWith(`${dir}/`) || isReal(runnerDir)) {
+    return { error: `${brandEnv("RUNNER_HOME")} ${runnerHome || "(empty)"} must be in the sandbox home` };
   }
-  const serverPort = portOf(env[brandEnv("PORT")], DEFAULT_SERVER_PORT);
+  const serverPort = portOf(env[brandEnv("CORTEX_PORT")], DEFAULT_CORTEX_PORT);
+  const runnerPort = portOf(env[brandEnv("RUNNER_PORT")], DEFAULT_RUNNER_PORT);
   const webPort = portOf(/^http:\/\/127\.0\.0\.1:(\d+)(?:\/|$)/.exec(env[brandEnv("DEV_URL")] ?? "")?.[1], 0);
   if (!webPort) return { error: `${brandEnv("DEV_URL")} must be the sandbox's Vite on 127.0.0.1` };
-  if (serverPort === DEFAULT_SERVER_PORT || webPort === DEFAULT_WEB_PORT) {
-    return { error: `the sandbox is on the real board's ports (${DEFAULT_SERVER_PORT}/${DEFAULT_WEB_PORT})` };
+  if ([serverPort, runnerPort, webPort].some((port) => REAL_PORTS.includes(port))) {
+    return { error: `the sandbox is on a real server's port (${REAL_PORTS.join(", ")})` };
   }
-  return { home, serverPort, webPort };
+  return { home, serverPort, webPort, runner: { home: runnerHome, port: runnerPort } };
 }

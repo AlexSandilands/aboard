@@ -1,5 +1,4 @@
 import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
-import type { LocalBoard } from "../integrations/types.ts";
 import type { SelfUpdater } from "../integrations/fleet/selfUpdate.ts";
 import type { Services } from "../services/types.ts";
 
@@ -14,7 +13,7 @@ export interface RunnerScope {
   /** Work going on in every store: an update or a restart of the runner waits for all of it. */
   workInFlight(): number;
   /** What the first store does for the whole machine; null in the first store itself. */
-  machine: { updater: SelfUpdater; localBoard: () => LocalBoard | null } | null;
+  machine: { updater: SelfUpdater } | null;
   /** Every store that is open, this one too, for what is counted across them. */
   stores(): Array<{ boardId: string | null; services: Services }>;
   /**

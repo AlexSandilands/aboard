@@ -17,7 +17,7 @@ import { useUpdateSettings } from "~/state/mutations";
 import { SETTINGS_TEXT_WIDTH, SettingsRow, SettingsSection } from "./settingsLayout";
 import { filterZones, optionFor, zoneOptions, type ZoneOption } from "./timeZone.logic";
 
-/** Settings → Board → Time zone, on a board in the cloud: the zone its clock runs in. */
+/** Settings → Board → Time zone: the zone its clock runs in. */
 export function TimeZoneSection({ settings }: { settings: AppSettings }) {
   const update = useUpdateSettings("Couldn't save the time zone");
   const zone = settings.timeZone;

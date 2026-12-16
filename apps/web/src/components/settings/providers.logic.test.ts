@@ -1,11 +1,4 @@
-import { harnessAvailable } from "~/components/sessions/sessions.logic";
-import {
-  EMPTY_MODEL_TIERS,
-  type ProviderSetting,
-  type ProviderStatus,
-  type ProvidersStatus,
-  type T3IntegrationStatus,
-} from "@repo/contracts";
+import { type ProviderSetting, type ProviderStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   activeHarnesses,
@@ -13,8 +6,6 @@ import {
   mcpProviderItems,
   mcpProviderState,
   serversMissing,
-  agentClisOf,
-  askStatus,
   offeredHandoffTargets,
   cliDot,
   detectionLabel,
@@ -27,7 +18,6 @@ import {
   t3Dot,
   versionOf,
   withoutProvider,
-  withT3Status,
   withProvider,
 } from "./providers.logic";
 
@@ -187,142 +177,6 @@ describe("a custom hand-off's targets", () => {
       "copilot-cli",
       "antigravity",
     ]);
-  });
-});
-
-describe("agentClisOf", () => {
-  it("maps the providers' CLI checks to the harnesses, whether or not they are added", () => {
-    const status: ProvidersStatus = {
-      mcpUrl: "http://127.0.0.1:4317/mcp",
-      checkedAt: "",
-      providers: [t3(), agent(), { id: "codex", cli: null, mcp: null, t3: null, models: null }],
-    };
-    expect(agentClisOf(status)).toEqual([
-      { harness: "claude-code", available: true, path: "/bin/claude" },
-      { harness: "codex", available: false, path: null },
-      { harness: "copilot-cli", available: false, path: null },
-      { harness: "antigravity", available: false, path: null },
-    ]);
-    expect(agentClisOf(undefined)).toBeUndefined();
-  });
-
-  it("has none on a cloud board, so no session link offers to open a terminal", () => {
-    expect(harnessAvailable(agentClisOf(undefined, true), "claude-code")).toBe(false);
-  });
-});
-
-describe("askStatus", () => {
-  const settings = (providers: ProviderSetting[]) => ({
-    providers,
-    modelTiers: EMPTY_MODEL_TIERS,
-    modelProfiles: [],
-    operationModels: {},
-  });
-  const codexStatus = (found = true): ProviderStatus => ({ ...agent({ cli: { found } }), id: "codex" });
-  const PROVIDERS_LIST = { entryId: "agents.providers", label: "Open Providers" };
-
-  it("isn't known until the settings load", () => {
-    expect(askStatus(undefined, undefined)).toEqual({
-      unavailable: null,
-      provider: null,
-      runsOn: null,
-      warning: null,
-      setUp: PROVIDERS_LIST,
-    });
-  });
-
-  it("can't run in the cloud, whatever is added, and offers nothing to set up", () => {
-    const status = askStatus(settings([on("claude-code")]), [agent()], true);
-    expect(status.unavailable).toContain("needs a coding agent");
-    expect(status.setUp).toBeNull();
-  });
-
-  it("names Claude Code when it is the only provider, with no note", () => {
-    const status = askStatus(settings([on("claude-code")]), [agent()]);
-    expect(status).toMatchObject({ unavailable: null, provider: "Claude Code", warning: null, setUp: PROVIDERS_LIST });
-    expect(status.runsOn).toMatch(/^Claude Code/);
-    // The CLI check hasn't come back yet: shown as available.
-    expect(askStatus(settings([on("claude-code")]), undefined).unavailable).toBeNull();
-  });
-
-  it("runs on Codex alone, with its lockdown note", () => {
-    const status = askStatus(settings([on("codex")]), [codexStatus()]);
-    expect(status).toMatchObject({ unavailable: null, provider: "Codex", setUp: PROVIDERS_LIST });
-    expect(status.runsOn).toMatch(/^Codex/);
-    expect(status.warning).toBeTruthy();
-  });
-
-  it("names the model and effort the Ask operation is set to", () => {
-    const status = askStatus(
-      {
-        ...settings([on("codex")]),
-        operationModels: { ask: { provider: "codex", model: "gpt-5.5-mini", effort: "low" } },
-      },
-      [codexStatus()],
-    );
-    expect(status.runsOn).toBe("Codex · gpt-5.5-mini (low)");
-  });
-
-  it("runs on Antigravity over ACP", () => {
-    expect(askStatus(settings([on("antigravity")]), [])).toMatchObject({ unavailable: null, provider: "Antigravity" });
-  });
-
-  it("points the button at the CLI path when the provider's CLI isn't found", () => {
-    expect(
-      askStatus(settings([{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }]), [
-        agent({ cli: { found: false } }),
-      ]),
-    ).toMatchObject({
-      unavailable: "The Claude Code CLI wasn't found at /opt/claude.",
-      setUp: { entryId: "agents.providers.claude-code.cli-path", label: "Set the Claude Code CLI path" },
-    });
-    expect(askStatus(settings([on("codex")]), [codexStatus(false)])).toMatchObject({
-      unavailable: "The Codex CLI (codex) wasn't found on your PATH.",
-      setUp: { entryId: "agents.providers.codex.cli-path", label: "Set the Codex CLI path" },
-    });
-  });
-
-  it("refuses, and points at Providers, when nothing added can run it", () => {
-    for (const providers of [[], [on("claude-code", false)]]) {
-      const status = askStatus(settings(providers), [agent()]);
-      expect(status.unavailable).toContain("Ask needs a provider");
-      expect(status).toMatchObject({ provider: null, runsOn: null, setUp: PROVIDERS_LIST });
-    }
-  });
-});
-
-describe("withT3Status", () => {
-  const cached = (t3Patch: Partial<NonNullable<ProviderStatus["t3"]>> = {}): ProvidersStatus => ({
-    mcpUrl: "http://127.0.0.1:4317/mcp",
-    checkedAt: "2026-11-09T00:00:00.000Z",
-    providers: [t3({ detected: false, origin: null, liveStatus: "off", ...t3Patch }), agent()],
-  });
-  const live = (patch: Partial<T3IntegrationStatus> = {}): T3IntegrationStatus => ({
-    detected: true,
-    origin: "http://127.0.0.1:3773",
-    environmentId: "env-1",
-    label: "MY-PC",
-    liveStatus: "ok",
-    error: null,
-    ...patch,
-  });
-
-  it("flips T3 Code to detected when the event says it appeared", () => {
-    const next = withT3Status(cached(), live());
-    expect(next?.providers[0]?.t3).toMatchObject({ detected: true, origin: "http://127.0.0.1:3773", liveStatus: "ok" });
-  });
-
-  it("keeps the saved-token flag from the cache, which the event doesn't carry", () => {
-    expect(withT3Status(cached({ tokenSet: true }), live())?.providers[0]?.t3?.tokenSet).toBe(true);
-    expect(withT3Status(cached({ tokenSet: false }), live())?.providers[0]?.t3?.tokenSet).toBe(false);
-  });
-
-  it("leaves the other providers and the rest of the status as they were", () => {
-    const before = cached();
-    const next = withT3Status(before, live());
-    expect(next?.providers[1]).toBe(before.providers[1]);
-    expect(next?.mcpUrl).toBe(before.mcpUrl);
-    expect(next?.checkedAt).toBe(before.checkedAt);
   });
 });
 

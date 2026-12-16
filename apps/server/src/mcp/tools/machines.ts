@@ -1,4 +1,3 @@
-import { AppError } from "../../errors.ts";
 import { ANY_MACHINE, taskLabel, type Project } from "@repo/contracts";
 import { statusLabel } from "../format.ts";
 import { waitOf } from "../machines.ts";
@@ -6,7 +5,6 @@ import {
   callerMachine,
   findProject,
   hasProjectRef,
-  inCloud,
   projectFields,
   run,
   textResult,
@@ -52,20 +50,12 @@ export const registerMachineTools: ToolRegistrar = (server, tc) => {
                   : `${runs} running`;
           return `${busy}; ${held.length > 0 ? `holds ${held.join(", ")}` : "holds no task"}`;
         };
-        if (ctx.config.role === "runner") {
-          throw new AppError(
-            "CONFLICT",
-            "The board knows its machines, and it can't be reached from this one right now. Try again once it is back.",
-          );
-        }
         const project: Project | null = hasProjectRef(args) ? findProject(services, args, callerMachine(tc)) : null;
         if (hasProjectRef(args) && !project) return textResult("The board has no such project yet.");
         const machines = ctx.integrations.fleet.list().machines;
         if (machines.length === 0) {
           return textResult(
-            inCloud(ctx)
-              ? "No machine is connected, and this board runs in the cloud, so nothing can run a task yet. The user connects one in Settings, Fleet."
-              : "No machine is connected: every task runs on the board's own computer. The user connects machines in Settings, Fleet.",
+            "No machine is connected, and this board runs in the cloud, so nothing can run a task yet. The user connects one in Settings, Fleet.",
           );
         }
         const lines = machines.map((machine) => {
@@ -79,18 +69,14 @@ export const registerMachineTools: ToolRegistrar = (server, tc) => {
           );
         });
         const heading = project ? `Machines for ${project.title}` : "Machines";
-        const own = inCloud(ctx) ? [] : ["- here: the board's own computer, where a task with no machine runs"];
-        const none =
-          !project || !inCloud(ctx)
-            ? []
-            : project.runOn === ANY_MACHINE
-              ? [
-                  "The project's tasks run on Any machine: the board picks a ready machine with room as each one starts.",
-                ]
-              : !project.runOn
-                ? ["The project has no default machine."]
-                : [];
-        return textResult([`${heading}:`, ...lines, ...own, ...none].join("\n"));
+        const none = !project
+          ? []
+          : project.runOn === ANY_MACHINE
+            ? ["The project's tasks run on Any machine: the board picks a ready machine with room as each one starts."]
+            : !project.runOn
+              ? ["The project has no default machine."]
+              : [];
+        return textResult([`${heading}:`, ...lines, ...none].join("\n"));
       }),
   );
 };

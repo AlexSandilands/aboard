@@ -39,7 +39,7 @@ export interface FilterState {
   /** Free text: title, `#number`, ticket key or label. */
   text: string;
   attention: boolean;
-  /** Only tasks waiting for the owner's approval, on a board in the cloud. */
+  /** Only tasks waiting for the owner's approval. */
   approval: boolean;
   hasPr: boolean;
   blocked: boolean;

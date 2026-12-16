@@ -1,7 +1,6 @@
 import type { Project } from "@repo/contracts";
 import { FolderIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
-import { withTrailingSeparator } from "~/components/command/palette.logic";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { Button } from "~/components/ui/button";
@@ -18,11 +17,8 @@ import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
 import { useDeleteProject, useUpdateProject } from "~/state/mutations";
 import { useBoards } from "~/state/boards";
-import { useBoard, useInCloud, useSettings } from "~/state/queries";
-import { ProjectReviewerRow } from "../agents/OperationsSection";
-import { FolderPicker } from "../FolderPicker";
+import { useBoard, useSettings } from "~/state/queries";
 import { ProjectPlanSkillRow } from "../PlanSkillSection";
-import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
 import { MoveProjectDialog } from "../MoveProjectDialog";
 import { canMoveProject } from "../moveProject.logic";
 import { useSettingsScope } from "../SettingsScope";
@@ -113,13 +109,11 @@ export function ProjectSettingsPage() {
 /** `onMove`, with the board to offer first: null when it can't move to another board. */
 function ProjectSections({ project, onMove }: { project: Project; onMove: ((board?: string) => void) | null }) {
   const updateProject = useUpdateProject();
-  const inCloud = useInCloud();
   const deleteProject = useDeleteProject();
   const unarchive = useUnarchiveProject();
   const { setScope } = useSettingsScope();
   const [title, setTitle] = useState(project.title);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
-  const [browsing, setBrowsing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const board = useBoard();
   const boards = useBoards().data;
@@ -204,7 +198,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
               </>
             }
           />
-          {inCloud && (project.onMachine || (!project.repository && board.data?.generalProjectId !== project.id)) ? (
+          {project.onMachine || (!project.repository && board.data?.generalProjectId !== project.id) ? (
             <ProjectOnMachineRow
               key={project.onMachine ? `${project.onMachine.machineId}:${project.onMachine.folder}` : "none"}
               project={project}
@@ -212,84 +206,16 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
               onMove={movable ? onMove : null}
             />
           ) : null}
-          {inCloud ? (
-            <ProjectRepositoryRow key={project.repository} project={project} />
-          ) : (
-            <SettingsRow
-              id="project.general.folder"
-              title="Workspace folder"
-              description={
-                project.workspaceRoot ? (
-                  <span className="break-all font-mono">{project.workspaceRoot}</span>
-                ) : (
-                  "No folder, so agents can't match it by working directory."
-                )
-              }
-              control={
-                browsing ? null : (
-                  <>
-                    {project.workspaceRoot ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => updateProject.mutate({ id: project.id, workspaceRoot: null })}
-                      >
-                        Clear
-                      </Button>
-                    ) : null}
-                    <Button size="sm" variant="outline" onClick={() => setBrowsing(true)}>
-                      {project.workspaceRoot ? "Change" : "Choose"}
-                    </Button>
-                  </>
-                )
-              }
-            >
-              {browsing ? (
-                <FolderPicker
-                  initialPath={project.workspaceRoot ? withTrailingSeparator(project.workspaceRoot) : "~/"}
-                  pending={updateProject.isPending}
-                  onCancel={() => setBrowsing(false)}
-                  onPick={(path) =>
-                    updateProject.mutate(
-                      { id: project.id, workspaceRoot: path },
-                      { onSuccess: () => setBrowsing(false) },
-                    )
-                  }
-                />
-              ) : null}
-            </SettingsRow>
-          )}
+          <ProjectRepositoryRow key={project.repository} project={project} />
           <ProjectRunOnRow project={project} />
           <ProjectMachineFolderRows project={project} />
-          {inCloud ? null : (
-            <SettingsRow
-              id="project.general.t3-project"
-              title="Linked T3 project"
-              description="Set when the project is imported from T3 Code."
-              control={
-                project.t3ProjectId ? (
-                  <span className="truncate font-mono text-xs text-muted-foreground">{project.t3ProjectId}</span>
-                ) : (
-                  <span className="text-xs text-muted-foreground">Not linked</span>
-                )
-              }
-            />
-          )}
         </SettingsSection>
       </SettingsSubsection>
       <ProjectChecklistSection project={project} />
       <SettingsSubsection id="project.overrides">
         <SettingsSection id="project.overrides.settings" title="This project's overrides">
           {settings ? (
-            <>
-              <ProjectPlanSkillRow project={project} settings={settings} />
-              {inCloud ? null : (
-                <>
-                  <ProjectReviewSkillRow project={project} settings={settings} />
-                  <ProjectReviewerRow project={project} />
-                </>
-              )}
-            </>
+            <ProjectPlanSkillRow project={project} settings={settings} />
           ) : (
             <SettingsNote>Loading settings...</SettingsNote>
           )}

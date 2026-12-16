@@ -61,7 +61,6 @@ import { createGitHosts, gitHostActions, gitHostIssues, type GitHostActions } fr
 import { createGithubApp, githubAppLogin, githubRepositories } from "./githubApp.ts";
 import { createGithubHost } from "./githubHost.ts";
 import { createRepoUrls } from "./gitRemote.ts";
-import { createRepositoryAddresses } from "./repositoryAddresses.ts";
 import { createRunTokens } from "../mcp/runTokens.ts";
 import { RUN_TOOLS_PATH, type RunHost, type RunToolsContext } from "../mcp/runTools.ts";
 import { mergeBusy } from "./mergeBusy.ts";
@@ -86,7 +85,6 @@ import { ALWAYS_SETTLED, createHeldFreshness } from "./fleet/freshness.ts";
 import { createFleetSync } from "./fleet/sync.ts";
 import { createSailSync } from "./fleet/sailSync.ts";
 import { createRunnerRelease } from "./fleet/runnerRelease.ts";
-import { createStuckStarts } from "./fleet/stuckStarts.ts";
 import { pickFor } from "./fleet/picking.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
 import { sailPlace, sailPlaces, taskWorkMachine, workMachine } from "./fleet/workWait.ts";
@@ -133,10 +131,7 @@ import { createRunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import { inTheCloud } from "./cortex.ts";
-import type { Integrations, LocalBoard, RunnerHost } from "./types.ts";
-import { boardsAt, boardsHere } from "../runner/localBoards.ts";
-import type { LocalBoardsReport } from "../boards/machines.ts";
-import { runningServer } from "../serverFile.ts";
+import type { Integrations, RunnerHost } from "./types.ts";
 import type { Logger } from "./util.ts";
 import { AppError } from "../errors.ts";
 import { isOwner } from "../services/requester.ts";
@@ -156,16 +151,15 @@ export interface IntegrationDeps {
     | "attachmentsDir"
     | "port"
     | "webPort"
+    | "role"
   > &
     Partial<
       Pick<
         Config,
         | "token"
         | "webDist"
-        | "role"
         | "releaseUrl"
         | "insideCortex"
-        | "boardHome"
         | "signIn"
         | "bind"
         | "bucket"
@@ -217,10 +211,8 @@ export interface IntegrationOverrides {
   bucketFetch?: typeof fetch;
   /** Asks GitHub whether a cloud server's backup repository is public. */
   backupFetch?: typeof fetch;
-  /** Reaches the Cortex a board moves to or from (ADR 0037). */
+  /** Reaches the other Cortex of a move of the whole server (ADR 0043). */
   moveFetch?: typeof fetch;
-  /** The installs of the runners on the computer a board moves from or to, read from their data dirs otherwise. */
-  moveRunners?: () => string[];
   /** A Cortex's own runner, which tests have none of otherwise. */
   cortexOwnRunner?: () => string | null;
   /** What a runner says it is called on the owner's tailnet, for a server move to it (ADR 0043); none in tests. */
@@ -730,11 +722,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   // A board sends the agent work of a task a machine holds to that machine, handing a task set to run on a machine to
   // it as it starts (fleet.md#choosing-the-machine); a runner does its work as a runner does (from origin,
   // in its own T3 Code or headless), whether its board sent it or its own Sail started it.
-  // How this runner asks its board something, and whether the board is away (its standby Orchestrate's cue).
-  const bridge = createBridgeChannel({
-    ...(overrides.now ? { now: overrides.now } : {}),
-    cortex: () => deps.runner?.cortex() ?? null,
-  });
+  // How this runner asks its Cortex something.
+  const bridge = createBridgeChannel({ cortex: () => deps.runner?.cortex() ?? null });
   const machineStarts = stopper.runner(machineRunner);
   const runner: Runner = isRunner
     ? {
@@ -764,12 +753,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
   const repoUrls = createRepoUrls(overrides.sailGit ?? defaultRunGit);
-  const repositoryAddresses = createRepositoryAddresses({
-    services: deps.services,
-    bus: deps.bus,
-    runGit: overrides.sailGit ?? defaultRunGit,
-    ...(overrides.log ? { log: overrides.log } : {}),
-  });
   const onBoard = boardPlacement(deps.services, runsSail, (taskId) => fleetSync.handingOver(taskId));
   const ownPlacement = isCortex
     ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId), {
@@ -877,11 +860,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ? {
           addressOn: (machine: MachineRecord) =>
             shared.addressOn(machine.instanceId, { id: deps.server!.boardId, instanceId: deps.config.instanceId }),
-          localBoards: {
-            get: (machineId: string) => shared.localBoardsOf(machineId),
-            set: (machineId: string, report: LocalBoardsReport, at: string) =>
-              shared.setLocalBoards(machineId, report, at),
-          },
           boards: {
             worksHere: (machineId: string) => shared.worksFor(machineId, deps.server!.boardId),
             list: (machineId: string) => shared.boardsOf(machineId),
@@ -944,13 +922,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   // What a runner answers its board with. Built in either role (it costs nothing until asked), used by a runner's.
   let restartRunner: (() => void) | null = null;
-  const stuckStarts = createStuckStarts({
-    services: deps.services,
-    runsSail,
-    inCloud: isCortex,
-    ...(overrides.now ? { now: overrides.now } : {}),
-    ...(overrides.log ? { log: overrides.log } : {}),
-  });
   const fleetSync = createFleetSync({
     services: deps.services,
     fleet,
@@ -962,8 +933,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     freshness: heldFreshness,
     contact,
-    // A start handed to a machine that never gets going there is the user's to hear of.
-    afterRead: (machineId, result) => stuckStarts.read(machineId, result),
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -1041,20 +1010,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     machineName: () => deps.services().settings.get().machineName,
     ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
   });
-  let localBoard: () => LocalBoard | null = () => null;
   const machineWorkInFlight = () => deps.runner?.workInFlight() ?? workInFlight();
   const runnerHost: RunnerHost = {
-    localBoard: () => deps.runner?.machine?.localBoard() ?? localBoard(),
-    besideBoard: (board) => {
-      localBoard = board;
-    },
-    localBoards: async () => {
-      const here = runnerHost.localBoard()?.boards ?? null;
-      if (here) return boardsHere(here);
-      // The desktop app's, which runs its own server: the service's local server waits while it does.
-      const other = deps.config.boardHome ? await runningServer(deps.config.boardHome) : null;
-      return other?.health.role === "board" ? boardsAt(other.url, deps.config.token ?? null) : null;
-    },
     folders,
     jobs,
     release: createRunnerRelease({
@@ -1108,8 +1065,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     updater:
       deps.runner?.machine?.updater ??
       createSelfUpdater({
-        // The restart takes the board beside it down too, and every store's work.
-        runsInFlight: () => machineWorkInFlight() + (localBoard()?.workInFlight() ?? 0),
+        // The restart takes every store's work down.
+        runsInFlight: machineWorkInFlight,
         ...(deps.config.insideCortex ? { withApp: true } : {}),
         restart: () => restartRunner?.(),
         ...(overrides.log ? { log: overrides.log } : {}),
@@ -1216,8 +1173,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         worktrees.start();
         usageSweep.start();
       }
-      // A runner's folders are its own clones, which the board names.
-      if (deps.config.role === "board") repositoryAddresses.start();
       // A runner connects to no machines: it is one.
       if (deps.config.role !== "runner") {
         fleet.start();
@@ -1250,10 +1205,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       fleetSync.stop();
       sailSync.stop();
       projectChecks.stop();
-      repositoryAddresses.stop();
       // The machine's, which the first store stops.
       if (!deps.runner?.machine) runnerHost.updater.stop();
-      // A board's read of the log held open here ends now, rather than when its wait runs out on a closed database.
+      // Cortex's read of the log held open here ends now, rather than when its wait runs out on a closed database.
       bridge.wake();
     },
     t3ThreadUsage: (threadId) => t3.threadUsage(threadId),
@@ -1424,14 +1378,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     resumeCommand: (linkId, mode) => sessions.resumeCommand(linkId, mode),
     resumeSession: (linkId, input) => sessions.resume(linkId, input),
     terminalInfo: () => sessions.terminalInfo(),
-    asLocalBoard: () => ({
-      // Those a machine's own Sail has going are only shown here.
-      workInFlight: () =>
-        deps
-          .services()
-          .sail.status()
-          .active.filter((run) => !run.machine).length,
-    }),
     providers: (refresh, parts) => providers.status(refresh, parts),
     repairT3AntigravityLink: (input) => providers.repairT3AntigravityLink(input),
     agentModels: (refresh) => agentModels.status(refresh),

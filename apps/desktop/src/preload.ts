@@ -2,7 +2,6 @@
 import type {
   DesktopBoards,
   DesktopBridge,
-  DesktopCortexAddressResult,
   DesktopNotification,
   DesktopReleaseList,
   DesktopThisComputer,
@@ -18,10 +17,8 @@ import {
   GET_BOARDS_CHANNEL,
   GET_THIS_COMPUTER_CHANNEL,
   USE_THIS_COMPUTER_CHANNEL,
-  SET_CORTEX_ADDRESS_CHANNEL,
   SHOW_BOARD_CHANNEL,
   SIGN_IN_TO_CORTEX_CHANNEL,
-  SIGN_OUT_OF_CORTEX_CHANNEL,
   DISMISS_WHATS_NEW_CHANNEL,
   GET_UPDATE_STATE_CHANNEL,
   GET_WHATS_NEW_CHANNEL,
@@ -71,11 +68,8 @@ const bridge: DesktopBridge = {
     return () => void ipcRenderer.removeListener(BOARDS_CHANNEL, handler);
   },
   showBoard: (choice) => ipcRenderer.send(SHOW_BOARD_CHANNEL, choice),
-  setCortexAddress: (address) =>
-    ipcRenderer.invoke(SET_CORTEX_ADDRESS_CHANNEL, address) as Promise<DesktopCortexAddressResult>,
   signInToCortex: () => ipcRenderer.send(SIGN_IN_TO_CORTEX_CHANNEL),
   cancelCortexSignIn: () => ipcRenderer.send(CANCEL_CORTEX_SIGN_IN_CHANNEL),
-  signOutOfCortex: () => ipcRenderer.send(SIGN_OUT_OF_CORTEX_CHANNEL),
   getThisComputer: () => ipcRenderer.invoke(GET_THIS_COMPUTER_CHANNEL) as Promise<DesktopThisComputer>,
   useThisComputer: (code) =>
     ipcRenderer.invoke(USE_THIS_COMPUTER_CHANNEL, code) as Promise<DesktopUseThisComputerResult>,

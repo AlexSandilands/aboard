@@ -26,8 +26,8 @@ function setup() {
   // Sail updates are off by default; these tests are about them.
   h.services.settings.update({ notifications: { kinds: { sail_notice: true } } });
   const s = h.services;
-  const alpha = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const beta = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+  const alpha = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+  const beta = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
   const task = (projectId: string, title: string) => s.tasks.create({ projectId, title, plan });
   const clock = (when: Date) => vi.setSystemTime(when);
   const run = (input: RunInput) => {
@@ -143,7 +143,7 @@ describe("digests.collect", () => {
 
   it("leaves out archived projects and those with the digest switched Off, and still covers the others", () => {
     const { s, alpha, beta, task, clock } = setup();
-    const gamma = s.projects.create({ title: "Gamma", workspaceRoot: "/work/gamma" });
+    const gamma = s.projects.create({ title: "Gamma", repository: "github.com/acme/gamma" });
     s.projects.update(gamma.id, { archived: true });
     const a = task(alpha.id, "Add exports");
     const b = task(beta.id, "Fix build");

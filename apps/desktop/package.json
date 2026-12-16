@@ -5,7 +5,7 @@
   "main": "dist/main.mjs",
   "scripts": {
     "build": "node scripts/build.ts",
-    "dev": "wait-on --timeout 120000 http-get://127.0.0.1:4317/api/health http-get://127.0.0.1:5317 && node scripts/launch.ts --dev",
+    "dev": "wait-on --timeout 120000 http-get://127.0.0.1:4319/api/health http-get://127.0.0.1:5317 && node scripts/launch.ts --dev",
     "start": "node scripts/launch.ts",
     "package": "node scripts/package.ts",
     "test": "vitest run",

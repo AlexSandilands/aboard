@@ -37,8 +37,9 @@ const runOf = (taskId: string, projectId: string): SailRun => ({
   updatedAt: "2026-10-17T00:00:00.000Z",
 });
 
+/** The machine's runner, whose own services stand in for the task Cortex sends with each run. */
 function setup(blocker: string | null = null) {
-  const s = createTestHarness().services;
+  const s = createTestHarness({ role: "runner" }).services;
   s.settings.update({ machineName: "engine" });
   const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
   const task = s.tasks.create({
@@ -75,6 +76,8 @@ function setup(blocker: string | null = null) {
     const result = await runner.start(
       {
         run: runOf(task.id, project.id),
+        // The task comes with the run, as Cortex sends it (ADR 0042).
+        carriedTask: s.tasks.summary(task.id),
         prompt: "Do it",
         operation: "taskRun",
         options: { runner: "t3" },
@@ -216,7 +219,7 @@ const blockerFor = (opts: {
   project?: "found" | "none" | "unreachable";
   agentMcp?: string | null;
 }) => {
-  const s = createTestHarness().services;
+  const s = createTestHarness({ role: "runner" }).services;
   const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
   const states = [...opts.states];
   const looked: string[] = [];

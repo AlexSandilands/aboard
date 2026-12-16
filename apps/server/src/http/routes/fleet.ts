@@ -13,21 +13,19 @@ import {
   RequestMachineUpdateInput,
   UpdateMachineInput,
   MachineBoardInput,
-  LocalBoardChange,
   type FleetResponse,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
-import { boardsOwnerOnly } from "./boards.ts";
 
 /**
  * The machines a board is connected to (docs/features/fleet.md#connecting-a-machine), for Settings. A
  * board's routes only: a runner connects to no machines. Machines join with a code (joinCodes); nothing here returns a
  * credential.
  */
-export function registerFleetRoutes(app: Hono, { config, integrations }: AppContext): void {
+export function registerFleetRoutes(app: Hono, { integrations }: AppContext): void {
   const { fleet } = integrations;
   app.get(
     "/api/fleet",
@@ -43,12 +41,6 @@ export function registerFleetRoutes(app: Hono, { config, integrations }: AppCont
     handle(async (c) =>
       c.json(fleet.setForBoard(idParam(c), c.req.param("boardId") ?? "", await parseBody(c, MachineBoardInput))),
     ),
-  );
-  // The boards on the machine's own computer (ADR 0038): only the owner changes them, never a program's credential.
-  app.post(
-    "/api/fleet/:id/local-boards",
-    boardsOwnerOnly(config),
-    handle(async (c) => c.json(await fleet.manageBoards(idParam(c), await parseBody(c, LocalBoardChange)))),
   );
   app.delete(
     "/api/fleet/:id",

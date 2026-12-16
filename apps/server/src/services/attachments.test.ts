@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { openDatabase } from "../db/database.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { readImageFile } from "./attachments.ts";
 import { copyAttachmentFiles, readDumpDir, writeDumpDir } from "./backup/files.ts";
 import { restoreBoard } from "./backup/restore.ts";
 
@@ -28,7 +29,7 @@ afterEach(() => {
 
 function setup() {
   const h = createTestHarness();
-  const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = h.services.tasks.create({ projectId: project.id, title: "Bug" });
   const upload = (taskId: string | null, bytes: Uint8Array = png(), type = "image/png") =>
     h.request(
@@ -73,12 +74,12 @@ describe("attachment routes", () => {
     expect((await upload("nope")).status).toBe(404);
   });
 
-  it("answers 404 for an unknown image, and asks for the token when one is set", async () => {
-    const { request } = setup();
+  it("answers 404 for an unknown image, and asks for a credential", async () => {
+    const { request, app } = setup();
     expect((await request("/api/attachments/missing")).status).toBe(404);
-    const guarded = createTestHarness({ token: "secret" });
-    expect((await guarded.request("/api/attachments/missing")).status).toBe(401);
-    expect((await guarded.request("/api/attachments/missing?token=secret")).status).toBe(404);
+    // Without the credential an image is refused before anything is looked up.
+    const anonymous = await app.request("/api/attachments/missing", { headers: { host: "127.0.0.1:4317" } });
+    expect(anonymous.status).toBe(401);
   });
 });
 
@@ -131,7 +132,9 @@ describe("attachment files", () => {
     expect(() => services.attachments.claimIds(other.id, [first.id])).toThrow(/another task/);
   });
 
-  it("are stored from files on disk, the type read from the bytes, all or none", () => {
+  // An agent names images by path on its machine: the runner reads them (readImageFile, mcp/runnerTools.ts) and sends
+  // them with the call, and Cortex stores what came (mcp/tools/plans.ts), refusing paths of its own.
+  it("are read from files on disk by the machine, the type from the bytes, and stored all or none", () => {
     const { task, services } = setup();
     const dir = tempDir();
     const shot = join(dir, "state.png");
@@ -142,20 +145,25 @@ describe("attachment files", () => {
     writeFileSync(jpg, Uint8Array.from([0xff, 0xd8, 0xff, 1, 2, 3]));
     writeFileSync(text, "not an image");
     writeFileSync(big, png(MAX_ATTACHMENT_BYTES + 1));
+    expect(() => services.attachments.uploadFromPaths(task.id, [shot])).toThrow(/needs a runner/);
 
-    const stored = services.attachments.uploadFromPaths(task.id, [shot, jpg]);
+    const stored = services.attachments.uploadFiles(task.id, [shot, jpg].map(readImageFile));
     expect(stored.map((a) => [a.filename, a.mime, a.taskId])).toEqual([
       ["state.png", "image/png", task.id],
       ["narrow.dat", "image/jpeg", task.id],
     ]);
     expect(services.attachments.forTask(task.id)).toHaveLength(2);
 
-    // One bad path anywhere in the list stores nothing.
-    expect(() => services.attachments.uploadFromPaths(task.id, [shot, text])).toThrow(/not a PNG, JPEG/);
-    expect(() => services.attachments.uploadFromPaths(task.id, [shot, big])).toThrow(/JPEG or WebP/);
-    expect(() => services.attachments.uploadFromPaths(task.id, [shot, join(dir, "gone.png")])).toThrow(/no such file/);
-    expect(() => services.attachments.uploadFromPaths(task.id, ["shot.png"])).toThrow(/absolute/);
-    expect(() => services.attachments.uploadFromPaths(task.id, [dir])).toThrow(/Not a file/);
+    expect(() => readImageFile(text)).toThrow(/not a PNG, JPEG/);
+    expect(() => readImageFile(big)).toThrow(/JPEG or WebP/);
+    expect(() => readImageFile(join(dir, "gone.png"))).toThrow(/no such file/);
+    expect(() => readImageFile("shot.png")).toThrow(/absolute/);
+    expect(() => readImageFile(dir)).toThrow(/Not a file/);
+    // One bad file anywhere in what came stores nothing.
+    const bad = { filename: "notes.png", mime: "image/png", bytes: new TextEncoder().encode("not an image") };
+    expect(() => services.attachments.uploadFiles(task.id, [readImageFile(shot), bad])).toThrow(
+      /not a valid image\/png/,
+    );
     expect(services.attachments.forTask(task.id)).toHaveLength(2);
   });
 
@@ -164,7 +172,7 @@ describe("attachment files", () => {
     const dir = tempDir();
     const shot = join(dir, "a.png");
     writeFileSync(shot, png());
-    const [stored] = services.attachments.uploadFromPaths(task.id, [shot]);
+    const [stored] = services.attachments.uploadFiles(task.id, [readImageFile(shot)]);
     const path = services.attachments.forTask(task.id)[0]!.path;
     expect(existsSync(path)).toBe(true);
     services.attachments.discard([stored!.id, "no-such-id"]);

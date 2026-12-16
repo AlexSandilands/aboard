@@ -21,7 +21,7 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   afterEach(() => repo.cleanup());
 
   async function setup() {
-    const h = createTestHarness();
+    const h = createTestHarness({ role: "runner" });
     const s = h.services;
     const project = s.projects.create({ title: "App", workspaceRoot: repo.checkout });
     const warnings: string[] = [];

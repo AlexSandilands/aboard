@@ -1,12 +1,6 @@
 import type { DesktopThisComputer } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  BOARD_HAS_NO_RUNNER,
-  createThisComputer,
-  joinQuestion,
-  type RunnerBackend,
-  type ThisComputerQuestion,
-} from "./thisComputer.ts";
+import { createThisComputer, joinQuestion, type RunnerBackend, type ThisComputerQuestion } from "./thisComputer.ts";
 
 const CORTEX = "https://cortex.example.com";
 
@@ -25,8 +19,6 @@ function setup(
     computer?: DesktopThisComputer;
     join?: { ok: true } | { ok: false; error: string };
     answer?: boolean;
-    /** No runner: the app runs a board server of its own. */
-    board?: boolean;
   } = {},
 ) {
   const joined: Array<[string, string]> = [];
@@ -44,7 +36,7 @@ function setup(
     },
   };
   const computer = createThisComputer({
-    backend: () => (opts.board ? null : backend),
+    backend,
     cortexUrl: () => CORTEX,
     ask: (question) => {
       asked.push(question);
@@ -100,13 +92,6 @@ describe("Use this computer", () => {
       answer: true,
     });
     expect(await off.computer.use("K7P4-9QXM")).toEqual({ outcome: "failed", error: "The runner isn't running." });
-  });
-
-  it("says a board server has no runner to use, without asking", async () => {
-    const { computer, asked } = setup({ board: true, answer: true });
-    expect(await computer.read()).toMatchObject({ status: "stopped", error: BOARD_HAS_NO_RUNNER });
-    expect(await computer.use("K7P4-9QXM")).toEqual({ outcome: "failed", error: BOARD_HAS_NO_RUNNER });
-    expect(asked).toHaveLength(0);
   });
 
   it("refuses what isn't a code before asking", async () => {

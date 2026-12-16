@@ -59,21 +59,9 @@ describe("askMachineT3 and t3InMenus", () => {
     expect(askMachineT3(undefined)).toBe(false);
   });
 
-  it("shows a cloud board's machine's T3 Code without it being added there, unless it is hidden", () => {
-    expect(t3InMenus({ providers: [] }, true)).toBe(true);
+  it("shows the machine's T3 Code without it being added on the board, unless it is hidden", () => {
+    expect(t3InMenus(undefined)).toBe(true);
     const hidden = { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true, antigravity: true };
-    expect(t3InMenus({ providers: [], handoffMenus: hidden }, true)).toBe(false);
-  });
-
-  it("shows T3 Code in the menus when it is added, on and not hidden", () => {
-    const providers = [{ id: "t3-code" as const, enabled: true }];
-    expect(t3InMenus({ providers })).toBe(true);
-    expect(
-      t3InMenus({
-        providers,
-        handoffMenus: { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true, antigravity: true },
-      }),
-    ).toBe(false);
-    expect(t3InMenus({ providers: [] })).toBe(false);
+    expect(t3InMenus({ handoffMenus: hidden })).toBe(false);
   });
 });
