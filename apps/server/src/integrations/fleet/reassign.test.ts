@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { FLEET_TASKS_PATH, type LogbookEntry } from "@repo/contracts";
+import { FLEET_TASKS_PATH, fleetTaskCleanPath, type LogbookEntry } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
@@ -14,6 +14,7 @@ import { createWorktree } from "../../sail/worktrees.ts";
 import { defaultRunGit, type RunGit } from "../backup.ts";
 import type { IntegrationOverrides } from "../index.ts";
 import type { FetchFn } from "../t3.ts";
+import { pickCandidates } from "./picking.ts";
 
 // Reassigning a task from a machine that went away to another one (docs/features/fleet.md#reassigning-a-task), with
 // real git: one origin, and each machine's own clone and worktrees. "engine" has the task, "laptop" takes it over.
@@ -818,11 +819,23 @@ describe("moving a Cortex task to another machine", () => {
     expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(laptop.machine.id);
     expect(board.services.holds.toGiveUp(machine.id)).toEqual([task.id]);
 
+    // The task went on at once: Sail, merges and the card don't wait for the engine, only a new pick keeps off it.
+    expect(board.services.holds.lettingGo(task.id)).toEqual([]);
+    expect(board.services.tasks.summary(task.id).lettingGo).toBeUndefined();
+    expect(board.services.holds.stillToTell(task.id)).toEqual([machine.id]);
+
     net.up = true;
     await board.integrations.fleet.check(machine.id);
+    // Ready as far as the test's machine can be, but for the task it hasn't been told to give up.
+    const fleet = { ...board.integrations.fleet, waitFor: () => null, can: () => true, clonesProjects: () => true };
+    const engineWait = () =>
+      pickCandidates(board.services, fleet, task.id, new Date()).find((c) => c.id === machine.id)?.wait;
+    expect(engineWait()).toEqual({ detail: "engine hasn't let go of this task yet" });
     await board.integrations.fleetSync.handBackFinished(machine.id);
     expect(giveUps()).toBe(1);
     expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
+    expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" });
+    expect(engineWait()).toBeNull();
     // Told once: the next read has nothing to tell it.
     await board.integrations.fleetSync.handBackFinished(machine.id);
     expect(giveUps()).toBe(1);
@@ -866,5 +879,7 @@ describe("taking a Cortex task back from its machine", () => {
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
     await vi.waitFor(() => expect(giveUps()).toHaveLength(1));
     await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
+    // What it pushed is safe: its worktrees for the task are cleaned up after.
+    await vi.waitFor(() => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }));
   });
 });

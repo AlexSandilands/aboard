@@ -185,6 +185,11 @@ export interface HoldsService {
    */
   lettingGo(taskId: string): Array<{ machineId: string; machineName: string; lostAt: string }>;
   /**
+   * The machines a task was moved or taken from that still have to be told to stop and push it (`toGiveUp`). On Cortex
+   * only, where nothing else waits for them: the task went on at once, so only a new pick on Any machine keeps off them.
+   */
+  stillToTell(taskId: string): string[];
+  /**
    * Writes down what the machine did when it was told it lost the task, or as it made way for a reassign that failed
    * (it still holds the task then). Once per report for a loss; nothing to say, nothing written.
    */
@@ -766,6 +771,8 @@ export function createHoldsService(
 
     lost: (taskId, machineId) => holds.lost(taskId, machineId),
     lettingGo: (taskId) => {
+      // On Cortex there is no copy to let go of: the task went on at once (stillToTell).
+      if (deps.copies === false) return [];
       // A machine that lost a task on Any machine before its go-ahead started nothing on it (ADR 0039).
       const dropped = repos.machinePicks.get(taskId)?.dropped ?? [];
       return holds.lostOf(taskId).flatMap((lost) => {
@@ -774,6 +781,7 @@ export function createHoldsService(
       });
     },
     unforked: (taskId) => holds.unforked(taskId),
+    stillToTell: (taskId) => (deps.copies === false ? holds.lostOf(taskId).map((lost) => lost.machineId) : []),
 
     gaveUp(taskId, machineId, report) {
       core.write((fx) => {

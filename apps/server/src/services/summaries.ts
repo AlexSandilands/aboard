@@ -144,7 +144,8 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const parentIds = repos.inCloud ? [...new Set(records.flatMap((r) => (r.parentId ? [r.parentId] : [])))] : [];
   const epicRunOns = new Map(repos.tasks.getMany(parentIds).map((e) => [e.id, e.runOn]));
   // Machines a task was taken back from while away, until they let go of their copy (fleet.md#taking-a-task-back).
-  const lost = repos.holds.lostForTasks(ids);
+  // Cortex's machines keep none: its lost rows only say who is still to be told to stop and push (ADR 0042).
+  const lost = repos.inCloud ? new Map<string, never[]>() : repos.holds.lostForTasks(ids);
   const fleet = new Map(lost.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
   const lettingGoOf = (taskId: string): TaskLettingGo[] =>
     (lost.get(taskId) ?? []).flatMap((l) => {

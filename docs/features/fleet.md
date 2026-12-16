@@ -1359,7 +1359,9 @@ computer only, until #401 removes that role. On Cortex, `holds`, `fleetSync` and
   to be told". It is sent `give-up` with the carried task (`giveUpThere`): it stops what runs and pushes what it has, as
   [below](#the-old-machine-gives-up), with no copy to drop, and its report removes the row; then Cortex cleans up its
   worktrees for the task. A machine that was away or didn't answer is told on its next read pass (`holds.toGiveUp`),
-  and is left out of Any-machine picks until then. Moving the task back to it first just deletes the row. The new
+  and only a new Any-machine pick keeps off it until then (`holds.stillToTell`). Nothing else waits for it: the task
+  went on at once, so `lettingGo`, which holds off Sail, merges and the card's "letting go" on a board on a computer,
+  is empty on Cortex. Moving the task back to it first just deletes the row. The new
   machine starts from what was pushed. A hand-back of a finished task cleans up instead.
 - **Its sessions' and threads' status is read from the machine.** Nothing on the machine links them, so before
   `handBackFinished` judges, Cortex asks for the status of the sessions and T3 threads linked to its tasks on that

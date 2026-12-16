@@ -1007,9 +1007,15 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         // What it pushed is safe: what is left there of the task is only in the way. Not again if this fails.
         const task = services().tasks.summary(taskId);
         if (services().holds.get(taskId)?.machineId !== machineId) {
-          await cleanThere(task, machineId).catch((error: unknown) => {
+          try {
+            const kept = await cleanThere(task, machineId);
+            if (kept.length) {
+              const where = kept.map((k) => `${k.path} (${k.why})`).join(", ");
+              logInfo(log, "fleet", `${name} kept worktrees of ${taskLabel(task)}: ${where}`);
+            }
+          } catch (error) {
             logInfo(log, "fleet", `${name} kept ${taskLabel(task)}'s worktrees: ${messageOf(error)}`);
-          });
+          }
         }
         return true;
       } catch (error) {
