@@ -294,13 +294,13 @@ Once the server is up, point the desktop app at it. The app shows one Cortex, an
 
 ### Its time zone
 
-The first time you open the board, it takes your browser's time zone and says so once. Digests, recurring tasks, muted
-pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Board → Time zone**.
+The first time you open the board, it takes your browser's time zone and says so once. Your automations' schedules,
+Orchestrate's checks, digests, recurring tasks, muted pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Board → Time zone**.
 
 - It stays the same when you travel. Times then show with the zone's name, such as "Mondays at 09:00 (Europe/London)",
   and the setting offers the zone your browser is in, with **Use it**.
 - After a change, schedules carry on from that moment: nothing runs twice, and a time the clock jumped over is skipped.
-- Agents on your machines go by each machine's own clock, their quiet hours included.
+- Each machine's own quiet hours and daily caps go by that machine's clock.
 
 ## Connecting an agent
 
@@ -410,15 +410,15 @@ The server runs no agent, command or script itself. [Sail](sail.md) works on you
 - **Orchestrate, your custom automations and the review of other people's pull requests** run on the project's machine, the
   one under **Runs on** in its settings. Each automation's page has a **Runs on** section with the machine for each project. You can pick
   another there for Orchestrate in a project, and for a custom automation that runs on a schedule.
+- **Any machine** works here too, for the project or on the automation's page: each run goes to whichever machine has room
+  then, and the page shows which one that would be now. Each run in the history names the machine it ran on.
 - **Choose a machine** means the project has none, and nothing runs until you pick one. A project without a repository,
   such as General, can't have one.
 - **Waiting for laptop** means the machine is off or can't take the work. It is done once when the machine is back, however many
-  times it was missed, and no other machine does it meanwhile.
-- **After you change the machine**, the old one has to let go of the work first. If it is off, turn it on or remove it from the
-  Fleet.
-- **Schedules and quiet hours go by the machine's clock.** The page names its time zone when it isn't yours.
-- **Other people's pull requests** are reviewed with that machine's GitHub login. The ones that need you show under **Needs
-  you** on the server.
+  times it was missed, and no other machine does it meanwhile. On Any machine, it waits only until any machine can take it.
+- **Schedules go by the board's time zone**, whichever machine runs them. A machine's quiet hours go by its own clock.
+- **Other people's pull requests** are read and answered by the server's GitHub App, so it has to be installed on the
+  repository. The review itself runs on the machine. The ones that need you show under **Needs you** on the server.
 - **Run it now** on a script and Orchestrate's **Run now** work from the server too, and run on the machine.
 
 A command or script you switch on here runs on your machine as you, with no second question there.

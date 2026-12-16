@@ -154,8 +154,8 @@ from a machine. The rest of the engine settings are shared. See
 Quiet hours and the caps only hold back automations with `needsAgent`; board-only actions (archiving a card)
 go ahead.
 
-On a board in the cloud, "local" is the board's [time zone](cortex.md#time-zone) for what the board does itself and for
-muted pop-ups, and each machine's own clock for its agents. So one quiet hours window is read by two clocks, which the
+On a board in the cloud, "local" is the board's [time zone](cortex.md#time-zone) for what the board does itself, its
+schedules and muted pop-ups, and each machine's own clock for its agents. So one quiet hours window is read by two clocks, which the
 limits' texts say.
 
 #### Agent defaults
@@ -205,8 +205,8 @@ so they need no hook of their own. Events published while the engine itself writ
    task a machine holds that runs Sail itself, a task taken back by force from a machine that hasn't let go of it yet
    ([Fleet](fleet.md#taking-a-task-back)), or a scheduled automation pinned to a machine; on a runner, anything
    but the tasks it holds and the automations pinned to it ([Fleet](fleet.md#sail-on-the-machine)). A cloud server
-   hands its tasks to their machines and runs no agent itself, and its projects' machines do what has no task
-   ([Cortex](cortex.md#work-without-a-task)). Work whose machine can't take it now is held like this, not recorded.
+   hands its tasks to their machines and runs no agent itself, and sends each run of what has no task to a machine as a
+   job ([Cortex](cortex.md#work-without-a-task)). Work whose machine can't take it now is held like this, not recorded.
 7. Records a `queued` run, marks it `running`, and calls the action. Agent actions, and automations marked
    `background` (custom shell commands and scripts), go on in the background; other board-only actions are awaited, one
    after another.
@@ -274,6 +274,8 @@ leave them out.
   `machine_name`, migration 057), replayed from that machine's log; the run history and the task's Sail section
   show it as "on <machine> · <folder>". The board doesn't recover such a run after its own restart, clean up its worktree, or
   count it against its limits.
+- A run a cloud board sent to a machine (work without a task) has `sentTo` set (`sent_to_id`); the run history and the
+  Sail section name that machine too, "sent there by the board" on hover and in the run's details (`runMachineOf`).
 - Every change to a run publishes `sail.changed` with the pause state and the runs in flight; the board
   snapshot carries the same `sail` object, so lanes, epic bands and cards can show what's running. Each run
   in flight carries its task's `epicId`, read from the task when the status is built (it isn't stored on the run), and
@@ -483,7 +485,7 @@ switches nothing on either, since only the user's import saves the automation it
 | `POST /api/sail/pause`, `/resume`          | Pause Sail, and back                                    |
 | `GET /api/sail/fleet`                   | Each connected machine that runs Sail: its limits, whether it has the latest settings and Pause Sail, its runs today |
 | `PUT /api/sail/fleet/:id/limits`        | A machine's own limits, partially; `{"reset": true}` goes back to the board's |
-| `PUT /api/sail/custom/:id/machine`         | Pins a scheduled custom automation to a machine (`{"machineId": null}`: the board) |
+| `PUT /api/sail/custom/:id/machine`         | Pins a scheduled custom automation to a machine (`{"machineId": null}`: the board; on a cloud board, each project's machine, and `"any"`: Any machine) |
 | `GET /api/sail/modes`                      | Every switch that is set (not Inherit) at any scope, as `{ scopeKind, scopeId, automation, mode }`: the one read the Where it runs widget needs for its exceptions, instead of a scope per project and epic |
 | `GET /api/sail/board`, `/projects/:id`, `/projects/:id/epics/:epicId` | Each automation at that scope: its own mode and config, and what it resolves to (an epic's through its project and the board) |
 | `PUT /api/sail/board/:automation`, `/projects/:id/:automation`, `/projects/:id/epics/:epicId/:automation` | Sets mode and/or config; Inherit with no config removes the row |
@@ -904,7 +906,7 @@ PRs** example. The difference that matters: the agent only reads and answers; th
 out the mode and the approval gate from the PR's history, and posts. The gate is code, not a line in a prompt.
 `automations/repoPrs.ts` (poll, prompt, posting), `repoPrAssess.ts` (which PRs and how), `services/repoPrReviews.ts` (the rows,
 the hand-off tasks and the notifications), contract in `packages/contracts/src/repoPrReview.ts`. For a board in the cloud the
-project's machine does it all but the last ([Cortex](cortex.md#other-peoples-pull-requests)).
+server does it all with its GitHub App, and only the reviewing agent runs on a machine ([Cortex](cortex.md#other-peoples-pull-requests)).
 
 - **Settings.** In the table (`inWhereTable`, so the settings draw no row): **Others'** (`otherPrs`), **People**
   (`otherAuthors`, comma separated, `parseLogins`: lower-cased, a leading `@` dropped) and **Approve** (`otherApprove`,
@@ -1330,8 +1332,8 @@ the Deep tier.
 
 **Orchestrate** (`orchestrate`, #138; `automations/orchestrate.ts`). Needs an agent and is off until switched on.
 The built-in version of the T3 Code "babysitter" threads: a scheduled agent per project that keeps its work moving. A board in
-the cloud decides the looks itself and has the project's machine run the agent, by that machine's clock and limits
-([Cortex](cortex.md#work-without-a-task)).
+the cloud decides the looks itself, by the board's clock, and sends the agent to the machine picked for it (on Any machine, one
+picked for each look), which keeps its own limits ([Cortex](cortex.md#work-without-a-task)).
 
 - **When.** Every `everyMinutes` (default 30, 5 to 1440) from local midnight (`latestMinutesSlot`), per project it's
   on in (`epicScope: false`: it has no task). Only the latest slot counts, so downtime catches up once, and switching it
