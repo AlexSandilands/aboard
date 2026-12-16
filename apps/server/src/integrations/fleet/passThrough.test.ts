@@ -423,6 +423,10 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const review = await agent.call("start_review", { task: task.id });
     expect(review).toMatchObject({ isError: false });
     expect(services.reviews.list(task.id)).toMatchObject([{ round: 1, status: "pending" }]);
+    // The loop's reviewer, on the machine too, submits there to Cortex's round.
+    const findings = [{ severity: "minor", title: "Name it better" }];
+    expect(await agent.call("submit_review", { task: task.id, round: 1, findings })).toMatchObject({ isError: false });
+    expect(services.reviews.list(task.id)).toMatchObject([{ round: 1, status: "submitted" }]);
   });
 
   it("says a call may have been made when Cortex got it and its answer was lost", async () => {

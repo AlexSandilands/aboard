@@ -8,6 +8,7 @@ import type { ThreadLink } from "../t3.ts";
 import type { LaunchSpec } from "../terminal.ts";
 import { tmuxSessionName } from "../remoteTerminal.ts";
 import { asOwner } from "../../test/signIn.ts";
+import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
 import { machineT3Status } from "./runnerInteractive.ts";
 import type { SpawnSsh } from "./ssh.ts";
 
@@ -99,6 +100,38 @@ describe("T3 Code threads of a task a machine holds", () => {
       plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
     });
     expect(board.integrations.remoteWork.t3(own.id, { op: "options", taskId: own.id })).toBeNull();
+  });
+});
+
+describe("T3 Code threads of a Cortex task on a machine", () => {
+  it("start in the machine's T3 Code from the task carried there, and are linked on Cortex alone", async () => {
+    const t3 = fakeMachineT3();
+    stops.push(() => rmSync(t3.t3Home, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerT3Home: t3.t3Home, runner: t3.overrides });
+    stops.push(pair.stop);
+    const { board, runner, machine, net } = pair;
+    runner.services.settings.update({ t3Token: "tok" });
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    const copied = { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` };
+    await pair.setUpFor(copied);
+    t3.projects.push({ id: "t3-app", title: "App", workspaceRoot: runner.services.workingCopies.checkoutOf(copied)! });
+    await board.integrations.fleet.check(machine.id);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    expect(net.sent.map((r) => r.path)).not.toContain("/fleet/tasks");
+
+    const link = await asOwner(() => board.integrations.startT3Thread(task.id, START, "user"));
+    expect(link).toMatchObject({
+      kind: "t3_thread",
+      ref: { environmentId: "env-engine", machine: { name: "engine" } },
+    });
+    expect(board.services.tasks.detail(task.id).links.filter((l) => l.kind === "t3_thread")).toHaveLength(1);
+    expect(t3.socket.sent.map((f) => f.tag)).toEqual(["orchestration.launchThread"]);
+    // Nothing of the task stays on the machine: no copy, so no link there either.
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
+    expect(runner.services.links.listByKind("t3_thread")).toEqual([]);
   });
 });
 

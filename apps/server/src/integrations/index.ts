@@ -9,7 +9,9 @@ import {
   AgentHarness,
   cliSessionAvailability,
   harnessCliSetting,
+  MachineReview,
   providerActive,
+  REVIEW_TASK_OPERATION,
   taskLabel,
   epicBranchName,
   repositoryAt,
@@ -71,7 +73,7 @@ import { mergeTaskPr } from "./mergeTaskPr.ts";
 import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
 import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
-import type { RunHeadless } from "./headlessReview.ts";
+import { createHeadlessReviewer, type RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
@@ -125,6 +127,7 @@ import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
+import { reviewTaskOperation } from "./fleet/reviewOperation.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
@@ -419,8 +422,23 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     t3,
     executor: headless,
-    // Unknown until the machine has answered once: then it is taken to, as every machine on this version does.
-    reviewsThere: (machineId) => fleet.can(machineId, "runs") !== false,
+    // Unknown until the machine has answered once: then it is taken to, as every machine on this version does. On
+    // Cortex none does: its rounds are its own, and its board review runs on the task's machine (ADR 0042).
+    reviewsThere: (machineId) => !isCortex && fleet.can(machineId, "runs") !== false,
+    ...(isCortex
+      ? {
+          reviewOn: async (machineId, task, job) => {
+            const carried = await remoteWork.carried(task.id, machineId);
+            const answer = await remoteWork.taskless(
+              machineId,
+              { scope: "project", projectId: task.projectId },
+              REVIEW_TASK_OPERATION,
+              { carried, ...job },
+            );
+            return MachineReview.parse(answer);
+          },
+        }
+      : {}),
     ...(deps.config.role === "runner"
       ? {
           worktreeOf: (task) => machineWorktreeOf(task, deps.config.instanceId),
@@ -1150,6 +1168,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           },
         }),
         ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
+        reviewTaskOperation({
+          instanceId: deps.config.instanceId,
+          runHeadless: overrides.runHeadless ?? createHeadlessReviewer(headless),
+          cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
+          threadWorkspace: (link) => ownT3.threadWorkspace(link),
+        }),
       ],
       ...(deps.config.hostedBy ? { clones: checkouts } : {}),
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),

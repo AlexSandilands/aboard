@@ -138,6 +138,8 @@ export interface RemoteWork {
     args: z.input<Args>,
     opts?: TasklessOptions,
   ): Promise<unknown>;
+  /** The task as a job to the machine carries it, its project named as the machine finds its folder (ADR 0042). */
+  carried(taskId: string, machineId: string): Promise<CarriedTask>;
   /** Reads a page of the transcript of a session that ran on a connected machine; null when it ran here. */
   transcript(ref: AgentSessionRef, offset: number): Promise<TranscriptRead> | null;
   /**
@@ -1191,6 +1193,7 @@ export function createRemoteWork(deps: {
     script: (request) => command<ScriptResult>("script", request),
 
     taskless,
+    carried: (taskId, machineId) => carriedOf({ id: machineId }, taskId),
 
     transcript(ref, offset) {
       if (!ref.machine) return null;

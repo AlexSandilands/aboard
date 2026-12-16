@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { FLEET_TASKS_PATH, type LogbookEntry } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { testEnv } from "../../test/gitEnv.ts";
@@ -760,5 +762,43 @@ describe("reassigning a task", () => {
       from: first,
       retired: [t.worktree.branch, first],
     });
+  });
+});
+
+describe("moving a Cortex task to another machine", () => {
+  it("moves it at once, with the old machine told to stop and push, and no copy on either", async () => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex", autoSetUp: false });
+    stops.push(pair.stop);
+    const { board, runner: engine, machine, net } = pair;
+    const laptop = await pair.addRunner("laptop");
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    const copied = { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` };
+    const folders = mkdtempSync(join(tmpdir(), "cortex-move-"));
+    stops.push(() => rmSync(folders, { recursive: true, force: true }));
+    for (const [name, app] of [
+      ["engine", engine],
+      ["laptop", laptop.app],
+    ] as const) {
+      mkdirSync(join(folders, name));
+      app.services.workingCopies.setCheckout(copied, join(folders, name));
+    }
+    await board.integrations.fleet.check(machine.id);
+    await board.integrations.fleet.check(laptop.machine.id);
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(board.services.tasks.summary(task.id)).toMatchObject({
+      hold: { machineId: laptop.machine.id },
+      runOn: laptop.machine.id,
+    });
+    expect(net.sent).toContainEqual({ path: `${FLEET_TASKS_PATH}/${task.id}/give-up`, method: "POST" });
+    const { events } = board.services.tasks.detail(task.id);
+    expect(typed(events, "reassigned")).toEqual([{ from: "engine", to: "laptop" }]);
+    for (const app of [engine, laptop.app]) expect(() => app.services.tasks.summary(task.id)).toThrow("Task not found");
+    // Nothing the engine lost waits to be given up: the task can go back there at once.
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, machine.id, "user"));
+    expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(machine.id);
   });
 });
