@@ -144,8 +144,9 @@ not a move: there is no yes on the other side, no key and no old copy to turn of
   links each board, with its counts, and says what became of its folders. **Remove the old folder…** deletes the folder
   for good, once its path is typed again (`POST /api/old-boards/remove`). Its dialog first lists what only the folder
   still has (`warnings`): a board that couldn't be read, one deleted on Cortex since it was brought, changes made on the
-  old board after the bring (a database newer than the bring). The removal sends the warnings it showed, and one it
-  didn't show refuses it, so the dialog shows that too.
+  old board after the bring (a database newer than the bring), and each of Sail's worktrees with work not committed,
+  looked at again with `git status`. The removal sends the warnings it showed, and one it didn't show refuses it, so
+  the dialog shows that too.
 - The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
   sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.
   Once they are brought, the section shows what was brought and reads no database.
@@ -223,7 +224,9 @@ Board task: #410. **Settings › Integrations › Boards › Board files**, on C
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer
 and its runners, the machines and worktrees, and each board's name, counts and pieces), then each board's dump, its
 history and its images, each piece with its length and SHA-256 in the header. It is written as a stream; the old
-folder's is written beside its path and renamed once complete. Reading it checks every piece before a board is built.
+folder's is written beside its path and renamed once complete. Writing it refuses, before a byte is written, a file
+its import would refuse (more than 50 boards, a dump over 256 MB, more than 8 GB), and says which limit. Reading it
+checks every piece before a board is built.
 It holds every task on its boards, and from the old folder this computer's T3 Code token: the screen and the terminal
 say to keep it private.
 

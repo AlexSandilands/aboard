@@ -7,16 +7,19 @@ import { pipeline } from "node:stream/promises";
 import {
   BOARDS_SETTINGS_PLACE,
   BOARD_FILE_FORMAT,
+  BOARD_FILE_MAX_BOARDS,
   BOARD_FILE_MAX_BYTES,
   BOARD_FILE_MAX_HEADER_BYTES,
+  BOARD_FILE_MAX_IMAGES,
   BOARD_FILE_VERSION,
   BRAND,
+  BoardFileHeader,
   MAX_ATTACHMENT_BYTES,
+  MOVE_MAX_DUMP_BYTES,
   MigrationExtras,
   boardFileBodyBytes,
   parseBoardFileHeader,
   type BoardDump,
-  type BoardFileHeader,
   type BoardFileSource,
   type MoveImage,
   type OldMachine,
@@ -54,13 +57,41 @@ export interface FileMeta {
   now: Date;
 }
 
+/** The longest list the header keeps of machines, worktrees or a board's held tasks. */
+const LIST_MAX = 1000;
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const newId = (): string => Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
 
-/** The header of a file of `boards`, and each board's dump as the bytes that follow it. */
-function prepared(boards: readonly FileBoard[], meta: FileMeta): { header: BoardFileHeader; dumps: Buffer[] } {
+const MB = 1024 * 1024;
+const tooMuch = (why: string) => new AppError("VALIDATION", why);
+
+/**
+ * The header of a file of `boards`, its line, and each board's dump as the bytes that follow it. Refuses a file its
+ * import would, before a byte is written: one found too big only after it was uploaded is gigabytes sent for nothing.
+ */
+function prepared(
+  boards: readonly FileBoard[],
+  meta: FileMeta,
+): { header: BoardFileHeader; line: Buffer; dumps: Buffer[] } {
   if (boards.length === 0) throw new AppError("VALIDATION", "There is no board to put in the file");
+  if (boards.length > BOARD_FILE_MAX_BOARDS) {
+    throw tooMuch(
+      `That is ${boards.length} boards, and a file carries at most ${BOARD_FILE_MAX_BOARDS}: export them a few at a time`,
+    );
+  }
   const dumps = boards.map((b) => Buffer.from(JSON.stringify({ ...b.dump, migration: b.extras })));
+  for (const [index, board] of boards.entries()) {
+    if (dumps[index]!.length > MOVE_MAX_DUMP_BYTES) {
+      throw tooMuch(
+        `${board.name}'s tasks and history are more than ${MOVE_MAX_DUMP_BYTES / MB} MB, more than an import takes`,
+      );
+    }
+    if (board.images.length > BOARD_FILE_MAX_IMAGES) {
+      throw tooMuch(
+        `${board.name} has ${board.images.length} images, and a file carries at most ${BOARD_FILE_MAX_IMAGES} for a board`,
+      );
+    }
+  }
   const header: BoardFileHeader = {
     format: BOARD_FILE_FORMAT,
     version: BOARD_FILE_VERSION,
@@ -71,8 +102,9 @@ function prepared(boards: readonly FileBoard[], meta: FileMeta): { header: Board
     from: meta.from,
     computer: meta.computer ? meta.computer.slice(0, 100) : null,
     runners: [...meta.runners].slice(0, 8),
-    machines: [...meta.machines],
-    worktrees: [...meta.worktrees],
+    // Lists to read, not to build from: past the limit, the first of them.
+    machines: meta.machines.slice(0, LIST_MAX),
+    worktrees: meta.worktrees.slice(0, LIST_MAX),
     boards: boards.map((b, i) => ({
       name: b.name.slice(0, 60),
       color: b.color,
@@ -80,15 +112,33 @@ function prepared(boards: readonly FileBoard[], meta: FileMeta): { header: Board
       dump: { bytes: dumps[i]!.length, sha256: sha256(dumps[i]!) },
       images: [...b.images],
       folders: [...b.folders],
-      held: b.held.map((line) => line.slice(0, 500)),
+      held: b.held.slice(0, LIST_MAX).map((line) => line.slice(0, 500)),
     })),
   };
-  return { header, dumps };
+  // Whatever else its import would refuse, named rather than found as "damaged" after the upload.
+  const checked = BoardFileHeader.safeParse(header);
+  if (!checked.success) {
+    const issue = checked.error.issues[0]!;
+    throw new AppError("VALIDATION", `The file can't be written: ${issue.path.join(".")} ${issue.message}`);
+  }
+  const line = Buffer.from(`${JSON.stringify(header)}\n`);
+  if (line.length > BOARD_FILE_MAX_HEADER_BYTES) {
+    throw tooMuch(
+      `The list of what is in the file comes to more than ${BOARD_FILE_MAX_HEADER_BYTES / MB} MB, more than an import takes: export the boards a few at a time`,
+    );
+  }
+  const total = line.length + boardFileBodyBytes(header);
+  if (total > BOARD_FILE_MAX_BYTES) {
+    throw tooMuch(
+      `The boards come to more than ${BOARD_FILE_MAX_BYTES / 1024 ** 3} GB, more than an import takes: export them a few at a time`,
+    );
+  }
+  return { header, line, dumps };
 }
 
 /** The file's bytes, in order: the header line, then each board's dump and images. An image read anew is checked. */
-async function* chunks(header: BoardFileHeader, dumps: readonly Buffer[], boards: readonly FileBoard[]) {
-  yield Buffer.from(`${JSON.stringify(header)}\n`);
+async function* chunks(header: BoardFileHeader, line: Buffer, dumps: readonly Buffer[], boards: readonly FileBoard[]) {
+  yield line;
   for (const [index, board] of boards.entries()) {
     yield dumps[index]!;
     for (const image of header.boards[index]!.images) {
@@ -106,9 +156,12 @@ export function boardFileStream(
   boards: readonly FileBoard[],
   meta: FileMeta,
 ): { header: BoardFileHeader; bytes: number; stream: Readable } {
-  const { header, dumps } = prepared(boards, meta);
-  const line = Buffer.byteLength(`${JSON.stringify(header)}\n`);
-  return { header, bytes: line + boardFileBodyBytes(header), stream: Readable.from(chunks(header, dumps, boards)) };
+  const { header, line, dumps } = prepared(boards, meta);
+  return {
+    header,
+    bytes: line.length + boardFileBodyBytes(header),
+    stream: Readable.from(chunks(header, line, dumps, boards)),
+  };
 }
 
 /** Writes a board file to `path`, whole or not at all: it is written beside it and renamed once complete. */

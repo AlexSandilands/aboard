@@ -46,7 +46,7 @@ The outline was decided on #410.
   work not committed are listed too, and stay where they are.
 - **The old folder stays until the owner removes it**, by typing its path, once its boards are here. Removing it
   first shows what only the folder still has (a board that couldn't be read, one deleted on Cortex since, changes made
-  on the old board after the bring), and is refused for one it didn't show. Its boards are brought once: again only
+  on the old board after the bring, a worktree with work not committed), and is refused for one it didn't show. Its boards are brought once: again only
   after those on Cortex are deleted.
 
 ### Board files

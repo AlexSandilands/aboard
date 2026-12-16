@@ -36,7 +36,14 @@ import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
 import { bringBoards, folderMachineOf, placeFolders, type WaitingFolder } from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
-import { hasOldData, oldDatabasesStamp, oldFolderRefusal, readOldFolder } from "./folder.ts";
+import {
+  dirtyWorktrees,
+  hasOldData,
+  oldDatabasesStamp,
+  oldFolderRefusal,
+  oldWorktreeDirs,
+  readOldFolder,
+} from "./folder.ts";
 import { boardImages } from "../moves/parts.ts";
 import { isConnected } from "../serverMoves/runners.ts";
 
@@ -76,7 +83,7 @@ export interface BoardBringing {
    * Deletes the old folder for good, once its boards are here: `typed` is its path, `warned` the view's warnings the
    * owner was shown.
    */
-  removeOld(input: RemoveOldFolderInput): void;
+  removeOld(input: RemoveOldFolderInput): Promise<void>;
   /** A file of one board here, or of every one. */
   export(boardId: string | null): { fileName: string; bytes: number; stream: Readable };
   startUpload(input: StartBoardUpload): BoardUpload;
@@ -130,7 +137,7 @@ export function createBoardBringing(
     return stillHere(brought.boards.map((b) => b.id)).length > 0 ? brought : null;
   };
   /** What removing the old folder now would lose, each in a sentence (`OldBoardsView.warnings`). */
-  const removeWarnings = (dir: string, brought: Brought): string[] => {
+  const removeWarnings = async (dir: string, brought: Brought): Promise<string[]> => {
     const here = new Set(stillHere(brought.boards.map((b) => b.id)));
     const warnings = [
       ...brought.leftOut.map((line) => `${line}. It wasn't brought, so the old folder is its only copy.`),
@@ -141,6 +148,12 @@ export function createBoardBringing(
     if (oldDatabasesStamp(dir).latest > Date.parse(brought.at)) {
       warnings.push(
         `The old board changed after its boards were brought on ${brought.at.slice(0, 10)}: what changed since isn't here.`,
+      );
+    }
+    // Looked at now, not as it was at the bring: work in them may have changed since.
+    for (const tree of await dirtyWorktrees(oldWorktreeDirs(dir), deps.runGit)) {
+      warnings.push(
+        `${tree.path} has ${tree.changes === 1 ? "a change" : `${tree.changes} changes`} nobody committed: removing the old folder deletes ${tree.changes === 1 ? "it" : "them"}.`,
       );
     }
     return warnings;
@@ -237,7 +250,7 @@ export function createBoardBringing(
           },
           brought,
           removed: false,
-          warnings: removeWarnings(dir, brought),
+          warnings: await removeWarnings(dir, brought),
         };
       }
       const stamp = oldDatabasesStamp(dir).key;
@@ -305,7 +318,7 @@ export function createBoardBringing(
         return BroughtBoards.parse(result);
       }),
 
-    removeOld({ typed, warned }) {
+    async removeOld({ typed, warned }) {
       const dir = oldDir();
       const brought = dir ? broughtFrom(dir) : null;
       if (!dir || !brought) {
@@ -315,7 +328,7 @@ export function createBoardBringing(
       const refusal = oldFolderRefusal(dir);
       if (refusal) throw new AppError("CONFLICT", refusal);
       // Something it would lose that the owner wasn't shown: they look again first.
-      const unseen = removeWarnings(dir, brought).filter((w) => !warned.includes(w));
+      const unseen = (await removeWarnings(dir, brought)).filter((w) => !warned.includes(w));
       if (unseen.length > 0) throw new AppError("CONFLICT", `Look at this before removing it: ${unseen.join(" ")}`);
       rmSync(dir, { recursive: true, force: true });
       store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, removed: true }));

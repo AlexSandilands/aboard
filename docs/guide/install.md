@@ -109,7 +109,8 @@ Either way:
   archive the empty one in Settings › Integrations › Boards.
 - A task a machine held comes as the board last knew it; the result says which, and what stays on the machine.
 - Work not committed in Sail's worktrees stays where it is, and is listed.
-- Once you have looked the boards over, **Remove the old folder…** deletes it for good.
+- Once you have looked the boards over, **Remove the old folder…** deletes it for good. It first lists what only the
+  folder still has, such as worktrees with work not committed.
 
 The same section exports any board of a Cortex to a file, to import on another Cortex.
 

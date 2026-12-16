@@ -33,7 +33,7 @@ import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts"
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { computer, fill, freePort, ownerBrowser, PNG, seed, type MovingContext } from "../test/moves.ts";
 import { exportOldFolder } from "./cli.ts";
-import { readBoardFile } from "./file.ts";
+import { readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
@@ -211,6 +211,28 @@ describe("reading an old board server's folder", () => {
     expect(newer.report.refusal).toMatch(/newer version .* used the boards/);
   });
 
+  it("reads what is only in a database's write-ahead log, and leaves out a board whose database can't be read", async () => {
+    const old = await oldFolder();
+    // The last change is only in the log: the server stopped before folding it into the database.
+    const live = new DatabaseSync(join(old.dir, "data.sqlite"));
+    live.exec("PRAGMA wal_autocheckpoint = 0");
+    live.prepare("UPDATE tasks SET title = 'Renamed last' WHERE id = ?").run(old.task.id);
+    const [sideId] = readdirSync(join(old.dir, "boards"));
+    rmSync(join(old.dir, "boards", sideId!, "data.sqlite-wal"), { force: true });
+    writeFileSync(join(old.dir, "boards", sideId!, "data.sqlite"), "not a database ".repeat(500));
+    try {
+      expect(existsSync(join(old.dir, "data.sqlite-wal"))).toBe(true);
+      const read = await readOldFolder(old.dir, { runGit: defaultRunGit, cortexUrl: null, ownRunners: [] });
+      expect(read.report.refusal).toBeNull();
+      expect(read.report.boards.map((b) => b.name)).toEqual([old.name]);
+      expect(read.report.unreadable).toEqual([expect.stringMatching(/^Side: .*not a database/)]);
+      const task = read.boards[0]!.dump.tasks.find((b) => b.task.id === old.task.id)!;
+      expect(task.task.title).toBe("Renamed last");
+    } finally {
+      live.close();
+    }
+  });
+
   it("reads a board of a version before the list of boards, at an older schema", async () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`));
     try {
@@ -306,6 +328,8 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(shown.warnings).toEqual([
       expect.stringMatching(/^Gone: its database isn't there\. It wasn't brought/),
       expect.stringMatching(/^The old board changed after its boards were brought/),
+      // Sail's worktree, looked at again now: its work is in no database, so only the old folder has it.
+      `${join(old.dir, "worktrees", "app", "task-1")} has a change nobody committed: removing the old folder deletes it.`,
     ]);
     const unseen = await remove({ typed: old.dir, warned: shown.warnings.slice(0, 1) });
     expect(unseen.status).toBe(409);
@@ -471,6 +495,29 @@ describe("board files", () => {
     try {
       const good = join(work, "good.boards");
       await exportOldFolder(old.dir, good, { runners: [] });
+
+      // More than an import takes: refused before a byte is written, with the limit named.
+      const { boards } = await readOldFolder(old.dir, { runGit: defaultRunGit, cortexUrl: null, ownRunners: [] });
+      const board = boards[0]!;
+      const fileBoard = { ...board.preview, ...board, held: board.preview.held };
+      const meta = {
+        from: "old-folder" as const,
+        computer: null,
+        runners: [],
+        machines: [],
+        worktrees: [],
+        now: new Date(),
+      };
+      const many = join(work, "many.boards");
+      await expect(
+        writeBoardFile(
+          many,
+          Array.from({ length: 51 }, () => fileBoard),
+          meta,
+        ),
+      ).rejects.toThrow(/That is 51 boards, and a file carries at most 50: export them a few at a time/);
+      expect(existsSync(many)).toBe(false);
+      expect(existsSync(`${many}.partial`)).toBe(false);
       const bytes = readFileSync(good);
       const copy = (name: string, content: Buffer) => {
         const path = join(work, name);

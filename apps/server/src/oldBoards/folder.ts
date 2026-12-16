@@ -266,8 +266,20 @@ export function projectFates(dump: BoardDump, general: string | null): Migration
   });
 }
 
+/** Where the old folder keeps Sail's worktrees: its own, its runner's, and each other board's. */
+export function oldWorktreeDirs(dir: string): string[] {
+  const boards = join(dir, BOARDS_FOLDER);
+  let ids: string[] = [];
+  try {
+    ids = readdirSync(boards);
+  } catch {
+    // No other boards.
+  }
+  return [join(dir, "worktrees"), join(dir, "runner", "worktrees"), ...ids.map((id) => join(boards, id, "worktrees"))];
+}
+
 /** Sail's worktrees with work not committed, which stay where they are. */
-async function dirtyWorktrees(dirs: readonly string[], runGit: RunGit): Promise<OldWorktree[]> {
+export async function dirtyWorktrees(dirs: readonly string[], runGit: RunGit): Promise<OldWorktree[]> {
   const found: OldWorktree[] = [];
   const visit = async (dir: string, depth: number): Promise<void> => {
     let entries;
@@ -351,14 +363,12 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
     const boards: OldFolderBoard[] = [];
     const movedAlready: string[] = [];
     const unreadable: string[] = [];
-    const worktreeDirs = [join(dir, "worktrees"), join(dir, "runner", "worktrees")];
     for (const board of listed) {
       if (board.movedTo) {
         movedAlready.push(board.name);
         continue;
       }
       const folder = board.first ? dir : join(dir, BOARDS_FOLDER, board.id);
-      if (!board.first) worktreeDirs.push(join(folder, "worktrees"));
       const path = join(folder, BOARD_DB_FILE);
       if (!existsSync(path)) {
         unreadable.push(`${board.name}: its database isn't there`);
@@ -366,9 +376,10 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
       }
       const copy = join(work, `${board.id}.sqlite`);
       copyDatabase(path, copy);
-      if (unknownMigrations(copy).length > 0) return empty(newer(dir));
       let db: Db;
       try {
+        // Inside: a board whose database can't be read is left out, and the rest still come.
+        if (unknownMigrations(copy).length > 0) return empty(newer(dir));
         db = openDatabase(copy);
       } catch (error) {
         unreadable.push(`${board.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -431,7 +442,7 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
         movedAlready,
         unreadable,
         machines,
-        worktrees: await dirtyWorktrees(worktreeDirs, options.runGit),
+        worktrees: await dirtyWorktrees(oldWorktreeDirs(dir), options.runGit),
       },
       boards,
     };
