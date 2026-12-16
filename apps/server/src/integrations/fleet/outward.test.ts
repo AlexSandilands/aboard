@@ -818,8 +818,20 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
 
 describe("a task of a board in the cloud and the machine it runs on", { timeout: 30_000 }, () => {
   /** A cloud board with one project, and a machine by each name with the project's folder set up (`without`: not) and
-   *  an agent signed in (`signedOut`: not). `sailRunner` carries out the machines' Sail runs in place of their own. */
-  async function cloudWith(names: string[], without: string[] = [], signedOut: string[] = [], sailRunner?: Runner) {
+   *  an agent signed in (`signedOut`: not). With `holdRuns` the machines' Sail runs start nothing and keep going until
+   *  the test ends: one that fails frees its room, and a real one's processes keep the machine's folder, which Windows
+   *  can't remove while they run. */
+  async function cloudWith(names: string[], without: string[] = [], signedOut: string[] = [], holdRuns = false) {
+    let release!: () => void;
+    const going = new Promise<void>((resolve) => (release = resolve));
+    const sailRunner: Runner | undefined = holdRuns
+      ? {
+          start: async () => {
+            await going;
+            return { runner: "headless", result: "Done" };
+          },
+        }
+      : undefined;
     // With its pollers, which Sail is one of.
     const cortex = await startCortex({}, { pollers: true });
     const { services, integrations } = cortex.ctx;
@@ -857,6 +869,8 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
       };
       machines[name] = { id, runner, leave };
     }
+    // Before the servers close: cleanups run last first.
+    cleanups.push(() => release());
     services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
     const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
     const planned = (title: string, runOn: string | null) =>
@@ -882,10 +896,12 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
   }
 
   it("goes to the machine it is set to run on when Sail starts it, and to no other", async () => {
-    const { services, project, machines, planned, passes, holder, has, integrations } = await cloudWith([
-      "bridge",
-      "engine",
-    ]);
+    const { services, project, machines, planned, passes, holder, has, integrations } = await cloudWith(
+      ["bridge", "engine"],
+      [],
+      [],
+      true,
+    );
     services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 2 });
     const onBridge = planned("For bridge", machines.bridge!.id);
     const onEngine = planned("For engine", machines.engine!.id);
@@ -906,7 +922,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
   });
 
   it("fixes a stuck pull request of a task on no machine on the machine it would run on", async () => {
-    const { services, machines, project, passes, holder, has } = await cloudWith(["engine"]);
+    const { services, machines, project, passes, holder, has } = await cloudWith(["engine"], [], [], true);
     asOwner(() => services.projects.update(project.id, { runOn: machines.engine!.id }));
     // Cortex's own Sail fixes and reviews a task's PR, sending the run where the task runs (ADR 0042).
     for (const key of [SAIL_FIX_PRS, SAIL_REVIEW_PRS]) services.sail.setScope("board", null, key, { mode: "on" });
@@ -1090,22 +1106,12 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
 
   it("gives a machine only as many tasks as it has room for, and keeps the rest free to change", async () => {
     // Starts that keep going: one that failed would free its room (the next test), however slow the machine is.
-    let release!: () => void;
-    const going = new Promise<void>((resolve) => (release = resolve));
-    const sailRunner: Runner = {
-      start: async () => {
-        await going;
-        return { runner: "headless", result: "Done" };
-      },
-    };
     const { services, integrations, machines, planned, passes, holder } = await cloudWith(
       ["bridge", "engine"],
       [],
       [],
-      sailRunner,
+      true,
     );
-    // Before the servers close: cleanups run last first.
-    cleanups.push(() => release());
     services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 2 });
     const ids = ["One", "Two", "Three", "Four"].map((title) => planned(title, machines.engine!.id));
     const held = () => ids.filter((id) => holder(id) === "engine");
