@@ -166,5 +166,10 @@ export const TaskCodeState = z.object({
   unpushed: z.array(z.object({ branch: z.string(), commits: z.number().int().positive() })),
   /** Its worktrees with changes not committed. */
   dirty: z.array(z.object({ path: z.string(), branch: z.string().nullable(), files: z.number().int().positive() })),
+  /**
+   * The newest commit on each of its branches this machine has, pushed or not: when it was made and its subject. Only
+   * when asked for (a `CodeStateRequest`, Orchestrate's machine_status); a move check leaves it out.
+   */
+  lastCommits: z.array(z.object({ branch: z.string(), at: z.string(), subject: z.string() })).optional(),
 });
 export type TaskCodeState = z.infer<typeof TaskCodeState>;

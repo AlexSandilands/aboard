@@ -6,6 +6,7 @@ import {
   taskLabel,
   type CarriedTask,
   type CleanTaskRequest,
+  type CodeStateRequest,
   type CleanedTask,
   type GaveUp,
   type KeptWorktree,
@@ -45,8 +46,12 @@ const RUNS_LOOKED_AT = 500;
 
 export interface RunnerRelease {
   release(taskId: string, query: ReleaseQuery): Promise<LogPosition>;
-  /** What a task held here has that origin doesn't, for the board before it moves the task elsewhere (#234). */
-  codeState(taskId: string): Promise<TaskCodeState>;
+  /**
+   * What a task held here has that origin doesn't, for the board before it moves the task elsewhere (#234). With
+   * `request`, for a task Cortex sent with it (ADR 0042), also the newest commit on each of its branches
+   * (Orchestrate's machine_status). Throws NOT_FOUND for a task neither held here nor sent.
+   */
+  codeState(taskId: string, request?: CodeStateRequest): Promise<TaskCodeState>;
   /**
    * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
    * what wasn't, each to the branch it was on. The copy stays until the release that follows; asked again before that,
@@ -285,8 +290,29 @@ export function createRunnerRelease(deps: {
       return copies.release(taskId, { reason: query.handBack, kept });
     },
 
-    async codeState(taskId) {
+    async codeState(taskId, request) {
       const s = deps.services();
+      if (request && s.workingCopies.role(taskId) !== "held") {
+        const here = carriedHere(s, request.carried);
+        const root = here ? s.projects.get(here.projectId).workspaceRoot : null;
+        const task = here ?? request.carried.task;
+        const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
+        const worktrees = new Set(worktreesOf(s, task, true, request.worktrees));
+        // A thread's worktree: Cortex's task names its threads, and this machine records no run for them.
+        for (const link of task.links) {
+          if (!root || link.kind !== "t3_thread") continue;
+          const path = await deps.threadWorktree(link).catch(() => null);
+          if (path) worktrees.add(path);
+        }
+        return taskCodeState({
+          task,
+          root,
+          defaultBranch,
+          runGit: deps.runGit,
+          worktrees: [...worktrees],
+          lastCommits: true,
+        });
+      }
       if (s.workingCopies.role(taskId) !== "held") {
         throw new AppError("NOT_FOUND", `${s.settings.get().machineName} doesn't hold this task`);
       }
@@ -298,7 +324,8 @@ export function createRunnerRelease(deps: {
         root,
         defaultBranch,
         runGit: deps.runGit,
-        worktrees: worktreesOf(s, task, true),
+        worktrees: worktreesOf(s, task, true, request?.worktrees),
+        lastCommits: Boolean(request),
       });
     },
 

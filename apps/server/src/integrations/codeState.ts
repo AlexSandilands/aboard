@@ -5,7 +5,8 @@ import { taskBranches } from "./taskBranches.ts";
 
 // What the machine with a task's code has that origin doesn't (#234): a move to another machine waits until it is
 // pushed, since machines share only what is pushed (ADR 0020). The board looks in its own checkout when the code is
-// here; a runner answers `GET /fleet/tasks/:id/code` for a task it holds.
+// here; a runner answers `GET /fleet/tasks/:id/code` for a task it holds, and `POST` for one Cortex sends with the
+// request (ADR 0042), which Orchestrate's machine_status asks for.
 
 export async function taskCodeState(input: {
   task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">;
@@ -15,6 +16,8 @@ export async function taskCodeState(input: {
   runGit: RunGit;
   /** Worktrees this machine made for the task that its links may not name (a runner's Sail runs). */
   worktrees?: readonly string[];
+  /** Also read the newest commit on each of the task's branches (`lastCommits`). */
+  lastCommits?: boolean;
 }): Promise<TaskCodeState> {
   const { root, runGit, defaultBranch } = input;
   const found = await taskBranches({ task: input.task, root, defaultBranch, runGit });
@@ -25,7 +28,14 @@ export async function taskCodeState(input: {
     ...active,
     ...found,
   ].map((b) => b.name);
-  if (!root) return { branch: candidates[0] ?? null, unpushed: [], dirty: [] };
+  if (!root) {
+    return {
+      branch: candidates[0] ?? null,
+      unpushed: [],
+      dirty: [],
+      ...(input.lastCommits ? { lastCommits: [] } : {}),
+    };
+  }
 
   const git = (args: string[], cwd: string) =>
     runGit(args, cwd).catch((error: unknown) => ({ code: 1, stdout: "", stderr: String(error) }));
@@ -61,6 +71,7 @@ export async function taskCodeState(input: {
   }
 
   const unpushed: TaskCodeState["unpushed"] = [];
+  const lastCommits: NonNullable<TaskCodeState["lastCommits"]> = [];
   for (const name of names) {
     if (name === defaultBranch || name.startsWith("-")) continue;
     const exists = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}^{commit}`], root);
@@ -68,8 +79,12 @@ export async function taskCodeState(input: {
     const count = await git(["rev-list", "--count", `refs/heads/${name}`, "--not", "--remotes=origin"], root);
     const commits = count.code === 0 ? Number(count.stdout.trim()) || 0 : 0;
     if (commits > 0) unpushed.push({ branch: name, commits });
+    if (!input.lastCommits) continue;
+    const last = await git(["log", "-1", "--format=%cI%x00%s", `refs/heads/${name}`, "--"], root);
+    const [at, subject] = last.stdout.trim().split("\0");
+    if (last.code === 0 && at && subject !== undefined) lastCommits.push({ branch: name, at, subject });
   }
-  return { branch, unpushed, dirty };
+  return { branch, unpushed, dirty, ...(input.lastCommits ? { lastCommits } : {}) };
 }
 
 /** The refusal's words for what is left at `where` ("Engine", "this machine"); null when nothing is. */
