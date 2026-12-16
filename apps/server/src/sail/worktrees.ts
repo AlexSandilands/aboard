@@ -44,6 +44,8 @@ export interface Worktree {
   defaultBranch: string | null;
   /** The push guard, with `pushGuard`: armPushGuard points the agent's git at it at the start of each run. */
   pushGuard: PushGuard | null;
+  /** The repository has no `origin` (a Cortex project known by its machine and folder): nothing to push to. */
+  noOrigin?: true;
 }
 
 /** Whether `child` is `parent` or inside it. */
@@ -163,7 +165,7 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
       throw error;
     }
   }
-  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard };
+  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard, ...(hasOrigin ? {} : { noOrigin: true }) };
 }
 
 /** The git config a worktree's branch keeps the branch on origin its work goes to in. */

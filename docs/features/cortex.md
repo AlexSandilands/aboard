@@ -1042,7 +1042,7 @@ a machine, never both; General has neither.
   adopts it as its project there (`workingCopies.folderProject`) rather than cloning, follows it when it is changed, and
   refuses work while it is gone. In a folder that isn't a git repository there is no worktree to make: a session asked
   for a new worktree works in the folder itself, and so does a task's headless Sail run, which records no worktree, so
-  cleanup never removes the folder (`startHeadless`). Auto runs it headless rather than in T3 Code, which always makes a
+  cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time; the next waits for a later pass (`MachineWaitError`). In a git repository with no `origin` the run gets a worktree as usual, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
   worktree; an automation that runs only in T3 Code says why it can't. Making such a project of a folder through REST
   (`POST /api/projects` with `onMachine`) is the owner's at a browser; an agent names its folder through its machine.
 - **A removed machine** leaves its projects, with nothing running for them: Sail says `MACHINE_REMOVED`, and the

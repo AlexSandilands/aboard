@@ -24,6 +24,7 @@ import {
   userMcpServers,
   selfLinkLine,
   AGENT_HARNESSES,
+  normalizeWorkspaceKey,
   type StartSessionInput,
   type StartSessionResult,
   type RunShape,
@@ -72,6 +73,7 @@ import { checkRunPushes, pushCheckNote, pushCheckUnknown, startPushCheck, type P
 import { createRepoGate, gateFetches, type RepoGate } from "./repoGate.ts";
 import { effectiveRunner, readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
 import {
+  MachineWaitError,
   RunAbandonedError,
   WorktreeHeadError,
   type Runner,
@@ -190,6 +192,10 @@ export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prB
   // The board links this session itself, under the run's name (an agent linking it again would rename it).
   const where = `You are running unattended as ${BRAND.name} Sail, in a git worktree made for this run (${worktree.path}) on branch \`${worktree.branch}\`. Sail tracks this session on the task itself, so don't link it yourself.`;
   if (readOnly) return `${where} Don't edit files, commit or push.`;
+  // A repository with no remote has no pull request: the work stays on this branch, in the user's own repository.
+  if (worktree.noOrigin) {
+    return `${where} The repository has no remote, so there is nothing to push and no pull request: commit your work on \`${worktree.branch}\`, and say in a note on the task that the branch holds it, for the user to merge. ${SAFETY(worktree.defaultBranch)}`;
+  }
   const push =
     worktree.pushTo === worktree.branch
       ? `Commit there and push with \`git push -u origin ${worktree.branch}\`.`
@@ -308,6 +314,8 @@ export function createSailRunner(deps: {
   const probeHooks = deps.probeHooks ?? probeHooksWithGit;
   /** Tasks of runs sent here that this machine doesn't hold (`unheldTask`): there is no card here to note on. */
   const unheld = new WeakSet<TaskSummary>();
+  /** The folders with no git repository a run is working in now (normalizeWorkspaceKey). */
+  const inPlainFolders = new Set<string>();
 
   /**
    * Something in the worktree wrote over the push guard (a hook installer the agent ran writes into the folder guard),
@@ -834,11 +842,23 @@ export function createSailRunner(deps: {
     // A folder with no git repository (a Cortex project known by its machine and folder) has no worktree to make: the
     // run works in the folder itself, and records no worktree, so cleanup never removes the user's folder.
     if (isPlainFolder(project.workspaceRoot)) {
-      return runHeadlessIn(request, task, options, update, {
-        cwd: project.workspaceRoot,
-        prompt: `${request.prompt}\n\n${folderWorkspaceNote(project.workspaceRoot, request.access === "read-only" || request.access === "none")}`,
-        defaultBranch: null,
-      });
+      const folder = project.workspaceRoot;
+      // One run at a time there: two agents editing the same files, with no git to tell their changes apart, would
+      // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy.
+      const key = normalizeWorkspaceKey(folder);
+      if (inPlainFolders.has(key)) {
+        throw new MachineWaitError(`another of Sail's runs is working in ${folder}, which isn't a git repository`);
+      }
+      inPlainFolders.add(key);
+      try {
+        return await runHeadlessIn(request, task, options, update, {
+          cwd: folder,
+          prompt: `${request.prompt}\n\n${folderWorkspaceNote(folder, request.access === "read-only" || request.access === "none")}`,
+          defaultBranch: null,
+        });
+      } finally {
+        inPlainFolders.delete(key);
+      }
     }
     const worktree = await createWorktree(runGit, {
       repo: project.workspaceRoot,

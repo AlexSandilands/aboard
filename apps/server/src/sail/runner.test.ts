@@ -34,7 +34,7 @@ const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createSailRunner, headlessRun } from "./runner.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
-import { RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
+import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const ALL_PROVIDERS: ProviderSetting[] = [
@@ -351,6 +351,45 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+
+  it("lets one run at a time work in a folder that isn't a git repository; the next waits", async () => {
+    const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
+    mkdirSync(folder, { recursive: true });
+    try {
+      let finish = () => {};
+      const first = new Promise<void>((resolve) => (finish = resolve));
+      const { h, project, jobs, start } = setup({
+        agent: async () => {
+          await first;
+          return result({ result: "Done", session_id: SESSION });
+        },
+      });
+      h.services.projects.update(project.id, { workspaceRoot: folder });
+      const running = start({ options: { runner: "headless" } });
+      await vi.waitFor(() => expect(jobs).toHaveLength(1));
+      const second = start({ options: { runner: "headless" } });
+      await expect(second).rejects.toBeInstanceOf(MachineWaitError);
+      await expect(second).rejects.toThrow(`another of Sail's runs is working in ${folder}`);
+      finish();
+      await running;
+      // Once it ends, the folder is free again.
+      await start({ options: { runner: "headless" } });
+      expect(jobs).toHaveLength(2);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("tells an agent in a repository with no remote to commit on its branch, with nothing to push", async () => {
+    git(repo.checkout, "remote", "remove", "origin");
+    const { jobs, start } = setup();
+    await start({ options: { runner: "headless" } });
+    const job = jobs[0]!;
+    const branch = git(job.cwd, "rev-parse", "--abbrev-ref", "HEAD");
+    expect(job.prompt).toContain(`The repository has no remote, so there is nothing to push and no pull request`);
+    expect(job.prompt).toContain(`commit your work on \`${branch}\``);
+    expect(job.prompt).not.toContain("git push");
   });
 
   describe("in a terminal", () => {
