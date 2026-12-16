@@ -2,7 +2,9 @@
 
 Status: Accepted. Amended by [0043](0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md): a whole
 Cortex moves to another one by one copy, with its devices and machines, and the old copy stays a week. Amended below
-for migrating every board of an old board server into Cortex (#399).
+for migrating every board of an old board server into Cortex (#399); that amendment is superseded by
+[0045](0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md): Cortex reads the old folder, or a board
+file, instead.
 
 Amends [0025](0025-cortex-cloud-server.md) (a cloud server restores only its own backups),
 [0030](0030-the-owner-approves-what-others-add.md) (a task brought from another board keeps no approval) and
@@ -119,6 +121,10 @@ fetches and builds it (4, 5), `commit` tells Cortex the move is done, and only t
 | Take held tasks back as part of the move | Taking one back waits on its machine; refusing names it, and the owner takes it back as they do now |
 
 ## Amendment: migrating every board into Cortex (#399)
+
+Superseded by [0045](0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md) (#410): Cortex reads the old
+board server's folder, or a board file, and nothing of the old server runs. What a board keeps is as below; the
+machines are no longer pointed, and the migration screen is gone.
 
 When Cortex became the only server ([0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)), a computer
 running the old board server has to bring its boards over once, keeping all their history. That is a **migration**: a
