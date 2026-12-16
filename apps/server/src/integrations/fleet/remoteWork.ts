@@ -49,7 +49,7 @@ import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
 import { providersInUse } from "./providersInUse.ts";
-import { repositoryOf } from "./repositoryOf.ts";
+import { folderFor, repositoryOf } from "./repositoryOf.ts";
 import { machineSettingsOf, SESSION_UPDATE } from "./runnerWork.ts";
 import { catchUp, createSilence, type CatchUpDeps } from "./silence.ts";
 
@@ -944,6 +944,7 @@ export function createRemoteWork(deps: {
         title: project.title,
         remote: repository?.remote ?? null,
         remoteUrl: repository?.remoteUrl ?? null,
+        ...folderFor(project, machine.id),
       },
       params: { request: job.request },
     };

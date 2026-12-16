@@ -2,6 +2,7 @@ import {
   ANY_MACHINE,
   ANY_MACHINE_IS_FOR_TASKS,
   CHOOSE_A_MACHINE,
+  MACHINE_REMOVED,
   NO_REPOSITORY,
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
@@ -57,7 +58,10 @@ export function sailPlace(
   const owner = services.workPlaces.ownerOf(automation, projectId);
   const before = owner && owner !== machineId ? services.fleet.list().find((m) => m.id === owner) : undefined;
   const wait = ((): WorkWait | null => {
-    if (services.projects.get(projectId).repository === null) return { reason: "no-repository", detail: NO_REPOSITORY };
+    const project = services.projects.get(projectId);
+    // A folder on a machine is work there, as a repository is anywhere it is set up.
+    if (project.repository === null && !project.onMachine) return { reason: "no-repository", detail: NO_REPOSITORY };
+    if (!machineId && project.onMachine) return { reason: "no-machine", detail: MACHINE_REMOVED };
     if (!machineId) {
       // Any machine picks per task as it starts; work without a task stays on one machine (ADR 0032), so it isn't picked.
       const anyProject = services.projects.get(projectId).runOn === ANY_MACHINE;

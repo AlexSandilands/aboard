@@ -288,7 +288,9 @@ export function createRunnerInteractive(deps: {
       if (!root) throw new AppError("VALIDATION", `${project.title} has no repository on this machine`);
       let cwd = root;
       let branch: string | null = null;
-      if (request.workspace.mode === "new_worktree") {
+      // A folder that isn't a git repository (a project keyed by its folder here) has no worktrees: the session works in
+      // the folder itself.
+      if (request.workspace.mode === "new_worktree" && existsSync(join(root, ".git"))) {
         // The board names a branch as its own checkout has it; this machine builds on origin's copy, after a fetch.
         const baseRef = request.workspace.baseRef?.replace(/^origin\//, "") ?? null;
         try {

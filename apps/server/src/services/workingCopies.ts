@@ -24,6 +24,7 @@ import {
   type TaskReference,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { GATED_STATE } from "../db/repos/index.ts";
 import type { WorkingCopyRole } from "../db/repos/workingCopies.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
@@ -77,6 +78,12 @@ export interface WorkingCopiesService {
   boardProjects(): Array<{ boardId: string; project: Project; remoteUrl: string | null; checkout: string | null }>;
   /** Makes the runner's project for one of the board's, at the folder it was cloned to (none for a project with no repository). */
   adoptProject(project: CopiedProject, workspaceRoot: string | null): Project;
+  /**
+   * The runner's project for one of the board's with no repository: at the folder the board sent for this machine (a
+   * project keyed by its folder here, cortex.md#projects-by-machine-and-folder), else with no folder. Moved there when
+   * the board points it at another folder. Throws CONFLICT for a folder that isn't there.
+   */
+  folderProject(project: CopiedProject): Project;
   /**
    * The folder the user chose for one of the board's projects here (ADR 0019), recorded for its project; null when the
    * runner has no such project or none was chosen. A clone the runner made by itself before is never one.
@@ -497,6 +504,22 @@ export function createWorkingCopiesService(
     },
 
     adoptProject: adopt,
+
+    folderProject(project) {
+      const mapping = copies.projectFor(project.id, project.remote);
+      const known = mapping ? deps.projects.get(mapping.projectId) : null;
+      const folder = project.folder ?? null;
+      if (!folder) return known ?? adopt(project, null);
+      if (!existsSync(folder)) {
+        const machine = deps.services().settings.get().machineName;
+        throw new AppError("CONFLICT", `${project.title}'s folder on ${machine}, ${folder}, isn't there any more`);
+      }
+      if (!known) return adopt(project, folder);
+      if (known.workspaceRoot === folder) return known;
+      // Pointed at another folder on the board: the project here moves with it, and its T3 Code project is matched again.
+      deps.projects.update(known.id, { workspaceRoot: folder });
+      return deps.projects.setT3Project(known.id, null);
+    },
 
     checkoutOf(project) {
       return ownMapping(project)?.checkout ?? null;

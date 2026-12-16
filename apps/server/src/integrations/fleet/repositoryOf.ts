@@ -1,4 +1,4 @@
-import type { Project } from "@repo/contracts";
+import type { CopiedProject, Project } from "@repo/contracts";
 import type { RunGit } from "../backup.ts";
 import { remoteIdentity } from "./checkouts.ts";
 
@@ -17,4 +17,12 @@ export async function repositoryOf(
   }
   const remote = remoteUrl ? remoteIdentity(remoteUrl) : null;
   return remote ? { remote, remoteUrl } : null;
+}
+
+/**
+ * The project as `machineId` is sent it: its repository, and for a project keyed by a folder on that machine
+ * (cortex.md#projects-by-machine-and-folder), the folder, which no other machine is told.
+ */
+export function folderFor(project: Pick<Project, "onMachine">, machineId: string): Pick<CopiedProject, "folder"> {
+  return project.onMachine?.machineId === machineId ? { folder: project.onMachine.folder } : {};
 }

@@ -459,14 +459,14 @@ export function createRunnerWork(deps: {
 
   /**
    * This machine's project for work a cloud server sent it with no held task (ADR 0032). One with a repository must be
-   * set up here first, or is null where this machine clones it itself; one without gets a project of its own, as a task
-   * of it would.
+   * set up here first, or is null where this machine clones it itself; one without works in the folder the board keys it
+   * by here, or in a project of its own with no folder, as a task of it would.
    */
   const sentProject = (copied: MachineProjectJobRequest["project"]): Project | null => {
     const { workingCopies } = deps.services();
+    if (copied.remote === null) return workingCopies.folderProject(copied);
     const known = workingCopies.projectFor(copied);
-    if (known?.workspaceRoot || (known && copied.remote === null)) return known;
-    if (copied.remote === null) return workingCopies.adoptProject(copied, null);
+    if (known?.workspaceRoot) return known;
     if (deps.clones) return null;
     throw new AppError(
       "CONFLICT",

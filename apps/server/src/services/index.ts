@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   BRAND,
   CHOOSE_A_MACHINE,
+  MACHINE_REMOVED,
   SAIL_RECURRING,
   automationTitleOf,
   customAutomationId,
@@ -320,7 +321,8 @@ export function createServices(deps: ServiceDeps): Services {
     const key = input.automationId ? customAutomationKey(input.automationId) : "";
     const { id: machineId, name } = forTask ?? placed(key, projectId);
     if (!machineId) {
-      const { title, repository } = projects.get(projectId);
+      const { title, repository, onMachine } = projects.get(projectId);
+      if (onMachine) throw new AppError("CONFLICT", `${title}: ${MACHINE_REMOVED}`);
       if (repository === null)
         throw new AppError("CONFLICT", `${title} has no repository, so no machine can run the test`);
       throw new AppError("CONFLICT", `${CHOOSE_A_MACHINE} for ${title} first: the test runs there`);
