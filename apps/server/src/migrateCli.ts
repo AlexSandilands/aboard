@@ -30,7 +30,7 @@ export const MIGRATE_USAGE = `Usage:
   ${SERVER_LAUNCHER_NAME} migrate status                 where the migration stands
   ${SERVER_LAUNCHER_NAME} migrate cancel                 stop it: the boards not on Cortex yet run here again
   ${SERVER_LAUNCHER_NAME} migrate machines               point the machines that weren't reached at Cortex again
-  ${SERVER_LAUNCHER_NAME} migrate remove-old             delete the old copies here, once you have checked Cortex
+  ${SERVER_LAUNCHER_NAME} migrate remove-old [--yes]     delete the old copies here, once you have checked Cortex
 The board server must be running (${brandEnv("BOARD_HOME")}: its data folder).`;
 
 export interface MigrateDeps {
@@ -274,7 +274,9 @@ export async function runMigrateCommand(args: readonly string[], deps: MigrateDe
         return 0;
       }
       case "remove-old": {
-        if (deps.ask && !flags.includes("--yes")) {
+        if (!flags.includes("--yes")) {
+          // It deletes for good: with nobody to ask, only --yes says to.
+          if (!deps.ask) throw new MigrateError("There's no terminal to ask at: add --yes to delete the old copies.");
           const answer = await deps.ask(`Delete the old copies of the boards on Cortex, in ${deps.boardHome}? [y/N] `);
           if (!/^y(es)?$/i.test(answer.trim())) {
             deps.out("Nothing was deleted.");

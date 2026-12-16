@@ -31,6 +31,7 @@ import type { BoardHost } from "../boards/host.ts";
 import { migrationNames } from "../db/database.ts";
 import type { MoveRecord } from "../db/repos/moves.ts";
 import { AppError } from "../errors.ts";
+import { isOwnComputer } from "../http/addresses.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
@@ -374,10 +375,14 @@ export function createComputerMoves(
       ...(migration
         ? {
             migration: {
+              // Every folder but the General project's, which has none of its own on Cortex.
               checkouts: filled.projects.flatMap((p) =>
-                p.repository && p.workspace_root ? [{ projectId: String(p.id), folder: String(p.workspace_root) }] : [],
+                p.workspace_root && p.id !== generalOf(filled)
+                  ? [{ projectId: String(p.id), folder: String(p.workspace_root) }]
+                  : [],
               ),
             },
+            sameComputer: isOwnComputer(dataOf(move).cortexUrl),
           }
         : {}),
     };

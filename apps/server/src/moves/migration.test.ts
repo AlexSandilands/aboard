@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,7 +11,13 @@ import {
   type StartedMigration,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Config } from "../config.ts";
+import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
+import { startServer } from "../server.ts";
 import { stopServers, type BoardsServer } from "../test/boards.ts";
+import { git } from "../test/gitRepo.ts";
+import { withoutProcesses } from "../test/harness.ts";
+import { serverConfig } from "../test/serverConfig.ts";
 import { allow, computer, cortex, fill, ownerBrowser, PNG, seed, type MovingContext } from "../test/moves.ts";
 
 // Migrating every board of a computer's server into Cortex in one go (#399), with both servers running for real and
@@ -306,6 +312,86 @@ describe("migrating a computer's boards into Cortex", () => {
       ["laptop", "joined"],
     ]);
     expect(machines.told).toEqual([]);
+  });
+
+  it("points this computer's runner at Cortex over its connection, and Cortex then sets its folders", async () => {
+    const runner = await startServer(
+      serverConfig({ role: "runner" }),
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+      }),
+    );
+    const runnerHome = (runner.ctx.config as Config).homeDir;
+    try {
+      const [home, cloud] = await Promise.all([computer({ moveRunners: () => [runner.ctx.instanceId] }), cortex()]);
+      const { folder } = await seed(home);
+      git(folder, "init", "-q");
+      git(folder, "remote", "add", "origin", "https://github.com/acme/app.git");
+      const scripts = mkdtempSync(join(tmpdir(), "scripts-"));
+      home.server.ctx.services.projects.create({ title: "Scripts", workspaceRoot: scripts });
+      // The runner connects to the board by itself, as one set up with `connect` does.
+      const { token } = home.server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
+      createConnectionFile(runnerHome).write({
+        url: home.server.url,
+        token,
+        board: { instanceId: home.server.ctx.instanceId, name: "Main" },
+      });
+      await vi.waitFor(
+        async () => {
+          const preview = await home.json<MigrationPreview>(`${LOCAL_MIGRATION_PATH}/preview`);
+          expect(preview.machines.map((m) => m.reach)).toEqual(["connected"]);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+
+      // Every board is archived by the time the machines are pointed: the runner is still reached over its connection,
+      // and told the address the owner typed, as it is on this computer.
+      const migration = await migrate(home, cloud);
+      expect(migration.machines.map((m) => m.state)).toEqual(["joined"]);
+      expect(createConnectionFile(runnerHome).read()).toMatchObject({ url: cloud.server.url });
+      const onCortex = cloud.host.store.machines.byInstance(runner.ctx.instanceId)!;
+      expect(onCortex).toBeTruthy();
+
+      // Once it was one of Cortex's machines, Cortex set the folders it couldn't when the board arrived.
+      const main = [...arrived(cloud).values()][0]!.ctx;
+      const projects = main.services.projects.list();
+      expect(projects.find((p) => p.title === "Scripts")?.onMachine).toEqual({
+        machineId: onCortex.id,
+        folder: scripts,
+      });
+      // The repository's folder is its checkout on the runner now, so the owner has none left to choose.
+      expect(migration.boards[0]!.checkouts).toEqual([]);
+      const cortexMove = cloud.host.store.moves.all("cortex")[0]!;
+      expect(cortexMove.data.unplaced).toEqual([]);
+    } finally {
+      await runner.close();
+      rmSync(runnerHome, { recursive: true, force: true });
+    }
+  }, 45_000);
+
+  it("puts the folders on Cortex's own runner when Cortex runs on this computer", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex({ cortexOwnRunner: () => "cortex-runner" })]);
+    const mine = cloud.server.ctx.services.fleet.add({
+      instanceId: "cortex-runner",
+      name: "this computer",
+      routes: [{ kind: "socket", deviceId: "cortex-runner" }],
+    });
+    const { folder } = await seed(home);
+    const scripts = mkdtempSync(join(tmpdir(), "scripts-"));
+    home.server.ctx.services.projects.create({ title: "Scripts", workspaceRoot: scripts });
+
+    const migration = await migrate(home, cloud);
+    expect(migration.stage).toBe("done");
+    const main = [...arrived(cloud).values()][0]!.ctx;
+    expect(main.services.projects.list().find((p) => p.title === "Scripts")?.onMachine).toEqual({
+      machineId: mine.id,
+      folder: scripts,
+    });
+    // The repository's checkout was tried on it: it isn't connected in this test, which the owner is told.
+    const [note] = migration.boards[0]!.checkouts;
+    expect(note).toContain(folder);
+    expect(note).not.toContain("isn't one of Cortex's machines");
   });
 
   it("tells the owner when Cortex's day to point machines is over", async () => {

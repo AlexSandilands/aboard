@@ -40,8 +40,8 @@ export async function computer(overrides: IntegrationOverrides = {}): Promise<Bo
   return onFreePort((port) => boardsServer({ port }, overrides));
 }
 
-export async function cortex(): Promise<BoardsServer> {
-  return onFreePort((port) => boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port }));
+export async function cortex(overrides: IntegrationOverrides = {}): Promise<BoardsServer> {
+  return onFreePort((port) => boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port }, overrides));
 }
 
 /** The owner's browser on Cortex: it keeps its cookie and follows nothing by itself. */

@@ -92,8 +92,9 @@ bring it too, or migrate again for it afterwards.
    your network.
 5. Look the boards over on Cortex, then **Remove old data…** deletes the copies left here. Until then they stay,
    read-only. A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so
-   rename yours and archive the empty one in Cortex's Settings › Integrations › Boards. A folder Cortex couldn't make
-   this computer's checkout is listed with the result: choose it again on Cortex, on this computer's machine.
+   rename yours and archive the empty one in Cortex's Settings › Integrations › Boards. Folders are set on this computer's runner once it
+   has joined Cortex. A folder Cortex couldn't set is listed with the result: choose it again on Cortex, on this
+   computer's machine.
 
 On a machine without the desktop app, with the old board server running:
 
@@ -103,7 +104,8 @@ aboard-server migrate https://cortex.example.com
 
 It shows the same plan, asks before it starts and prints an address to allow it at. If you allow it in a browser on
 another device, that browser ends on an address it can't open: paste that address at the prompt.
-`aboard-server migrate status`, `cancel`, `machines` and `remove-old` do the rest.
+`aboard-server migrate status`, `cancel`, `machines` and `remove-old` do the rest. `remove-old` asks first, or
+takes `--yes` where there is no terminal to ask at.
 
 ## Good to know
 

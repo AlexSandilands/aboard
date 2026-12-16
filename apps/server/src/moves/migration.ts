@@ -14,6 +14,8 @@ import {
   JoinServerResult,
   FLEET_JOIN_SERVER_PATH,
   MOVE_JOIN_CODE_PATH,
+  MOVE_CHECKOUTS_PATH,
+  CortexMoveStatus,
   brandEnv,
   type JoinServerNotice,
   type MigratedMachine,
@@ -30,10 +32,10 @@ import {
 import type { BoardHost } from "../boards/host.ts";
 import type { MoveRecord } from "../db/repos/moves.ts";
 import { AppError } from "../errors.ts";
-import { addressKind } from "../http/addresses.ts";
+import { isOwnComputer } from "../http/addresses.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
-import { machinesOf } from "../serverMoves/runners.ts";
+import { isConnected, machinesOf, requestMachine } from "../serverMoves/runners.ts";
 import { held, moveRefusals, refusalText } from "./checks.ts";
 import type { ComputerMoves } from "./computerSide.ts";
 import { combinedProjects } from "./fit.ts";
@@ -75,11 +77,6 @@ interface MigrationRecord {
 
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const newId = (): string => Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
-/** Whether an address is this computer's own, which no other machine can use. */
-const isOwnComputer = (url: string): boolean => {
-  const host = new URL(url).hostname;
-  return host === "localhost" || addressKind(host) === "loopback";
-};
 const challengeOf = (secret: string) => createHash("sha256").update(secret).digest("base64url");
 
 export interface Migration {
@@ -119,6 +116,8 @@ export function createMigration(
     port: () => number;
     /** This server's own runner, which goes with it rather than joining Cortex. */
     ownRunner: () => string | null;
+    /** The installs of this computer's runners, which have its folders and reach Cortex as this computer does. */
+    runners: () => string[];
   },
 ): Migration {
   const { store } = host;
@@ -256,10 +255,13 @@ export function createMigration(
     );
   }
 
-  /** The machines this server has, and how the migration can reach each. */
-  function machinesHere(): MigrationMachine[] {
+  /**
+   * The machines this server has, and how the migration can reach each: over the connection it opened, which stays
+   * while the boards are archived for the migration, or a route of a board's of its own.
+   */
+  function machinesHere(): Array<MigrationMachine & { record: ReturnType<typeof machinesOf>[number] }> {
     const own = deps.ownRunner();
-    const connected = new Set(
+    const routed = new Set(
       host
         .contexts()[0]
         ?.integrations.fleet.list()
@@ -269,7 +271,13 @@ export function createMigration(
     return machinesOf(host).map((machine) => ({
       id: machine.id,
       name: machine.name,
-      reach: machine.instanceId === own ? "own" : connected.has(machine.id) ? "connected" : "unreachable",
+      reach:
+        machine.instanceId === own
+          ? "own"
+          : isConnected(host, machine) || routed.has(machine.id)
+            ? "connected"
+            : "unreachable",
+      record: machine,
     }));
   }
 
@@ -318,11 +326,14 @@ export function createMigration(
     if (!record) return;
     const committed = record.moveIds.map((id) => store.moves.get(id)).find((m) => m?.state === "done");
     const said = committed?.data as { machineUrl?: string | null; machineListens?: boolean } | undefined;
-    const address = machineAddress(record.cortexUrl, said?.machineUrl);
+    const sharedAddress = machineAddress(record.cortexUrl, said?.machineUrl);
     const before = new Map(record.machines.map((m) => [m.id, m]));
     const results: MigratedMachine[] = [];
     const firstBoard = record.boardIds[0] ? host.moving.contextOf(record.boardIds[0]) : null;
+    const ours = new Set(deps.runners());
     for (const machine of machinesHere()) {
+      // A runner of this computer reaches Cortex as this computer does, at the address the owner typed.
+      const address = ours.has(machine.record.instanceId) ? record.cortexUrl : sharedAddress;
       const was = before.get(machine.id);
       if (was && (was.state === "joined" || was.state === "already" || was.state === "own")) {
         results.push(was);
@@ -362,11 +373,15 @@ export function createMigration(
         continue;
       }
       try {
-        const res = await firstBoard.integrations.fleet.request(machine.id, FLEET_JOIN_SERVER_PATH, {
+        const notice: RequestInit = {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ url: address, code: code.code } satisfies JoinServerNotice),
-        });
+        };
+        // The boards are archived, so their fleets are stopped: a connected machine is reached over its connection.
+        const res = isConnected(host, machine.record)
+          ? await requestMachine(host, machine.record, FLEET_JOIN_SERVER_PATH, notice)
+          : await firstBoard.integrations.fleet.request(machine.id, FLEET_JOIN_SERVER_PATH, notice);
         const body: unknown = await res.json().catch(() => null);
         if (!res.ok) {
           const message = (body as { error?: { message?: string } } | null)?.error?.message;
@@ -390,8 +405,34 @@ export function createMigration(
     logInfo(
       log,
       "moves",
-      `the migration pointed ${results.filter((m) => m.state === "joined").length} machine(s) at ${address ?? record.cortexUrl}`,
+      `the migration pointed ${results.filter((m) => m.state === "joined").length} machine(s) at ${sharedAddress ?? record.cortexUrl}`,
     );
+    const instanceOf = new Map(machinesOf(host).map((m) => [m.id, m.instanceId]));
+    const oursOnCortex = results.some(
+      (m) => (m.state === "joined" || m.state === "already") && ours.has(instanceOf.get(m.id) ?? ""),
+    );
+    if (oursOnCortex) await placeFolders(record);
+  }
+
+  /**
+   * This computer's runner is on Cortex now: Cortex sets the folders it couldn't when each board arrived, as checkouts
+   * or as projects' folders on it, and the owner sees what is left to choose there.
+   */
+  async function placeFolders(record: MigrationRecord): Promise<void> {
+    for (const id of record.moveIds) {
+      const move = store.moves.get(id);
+      const data = move?.data as { checkouts?: string[] } | undefined;
+      if (!move || move.state !== "done" || !data?.checkouts?.length) continue;
+      try {
+        const status = CortexMoveStatus.parse(
+          await (await callCortex(move, MOVE_CHECKOUTS_PATH, { method: "POST" })).json(),
+        );
+        const latest = store.moves.get(id)!;
+        store.write(() => store.moves.put({ ...latest, data: { ...latest.data, checkouts: status.checkouts } }));
+      } catch (error) {
+        logInfo(log, "moves", `Cortex didn't set the folders of a migrated board: ${messageOf(error)}`);
+      }
+    }
   }
 
   /** Where the migration stands once one of its boards' moves ended. */
@@ -446,7 +487,7 @@ export function createMigration(
           .list()
           .filter((b) => b.state !== "open" && b.moved?.state !== "moved")
           .map((b) => b.name),
-        machines: machinesHere(),
+        machines: machinesHere().map(({ record: _record, ...machine }) => machine),
         cortexUrl: last?.cortexUrl ?? (lastMove ? (lastMove.data as { cortexUrl?: string }).cortexUrl : null) ?? null,
         dataDir: host.config.homeDir,
       };

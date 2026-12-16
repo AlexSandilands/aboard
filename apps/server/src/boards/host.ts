@@ -273,9 +273,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     boardFolders: () => records().map((record) => dirname(boardConfig(config, record).dbPath)),
     running: machineBoards,
     // While the whole server moves away (ADR 0043) its boards are archived, and its machines stay connected through
-    // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way.
+    // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way. A migration into
+    // Cortex (#399) archives them too, and points the machines at Cortex over those connections.
     leaving: () =>
-      host.serverMoves?.leaving()
+      host.serverMoves?.leaving() || host.moves.migration?.keepsMachines()
         ? records().flatMap((record) => {
             const ctx = runtimes.get(record.id)?.ctx;
             return ctx ? [{ id: record.id, ctx }] : [];
@@ -884,21 +885,30 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const now = () => overrides?.now?.() ?? new Date();
   let sweepTimer: NodeJS.Timeout | undefined;
+  // The board's own runner and the computer's background service: the machines its folders are on.
+  const runners =
+    overrides?.moveRunners ??
+    (() =>
+      [hostedRunnerHome(config), config.otherRunnerHome].flatMap((home) =>
+        home && !inMemory ? (readInstanceId(home) ?? []) : [],
+      ));
   host.moves =
     config.role === "cortex"
-      ? { computer: null, cortex: createCortexMoves(host, { log, now }), migration: null }
+      ? {
+          computer: null,
+          cortex: createCortexMoves(host, {
+            log,
+            now,
+            ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
+          }),
+          migration: null,
+        }
       : {
           migration: null,
           cortex: null,
           computer: createComputerMoves(host, {
             fetch: overrides?.moveFetch ?? fetch,
-            // The board's own runner and the computer's background service: the machines its folders are on.
-            runners:
-              overrides?.moveRunners ??
-              (() =>
-                [hostedRunnerHome(config), config.otherRunnerHome].flatMap((home) =>
-                  home && !inMemory ? (readInstanceId(home) ?? []) : [],
-                )),
+            runners,
             runGit: overrides?.runGit ?? defaultRunGit,
             log,
             now,
@@ -912,6 +922,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       now,
       port: () => config.port,
       ownRunner: () => (inMemory ? null : readInstanceId(hostedRunnerHome(config))),
+      runners,
     });
   }
   host.serverMoves =

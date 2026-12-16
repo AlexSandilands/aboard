@@ -34,6 +34,8 @@ export interface MachineConnections {
   accept(device: Pick<Device, "id" | "name">, socket: WebSocket): Promise<void>;
   /** A request to the machine connected as `deviceId`. Rejects when it isn't, or the connection drops before it answers. */
   request(deviceId: string, path: string, init: RequestInit, timeoutMs: number): Promise<Response>;
+  /** Whether the machine with this credential is connected now. */
+  connected(deviceId: string): boolean;
   /** The connection as a route. Throws when the machine isn't connected. */
   open(deviceId: string): RouteHandle;
   /** Closes the device's connection, telling the machine why. */
@@ -245,6 +247,8 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
     },
 
     request: async (deviceId, path, init, timeoutMs) => current(deviceId).send(path, init, timeoutMs),
+
+    connected: (deviceId) => connected.has(deviceId) && deps.active(deviceId),
 
     open(deviceId) {
       const connection = current(deviceId);

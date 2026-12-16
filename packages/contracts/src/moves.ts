@@ -137,7 +137,10 @@ export const MoveManifest = z.object({
    * whichever of them is one of Cortex's machines (cortex.md#projects-by-machine-and-folder).
    */
   runners: z.array(z.string().min(1).max(100)).max(8).optional(),
-  /** A migration: the project of each repository whose folder here becomes its checkout on this computer's runner. */
+  /**
+   * A migration: each project's folder here, for this computer's runner on Cortex. A project of a repository gets it as
+   * its checkout there; one with none becomes that folder on it. Cortex sets them once the runner is one of its machines.
+   */
   migration: z
     .object({
       checkouts: z
@@ -145,6 +148,8 @@ export const MoveManifest = z.object({
         .max(1000),
     })
     .optional(),
+  /** Moving to a Cortex on this same computer: its own runner has the folders too, when none of `runners` is its. */
+  sameComputer: z.boolean().optional(),
   /** Moving from Cortex: the install of each machine a project's folder is on, by the machine's id there. */
   folderMachines: z
     .array(z.object({ id: z.string().min(1).max(100), instanceId: z.string().min(1).max(100) }))
@@ -286,6 +291,11 @@ export const NOT_MOVED = [
 export const LOCAL_MIGRATION_PATH = "/api/migration";
 /** Cortex, under a migration's move once it is committed: `POST` makes a join code for one of the old server's machines. */
 export const MOVE_JOIN_CODE_PATH = "/join-code";
+/**
+ * A migration's move asks Cortex to set the folders it couldn't yet, once this computer's runner joined it: Cortex waits
+ * a little for the runner to connect.
+ */
+export const MOVE_CHECKOUTS_PATH = "/checkouts";
 
 /** A runner, over its connection: the server it works for migrated into a Cortex, so it joins that one with a code. */
 export const FLEET_JOIN_SERVER_PATH = "/fleet/join-server";

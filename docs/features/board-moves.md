@@ -162,7 +162,7 @@ under one yes, and amends [ADR 0037](../decisions/0037-a-board-moves-by-copy-and
 | Held tasks                                    | Taken back from their machines before the board is checked (`takeBackHeld`). One whose run is still on the machine stays held, and refuses the board as a move would                                                                       |
 | Projects of one repository                    | Combined on arrival, where a move refuses them: the project kept is the unarchived one with the most tasks, then the oldest; the other's tasks, Sail scopes and references follow it. Tasks keep their numbers, as the board has one counter |
 | Tasks a machine numbered (`#E7`)              | Get the board's next free numbers. `moved_from_json` keeps the old number with `sameBoard: true`, so `#E7` still finds the task in the API, MCP and links (`byNumberRefAny`), and the card says **was #E7**                              |
-| Folders                                       | As a move fits them; each folder also travels in the manifest (`migration.checkouts`) and becomes that project's checkout on this computer's runner on Cortex, when the runner is one of Cortex's machines                                 |
+| Folders                                       | Each folder but the General project's travels in the manifest (`migration.checkouts`): on this computer's runner on Cortex, a repository's becomes its checkout and one with none becomes the project's folder. See [Folders](#folders) |
 
 Running work still refuses, per board, before anything starts.
 
@@ -170,10 +170,13 @@ Running work still refuses, per board, before anything starts.
 
 Once every board is on Cortex, the old server asks Cortex for a join code (`POST /moves/<id>/join-code`, with a
 committed move's key, kept for this until the migration is dismissed or the old data removed) for each machine it had,
-and sends it with Cortex's address over the machine's connection (`POST /fleet/join-server`). The address is the one
-Cortex gives machines (`machineUrl` in its commit answer: its public address, or its tailnet one when it listens beyond
-this computer), else the one the owner typed; one of this computer's own (loopback) is no use to another machine, so
-then none is pointed. Each is listed with why: Cortex answers on this computer only (`machineListens` false: start it
+and sends it with Cortex's address over the machine's connection (`POST /fleet/join-server`). The boards are archived by
+then and their fleets stopped, so a connected machine is reached through the server's shared connections
+(`requestMachine`), which a machine may also connect again through while the migration keeps them (`keepsMachines`, in
+`fleetConnect` and the shared list's `leaving`). The address is the one Cortex gives machines (`machineUrl` in its
+commit answer: its public address, or its tailnet one when it listens beyond this computer), else the one the owner
+typed; one of this computer's own (loopback) is no use to another machine, so then none is pointed. This computer's own
+runners (`runners`) are the exception: they reach Cortex as this computer does, at the typed address. Each is listed with why: Cortex answers on this computer only (`machineListens` false: start it
 with `BIND=private` on a tailnet), or it listens but has no address to give (connect each to its network address). The machine joins as it would with `connect`,
 writes its connection file and revokes the old server's credentials. Its state is `joined`, `already` (it was
 Cortex's), `own` (this server's own runner), or `unreached` / `refused`, with the command to run on it. Machines that
@@ -181,6 +184,18 @@ joined in an earlier migration to the same Cortex are carried into the next one 
 codes for a day after the commit only: after that it refuses, and the owner adds machines in Machines.
 While a migration is under way or done and not dismissed, its archived boards still let machines connect
 (`keepsMachines`), so they can be reached.
+
+### Folders
+
+Cortex sets each folder on the computer's runner that is one of its machines (`folderMachineOf`): one of the manifest's
+`runners`, else, when the computer says Cortex runs on it (`sameComputer`: the address it typed is loopback), Cortex's
+own runner. A project with no repository gets the folder as it is built (`fitForCortex`); one with a repository gets it
+as its checkout once the board is on the list (`placeFolders`). Usually no runner of the computer is one of Cortex's
+machines yet when the boards arrive, as they join only after every board moved. Cortex keeps those folders
+(`unplaced`). Once one of this computer's runners joined, the old server asks Cortex to set them
+(`POST /moves/<id>/checkouts`, with the move's key). Cortex waits up to half a minute for that runner to connect, sets
+the folders, and answers with what is left. A folder still not set is listed with the board's result (`checkouts`), on
+the screen and at the terminal, to choose again on Cortex.
 
 ### When it fails
 
@@ -191,15 +206,15 @@ migration up where it was (`resume`): the board under way carries on, and the bo
 yet, wait their turn rather than starting with the restart.
 
 Each board has its hour to copy from when it starts (its first manifest), not from the yes; until then Cortex keeps its
-move for as many hours as there are boards. A checkout Cortex couldn't set comes back with the board's result
-(`checkouts`) and is listed on the screen and at the terminal, to choose again on Cortex.
+move for as many hours as there are boards.
 
 ### At the terminal
 
 `<id>-server migrate <cortex-url>` calls the running old board server's `/api/migration` as its page does, prints the
 plan, asks before it starts (`--yes` where there is no terminal), and prints the address to allow it at. A browser on
 this computer comes back by itself; one on another device ends on this computer's address, which it can't open, and that
-address is pasted at the prompt. `status`, `cancel`, `machines` and `remove-old` do the rest.
+address is pasted at the prompt. `status`, `cancel`, `machines` and `remove-old` do the rest;
+`remove-old` asks first too, and without a terminal needs `--yes`.
 
 ## Decisions
 

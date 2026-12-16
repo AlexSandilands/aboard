@@ -22,6 +22,7 @@ import type { BoardHost } from "../boards/host.ts";
 import type { MoveRecord } from "../db/repos/moves.ts";
 import { AppError } from "../errors.ts";
 import { joinAddressOf } from "../http/addresses.ts";
+import { isConnected } from "../serverMoves/runners.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { assertCloudDump, upgradeDump, upgradeMigration } from "../services/backup/restore.ts";
 import { moveRefusals } from "./checks.ts";
@@ -62,6 +63,8 @@ interface CortexData {
   projects?: Record<string, string>;
   /** A migration's: the checkouts on this computer's runner that couldn't be set, each in a sentence. */
   checkouts?: string[];
+  /** A migration's: the folders not set yet, tried again once this computer's runner is one of the machines here. */
+  unplaced?: Array<{ projectId: string; folder: string }>;
   /** A migration's: until when its key may ask for join codes for the computer's machines. */
   pointUntil?: string;
 }
@@ -125,9 +128,31 @@ export interface CortexMoves {
    * (#399). Each code cancels the one before it, so the computer asks for one per machine as it points each.
    */
   joinCode(move: MoveRecord): NewJoinCode;
+  /**
+   * A migration's, once its board is on the list: sets the computer's folders it couldn't set at the commit, now that the
+   * computer's runner joined. Waits a little for the runner to connect, which it does within seconds of joining.
+   */
+  checkouts(move: MoveRecord): Promise<CortexMoveStatus>;
 }
 
-export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; now: () => Date }): CortexMoves {
+/** How long Cortex waits for the computer's runner to connect after it joined, before it says the folders wait. */
+const CHECKOUTS_WAIT_MS = 30_000;
+
+export function createCortexMoves(
+  host: BoardHost,
+  {
+    log,
+    now,
+    ownRunner = () => null,
+    checkoutsWaitMs = CHECKOUTS_WAIT_MS,
+  }: {
+    log: Logger;
+    now: () => Date;
+    /** This Cortex's own runner, on the computer it runs on. */
+    ownRunner?: () => string | null;
+    checkoutsWaitMs?: number;
+  },
+): CortexMoves {
   const { store } = host;
   const codes = new Map<string, PendingCode>();
   const dataOf = (move: MoveRecord) => move.data as unknown as CortexData;
@@ -141,6 +166,14 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
   const machineUrl = (): string | null => {
     const address = joinAddressOf(host.config);
     return address.listens ? address.url : null;
+  };
+  /**
+   * The machine here the computer's folders are on: one of its runners that joined, else this Cortex's own runner when
+   * the computer is the one it runs on.
+   */
+  const folderMachineOf = (manifest: MoveManifest | undefined): string | null => {
+    const runners = [...(manifest?.runners ?? []), ...(manifest?.sameComputer ? [ownRunner()] : [])];
+    return runners.map((id) => (id ? store.machines.byInstance(id)?.id : undefined)).find(Boolean) ?? null;
   };
   const parts = (move: MoveRecord) => partsDir(host.config.homeDir, move.id);
   const requireState = (move: MoveRecord, ...states: CortexMoveState[]): void => {
@@ -165,36 +198,50 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
   };
 
   /**
-   * A migration's projects of a repository get the folder they had on the computer as their checkout on its runner, when
-   * that runner is one of this server's machines. What can't be set is kept as a sentence: the owner sets it there.
+   * A migration's folders on the computer, on its runner here (#399): a project of a repository gets its folder as the
+   * checkout there, one with none becomes that folder on it. What can't be set yet is kept, to be tried again once the
+   * runner joined, and said in a sentence: the owner sets it here otherwise.
    */
-  async function setCheckouts(move: MoveRecord, boardId: string): Promise<void> {
+  async function placeFolders(move: MoveRecord, wanted: Array<{ projectId: string; folder: string }>): Promise<void> {
     const data = dataOf(move);
-    const wanted = data.manifest?.migration?.checkouts ?? [];
-    const machineId = (data.manifest?.runners ?? []).map((id) => store.machines.byInstance(id)?.id).find(Boolean);
-    const ctx = host.moving.contextOf(boardId);
+    const ctx = move.newBoardId ? host.moving.contextOf(move.newBoardId) : null;
     if (wanted.length === 0 || !ctx) return;
+    const machineId = folderMachineOf(data.manifest);
     const notes: string[] = [];
+    const unplaced: Array<{ projectId: string; folder: string }> = [];
     const seen = new Set<string>();
-    for (const { projectId, folder } of wanted) {
-      const id = data.projects?.[projectId] ?? projectId;
+    // A project combined into another comes after the one kept, whose own folder wins.
+    const ordered = [...wanted].sort(
+      (a, b) =>
+        Number((data.projects?.[a.projectId] ?? a.projectId) !== a.projectId) -
+        Number((data.projects?.[b.projectId] ?? b.projectId) !== b.projectId),
+    );
+    for (const entry of ordered) {
+      const id = data.projects?.[entry.projectId] ?? entry.projectId;
       if (seen.has(id)) continue;
       seen.add(id);
+      const { folder } = entry;
+      const project = ctx.services.projects.list({ includeArchived: true }).find((p) => p.id === id);
+      if (!project || (!project.repository && project.onMachine)) continue;
       if (!machineId) {
         notes.push(`${folder}: this computer's runner isn't one of Cortex's machines yet`);
+        unplaced.push(entry);
         continue;
       }
       try {
-        const check = await ctx.integrations.machineProjects.set(machineId, id, folder);
-        if (!check.ok) notes.push(`${folder}: ${check.error ?? "it can't be the checkout"}`);
+        if (project.repository) {
+          const check = await ctx.integrations.machineProjects.set(machineId, id, folder);
+          if (!check.ok) notes.push(`${folder}: ${check.error ?? "it can't be the checkout"}`);
+        } else {
+          ctx.services.projects.update(id, { onMachine: { machineId, folder } });
+        }
       } catch (error) {
         notes.push(`${folder}: ${messageOf(error)}`);
       }
     }
-    if (notes.length === 0) return;
     const latest = fresh(move);
-    save(latest, { data: { ...dataOf(latest), checkouts: notes } });
-    log.warn(`[moves] some checkouts of the migrated board weren't set: ${notes.join("; ")}`);
+    save(latest, { data: { ...dataOf(latest), checkouts: notes, unplaced } });
+    if (notes.length > 0) log.warn(`[moves] some folders of the migrated board weren't set: ${notes.join("; ")}`);
   }
 
   const service: CortexMoves = {
@@ -348,10 +395,9 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       // Its projects have lost their folders below; two of one repository can't both be found by it here.
       assertCloudDump({ ...dump, projects: dump.projects.map((p) => ({ ...p, workspace_root: null })) });
       // The computer's folders are on whichever of its runners is one of this server's machines.
-      const machineId = (manifest.runners ?? []).map((id) => store.machines.byInstance(id)?.id).find(Boolean) ?? null;
       dump = fitForCortex(dump, {
         origins: new Map(),
-        folderMachine: machineId,
+        folderMachine: folderMachineOf(manifest),
         by: data.by,
         at: now().toISOString(),
         keepApprovals: migration,
@@ -460,17 +506,14 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       const data = dataOf(move);
       if (move.direction === "to-cortex") {
         requireState(move, "built");
-        const listed = await host.moving.listStaged(
-          move.newBoardId!,
-          data.board ?? { name: "Moved board", color: 210 },
-        );
+        await host.moving.listStaged(move.newBoardId!, data.board ?? { name: "Moved board", color: 210 });
         const pointUntil = new Date(now().getTime() + POINT_MS).toISOString();
         const done = save(fresh(move), {
           state: "committed",
           ...(data.kind === "migration" ? { data: { ...dataOf(fresh(move)), pointUntil } } : {}),
         });
         logInfo(log, "moves", `the board from ${data.computer} is on the list`);
-        if (data.kind === "migration") await setCheckouts(fresh(done), listed.id);
+        if (data.kind === "migration") await placeFolders(fresh(done), data.manifest?.migration?.checkouts ?? []);
         return service.status(fresh(done));
       }
       requireState(move, "exported");
@@ -532,6 +575,23 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       if (!ctx) throw new AppError("NOT_FOUND", "The migrated board isn't here any more");
       logInfo(log, "moves", `a join code for a machine of ${dataOf(move).computer}`);
       return ctx.services.joinCodes.create();
+    },
+
+    async checkouts(move) {
+      if (dataOf(move).kind !== "migration") throw new AppError("CONFLICT", "Only a migration sets folders here");
+      requireState(move, "committed");
+      const { unplaced = [], manifest } = dataOf(move);
+      if (unplaced.length === 0) return service.status(move);
+      // The runner joined with a code a moment ago: it connects within seconds, and then it is one of the machines here.
+      const until = now().getTime() + checkoutsWaitMs;
+      const ready = () => {
+        const id = folderMachineOf(manifest);
+        const machine = id ? store.machines.get(id) : null;
+        return machine !== null && isConnected(host, machine);
+      };
+      while (!ready() && now().getTime() < until) await new Promise((resolve) => setTimeout(resolve, 100));
+      await placeFolders(fresh(move), unplaced);
+      return service.status(fresh(move));
     },
 
     async sweep() {

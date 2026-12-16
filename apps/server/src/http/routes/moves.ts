@@ -7,6 +7,7 @@ import {
   MOVE_ALLOWED_PATH,
   MOVE_HELLO_PATH,
   MOVE_JOIN_CODE_PATH,
+  MOVE_CHECKOUTS_PATH,
   MOVE_KEY_PATH,
   MOVE_PART_BYTES,
   MOVE_PROTOCOL,
@@ -404,6 +405,10 @@ function registerCortexRoutes(app: Hono, ctx: AppContext, server: BoardScope): v
       c.header("cache-control", "no-store");
       return c.json(moves().joinCode(moveOf(c)));
     }),
+  );
+  app.post(
+    `${MOVES_PATH}/:id${MOVE_CHECKOUTS_PATH}`,
+    handle(async (c) => c.json(await moves().checkouts(moveOf(c)))),
   );
   app.post(
     `${MOVES_PATH}/:id/commit`,

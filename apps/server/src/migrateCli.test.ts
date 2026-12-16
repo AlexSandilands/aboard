@@ -63,6 +63,15 @@ describe("migrate", () => {
     const status = deps(home.config.homeDir, null);
     expect(await runMigrateCommand(["status"], status.given)).toBe(0);
     expect(status.lines[0]).toBe("The board is on Cortex");
+
+    // Deleting the old copies is asked about, and with nobody to ask only --yes does it.
+    const unasked = deps(home.config.homeDir, null);
+    expect(await runMigrateCommand(["remove-old"], unasked.given)).toBe(1);
+    expect(unasked.lines.join("\n")).toContain("add --yes");
+    expect(await home.list()).toHaveLength(1);
+    const sure = deps(home.config.homeDir, null);
+    expect(await runMigrateCommand(["remove-old", "--yes"], sure.given)).toBe(0);
+    expect(sure.lines).toContain("The old copies are deleted.");
   });
 
   it("changes nothing when the owner says no", async () => {
