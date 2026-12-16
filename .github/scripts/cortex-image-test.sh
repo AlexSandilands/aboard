@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the cloud server's image as a host would, with a throwaway volume and an S3 server beside it: what it refuses,
 # a start without a bucket, a copy in the bucket, the board back on an empty volume with its pasted images, one restored
-# to an earlier time, several boards and an older bucket with one, and a backup pushed over SSH to a git server that stands in for GitHub (the Cortex image workflow). It needs Docker and takes an image already built:
+# to an earlier time, a server move's copy switched to before Litestream starts, several boards and an older bucket with one, and a backup pushed over SSH to a git server that stands in for GitHub (the Cortex image workflow). It needs Docker and takes an image already built:
 #
 #   .github/scripts/cortex-image-test.sh <image>
 set -euo pipefail
@@ -216,6 +216,31 @@ new_volume fourth
 start "${bucket[@]}"
 healthy
 holds again
+stop
+
+step "Switches to a server move's copy before Litestream starts, and copies that instead"
+# The copy a move left to switch to (ADR 0043): the board of the first volume, which holds "kept", over this one's.
+move_id=abcdefgh12345678
+docker run --rm -v "$run-plain:/from:ro" -v "$volume:/data" --entrypoint sh "$image" -c '
+  set -e
+  staged=/data/server-moves/$1/staged
+  mkdir -p "$staged"
+  for item in server.sqlite server.sqlite-wal data.sqlite data.sqlite-wal instance-id attachments boards; do
+    if [ -e "/from/$item" ]; then cp -a "/from/$item" "$staged/"; fi
+  done
+  printf "{\"moveId\":\"%s\",\"step\":\"out\"}\n" "$1" > /data/server-move-switch.json' sh "$move_id"
+start "${bucket[@]}"
+healthy
+logged "switched to the copy of the server move $move_id"
+holds kept
+docker exec "$server" test -d "/data/server-moves/$move_id/before/.data.sqlite-litestream" ||
+  fail "Litestream's state of the data it replaced wasn't put aside with it"
+write moved
+stop
+new_volume moved
+start "${bucket[@]}"
+healthy
+holds moved
 stop
 
 step "Copies a pasted image to the bucket, and brings it back on an empty volume"

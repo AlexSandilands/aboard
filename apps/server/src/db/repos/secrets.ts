@@ -15,6 +15,10 @@ export function createSecretsRepo(sql: Sql) {
         createdAt,
       );
     },
+    /** Every secret's name, for a server move to carry them over (ADR 0043). */
+    names(): string[] {
+      return sql.all<{ name: string }>("SELECT name FROM secrets ORDER BY name").map((row) => row.name);
+    },
     remove(name: string): void {
       sql.run("DELETE FROM secrets WHERE name = ?", name);
     },

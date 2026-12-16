@@ -826,6 +826,37 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Ends every other browser's session at once. Agents and machines stay connected.",
     ["log out", "sign out everywhere", "sessions", "signed in"],
   ),
+  // Integrations › Move server
+  draft(
+    "integrations.fleet.always-on",
+    "Put your server on an always-on machine",
+    "When your server runs on this computer and a machine that could run it has joined: move it there.",
+    ["always on", "move server", "sleep", "another machine", "migrate"],
+  ),
+  draft(
+    "integrations.server.move",
+    "Move this server",
+    "Every board, with its devices and machines, to a machine that joined it or to an empty Cortex you installed. Your machines follow it.",
+    ["migrate", "always on", "another machine", "new host", "tailscale", "passkey", "transfer", "copy"],
+  ),
+  draft(
+    "integrations.server.progress",
+    "Server move",
+    "Where a move of the whole server stands, with Cancel, Finish and Roll back once it is on the new host.",
+    ["moving", "progress", "cancel", "retry", "failed", "finish", "roll back", "rollback", "verify"],
+  ),
+  draft(
+    "integrations.server.arrived",
+    "Moved here",
+    "On the host the server moved to: Move back for a week, then delete the copy it left.",
+    ["move back", "undo", "old copy", "delete", "week"],
+  ),
+  draft(
+    "integrations.server.moved-away",
+    "Moved away",
+    "On the server that moved: where it went, and how long this copy stays.",
+    ["moved", "archived", "read-only", "new address"],
+  ),
   // Integrations › Boards
   draft(
     "integrations.boards.list",

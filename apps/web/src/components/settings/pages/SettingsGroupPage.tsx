@@ -23,6 +23,7 @@ import { DevicesSection } from "../devices/DevicesSection";
 import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
 import { FleetSection } from "../fleet/FleetSection";
 import { NeedsRunnerSection } from "../NeedsRunnerSection";
+import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
@@ -199,6 +200,11 @@ function IntegrationsContent() {
           <BoardsSection />
           <MoveBoardSection />
         </SettingsSubsection>
+        {inCloud ? (
+          <SettingsSubsection id="integrations.server">
+            <MoveServerSection />
+          </SettingsSubsection>
+        ) : null}
       </EditingControls>
       <EditingControls className="space-y-8">
         <SettingsSubsection id="integrations.model-prices">

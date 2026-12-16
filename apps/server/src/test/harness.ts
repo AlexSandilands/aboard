@@ -21,6 +21,8 @@ const NO_PROCESSES: IntegrationOverrides = {
   runShell: () => Promise.reject(new Error("Shell commands don't run in tests")),
   runScript: () => Promise.reject(new Error("Scripts don't run in tests")),
   listMcpServers: () => Promise.resolve([]),
+  // A runner asks `tailscale` what it is called, for a server move to it.
+  tailnetName: () => Promise.resolve(null),
   listUserMcpServers: () => Promise.resolve(null),
   bucketFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   backupFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),

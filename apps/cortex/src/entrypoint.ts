@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { BRAND, DEFAULT_CORTEX_PORT, brandEnv } from "@repo/contracts";
 import { loadBucket, type BucketConfig } from "@repo/server/bucket";
 import { boardDatabase, BOARDS_FOLDER, SERVER_DB_FILE } from "@repo/server/on-disk";
+import { applySwitch } from "@repo/server/server-move-switch";
 import { runSignInCommand } from "@repo/server/sign-in";
 import { boardsToRestore, replicateConfig, restoreConfig, serverEnv } from "./hosting.ts";
 
@@ -136,6 +137,9 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
   }
 
   say(`backing up to the bucket ${bucket.name}`);
+  // A server move's copy goes in before Litestream opens the databases it replaces (ADR 0043): the server stopped for it.
+  const switched = applySwitch(dataDir);
+  if (switched) say(`switched to the copy of the server move ${switched}`);
   restoreAll(bucket, dataDir, env);
   // Litestream watches it from the start, so it has to be there.
   mkdirSync(join(dataDir, BOARDS_FOLDER), { recursive: true });
