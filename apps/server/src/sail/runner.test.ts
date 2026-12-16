@@ -383,6 +383,9 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
   it("tells an agent in a repository with no remote to commit on its branch, with nothing to push", async () => {
     git(repo.checkout, "remote", "remove", "origin");
+    // Neither main nor master: with no origin to ask, the branch the checkout is on is the one to start from.
+    git(repo.checkout, "branch", "-m", "trunk");
+    if (git(repo.checkout, "branch", "--list", "master")) git(repo.checkout, "branch", "-D", "master");
     const { jobs, start } = setup();
     await start({ options: { runner: "headless" } });
     const job = jobs[0]!;
@@ -390,6 +393,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(job.prompt).toContain(`The repository has no remote, so there is nothing to push and no pull request`);
     expect(job.prompt).toContain(`commit your work on \`${branch}\``);
     expect(job.prompt).not.toContain("git push");
+    expect(job.prompt).toContain("never push to `trunk`");
   });
 
   describe("in a terminal", () => {
