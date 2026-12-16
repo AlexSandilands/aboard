@@ -10,7 +10,7 @@ import { AppError } from "../errors.ts";
 import { ORCHESTRATE_BOARD_TOOLS } from "../sail/automations/orchestrate.ts";
 import { IMPROVE_BOARD_TOOLS } from "../sail/automations/improveAutomations.ts";
 import { CHECK_ITEM_BOARD_TOOLS } from "../sail/custom.ts";
-import { START_TASK_SESSION } from "./runTools.ts";
+import { MACHINE_STATUS, START_TASK_SESSION } from "./runTools.ts";
 
 /** The board tools each run that reads untrusted text is served (its board slice, runTools.ts). */
 const RUN_BOARD_SETS: Record<string, readonly string[]> = {
@@ -93,8 +93,9 @@ describe("MCP endpoint", () => {
     const served = new Set(Object.values(RUN_BOARD_SETS).flat());
     expect(registered.filter((name) => !served.has(name) && !NEVER_IN_A_RUN.has(name))).toEqual([]);
     for (const [set, names] of Object.entries(RUN_BOARD_SETS)) {
-      // A renamed tool would otherwise drop out of the run without a word.
-      expect({ set, unknown: names.filter((n) => n !== START_TASK_SESSION && !registered.includes(n)) }).toEqual({
+      // A renamed tool would otherwise drop out of the run without a word. The run-only tools aren't on /mcp.
+      const runOnly = new Set<string>([START_TASK_SESSION, MACHINE_STATUS]);
+      expect({ set, unknown: names.filter((n) => !runOnly.has(n) && !registered.includes(n)) }).toEqual({
         set,
         unknown: [],
       });

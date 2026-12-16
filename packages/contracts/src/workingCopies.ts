@@ -477,8 +477,19 @@ export const HandOverRequest = z.object({
 });
 export type HandOverRequest = z.infer<typeof HandOverRequest>;
 
-/** `GET`: a `TaskCodeState` (runOn.ts). */
+/**
+ * `GET`: a `TaskCodeState` (runOn.ts) for a task the machine holds. `POST` a `CodeStateRequest`: the same for a task
+ * Cortex sends with the request (ADR 0042), with the newest commit on each of its branches too.
+ */
 export const fleetTaskCodePath = (taskId: string): string => `${fleetTaskPath(taskId)}/code`;
+
+/** Cortex asking a machine what of a task's code it has (Orchestrate's machine_status): the machine keeps no copy. */
+export const CodeStateRequest = z.object({
+  carried: CarriedTask,
+  /** The worktrees of the task's runs there, as Cortex recorded them: the machine's runs for it carry no task. */
+  worktrees: z.array(z.string()).default([]),
+});
+export type CodeStateRequest = z.infer<typeof CodeStateRequest>;
 
 /** `POST`: stop what works on a task here (fleet.md#stopping-a-running-task). Answers a `StoppedWork`. */
 export const fleetTaskStopPath = (taskId: string): string => `${fleetTaskPath(taskId)}/stop`;
