@@ -62,8 +62,8 @@ The outline was decided on #403 (Alex, 2026-12-15).
 - **Cortex reads them, and posts what Sail decided, with its GitHub App** (0034), as it reads and merges the pull
   requests of tasks. The reviewing agent runs on the picked machine, on the pull request's branch, read-only, with the
   pull request tools of that machine's GitHub login.
-- **Without the app on the repository, they wait**, and the Sail page says to install it. Nothing reads them from a
-  machine instead.
+- **Without the app on the repository, reading them fails**, as any failed read of them does: a failed run says why,
+  once a day. Nothing reads them from a machine instead.
 
 ### The lists go
 
@@ -88,7 +88,8 @@ The outline was decided on #403 (Alex, 2026-12-15).
   do. Whether an app's approval counts toward a branch's required reviews is GitHub's rule.
 - A schedule that ran on a machine in another time zone keeps its times but by the board's clock: a daily 9:00 means 9:00
   where the board is.
-- The Sail page shows where each run went, and for Any machine, which machine the latest one picked.
+- The Sail page shows, on Any machine, the machine a run would pick now; each run in the history names the machine it
+  was sent to.
 - A new kind of work without a task needs no line in a machine's config: only a place to send its runs.
 
 ## Alternatives considered

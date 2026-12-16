@@ -133,7 +133,12 @@ function sailPass(board: Awaited<ReturnType<typeof setup>>["board"]) {
         () => true,
       ),
       (taskId) => canTakeNow(s, fleet, taskId),
-      { services: () => s, pick, takesWork: () => true },
+      {
+        services: () => s,
+        pick,
+        workMachine: () => ({ machine: null, wait: null }),
+        taskWorkMachine: () => ({ machine: null, wait: null }),
+      },
     ),
     log: { warn: () => {} },
   });

@@ -89,7 +89,7 @@ import { createRunnerRelease } from "./fleet/runnerRelease.ts";
 import { createStuckStarts } from "./fleet/stuckStarts.ts";
 import { pickFor } from "./fleet/picking.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
-import { machineWorkWait, sailPlace, sailPlaces } from "./fleet/workWait.ts";
+import { sailPlace, sailPlaces, taskWorkMachine, workMachine } from "./fleet/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./fleet/jobs.ts";
@@ -796,8 +796,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId), {
         services: deps.services,
         pick: (taskId, roomOf) => pickFor(deps.services(), fleet, taskId, new Date(), roomOf),
-        takesWork: (machineId, projectId, needsAgent) =>
-          machineWorkWait(deps.services(), fleet, machineId, projectId, needsAgent) === null,
+        workMachine: (work, needsAgent) => workMachine(deps.services(), fleet, work, needsAgent, overrides.now?.()),
+        taskWorkMachine: (taskId, needsAgent) =>
+          taskWorkMachine(deps.services(), fleet, taskId, needsAgent, overrides.now?.()),
       })
     : onBoard;
   const sail = createSailEngine({
@@ -815,7 +816,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         },
       }),
     repoOf: async (project) => {
-      const url = await repoUrls(project.workspaceRoot);
+      // A cloud server has no folder: the address the project is known by names its repository.
+      const url = project.workspaceRoot
+        ? await repoUrls(project.workspaceRoot)
+        : project.repository
+          ? `https://${project.repository}`
+          : null;
       return url ? remoteRepo(url) : null;
     },
     runEnded,

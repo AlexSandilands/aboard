@@ -105,7 +105,6 @@ describe("automations agents write on a cloud board", () => {
     expect(text).toContain(`/settings/sail/custom/${custom().id}/review`);
     expect(modes()).toEqual([]);
     expect(h.services.sail.machineConfig(machineId, { projectWork: true }).custom).toEqual([]);
-    expect(h.services.sail.machineWork()).toEqual([]);
 
     for (const mode of ["on", "preview"] as const) {
       expect(() =>
@@ -165,9 +164,8 @@ describe("automations agents write on a cloud board", () => {
     });
     expect(custom().proposal).toBeUndefined();
     expect(h.services.notifications.list().unread).toBe(0);
-    const sent = h.services.sail.machineConfig(machineId, { projectWork: true }).custom;
-    expect(sent.map((c) => c.name)).toEqual([nightly.name]);
-    expect(sent[0]).not.toHaveProperty("approval");
+    // A schedule is the server's to run (ADR 0044): no machine is sent it.
+    expect(h.services.sail.machineConfig(machineId, { projectWork: true }).custom).toEqual([]);
     expect((await connector.call("approve_automation", { automation: nightly.name, version: "x" })).text).toContain(
       "is on already",
     );
@@ -210,9 +208,6 @@ describe("automations agents write on a cloud board", () => {
     const asked = await agent.call("draft_automation", { automation: nightly, replaces: nightly.name, note: "Tidier" });
     expect(asked.text).toContain("Nothing has changed yet.");
     expect(custom().action).toMatchObject({ body: "old()" });
-    const sent = h.services.sail.machineConfig(machineId, { projectWork: true }).custom[0]!;
-    expect(sent.action).toMatchObject({ body: "old()" });
-    expect(sent).not.toHaveProperty("proposal");
 
     const waiting = (await request())!;
     expect(waiting).toMatchObject({ kind: "change", live: true, note: "Tidier", everywhere: false });
