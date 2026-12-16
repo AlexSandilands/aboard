@@ -8,6 +8,11 @@ import { taskLabel, type NumberedTask } from "./taskNumbers.ts";
 
 /** The owner's: `POST …/preview` and `POST` (the move itself), on the board the project is on. */
 export const PROJECT_MOVES_PATH = "/api/project-moves";
+/**
+ * `GET ?address=`: the projects of a repository on this server's other boards (RepositoryElsewhere[]), so a project keyed
+ * by a folder whose folder has gained that remote can be moved to the board that has it. The owner's.
+ */
+export const REPOSITORY_ELSEWHERE_PATH = `${PROJECT_MOVES_PATH}/repository`;
 /** `GET`: the tasks that moved away from this board with their projects, and where each is now (MovedAwayNow[]). */
 export const MOVED_TASKS_PATH = "/api/moved-tasks";
 
@@ -176,3 +181,10 @@ export const movedFromLine = (from: MovedFrom): string =>
   from.sameBoard
     ? `Was ${taskLabel(from)}, a machine's number on the board "${from.board}", until the board moved into Cortex on ${from.at.slice(0, 10)}; ${taskLabel(from)} still finds it.`
     : `Was ${taskLabel(from)} on the board "${from.board}" until it moved here with its project on ${from.at.slice(0, 10)}.`;
+
+/** A project of a repository on another board of the server. */
+export const RepositoryElsewhere = z.object({
+  board: z.object({ id: BoardId, name: z.string() }),
+  project: z.object({ id: z.string(), title: z.string() }),
+});
+export type RepositoryElsewhere = z.infer<typeof RepositoryElsewhere>;

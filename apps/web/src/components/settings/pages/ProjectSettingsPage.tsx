@@ -60,7 +60,7 @@ export function ProjectSettingsPage() {
   const boards = useBoards().data;
   // Held here, not in the project's sections: once it has moved the project is gone from this board, and the dialog
   // still says how the move went.
-  const [moving, setMoving] = useState<Project | null>(null);
+  const [moving, setMoving] = useState<{ project: Project; board?: string } | null>(null);
   return (
     <>
       <SettingsTopBar group="project" />
@@ -92,17 +92,27 @@ export function ProjectSettingsPage() {
         ) : (
           // Keyed so per-project drafts (the name field, the folder browser) start fresh on a switch.
           <EditingControls key={project.id} className="space-y-8">
-            <ProjectSections project={project} onMove={boards ? () => setMoving(project) : null} />
+            <ProjectSections
+              project={project}
+              onMove={boards ? (target) => setMoving({ project, board: target }) : null}
+            />
           </EditingControls>
         )}
       </SettingsScroller>
-      {moving && boards ? <MoveProjectDialog project={moving} list={boards} onClose={() => setMoving(null)} /> : null}
+      {moving && boards ? (
+        <MoveProjectDialog
+          project={moving.project}
+          board={moving.board}
+          list={boards}
+          onClose={() => setMoving(null)}
+        />
+      ) : null}
     </>
   );
 }
 
-/** `onMove`: null when it can't move to another board. */
-function ProjectSections({ project, onMove }: { project: Project; onMove: (() => void) | null }) {
+/** `onMove`, with the board to offer first: null when it can't move to another board. */
+function ProjectSections({ project, onMove }: { project: Project; onMove: ((board?: string) => void) | null }) {
   const updateProject = useUpdateProject();
   const inCloud = useInCloud();
   const deleteProject = useDeleteProject();
@@ -208,6 +218,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: (() =>
               key={project.onMachine ? `${project.onMachine.machineId}:${project.onMachine.folder}` : "none"}
               project={project}
               onMachine={project.onMachine ?? null}
+              onMove={movable ? onMove : null}
             />
           ) : null}
           {inCloud ? (

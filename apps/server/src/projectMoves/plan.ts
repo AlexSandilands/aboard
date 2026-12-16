@@ -48,9 +48,12 @@ export const named = (row: Row): string => `${taskLabel(numbered(row))} ${String
 
 /**
  * A project on the other board that may be this one: the same id, the same folder, or the same repository. Only the
- * last can stay apart, and not on a cloud server, which has one project for each repository.
+ * last can stay apart, and not on a cloud server, which has one project for each repository. A project keyed by a
+ * folder on a machine whose folder has gained a git remote since (cortex.md#projects-by-machine-and-folder) is of that
+ * repository here.
  */
 function sameProject(target: Db, project: Row, cloud: boolean): MovePlan["existing"] {
+  const repository = project.repository ?? (cloud ? project.machine_folder_remote : null);
   const found = (row: Row | undefined, why: SameProjectWhy, required: boolean): MovePlan["existing"] =>
     row ? { id: String(row.id), title: String(row.title), why, required } : null;
   return (
@@ -62,12 +65,12 @@ function sameProject(target: Db, project: Row, cloud: boolean): MovePlan["existi
           true,
         )
       : null) ??
-    (project.repository
+    (repository
       ? found(
           get(
             target,
             "SELECT id, title FROM projects WHERE repository = ? ORDER BY archived_at IS NOT NULL, created_at",
-            project.repository,
+            repository,
           ),
           "repository",
           cloud,

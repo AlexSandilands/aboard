@@ -359,8 +359,20 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect(services.projects.list().find((p) => p.title === "plain-repo")?.onMachine).toEqual({
       machineId: machine.id,
       folder: plain,
+      remote: null,
     });
     expect(services.tasks.summaries({ projectId: services.projects.general().id })).toEqual([]);
+
+    // An agent in a folder with no remote may file into another project by its repository: that isn't the folder's.
+    const shop = services.projects.create({ title: "Shop", repository: "github.com/acme/shop" });
+    const named = await agent.call("add_to_backlog", {
+      workspacePath: notes,
+      repository: "github.com/acme/shop",
+      title: "For the shop",
+    });
+    expect(named).toMatchObject({ isError: false });
+    expect(services.tasks.summaries({ projectId: shop.id }).map((t) => t.title)).toEqual(["For the shop"]);
+    expect(services.projects.get(project.id).onMachine?.remote).toBeNull();
 
     // The repository gains a remote: its tasks still go to the folder's project until the owner gives it the repository.
     const inRepo = services.projects.list().find((p) => p.title === "plain-repo")!;
@@ -368,6 +380,8 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const after = await agent.call("add_to_backlog", { workspacePath: plain, title: "Still here" });
     expect(after).toMatchObject({ isError: false });
     expect(after.text).not.toContain("NEW project");
+    // ...and the board keeps the remote it named, for the owner to key the project by.
+    expect(services.projects.get(inRepo.id).onMachine?.remote).toBe("github.com/acme/plain");
     asOwner(() => services.projects.update(inRepo.id, { repository: "github.com/acme/plain" }));
     expect(services.projects.get(inRepo.id).onMachine).toBeNull();
     expect((await agent.call("add_to_backlog", { workspacePath: plain, title: "Keyed" })).text).not.toContain(
