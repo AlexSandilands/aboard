@@ -205,15 +205,12 @@ export function cloudPlacement(
   const resolve = (candidate: Candidate, automation: Automation): RunMachine | null | undefined => {
     const s = deps.services();
     const custom = customOf(s, automation.key) !== null;
-    // A task's own PR isn't reviewed from here, nor are its reviews handed over (a hand-off starts no agent, but is the
-    // reviews' own end): Review PRs runs on Cortex only for other people's PRs.
-    if (candidate.taskId && !custom && automation.key === SAIL_REVIEW_PRS) return null;
     // Recorded only, a failed check say, or a variable missing: nothing runs for it anywhere.
     if (candidate.startsNoAgent) return undefined;
     if (candidate.taskId) {
-      // Task automations of a held task are its machine's own Sail's.
-      if (!custom) return undefined;
-      // Held by a machine whose version runs no Sail: the run follows the hold, as a board's does.
+      // A start gives the task to its machine first (handOverFirst), and what starts no agent only changes the board.
+      if (!custom && (HANDS_OVER.has(automation.key) || !automation.needsAgent)) return undefined;
+      // On a machine, the run follows the task there, carrying it (ADR 0042).
       if (s.holds.get(candidate.taskId)) return undefined;
       return deps.taskWorkMachine(candidate.taskId, automation.needsAgent).machine;
     }
@@ -234,16 +231,18 @@ export function cloudPlacement(
   return {
     ...onBoard,
     handsOverByRoom: true,
-    handsOver: (taskId) => onBoard.handsOver?.(taskId) === true || toPick(taskId),
+    // A start of a task on a machine, or set to run on one, goes there with the run (ADR 0042), under that machine's room.
+    handsOver: (taskId) => {
+      const s = deps.services();
+      return s.holds.get(taskId) !== null || taskRunsOn(s, taskId).machineId !== null || toPick(taskId);
+    },
     ...(deps.pick ? { picksFor: (taskId, roomOf) => deps.pick!(taskId, roomOf).machineId } : {}),
     runsHere(automation) {
       // Every custom automation, schedules included: the server decides each run and sends it (ADR 0044).
       if (customOf(deps.services(), automation.key)) return true;
+      // A task's automations too, the server sending each run to the task's machine (ADR 0042).
       return (
-        runsWithoutComputer(automation) ||
-        HANDS_OVER.has(automation.key) ||
-        automation.key === SAIL_ORCHESTRATE ||
-        automation.key === SAIL_REVIEW_PRS
+        runsWithoutComputer(automation) || RUNNER_AUTOMATIONS.has(automation.key) || automation.key === SAIL_ORCHESTRATE
       );
     },
     // Every project: the server runs a schedule's slots and its check script itself.
@@ -253,9 +252,8 @@ export function cloudPlacement(
       if (candidate.taskId && !onBoard.owns(candidate, automation)) return false;
       if (HANDS_OVER.has(automation.key)) {
         if (candidate.taskId == null) return false;
-        // Still owned here though held: its machine runs no Sail, so it is sent the session as any run.
-        const held = automation.key === SAIL_TASK_SESSIONS && deps.services().holds.get(candidate.taskId) !== null;
-        return held || canTake(candidate.taskId);
+        // Started from here though on a machine already: the run goes to it, carrying the task (ADR 0042).
+        return deps.services().holds.get(candidate.taskId) !== null || canTake(candidate.taskId);
       }
       const to = destination(candidate, automation);
       // Unrecorded while no machine can take it: it isn't a failed run, and goes once one can.
@@ -268,15 +266,17 @@ export function cloudPlacement(
 /**
  * A runner's: the board's task automations over the tasks it holds, and the scheduled automations pinned to it. With
  * `board` (how long the board has been away), also Orchestrate's standby over the tasks it holds while the board is
- * away: its check waits `STANDBY_AWAY_SLOTS` of the project's interval, this only the shortest one's.
+ * away: its check waits `STANDBY_AWAY_SLOTS` of the project's interval, this only the shortest one's. A machine of a
+ * Cortex (`ofCortex`) holds no tasks (ADR 0042), so it has no standby either: Cortex runs every task's Sail.
  */
 export function runnerPlacement(
   services: () => Services,
   instanceId: string,
   board?: Pick<BridgeChannel, "awayMs" | "untilBoardPolls">,
+  ofCortex: () => boolean = () => false,
 ): Placement {
   const standby = (automation: Automation): Standby | null => {
-    if (!board || automation.key !== SAIL_ORCHESTRATE) return null;
+    if (!board || automation.key !== SAIL_ORCHESTRATE || ofCortex()) return null;
     const awayMs = board.awayMs();
     if (awayMs < STANDBY_AWAY_SLOTS * MIN_EVERY_MINUTES * 60_000) return null;
     return { awayMs, signal: board.untilBoardPolls() };

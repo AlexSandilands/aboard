@@ -27,6 +27,8 @@ import {
   type T3ThreadSnapshot,
   type TaskLink,
   isFollowUpThread,
+  t3DesktopThreadUrl,
+  type CarriedThread,
   type BoardRef,
   withBoardNote,
 } from "@repo/contracts";
@@ -467,6 +469,13 @@ export interface TaskThreadLaunch extends AutoLaunchSettings {
   suggestionUnavailable: string | null;
 }
 
+/** A carried task's thread launched without the dialog (`launchCarriedThread`): the thread, for Cortex to link. */
+export interface CarriedThreadLaunch extends AutoLaunchSettings, CarriedThread {
+  url: string;
+  /** Why the task's suggested model wasn't used, if it wasn't. */
+  suggestionUnavailable: string | null;
+}
+
 /** Where a thread works: its worktree (null for the project's own checkout, or one not made yet) and branch. */
 export interface ThreadWorkspace {
   worktreePath: string | null;
@@ -536,6 +545,13 @@ export interface T3Integration {
   /** Starts a task's thread without the dialog, on the settings autoLaunchSettings picks, then links it. */
   launchTaskThread(taskId: string, input: TaskThreadInput, actor: string): Promise<TaskThreadLaunch>;
   /**
+   * On a runner of a Cortex, which keeps no copy of the task (ADR 0042): `startThread` for the task Cortex sent, its
+   * `projectId` this machine's own. Links nothing: answers the thread, which Cortex links.
+   */
+  startCarriedThread(task: TaskSummary, input: StartT3ThreadInput): Promise<CarriedThread>;
+  /** The same for `launchTaskThread`. */
+  launchCarriedThread(task: TaskSummary, input: TaskThreadInput): Promise<CarriedThreadLaunch>;
+  /**
    * Posts a message into a linked thread, as if the user had typed it: T3 starts a turn, or queues it behind
    * the running one. `commandId` de-duplicates retries. Needs the orchestration:operate scope. The board's own messages
    * say which board they are from when there are several; one somebody wrote (`asTyped`) goes as it is.
@@ -547,14 +563,14 @@ export interface T3Integration {
    */
   interruptThread(link: ThreadLink, reason: string): Promise<boolean>;
   /** The thread's workspace from the live shell; null when T3 can't say. */
-  threadWorkspace(link: ThreadLink): Promise<ThreadWorkspace | null>;
+  threadWorkspace(link: Pick<ThreadLink, "ref">): Promise<ThreadWorkspace | null>;
   /** A thread's token usage from its projection; null when T3 isn't reachable or the board has no token. */
   threadUsage(threadId: string): Promise<T3ThreadUsage | null>;
   /**
    * Asks T3 to prepare the workspace of a run whose preparation failed (a worktree fetch that collided, say) again, in
    * the same thread. `commandId` de-duplicates retries. T3 refuses a run that failed for any other reason.
    */
-  retryPreparation(link: ThreadLink, runId: string, commandId: string): Promise<void>;
+  retryPreparation(link: Pick<ThreadLink, "ref">, runId: string, commandId: string): Promise<void>;
   /**
    * Turns a bare thread id (as T3's "Copy thread ID" gives) or a browser URL of this T3 into a thread ref in the
    * detected environment, checking the thread exists. Null when the value is neither. Throws when T3 is connected
@@ -1056,12 +1072,29 @@ export function createT3Integration(deps: {
     return { environmentId: ctx.environmentId, threadId: await launch(ctx, input, title, null) };
   };
 
-  const launchTaskThread = async (
-    taskId: string,
-    { prompt, commandId, title, followUp = false, ...choice }: TaskThreadInput,
-    actor: string,
-  ): Promise<TaskThreadLaunch> => {
-    const { options, refsListed, refsUnreachable } = await loadLaunchOptions({ taskId }, choice.modelChoice);
+  /** A carried task's thread (`startCarriedThread`): started as `startThread` starts one, and linked nowhere here. */
+  const startCarried = async (
+    task: TaskSummary,
+    input: StartT3ThreadInput,
+    title?: string,
+    followUpAsked = false,
+  ): Promise<CarriedThread> => {
+    const ctx = await launchContext({ projectId: task.projectId, task });
+    const threadId = await launch(ctx, input, title ?? `${taskLabel(task)} ${task.title}`, task.id);
+    void pollLive();
+    return {
+      thread: {
+        environmentId: ctx.environmentId,
+        threadId,
+        ...(deps.machine ? { machine: deps.machine() } : {}),
+      },
+      followUp: isFollowUpThread(task.status, followUpAsked),
+    };
+  };
+
+  /** What a launch without the dialog starts with, from the options for `target`, or why it can't. */
+  const autoLaunchFor = async (target: LaunchTarget, choice: Omit<TaskThreadInput, "prompt" | "commandId">) => {
+    const { options, refsListed, refsUnreachable } = await loadLaunchOptions(target, choice.modelChoice);
     // Unattended, a failed listing must not fall back to the shared checkout the way the dialog's choice does. A
     // launch that names its workspace needs no listing.
     if (!refsListed && !choice.workspace) {
@@ -1071,17 +1104,40 @@ export function createT3Integration(deps: {
     }
     const auto = autoLaunchSettings(options, choice);
     if (!auto.ok) throw new AppError("VALIDATION", auto.reason);
-    const link = await startThread(taskId, { prompt, commandId, ...auto.launch }, actor, title, followUp);
     const unavailable =
       auto.unavailable ??
       (choice.work && !choice.defaultModel && !choice.modelSelection
         ? (options.suggestion?.unavailable ?? null)
         : null);
-    return { link, ...auto.launch, suggestionUnavailable: unavailable };
+    return { launch: auto.launch, unavailable };
+  };
+
+  const launchCarriedThread = async (
+    task: TaskSummary,
+    { prompt, commandId, title, followUp = false, ...choice }: TaskThreadInput,
+  ): Promise<CarriedThreadLaunch> => {
+    const auto = await autoLaunchFor({ projectId: task.projectId, task }, choice);
+    const started = await startCarried(task, { prompt, commandId, ...auto.launch }, title, followUp);
+    return {
+      ...started,
+      url: t3DesktopThreadUrl(started.thread),
+      ...auto.launch,
+      suggestionUnavailable: auto.unavailable,
+    };
+  };
+
+  const launchTaskThread = async (
+    taskId: string,
+    { prompt, commandId, title, followUp = false, ...choice }: TaskThreadInput,
+    actor: string,
+  ): Promise<TaskThreadLaunch> => {
+    const auto = await autoLaunchFor({ taskId }, choice);
+    const link = await startThread(taskId, { prompt, commandId, ...auto.launch }, actor, title, followUp);
+    return { link, ...auto.launch, suggestionUnavailable: auto.unavailable };
   };
 
   /** The live origin and token for acting on a thread of this environment, or a clear reason why not. */
-  const threadAccess = async (link: ThreadLink) => {
+  const threadAccess = async (link: Pick<ThreadLink, "ref">) => {
     await ensureDetected();
     const { origin, environmentId } = discovery;
     if (!discovery.detected || !origin) throw t3Unavailable("T3 Code is not running");
@@ -1114,7 +1170,7 @@ export function createT3Integration(deps: {
     void pollLive();
   };
 
-  const threadWorkspace = async (link: ThreadLink): Promise<ThreadWorkspace | null> => {
+  const threadWorkspace = async (link: Pick<ThreadLink, "ref">): Promise<ThreadWorkspace | null> => {
     if (link.ref.environmentId !== discovery.environmentId) return null;
     const shell = await loadShell();
     const thread = [...(shell?.threads ?? []), ...(shell?.archivedThreads ?? [])].find(
@@ -1132,7 +1188,7 @@ export function createT3Integration(deps: {
       : null;
   };
 
-  const retryPreparation = async (link: ThreadLink, runId: string, commandId: string): Promise<void> => {
+  const retryPreparation = async (link: Pick<ThreadLink, "ref">, runId: string, commandId: string): Promise<void> => {
     const { origin, bearer } = await threadAccess(link);
     await withRpc(origin, bearer, (rpc) =>
       rpc.request("orchestration.dispatchCommand", {
@@ -1267,6 +1323,8 @@ export function createT3Integration(deps: {
     startThread: (taskId, input, actor) => startThread(taskId, input, actor, input.title, input.followUp === true),
     startProjectThread,
     launchTaskThread,
+    startCarriedThread: (task, input) => startCarried(task, input, input.title, input.followUp === true),
+    launchCarriedThread,
     sendToThread,
     threadWorkspace,
     interruptThread,

@@ -57,8 +57,12 @@ const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent:
   sailRunner: {
     async start(request, update) {
       did.agents.push(request);
-      update?.({ runner: "headless", sessionId: "11111111-2222-4333-8444-555555555555", costUsd: 0.5 });
-      if (request.unheldTask) {
+      update?.({
+        runner: "headless",
+        sessionId: "11111111-2222-4333-8444-555555555555",
+        costUsd: 0.5,
+      });
+      if (request.carriedTask) {
         request.onSession?.({
           harness: "claude-code",
           sessionId: "11111111-2222-4333-8444-555555555555",
@@ -498,7 +502,11 @@ describe("an automation set off by a task no machine holds", () => {
     finish(one.id);
     await passes(board);
     expect(did.agents).toMatchObject([
-      { options: { runner: "headless" }, unheldTask: { id: one.id, title: "One" }, run: { taskId: null } },
+      {
+        options: { runner: "headless" },
+        carriedTask: { id: one.id, title: "One" },
+        run: { taskId: null },
+      },
     ]);
     expect(runs(key)).toMatchObject([
       { status: "succeeded", taskId: one.id, sentTo: { id: machine.id }, costUsd: 0.5 },
@@ -571,8 +579,8 @@ describe("an automation set off by a task no machine holds", () => {
     const handing = board.integrations.fleetSync.handOver(moved.id, machine.id, "user");
     await passes(board);
     await handing;
-    runner.services.tasks.move(moved.id, { status: "in_progress" }, "claude");
-    // The server hears of the move before the machine's Sail looked: the task is the machine's all the same.
+    asOwner(() => board.services.tasks.move(moved.id, { status: "in_progress" }, "claude"));
+    // Cortex runs it, on the machine the task is on: the machine keeps no copy to run it again (ADR 0042).
     await sync();
     await passes(board, runner, board);
     await sync();

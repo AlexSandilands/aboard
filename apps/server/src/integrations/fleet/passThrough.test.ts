@@ -220,32 +220,46 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect((link as { ref: { tmux?: string } }).ref.tmux).toBeUndefined();
   });
 
-  it("changes a task handed to this machine on its copy here, which reaches Cortex by itself", async () => {
+  it("changes a task that runs on this machine on Cortex, which keeps no copy of it here", async () => {
     const { cortex, runner, machine, services, project, agent } = await working();
     const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
     const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Handed over", plan }));
     await cortex.ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
     const here = runner.ctx.services;
-    expect(here.workingCopies.role(task.id)).toBe("held");
+    expect(services.tasks.summary(task.id).hold).toMatchObject({
+      machineId: machine.id,
+    });
+    expect(here.workingCopies.role(task.id)).toBeNull();
 
     expect(await agent.call("update_step", { task: task.id, step: "1.1", status: "in_progress" })).toMatchObject({
       isError: false,
     });
-    // Changed here first, as the work on it reads this copy; Cortex has it with the machine's log.
-    expect(here.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("in_progress");
-    await until(() => expect(services.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("in_progress"));
+    expect(services.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("in_progress");
 
-    // A call that also names a task the machine doesn't hold is Cortex's.
-    const other = asOwner(() => services.tasks.create({ projectId: project.id, title: "Elsewhere", plan }));
-    const epic = await agent.call("create_epic", { projectId: project.id, title: "Both", tasks: [task.id, other.id] });
+    // So is a call that names other tasks too.
+    const other = asOwner(() =>
+      services.tasks.create({
+        projectId: project.id,
+        title: "Elsewhere",
+        plan,
+      }),
+    );
+    const epic = await agent.call("create_epic", {
+      projectId: project.id,
+      title: "Both",
+      tasks: [task.id, other.id],
+    });
     expect(epic.isError).toBe(false);
     expect(services.tasks.summary(other.id).parent).not.toBeNull();
-    // So is a blocker it doesn't hold, which this machine's copy couldn't name.
-    const blocked = await agent.call("update_task", { task: task.id, addBlockedBy: [other.id] });
+    // And a blocker.
+    const blocked = await agent.call("update_task", {
+      task: task.id,
+      addBlockedBy: [other.id],
+    });
     expect(blocked.isError).toBe(false);
     expect(services.tasks.summary(task.id).blockedBy.map((b) => b.id)).toEqual([other.id]);
 
-    // A follow-up blocked only by the held task is still Cortex's, with Cortex's number, and nothing is made here.
+    // A follow-up blocked by it is Cortex's, with Cortex's number, and nothing is made here.
     const before = here.tasks.summaries({}).length;
     const followUp = await agent.call("add_to_backlog", {
       projectId: project.id,
@@ -384,7 +398,7 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect(direct).toBe(false);
   });
 
-  it("is told here what Cortex keeps for its own page, and that a review needs the task on this machine", async () => {
+  it("is told here what Cortex keeps for its own page, and that a review needs the task on a machine", async () => {
     const { services, project, agent, runner } = await working();
     const here = runner.ctx.services.settings.get().machineName;
     const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Reviewed", plan: undefined }));
@@ -392,12 +406,23 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const thread = await agent.call("start_task_thread", { task: task.id });
     expect(thread.isError).toBe(true);
     expect(thread.text).toContain(`start_task_thread isn't available to an agent on ${here}`);
+    // Cortex answers it: a task that runs on no machine has no code for a reviewer to read yet.
     const review = await agent.call("start_review", { task: task.id });
     expect(review.isError).toBe(true);
-    expect(review.text).toContain(`${here} doesn't hold it`);
-    // On Cortex a pick alone hands nothing over (ADR 0029): the advice is to start the work there.
-    expect(review.text).toContain("start the work (a session, or Sail)");
-    expect(review.text).not.toContain("NEEDS_RUNNER");
+    expect(review.text).toContain("runs on none yet");
+    expect(review.text).toContain("(a session, or Sail)");
+  });
+
+  it("opens a review round on Cortex for a task that runs on this machine", async () => {
+    const { cortex, services, project, agent, machine } = await working();
+    const plan = {
+      phases: [{ title: "Build", steps: [{ title: "Write it" }] }],
+    };
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Reviewed", plan }));
+    await cortex.ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    const review = await agent.call("start_review", { task: task.id });
+    expect(review).toMatchObject({ isError: false });
+    expect(services.reviews.list(task.id)).toMatchObject([{ round: 1, status: "pending" }]);
   });
 
   it("says a call may have been made when Cortex got it and its answer was lost", async () => {

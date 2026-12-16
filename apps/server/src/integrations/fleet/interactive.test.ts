@@ -162,7 +162,8 @@ describe("a CLI session of a project that is a folder on the machine", () => {
       }),
     );
     await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    expect(runner.services.projects.get(runner.services.tasks.summary(task.id).projectId).workspaceRoot).toBe(folder);
+    // No copy goes there (ADR 0042): the session's request carries the task.
+    expect(runner.services.workingCopies.role(task.id)).toBeNull();
 
     const prepared = await board.integrations.remoteWork.prepareSession(task.id, {
       taskId: task.id,
@@ -172,7 +173,17 @@ describe("a CLI session of a project that is a folder on the machine", () => {
       workspace: { mode: "new_worktree", baseRef: null },
       actor: "user",
     });
-    expect(prepared).toMatchObject({ cwd: folder, branch: null, machine: { name: "engine" } });
+    expect(prepared).toMatchObject({
+      cwd: folder,
+      branch: null,
+      machine: { name: "engine" },
+    });
+    // Linked on Cortex, which has the task: the machine has nothing to link it on.
+    const link = board.services.tasks.summary(task.id).links.find((l) => l.id === prepared?.linkId);
+    expect(link).toMatchObject({
+      kind: "agent_session",
+      ref: { cwd: folder, machine: { name: "engine" } },
+    });
   });
 });
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { defineMachineOperation } from "./machineJobs.ts";
+import { defineMachineOperation } from "./machineOperations.ts";
 
 // Each project's checklist on a machine (docs/features/fleet.md#a-projects-checklist, ADR 0021): checks of
 // what the project needs there beyond the machine's own tools (pnpm, a Node version). An agent reads the repository

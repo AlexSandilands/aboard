@@ -29,11 +29,15 @@ function setup() {
 }
 
 describe("Review PRs on a cloud server", () => {
-  it("neither reviews a task's own PR nor hands its reviews over, but reviews other people's PRs", () => {
+  it("reviews a task's own PR where the task runs, hands its reviews over, and reviews other people's PRs", () => {
     const { placement, project, task, sent } = setup();
     expect(placement.runsHere?.(reviewPrs)).toBe(true);
-    const review: Candidate = { dedupeKey: "review:pr", summary: "review PR #3", taskId: task.id };
-    // A hand-off starts no agent, yet it is the reviews' own end: where they didn't run, it doesn't either.
+    const review: Candidate = {
+      dedupeKey: "review:pr",
+      summary: "review PR #3",
+      taskId: task.id,
+    };
+    // Cortex's own Sail reviews a task's PR, on the task's machine (ADR 0042); a hand-off starts no agent there.
     const handoff: Candidate = {
       dedupeKey: "review:handoff:pr",
       summary: "hand over 2 reviews of PR #3",
@@ -41,8 +45,10 @@ describe("Review PRs on a cloud server", () => {
       startsNoAgent: true,
       data: { kind: "review_handoff" },
     };
-    expect(placement.owns(review, reviewPrs)).toBe(false);
-    expect(placement.owns(handoff, reviewPrs)).toBe(false);
+    expect(placement.owns(review, reviewPrs)).toBe(true);
+    expect(placement.sendsTo?.(review, reviewPrs)).toEqual(ENGINE);
+    expect(placement.owns(handoff, reviewPrs)).toBe(true);
+    expect(placement.sendsTo?.(handoff, reviewPrs)).toBeNull();
 
     const theirs: Candidate = { dedupeKey: "review:repo:pr", summary: "review PR #4", projectId: project.id };
     expect(placement.owns(theirs, reviewPrs)).toBe(true);

@@ -26,6 +26,7 @@ import {
   type TaskLink,
   remoteRepo,
   tmuxAttachCommand,
+  type TaskSummary,
 } from "@repo/contracts";
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
@@ -339,7 +340,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     polledElsewhere: (taskId) => {
       if (deps.config.role === "runner") return false;
       const hold = deps.services().holds.get(taskId);
-      return hold !== null && fleet.can(hold.machineId, "sail") !== false;
+      return hold !== null && runsSail(hold.machineId) !== false;
     },
     ...(overrides.log ? { log: overrides.log } : {}),
   });
@@ -376,6 +377,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     });
   const isRunner = deps.config.role === "runner";
   const isCortex = deps.config.role === "cortex";
+  /**
+   * Whether a machine runs Sail for the tasks it holds. Never on Cortex, whose machines keep no copies: its own Sail runs
+   * them, and sends their work there (ADR 0042).
+   */
+  const runsSail = (machineId: string): boolean | null => (isCortex ? false : fleet.can(machineId, "sail"));
   /** This server as a link made on it names it, on a runner. */
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
   // What this board starts on this computer reaches every board of the server over `/mcp`, so it is told which is its own.
@@ -701,9 +707,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
    * since have been deleted, and the board may be off.
    */
   const ensureEpicBranchHere = async (taskId: string | null): Promise<void> => {
-    if (!taskId) return;
+    if (taskId) await ensureEpicBranchOf(deps.services().tasks.summary(taskId));
+  };
+  /** The same for a task read from what came with its run: a Cortex's, which this machine keeps no copy of. */
+  const ensureEpicBranchOf = async (task: TaskSummary): Promise<void> => {
     const s = deps.services();
-    const task = s.tasks.summary(taskId);
     const root = s.projects.get(task.projectId).workspaceRoot;
     if (task.kind === "epic" || !task.integrationBranch || !root) return;
     await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, root, task.integrationBranch);
@@ -772,7 +780,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             {
               services: deps.services,
               sync: fleetSync,
-              runsSail: (machineId) => fleet.can(machineId, "sail"),
+              runsSail,
               ...(isCortex
                 ? {
                     waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId),
@@ -793,11 +801,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.sailGit ?? defaultRunGit,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const onBoard = boardPlacement(
-    deps.services,
-    (machineId) => fleet.can(machineId, "sail"),
-    (taskId) => fleetSync.handingOver(taskId),
-  );
+  const onBoard = boardPlacement(deps.services, runsSail, (taskId) => fleetSync.handingOver(taskId));
   const ownPlacement = isCortex
     ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId), {
         services: deps.services,
@@ -833,7 +837,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's: a runner's Sail acts on the tasks it holds (fleet.md).
-    placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId, bridge) : ownPlacement,
+    placement: isRunner
+      ? runnerPlacement(deps.services, deps.config.instanceId, bridge, () => deps.runner?.cortex() != null)
+      : ownPlacement,
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -954,6 +960,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.runGit ?? defaultRunGit,
     // Built below; only called once a job has ended.
     pump: (machineId) => fleetSync.pump(machineId),
+    copies: !isCortex,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const projectChecks = createProjectChecks({
@@ -990,7 +997,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   let restartRunner: (() => void) | null = null;
   const stuckStarts = createStuckStarts({
     services: deps.services,
-    runsSail: (machineId) => fleet.can(machineId, "sail"),
+    runsSail,
     inCloud: isCortex,
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -1012,6 +1019,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     machineFor: overrides.machineFor ?? ((taskId) => (isCortex ? null : taskRunsOn(deps.services(), taskId).machineId)),
     // A start handed to a machine that never gets going there is the user's to hear of.
     afterRead: (machineId, result) => stuckStarts.read(machineId, result),
+    copies: !isCortex,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -1126,6 +1134,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       services: deps.services,
       jobs,
       runner: machineStarts,
+      ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,

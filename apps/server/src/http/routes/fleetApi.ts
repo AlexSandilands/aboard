@@ -1,6 +1,9 @@
 import {
   BRAND,
   BridgeReply,
+  CarriedTaskBody,
+  CleanTaskRequest,
+  type CleanedTask,
   CONNECTION_PATH,
   ChangesQuery,
   HandOverRequest,
@@ -393,16 +396,32 @@ export function registerFleetApiRoutes(
     `${FLEET_TASKS_PATH}/:id/stop`,
     handle(async (c) => {
       const id = idParam(c);
-      if (copies.role(id) !== "held") throw new AppError("NOT_FOUND", "This machine doesn't hold that task");
+      // A task Cortex runs here comes with the stop (ADR 0042): there is no copy of it.
+      const { carried } = await parseBody(c, CarriedTaskBody);
+      if (!carried && copies.role(id) !== "held")
+        throw new AppError("NOT_FOUND", "This machine doesn't hold that task");
+      const reason = "it was stopped from the board";
       return c.json(
-        (await integrations.runnerHost.stopper.stop(id, "it was stopped from the board")) satisfies StoppedWork,
+        (await integrations.runnerHost.stopper.stop(id, reason, carried?.task.links)) satisfies StoppedWork,
       );
     }),
   );
   // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up), and taking that back.
   app.post(
     `${FLEET_TASKS_PATH}/:id/give-up`,
-    handle(async (c) => c.json((await integrations.runnerHost.release.giveUp(idParam(c))) satisfies GaveUp)),
+    handle(async (c) => {
+      const { carried } = await parseBody(c, CarriedTaskBody);
+      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried)) satisfies GaveUp);
+    }),
+  );
+  // Cortex done with a task here (ADR 0042): the worktrees made for it that hold nothing to lose go.
+  app.post(
+    `${FLEET_TASKS_PATH}/:id/clean`,
+    handle(async (c) => {
+      const request = await parseBody(c, CleanTaskRequest);
+      if (request.carried.task.id !== idParam(c)) throw new AppError("VALIDATION", "The task isn't the one named");
+      return c.json((await integrations.runnerHost.release.clean(request)) satisfies CleanedTask);
+    }),
   );
   app.delete(
     `${FLEET_TASKS_PATH}/:id/give-up`,

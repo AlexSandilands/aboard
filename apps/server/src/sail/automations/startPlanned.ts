@@ -182,10 +182,11 @@ export function machineTaken(
   const planned = tasks.summaries({ status: "planned" });
   // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
   const waiting = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
+  // Cortex's own start of a task on the machine is one too, until the task leaves Planned (ADR 0042).
   const onTheWay = planned.filter(
     (task) =>
-      !holds.get(task.id) &&
-      taskRunsOn(services, task.id).machineId === machineId &&
+      (holds.get(task.id)?.machineId ?? (holds.get(task.id) ? null : taskRunsOn(services, task.id).machineId)) ===
+        machineId &&
       sail
         .runsForTask(task.id, 20)
         .some(

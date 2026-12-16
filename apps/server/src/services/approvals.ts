@@ -259,8 +259,10 @@ export function createApprovalsService(
       if (task.kind === "epic" || (behind.has(task.id) && !rewritten.has(task.id))) continue;
       const next = sealed(task, approval);
       // A held task is where it was sent: its project's choice of machine is for those that haven't gone yet. Only the
-      // owner moves it from there (`assertMayReassign`), which is then where they want it.
-      if (inCloud && !owner && approval.place !== null && repos.holds.get(task.id)) next.place = approval.place;
+      // owner moves it from there (`assertMayReassign`), which is then where they want it. Its project is still the
+      // task's own, which anybody can change and the owner then has to approve.
+      if (inCloud && !owner && approval.place !== null && repos.holds.get(task.id))
+        next.place = placeText(task.projectId, approval.place.slice(approval.place.indexOf("\n") + 1));
       const changed =
         approval.content !== next.content ||
         approval.place !== next.place ||
