@@ -57,8 +57,19 @@ export interface ConnectionsDeps {
   joined: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => void;
   /** The machine connected as `deviceId` said it is online and ready. Not called for a connection another one replaced. */
   heartbeat?: (deviceId: string, load: MachineLoad | null) => void;
+  /**
+   * Answers what the machine asks for `board` (null: the board it knows the server by), on a Cortex (ADR 0042): its
+   * result, or a throw with why not. Left out on a board, which tells the machine it takes no asks.
+   */
+  ask?: (machine: MachineAsker, board: string | null, method: string, params: unknown) => Promise<unknown>;
   pingEveryMs?: number;
   log?: Logger;
+}
+
+/** Who asks: the device whose credential opened the connection, and the machine it said it is. */
+export interface MachineAsker {
+  device: Pick<Device, "id" | "name">;
+  instanceId: string;
 }
 
 /** One socket, with the requests waiting for an answer on it. */
@@ -69,7 +80,11 @@ interface Connection {
   ended: Promise<string>;
 }
 
-function createConnection(socket: WebSocket, onHeartbeat: (load: MachineLoad | null) => void): Connection {
+function createConnection(
+  socket: WebSocket,
+  onHeartbeat: (load: MachineLoad | null) => void,
+  onAsk: (head: Extract<MachineFrame, { type: "ask" }>, body: Uint8Array) => void,
+): Connection {
   let lastId = 0;
   const waiting = new Map<number, { resolve: (res: Response) => void; reject: (error: Error) => void }>();
   const write = (head: BoardFrame, body?: Uint8Array) => socket.send(encodeFrame(head, body));
@@ -79,6 +94,7 @@ function createConnection(socket: WebSocket, onHeartbeat: (load: MachineLoad | n
     // Nothing else is a machine's to send; one that does isn't speaking our protocol.
     if (!frame) return socket.terminate();
     if (frame.head.type === "heartbeat") return onHeartbeat(frame.head.load ?? null);
+    if (frame.head.type === "ask") return onAsk(frame.head, frame.body);
     const { id, status, headers } = frame.head;
     const call = waiting.get(id);
     // Its asker gave up waiting.
@@ -164,9 +180,32 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
     async accept(device, socket) {
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
-      const connection = createConnection(socket, (load) => {
-        if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id, load);
-      });
+      let instanceId: string | null = null;
+      const answerAsk = async (head: Extract<MachineFrame, { type: "ask" }>, body: Uint8Array): Promise<void> => {
+        let answer: { head: BoardFrame; body?: Uint8Array };
+        try {
+          // Only from the connection in place, of a credential that still stands: never before the welcome.
+          if (!deps.ask) throw new Error("This server doesn't take asks from a machine");
+          if (connected.get(device.id) !== connection || instanceId === null || !deps.active(device.id)) {
+            throw new Error("This connection isn't let in");
+          }
+          const params: unknown = body.length === 0 ? null : JSON.parse(new TextDecoder().decode(body));
+          const result = await deps.ask({ device, instanceId }, head.board, head.method, params);
+          const bytes = new TextEncoder().encode(JSON.stringify(result ?? null));
+          if (bytes.length > MAX_FLEET_BODY_BYTES) throw new Error("The answer is too large to send to the machine");
+          answer = { head: { type: "answer", id: head.id, ok: true }, body: bytes };
+        } catch (error) {
+          answer = { head: { type: "answer", id: head.id, ok: false, error: messageOf(error) } };
+        }
+        if (socket.readyState === socket.OPEN) socket.send(encodeFrame(answer.head, answer.body));
+      };
+      const connection = createConnection(
+        socket,
+        (load) => {
+          if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id, load);
+        },
+        (head, body) => void answerAsk(head, body),
+      );
       keepAlive(socket, deps.pingEveryMs ?? PING_EVERY_MS, () => {
         if (!deps.active(device.id)) connection.end(connected.get(device.id) === connection ? REVOKED : NOT_IN_TIME);
       });
@@ -187,10 +226,12 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
           type: "welcome",
           board: deps.board(device, descriptor),
           protocolVersion: MACHINE_PROTOCOL_VERSION,
+          ...(deps.ask ? { asks: true } : {}),
         }),
       );
       const earlier = connected.get(device.id);
       connected.set(device.id, connection);
+      instanceId = descriptor.instanceId;
       // The machine lost the earlier one before the board did: its own end is closed already.
       earlier?.end(null);
       void (async () => {

@@ -60,6 +60,20 @@ describe("a cloud server's integrations", () => {
     expect(await codeOf(() => integrations.resolveLinkInput({ value: threadId }))).toBe("NEEDS_RUNNER");
     const url = "https://github.com/acme/app/pull/3";
     expect(await integrations.resolveLinkInput({ value: url })).toEqual({ input: { value: url } });
+    // A session is on a machine only when that machine passed the call on, whatever the input says (ADR 0042).
+    const session = {
+      harness: "claude-code" as const,
+      sessionId: threadId,
+      cwd: "/work/app",
+      machine: { id: "m1", name: "Laptop" },
+    };
+    expect(await codeOf(() => integrations.resolveLinkInput({ agentSession: session }))).toBe("NEEDS_RUNNER");
+    const { machine: _machine, ...nowhere } = session;
+    const passedOn = { fromMachine: true };
+    expect(await codeOf(() => integrations.resolveLinkInput({ agentSession: nowhere }, passedOn))).toBe("NEEDS_RUNNER");
+    expect(await integrations.resolveLinkInput({ agentSession: session }, passedOn)).toEqual({
+      input: { agentSession: session },
+    });
     // Made with the server's GitHub App, which isn't connected here (githubApp.cloud.test.ts).
     await expect(integrations.setEpicDelivery(epic.id, "integration", "user")).rejects.toThrow(
       "GitHub isn't connected to this server",

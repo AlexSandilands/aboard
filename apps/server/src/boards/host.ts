@@ -281,6 +281,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const first = machineBoards().find((board) => board.id === defaultId());
       return first ? limitsOf(first.ctx.services.sail.engine()) : null;
     },
+    asks: config.role === "cortex",
     log,
   });
 
