@@ -2,6 +2,7 @@ import {
   BRAND,
   CarriedTaskBody,
   CleanTaskRequest,
+  CodeStateRequest,
   type CleanedTask,
   CONNECTION_PATH,
   ChangesQuery,
@@ -210,6 +211,16 @@ export function registerFleetApiRoutes(
   /** Per paired board, when it last polled, so only its first poll after a gap is said. */
   const lastPolls = new Map<string, number>();
 
+  // What a task Cortex runs here has of its code (Orchestrate's machine_status). It comes with the request: there is no
+  // copy of it here (ADR 0042).
+  app.post(
+    `${FLEET_TASKS_PATH}/:id/code`,
+    handle(async (c) => {
+      const request = await parseBody(c, CodeStateRequest);
+      if (request.carried.task.id !== idParam(c)) throw new AppError("VALIDATION", "The task isn't the one named");
+      return c.json(await integrations.runnerHost.release.codeState(request));
+    }),
+  );
   // Ends what works on a task here (fleet.md#stopping-a-running-task). The task stays. It comes with the stop: there is
   // no copy of it here (ADR 0042).
   app.post(

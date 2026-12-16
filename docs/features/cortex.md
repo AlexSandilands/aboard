@@ -853,6 +853,10 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
   PRs, Merge ready PRs and Task sessions work over tasks, and each machine runs them for the tasks it holds
   ([Fleet](fleet.md#sail-on-the-machine)). Start planned here only hands an [approved](#approval) task to the machine it is set to run on, or
   leaves it waiting ([Fleet](fleet.md#waiting-for-a-machine)). The rest is [work without a task](#work-without-a-task).
+- Orchestrate runs on one machine, and sees other machines' work only once it is pushed: its run tool `machine_status(task)`
+  has the server ask the task's machine what it has of the task's code (its branches, what isn't pushed, each branch's
+  newest commit, uncommitted changes), carrying the task, since the machine keeps no copy
+  ([Sail](sail.md#work-on-another-machine)). A fix goes through `start_task_session`, which runs on that machine.
 - Merge ready PRs merges here, through the [app](#merging-on-the-server), the tasks nobody holds. A task taken back by force
   from a machine that was away waits until that machine has let go of it ([Fleet](fleet.md#taking-a-task-back)).
 - **Blocked**, with the reason on the row: Improve automations, whose agent isn't sent to a machine. It can't be switched on,

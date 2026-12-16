@@ -19,8 +19,11 @@ import {
   MAX_OPERATION_TIMEOUT_MS,
   MachineJobState,
   MachineSessionResult,
+  TaskCodeState,
+  type CodeStateRequest,
   fleetAttachmentPath,
   fleetJobPath,
+  fleetTaskCodePath,
   type MachineCapability,
   type MachineJobKind,
   type MachineJobRequest,
@@ -70,6 +73,19 @@ const RUN_GRACE_MS = 15 * 60_000;
 const COMMAND_GRACE_MS = 5 * 60_000;
 
 type MachineJob = MachineJobRequest | MachineOperationRequest | MachineProjectJobRequest;
+
+/** How long Orchestrate's machine_status waits for the machine's answer: git on a few branches, never a fetch. */
+const CODE_STATE_TIMEOUT_MS = 30_000;
+
+/**
+ * What the machine a task runs on has of its code (Orchestrate's machine_status), or why that couldn't be read: none
+ * of these is an error, since the run only reports them.
+ */
+export type MachineCodeState =
+  | { kind: "no-machine" }
+  | { kind: "offline"; machine: { id: string; name: string }; lastSeenAt: string | null }
+  | { kind: "unanswered"; machine: { id: string; name: string }; error: string }
+  | { kind: "answered"; machine: { id: string; name: string }; state: TaskCodeState };
 
 /** A machine stayed silent past a job's grace period. */
 class MachineUnreachableError extends Error {}
@@ -134,6 +150,12 @@ export interface RemoteWork {
   ): Promise<unknown>;
   /** The task as a job to the machine carries it, its project named as the machine finds its folder (ADR 0042). */
   carried(taskId: string, machineId: string): Promise<CarriedTask>;
+  /**
+   * Asks the machine the task runs on what it has of the task's code (`POST /fleet/tasks/:id/code`): its branches,
+   * what of them isn't pushed, the newest commit on each, and worktrees with uncommitted changes. Read only, with a
+   * timeout. No machine, one that is offline and one that doesn't answer are results, never thrown.
+   */
+  codeState(taskId: string): Promise<MachineCodeState>;
   /** Reads a page of the transcript of a session that ran on a connected machine; null when it ran here. */
   transcript(ref: AgentSessionRef, offset: number): Promise<TranscriptRead> | null;
   /**
@@ -886,6 +908,30 @@ export function createRemoteWork(deps: {
 
     taskless,
     carried: (taskId, machineId) => carriedOf({ id: machineId }, taskId),
+
+    async codeState(taskId) {
+      const machine = holderOf(taskId);
+      if (!machine) return { kind: "no-machine" };
+      const known = services().fleet.get(machine.id);
+      // Counted as disconnected: not asked, so the run isn't held up for a timeout it would get anyway.
+      if (known.disconnectedAt !== null) return { kind: "offline", machine, lastSeenAt: known.lastSeenAt };
+      try {
+        // The worktrees of the task's runs there, which the machine records for no task when it keeps no copy.
+        const worktrees = services()
+          .sail.runsForTask(taskId, 200)
+          .flatMap((run) => (run.sentTo?.id === machine.id && run.worktreePath ? [run.worktreePath] : []));
+        const request: CodeStateRequest = { carried: await carriedOf(machine, taskId), worktrees };
+        const res = await deps.fleet.request(machine.id, fleetTaskCodePath(taskId), json("POST", request), {
+          timeoutMs: CODE_STATE_TIMEOUT_MS,
+        });
+        if (!res.ok) {
+          return { kind: "unanswered", machine, error: await refusal(res, machine.name, "say what it has of a task") };
+        }
+        return { kind: "answered", machine, state: TaskCodeState.parse(await res.json()) };
+      } catch (error) {
+        return { kind: "unanswered", machine, error: messageOf(error) };
+      }
+    },
 
     transcript(ref, offset) {
       if (!ref.machine) return null;

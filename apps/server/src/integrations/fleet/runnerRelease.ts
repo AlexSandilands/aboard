@@ -4,9 +4,11 @@ import {
   taskLabel,
   type CarriedTask,
   type CleanTaskRequest,
+  type CodeStateRequest,
   type CleanedTask,
   type GaveUp,
   type KeptWorktree,
+  type TaskCodeState,
   type TaskSummary,
 } from "@repo/contracts";
 import {
@@ -21,6 +23,7 @@ import {
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
+import { taskCodeState } from "../codeState.ts";
 import type { TaskStopper } from "../stopTask.ts";
 import type { ThreadLink } from "../t3.ts";
 import { taskBranches } from "../taskBranches.ts";
@@ -38,6 +41,11 @@ import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
 const RUNS_LOOKED_AT = 500;
 
 export interface RunnerRelease {
+  /**
+   * What a task Cortex sent with the request (ADR 0042) has of its code here: what origin doesn't have, and the newest
+   * commit on each of its branches (Orchestrate's machine_status).
+   */
+  codeState(request: CodeStateRequest): Promise<TaskCodeState>;
   /**
    * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
    * what wasn't, each to the branch it was on. Asked again while that goes on, it answers the same.
@@ -177,6 +185,30 @@ export function createRunnerRelease(deps: {
       const going = givingUp.get(taskId) ?? giveUpNow(here ?? carried.task, here === null);
       givingUp.set(taskId, going);
       return going.finally(() => givingUp.delete(taskId));
+    },
+
+    async codeState(request) {
+      const s = deps.services();
+      const here = carriedHere(s, request.carried);
+      const root = here ? s.projects.get(here.projectId).workspaceRoot : null;
+      const task = here ?? request.carried.task;
+      const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
+      const worktrees = new Set(worktreesOf(s, task, true, request.worktrees));
+      // A thread's worktree: Cortex's task names its threads, and this machine records no run for them.
+      for (const link of task.links) {
+        if (!root || link.kind !== "t3_thread") continue;
+        const path = await deps.threadWorktree(link).catch(() => null);
+        // A thread in the project's own checkout: taskCodeState reads it only while it is on the task's branch.
+        if (path && canonicalPath(path) !== canonicalPath(root)) worktrees.add(path);
+      }
+      return taskCodeState({
+        task,
+        root,
+        defaultBranch,
+        runGit: deps.runGit,
+        worktrees: [...worktrees],
+        lastCommits: true,
+      });
     },
 
     async clean({ carried, mergedHeads, worktrees }) {

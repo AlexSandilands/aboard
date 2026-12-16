@@ -39,7 +39,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { agentHold, dailyCapHold, machineAgentHold } from "../limits.ts";
 import { RUN_SERVER_NAME, type RunToolScope } from "../../mcp/runTokens.ts";
-import { START_TASK_SESSION } from "../../mcp/runTools.ts";
+import { MACHINE_STATUS, START_TASK_SESSION } from "../../mcp/runTools.ts";
 import { RUNNER_DEFAULTS, RUNNER_FIELDS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { defineAutomation, type ActionResult, type Candidate, type RunnerResult } from "../types.ts";
 
@@ -210,7 +210,8 @@ function escalateStuck(
 /**
  * The board tools an Orchestrate run is served (its board slice, mcp/runTools.ts): reading the board, notes, asking
  * the user, and the unstick tools, among them start_task_session, the run-only tool that asks Sail for a new
- * session (ADR 0018). It reads text anyone can write (PR comments, CI logs), so no other board tool is served: none
+ * session (ADR 0018), and machine_status, the run-only read of a task's code on the machine it runs on (#411). It
+ * reads text anyone can write (PR comments, CI logs), so no other board tool is served: none
  * may hand it a way past the merge gate, such as creating a task flagged for auto-merge, linking a PR of its choosing,
  * or marking review findings away, nor merge (that is Merge ready PRs'), close, archive or delete tasks, nor start a
  * T3 thread outside Sail's limits. Its pull request and CI reads are the host slice (mcp/hostTools.ts).
@@ -229,6 +230,7 @@ export const ORCHESTRATE_BOARD_TOOLS = [
   "message_task_thread",
   "retry_sail_run",
   START_TASK_SESSION,
+  MACHINE_STATUS,
 ] as const;
 
 /** What an Orchestrate run in the project may call: its board tools, and the project's pull requests and their CI. */
@@ -260,7 +262,7 @@ export function orchestratePrompt(input: {
     `You are ${BRAND.name} Sail's Orchestrate automation for the project "${project.title}". You run every few minutes, unattended, to keep its work moving: unstick what has stalled and report what is ready to merge. Nobody is watching; you can't ask questions. Be efficient: if nothing is stalled, say so in a line and stop.`,
     [
       "0. **Ground rules.**",
-      `   - Act only on this project. Your tools are on the ${RUN_SERVER_NAME} MCP server, served to this run alone: the board's tools you need, start_task_session, and this project's pull requests and CI. Read a PR with pr_status (its state, checks, mergeability, review and head commit), pr_checks (each check, with its CI run and job), pr_comments (reviews, conversation and inline threads), and pr_files / pr_diff (its code); a CI failure with ci_run and ci_log. Each takes the PR's URL as get_task lists it, and reads only the PRs of this project's tasks. You have no \`gh\`, no network and no repository: you are in an empty temporary folder.`,
+      `   - Act only on this project. Your tools are on the ${RUN_SERVER_NAME} MCP server, served to this run alone: the board's tools you need, start_task_session, machine_status, and this project's pull requests and CI. Read a PR with pr_status (its state, checks, mergeability, review and head commit), pr_checks (each check, with its CI run and job), pr_comments (reviews, conversation and inline threads), and pr_files / pr_diff (its code); a CI failure with ci_run and ci_log. Each takes the PR's URL as get_task lists it, and reads only the PRs of this project's tasks. You have no \`gh\`, no network and no repository: you are in an empty temporary folder.`,
       project.workspaceRoot
         ? `   - Don't read or edit files in the project's folder (${project.workspaceRoot}), and never pull, check out or switch branches there: the board or a dev server may be running from it, and a change under it can restart them and kill every run in flight. Read code through pr_diff instead.`
         : null,
@@ -275,6 +277,7 @@ export function orchestratePrompt(input: {
       "2. **Unstick stalled work.** For each task in progress, in review, or flagged, call get_task and look at its thread, its Sail runs (in its Logbook) and its PR (pr_status, and pr_checks when checks fail). Judge a stall by the thread's status and the work's state, never by how old the task's last board activity is: a thread that is working, or a local review round that is pending or running, is activity (a reviewer can run for 40+ minutes and write nothing to the board). Stalled means any of: its thread failed, settled or has been idle 30+ minutes while the task isn't finished; a Sail run failed (\"The board restarted while this run was going\", a review that never posted, a start that couldn't make its workspace); a blocked step; failing checks; merge conflicts; a green PR stuck on unanswered review threads (below). Fix it the lightest way:",
       "   - **Thread alive but idle:** message_task_thread(task, …) saying exactly what's left.",
       `   - **In Progress or Review with no live thread:** start_task_session(task, note) starts a new agent session on it, on whichever runner and provider the user set for task runs, T3 Code or not. The note says what is left and why it stalled. It is a Sail run under the user's limits, so it may start a few minutes later: say in your handover that you asked, and don't ask again or start another way while it waits (a request Sail dropped says so in a note on the task, and may be asked for again). Use it only when the task has nothing working on it, and not for what a retry_sail_run covers. Never start a second session on a task; if it is refused because one is working, message that one.`,
+      "   - **Work you can't see:** a task's agent may work on another machine, whose branches and commits you can't reach until they are pushed. When a task In Progress or in Review has no PR, or its PR is stale or behind what its thread or notes say, call machine_status(task) before you act: it reads, from the machine the task runs on, its branches there, the commits on each not yet pushed, each branch's newest commit (time and subject), and uncommitted changes. Work there but not pushed, with nothing working on the task, is a stall: start_task_session(task, note) naming the branch and asking to commit, push and open or update the PR. Nothing there and nothing working on it is a stall too. A machine that is offline, didn't answer or has no folder for the project read nothing: that is no stall of the task's: say so in your handover and look again next run.",
       "   - **Failed or interrupted Sail run** (a PR review, a fix, a start): retry_sail_run(task) once its cause is gone. Never push an empty commit to re-trigger anything.",
       "   - **Planned tasks are Start planned's to start**, under the user's limits and the tasks' blockers: never start one yourself. When its start failed, retry_sail_run(task, \"start_planned\") hands it back.",
       "   - **Failing checks or conflicts:** tell the task's thread to fix them and push (merge the default branch, never rebase). A check that failed on an infrastructure hiccup (a flaky runner, a network timeout) can be rerun once with ci_rerun(pr, runId) before you treat it as real: pr_checks gives the run, ci_run and ci_log show what failed. The board reruns a CI run once at most, whoever asked, and only on the PR's current head.",
@@ -290,7 +293,9 @@ export function orchestratePrompt(input: {
       "     Write in your handover which of these you did for which PR, and at which head commit, so the next run neither repeats it nor tries it again before it has had time to work.",
       "   - **Something only the user can decide** (a blocked step asking them, a refusal you can't fix, a run that keeps failing): request_attention(task, message) once, saying exactly what to look at. Not for progress or for things you can fix.",
       "   After you trigger something, give it a run's interval to happen before touching that task again.",
-    ].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
     merge.join("\n"),
     "4. **Finish** with a short status: what you unstuck and why, what looks ready to merge, and what needs the user.",
   ];
