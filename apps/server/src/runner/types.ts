@@ -1,3 +1,4 @@
+import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { LocalBoard } from "../integrations/types.ts";
 import type { SelfUpdater } from "../integrations/fleet/selfUpdate.ts";
 import type { Services } from "../services/types.ts";
@@ -21,4 +22,9 @@ export interface RunnerScope {
    * The reason it can't while it still holds a task of that board or works for it.
    */
   dropStore(boardId: string): string | null;
+  /**
+   * How this store asks the Cortex it works for, whose tasks it keeps no copies of (ADR 0042); null when the runner
+   * connects to no Cortex (a board on a computer pairs with it, or it connects to one), which keeps copies as before.
+   */
+  cortex(): CortexLink | null;
 }

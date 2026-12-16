@@ -30,7 +30,9 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
 - A board answers other computers two paths: `GET /fleet/connect`, where a machine opens its connection with a `runner`
   device's credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)), and `/fleet/join`, where it swaps a
   short code for one ([ADR 0031](../../docs/decisions/0031-a-machine-joins-with-a-short-code.md)). The board's calls go back
-  through it into the runner's own app, so a new Fleet call needs nothing for it. Never let the machine ask over it.
+  through it into the runner's own app, so a new Fleet call needs nothing for it. The only thing a machine asks over it
+  is a Cortex's `ask` frames ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)): answer
+  one only through `fleetSync.ask`, for a board that lists the machine, never by acting on what the frame says itself.
 - The other exception is a runner's machine API, `/fleet/*`, which a board on another machine calls with a paired
   token ([ADR 0015](../../docs/decisions/0015-machine-api-auth.md)). Its descriptor, pairing and update routes stay
   under `/machine/*`, so two versions can still tell each other to update

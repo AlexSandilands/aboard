@@ -126,6 +126,8 @@ export interface SharedMachinesDeps {
   identityOf: (board: MachineBoard) => PairedBoard;
   /** The default board's Sail limits, which a machine without its own goes by; null when it doesn't run. */
   defaultLimits: () => SailLimits | null;
+  /** A Cortex: its machines ask it over their connections, and keep no copies of its tasks (ADR 0042). */
+  asks?: boolean;
   log?: Logger;
 }
 
@@ -169,6 +171,22 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     heartbeat(deviceId, load) {
       for (const { ctx } of deps.running()) ctx.integrations.fleet.heartbeat(deviceId, load);
     },
+    ...(deps.asks
+      ? {
+          ask: async ({ device, instanceId }, boardId, method, params) => {
+            // Null is the board the machine knows the server by: its first store's.
+            const knownAs = repo.byInstance(instanceId)?.knownAs;
+            const board =
+              boardId === null
+                ? (deps.running().find((b) => b.ctx.instanceId === knownAs) ?? anyBoard(device.id))
+                : deps.running().find((b) => b.id === boardId);
+            if (!board) throw new Error(`There is no board ${boardId} on this server that runs now`);
+            const machine = board.ctx.services.fleet.byInstance(instanceId);
+            if (!machine) throw new Error(`${deps.nameOf(board.id)} doesn't have ${device.name} as a machine`);
+            return board.ctx.integrations.fleetSync.ask(machine.id, method, params);
+          },
+        }
+      : {}),
     log,
   });
 

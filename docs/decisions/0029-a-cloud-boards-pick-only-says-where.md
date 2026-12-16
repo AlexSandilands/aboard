@@ -1,7 +1,7 @@
 # 0029 On a cloud board a chosen machine only says where a task runs, and nobody else may choose it
 
 Status: Accepted, amended by [0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md): a task can be set
-to run on Any machine, and the board picks one when it starts
+to run on Any machine, and the board picks one when it starts, and, once #405 lands, by [0042](0042-runners-pass-every-call-through-to-cortex.md): starting will record the machine and hand no copy over. Until then it still hands one over
 
 Amends [0023](0023-picking-a-machine-hands-the-task-over.md) for a [cloud server](0025-cortex-cloud-server.md). A board on a
 computer keeps 0023 as it is.

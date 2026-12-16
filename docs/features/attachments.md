@@ -30,6 +30,8 @@ stored on the board and written into the text as a pill; agents get its file pat
 - **A task that doesn't exist yet:** the palette uploads without a `taskId` (the row's `task_id` is null, the
   file waits in `attachments/_pending/`). Creating the task claims the images its description refers to and
   moves them into its folder. The server removes unclaimed images older than a day when it starts.
+- **On a machine of a Cortex** the runner keeps the images of Cortex's tasks it fetches for its agents in
+  `attachments/_fetched/` of its own data dir (`keepFetched`), swept after a day like unclaimed ones.
 - **Deleting a task** deletes its folder. Deleting a project leaves its folders until the next start, when
   folders of tasks that no longer exist are swept.
 - **Agents:** `get_task` lists the task's images under **Images** with absolute paths, so Claude Code can open

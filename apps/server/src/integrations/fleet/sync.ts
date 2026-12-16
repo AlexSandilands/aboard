@@ -19,6 +19,10 @@ import {
   fleetTaskStopPath,
   GaveUp,
   GoAheadParams,
+  AttachmentParams,
+  FindTaskParams,
+  type AttachmentReply,
+  type FoundTaskReply,
   type GoAheadReply,
   linkBranches,
   StoppedWork,
@@ -199,6 +203,11 @@ export interface FleetSync {
   pump(machineId: string, opts?: { wait?: number }): Promise<ApplyResult>;
   /** Sends a machine's waiting edits now, without waiting for the next round. Never throws. */
   flush(machineId: string): void;
+  /**
+   * Answers what a machine asked over its connection (ADR 0042), as its poll's questions are answered: the result, or a
+   * throw with why not.
+   */
+  ask(machineId: string, method: string, params: unknown): Promise<unknown>;
   /** How a machine's tool calls are run; set once the app that serves them exists. */
   setToolCaller(call: CallTool): void;
   /** How what a run sent to a machine asks is answered, on a cloud server; set as `setToolCaller`. */
@@ -305,7 +314,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     return next;
   };
 
-  async function answer(machineId: string, request: BridgeRequest): Promise<void> {
+  /** The answer to what a machine asked, over the poll or its connection. */
+  async function replyTo(machineId: string, request: BridgeRequest): Promise<BridgeReply> {
     let reply: BridgeReply;
     try {
       if (request.method === "allocateNumber") {
@@ -319,6 +329,26 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       } else if (request.method === "callTool") {
         if (!callTool) throw new Error("This board can't run tools for a machine yet");
         reply = { id: request.id, ok: true, result: await callTool(CallToolParams.parse(request.params), machineId) };
+      } else if (request.method === "attachment" && deps.fleet.can(machineId, "passThrough") === true) {
+        // An image of a task, for an agent on a machine that keeps no copies (ADR 0042) to open as a file there.
+        const { id } = AttachmentParams.parse(request.params);
+        const { attachment, bytes } = services().attachments.read(id);
+        const result: AttachmentReply = {
+          filename: attachment.filename,
+          mime: attachment.mime,
+          data: bytes.toString("base64"),
+        };
+        reply = { id: request.id, ok: true, result };
+      } else if (request.method === "findTask" && deps.fleet.can(machineId, "passThrough") === true) {
+        const { ref } = FindTaskParams.parse(request.params);
+        let found: FoundTaskReply = null;
+        try {
+          const task = services().tasks.summary(services().tasks.resolveId(ref));
+          found = { id: task.id, title: task.title, label: taskLabel(task) };
+        } catch {
+          // Names no task on this board.
+        }
+        reply = { id: request.id, ok: true, result: found };
       } else if (callRun && (request.method === "callRunTool" || request.method === "findRunPr")) {
         reply = { id: request.id, ok: true, result: await callRun(request.method, request.params, machineId) };
       } else {
@@ -328,7 +358,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     } catch (error) {
       reply = { id: request.id, ok: false, error: messageOf(error) };
     }
-    await deps.fleet.request(machineId, FLEET_REPLIES_PATH, json(reply));
+    return reply;
+  }
+
+  async function answer(machineId: string, request: BridgeRequest): Promise<void> {
+    await deps.fleet.request(machineId, FLEET_REPLIES_PATH, json(await replyTo(machineId, request)));
   }
 
   /**
@@ -1259,6 +1293,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       sendInOrder(machineId).catch(() => {
         // Not reachable now: the edits wait, and go with the next round.
       });
+    },
+
+    async ask(machineId, method, params) {
+      const reply = await replyTo(machineId, { id: "connection", method, params });
+      if (!reply.ok) throw new Error(reply.error ?? "The board refused");
+      return reply.result;
     },
 
     setToolCaller(call) {

@@ -16,6 +16,7 @@ import {
   runOnLocked,
   withBoardNote,
   type TaskDetail,
+  MACHINE_IMAGE_PREFIX,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { planSkillFor, tasksToPlan } from "../../services/planning.ts";
@@ -334,8 +335,14 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           sessionHarness: harnessOfClient(client()),
           progress: { now: Date.now() },
           autoReview: services.reviews.effectiveAutoReview(task.id),
-          images: services.attachments.forTask(task.id),
-          ...(inCloud(ctx) ? { imagesUrl: `${boardUrl(ctx)}/api/attachments` } : {}),
+          // For a machine's agent, which can't sign in here: names the machine fetches each by and puts its file's
+          // path in place of (ADR 0042).
+          images: tc.passedOn
+            ? services.attachments
+                .forTask(task.id)
+                .map((image) => ({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` }))
+            : services.attachments.forTask(task.id),
+          ...(inCloud(ctx) && !tc.passedOn ? { imagesUrl: `${boardUrl(ctx)}/api/attachments` } : {}),
           ticketSystems: services.settings.get().ticketSystems,
           trustedBots: fixPrsTrustedBots(services, task),
           modelSettings: services.settings.get(),

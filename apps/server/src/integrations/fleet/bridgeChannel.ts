@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { BridgeReply, BridgeRequest, BridgeRequestMethod } from "@repo/contracts";
+import { ASK_WITHIN_MS, type CortexLink } from "./cortexLink.ts";
 
 // A runner's way to ask its board something (docs/features/fleet.md#asking-the-board). It never
 // calls the board: most know no address of it, and over a connection the runner opened only the board asks. So a question
 // waits here until the board's next poll of the change log carries it back, and the answer arrives as a request of the board's own.
+// A runner of a Cortex asks over its connection instead (ADR 0042), at once, and never waits for a poll.
 
 /** The board polls every few seconds while connected; one that hasn't for this long counts as away. */
 const REACHABLE_WITHIN_MS = 20_000;
@@ -49,9 +51,9 @@ export interface BridgeChannel {
   untilBoardPolls(): AbortSignal;
   /**
    * Asks the board. Rejects with `BridgeUnreachableError` when it is away or doesn't answer in time; what a run asks
-   * waits for a board that is away.
+   * waits for a board that is away. To a Cortex, over the connection (`CortexUnreachableError` while it is down).
    */
-  request(method: BridgeRequestMethod, params: unknown): Promise<unknown>;
+  request(method: BridgeRequestMethod, params: unknown, timeoutMs?: number): Promise<unknown>;
   /** The questions not yet handed to the board, which are handed over by this call. */
   take(): BridgeRequest[];
   /** The board's answer to a question. One nobody waits for any more is dropped. */
@@ -68,7 +70,13 @@ interface Waiting {
   timer: NodeJS.Timeout;
 }
 
-export function createBridgeChannel(deps: { now?: () => Date } = {}): BridgeChannel {
+export function createBridgeChannel(
+  deps: {
+    now?: () => Date;
+    /** The Cortex this runner's store works for; null for a board, which asks over the poll. */
+    cortex?: () => CortexLink | null;
+  } = {},
+): BridgeChannel {
   const now = deps.now ?? (() => new Date());
   const startedAt = now().getTime();
   let lastPollAt: number | null = null;
@@ -90,7 +98,9 @@ export function createBridgeChannel(deps: { now?: () => Date } = {}): BridgeChan
       return back.signal;
     },
 
-    request(method, params) {
+    request(method, params, timeoutMs) {
+      const cortex = deps.cortex?.() ?? null;
+      if (cortex) return cortex.ask(method, params, timeoutMs ?? ASK_WITHIN_MS);
       const forRun = RUN_METHODS.has(method);
       if (!forRun && !channel.reachable()) return Promise.reject(new BridgeUnreachableError());
       const id = randomUUID();

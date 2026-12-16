@@ -25,6 +25,8 @@ import type { Core } from "./core.ts";
 
 /** Where an image uploaded for a task that doesn't exist yet waits. */
 const PENDING_DIR = "_pending";
+/** Images of another server's tasks this machine fetched for its agents (`keepFetched`), not of its own. */
+const FETCHED_DIR = "_fetched";
 /** How long an image no task claimed is kept, and the files of a task this runner gave back. */
 const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 /** The cleanup also runs on an upload when this long has passed since the last one. */
@@ -50,6 +52,11 @@ export interface AttachmentsService {
    */
   uploadFromPaths(taskId: string, paths: readonly string[]): TaskAttachment[];
   /**
+   * Stores images read elsewhere (a machine's agent's screenshots, sent with its call: ADR 0042) for the task, all or
+   * none, as `uploadFromPaths` does.
+   */
+  uploadFiles(taskId: string, files: ReadonlyArray<Omit<UploadInput, "taskId">>): TaskAttachment[];
+  /**
    * On a runner: keeps one of a held task's images under the board's id for it, so the paths the board's prompts name
    * resolve here. Sent again, it changes nothing.
    */
@@ -62,6 +69,11 @@ export interface AttachmentsService {
   putFile(id: string, bytes: Uint8Array): void;
   /** Deletes images and their files, for undoing an upload whose follow-up failed. */
   discard(ids: readonly string[]): void;
+  /**
+   * Keeps an image of another server's task (Cortex's, for an agent on this machine: ADR 0042) beside this server's own,
+   * and gives its path. Kept by id, so fetching it again replaces it. Refuses an id or type that can't name a file.
+   */
+  keepFetched(id: string, mime: string, bytes: Uint8Array): string;
   /** The task's images with their absolute paths on disk, for agents that can open files. */
   forTask(taskId: string): Array<TaskAttachment & { path: string }>;
   /** Gives the unclaimed images that `text` refers to to the task. */
@@ -112,7 +124,7 @@ export function sniffMime(b: Uint8Array): string | undefined {
 }
 
 /** Reads an image file for upload; refuses a path that isn't a readable image of an accepted type within the size cap. */
-function readImageFile(path: string): Omit<UploadInput, "taskId"> {
+export function readImageFile(path: string): Omit<UploadInput, "taskId"> {
   if (!isAbsolute(path)) throw new AppError("VALIDATION", `Image paths must be absolute: ${path}`);
   let size: number;
   try {
@@ -248,7 +260,10 @@ export function createAttachmentsService(
 
     uploadFromPaths(taskId, paths) {
       if (deps.agentPaths === false) throw needsRunner("Attaching images by their path");
-      const files = paths.map(readImageFile);
+      return this.uploadFiles(taskId, paths.map(readImageFile));
+    },
+
+    uploadFiles(taskId, files) {
       const stored: TaskAttachment[] = [];
       try {
         for (const file of files) stored.push(this.upload({ taskId, ...file }));
@@ -265,6 +280,19 @@ export function createAttachmentsService(
     lacksFile(id) {
       const attachment = repos.attachments.get(id);
       return attachment !== null && lacksFile(attachment);
+    },
+
+    keepFetched(id, mime, bytes) {
+      const ext = attachmentExtension(mime);
+      if (!ext || !isAttachmentPathId(id) || !matchesMime(mime, bytes)) {
+        throw new AppError("VALIDATION", `That isn't an image this machine can keep (${id})`);
+      }
+      const folder = join(dir, FETCHED_DIR);
+      mkdirSync(folder, { recursive: true });
+      const path = join(folder, `${id}.${ext}`);
+      writeFileSync(`${path}.part`, bytes);
+      renameSync(`${path}.part`, path);
+      return path;
     },
 
     putFile(id, bytes) {
@@ -372,11 +400,19 @@ export function createAttachmentsService(
       }
       if (!existsSync(dir)) return;
       for (const name of readdirSync(dir)) {
-        if (name === PENDING_DIR || repos.tasks.getAny(name)) continue;
+        if (name === PENDING_DIR || name === FETCHED_DIR || repos.tasks.getAny(name)) continue;
         // A task a runner gave back keeps its files a day, so the board can still copy them (`keepFilesOf`).
         const path = join(dir, name);
         if (statSync(path).mtimeMs > Date.now() - PENDING_TTL_MS) continue;
         rmSync(path, { recursive: true, force: true });
+      }
+      // Another server's images kept for agents here: fetched again whenever they are needed, so a day is plenty.
+      const fetched = join(dir, FETCHED_DIR);
+      if (existsSync(fetched)) {
+        for (const name of readdirSync(fetched)) {
+          const path = join(fetched, name);
+          if (statSync(path).mtimeMs <= Date.now() - PENDING_TTL_MS) rmSync(path, { force: true });
+        }
       }
       // Files waiting for a task whose row is gone: a whole-board restore swaps the database, and a crash between
       // writing a file and its row leaves one too. Old enough that an upload still being recorded isn't caught.

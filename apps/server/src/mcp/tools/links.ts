@@ -26,7 +26,7 @@ import { actorField, run, t3ThreadField, taskField, textResult, type ToolRegistr
 const HARNESS_NAMES = orList(OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h].label));
 
 /** link: attach PRs, ticket keys, T3 threads, agent sessions and URLs; unlink: take one off again. */
-export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor }) => {
+export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
   server.registerTool(
     "link",
     {
@@ -99,34 +99,52 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         }
         const id = services.tasks.resolveId(args.task);
         const { input, warning } = await ctx.integrations
-          .resolveLinkInput({
-            ...(args.value ? { value: args.value } : {}),
-            ...(args.t3Thread ? { t3Thread: args.t3Thread } : {}),
-            ...(agentSession?.success
-              ? {
-                  agentSession:
-                    // An agent on a runner links a session that is on this machine: the link says which, so the
-                    // board it is shown on knows where the session's files are.
-                    ctx.config.role === "runner"
-                      ? {
-                          ...withoutTmux(agentSession.data),
-                          machine: { id: ctx.instanceId, name: services.settings.get().machineName },
-                          // A session the board opened here in tmux, that links itself (Codex): where to find it.
-                          ...tmuxOf(
-                            ctx.integrations.runnerHost.interactive.terminalFor({
-                              taskId: id,
-                              harness: agentSession.data.harness,
-                              sessionId: agentSession.data.sessionId,
-                              cwd: agentSession.data.cwd,
-                              launch: args.agentSession?.launch,
-                            }),
-                          ),
-                        }
-                      : withoutTmux(agentSession.data),
-                }
-              : {}),
-            ...(args.label ? { label: args.label } : {}),
-          })
+          .resolveLinkInput(
+            {
+              ...(args.value ? { value: args.value } : {}),
+              ...(args.t3Thread
+                ? {
+                    t3Thread: passedOn
+                      ? // In the T3 Code of the machine that passed the call on (ADR 0042).
+                        { ...args.t3Thread, machine: { id: passedOn.instanceId, name: passedOn.name } }
+                      : args.t3Thread,
+                  }
+                : {}),
+              ...(agentSession?.success
+                ? {
+                    agentSession:
+                      // An agent on a runner links a session that is on this machine: the link says which, so the
+                      // board it is shown on knows where the session's files are.
+                      ctx.config.role === "runner"
+                        ? {
+                            ...withoutTmux(agentSession.data),
+                            machine: { id: ctx.instanceId, name: services.settings.get().machineName },
+                            // A session the board opened here in tmux, that links itself (Codex): where to find it.
+                            ...tmuxOf(
+                              ctx.integrations.runnerHost.interactive.terminalFor({
+                                taskId: id,
+                                harness: agentSession.data.harness,
+                                sessionId: agentSession.data.sessionId,
+                                cwd: agentSession.data.cwd,
+                                launch: args.agentSession?.launch,
+                              }),
+                            ),
+                          }
+                        : passedOn
+                          ? {
+                              // The same, from a runner of a Cortex that passed its agent's call on (ADR 0042): the
+                              // machine is the one that called, and the terminal is what that runner found for it.
+                              ...withoutTmux(agentSession.data),
+                              machine: { id: passedOn.instanceId, name: passedOn.name },
+                              ...tmuxOf(passedOn.tmux ?? null),
+                            }
+                          : withoutTmux(agentSession.data),
+                  }
+                : {}),
+              ...(args.label ? { label: args.label } : {}),
+            },
+            { fromMachine: Boolean(passedOn) },
+          )
           .catch((error: unknown) => {
             // Only here: the panel's users have no t3Thread to pass, so the message itself doesn't mention it.
             if (error instanceof AppError && args.value && isT3ThreadId(args.value)) {

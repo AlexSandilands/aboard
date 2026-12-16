@@ -548,7 +548,17 @@ export const LogPosition = z.object({ head: z.number().int().nonnegative() });
 export type LogPosition = z.infer<typeof LogPosition>;
 
 /** What a runner may ask of its board, carried back on the board's own poll, also over a connection the runner opened. */
-export const BridgeRequestMethod = z.enum(["allocateNumber", "callTool", "callRunTool", "findRunPr", "goAhead"]);
+export const BridgeRequestMethod = z.enum([
+  "allocateNumber",
+  "callTool",
+  "callRunTool",
+  "findRunPr",
+  "goAhead",
+  // Over a runner's connection to a Cortex only (ADR 0042): one of a task's images, for an agent on the machine to open,
+  // and which task a reference names, for a machine that works for several boards.
+  "attachment",
+  "findTask",
+]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
 
 export const BridgeRequest = z.object({
@@ -575,16 +585,59 @@ export type GoAheadParams = z.infer<typeof GoAheadParams>;
 export const GoAheadReply = z.object({ given: z.boolean(), why: z.string().optional() });
 export type GoAheadReply = z.infer<typeof GoAheadReply>;
 
-/** A tool call a runner passes to its board, for a task it doesn't hold. */
+/** An image file an agent on a machine named by its path there, read by the machine and sent with its call. */
+export const CarriedFile = z.object({
+  /** The path the agent gave, which the call's arguments still name. */
+  path: z.string(),
+  filename: z.string(),
+  mime: z.string(),
+  /** The file's bytes, base64. */
+  data: z.string(),
+});
+export type CarriedFile = z.infer<typeof CarriedFile>;
+
+/**
+ * A tool call a runner passes to its board: for a task it doesn't hold, or, to a Cortex, every call (ADR 0042), with
+ * the image files its arguments name by path on the machine.
+ */
 export const CallToolParams = z.object({
   name: z.string(),
   arguments: z.record(z.string(), z.unknown()),
   actor: z.string().optional(),
+  files: z.array(CarriedFile).optional(),
+  /**
+   * For `link` of a session the board opened in a terminal on the machine (Codex): the tmux session the machine found
+   * for it. Beside the arguments, which an agent fills in, so only the machine says it.
+   */
+  tmux: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
 });
 export type CallToolParams = z.infer<typeof CallToolParams>;
 
 export const CallToolReply = z.object({ text: z.string(), isError: z.boolean() });
 export type CallToolReply = z.infer<typeof CallToolReply>;
+
+/**
+ * In a Cortex's reply to a machine's call, where a task's image is named (`<prefix><id>`): the machine fetches it
+ * (`attachment`) and names the file it saved instead, since its agents can't sign in to Cortex to download it.
+ */
+export const MACHINE_IMAGE_PREFIX = "cortex-image:";
+
+/** `attachment`: one of the board's images. */
+export const AttachmentParams = z.object({ id: z.string() });
+export type AttachmentParams = z.infer<typeof AttachmentParams>;
+
+export const AttachmentReply = z.object({ filename: z.string(), mime: z.string(), data: z.string() });
+export type AttachmentReply = z.infer<typeof AttachmentReply>;
+
+/** `findTask`: the task a reference ("#12", "E7", an id) names on the board, if any. */
+export const FindTaskParams = z.object({ ref: z.string() });
+export type FindTaskParams = z.infer<typeof FindTaskParams>;
+
+export const FoundTaskReply = z.object({ id: z.string(), title: z.string(), label: z.string() }).nullable();
+export type FoundTaskReply = z.infer<typeof FoundTaskReply>;
 
 /**
  * A call to one of the board tools of a run a cloud server sent here for no held task (ADR 0032). It says only which

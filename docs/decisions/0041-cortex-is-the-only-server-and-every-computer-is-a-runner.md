@@ -107,8 +107,9 @@ loopback, and the sandbox's `--cortex` running both ([Cortex](../features/cortex
 
 With #397: the first run asks where the server runs, in the desktop app and as `<id>-server setup`; this computer's
 Cortex runs in the app, as the background service's `cortex` part, or as `<id>-server --cortex`
-([install](../guide/install.md), [desktop](../features/desktop.md#where-the-server-runs)). The other follow-up tasks
-above are not built.
+([install](../guide/install.md), [desktop](../features/desktop.md#where-the-server-runs)). With #395: a runner of a
+Cortex passes its agents' calls through to it ([0042](0042-runners-pass-every-call-through-to-cortex.md)), though
+tasks handed to a machine still go there as copies until #405. The other follow-up tasks above are not built.
 
 With #394: the `passkey`, `tailscale` and `oidc` providers, `PUBLIC_URL`, the setup link and the passkeys on the
 Devices page ([Cortex](../features/cortex.md#sign-in-and-devices)).

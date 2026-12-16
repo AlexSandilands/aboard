@@ -222,8 +222,12 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       if (kind === "t3_thread") throw needsRunner("Reading a T3 Code thread's state");
       await all.refreshLink(linkId);
     },
-    async resolveLinkInput(input) {
-      if (input.agentSession) throw needsRunner("Linking an agent session");
+    async resolveLinkInput(input, opts) {
+      // One a machine passed on says which machine it is on (ADR 0042): that machine reads its state. Only a call the
+      // machine passed on may say so; any other caller could name a machine the session never ran on.
+      if (input.agentSession && !(opts?.fromMachine && input.agentSession.machine)) {
+        throw needsRunner("Linking an agent session");
+      }
       // A t3code:// link, or a thread id with its environment, says everything. Only T3 Code knows a bare id's.
       const bareThread = input.value && (!input.kind || input.kind === "t3_thread") && isT3ThreadId(input.value.trim());
       if (bareThread) throw needsRunner("Linking a T3 Code thread by its ID alone");
