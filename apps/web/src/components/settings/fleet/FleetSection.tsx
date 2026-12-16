@@ -44,6 +44,7 @@ import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { MACHINE_LIMIT_MAX, stepLimit } from "~/components/task/runOn.logic";
 import { BlurInput } from "../BlurInput";
 import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
+import { AlwaysOnOffer } from "../serverMove/MoveServerSection";
 import { AddMachineDialog } from "./AddMachineDialog";
 import { MachineBoardsPart } from "./MachineBoardsPart";
 import { MachineProjectsPart } from "./MachineProjectsPart";
@@ -759,6 +760,7 @@ export function FleetSection() {
         }
       />
       {data && inCloud ? <ThisComputerRow data={data} /> : null}
+      {inCloud ? <AlwaysOnOffer /> : null}
       {data ? (
         <MachineList data={data} asOf={machines.dataUpdatedAt} onAdd={open} />
       ) : (

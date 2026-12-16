@@ -13,7 +13,7 @@ import {
   type SessionInfo,
   type SignOutOthersResult,
 } from "@repo/contracts";
-import type { Hono } from "hono";
+import type { Hono, MiddlewareHandler } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import type { Integrations } from "../../integrations/types.ts";
@@ -21,7 +21,7 @@ import type { DevicesService } from "../../services/devices.ts";
 import type { PasskeysService } from "../../services/passkeys.ts";
 import { deviceOf, isLocalOwner } from "../caller.ts";
 import { ownerOnly } from "../publicGuard.ts";
-import { handle, idParam, noContent, parseBody } from "../respond.ts";
+import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
 
 export interface DeviceRoutes {
   config: AppContext["config"];
@@ -33,6 +33,8 @@ export interface DeviceRoutes {
   redirectOf: (deviceId: string) => string | null;
   /** The owner's passkeys, listed beside the devices when the server signs in with them. */
   passkeys: PasskeysService;
+  /** Why a change to them is refused now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
+  refusal?: () => string | null;
 }
 
 /** The host of an app's callback, or its scheme for one of an app's own. */
@@ -62,9 +64,14 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
  */
 export function registerDeviceRoutes(
   app: Hono,
-  { config, devices, machines, credentialRevoked, redirectOf, passkeys }: DeviceRoutes,
+  { config, devices, machines, credentialRevoked, redirectOf, passkeys, refusal }: DeviceRoutes,
 ): void {
   const cloud = config.role === "cortex";
+  // Reading them is fine; a change would be lost, or a revoked credential would stay good where the server runs.
+  const unchanged: MiddlewareHandler = async (c, next) => {
+    const why = c.req.method === "GET" || c.req.method === "HEAD" ? null : (refusal?.() ?? null);
+    return why ? errorResponse(c, new AppError("CONFLICT", why)) : next();
+  };
 
   if (cloud) {
     app.get(
@@ -83,6 +90,7 @@ export function registerDeviceRoutes(
     );
     // Covers the path itself too, and whatever is added under it.
     app.use(`${DEVICES_PATH}/*`, ownerOnly);
+    app.use(`${DEVICES_PATH}/*`, unchanged);
     app.post(
       SIGN_OUT_OTHERS_PATH,
       handle((c) => {
@@ -94,6 +102,7 @@ export function registerDeviceRoutes(
     // Added on the passkey page, which the ceremony needs; listed, renamed and revoked here.
     if (config.signIn?.provider.kind === "passkey") {
       app.use(`${PASSKEYS_PATH}/*`, ownerOnly);
+      app.use(`${PASSKEYS_PATH}/*`, unchanged);
       app.get(
         PASSKEYS_PATH,
         handle((c) => c.json({ passkeys: passkeys.list() } satisfies PasskeyList)),
@@ -112,6 +121,8 @@ export function registerDeviceRoutes(
     }
   }
 
+  // A board's own, which the cloud server's above already covers.
+  if (!cloud) app.use(`${DEVICES_PATH}/*`, unchanged);
   app.get(
     DEVICES_PATH,
     handle((c) => {

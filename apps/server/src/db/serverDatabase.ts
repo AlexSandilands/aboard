@@ -185,7 +185,26 @@ const MIGRATIONS: readonly string[] = [
     expires_at TEXT NOT NULL
   ) STRICT;
   `,
+  // Moving the whole server to another host (ADR 0043). The old Cortex keeps its side (`from`) and the new one its own
+  // (`to`); the new one's row is written into the copy as it switches, as the copy brings the old one's database.
+  `
+  CREATE TABLE server_moves (
+    id TEXT PRIMARY KEY,
+    side TEXT NOT NULL CHECK (side IN ('from', 'to')),
+    state TEXT NOT NULL,
+    -- The new Cortex keeps the server-move key's hash; the key itself is only the old one's.
+    key_hash TEXT UNIQUE,
+    -- The old Cortex keeps the hash of the key that brings the server back (Move back), which only the new one has.
+    return_key_hash TEXT UNIQUE,
+    data_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
+
+/** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */
+export const SERVER_SCHEMA_VERSION = MIGRATIONS.length;
 
 const versionOf = (db: Db): number =>
   (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;

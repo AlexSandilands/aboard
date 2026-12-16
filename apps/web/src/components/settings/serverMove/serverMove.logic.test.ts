@@ -1,0 +1,186 @@
+import type { ServerMoveMachine, ServerMoveView } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import {
+  beforeTheMove,
+  defaultSignIn,
+  httpsAddress,
+  machineChoices,
+  moveActions,
+  moveFraction,
+  offersAlwaysOn,
+  platformName,
+  serverCounts,
+  signInOf,
+  stageLine,
+  runnerLine,
+  verifyProblems,
+} from "./serverMove.logic";
+
+const machine = (name: string, why: string | null): ServerMoveMachine => ({
+  id: name,
+  name,
+  connected: why === null,
+  host: null,
+  why,
+});
+
+describe("defaultSignIn", () => {
+  it("picks Tailscale at the machine's tailnet name when it has one", () => {
+    expect(defaultSignIn({ tailnetName: "engine.tail1.ts.net" })).toMatchObject({
+      kind: "tailscale",
+      publicUrl: "https://engine.tail1.ts.net",
+    });
+  });
+
+  it("picks a passkey otherwise, with no address to guess", () => {
+    expect(defaultSignIn({ tailnetName: null })).toMatchObject({ kind: "passkey", publicUrl: "" });
+    expect(defaultSignIn(null).kind).toBe("passkey");
+  });
+});
+
+describe("httpsAddress", () => {
+  it("takes a bare host as https and keeps only the origin", () => {
+    expect(httpsAddress("cortex.example.com/board")).toEqual({ url: "https://cortex.example.com" });
+  });
+
+  it("refuses http and nonsense", () => {
+    expect(httpsAddress("http://cortex.example.com")).toEqual({ problem: "Use an https:// address." });
+    expect(httpsAddress("")).toHaveProperty("problem");
+    expect(httpsAddress("https://")).toHaveProperty("problem");
+  });
+});
+
+describe("signInOf", () => {
+  const form = { ...defaultSignIn(null), publicUrl: "cortex.example.com" };
+
+  it("needs no email for a passkey", () => {
+    expect(signInOf(form)).toEqual({
+      signIn: { kind: "passkey", publicUrl: "https://cortex.example.com", ownerEmail: "", oidc: null, workos: null },
+    });
+  });
+
+  it("needs the owner's email for every other way", () => {
+    expect(signInOf({ ...form, kind: "tailscale" })).toEqual({ problem: "Enter the email you sign in with." });
+    expect(signInOf({ ...form, kind: "tailscale", ownerEmail: " me@example.com " })).toMatchObject({
+      signIn: { kind: "tailscale", ownerEmail: "me@example.com" },
+    });
+  });
+
+  it("needs the issuer, client id and secret for OpenID Connect", () => {
+    const oidc = { ...form, kind: "oidc" as const, ownerEmail: "me@example.com" };
+    expect(signInOf(oidc)).toHaveProperty("problem");
+    expect(
+      signInOf({ ...oidc, oidcIssuer: "https://id.example.com", oidcClientId: "a", oidcClientSecret: "b" }),
+    ).toEqual({
+      signIn: {
+        kind: "oidc",
+        publicUrl: "https://cortex.example.com",
+        ownerEmail: "me@example.com",
+        oidc: { issuer: "https://id.example.com", clientId: "a", clientSecret: "b" },
+        workos: null,
+      },
+    });
+  });
+
+  it("needs the key and client id for WorkOS", () => {
+    const workos = { ...form, kind: "workos" as const, ownerEmail: "me@example.com" };
+    expect(signInOf(workos)).toHaveProperty("problem");
+    expect(signInOf({ ...workos, workosApiKey: "k", workosClientId: "c" })).toMatchObject({
+      signIn: { workos: { apiKey: "k", clientId: "c" }, oidc: null },
+    });
+  });
+});
+
+describe("beforeTheMove", () => {
+  it("gives the tailscale serve line for the machine's port", () => {
+    expect(beforeTheMove("tailscale", { port: 4400 })).toMatchObject({ command: "tailscale serve --bg 4400" });
+  });
+
+  it("asks for a proxy for the rest", () => {
+    const proxy = beforeTheMove("passkey", { port: 4400 });
+    expect(proxy.command).toBeNull();
+    expect(proxy.before).toContain("port 4400");
+  });
+});
+
+describe("platformName", () => {
+  it("writes the platforms as people do, and leaves others as they are", () => {
+    expect(["linux", "darwin", "win32", "freebsd"].map(platformName)).toEqual(["Linux", "macOS", "Windows", "freebsd"]);
+  });
+});
+
+describe("offers and choices", () => {
+  it("offers an always-on machine only for a server on this computer with a machine that can take it", () => {
+    const can = [machine("engine", null)];
+    expect(offersAlwaysOn({ onThisComputer: true, machines: can })).toBe(true);
+    expect(offersAlwaysOn({ onThisComputer: false, machines: can })).toBe(false);
+    expect(offersAlwaysOn({ onThisComputer: true, machines: [machine("old", "update it")] })).toBe(false);
+  });
+
+  it("lists the machines that can take it first", () => {
+    const list = machineChoices({ machines: [machine("old", "update it"), machine("engine", null)] });
+    expect(list.map((m) => m.name)).toEqual(["engine", "old"]);
+  });
+
+  it("counts what moves, images only when there are some", () => {
+    expect(serverCounts({ counts: { boards: 2, tasks: 1, devices: 3, machines: 1, images: 0 } })).toBe(
+      "2 boards, 1 task, 3 devices, 1 machine",
+    );
+    expect(serverCounts({ counts: { boards: 1, tasks: 0, devices: 0, machines: 0, images: 4 } })).toContain("4 images");
+  });
+});
+
+describe("a move under way", () => {
+  const at = (stage: ServerMoveView["stage"]) => ({ stage, progress: null, to: "engine" });
+
+  it("says where it stands", () => {
+    expect(stageLine(at("allowing"))).toBe("Waiting for you to allow it on engine");
+    expect(stageLine({ ...at("copying"), progress: { done: 3, total: 10 } })).toBe("Copying, 3 of 10 parts");
+    expect(stageLine(at("verifying"))).toContain("finish or roll back");
+  });
+
+  it("shows a bar only while copying", () => {
+    expect(moveFraction({ stage: "copying", progress: { done: 5, total: 10 } })).toBe(0.5);
+    expect(moveFraction({ stage: "verifying", progress: { done: 10, total: 10 } })).toBeNull();
+  });
+
+  it("cancels before the switch, finishes or rolls back after it", () => {
+    expect(moveActions({ stage: "copying" })).toMatchObject({ cancel: true, finish: false, rollback: false });
+    expect(moveActions({ stage: "switching" })).toMatchObject({ cancel: false, finish: false, rollback: false });
+    expect(moveActions({ stage: "verifying" })).toMatchObject({ cancel: false, finish: true, rollback: true });
+    expect(moveActions({ stage: "waiting" })).toMatchObject({ retry: true, cancel: true });
+  });
+
+  it("keeps a done move on screen, for its week, and lets the rest be dismissed", () => {
+    expect(moveActions({ stage: "done" }).dismiss).toBe(false);
+    expect(moveActions({ stage: "rolled-back" }).dismiss).toBe(true);
+    expect(moveActions({ stage: "failed" }).dismiss).toBe(true);
+  });
+
+  it("lists what is still to check before finishing", () => {
+    const runners = [
+      { id: "m-engine", name: "engine", state: "moved" as const, why: null, connected: true },
+      { id: "m-laptop", name: "laptop", state: "unreached" as const, why: null, connected: false },
+    ];
+    expect(verifyProblems({ runners, ownerSignedIn: false })).toEqual([
+      "laptop hasn't connected to the new host yet.",
+      "You haven't signed in on the new host yet.",
+    ]);
+    expect(verifyProblems({ runners: runners.slice(0, 1), ownerSignedIn: true })).toEqual([]);
+    const two = [...runners, { id: "m-pi", name: "pi", state: "moved" as const, why: null, connected: false }];
+    expect(verifyProblems({ runners: two, ownerSignedIn: true })).toEqual([
+      "laptop and pi haven't connected to the new host yet.",
+    ]);
+  });
+});
+
+describe("runnerLine", () => {
+  it("doesn't name an unreached machine twice, and puts a refusal's reason after what happened", () => {
+    expect(runnerLine({ state: "unreached", why: "pi isn't connected.", connected: false })).toBe("wasn't connected");
+    expect(runnerLine({ state: "refused", why: "Its version can't follow a move: update it", connected: false })).toBe(
+      "didn't take the new address: its version can't follow a move: update it",
+    );
+    expect(runnerLine({ state: "moved", why: null, connected: true })).toBe("connected there");
+    expect(runnerLine({ state: "moved", why: null, connected: false })).toBe("took the new address, not connected yet");
+  });
+});

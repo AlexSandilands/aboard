@@ -118,6 +118,8 @@ export interface SharedMachinesDeps {
   boardFolders: () => string[];
   /** The boards that run now. */
   running: () => MachineBoard[];
+  /** The boards of a server that is moving away, which its machines stay connected through; none otherwise. */
+  leaving?: () => MachineBoard[];
   /** The board a machine's credential was made on, if it runs. */
   boardOfDevice: (deviceId: string) => MachineBoard | null;
   /** What the board is called. */
@@ -149,7 +151,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
   };
 
   const anyBoard = (deviceId: string): MachineBoard => {
-    const board = deps.boardOfDevice(deviceId) ?? deps.running()[0];
+    const board = deps.boardOfDevice(deviceId) ?? deps.running()[0] ?? deps.leaving?.()[0];
     if (!board) throw new Error("No board here runs, so no machine can connect.");
     return board;
   };
