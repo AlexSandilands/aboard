@@ -122,7 +122,8 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "on (get_task says Held by: this machine) is read and changed on its copy here instead, which reaches the board by " +
   "itself, also while Cortex is out of reach; that changes nothing in how you call. " +
   "Pass workspacePath (and update_task's moveToWorkspacePath) as usual: a folder of a project set up on this machine names that project on Cortex, and a " +
-  "folder with a git remote names the project with that repository. Paths you pass, such as update_step's images, are " +
+  "folder with a git remote names the project with that repository. A folder with no git remote names a project of its " +
+  "own on Cortex, that folder on this machine, made the first time you name it; its tasks run on this machine only. Paths you pass, such as update_step's images, are " +
   "read on this machine and sent along. Link your own session or T3 Code thread with link as usual, or a thread with " +
   "the task you create: the link records that it is on this machine, so the board opens it here. Custom automations " +
   "are Cortex's: draft_automation saves a new one switched off, with no import page, until the user says yes to it, " +

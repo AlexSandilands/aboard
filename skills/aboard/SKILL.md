@@ -16,7 +16,10 @@ project: pass `general: true` to `add_to_backlog` / `create_task` instead of `wo
 path out never defaults to it, and work in a repo belongs in the repo's project.
 
 A board can also run in the cloud; its server instructions say so when you connect. It can't see your folders, so
-pass `repository` (the output of `git remote get-url origin`) wherever this says `workspacePath`. What needs the
+pass `repository` (the output of `git remote get-url origin`) wherever this says `workspacePath`. A folder with no
+git remote is a project of its own there, known by its machine and folder, whose tasks run on that machine only:
+`workspacePath` names it when you call through the board's server on that machine, which passes your calls on, and
+`projectId` names it anywhere. What needs the
 user's computer (threads, session transcripts, local review rounds, `update_step`'s `images`) answers `NEEDS_RUNNER`
 there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 

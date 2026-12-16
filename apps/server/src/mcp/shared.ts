@@ -111,8 +111,9 @@ export const projectFields = {
     .optional()
     .describe(
       "The project's repository: its git remote (git remote get-url origin) or host/owner/repo. Identifies the " +
-        "project on a board in the cloud, which has no folders. On the user's computer pass workspacePath; this one " +
-        "helps when the board doesn't know the folder.",
+        "project on a board in the cloud, which has no folders: there a folder with no git remote is named by " +
+        "workspacePath, through the board's server on the machine it is on. On the user's computer pass " +
+        "workspacePath; this one helps when the board doesn't know the folder.",
     ),
 };
 
