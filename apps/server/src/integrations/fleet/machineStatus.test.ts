@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
+import { canonicalPath } from "../../sail/worktrees.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
 
@@ -91,7 +92,10 @@ describe("asking a Cortex task's machine what it has of the task's code", () => 
     expect(status).toMatchObject({ kind: "answered", machine: { id: machine.id, name: "engine" } });
     if (status.kind !== "answered") throw new Error("unreachable");
     expect(status.state.unpushed).toEqual([{ branch, commits: 1 }]);
-    expect(status.state.dirty).toEqual([{ path: worktree, branch, files: 1 }]);
+    // Compared by the real path: Windows may spell the folder by its short (8.3) name.
+    expect(status.state.dirty.map((d) => ({ ...d, path: canonicalPath(d.path) }))).toEqual([
+      { path: canonicalPath(worktree), branch, files: 1 },
+    ]);
     expect(status.state.lastCommits).toEqual([{ branch, at: expect.any(String), subject: "Add the work" }]);
     expect(Number.isNaN(Date.parse(status.state.lastCommits![0]!.at))).toBe(false);
   });

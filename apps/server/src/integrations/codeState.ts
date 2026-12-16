@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { TaskCodeState, TaskSummary } from "@repo/contracts";
 import type { RunGit } from "./backup.ts";
+import { canonicalPath } from "../sail/worktrees.ts";
 import { taskBranches } from "./taskBranches.ts";
 
 // What the machine with a task's code has that origin doesn't (#234): a move to another machine waits until it is
@@ -52,7 +53,17 @@ export async function taskCodeState(input: {
   }
 
   const names = new Set(found.map((b) => b.name));
-  const paths = new Set<string>(found.flatMap((b) => (b.worktreePath ? [b.worktreePath] : [])));
+  // By the real path, keeping the first spelling: a session's cwd and a run's recorded worktree may name one folder two
+  // ways (Windows' short 8.3 names, slashes), and it would be counted twice.
+  const byReal = new Map<string, string>();
+  const paths = {
+    add(path: string) {
+      const real = canonicalPath(path);
+      if (!byReal.has(real)) byReal.set(real, path);
+    },
+    [Symbol.iterator]: () => byReal.values(),
+  };
+  for (const b of found) if (b.worktreePath) paths.add(b.worktreePath);
   for (const path of input.worktrees ?? []) paths.add(path);
   // The project's own checkout, while it has one of the task's branches checked out (a session in This checkout).
   const rootHead = await git(["rev-parse", "--abbrev-ref", "HEAD"], root);
