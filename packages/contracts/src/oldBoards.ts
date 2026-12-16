@@ -55,9 +55,27 @@ export const OldMachine = z.object({
 });
 export type OldMachine = z.infer<typeof OldMachine>;
 
-/** A worktree of the old server's Sail with work not committed: it stays where it is, in the old folder. */
-export const OldWorktree = z.object({ path: z.string(), changes: z.number().int() });
+/**
+ * A worktree or clone in the old folder with work nothing else has: it stays where it is. `changes` not committed, and
+ * `unpushed` commits on branches no remote has.
+ */
+export const OldWorktree = z.object({
+  path: z.string(),
+  changes: z.number().int(),
+  unpushed: z.number().int().min(0).default(0),
+});
 export type OldWorktree = z.infer<typeof OldWorktree>;
+
+/** What only a worktree or clone of the old folder has, as a phrase: `2 changes not committed, 1 commit not pushed`. */
+export function oldWorktreeWork(tree: OldWorktree): string {
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  return [
+    tree.changes > 0 ? `${count(tree.changes, "change")} not committed` : null,
+    tree.unpushed > 0 ? `${count(tree.unpushed, "commit")} not pushed` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 
 /** What the old folder holds and what keeps it from being read now. */
 export const OldFolderReport = z.object({

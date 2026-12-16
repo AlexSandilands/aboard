@@ -3,6 +3,7 @@ import {
   broughtBoardLine,
   migrationProjectLine,
   oldFolderSummary,
+  oldWorktreeWork,
   type BroughtBoards,
   type OldBoard,
   type OldFolderReport,
@@ -40,8 +41,6 @@ import { fileProblem, sizeLine } from "./boardFiles.logic";
 // Settings › Integrations › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
 // board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
 // that folder and imported into another.
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function BoardPlan({ board }: { board: OldBoard }) {
   return (
@@ -105,13 +104,13 @@ function Leftovers({ machines, worktrees }: Pick<OldFolderReport, "machines" | "
       {worktrees.length > 0 ? (
         <Callout tone="warning">
           <p>
-            {worktrees.length === 1 ? "A worktree has" : `${worktrees.length} worktrees have`} changes nobody committed.
-            They stay where they are; commit or copy them before you remove the old folder.
+            {worktrees.length === 1 ? "A worktree has" : `${worktrees.length} worktrees have`} work nobody committed or
+            pushed. They stay where they are; commit and push them, or copy them, before you remove the old folder.
           </p>
           <ul className="list-disc ps-5 text-xs">
             {worktrees.map((tree) => (
               <li key={tree.path} className="break-all">
-                {tree.path}: {plural(tree.changes, "change")}
+                {tree.path}: {oldWorktreeWork(tree)}
               </li>
             ))}
           </ul>

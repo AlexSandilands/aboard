@@ -144,8 +144,8 @@ not a move: there is no yes on the other side, no key and no old copy to turn of
   links each board, with its counts, and says what became of its folders. **Remove the old folder…** deletes the folder
   for good, once its path is typed again (`POST /api/old-boards/remove`). Its dialog first lists what only the folder
   still has (`warnings`): a board that couldn't be read, one deleted on Cortex since it was brought, changes made on the
-  old board after the bring (a database newer than the bring), and each of Sail's worktrees with work not committed,
-  looked at again with `git status`. The removal sends the warnings it showed, and one it didn't show refuses it, so
+  old board after the bring (a database newer than the bring), and each of Sail's worktrees, or the old runner's
+  clones in `repos`, with changes not committed or commits on branches no remote has, looked at again with git. The removal sends the warnings it showed, and one it didn't show refuses it, so
   the dialog shows that too.
 - The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
   sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.

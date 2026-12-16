@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   BRAND,
@@ -266,8 +266,11 @@ export function projectFates(dump: BoardDump, general: string | null): Migration
   });
 }
 
-/** Where the old folder keeps Sail's worktrees: its own, its runner's, and each other board's. */
-export function oldWorktreeDirs(dir: string): string[] {
+/**
+ * Where the old folder keeps git work: Sail's worktrees (its own, its runner's, each other board's), then the clones its
+ * runner made of projects with no folder (`repos`), which those worktrees are checkouts of.
+ */
+export function oldGitDirs(dir: string): string[] {
   const boards = join(dir, BOARDS_FOLDER);
   let ids: string[] = [];
   try {
@@ -275,12 +278,18 @@ export function oldWorktreeDirs(dir: string): string[] {
   } catch {
     // No other boards.
   }
-  return [join(dir, "worktrees"), join(dir, "runner", "worktrees"), ...ids.map((id) => join(boards, id, "worktrees"))];
+  const places = [dir, join(dir, "runner"), ...ids.map((id) => join(boards, id))];
+  return [...places.map((place) => join(place, "worktrees")), ...places.map((place) => join(place, "repos"))];
 }
 
-/** Sail's worktrees with work not committed, which stay where they are. */
-export async function dirtyWorktrees(dirs: readonly string[], runGit: RunGit): Promise<OldWorktree[]> {
+/**
+ * Git work in the old folder that nothing else has, which stays where it is: changes not committed, and commits on
+ * branches no remote has. A worktree shares its clone's branches, so those are counted once a repository, on the first
+ * of its folders found. Reads only: `git status` doesn't refresh an index in the old folder.
+ */
+export async function workOnlyHere(dirs: readonly string[], runGit: RunGit): Promise<OldWorktree[]> {
   const found: OldWorktree[] = [];
+  const repositories = new Set<string>();
   const visit = async (dir: string, depth: number): Promise<void> => {
     let entries;
     try {
@@ -289,9 +298,17 @@ export async function dirtyWorktrees(dirs: readonly string[], runGit: RunGit): P
       return;
     }
     if (entries.some((e) => e.name === ".git")) {
-      const status = await runGit(["status", "--porcelain"], dir).catch(() => null);
+      const status = await runGit(["--no-optional-locks", "status", "--porcelain"], dir).catch(() => null);
       const changes = status?.code === 0 ? status.stdout.split("\n").filter((l) => l.trim()).length : 0;
-      if (changes > 0) found.push({ path: dir, changes });
+      let unpushed = 0;
+      const common = await runGit(["rev-parse", "--git-common-dir"], dir).catch(() => null);
+      const repository = common?.code === 0 ? resolve(dir, common.stdout.trim()) : null;
+      if (repository && !repositories.has(repository)) {
+        repositories.add(repository);
+        const ahead = await runGit(["rev-list", "--count", "--branches", "--not", "--remotes"], dir).catch(() => null);
+        unpushed = ahead?.code === 0 ? Number.parseInt(ahead.stdout.trim(), 10) || 0 : 0;
+      }
+      if (changes > 0 || unpushed > 0) found.push({ path: dir, changes, unpushed });
       return;
     }
     if (depth === 0) return;
@@ -442,7 +459,7 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
         movedAlready,
         unreadable,
         machines,
-        worktrees: await dirtyWorktrees(oldWorktreeDirs(dir), options.runGit),
+        worktrees: await workOnlyHere(oldGitDirs(dir), options.runGit),
       },
       boards,
     };

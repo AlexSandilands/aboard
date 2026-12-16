@@ -36,14 +36,7 @@ import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
 import { bringBoards, folderMachineOf, placeFolders, type WaitingFolder } from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
-import {
-  dirtyWorktrees,
-  hasOldData,
-  oldDatabasesStamp,
-  oldFolderRefusal,
-  oldWorktreeDirs,
-  readOldFolder,
-} from "./folder.ts";
+import { hasOldData, oldDatabasesStamp, oldFolderRefusal, oldGitDirs, readOldFolder, workOnlyHere } from "./folder.ts";
 import { boardImages } from "../moves/parts.ts";
 import { isConnected } from "../serverMoves/runners.ts";
 
@@ -151,10 +144,17 @@ export function createBoardBringing(
       );
     }
     // Looked at now, not as it was at the bring: work in them may have changed since.
-    for (const tree of await dirtyWorktrees(oldWorktreeDirs(dir), deps.runGit)) {
-      warnings.push(
-        `${tree.path} has ${tree.changes === 1 ? "a change" : `${tree.changes} changes`} nobody committed: removing the old folder deletes ${tree.changes === 1 ? "it" : "them"}.`,
-      );
+    for (const tree of await workOnlyHere(oldGitDirs(dir), deps.runGit)) {
+      if (tree.changes > 0) {
+        warnings.push(
+          `${tree.path} has ${tree.changes === 1 ? "a change" : `${tree.changes} changes`} nobody committed: removing the old folder deletes ${tree.changes === 1 ? "it" : "them"}.`,
+        );
+      }
+      if (tree.unpushed > 0) {
+        warnings.push(
+          `${tree.path} has ${tree.unpushed === 1 ? "a commit" : `${tree.unpushed} commits`} on branches no remote has: removing the old folder deletes ${tree.unpushed === 1 ? "it" : "them"}.`,
+        );
+      }
     }
     return warnings;
   };

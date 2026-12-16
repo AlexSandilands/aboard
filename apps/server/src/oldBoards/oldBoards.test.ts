@@ -50,7 +50,9 @@ afterEach(async () => {
 });
 
 const AT = "2026-11-01T10:00:00.000Z";
-const gitIn = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "ignore" });
+// No maintenance in the background: it would write in the old folder while a test hashes it.
+const gitIn = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "gc.auto=0", "-c", "maintenance.auto=false", ...args], { cwd, stdio: "ignore" });
 
 const count = (ctx: MovingContext, table: string): number =>
   (ctx.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
@@ -142,6 +144,32 @@ async function oldFolder({ unreadable = false }: { unreadable?: boolean } = {}) 
   mkdirSync(tree, { recursive: true });
   gitIn(tree, "init", "-q");
   writeFileSync(join(tree, "draft.txt"), "not committed\n");
+  // The old runner's clone of a project, pushed, and Sail's worktree of it with a commit never pushed: clean to
+  // `git status`, and only the old folder has it.
+  const origin = mkdtempSync(join(tmpdir(), "origin-"));
+  gitIn(origin, "init", "-q", "--bare");
+  const clone = join(dir, "runner", "repos", "github.com-acme-app");
+  gitIn(tmpdir(), "clone", "-q", origin, clone);
+  const commit = (cwd: string, message: string) =>
+    gitIn(
+      cwd,
+      "-c",
+      "user.name=Sail",
+      "-c",
+      "user.email=sail@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      message,
+    );
+  commit(clone, "First");
+  gitIn(clone, "push", "-q", "origin", "HEAD");
+  const unpushed = join(dir, "runner", "worktrees", "app", "task-2");
+  gitIn(clone, "worktree", "add", "-q", "-b", "task-2", unpushed);
+  commit(unpushed, "Not pushed");
   return { dir, name, project, task, image, folder, numbered, heldTask, tool, one, two, inTwo };
 }
 
@@ -188,7 +216,11 @@ describe("reading an old board server's folder", () => {
     expect(read.report.machines).toEqual([
       { name: "engine", command: expect.stringContaining("connect http://100.64.0.9:4319 <code>") },
     ]);
-    expect(read.report.worktrees).toEqual([{ path: join(old.dir, "worktrees", "app", "task-1"), changes: 1 }]);
+    expect(read.report.worktrees).toEqual([
+      { path: join(old.dir, "worktrees", "app", "task-1"), changes: 1, unpushed: 0 },
+      // Its clone shares its branches, so isn't listed again, and has nothing of its own.
+      { path: join(old.dir, "runner", "worktrees", "app", "task-2"), changes: 0, unpushed: 1 },
+    ]);
     // Nothing of the old folder changed, and nothing was added to it.
     expect(snapshot(old.dir)).toEqual(before);
   });
@@ -272,7 +304,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     const brought = (await res.json()) as BroughtBoards;
     expect(brought.boards.map((b) => b.name)).toEqual([`${old.name} 2`, "Side"]);
     expect(brought.machines.map((m) => m.name)).toEqual(["engine"]);
-    expect(brought.worktrees).toHaveLength(1);
+    expect(brought.worktrees).toHaveLength(2);
 
     const boards = arrived(cloud);
     const { id: mainId, ctx: main } = boards.get(`${old.name} 2`)!;
@@ -330,6 +362,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
       expect.stringMatching(/^The old board changed after its boards were brought/),
       // Sail's worktree, looked at again now: its work is in no database, so only the old folder has it.
       `${join(old.dir, "worktrees", "app", "task-1")} has a change nobody committed: removing the old folder deletes it.`,
+      `${join(old.dir, "runner", "worktrees", "app", "task-2")} has a commit on branches no remote has: removing the old folder deletes it.`,
     ]);
     const unseen = await remove({ typed: old.dir, warned: shown.warnings.slice(0, 1) });
     expect(unseen.status).toBe(409);

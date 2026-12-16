@@ -10,6 +10,7 @@ import {
   broughtBoardLine,
   migrationProjectLine,
   oldFolderSummary,
+  oldWorktreeWork,
   type BoardFileHeader,
   type OldFolderReport,
 } from "@repo/contracts";
@@ -51,8 +52,8 @@ export function reportLines(report: OldFolderReport): string[] {
     for (const machine of report.machines) lines.push(`  ${machine.name}: ${machine.command}`);
   }
   if (report.worktrees.length > 0) {
-    lines.push("", "Work not committed in Sail's worktrees stays where it is:");
-    for (const tree of report.worktrees) lines.push(`  ${tree.path} (${tree.changes} change(s))`);
+    lines.push("", "Work not committed or not pushed in Sail's worktrees and clones stays where it is:");
+    for (const tree of report.worktrees) lines.push(`  ${tree.path} (${oldWorktreeWork(tree)})`);
   }
   return lines;
 }

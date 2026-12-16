@@ -108,9 +108,9 @@ Either way:
 - A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so rename yours and
   archive the empty one in Settings › Integrations › Boards.
 - A task a machine held comes as the board last knew it; the result says which, and what stays on the machine.
-- Work not committed in Sail's worktrees stays where it is, and is listed.
+- Work not committed or not pushed in Sail's worktrees and clones stays where it is, and is listed.
 - Once you have looked the boards over, **Remove the old folder…** deletes it for good. It first lists what only the
-  folder still has, such as worktrees with work not committed.
+  folder still has, such as worktrees with work not committed or not pushed.
 
 The same section exports any board of a Cortex to a file, to import on another Cortex.
 
