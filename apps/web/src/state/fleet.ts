@@ -1,12 +1,7 @@
 import {
-  HOSTED_RUNNER_PAIRING_PATH,
-  HOSTED_RUNNER_PATH,
   type ConnectMachineInput,
   type ConnectMachineResult,
   type ConnectMachineT3Response,
-  type HostedRunnerPairingCode,
-  type HostedRunnerStatus,
-  type UpdateHostedRunnerInput,
   type LocalBoardChange,
   type Machine,
   type MachineBoardInput,
@@ -27,7 +22,7 @@ import {
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { toastManager } from "~/components/ui/toast";
-import { ApiError, api } from "~/lib/api";
+import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
@@ -356,50 +351,6 @@ export const useMachineFocus = create<{
 
 /** The settings target of a machine's card. */
 export const machineAnchor = (id: string): string => `integrations.fleet.machine.${id}`;
-
-// --- This board's own runner, for another board (docs/features/fleet.md#a-board-that-is-also-a-runner) ---
-
-/** While the runner is on, the board pairing with it shows up without a reload: nothing publishes that here. */
-const HOSTED_RUNNER_REFETCH_MS = 5_000;
-
-export function useHostedRunner() {
-  return useQuery({
-    queryKey: queryKeys.hostedRunner,
-    queryFn: ({ signal }) => api<HostedRunnerStatus>(HOSTED_RUNNER_PATH, { signal }),
-    refetchInterval: (query) => (query.state.data?.enabled ? HOSTED_RUNNER_REFETCH_MS : false),
-  });
-}
-
-export function useConfigureHostedRunner() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: UpdateHostedRunnerInput) =>
-      api<HostedRunnerStatus>(HOSTED_RUNNER_PATH, { method: "PATCH", body: input }),
-    onSuccess: (status) => queryClient.setQueryData(queryKeys.hostedRunner, status),
-    // A refusal over runs in flight is a question the section asks itself, with Stop anyway.
-    onError: (error, input) =>
-      error instanceof ApiError && error.code === "CONFLICT" && !input.force
-        ? undefined
-        : failed("Couldn't change whether other machines run tasks here")(error),
-  });
-}
-
-/** A one-time code for another board; it is shown here once and never kept. */
-export function useHostedRunnerPairingCode() {
-  return useMutation({
-    mutationFn: () => api<HostedRunnerPairingCode>(HOSTED_RUNNER_PAIRING_PATH, { method: "POST" }),
-    onError: failed("Couldn't make a pairing code"),
-  });
-}
-
-export function useUnpairHostedRunner() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<HostedRunnerStatus>(HOSTED_RUNNER_PAIRING_PATH, { method: "DELETE" }),
-    onSuccess: (status) => queryClient.setQueryData(queryKeys.hostedRunner, status),
-    onError: failed("Couldn't unpair the board"),
-  });
-}
 
 // --- A project's checklist on each machine (docs/features/fleet.md#a-projects-checklist) ---
 

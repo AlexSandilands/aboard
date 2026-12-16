@@ -15,10 +15,9 @@ replays, the board's own edits to a held task, the numbers a machine gives the t
 the board shows the sessions and tokens of work it can't see, [interactive work](#interactive-work): T3 Code
 threads in the machine's own T3 Code and CLI sessions opened over ssh in tmux there, and [Sail on the
 machine](#sail-on-the-machine): the machine's own engine running the board's automations over the tasks it
-holds, so a chain of tasks goes on while the board is off, [a machine that connects by
-itself](#a-machine-that-connects-by-itself), to a board it can reach and that can't reach it, and [a board that is also a
-runner](#a-board-that-is-also-a-runner): one install, a laptop say, with its own board that another board can run
-tasks on.
+holds, so a chain of tasks goes on while the board is off, and [a machine that connects by
+itself](#a-machine-that-connects-by-itself), to a board it can reach and that can't reach it. A board that was also a
+runner [is gone](#a-board-that-was-also-a-runner).
 
 What a user does is in the [guide](../guide/fleet.md).
 
@@ -155,11 +154,10 @@ dir each:
 - **Never an older server on newer data.** The app updates by itself and the service by its runner, so the app can leave
   the data migrated further than the service knows. The local server then doesn't start until the service is updated,
   and its log says so (`unknownMigrations`).
-- **The local server hosts no runner** while the service's is switched on, started or not. One it hosted before finishes
-  its runs first, then makes way. The service's takes that place: the board's Settings show it, agents' calls about its
-  tasks go to it ([one address for agents](#a-board-that-is-also-a-runner)), and the switch there is off limits. It keeps what a normal runner has: folders the user chose, its own T3 Code token, its own updates. A call that
-  names only a folder goes to the runner when the folder is in its data dir (its runs' worktrees), else to the local
-  server, as both may have the project's checkout.
+- **The local server and the runner each have their own address.** Agents on the machine call the runner's
+  (`http://127.0.0.1:4318/mcp`) for the tasks it holds and the local server's for its own: the local server passes no
+  call on to the runner. The runner keeps what a normal runner has: folders the user chose, its own T3 Code token, its
+  own updates.
 - **The runner won't work for the local server beside it** (`RunnerHost.localBoard`): the tasks are on this machine
   already, and each would have one number on both.
 - **Updates** restart the process, so one waits for the local server's runs as well as the runner's.
@@ -224,9 +222,8 @@ Where each one goes:
 
 `installLogStamp` (`apps/server/src/logging.ts`) wraps the console when `runServer` starts a server, and only then:
 `--version` (which self-update compares exactly), `pair --json` (which the SSH install parses) and the other one-shot
-commands print as they did. A hosted runner's server is started inside `withLogPrefix("[runner]", …)`, an
-`AsyncLocalStorage` scope that its timers, pollers and requests inherit. A call the board routes into the runner's
-store runs in the board's scope, so it isn't marked.
+commands print as they did. The runner inside a Cortex's process is started inside `withLogPrefix("[runner]", …)`, an
+`AsyncLocalStorage` scope that its timers, pollers and requests inherit, and so are the service's parts.
 
 Secrets are kept out of the log as far as patterns can. Every string or error a stamped line carries goes through `scrub`, as does `logInfo(log, tag, msg)`
 (`integrations/util.ts`), which modules use for their info lines: credentials in a URL (`https://***@host`), a token
@@ -253,8 +250,8 @@ span is `elapsed()` (`8s`, `12m 5s`, `4h 3m`).
 | Board  | `[fleet]`   | A job started and how it ended, with its time; its first failed try with the grace left, reached again, given up after the grace; a run read again after a restart and its verdict (`remoteWork.ts`)                                                                                                       |
 | Board  | `[fleet]`   | Each route opened (or answering but unpaired or needing an update), failed with why (on a new reason), dropped with why (an ssh tunnel that exited says what ssh said and its exit code), set aside for a better one (`link.ts`); the version a machine runs when it changes, and each update asked (`index.ts`) |
 | Board  | `[fleet]`   | The board's settings, Sail's settings (revision, paused, pinned projects) and each image, when they are sent; a machine that says it lost Sail's settings                                                                                                                                        |
-| Both   | `[sail]`  | Each Sail run started, and how it ended: status, time, session id, cost, error (`engine.ts`). A runner's own runs are its lines; on a hosted runner they carry `[runner]`                                                                                                                              |
-| Runner | `[fleet]`   | A hand-over received: a project new here (its folder, and on a hosted runner how long its clone took), the task now held and its folder; a take-back given (`http/routes/fleetApi.ts`)                                                                                                                                       |
+| Both   | `[sail]`  | Each Sail run started, and how it ended: status, time, session id, cost, error (`engine.ts`). A runner's own runs are its lines; inside a Cortex's process they carry `[runner]`                                                                                                                              |
+| Runner | `[fleet]`   | A hand-over received: a project new here (its folder), the task now held and its folder; a take-back given (`http/routes/fleetApi.ts`)                                                                                                                                       |
 | Runner | `[fleet]`   | Each paired board's first poll since the runner started, and its first after a gap of over two minutes (`<board> is back after 4h 3m`), never the polls between                                                                                                                                           |
 | Runner | `[fleet]`   | A job for the board started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the board's settings and Sail's taken, and projects cloned for a pinned automation                                                                                                                  |
 | Both   | `[fleet]`      | A connection the machine opened: up, refused with why, down (`connections.ts`, `outward.ts`); on the runner each reason once, not every try |
@@ -326,10 +323,10 @@ a runner with different protocol versions still say to each other, so that the o
 `MACHINE_PROTOCOL_VERSION`: a board and a runner exchange anything beyond the descriptor and pairing only when
 `machineProtocolCompatible` says so, whatever their app versions. Raise it when a change would make an older peer
 misread a newer one. `capabilities` lists what the runner can do; a board drops the ones it doesn't know.
-`updatesWithApp` is true for a runner a board hosts ([below](#a-board-that-is-also-a-runner)), and for the runner inside a
-Cortex on its own computer ([Cortex](cortex.md#this-computers-runner)), which no board updates; a runner from before it
-leaves it out, which reads as false. Only a board's own runner also clones its projects and shares that board's T3
-Code: it is the one that leaves out `checkouts`. The board says so as `clonesProjects` (`integrations/fleet/index.ts`),
+`updatesWithApp` is true for the runner inside a Cortex on its own computer ([Cortex](cortex.md#this-computers-runner)),
+which no board updates, and was for a board's own runner of an older version ([gone](#a-board-that-was-also-a-runner));
+a runner from before it leaves it out, which reads as false. Only such a board's own runner also clones its projects
+and shares that board's T3 Code: it is the one that leaves out `checkouts`. The board says so as `clonesProjects` (`integrations/fleet/index.ts`),
 which is what the project folders, checks, picking and the T3 Code line go by, never `updatesWithApp` alone.
 
 The guard treats `/fleet/*` and `/machine/*` on a runner by its own rules ([architecture](../architecture.md#the-guard),
@@ -655,9 +652,8 @@ Left out, the code is asked for, or read from standard input. Case and the dash 
 seconds (`state/joinCodes.ts`). Closing it cancels a code nobody used. On a cloud server it is the only way offered; at
 home the third, and there it makes no code while the board can't be reached at the address.
 
-`joinBoard` (`integrations/fleet/join.ts`) is the machine's side without the command, for code to call. The board's
-`POST /api/runner/join` uses it for [the runner a board has](#a-board-that-is-also-a-runner), which the desktop app's
-**Use this computer** calls with a code the Cortex on screen made ([Desktop](desktop.md#use-this-computer)).
+`joinBoard` (`integrations/fleet/join.ts`) is the machine's side without the command, for code to call: a Cortex joins
+its own runner with it ([Cortex](cortex.md#this-computers-runner)).
 
 ### Replacing a machine
 
@@ -943,8 +939,9 @@ A failure anywhere before step 4 leaves the running version as it was and report
 board doesn't ask again by itself after a failure; `POST /api/fleet/:id/update` does. The answer to the request
 and `GET /fleet/status` both carry where the update is (`MachineUpdateState`).
 
-A runner a board hosts ([below](#a-board-that-is-also-a-runner)) is never asked: its descriptor says it updates with
-the app it is part of, the board's Version line says to update that app, and it answers 409 if asked anyway. On a
+A runner that is part of an app (the one inside a Cortex, or an older board's own) is never asked: its descriptor says
+it updates with the app it is part of, the board's Version line says to update that app, and it answers 409 if asked
+anyway. On a
 protocol mismatch it is `needs-update` like any machine, with nothing exchanged, until the app there is updated.
 
 Only a runner the install script installed, running as its service, can do this: the script's layout is what gives
@@ -1838,9 +1835,9 @@ for its project to be set up there.
 it ("runs a version that clones projects by itself; update it first"), sending nothing, and shows its Projects as
 blocked; a runner refuses a hand-over without `checkouts: true` from an older board ("update the board").
 
-**A board's own runner** ([below](#a-board-that-is-also-a-runner)) is unchanged: it doesn't say `checkouts`, refuses
-`/fleet/projects`, and still clones a project the first time (a hand-over, a pinned automation, or a cloud board's run without a task) into
-`<data dir>/repos/<host-owner-repo>` (`checkouts.ts`): its routing tells its agents apart by its data dir.
+**A board's own runner of an older version** ([gone](#a-board-that-was-also-a-runner)) doesn't say `checkouts`,
+refuses `/fleet/projects`, and clones a project the first time into its data dir; a board shows its Projects as
+nothing to choose.
 
 A task made on the runner names its project the same way (the board's id, else its repository), which is how the
 board finds its own.
@@ -2360,8 +2357,7 @@ shows in the user's T3 app like any thread there, when all of these hold, checke
   only the servers the user's CLI config there names, unlike a headless run, which is given the runner's own. So some
   CLI found on the machine must have an entry pointing at the runner (`agentMcpBlocker`, from the providers' check,
   cached a minute). Which CLI T3 Code will run isn't known before the launch, so any one counts. One pointing at a
-  board on the same machine doesn't. A board's own runner skips this: its board passes such calls on to it
-  ([a board that is also a runner](#a-board-that-is-also-a-runner)).
+  board on the same machine doesn't.
 
 Otherwise the run goes headless and its detail's first line says why, above what the run records itself:
 
@@ -2497,10 +2493,8 @@ scopes, so `t3.connect` stores it beside the token (settings key `t3Access`: `op
 token pasted as it is), cleared whenever the token changes. That is what lets the status say `read-only`, so the board
 doesn't offer a thread such a connection can't start. Like the token, it belongs to the machine and is never backed up.
 
-**A machine that is itself a board** (a hosted runner, `clonesProjects`) shares that board's connection:
-`hostedRunner.syncT3Token` copies the board's token and what it allows at start and on every change, so a connect
-from elsewhere would work and then revert. Its runner refuses the connect, and the card says to connect T3 Code in
-that board's Settings instead. This board's own runner says the same under **Let other machines run tasks here**.
+**A machine that is itself a board** (an older version's own runner, `clonesProjects`) shares that board's
+connection, so its runner refuses the connect, and the card says to connect T3 Code in that board's Settings instead.
 
 A session that can't open in a terminal on the machine offers this too ([agent sessions](agent-sessions.md#on-a-machine)):
 a T3 Code thread there when its T3 Code is connected, else connecting it, which opens this part.
@@ -2741,80 +2735,16 @@ no program's credential and no tool. A machine that is offline, too old, or has 
 why, and nothing is sent. One lost after the change was sent says it may or may not have been made; the next report
 shows which. A board there can't be opened from here; that is the desktop app's.
 
-### A board that is also a runner
+### A board that was also a runner
 
-One install can play both roles: a laptop with its own board can also run tasks for another board
-([ADR 0017](../decisions/0017-board-hosts-a-runner.md)). Settings › Integrations › Fleet › This machine has the
-switch, **Let other machines run tasks here**, off by default. It is stored in the board's settings as
-`hostedRunner` (`{enabled, bind}`), which no backup exports: it belongs to the machine.
-
-**A second server in the same process** (`apps/server/src/hostedRunner.ts`). Turning the switch on calls
-`startServer` again with `hostedRunnerConfig` (`config.ts`): the runner role, data dir `<board data dir>/runner`, port
-`brandEnv("RUNNER_PORT")` (4318 by default), the board's token, and `hostedBy` set to the board's instance id. It is
-an ordinary runner with its own database, instance id, pairing codes, tokens, worktrees, clones, change log and
-Sail engine, so everything above holds for it unchanged, and nothing it holds is in the board's tables,
-backups, stats or notifications. What differs:
-
-- it starts and stops with the board (and with the switch), and comes back on at the board's next start when left on;
-- it won't pair with the board that hosts it (409), and serves one other board like any runner;
-- it reports `updatesWithApp` and never updates itself ([updates](#updates));
-- it doesn't install the board skills (the board installs the same ones), and takes the board's T3 token, at its
-  start and whenever the board's changes, since both talk to the one T3 Code on the machine;
-- a start that fails (its port taken, say) is kept as `failed` with the reason, which Settings
-  shows; the board runs on.
-
-**Never a second runner.** A board doesn't start one while the machine has its own, as a service or by hand: it looks for
-a runner answering on that one's data dir (`brandEnv("RUNNER_HOME")`, `~/.<id>-runner`) and fails with its address. The
-local server of the [service](#the-service) runs beside the service's runner, and everything below is then about that one:
-`GET /api/runner` says `service: true`, `PATCH` is refused (CONFLICT) with the command that switches it, and Settings
-shows it on with no switch to use.
-
-**Where it listens.** On loopback, which an SSH tunnel from the other board needs. **Reachable over Tailscale**
-(`bind: "private"`) restarts it listening as `brandEnv("BIND")=private` does ([above](#listening-beyond-loopback)).
-Only the runner's listener changes: the board's own stays on `127.0.0.1` with its own guard.
-
-Turning the switch off, or changing where it listens, stops or restarts the runner, which ends the runs it has going
-for the other board. `PATCH /api/runner` refuses that (CONFLICT) while it has runs in flight, unless `force` is set;
-Settings asks first ("2 runs for desk are going here…", **Stop anyway**).
-
-**Pairing.** `POST /api/runner/pairing` makes a code in the runner's database and answers it with the addresses to
-give the other board (the tailnet one when it listens there, and its loopback URL for a tunnel's far end). The other
-board pairs **By pairing code**. It is a request to the board's local API, which any process on the machine can
-make, as a login there can run `pair`. `DELETE /api/runner/pairing` unpairs the board it works for; the tasks it
-holds stay in its data dir. `GET /api/runner` (`HostedRunnerStatus`) is what Settings shows: off, starting, failed,
-not paired, or the board it works for with what it holds and runs; `PATCH /api/runner` sets the switch and the bind.
-The desktop tray's **Run tasks for another board…** opens that row ([desktop](desktop.md#window-and-tray)).
-
-**Joining with a code.** `POST /api/runner/join` `{url, code}` (`HOSTED_RUNNER_JOIN_PATH`, `JoinHostedRunnerInput`) joins
-the runner this computer has to a board that [made a code](#joining-with-a-code): the service's runner where it runs,
-else this one, switched on first when it is off and off again when the join fails. A runner that works for a board
-already is refused (CONFLICT, naming it). It then calls `joinBoard` with the runner's instance id and machine name and
-writes `connection.json` in the runner's data dir, which the runner follows within two seconds, as after `connect`. A
-code the board refuses, or an address that isn't safe, is a VALIDATION error with the board's sentence. Like the routes
-above it is a local route, for this computer only (ADR 0003's guard), and never answered on a cloud server. The desktop
-app's **Use this computer** calls it ([Desktop](desktop.md#use-this-computer)).
-
-**One address for agents.** Agents on the machine, whichever board their task is on, call the board's
-`127.0.0.1` MCP. The runner's own headless runs are given the runner's address, but a T3 Code thread or a CLI session
-opened there for a held task uses whatever the user's MCP config names. So the board's `/mcp` looks at each tool call
-first (`routeMcpCall` in `http/hostedForward.ts`) and hands it to the runner over loopback when it names:
-
-| What the call names                                                        | Goes to                                |
-| -------------------------------------------------------------------------- | -------------------------------------- |
-| A folder (`workspacePath`, a session's `cwd`) in the runner's data dir, or a worktree of one of its clones wherever it is (T3 Code makes a thread's in its own folder) | The runner, whatever else it names |
-| A task (`task`, `epic`, `tasks`) only the runner has, held or one it refers to | The runner                         |
-| A task number both have, whether the runner holds its task or only refers to it | Refused, with both tasks' titles and ids |
-| Tasks of both boards                                                       | Refused: one call per board            |
-| A `projectId` only the runner has                                          | The runner                             |
-| Anything else (a list, an overview, a task only the board has)             | The board                              |
-
-The runner then treats the call as one from an agent on it ([tools on a machine](#tools-on-a-machine)), so a read of
-a task it doesn't hold is passed to its board. While the runner runs, the board's server instructions end with
-`HOSTED_RUNNER_INSTRUCTIONS`, so agents know to pass an id when a number is refused. REST `/api/tasks/:ref…` is
-handed on the same way for a task only the runner has, and a number both boards use is refused there too (409, both
-ids), unless a browser sent it (an `Origin`, `Sec-Fetch-Site` or
-`Sec-Fetch-Dest` header, which every browser request has and a script's doesn't): a browser on the board only ever
-sees the board's tasks.
+Until #401 a board could run tasks for another board in a second server in its own process (ADR 0017, retired by
+[0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)), switched on under **Let other
+machines run tasks here**, with its MCP handing agents' calls about that runner's tasks to it. It is gone: this
+computer's runner is the one inside its Cortex ([Cortex](cortex.md#this-computers-runner)) or the service's, each a
+normal runner that joins with a code, and a board passes no call on to a runner. What an older version's hosted runner
+kept stays in `<board data dir>/runner`; the [migration into Cortex](board-moves.md#migrating-into-cortex) reads only
+its instance id there, so a machine with that id needs nothing from it. A board still knows an older version's own
+runner when one connects (`clonesProjects`, [above](#projects-on-a-machine)).
 
 ### Running a runner while developing
 
@@ -2829,10 +2759,7 @@ script as the provider's CLI path in the runner's settings (`PATCH <runner.url>/
 (`POST <board>/api/fleet/join-codes`, or **Add machine** on the sandbox's Cortex) and, from `apps/server`, run
 `<ID>_HOME=<runner.home>/data node --import tsx src/main.ts connect http://127.0.0.1:<serverPort> <code>`. To pair with it, make a code on its data dir from
 `apps/server`: `<ID>_HOME=<runner.home>/data node --import tsx src/main.ts pair --json`, then
-`POST /api/fleet {"via": "code", "url": "<runner.url>", "code": "<code>"}` on the board. The sandbox's board also
-gets a free `brandEnv("RUNNER_PORT")` (`hostedRunnerPort` in its ready line), so turning on **Let other machines run
-tasks here** there never takes 4318; to try it, pair a second board started by hand with its own `brandEnv("HOME")`
-and ports. A task is handed over
+`POST /api/fleet {"via": "code", "url": "<runner.url>", "code": "<code>"}` on the board. A task is handed over
 with `POST /api/tasks/:id/hold {"machineId": "<id>"}`; an agent on the runner is `POST <runner.url>/mcp`. To see the
 board catch up, stop its process (`kill -STOP <pid>`, then `-CONT`) or touch a server file so it restarts, and
 change the task on the runner meanwhile.
@@ -2853,7 +2780,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
   launch.
 - **A project's folder on a machine is the user's choice, never a clone the runner made by itself**
   ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so the agents, T3 Code and the user work in the
-  same checkout there. It replaced mapping projects by remote and cloning on demand, which the hosted runner keeps.
+  same checkout there. It replaced mapping projects by remote and cloning on demand.
 - **A machine may open the connection, and the board's calls still go one way over it**
   ([ADR 0027](../decisions/0027-runners-connect-outward.md)), so the protocol, its replay and its refusals stay single.
 - **A lost machine's tasks wait for the user, and go on elsewhere on a fresh branch**
@@ -2990,7 +2917,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | --------------------------------------- | -------------------------------------------------------------------- |
 | `apps/server/src/run.ts`                | `runServer`: starts the server in the role it is given and stops it on a signal; `runService`, the same for the service |
 | `apps/server/src/main.ts`               | Arguments: `--runner`, `--service`, `--version`, `--help`, `service …`, `pair …`, `connect …` |
-| `apps/server/src/logging.ts`            | The log stamp, the hosted runner's `[runner]` scope, `scrub`         |
+| `apps/server/src/logging.ts`            | The log stamp, the `[runner]` scope of a server in another's process, `scrub` |
 | `apps/server/src/config.ts`             | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind` |
 | `apps/server/src/app.ts`                | `/api/health` with the role                                           |
 | `apps/server/src/service/cli.ts`        | `service install`, `uninstall`, `status`, `runner` and `server` `on` and `off` |
@@ -3090,8 +3017,6 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/web/src/components/sessions/t3Offer.logic.ts`, `useT3OfferToast.ts` | A session error's offer: a T3 Code thread on the machine, or connecting its T3 Code |
 | `apps/server/scripts/bundle.ts`         | The bundle, then the tarballs with `--tarballs`                       |
 | `apps/server/scripts/tarball.ts`        | The pinned Node, the launcher, the tarballs and their checksums       |
-| `apps/server/scripts/sandbox.ts`        | `--runner`; the board's free `brandEnv("RUNNER_PORT")`                |
-| `apps/server/src/hostedRunner.ts`       | A board's own runner: starting it, its status and pairing, which store a call belongs to |
-| `apps/server/src/http/hostedForward.ts` | Handing the board's MCP and REST calls about the hosted runner's tasks to it |
-| `apps/web/src/components/settings/fleet/HostedRunnerSection.tsx`, `hostedRunner.logic.ts` | Settings' This machine |
+| `apps/server/scripts/sandbox.ts`        | `--runner`                                                            |
+| `apps/server/src/http/toolCall.ts`      | What a tool call names, for the store or board it goes to             |
 | `.github/workflows/release.yml`         | The `server` job                                                      |

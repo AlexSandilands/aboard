@@ -70,7 +70,6 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { boardsBeside } from "../../hostedRunner.ts";
 import { CONNECTION_PAIRING_ID } from "../../integrations/fleet/outward.ts";
 import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/fleet/projectFolders.ts";
 import { machinePairingOf, peerAddress } from "../guard.ts";
@@ -127,7 +126,6 @@ export function registerFleetApiRoutes(
   { services, integrations, config, instanceId, outward, runner }: AppContext,
 ): void {
   const role = config.role ?? "board";
-  const hosted = Boolean(config.hostedBy);
   const descriptor = (): MachineDescriptor => ({
     id: BRAND.id,
     instanceId,
@@ -135,10 +133,9 @@ export function registerFleetApiRoutes(
     version: BRAND.version,
     protocolVersion: MACHINE_PROTOCOL_VERSION,
     role,
-    // A board's own runner keeps cloning projects by itself (ADR 0019), so it never says `checkouts`.
-    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts", "t3Projects"]) : [],
+    capabilities: role === "runner" ? [...CAPABILITIES, "checkouts", "t3Projects"] : [],
     paired: services.fleetAuth.paired() || Boolean(outward?.board()),
-    updatesWithApp: Boolean(config.hostedBy || config.insideCortex),
+    updatesWithApp: Boolean(config.insideCortex),
   });
 
   app.get(
@@ -156,8 +153,8 @@ export function registerFleetApiRoutes(
     FLEET_PAIR_PATH,
     handle(async (c) => {
       const input = await parseBody(c, PairMachineInput);
-      // A runner a board hosts works for other boards: the one it runs inside has the tasks already.
-      if (boardsBeside(config, integrations.runnerHost).includes(input.board.instanceId)) {
+      // A runner beside a board on this machine works for other boards: that one has the tasks already.
+      if (integrations.runnerHost.localBoard()?.instanceIds.includes(input.board.instanceId)) {
         throw new AppError("CONFLICT", "This is the board's own machine: its tasks already run here.");
       }
       const connected = outward?.board();
@@ -287,7 +284,7 @@ export function registerFleetApiRoutes(
         readiness: ready?.items ?? null,
         sudo: ready?.sudo ?? null,
         timeZone: localTimeZone(),
-        ...(hosted ? {} : { checkouts: checkouts() }),
+        checkouts: checkouts(),
       } satisfies MachineStatusInput);
     }),
   );
@@ -300,7 +297,7 @@ export function registerFleetApiRoutes(
 
   // Held tasks (docs/features/fleet.md#held-tasks): the board hands a task over, reads what changed, sends
   // its own edits and takes the task back.
-  const { bridge, checkouts: clones } = integrations.runnerHost;
+  const { bridge } = integrations.runnerHost;
   const copies = services.workingCopies;
   copies.onAppended(() => bridge.wake());
   /** Per paired board, when it last polled, so only its first poll after a gap is said. */
@@ -308,16 +305,11 @@ export function registerFleetApiRoutes(
 
   /**
    * The runner's project for one the board hands a task of, as the user set it up here (ADR 0019). A project with no
-   * repository needs no folder. A hosted runner still clones on its own, the first time.
+   * repository needs no folder.
    */
   const projectForHandOver = async (request: HandOverRequest): Promise<{ project: Project; known: boolean }> => {
     const known = copies.projectFor(request.project);
     const machine = request.machineName || services.settings.get().machineName;
-    if (hosted)
-      return {
-        project: known ?? copies.adoptProject(request.project, await clones.ensure(request.project)),
-        known: !!known,
-      };
     if (!request.checkouts) {
       throw new AppError(
         "CONFLICT",
@@ -501,18 +493,9 @@ export function registerFleetApiRoutes(
     }),
   );
   // Each project's folder here (fleet.md#projects-on-a-machine, ADR 0019): what the board shows and sets.
-  const refuseHosted = () => {
-    if (hosted) {
-      throw new AppError(
-        "CONFLICT",
-        "This machine is part of a board's own install, which keeps its own clones of projects",
-      );
-    }
-  };
   app.get(
     FLEET_PROJECTS_PATH,
     handle(async (c) => {
-      refuseHosted();
       const { remote } = parseQuery(c, MachineProjectsQuery);
       return c.json({
         projects: checkouts(),
@@ -523,7 +506,6 @@ export function registerFleetApiRoutes(
   app.put(
     `${FLEET_PROJECTS_PATH}/:id`,
     handle(async (c) => {
-      refuseHosted();
       const { project, path, dryRun, machineName } = await parseBody(c, SetMachineCheckoutRequest);
       const named = machineName || services.settings.get().machineName;
       if (project.id !== idParam(c))
@@ -543,8 +525,7 @@ export function registerFleetApiRoutes(
     `${FLEET_PROJECTS_PATH}/:id`,
     handle((c) => {
       // The board no longer has the project (moved to another board, or deleted): its folder stops being this
-      // store's, so a call that names only the folder isn't taken for this board's too. A board's own runner forgets
-      // one as well. Unknown here is nothing to forget.
+      // store's, so a call that names only the folder isn't taken for this board's too. Unknown here is nothing to forget.
       const machineName = c.req.query("machineName");
       if (copies.forgetProject(idParam(c), machineName)) services.runnerSail.reapply();
       return noContent(c);
@@ -558,7 +539,6 @@ export function registerFleetApiRoutes(
   app.get(
     `${FLEET_PROJECTS_PATH}/:id/t3`,
     handle(async (c) => {
-      refuseHosted();
       const { remote, machineName } = parseQuery(c, MachineProjectT3Query);
       return c.json(
         (await t3Projects.state({ id: idParam(c), remote }, namedAs(machineName))) satisfies MachineProjectT3,
@@ -568,7 +548,6 @@ export function registerFleetApiRoutes(
   app.post(
     `${FLEET_PROJECTS_PATH}/:id/t3`,
     handle(async (c) => {
-      refuseHosted();
       const { project, machineName } = await parseBody(c, AddMachineProjectT3Request);
       if (project.id !== idParam(c))
         throw new AppError("VALIDATION", "The project in the body isn't the one in the path");
@@ -586,9 +565,8 @@ export function registerFleetApiRoutes(
       // A normal runner has the project once the user sets it up here; until then its automations wait for that.
       if (!copies.projectFor(project)) {
         // Nothing to check out: it works in a folder of its own, or in the one the board keys it by here.
-        if (!hosted && project.remote !== null) return;
-        if (project.remote === null) copies.folderProject(project);
-        else copies.adoptProject(project, await clones.ensure(project));
+        if (project.remote !== null) return;
+        copies.folderProject(project);
         const folder = copies.projectFor(project)?.workspaceRoot ?? null;
         logInfo(console, "fleet", `${project.title}, pinned to an automation, is at ${folder ?? "no folder"}`);
       }

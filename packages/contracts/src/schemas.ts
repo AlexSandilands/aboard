@@ -980,8 +980,6 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("board.reset") }),
   /** A connected machine was added, changed or removed, or its connection changed; Settings refetches the list. */
   z.object({ type: z.literal("fleet.changed") }),
-  /** The runner this board hosts for another board started, stopped or was paired; Settings refetches it. */
-  z.object({ type: z.literal("runner.changed") }),
   /** One of the server's boards was made, changed, archived, restored or deleted; sent to every board's pages. */
   z.object({ type: z.literal("boards.changed") }),
 ]);

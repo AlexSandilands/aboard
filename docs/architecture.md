@@ -53,8 +53,8 @@ One server runs in one of three roles (`ServerRole`, `brandEnv("ROLE")`):
 Cortex is becoming the only role a board runs in, with every computer, its own included, a runner of it
 ([ADR 0041](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). Built so far: on this computer
 a Cortex lets its own callers in with `local` sign-in and starts this computer's runner inside it, which joins it as a
-machine ([Cortex](features/cortex.md#this-computers-runner)). The board role, the hosted runner and held tasks stay
-until the follow-up tasks of epic #357 remove them, and `pnpm dev` runs the board role until then.
+machine ([Cortex](features/cortex.md#this-computers-runner)). The hosted runner went in #401; the board role and held
+tasks stay until the follow-up tasks of epic #357 remove them, and `pnpm dev` runs the board role until then.
 
 The server binds `127.0.0.1`. A runner, a board or Cortex told to with `brandEnv("BIND")=private` listens wider, for
 other machines only ([ADR 0015](decisions/0015-machine-api-auth.md), [ADR 0027](decisions/0027-runners-connect-outward.md)). Boot order is `apps/server/src/main.ts` (or
@@ -62,13 +62,8 @@ other machines only ([ADR 0015](decisions/0015-machine-api-auth.md), [ADR 0027](
 (`server.ts`) → `createContext` (`context.ts`: database, bus, integrations, services) → `createApp`
 (`app.ts`: guard, `/api/health`, the machine API, SSE, REST, MCP). The pollers start only when enabled.
 
-A board may also run tasks for another board: with Settings' "Let other machines run tasks here" on, `startServer`
-starts a second server in the runner role in the same process (`hostedRunner.ts`), on `brandEnv("RUNNER_PORT")`
-with its own data dir under the board's, and the board's `/mcp` hands it the calls about the tasks it holds
-([ADR 0017](decisions/0017-board-hosts-a-runner.md),
-[Fleet](features/fleet.md#a-board-that-is-also-a-runner)).
-
-A Cortex with `local` sign-in starts this computer's runner the same way (`localRunner.ts`), on
+A Cortex with `local` sign-in starts this computer's runner as a second server in the runner role in the same process
+(`localRunner.ts`), on
 `brandEnv("RUNNER_PORT")` with its data dir in `brandEnv("RUNNER_HOME")`, and joins it to itself with a join code made
 in-process; it is an ordinary machine of Cortex's Fleet, with no calls handed to it
 ([Cortex](features/cortex.md#this-computers-runner)).
@@ -90,10 +85,10 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("WEB_DIST")`    | `apps/web/dist`             | Built web app to serve                                             |
 | `brandEnv("POLLERS")`     | on                          | `0` turns off the background pollers               |
 | `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md); `cortex` the cloud server, which is what `apps/cortex` sets (features/cortex.md) |
-| `brandEnv("RUNNER_PORT")` | `4318`                      | Board: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). Cortex: where this computer's runner listens (features/cortex.md#this-computers-runner). The sandbox gives it a free port |
+| `brandEnv("RUNNER_PORT")` | `4318`                      | Cortex: where this computer's runner listens (features/cortex.md#this-computers-runner). The sandbox gives it a free port |
 | `brandEnv("BIND")`        | `loopback`                  | Runner: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). Board: `private` does the same for the one path machines connect at (features/fleet.md#a-board-on-the-users-network). Cortex: `private` as a board's, and only callers with a credential from other computers ([local sign-in](features/cortex.md#local-sign-in)); `public`, Cortex only, listens on every interface behind `brandEnv("PROXY")` |
 | `brandEnv("BOARD_HOME")`, `brandEnv("BOARD_PORT")`, `brandEnv("BOARD_BIND")` | `~/.<id>`, `4317`, `loopback` | The service only: `HOME`, `PORT` and `BIND` of its local server, since the plain names are its runner's (features/fleet.md#the-service). A runner also finds the desktop app's server by `BOARD_HOME`'s `server.json`, to report its boards (features/fleet.md#the-boards-on-a-machines-computer) |
-| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | Board and desktop: where this machine's own runner keeps its data, to find out that one runs (features/fleet.md#a-board-that-is-also-a-runner) and what the service has switched on. Cortex: this computer's runner's data dir |
+| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | Board and desktop: where this machine's own runner keeps its data, to find out that one runs (features/fleet.md#the-service) and what the service has switched on. Cortex: this computer's runner's data dir |
 | `brandEnv("LOCAL_RUNNER")` | `on` with `local` sign-in, else `off` | Cortex only: whether it starts this computer's runner (features/cortex.md#this-computers-runner) |
 | `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, `caddy` or `tailscale`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
 | `brandEnv("BUCKET")`, `brandEnv("BUCKET_…")` | none | Cortex only: the S3 bucket. Litestream copies the database to it, and the server the pasted images ([the image](features/cortex.md#the-image)) |
@@ -147,10 +142,6 @@ A board has a path for other computers, `GET /fleet/connect`, where a machine op
 Any peer and Host may ask, an Origin is refused, and it needs a machine's credential as `Authorization: Bearer`, from
 loopback too. A machine without one swaps a short code for it at `/fleet/join`, the only other path open to them
 ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
-
-On a board that hosts a runner, a request the guard let through that names a task the runner holds (a tool call on
-`/mcp`, or `/api/tasks/:ref` without an Origin) is sent on to the runner over loopback, where its own guard checks
-it again (`http/hostedForward.ts`, [ADR 0017](decisions/0017-board-hosts-a-runner.md)).
 
 A runner's machine API, `/fleet/*` and the three routes kept under `/machine/*`, is what a board on another machine calls
 ([ADR 0015](decisions/0015-machine-api-auth.md), [Fleet](features/fleet.md#the-machine-api)). A server with several boards

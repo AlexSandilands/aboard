@@ -22,13 +22,12 @@ import {
   type TaskLink,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import { hostedRunnerHome, type Config } from "../config.ts";
+import type { Config } from "../config.ts";
 import { readInstanceId } from "../instance.ts";
 import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
-import type { HostedRunner } from "../hostedRunner.ts";
 import { machinesOf } from "../http/routes/devices.ts";
 import { CLOUD_MACHINE_NAME } from "../integrations/cloudBackup.ts";
 import { defaultRunGit } from "../integrations/backup.ts";
@@ -88,8 +87,6 @@ export interface BoardHostDeps {
   app(ctx: BoardContext): BoardFetch;
   /** The app of an address whose board can't be read: what it answers says `why`. */
   closedApp(host: BoardHost, board: { id: string; why: string }): BoardFetch;
-  /** The runner this server hosts, which every board shows and hands calls to. */
-  hostedRunner?: () => HostedRunner | undefined;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
   ownRunner?: () => string | null;
 }
@@ -109,8 +106,6 @@ export interface BoardHost extends Boards {
   contexts: () => BoardContext[];
   /** A board's view of the server, also for one that isn't open. */
   scope(id: string): BoardScope;
-  /** Gives every board the runner this server hosts, which is made after them. */
-  withHostedRunner(): void;
   /** Starts every board's own work, once the server listens on its port. */
   start: () => void;
   close: () => void;
@@ -371,26 +366,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     throw new Error(`Its database isn't there: ${path}`);
   };
 
-  const showHostedRunner = (ctx: BoardContext): boolean => {
-    const hosted = deps.hostedRunner?.();
-    if (!hosted) return false;
-    ctx.hostedRunner = hosted;
-    // Nothing is published when a setting changes; the runner's copy of the T3 token follows the default board's from here.
-    const { settings } = ctx.services;
-    const update = settings.update.bind(settings);
-    settings.update = (input) => {
-      const result = update(input);
-      if (input.t3Token !== undefined) hosted.syncT3Token();
-      return result;
-    };
-    const setT3Access = settings.setT3Access.bind(settings);
-    settings.setT3Access = (access) => {
-      setT3Access(access);
-      hosted.syncT3Token();
-    };
-    return true;
-  };
-
   const open = (record: BoardRecord): Runtime => {
     const boards = boardConfig(config, record);
     let ctx: BoardContext | null = null;
@@ -401,7 +376,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (record.archivedAt !== null) ctx.db.exec("PRAGMA query_only = ON");
       // Machines added or removed while it was archived, couldn't be opened or wasn't made yet.
       else machines.follow({ id: record.id, ctx });
-      showHostedRunner(ctx);
       return { id: record.id, ctx, error: null, fetch: deps.app(ctx), stop: null };
     } catch (cause) {
       ctx?.db.close();
@@ -831,12 +805,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       for (const { ctx } of runtimes.values()) ctx?.integrations.fleet.credentialRevoked(deviceId);
     },
 
-    withHostedRunner() {
-      for (const runtime of runtimes.values()) {
-        if (!runtime.ctx || !showHostedRunner(runtime.ctx)) continue;
-        runtime.fetch = deps.app(runtime.ctx);
-      }
-    },
     start() {
       started = true;
       for (const runtime of runtimes.values()) start(runtime);
@@ -885,13 +853,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const now = () => overrides?.now?.() ?? new Date();
   let sweepTimer: NodeJS.Timeout | undefined;
-  // The board's own runner and the computer's background service: the machines its folders are on.
+  // The computer's runner (its background service's, or Cortex's): the machine its folders are on.
   const runners =
     overrides?.moveRunners ??
-    (() =>
-      [hostedRunnerHome(config), config.otherRunnerHome].flatMap((home) =>
-        home && !inMemory ? (readInstanceId(home) ?? []) : [],
-      ));
+    (() => [config.otherRunnerHome].flatMap((home) => (home && !inMemory ? (readInstanceId(home) ?? []) : [])));
   host.moves =
     config.role === "cortex"
       ? {
@@ -921,7 +886,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       log,
       now,
       port: () => config.port,
-      ownRunner: () => (inMemory ? null : readInstanceId(hostedRunnerHome(config))),
+      // The runner a board could host in its own process until it was removed (ADR 0041), whose data stays in its
+      // folder: this computer, which the migration has nothing to do for.
+      ownRunner: () => (inMemory ? null : readInstanceId(join(config.homeDir, "runner"))),
       runners,
     });
   }

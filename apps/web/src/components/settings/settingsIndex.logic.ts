@@ -783,24 +783,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Let this board run tasks on the computer this app runs on, with its runner. The app asks you first.",
     ["desktop app", "this computer", "runner", "join", "cortex", "laptop"],
   ),
-  draft(
-    "integrations.fleet.runner",
-    "Let other machines run tasks here",
-    "Another board pairs with this machine and runs its tasks here, beside this board's own. Its tasks never appear on this board.",
-    ["runner", "this machine", "laptop", "another board", "host", "run tasks here", "pair"],
-  ),
-  draft(
-    "integrations.fleet.runner-tailscale",
-    "Reachable over Tailscale",
-    "Also answer on this machine's network addresses, for a board that reaches it over Tailscale.",
-    ["tailscale", "tailnet", "network", "listen", "bind"],
-  ),
-  draft(
-    "integrations.fleet.runner-pairing",
-    "Pair a board",
-    "Make a one-time code for the board that will run tasks on this machine, or unpair the one it works for.",
-    ["pairing code", "pair", "unpair", "another board", "code"],
-  ),
   // Integrations › Devices (only in the cloud)
   draft(
     "integrations.devices.sign-in",

@@ -293,7 +293,7 @@ describe("the owner's devices", () => {
 
     const res = await here.request(SIGN_OUT_OTHERS_PATH, { method: "POST" });
     expect(await res.json()).toEqual({ signedOut: 2 });
-    h.bus.publish({ type: "runner.changed" });
+    h.bus.publish({ type: "fleet.changed" });
     expect((await reader.read()).done).toBe(true);
     expect((await here.request("/api/board")).status).toBe(200);
     for (const browser of [there, elsewhere]) expect((await browser.request("/api/board")).status).toBe(401);

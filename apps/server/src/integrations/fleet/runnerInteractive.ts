@@ -53,7 +53,6 @@ export interface RunnerInteractive {
   t3Status(): MachineT3Status;
   /**
    * Connects this machine's T3 Code from a pairing link or token the board passed on (`POST /fleet/t3/connect`).
-   * Refused on a runner a board hosts, which takes that board's connection.
    */
   connectT3(request: unknown): Promise<ConnectMachineT3Result>;
   session(request: unknown): Promise<MachineSessionResult>;
@@ -125,8 +124,6 @@ export function createRunnerInteractive(deps: {
     | "status"
     | "connect"
   >;
-  /** Set on a runner a board hosts: it uses that board's T3 Code connection, which overwrites its own. */
-  hosted?: boolean;
   runGit: RunGit;
   /** Where this runner keeps worktrees; sessions' go in its `sessions` folder, as on a board. */
   worktreesDir: string;
@@ -253,13 +250,6 @@ export function createRunnerInteractive(deps: {
 
     async connectT3(raw) {
       const { value } = ConnectMachineT3Input.parse(raw);
-      if (deps.hosted) {
-        const name = deps.machine().name;
-        throw new AppError(
-          "CONFLICT",
-          `${name} runs tasks inside ${BRAND.name} there, which shares its T3 Code connection: connect T3 Code in ${BRAND.name}'s Settings on ${name}.`,
-        );
-      }
       let result: Awaited<ReturnType<typeof deps.t3.connect>>;
       try {
         result = await deps.t3.connect(value);

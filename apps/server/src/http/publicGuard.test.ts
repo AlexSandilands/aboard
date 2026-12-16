@@ -580,10 +580,10 @@ describe("live updates of a cloud server", () => {
     const res = await h.request("/events", { headers: { authorization: `Bearer ${token}` } });
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
     expect((await reader.read()).value).toContain("ready");
-    h.bus.publish({ type: "runner.changed" } satisfies BoardEvent);
-    expect((await reader.read()).value).toContain("runner.changed");
+    h.bus.publish({ type: "fleet.changed" } satisfies BoardEvent);
+    expect((await reader.read()).value).toContain("fleet.changed");
     h.services.devices.revoke(device.id);
-    h.bus.publish({ type: "runner.changed" } satisfies BoardEvent);
+    h.bus.publish({ type: "fleet.changed" } satisfies BoardEvent);
     expect((await reader.read()).done).toBe(true);
   });
 });

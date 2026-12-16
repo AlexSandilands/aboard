@@ -19,7 +19,6 @@ import type { CallTool } from "../integrations/fleet/sync.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { machineRequester } from "../services/holds.ts";
 import {
-  HOSTED_RUNNER_INSTRUCTIONS,
   PASS_THROUGH_INSTRUCTIONS,
   RUNNER_INSTRUCTIONS,
   RUNNER_READ_TOOLS,
@@ -108,9 +107,7 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
       : RUNNER_INSTRUCTIONS
     : cortex
       ? CORTEX_INSTRUCTIONS
-      : ctx.hostedRunner?.running()
-        ? HOSTED_RUNNER_INSTRUCTIONS
-        : "";
+      : "";
   const boards = reachesSeveralBoards(ctx, request);
   // The assistant the owner talks to is told only what it can do (ADR 0035).
   const connector = cortex && isConnector();
@@ -244,8 +241,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
  */
 export function registerMcp(app: Hono, ctx: AppContext): void {
   app.post("/mcp", async (c) => {
-    // A call about a task this machine holds for another board is that board's runner's (hostedRunner.ts).
-    // On an address without a board, one about another board's task is that board's.
+    // On an address without a board, a call about another board's task is that board's.
     const elsewhere = await routeCall(ctx, c.req.raw, c.env);
     if (elsewhere) return elsewhere;
     const server = createMcpServer(ctx, c.req.raw);

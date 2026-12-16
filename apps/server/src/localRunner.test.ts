@@ -83,8 +83,8 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     const descriptor = (await (await fetch(`${runner.url}${FLEET_DESCRIPTOR_PATH}`)).json()) as MachineDescriptor;
     expect(descriptor).toMatchObject({ role: "runner", updatesWithApp: true });
     expect(descriptor.capabilities).toContain("checkouts");
-    // So it isn't taken for a board's own runner, which clones its projects and uses that board's T3 Code: each
-    // project's folder there is the user's to choose, once it has said which it has.
+    // So it isn't taken for a board's own runner of an older version, which cloned its projects and used that board's
+    // T3 Code: each project's folder there is the user's to choose, once it has said which it has.
     expect(machine.clonesProjects).toBe(false);
     expect(cortex.ctx.integrations.fleet.clonesProjects(machine.id)).toBe(false);
     await until(() =>

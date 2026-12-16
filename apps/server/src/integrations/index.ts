@@ -164,9 +164,7 @@ export interface IntegrationDeps {
         | "webDist"
         | "role"
         | "releaseUrl"
-        | "hostedBy"
         | "insideCortex"
-        | "besideServer"
         | "boardHome"
         | "signIn"
         | "bind"
@@ -389,8 +387,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.openSocket ? { openSocket: overrides.openSocket } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
     ...(isRunner ? { always: true, machine: thisMachine } : {}),
-    // A board's own runner keeps its own clones and offers no Add (fleet.md#its-project-in-t3-code).
-    ...(isRunner && !deps.config.hostedBy
+    ...(isRunner
       ? {
           // Built with the runner host below; only called once a launch is under way.
           findProject: (project: Project, projects: readonly T3ShellProject[]) =>
@@ -655,7 +652,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
     host: overrides.terminalHost ?? systemTerminalHost,
     userHome: deps.config.userHome,
-    // Only a board's own T3 Code: a runner's profiles are on its machine, and a hosted runner shares this one's.
+    // Only a board's own T3 Code: a runner's profiles are on its machine.
     ...(isRunner ? {} : { t3Home: deps.config.t3Home }),
     t3Status: () => t3.status(),
     t3Refresh: () => t3.test(),
@@ -713,18 +710,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     t3: ownT3,
     status: () => runnerHost.interactive.t3Status(),
-    hosted: Boolean(deps.config.hostedBy),
-    // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
-    ...(deps.config.hostedBy
-      ? {}
-      : {
-          agentMcp: async () => {
-            // Beside a board, the machine's agents have one address for both: the board passes their calls on too.
-            const own = await agentMcpBlocker(() => providers.current());
-            const board = own === null ? null : runnerHost.localBoard();
-            return board ? board.agentMcp() : own;
-          },
-        }),
+    agentMcp: () => agentMcpBlocker(() => providers.current()),
   });
   // On a runner, every run goes through this, whoever started it (fleet.md#work-on-the-machine).
   /** Whether a thread is in this computer's own T3 Code. */
@@ -1063,13 +1049,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         .workingCopies.boardProjects()
         // A project with no repository has nothing to push.
         .filter(({ remoteUrl }) => remoteUrl !== null)
-        // A normal runner's projects push from the folder the user chose (ADR 0019): none yet reads as not set up,
-        // not as the clone it made by itself before. A board's own runner still pushes from its clones.
-        .map(({ boardId, project, checkout }) => ({
-          projectId: boardId,
-          title: project.title,
-          dir: deps.config.hostedBy ? project.workspaceRoot : checkout,
-        })),
+        // A runner's projects push from the folder the user chose (ADR 0019): none yet reads as not set up, not as the
+        // clone it made by itself before.
+        .map(({ boardId, project, checkout }) => ({ projectId: boardId, title: project.title, dir: checkout })),
   });
   const runnerReadiness = createReadinessDetector(
     {
@@ -1095,7 +1077,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       localBoard = board;
     },
     localBoards: async () => {
-      const here = deps.config.besideServer?.() ?? runnerHost.localBoard()?.boards ?? null;
+      const here = runnerHost.localBoard()?.boards ?? null;
       if (here) return boardsHere(here);
       // The desktop app's, which runs its own server: the service's local server waits while it does.
       const other = deps.config.boardHome ? await runningServer(deps.config.boardHome) : null;
@@ -1142,7 +1124,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         }),
         ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
       ],
-      ...(deps.config.hostedBy ? { clones: checkouts } : {}),
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
@@ -1156,7 +1137,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       createSelfUpdater({
         // The restart takes the board beside it down too, and every store's work.
         runsInFlight: () => machineWorkInFlight() + (localBoard()?.workInFlight() ?? 0),
-        ...(deps.config.hostedBy || deps.config.insideCortex ? { withApp: true } : {}),
+        ...(deps.config.insideCortex ? { withApp: true } : {}),
         restart: () => restartRunner?.(),
         ...(overrides.log ? { log: overrides.log } : {}),
         ...overrides.runnerHost?.update,
@@ -1187,9 +1168,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       },
       // A store of another board on this machine (ADR 0038) gives its sessions its own address.
       mcpUrl: () => boardMcpUrl(deps.config),
-      // The desktop app's server has a token, and the runner it hosts has the same.
+      // The desktop app's server has a token, and so does a runner beside it.
       mcpToken: () => deps.config.token ?? null,
-      ...(deps.config.hostedBy ? { hosted: true } : {}),
       ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     }),
   };
@@ -1465,7 +1445,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           .services()
           .sail.status()
           .active.filter((run) => !run.machine).length,
-      agentMcp: () => agentMcpBlocker(() => providers.current()),
     }),
     providers: (refresh, parts) => providers.status(refresh, parts),
     repairT3AntigravityLink: (input) => providers.repairT3AntigravityLink(input),

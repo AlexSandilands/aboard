@@ -124,7 +124,7 @@ deleted board's own database never is.
 
 ### What is done once
 
-The hosted runner, the installed skills, the sweep of temp folders, the price list, the process's clock and the
+The installed skills, the sweep of temp folders, the price list, the process's clock and the
 limits on wrong join codes and failed sign-ins are the server's. The stall monitor is one board's, and another takes over
 when that one is archived (`integrations/loopMonitor.ts`). `agentHold` counts the agents at work on every board against each board's own limit, as they share a computer.
 A change of time zone starts the schedules (recurring tasks and the digest) of every board again (`boards/zone.ts`); a

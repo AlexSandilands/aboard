@@ -2606,8 +2606,8 @@ they can reopen ([Edits](#acp-edits)).
   `sweepStaleAcpDirs` (`acp/driver.ts`, called from `startServer`) removes the ones whose process is gone. That also
   clears a sandbox that was killed rather than stopped. Folders of a live process (another board, a sandbox, this
   one) are kept, as are older ones without an id and anything that isn't a folder at the top level; links inside a
-  `--gemini-dir` are removed without being followed into the user's own `~/.gemini`. A hosted runner leaves the
-  sweep to the board it runs in. Tests pass `acpTempDir: null` (`withoutProcesses()`) so a server starting in a test
+  `--gemini-dir` are removed without being followed into the user's own `~/.gemini`. Cortex runs no agents and
+  doesn't sweep; the runner inside it does. Tests pass `acpTempDir: null` (`withoutProcesses()`) so a server starting in a test
   never scans the real temp folder.
 - **The session.** `initialize`, then `session/new` with the run's `/mcp/run` server (`{type: "http", name, url,
   headers: [Authorization: Bearer <token>]}`; never in argv or the environment) and the driver's instructions in

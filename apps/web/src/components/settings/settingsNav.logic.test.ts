@@ -282,7 +282,6 @@ describe("rowIsShown", () => {
     ];
     expect(rows.filter((id) => rowIsShown(id, false))).toEqual([rows[0], rows[2], rows[3]]);
     expect(rows.filter((id) => rowIsShown(id, true))).toEqual([rows[1], rows[3]]);
-    expect(rowIsShown("integrations.fleet.runner-pairing", true)).toBe(false);
     expect(rowIsShown("project.overrides.reviewer", true)).toBe(false);
     expect(rowIsShown("tasks.new-tasks.import-budget", true)).toBe(false);
     expect(rowIsShown("project.overrides.plan-skill", true)).toBe(true);

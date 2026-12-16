@@ -1,6 +1,6 @@
 import { dirname, isAbsolute } from "node:path";
 import { taskLabel } from "@repo/contracts";
-import type { CallNames } from "../hostedRunner.ts";
+import type { CallNames } from "../http/toolCall.ts";
 import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import type { Services } from "../services/types.ts";
 

@@ -151,8 +151,8 @@ export function migrate(db: Db, upTo?: string): void {
 const FOREIGN_KEYS_OFF = "-- migrate: foreign_keys off";
 
 /**
- * How deep each database is in nested transactions. Per database: a board hosting a runner has two in one process
- * (hostedRunner.ts), and a write to one must never think it is inside the other's transaction.
+ * How deep each database is in nested transactions. Per database: Cortex and its runner have several in one process
+ * (localRunner.ts), and a write to one must never think it is inside another's transaction.
  */
 const depths = new WeakMap<Db, number>();
 

@@ -419,7 +419,7 @@ describe("a connected machine", () => {
     const { fleet, connectByCode, net, reasonOf } = setup({ releaseUrl: "http://releases.test" });
     const id = (await connectByCode()).machine!.id;
     const asked = () => net.sent.some((s) => s.path === FLEET_UPDATE_PATH);
-    // A board's own runner (hostedRunner.ts) on an older protocol: the app it is part of updates it.
+    // A board's own runner of an older version (the hosted runner #401 removed): the app it is part of updates it.
     net.descriptor = (d) => ({
       ...d,
       version: "0.0.0-old",

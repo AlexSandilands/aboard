@@ -106,10 +106,9 @@ last 40 lines in a dialog.
 An unexpected exit after startup shows an error and quits the app, unless a Cortex board is on screen
 ([Boards on a Cortex](#boards-on-a-cortex)): the app then stays open, and the tray offers to start the server again.
 
-The same process runs the runner that lets another board run tasks on this machine, when Settings turns it on
-([Fleet](fleet.md#a-board-that-is-also-a-runner)): it is part of the app, starts and stops with
-its server (Restart server restarts both), and updates when the app does. A board elsewhere never updates it. On a machine
-with a runner of its own, the app's server never starts a second ([Fleet](fleet.md#a-board-that-is-also-a-runner)).
+A board server runs no runner of its own: one that ran tasks for another board went in #401
+([Fleet](fleet.md#a-board-that-was-also-a-runner)). This computer's runner is the one inside its Cortex, or the one the
+app or the background service runs for a Cortex elsewhere ([Where the server runs](#where-the-server-runs)).
 
 ### Window and tray
 
@@ -117,11 +116,7 @@ with a runner of its own, the app's server never starts a second ([Fleet](fleet.
   an owned server first.
 - The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (the `/mcp` of
   the server on screen: this computer's with `?token=` when set; for Cortex its address only, as an agent there needs a
-  credential of its own), **Run tasks for another board…** (with the old board kept only; shows the
-  window at Settings' "Let other machines run tasks here", where the pairing code is made: `openSettingsAt`, which
-  sends the page the same message a click on one of the shell's own notifications does, after switching to this
-  computer's board when a Cortex board or one of the app's own pages is on screen, as only its Settings has the row),
-  **Where the server runs…** ([the first run](#where-the-server-runs)), **Tray icon**, **Start at login**
+  credential of its own), **Where the server runs…** ([the first run](#where-the-server-runs)), **Tray icon**, **Start at login**
   (packaged only; starts hidden), **Check for updates automatically**, the update item ([updates](#updates)),
   **Restart server**, Quit. Every item has an icon. On Linux Start at login is a
   plain item whose icon is a ticked or empty square, because Qt menus put a real checkbox in a column left of the
@@ -257,10 +252,9 @@ desktop app new enough to have its two bridge methods. It makes this computer a 
    (`useThisComputer`). The app accepts it only from the Cortex page on screen.
 2. The app asks in a native dialog that names the Cortex ("Let cortex.example.com run tasks on this computer?"), Cancel
    the default. A page can't answer it, and one dialog shows at a time.
-3. On yes, it posts the code and the app's saved Cortex address (never one the page gives) to this computer's server,
-   `POST /api/runner/join` ([Fleet](fleet.md#a-board-that-is-also-a-runner)). That joins the runner this computer has:
-   the background service's where it runs, else the one in the app's own server, switched on (and off again if the join
-   fails). Windows has only the latter.
+3. On yes, it joins this computer's runner (`ownRunner.ts`) to the app's saved Cortex address (never one the page
+   gives) with the code. With the old board kept, this computer has no runner, and the row says to move its boards into
+   Cortex first (`BOARD_HAS_NO_RUNNER`).
 
 The row says where this computer stands (`thisComputerView`): not one of the board's machines yet; joining, until the
 Fleet lists it; running tasks for this board, as its name (or not connected, and why); running tasks for another board,

@@ -671,7 +671,6 @@ describe("moving back", () => {
     const service: ServiceParts = {
       runner: () => null,
       server: () => null,
-      runnerOn: () => null,
       cortexConfig: () => local(false),
       // As the supervisor does: the runner stops, and the Cortex starts on the copy with the runner inside it.
       switchToCortex: () => {
@@ -861,7 +860,6 @@ describe("moving the whole server to a joined machine", () => {
     const service: ServiceParts = {
       runner: () => null,
       server: () => null,
-      runnerOn: () => null,
       cortexConfig,
       // As the supervisor does: the service starts the Cortex on the copy.
       switchToCortex: () => {

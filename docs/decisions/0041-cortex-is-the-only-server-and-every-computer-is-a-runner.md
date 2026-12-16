@@ -109,7 +109,8 @@ With #397: the first run asks where the server runs, in the desktop app and as `
 Cortex runs in the app, as the background service's `cortex` part, or as `<id>-server --cortex`
 ([install](../guide/install.md), [desktop](../features/desktop.md#where-the-server-runs)). With #395: a runner of a
 Cortex passes its agents' calls through to it ([0042](0042-runners-pass-every-call-through-to-cortex.md)), though
-tasks handed to a machine still go there as copies until #405. The other follow-up tasks above are not built.
+tasks handed to a machine still go there as copies until #405. With #401 so far: the hosted runner (0017) is gone, with
+the Settings section that switched it on and the tray's item for it. The other follow-up tasks above are not built.
 
 With #394: the `passkey`, `tailscale` and `oidc` providers, `PUBLIC_URL`, the setup link and the passkeys on the
 Devices page ([Cortex](../features/cortex.md#sign-in-and-devices)).
@@ -140,7 +141,7 @@ then, and machine numbers (`#E7`) become board numbers that the old ones still f
   with it, and the image and the hosting guide set `BIND=public` or `PROXY`, which refuse it.
 - Code that tells the owner by a browser's cookie has to take the caller the guard let in as the owner as well
   (`deviceOf`), or `local` would lock the owner out of it.
-- Until #401 the board role and everything 0017 built still run, so a fix to the Fleet may have to hold in both.
+- Until #401 is done the board role still runs, so a fix to the Fleet may have to hold in both.
 - The passkey pages run a script, the only pages of the server's own that do. It is the server's (`script-src 'self'`,
   no package), so the rule that no one else's code runs where the owner signs in holds.
 - A passkey is bound to the public address's host name: moving Cortex to another address means adding passkeys again

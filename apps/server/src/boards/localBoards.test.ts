@@ -132,10 +132,15 @@ describe("the boards on a machine's computer", { timeout: 30_000 }, () => {
     );
   });
 
-  it("are those of the board server in the runner's own process, when there is one", async () => {
+  it("are those of the board server beside the runner in the machine's service, when there is one", async () => {
     const server = await start({});
     const beside = await start({});
-    const runner = await start({ role: "runner", besideServer: () => beside.boards });
+    const runner = await start({ role: "runner" });
+    runner.ctx.integrations.runnerHost.besideBoard(() => ({
+      instanceIds: [beside.ctx.instanceId],
+      workInFlight: () => 0,
+      boards: beside.boards,
+    }));
     await connect(server, runner);
     const machine = await until(() => {
       const [found] = machinesOn(server.ctx);

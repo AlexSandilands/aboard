@@ -36,8 +36,6 @@ import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
 import { registerFleetJoinRoutes } from "./http/routes/fleetJoin.ts";
 import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
 import { registerServerMoveHostingRoutes } from "./http/routes/serverMoveHosting.ts";
-import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
-import type { HostedRunner } from "./hostedRunner.ts";
 import type { Outward } from "./integrations/fleet/outward.ts";
 import type { ServerMoveHosting } from "./serverMoves/hosting.ts";
 import type { RunnerScope } from "./runner/types.ts";
@@ -52,14 +50,12 @@ export interface AppContext {
         | "demo"
         | "role"
         | "bind"
-        | "hostedBy"
         | "insideCortex"
         | "signIn"
         | "proxy"
         | "basePath"
         | "pagePath"
         | "boardRef"
-        | "besideBoards"
       >
     >;
   /** This server's identity (instance.ts), which the machine descriptor reports. */
@@ -67,8 +63,6 @@ export interface AppContext {
   bus: EventBus;
   services: Services;
   integrations: Integrations;
-  /** A board's: the runner it hosts for another board when the user lets other machines run tasks here. */
-  hostedRunner?: HostedRunner;
   /** A board's: the server it shares with others. None for a runner, or a test of one board. */
   server?: BoardScope;
   /** A runner's: the connection it opens to its board, when its user gave it one to connect to. */
@@ -202,8 +196,6 @@ export function createApp(ctx: AppContext): Hono {
   const app = guardedApp(by);
   registerSignIn(app, by);
   if (ctx.server) registerBoardRules(app, ctx.server);
-  // Before the routes: a task the hosted runner holds is the runner's to answer for.
-  if (ctx.hostedRunner) registerHostedRunnerForwarding(app, ctx.hostedRunner, ctx.services);
   if (ctx.config.role !== "runner") {
     if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
     if (ctx.server) registerProjectMoveRoutes(app, { config: ctx.config, server: ctx.server });

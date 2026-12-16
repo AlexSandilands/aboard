@@ -361,9 +361,6 @@ const ownRunner = createOwnRunner({
 /** Use this computer, for a Cortex page: the question is the app's own dialog, never the page's. */
 const thisComputer = createThisComputer({
   backend: () => (boardMode() ? null : ownRunner),
-  localUrl: () => (boardMode() ? (server?.url ?? null) : null),
-  localProblem: () => localProblem,
-  fetch: localFetch,
   cortexUrl: () => prefs.cortexUrl,
   async ask({ message, detail, confirm }) {
     const options: Electron.MessageBoxOptions = {
@@ -1127,7 +1124,6 @@ function showWindow(): void {
 /** Settings › Board › Desktop app's Cortex rows. */
 const CORTEX_SETTINGS_TARGET = "board.desktop.cortex";
 /** Settings › Integrations › Fleet's row for letting another board run tasks here, with its pairing code. */
-const RUNNER_SETTINGS_TARGET = "integrations.fleet.runner";
 /** How long a page that has just loaded gets to start listening before it is told where to go. */
 const PAGE_LISTENING_MS = 1_500;
 
@@ -1188,16 +1184,6 @@ function buildTrayMenu(): Menu {
         if (url) void clipboard.writeText(url);
       },
     },
-    ...(boardMode() && chosenSetup() === "board"
-      ? [
-          {
-            label: "Run tasks for another board…",
-            icon: menuIcon("server", dark),
-            enabled: server !== null,
-            click: () => openSettingsAt(RUNNER_SETTINGS_TARGET),
-          },
-        ]
-      : []),
     {
       label: "Where the server runs…",
       icon: menuIcon("server", dark),

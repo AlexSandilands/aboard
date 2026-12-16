@@ -214,7 +214,6 @@ describe("t3StateBlocker", () => {
 const blockerFor = (opts: {
   states: MachineT3Status["state"][];
   project?: "found" | "none" | "unreachable";
-  hosted?: boolean;
   agentMcp?: string | null;
 }) => {
   const s = createTestHarness().services;
@@ -238,7 +237,6 @@ const blockerFor = (opts: {
       },
     },
     status: () => ({ state: states[0]!, detail: null }),
-    ...(opts.hosted ? { hosted: true } : {}),
     ...(opts.agentMcp !== undefined
       ? {
           agentMcp: () => {
@@ -272,10 +270,6 @@ describe("createT3Blocker", () => {
   it("says when T3 Code has no project for the task's, and where to add it", async () => {
     expect(await blockerFor({ states: ["connected"], project: "none" }).blocker()).toBe(
       "its T3 Code has no project for App; add it under Settings › Fleet, in its Projects",
-    );
-    // A board's own runner shares that board's T3 Code: there is no Projects card to add it from.
-    expect(await blockerFor({ states: ["connected"], project: "none", hosted: true }).blocker()).toBe(
-      "its T3 Code has no project for App",
     );
     expect(await blockerFor({ states: ["connected"], project: "unreachable" }).blocker()).toBe(
       "its T3 Code couldn't say whether it has App (T3 Code is not running)",

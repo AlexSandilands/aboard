@@ -209,7 +209,7 @@ the machine does so once its runs have finished. **Update now** doesn't wait, wh
 - If an update fails, the machine stays on the version it had, the row says why, and **Try again** asks once more.
 - A machine that is _newer_ than the board is left alone. Update the board instead.
 - A runner you installed some other way than the two above can't update itself. Run the install command on it again.
-- A machine that [runs tasks inside its own app](#let-this-machine-run-another-boards-tasks) updates when that app
+- A machine that runs tasks inside its own app, the runner inside a Cortex, updates when that app
   does. If it falls behind, the row says so: update the app on that machine.
 
 ### Name and prefix
@@ -430,29 +430,12 @@ connected too. The machine you pick has to be connected, with the project set up
   Logbook in full: the steps it marked, its notes and its handover.
 - If Sail was turned off, turn it on to have laptop start, or start a session yourself.
 
-## Let this machine run another board's tasks
+## Use this computer for a board in the cloud
 
-A computer with its own board, a laptop say, can also be a machine another board runs tasks on, without installing
-anything else. Its own board and the other board's tasks stay apart: they never appear on its board.
-
-1. On this computer, open **Settings → Integrations → Fleet** and switch on **Let other machines run tasks here**
-   under **This machine**. In the desktop app, the tray's **Run tasks for another board…** opens it.
-2. If the other board reaches this computer over Tailscale, also switch on **Reachable over Tailscale**. Over SSH,
-   leave it off.
-3. Click **Make pairing code**. On the other board, choose **Add machine → By pairing code** and enter the address
-   and the code shown here.
-
-For a board in the cloud ([Cortex](hosting.md)), the desktop app does all of this in one click: show that board in the
-app and click **Use this computer** in its **Settings → Integrations → Fleet**
-([In the desktop app](hosting.md#in-the-desktop-app)).
-
-Once paired, the row says which board it works for and how many of its tasks it holds. **Unpair** ends it; the
-tasks it holds stay on this computer until that board takes them back. It works for one board at a time, and can't
-pair with its own.
-
-Agents on this computer use the same board address for both boards' tasks. The board passes on a call about the
-other board's task by itself. If both boards have a task with the same number, the call is refused and both tasks'
-ids are listed: the agent calls again with the one it means.
+For a board in the cloud ([Cortex](hosting.md)), the desktop app makes this computer one of its machines in one click:
+show that board in the app and click **Use this computer** in its **Settings → Integrations → Fleet**
+([In the desktop app](hosting.md#in-the-desktop-app)). An app that still runs a board of its own can't: move its boards
+into Cortex first.
 
 ## A board on a machine without the app
 

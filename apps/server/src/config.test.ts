@@ -38,11 +38,10 @@ describe("loadConfig", () => {
     expect(loadConfig(env({ [brandEnv("PORT")]: "5000" }), ["--runner"]).port).toBe(5000);
   });
 
-  it("is a cloud server that serves its web app, with no hosted runner or address beyond this machine", () => {
+  it("is a cloud server that serves its web app, with no address beyond this machine", () => {
     const config = loadConfig(env({ [brandEnv("ROLE")]: "cortex", [brandEnv("SIGN_IN")]: "stand-in" }));
     expect(config).toMatchObject({ role: "cortex", port: DEFAULT_CORTEX_PORT, bind: "loopback" });
     expect(config.webDist).not.toBeNull();
-    expect(config.hostedRunnerPort).toBeUndefined();
     expect(defaultHomeDir("cortex", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-cortex`));
   });
 

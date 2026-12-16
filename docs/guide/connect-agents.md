@@ -46,11 +46,7 @@ runs there:
 | --- | --- |
 | The computer running the board | `http://127.0.0.1:4317/mcp` |
 | Only the runner, installed over SSH or with the pairing-code command | `http://127.0.0.1:4318/mcp` |
-| The runner with [the service's local server](fleet.md#a-board-on-a-machine-without-the-app) on | `http://127.0.0.1:4317/mcp`, for both boards' tasks |
-| A computer with its own board and [**Let other machines run tasks here**](fleet.md#let-this-machine-run-another-boards-tasks) on | `http://127.0.0.1:4317/mcp`, for both boards' tasks |
-
-A computer with the desktop app needs that switch, not a separately installed runner. Its board passes calls about the
-other board's tasks to the runner, so agents there keep the address they have.
+| The runner with [the service's local server](fleet.md#a-board-on-a-machine-without-the-app) on | `http://127.0.0.1:4318/mcp` for the runner's tasks, `http://127.0.0.1:4317/mcp` for the local board's |
 
 On a machine with only the runner, run the [command for your agent](#add-the-server) there with 4318 in place of 4317:
 

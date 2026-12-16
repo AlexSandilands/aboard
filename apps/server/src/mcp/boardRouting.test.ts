@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOARDS_PATH, DEVICES_PATH, type ListedBoard } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { HostedRunner } from "../hostedRunner.ts";
 import type { Services } from "../services/types.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
@@ -303,23 +302,6 @@ describe("a server with several boards", TIMEOUT, () => {
     );
     expect((await tools(t.s, at)).map((listing) => listing.name)).not.toContain("list_boards");
     expect(await instructions(t.s, at)).not.toContain("several boards");
-  });
-
-  it("leaves the runner this server hosts out of a board's own address", async () => {
-    const t = await twoBoards();
-    // It sits beside every board.
-    const route = vi.fn<HostedRunner["route"]>(() => ({
-      to: "ambiguous",
-      message: "CONFLICT: The runner has a #1 too.",
-    }));
-    for (const { ctx } of t.s.host.readable())
-      ctx.hostedRunner = { running: () => true, route } as unknown as HostedRunner;
-    expect(await tool(t.s, "get_task", { task: "#1" }, `/b/${t.personal.id}/mcp`)).toContain("Buy milk");
-    expect(route).not.toHaveBeenCalled();
-    // At the server's own address the call may be about one of the runner's tasks.
-    expect(await tool(t.s, "get_task", { task: "#1", workspacePath: t.homeDir })).toBe(
-      "! CONFLICT: The runner has a #1 too.",
-    );
   });
 
   it("takes one call at a time, since each may be for another board", async () => {

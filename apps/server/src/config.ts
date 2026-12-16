@@ -14,7 +14,6 @@ import {
 } from "@repo/contracts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
-import type { Boards } from "./boards/types.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
 import { PROXIES, loadProxy, loadSignIn, publicOrigin, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
@@ -70,27 +69,13 @@ export interface Config {
   releaseUrl?: string | null;
   /** The last LiteLLM price list fetched, with its fetch time (integrations/modelPrices.ts). Not backed up. */
   modelPricesPath: string;
-  /**
-   * A board's: the port of the runner it hosts when the user lets other machines run tasks here
-   * (`brandEnv("RUNNER_PORT")`, else the runner's default; hostedRunner.ts).
-   */
-  hostedRunnerPort?: number;
-  /**
-   * A runner's: the instance id of the board it runs inside, in that board's process (hostedRunner.ts). Such a runner
-   * updates with the app, never at a board's request, and won't pair with the board hosting it.
-   */
-  hostedBy?: string | null;
-  /** With `hostedBy`: the instance ids of every board in that process, none of which it works for (ADR 0033). */
-  besideBoards?: () => readonly string[];
-  /** With `hostedBy`: the boards of the server it runs inside, which it reports to the server it works for (ADR 0038). */
-  besideServer?: () => Boards | null;
   /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
   basePath?: string;
   /** With `basePath`: what is in front of its pages, which is nothing for the first board. Asked each time: it is told apart once archived. */
   pagePath?: () => string;
   /** With `basePath`: how a prompt names this board; null while the server has no other (withBoardNote). */
   boardRef?: () => BoardRef | null;
-  /** A board's: the data dir of this machine's own runner. While one runs there, the board doesn't host another. */
+  /** A board's: the data dir of this machine's own runner, the machine its folders are on for a move to Cortex. */
   otherRunnerHome?: string;
   /**
    * A runner's: the data dir of this computer's board server (the desktop app's), whose boards it reports when that
@@ -213,7 +198,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     ...(localRunner === undefined ? {} : { localRunner }),
     ...(role === "board"
       ? {
-          hostedRunnerPort: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT),
           otherRunnerHome: env[brandEnv("RUNNER_HOME")] || defaultHomeDir("runner"),
         }
       : role === "runner"
@@ -330,41 +314,6 @@ export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): {
         ...localCortexEnv(shared, { home: runner.homeDir, port: runner.port }),
         ...signInFileEnv(runner.homeDir),
       }),
-  };
-}
-
-/** The data dir of the runner a board hosts: a folder of the board's own. */
-export const hostedRunnerHome = (board: Pick<Config, "homeDir">): string => join(board.homeDir, "runner");
-
-/**
- * The config of the runner a board hosts (hostedRunner.ts): the board's own, with the runner's data in a folder of the
- * board's data dir, so it shares no table, backup or worktree with the board, and the sandbox's throwaway board takes
- * its runner with it.
- */
-export function hostedRunnerConfig(
-  board: Config,
-  instanceIds: () => string[],
-  bind: ServerBind,
-  boards?: () => Boards | null,
-): Config {
-  const homeDir = hostedRunnerHome(board);
-  mkdirSync(homeDir, { recursive: true });
-  return {
-    ...board,
-    role: "runner",
-    port: board.hostedRunnerPort ?? DEFAULT_RUNNER_PORT,
-    bind,
-    homeDir,
-    dbPath: join(homeDir, "data.sqlite"),
-    webDist: null,
-    demo: false,
-    worktreesDir: join(homeDir, "worktrees"),
-    attachmentsDir: join(homeDir, "attachments"),
-    modelPricesPath: join(homeDir, "model-prices.json"),
-    hostedRunnerPort: undefined,
-    hostedBy: instanceIds()[0] ?? null,
-    besideBoards: instanceIds,
-    ...(boards ? { besideServer: boards } : {}),
   };
 }
 

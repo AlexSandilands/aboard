@@ -53,16 +53,13 @@ const NAMES: Record<ServicePart, string> = { runner: "runner", server: "local se
 // computer's runner itself, once the service's has stopped.
 const PARTS: readonly ServicePart[] = ["runner", "server", "cortex"];
 
-/** The runs stopping it would cut short: a board's own, and those of a runner it hosts or runs inside it. */
-const runsOf = ({ ctx, contexts, hostedRunner, localRunner }: RunningServer): number => {
+/** The runs stopping it would cut short: a board's own, and those of the runner it runs inside it. */
+const runsOf = ({ ctx, contexts, localRunner }: RunningServer): number => {
   if (ctx.config.role === "runner") return ctx.integrations.runnerHost.machineWorkInFlight();
   const inside = localRunner?.server()?.ctx.integrations.runnerHost.machineWorkInFlight() ?? 0;
   // Cortex runs nothing itself: what it starts runs on a runner.
   if (ctx.config.role === "cortex") return inside;
-  return (
-    contexts().reduce((sum, board) => sum + board.integrations.asLocalBoard().workInFlight(), 0) +
-    (hostedRunner?.own().runs ?? 0)
-  );
+  return contexts().reduce((sum, board) => sum + board.integrations.asLocalBoard().workInFlight(), 0);
 };
 
 /** Whether the service wants `part` running: the runner only while Cortex, which has one inside, is off. */
@@ -93,13 +90,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       writeSwitches(deps.runner.homeDir, { ...readFile(), cortex: true, server: false });
       void enqueue(check);
     },
-    runnerOn: () => {
-      // A runner inside Cortex holds the runner's port and data dir as the service's would: the local server hosts none.
-      if (switches?.cortex) return { problem: null };
-      if (!switches?.runner) return null;
-      const problem = running.runner ? null : said.runner;
-      return { problem: problem && problem[0]!.toUpperCase() + problem.slice(1) };
-    },
   };
 
   const say = (part: ServicePart, message: string) => {
@@ -117,26 +107,8 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
-  const hostedRuns = () => running.server?.hostedRunner?.own().runs ?? 0;
-
-  /**
-   * Makes way for the service's runner: the local server may be hosting one of its own, from while this one was off, and
-   * a machine has one. False while that one still has runs going.
-   */
-  async function hostedRunnerGone(part: "runner" | "cortex"): Promise<boolean> {
-    const hosted = running.server?.hostedRunner;
-    if (!hosted?.own().running) return true;
-    if (hostedRuns() > 0) {
-      say(part, `the ${NAMES[part]} starts when the runs of the runner the local server hosts have ended`);
-      return false;
-    }
-    await hosted.start();
-    return true;
-  }
-
   async function startPart(part: ServicePart): Promise<void> {
     if (Date.now() < retryAt[part]) return;
-    if (part !== "server" && !(await hostedRunnerGone(part))) return;
     // Its runner takes the service's place on the runner's data dir, which the service's leaves once its runs have ended.
     if (part === "cortex" && running.runner) {
       say("cortex", "the local Cortex starts when the runs of the service's runner have ended");
@@ -203,8 +175,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   async function check(): Promise<void> {
     if (closed) return;
-    const runnerNow = () => [running.runner, switches?.runner, switches?.cortex, said.runner];
-    const before = runnerNow();
     const was = switches;
     switches = readFile();
     for (const part of PARTS) {
@@ -215,12 +185,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       // Switched off before it could start: the next time starts at once.
       if (!on) retryAt[part] = 0;
       if (was && wanted(was, part) && !on && !running[part]) said[part] = null;
-    }
-    // The local server shows the runner beside it, and hosts one of its own only while that is switched off. One with runs
-    // still going is left to finish them.
-    const finishing = (standaloneRunner(switches) || switches.cortex) && hostedRuns() > 0;
-    if (!finishing && runnerNow().some((value, i) => value !== before[i])) {
-      await running.server?.hostedRunner?.start();
     }
   }
 

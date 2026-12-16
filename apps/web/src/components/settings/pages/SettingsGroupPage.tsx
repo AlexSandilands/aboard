@@ -21,7 +21,6 @@ import { BoardsSection } from "../boards/BoardsSection";
 import { MigrateSection } from "../boards/MigrateSection";
 import { MoveBoardSection } from "../boards/MoveBoardSection";
 import { DevicesSection } from "../devices/DevicesSection";
-import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
 import { FleetSection } from "../fleet/FleetSection";
 import { NeedsRunnerSection } from "../NeedsRunnerSection";
 import { MoveServerSection } from "../serverMove/MoveServerSection";
@@ -187,7 +186,6 @@ function IntegrationsContent() {
         </SettingsSubsection>
         <SettingsSubsection id="integrations.fleet">
           <FleetSection />
-          {inCloud ? null : <HostedRunnerSection />}
         </SettingsSubsection>
       </EditingControls>
       {/* The server's, so they work on an archived board too: it is restored here. */}

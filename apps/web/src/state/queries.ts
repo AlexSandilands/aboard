@@ -125,7 +125,6 @@ export const queryKeys = {
   digests: ["digests"] as const,
   suggestions: ["suggestions"] as const,
   fleet: ["fleet"] as const,
-  hostedRunner: ["hostedRunner"] as const,
   boards: ["boards"] as const,
   movePreview: (direction: string) => ["movePreview", direction] as const,
   currentMove: ["currentMove"] as const,
@@ -990,9 +989,6 @@ export function useBoardEvents() {
       // A board was made, renamed, archived, restored or deleted.
       if (event.type === "boards.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.boards });
-      }
-      if (event.type === "runner.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.hostedRunner });
       }
       // Added, removed or switched elsewhere (another window, the migration's detection pass): the list follows, and
       // detection runs again since a new CLI path or provider changes what it checks.

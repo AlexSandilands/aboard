@@ -61,8 +61,8 @@ export interface LoopMonitorOptions {
 }
 
 /**
- * The monitor running in this process. A board that hosts a runner starts a second server in its process; one monitor
- * covers both, since they share the thread (and the job labels), and so it does for a server's boards.
+ * The monitor running in this process. Cortex starts its runner as a second server in its process; one monitor covers
+ * both, since they share the thread (and the job labels), and so it does for a server's boards.
  */
 let running: LoopMonitor | null = null;
 /** Started while another ran, which the first of them takes over from: a board can be archived while the rest run. */

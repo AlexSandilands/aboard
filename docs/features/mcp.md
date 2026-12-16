@@ -297,9 +297,6 @@ where the prompt is sent (`integrations/t3.ts`, `sessionLaunch.ts`), copied (`fo
 (`get_handoff_prompt`), and only while there are several boards. A session on a connected machine goes without: it talks to
 that machine, which works for one board.
 
-A server that also runs another board's tasks ([ADR 0017](../decisions/0017-board-hosts-a-runner.md)) asks that runner
-first, at its own `/mcp` only and unless the call names a `board`. A board's own address never reaches the runner's tasks.
-
 A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md))
 with a store for each, and its agents keep one address: a tool call goes to the store of the task it names, else of its
 project or folder, and a number or folder two boards share is refused with both ids (`runner/route.ts`).

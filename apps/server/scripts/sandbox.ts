@@ -73,11 +73,6 @@ interface SandboxState {
    * with this computer's runner inside it, on `runnerPort`) or `stand-in` (`--stand-in`, a page to sign in at).
    */
   cortex?: { url: string; port: number; home: string; signIn?: "local" | "stand-in"; runnerPort?: number };
-  /**
-   * Where the board's own runner listens once Settings lets other machines run tasks here (hostedRunner.ts): a free
-   * port, never the user's 4318.
-   */
-  hostedRunnerPort?: number;
 }
 
 function fail(message: string): never {
@@ -457,8 +452,6 @@ async function start(argv: string[]): Promise<void> {
     cortex && !standIn
       ? await freePort([serverPort, webPort, ...[runnerPort, cortexPort].filter((p) => p !== null)])
       : null;
-  const others = [runnerPort, cortexPort, cortexRunnerPort].filter((port) => port !== null);
-  const hostedRunnerPort = live ? null : await freePort([serverPort, webPort, ...others]);
   const serverUrl = `http://127.0.0.1:${serverPort}`;
   const url = `http://127.0.0.1:${webPort}/`;
 
@@ -470,8 +463,8 @@ async function start(argv: string[]): Promise<void> {
   delete env[brandEnv("BOARD_HOME")];
   env[brandEnv("PORT")] = String(serverPort);
   env[brandEnv("WEB_PORT")] = String(webPort);
-  if (hostedRunnerPort !== null) env[brandEnv("RUNNER_PORT")] = String(hostedRunnerPort);
-  else delete env[brandEnv("RUNNER_PORT")];
+  // Each runner it starts is given a free port of its own, never the user's 4318.
+  delete env[brandEnv("RUNNER_PORT")];
 
   const children: ChildProcess[] = [];
   let stopping = false;
@@ -671,7 +664,6 @@ async function start(argv: string[]): Promise<void> {
           },
         }
       : {}),
-    ...(hostedRunnerPort !== null ? { hostedRunnerPort } : {}),
     url,
     serverPort,
     webPort,

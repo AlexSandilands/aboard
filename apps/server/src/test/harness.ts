@@ -107,8 +107,6 @@ export function createTestHarness(
     instanceId?: string;
     /** `runner` builds the app a remote machine runs, with the machine API. */
     role?: Config["role"];
-    /** A runner a board hosts: the board's instance id. */
-    hostedBy?: Config["hostedBy"];
     bind?: Config["bind"];
     /** A cloud server's sign-in, instead of the stand-in. */
     signIn?: SignInConfig;

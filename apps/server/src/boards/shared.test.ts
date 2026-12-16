@@ -337,13 +337,4 @@ describe("the agents of a computer", TIMEOUT, () => {
     personal!.sail.finish(run.id, { status: "succeeded", summary: "done" });
     expect(agentHold(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBeNull();
   });
-
-  it("have one record of the installed skills, and one switch for the hosted runner", async () => {
-    const s = await boardsServer();
-    await s.add("Personal");
-    const [main, personal] = s.host.contexts().map((ctx) => ctx.services.settings);
-    personal!.setHostedRunner({ enabled: true, bind: "private" });
-    expect(main!.hostedRunner()).toEqual({ enabled: true, bind: "private" });
-    personal!.setHostedRunner({ enabled: false, bind: "loopback" });
-  });
 });

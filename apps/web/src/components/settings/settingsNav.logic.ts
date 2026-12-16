@@ -440,7 +440,6 @@ const NOT_IN_CLOUD: ReadonlyArray<string> = [
   "agents.providers",
   "tasks.review",
   "integrations.terminal",
-  "integrations.fleet.runner",
   "integrations.boards.migrate",
   "board.data.backup-setup",
   "board.data.backup-local-only",

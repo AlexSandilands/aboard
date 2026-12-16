@@ -3,7 +3,6 @@ import type { RepoPrReviewsService } from "./repoPrReviews.ts";
 import type { TaskSessionsService } from "./taskSessions.ts";
 import type {
   FillTimeZoneResult,
-  HostedRunnerSetting,
   T3Access,
   AgentSessionSnapshot,
   AppSettings,
@@ -485,9 +484,6 @@ export interface SettingsService {
    */
   t3Access(): T3Access;
   setT3Access(access: T3Access): void;
-  /** "Let other machines run tasks here" (hostedRunner.ts); not part of AppSettings, and never backed up. */
-  hostedRunner(): HostedRunnerSetting;
-  setHostedRunner(value: HostedRunnerSetting): void;
   /** Whether an upgraded install still has providers to add from detection (providers.ts seedFromDetection). */
   providersSeedPending(): boolean;
   clearProvidersSeed(): void;

@@ -31,8 +31,6 @@ export interface PairOptions {
    * board at home, which is the same to everything above the connection.
    */
   boardRole?: "cortex";
-  /** The runner is a board's own (of this board's instance id), which clones projects by itself. */
-  runnerHostedBy?: string;
   /** Where the runner makes its worktrees, for tests that check what it removes. */
   runnerWorktreesDir?: string;
 }
@@ -71,7 +69,6 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   };
   const runner = createTestHarness({
     role: "runner",
-    ...(options.runnerHostedBy ? { hostedBy: options.runnerHostedBy } : {}),
     ...(options.runnerSessionDirs ? { sessionDirs: options.runnerSessionDirs } : {}),
     ...(options.runnerT3Home ? { t3Home: options.runnerT3Home } : {}),
     ...(options.runnerWorktreesDir ? { worktreesDir: options.runnerWorktreesDir } : {}),

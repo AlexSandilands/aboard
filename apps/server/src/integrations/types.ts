@@ -98,8 +98,6 @@ export interface LocalBoard {
   instanceIds: readonly string[];
   /** Runs going here that a restart of the service would cut short. */
   workInFlight(): number;
-  /** Why an agent on this machine couldn't reach the runner's tasks through that board's MCP; null when it can. */
-  agentMcp(): Promise<string | null>;
   /** Its boards, which the runner reports to the server it works for (ADR 0038). */
   boards: Boards | null;
 }
@@ -121,7 +119,7 @@ export interface RunnerHost {
   updater: SelfUpdater;
   /** How this runner asks its board something: carried back on the board's own polls. */
   bridge: BridgeChannel;
-  /** A hosted runner's own clones of the board's projects (a normal runner's are folders the user chose). */
+  /** Clones of the board's projects in the runner's data dir; a runner's projects are folders the user chose (ADR 0019). */
   checkouts: Checkouts;
   /** How a folder the user names here is checked before it becomes a project's checkout (ADR 0019). */
   folders: FolderRules;
@@ -152,7 +150,7 @@ export interface RunnerHost {
 /** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
 export interface Integrations {
   /** What a runner beside this board asks of it. */
-  asLocalBoard(): Pick<LocalBoard, "workInFlight" | "agentMcp">;
+  asLocalBoard(): Pick<LocalBoard, "workInFlight">;
   t3Status(): T3IntegrationStatus;
   /** Each git host kind's CLI and sign-in, as last read. */
   gitHostStatuses(): GitHostStatus[];

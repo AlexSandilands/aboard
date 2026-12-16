@@ -1,6 +1,5 @@
 import { hostname } from "node:os";
 import {
-  HostedRunnerSetting,
   T3Access,
   AGENT_HARNESSES,
   AgentHarness,
@@ -41,8 +40,6 @@ import { GENERAL_PROJECT_KEY } from "./projects.ts";
 import { applyTimeZone, keepingClock, storedTimeZone, TIME_ZONE_KEY } from "./timeZone.ts";
 import type { SettingsService } from "./types.ts";
 
-/** Whether this board hosts a runner for another board (hostedRunner.ts). This machine's, so never exported. */
-export const HOSTED_RUNNER_KEY = "hostedRunner";
 /** What the stored T3 token allows, known only when it came from a pairing link. This machine's, like the token. */
 const T3_ACCESS_KEY = "t3Access";
 /** When the time zone last moved the clock, an instant. It goes with the zone, so never exported either. */
@@ -557,11 +554,6 @@ export function createSettingsService(
         if (access === null) repos.settings.delete(T3_ACCESS_KEY);
         else repos.settings.set(T3_ACCESS_KEY, access);
       }),
-    hostedRunner: () =>
-      HostedRunnerSetting.catch({ enabled: false, bind: "loopback" }).parse(
-        server.settings.get(HOSTED_RUNNER_KEY) ?? {},
-      ),
-    setHostedRunner: (value) => server.write(() => server.settings.set(HOSTED_RUNNER_KEY, value)),
     providersSeedPending: () => repos.settings.all().get(PROVIDERS_DETECT_SEED_KEY) === true,
     clearProvidersSeed: () => core.write(() => repos.settings.delete(PROVIDERS_DETECT_SEED_KEY)),
   };

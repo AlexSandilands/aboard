@@ -33,7 +33,6 @@ import type { RunShell, ShellRequest } from "../shellCommand.ts";
 import { redact } from "../claudeTranscript.ts";
 import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
-import type { Checkouts } from "./checkouts.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 
@@ -112,12 +111,10 @@ export function createT3Blocker(deps: {
   t3: Pick<T3Integration, "test" | "projectFor">;
   /** This machine's T3 Code, as `/fleet/status` reports it. */
   status: () => MachineT3Status;
-  /** A board's own runner: it shares that board's T3 Code and has no Projects card to add a project from. */
-  hosted?: boolean;
   /**
    * Why an agent in a T3 Code thread here couldn't reach this runner's MCP server, or null when it can. The thread
    * gets only the servers the user's CLI config names, unlike a headless run, which is given this runner's; without
-   * one, it couldn't read its task. Left out on a board's own runner, whose board passes such calls on to it.
+   * one, it couldn't read its task.
    */
   agentMcp?: () => Promise<string | null>;
 }): (task: Pick<TaskSummary, "projectId">) => Promise<string | null> {
@@ -133,9 +130,7 @@ export function createT3Blocker(deps: {
       return `its T3 Code couldn't say whether it has ${project.title} (${messageOf(error)})`;
     }
     if (!found) {
-      return deps.hosted
-        ? `its T3 Code has no project for ${project.title}`
-        : `its T3 Code has no project for ${project.title}; add it under Settings › Fleet, in its Projects`;
+      return `its T3 Code has no project for ${project.title}; add it under Settings › Fleet, in its Projects`;
     }
     return deps.agentMcp ? deps.agentMcp() : null;
   };
@@ -159,8 +154,8 @@ export async function agentMcpBlocker(status: () => Promise<ProvidersStatus>): P
 /**
  * Whether a thread is in this machine's own T3 Code: one it started (or an agent linked here) names this machine,
  * which holds while its T3 Code is down (unless T3 Code now reports another environment: it was set up again); one
- * with no machine is in it when it is in the environment T3 Code reports now (a board's own runner shares that
- * board's T3 Code, whose threads name no machine).
+ * with no machine is in it when it is in the environment T3 Code reports now (a board's own runner, from before it was
+ * removed, shared that board's T3 Code, whose threads name no machine).
  */
 export const isOwnThread = (link: ThreadLinkOf, machineId: string, environmentId: string | null): boolean =>
   link.ref.machine
@@ -287,8 +282,6 @@ export function createRunnerWork(deps: {
   operations: readonly MachineOperation[];
   /** Where a machine-wide operation runs: the user's home folder. */
   home?: () => string;
-  /** A board's own runner, which clones projects itself; left out where the user chooses each folder (ADR 0019). */
-  clones?: Checkouts;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -459,36 +452,18 @@ export function createRunnerWork(deps: {
 
   /**
    * This machine's project for work a cloud server sent it with no held task (ADR 0032). One with a repository must be
-   * set up here first, or is null where this machine clones it itself; one without works in the folder the board keys it
-   * by here, or in a project of its own with no folder, as a task of it would.
+   * set up here first; one without works in the folder the board keys it by here, or in a project of its own with no
+   * folder, as a task of it would.
    */
-  const sentProject = (copied: MachineProjectJobRequest["project"]): Project | null => {
+  const sentProject = (copied: MachineProjectJobRequest["project"]): Project => {
     const { workingCopies } = deps.services();
     if (copied.remote === null) return workingCopies.folderProject(copied);
     const known = workingCopies.projectFor(copied);
     if (known?.workspaceRoot) return known;
-    if (deps.clones) return null;
     throw new AppError(
       "CONFLICT",
       `${copied.title} isn't set up on ${machineName()}, so nothing runs for it here: choose its folder under Settings › Fleet`,
     );
-  };
-
-  /** The project cloned here for the work, as a hand-over of one of its tasks would. */
-  const cloneOf = async (clones: Checkouts, copied: MachineProjectJobRequest["project"]): Promise<Project> => {
-    const startedAt = Date.now();
-    const folder = await clones.ensure(copied);
-    const { workingCopies, projects, runnerSail } = deps.services();
-    // Looked up after the clone: other work that waited for the same one may have made the project.
-    const known = workingCopies.projectFor(copied);
-    if (known?.workspaceRoot) return known;
-    const project = known
-      ? projects.update(known.id, { workspaceRoot: folder })
-      : workingCopies.adoptProject(copied, folder);
-    // New here, so it gets the board's Sail switches for it now.
-    runnerSail.reapply();
-    logInfo(log, "fleet", `${copied.title} is new here, at ${folder} (${elapsed(Date.now() - startedAt)})`);
-    return project;
   };
 
   const projectHandlers = (project: Project): Record<MachineProjectJobKind, JobHandler<MachineProjectJobRequest>> => {
@@ -547,12 +522,9 @@ export function createRunnerWork(deps: {
   const startInProject = (raw: unknown): MachineJobState => {
     const request = MachineProjectJobRequest.parse(raw);
     const project = sentProject(request.project);
-    // Cloned inside the job: it can take minutes, and the server waits only seconds for a job to start.
-    const handler: JobHandler<MachineProjectJobRequest> = async (job, update, signal) => {
-      const here = project ?? (await cloneOf(deps.clones!, request.project));
-      return projectHandlers(here)[request.kind](job, update, signal);
-    };
-    const { title } = project ?? request.project;
+    const handler: JobHandler<MachineProjectJobRequest> = (job, update, signal) =>
+      projectHandlers(project)[request.kind](job, update, signal);
+    const { title } = project;
     return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${title}`, handler));
   };
 

@@ -18,7 +18,7 @@ import type { MachinePairing } from "../services/fleetAuth.ts";
 import { ASK_WITHIN_MS, type CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { RunnerScope } from "./types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
-import { callNames, fromBrowser, toolCallOf } from "../http/hostedForward.ts";
+import { callNames, fromBrowser, toolCallOf } from "../http/toolCall.ts";
 
 // A runner's stores (ADR 0038): one per board of the server it works for. The first is the store it always had, in its data
 // dir, for the board it knows the server by; every other board's is in `boards/<board id>/`, and its calls come in under
@@ -69,7 +69,7 @@ const MACHINE_KEYS: ReadonlySet<string> = new Set(MACHINES_SETTINGS);
 
 /**
  * Keeps what is set on the machine the same in every store: its name, and how it reaches its T3 Code and terminals. The
- * first store is where it is set (Settings, `/fleet/t3/connect`, the hosted runner taking its board's token).
+ * first store is where it is set (Settings, `/fleet/t3/connect`).
  */
 function followMachineSettings(first: StoreContext, others: () => StoreContext[]): void {
   const { settings } = first.services;
