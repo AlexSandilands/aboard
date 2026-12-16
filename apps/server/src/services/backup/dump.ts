@@ -1,9 +1,11 @@
 import {
   BACKUP_FORMAT_VERSION,
   BRAND,
+  MIGRATION_TABLES,
   TASK_BUNDLE_TABLES,
   type BackupRow,
   type BoardDump,
+  type MigrationExtras,
   type TaskBundle,
 } from "@repo/contracts";
 import { readTransaction, schemaVersion, type Db } from "../../db/database.ts";
@@ -151,5 +153,26 @@ export function dumpBoard(db: Db): BoardDump {
       session_usage_cursor: cursors,
       session_usage_thread: threads,
     };
+  });
+}
+
+/**
+ * What a migration carries beside the dump (#399): the rows of `MIGRATION_TABLES` this schema has, and the settings
+ * named by `settings`, read in one transaction.
+ */
+export function dumpMigrationExtras(db: Db, settings: readonly string[]): MigrationExtras {
+  return readTransaction(db, () => {
+    const existing = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
+        (t) => t.name,
+      ),
+    );
+    const tables: MigrationExtras["tables"] = {};
+    for (const table of MIGRATION_TABLES) {
+      if (existing.has(table)) tables[table] = rowsOf(db, table, `SELECT * FROM ${table} ORDER BY rowid`);
+    }
+    const wanted = new Set(settings);
+    const rows = rowsOf(db, "settings", "SELECT * FROM settings ORDER BY key").filter((r) => wanted.has(String(r.key)));
+    return { tables, settings: rows };
   });
 }

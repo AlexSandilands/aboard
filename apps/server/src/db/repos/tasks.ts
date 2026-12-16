@@ -323,11 +323,23 @@ export function createTasksRepo(sql: Sql) {
     /**
      * The task a reference names by number (`#42`, `42`, `#E7`, `e7`), in the trash or not, or null when `ref` is no
      * number or names no task. `E27` may be `E` 27 or `E2` 7: the first that is a task wins, shortest prefix first.
+     * A machine's number (`#E7`) a migration into Cortex gave a board number to still finds that task.
      */
     byNumberRefAny(ref: string): TaskRecord | null {
-      for (const { prefix, number } of parseTaskNumberRef(ref)) {
+      const refs = parseTaskNumberRef(ref);
+      for (const { prefix, number } of refs) {
         const task = this.byNumberAny(number, prefix);
         if (task) return task;
+      }
+      for (const { prefix, number } of refs) {
+        if (!prefix) continue;
+        const row = sql.get<TaskRow>(
+          `SELECT * FROM tasks WHERE moved_from_json IS NOT NULL AND json_extract(moved_from_json, '$.sameBoard') = 1
+             AND json_extract(moved_from_json, '$.numberPrefix') = ? AND json_extract(moved_from_json, '$.number') = ?`,
+          prefix,
+          number,
+        );
+        if (row) return toRecord(row);
       }
       return null;
     },

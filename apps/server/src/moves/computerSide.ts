@@ -18,6 +18,7 @@ import {
   type BoardDump,
   type BoardMoveRefusal,
   type MoveDirection,
+  type MoveKind,
   type MoveManifest,
   type MovePreview,
   type MoveStage,
@@ -25,15 +26,17 @@ import {
   type StartedMove,
   type StartMoveInput,
 } from "@repo/contracts";
+import { THIS_COMPUTERS } from "../boards/copySettings.ts";
 import type { BoardHost } from "../boards/host.ts";
 import { migrationNames } from "../db/database.ts";
 import type { MoveRecord } from "../db/repos/moves.ts";
 import { AppError } from "../errors.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
+import { dumpMigrationExtras } from "../services/backup/dump.ts";
 import { upgradeDump } from "../services/backup/restore.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
-import { moveRefusals, refusalText, type MovingBoard } from "./checks.ts";
+import { held, moveRefusals, refusalText, type MovingBoard } from "./checks.ts";
 import { refusalsIn } from "./cortexSide.ts";
 import { fitForComputer } from "./fit.ts";
 import {
@@ -79,6 +82,10 @@ interface ComputerData {
   oldNote?: string | null;
   madeBoard?: { name: string; path: string } | null;
   dismissed?: boolean;
+  /** Absent before migrations: a `move`. */
+  kind?: MoveKind;
+  /** A migration's move: the migration it is one board of (migration.ts). */
+  migration?: string;
 }
 
 /** Cortex couldn't be reached, or failed for a while: the step is tried again later. */
@@ -131,6 +138,16 @@ export interface ComputerMoves {
   /** Settles once no move is being driven; for tests. */
   idle(): Promise<void>;
   close(): void;
+  /** A migration's move it made (migration.ts): drives it as any other. */
+  driveMove(id: string): void;
+  /** Told when a move ends: done, failed or cancelled. */
+  onOver: ((move: MoveRecord) => void) | null;
+  /** The repository each project's folder's `origin` names, for those with none stored. */
+  originsOf(
+    projects: ReadonlyArray<{ id: string; repository: string | null; folder: string | null }>,
+  ): Promise<Map<string, string>>;
+  /** Refuses a Cortex that can't take part: unreachable, not a Cortex, or too old or too new for this board. */
+  checkCortex(url: string, direction: MoveDirection): Promise<void>;
 }
 
 export function createComputerMoves(
@@ -172,6 +189,10 @@ export function createComputerMoves(
       updatedAt: now().toISOString(),
     };
     store.write(() => store.moves.put(next));
+    if (change.stage && isMoveOver(change.stage) && !isMoveOver(move.state as MoveStage)) {
+      // After this save's caller has carried on: a migration's next board starts from a clean stack.
+      queueMicrotask(() => service.onOver?.(recordOf(id)));
+    }
     return next;
   };
 
@@ -180,6 +201,7 @@ export function createComputerMoves(
     return {
       id: move.id,
       direction: move.direction,
+      kind: data.kind ?? "move",
       cortexUrl: data.cortexUrl,
       boardName: data.boardName,
       deleteOld: data.deleteOld,
@@ -284,13 +306,31 @@ export function createComputerMoves(
   }
 
   /** What stands in the way of the board leaving, with each folder's origin filled in as the move would. */
-  async function refusalsOf(ctx: MovingBoard, direction: MoveDirection): Promise<BoardMoveRefusal[]> {
-    if (direction !== "to-cortex") return moveRefusals(ctx, direction);
+  async function refusalsOf(
+    ctx: MovingBoard,
+    direction: MoveDirection,
+    kind: MoveKind = "move",
+  ): Promise<BoardMoveRefusal[]> {
+    if (direction !== "to-cortex" || kind === "migration") return moveRefusals(ctx, direction, { kind });
     const projects = ctx.services.projects.list({ includeArchived: true });
     const found = await origins(
       projects.map((p) => ({ id: p.id, repository: p.repository ?? null, folder: p.workspaceRoot ?? null })),
     );
     return moveRefusals(ctx, direction, { origins: found });
+  }
+
+  /**
+   * A migration takes the tasks machines hold back before it checks the board (#399): each is asked for, in turn, and
+   * one a run still works on stays held, which the check then names.
+   */
+  async function takeBackHeld(ctx: NonNullable<ReturnType<BoardHost["moving"]["contextOf"]>>): Promise<void> {
+    if (held(ctx).length === 0) return;
+    const rows = ctx.db.prepare("SELECT task_id FROM task_holds ORDER BY held_at").all() as Array<{ task_id: string }>;
+    for (const { task_id: taskId } of rows) {
+      await ctx.integrations.fleetSync.pullBack(taskId, {}, "migration").catch((error: unknown) => {
+        logInfo(log, "moves", `a held task wasn't given back for the migration: ${messageOf(error)}`);
+      });
+    }
   }
 
   async function sendBoard(move: MoveRecord): Promise<void> {
@@ -312,7 +352,11 @@ export function createComputerMoves(
       projects: dump.projects.map((p) => ({ ...p, repository: p.repository ?? found.get(String(p.id)) ?? null })),
     };
     const record = store.boards.get(boardId)!;
-    const { parts, bytes, sha256 } = dumpParts(filled);
+    // A migration carries the board's history a move leaves here, and each repository's folder as its checkout.
+    const migration = dataOf(move).kind === "migration";
+    const { parts, bytes, sha256 } = dumpParts(
+      migration ? { ...filled, migration: dumpMigrationExtras(ctx.db, THIS_COMPUTERS) } : filled,
+    );
     const attachmentsDir = host.moving.attachmentsDirOf(boardId);
     const manifest: MoveManifest = {
       board: { name: record.name, color: record.color },
@@ -321,6 +365,15 @@ export function createComputerMoves(
       parts: parts.length,
       images: boardImages(filled, attachmentsDir).images,
       runners: deps.runners(),
+      ...(migration
+        ? {
+            migration: {
+              checkouts: filled.projects.flatMap((p) =>
+                p.repository && p.workspace_root ? [{ projectId: String(p.id), folder: String(p.workspace_root) }] : [],
+              ),
+            },
+          }
+        : {}),
     };
     const missing = (await tried(() => json(move, movePath(move, "/manifest"), { json: manifest }))) as {
       parts: number[];
@@ -434,7 +487,8 @@ export function createComputerMoves(
           madeBoard,
           progress: null,
           error: null,
-          key: undefined,
+          // A migration still asks Cortex for the machines' join codes with it; the migration clears it once they joined.
+          key: data.kind === "migration" ? data.key : undefined,
         },
       });
     } else {
@@ -507,7 +561,9 @@ export function createComputerMoves(
       const boardId = move.boardId!;
       const ctx = host.moving.contextOf(boardId);
       if (!ctx) return fail(id, "The board can't be read, so it can't be moved");
-      const refusals = await refusalsOf(ctx, move.direction);
+      const kind = data.kind ?? "move";
+      if (kind === "migration") await takeBackHeld(ctx);
+      const refusals = await refusalsOf(ctx, move.direction, kind);
       if (refusals.length > 0) {
         await json(move, movePath(move, "/cancel"), { json: { why: "refused" } }).catch(() => undefined);
         return fail(id, "The board can't move now. Nothing changed.", refusals);
@@ -527,7 +583,7 @@ export function createComputerMoves(
       if (why) return abort(id, why);
       save(id, { stage: "archiving" });
       try {
-        await host.moving.leave(boardId, { to: data.cortexUrl, direction: move.direction });
+        await host.moving.leave(boardId, { to: data.cortexUrl, direction: move.direction, kind });
       } catch (error) {
         await json(move, movePath(move, "/cancel"), { json: { why: "refused" } }).catch(() => undefined);
         return fail(id, `The board can't move now: ${messageOf(error)}`, refusalsIn(error) ?? []);
@@ -768,7 +824,8 @@ export function createComputerMoves(
     },
 
     current() {
-      const move = store.moves.all("computer").find((m) => !dataOf(m).dismissed);
+      // A migration's moves are its screen's (migration.ts), not the move screen's.
+      const move = store.moves.all("computer").find((m) => !dataOf(m).dismissed && !dataOf(m).migration);
       return move ? viewOf(move) : null;
     },
     get: (id) => viewOf(recordOf(id)),
@@ -838,6 +895,13 @@ export function createComputerMoves(
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
     },
+
+    driveMove(id) {
+      void drive(id);
+    },
+    onOver: null,
+    originsOf: (projects) => origins(projects),
+    checkCortex: (url, direction) => checkCortex(url, direction),
   };
 
   /** Refuses a Cortex that can't take part: unreachable, not a Cortex, or too old or too new for this board. */

@@ -1,9 +1,11 @@
 import {
   normalizeWorkspaceKey,
   repositoryAddressOf,
+  TASK_BUNDLE_TABLES,
   TaskOrigin,
   type BackupRow,
   type BoardDump,
+  type MigrationExtras,
   type Requester,
 } from "@repo/contracts";
 
@@ -46,7 +48,15 @@ export function fitForCortex(
     folderMachine = null,
     by,
     at,
-  }: { origins: ReadonlyMap<string, string>; folderMachine?: string | null; by: Requester; at: string },
+    keepApprovals = false,
+  }: {
+    origins: ReadonlyMap<string, string>;
+    folderMachine?: string | null;
+    by: Requester;
+    at: string;
+    /** A migration: a task approved already keeps its approval as it was (#399). */
+    keepApprovals?: boolean;
+  },
 ): BoardDump {
   const projects = dump.projects.map((project) => {
     const id = String(project.id);
@@ -67,14 +77,17 @@ export function fitForCortex(
   const tasks = dump.tasks.map((bundle) => {
     const origin = originOf(bundle.task);
     const fromEmail = origin?.cameFrom === "email";
+    const kept = keepApprovals && typeof bundle.task.approval_json === "string" ? bundle.task.approval_json : null;
     const task: BackupRow = {
       ...bundle.task,
       run_on: null,
       origin_json: JSON.stringify(origin ?? { ...by, cameFrom: null }),
       // Sealed when the board opens: what was approved is the task as it arrived.
-      approval_json: fromEmail
-        ? null
-        : JSON.stringify({ how: "moved", by, at, content: null, place: null, drifted: false, begun: false }),
+      approval_json:
+        kept ??
+        (fromEmail
+          ? null
+          : JSON.stringify({ how: "moved", by, at, content: null, place: null, drifted: false, begun: false })),
     };
     return { ...bundle, task };
   });
@@ -114,4 +127,181 @@ export function fitForComputer(
   });
   const tasks = dump.tasks.map((bundle) => ({ ...bundle, task: { ...bundle.task, run_on: null } }));
   return { ...dump, projects, tasks };
+}
+
+// --- A migration (#399, docs/features/board-moves.md#migrating-into-cortex) ---
+
+export interface ProjectLike {
+  id: string;
+  title: string;
+  repository: string | null;
+  archived: boolean;
+  tasks: number;
+  createdAt: string;
+}
+
+/**
+ * The projects a migration combines: of each repository two or more projects share, the one the others' tasks go into
+ * (one that isn't archived, then the one with the most tasks, then the oldest), by the id of each of the others.
+ */
+export function combinedProjects(projects: readonly ProjectLike[]): Map<string, ProjectLike> {
+  const byRepository = new Map<string, ProjectLike[]>();
+  for (const project of projects) {
+    if (!project.repository) continue;
+    byRepository.set(project.repository, [...(byRepository.get(project.repository) ?? []), project]);
+  }
+  const into = new Map<string, ProjectLike>();
+  for (const group of byRepository.values()) {
+    if (group.length < 2) continue;
+    const [target, ...rest] = [...group].sort(
+      (a, b) =>
+        Number(a.archived) - Number(b.archived) ||
+        b.tasks - a.tasks ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
+    for (const project of rest) into.set(project.id, target!);
+  }
+  return into;
+}
+
+/** A dump's projects as `combinedProjects` reads them. */
+export function projectsOfDump(dump: BoardDump): ProjectLike[] {
+  const tasks = new Map<string, number>();
+  for (const { task } of dump.tasks) {
+    if (task.deleted_at != null) continue;
+    tasks.set(String(task.project_id), (tasks.get(String(task.project_id)) ?? 0) + 1);
+  }
+  return dump.projects.map((p) => ({
+    id: String(p.id),
+    title: String(p.title),
+    repository: p.repository ? String(p.repository) : null,
+    archived: p.archived_at != null,
+    tasks: tasks.get(String(p.id)) ?? 0,
+    createdAt: String(p.created_at ?? ""),
+  }));
+}
+
+/** Every row of a dump and its extras, by table, as references into them: changing a row changes it in place. */
+function everyRow(dump: BoardDump, extras: MigrationExtras): BackupRow[][] {
+  const tables: BackupRow[][] = [];
+  for (const [table, rows] of Object.entries(dump)) {
+    if (table !== "manifest" && table !== "tasks" && Array.isArray(rows)) tables.push(rows as BackupRow[]);
+  }
+  tables.push(dump.tasks.map((b) => b.task));
+  for (const table of TASK_BUNDLE_TABLES) tables.push(dump.tasks.flatMap((b) => b[table]));
+  for (const rows of Object.values(extras.tables)) if (rows) tables.push(rows);
+  tables.push(extras.settings);
+  return tables;
+}
+
+/** The rows without those whose key a row before them has. */
+const firstOfEachKey = (rows: readonly BackupRow[], key: (row: BackupRow) => string): BackupRow[] => {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const k = key(row);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+
+/** The dump's manifest counts again, after rows were taken out. */
+function recounted(dump: BoardDump): BoardDump {
+  const counts = { ...dump.manifest.counts };
+  for (const [table, rows] of Object.entries(dump)) {
+    if (table === "manifest" || table === "tasks" || !Array.isArray(rows)) continue;
+    if (table in counts) counts[table] = rows.length;
+  }
+  if ("tasks" in counts) counts.tasks = dump.tasks.length;
+  for (const table of TASK_BUNDLE_TABLES) {
+    if (table in counts) counts[table] = dump.tasks.reduce((n, b) => n + b[table].length, 0);
+  }
+  return { ...dump, manifest: { ...dump.manifest, counts } };
+}
+
+/**
+ * An old local board as a migration brings it into Cortex, before `fitForCortex`:
+ *
+ * - Projects of one repository are combined (`combinedProjects`): every row that names one of the others names the one
+ *   they go into, ids inside JSON included, and the others go. Cortex finds a project by its repository.
+ * - A task a machine numbered (`#E7`) gets the board's next free number, keeping the old one in `moved_from_json` with
+ *   `sameBoard`, so a reference to `#E7` still finds it.
+ * - Rows that name a machine of the old server lose its id; its name stays.
+ */
+export function fitMigration(
+  dump: BoardDump,
+  extras: MigrationExtras,
+  { board, at }: { board: string; at: string },
+): { dump: BoardDump; extras: MigrationExtras } {
+  // Copies, as rows are changed in place below.
+  const copy = structuredClone({ dump, extras });
+  let next = copy.dump;
+  const more = copy.extras;
+
+  const into = combinedProjects(projectsOfDump(next));
+  if (into.size > 0) {
+    const target = (id: BackupRow[string]): BackupRow[string] =>
+      typeof id === "string" ? (into.get(id)?.id ?? id) : (id ?? null);
+    const ids = [...into.keys()];
+    for (const rows of everyRow(next, more)) {
+      for (const row of rows) {
+        if ("project_id" in row) row.project_id = target(row.project_id ?? null);
+        if (row.scope_kind === "project") row.scope_id = target(row.scope_id ?? null);
+        for (const [column, value] of Object.entries(row)) {
+          if (!column.endsWith("_json") || typeof value !== "string") continue;
+          let changed = value;
+          for (const id of ids) if (changed.includes(id)) changed = changed.split(id).join(into.get(id)!.id);
+          row[column] = changed;
+        }
+      }
+    }
+    next = {
+      ...next,
+      projects: next.projects.filter((p) => !into.has(String(p.id))),
+      // A project's own switches win over those of the projects it takes in: the rows were all renamed to it above.
+      sail_settings: firstOfEachKey(
+        next.sail_settings,
+        (r) => `${String(r.scope_kind)}:${String(r.scope_id)}:${String(r.automation)}`,
+      ),
+    };
+    if (more.tables.sail_auto_pauses) {
+      more.tables.sail_auto_pauses = firstOfEachKey(
+        more.tables.sail_auto_pauses,
+        (r) => `${String(r.automation)}:${String(r.project_id)}`,
+      );
+    }
+  }
+
+  const numbered = next.tasks
+    .map((b) => b.task)
+    .filter((task) => typeof task.number_prefix === "string" && task.number_prefix !== "")
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || Number(a.number) - Number(b.number));
+  if (numbered.length > 0) {
+    const counterRow = next.counters.find((r) => r.name === "task_number");
+    const own = next.tasks.filter((b) => !b.task.number_prefix).map((b) => Number(b.task.number));
+    let counter = Math.max(Number(counterRow?.value ?? 0), 0, ...own);
+    for (const task of numbered) {
+      counter += 1;
+      task.moved_from_json = JSON.stringify({
+        board,
+        number: Number(task.number),
+        numberPrefix: String(task.number_prefix),
+        at,
+        sameBoard: true,
+      });
+      task.number = counter;
+      task.number_prefix = "";
+    }
+    if (counterRow) counterRow.value = counter;
+    else next = { ...next, counters: [...next.counters, { name: "task_number", value: counter }] };
+  }
+
+  for (const row of more.tables.sail_runs ?? []) {
+    for (const column of ["machine_id", "unreachable_machine_id", "sent_to_id"]) if (column in row) row[column] = null;
+  }
+  for (const row of more.tables.repo_pr_reviews ?? []) if ("machine_id" in row) row.machine_id = null;
+  for (const row of next.sail_custom) if ("machine_id" in row) row.machine_id = null;
+
+  return { dump: recounted(next), extras: more };
 }

@@ -17,6 +17,7 @@ import {
   typedBoardName,
   type ListedBoard,
   type MoveDirection,
+  type MoveKind,
   type MoveStage,
   type TaskLink,
 } from "@repo/contracts";
@@ -58,6 +59,7 @@ import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
 import type { ComputerMoves } from "../moves/computerSide.ts";
+import { createMigration, type Migration } from "../moves/migration.ts";
 import type { CortexMoves } from "../moves/cortexSide.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
 import { followZone } from "./zone.ts";
@@ -125,6 +127,8 @@ export interface BoardHost extends Boards {
 export interface BoardMoves {
   computer: ComputerMoves | null;
   cortex: CortexMoves | null;
+  /** A board server's migration of all its boards into a Cortex (#399), built on `computer`. */
+  migration: Migration | null;
 }
 
 /** The boards' side of a move (ADR 0037): a board built apart until it is whole, and one archived to leave. */
@@ -148,7 +152,7 @@ export interface MovingBoards {
    * Archives a board to leave this server, even the last one that runs, marked as moving to `to`. Throws CONFLICT,
    * naming what is in the way, while anything is at work for it or a machine holds one of its tasks.
    */
-  leave(id: string, move: { to: string; direction: MoveDirection }): Promise<void>;
+  leave(id: string, move: { to: string; direction: MoveDirection; kind?: MoveKind }): Promise<void>;
   /** The move is done: the board stays archived, marked as moved to `to`. */
   left(id: string, to: string): void;
   /** The move was cancelled: the board runs again as it was. */
@@ -544,7 +548,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (store.boards.get(id) || inMemory) return;
       rmSync(boardFolder(config, stagedRecord(id)), { recursive: true, force: true });
     },
-    leave: (id, { to, direction }) =>
+    leave: (id, { to, direction, kind }) =>
       inTurn(() => {
         const record = recordOf(id);
         if (record.archivedAt !== null) {
@@ -553,7 +557,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const ctx = runtimes.get(id)?.ctx;
         if (!ctx) throw new AppError("CONFLICT", `"${record.name}" can't be opened, so it can't be moved`);
         // Again as it goes off: something may have started since the owner looked.
-        const refusals = moveRefusals(ctx, direction);
+        const refusals = moveRefusals(ctx, direction, { kind });
         if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
         const at = new Date().toISOString();
         store.write(() => {
@@ -595,7 +599,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const host: BoardHost = {
     moving,
-    moves: { computer: null, cortex: null },
+    moves: { computer: null, cortex: null, migration: null },
     serverMoves: null,
     projectMoves: null as unknown as ProjectMoves,
     store,
@@ -830,6 +834,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (config.pollers) copies?.start();
       tidyMoves();
       host.moves.computer?.resume();
+      host.moves.migration?.resume();
       host.serverMoves?.start();
       const { cortex } = host.moves;
       if (cortex) {
@@ -873,8 +878,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   let sweepTimer: NodeJS.Timeout | undefined;
   host.moves =
     config.role === "cortex"
-      ? { computer: null, cortex: createCortexMoves(host, { log, now }) }
+      ? { computer: null, cortex: createCortexMoves(host, { log, now }), migration: null }
       : {
+          migration: null,
           cortex: null,
           computer: createComputerMoves(host, {
             fetch: overrides?.moveFetch ?? fetch,
@@ -891,6 +897,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             port: () => config.port,
           }),
         };
+  if (host.moves.computer) {
+    host.moves.migration = createMigration(host, host.moves.computer, {
+      fetch: overrides?.moveFetch ?? fetch,
+      log,
+      now,
+      port: () => config.port,
+      ownRunner: () => (inMemory ? null : readInstanceId(hostedRunnerHome(config))),
+    });
+  }
   host.serverMoves =
     config.role === "cortex"
       ? createServerMoves(host, {
