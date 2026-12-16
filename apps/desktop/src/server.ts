@@ -203,6 +203,7 @@ export function runBundleCommand(
   bundle: string,
   args: string[],
   env: Record<string, string | undefined>,
+  timeoutMs = COMMAND_TIMEOUT_MS,
 ): Promise<BundleCommandResult> {
   const child = utilityProcess.fork(bundle, args, {
     serviceName: `${BRAND.name} ${args[0] ?? "command"}`,
@@ -220,7 +221,7 @@ export function runBundleCommand(
     ),
   );
   return new Promise((resolve) => {
-    const timer = setTimeout(() => child.kill(), COMMAND_TIMEOUT_MS);
+    const timer = setTimeout(() => child.kill(), timeoutMs);
     child.once("exit", async (code) => {
       clearTimeout(timer);
       await Promise.race([streamsClosed, sleep(1000)]);

@@ -27,6 +27,7 @@ import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.
 import type { ConnectorAccess } from "./services/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
 import { registerMoveRoutes } from "./http/routes/moves.ts";
+import { registerOldBoardRoutes } from "./http/routes/oldBoards.ts";
 import { registerServerMoveRoutes } from "./http/routes/serverMoves.ts";
 import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
 import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
@@ -208,6 +209,7 @@ export function createApp(ctx: AppContext): Hono {
     if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
     if (ctx.server) registerProjectMoveRoutes(app, { config: ctx.config, server: ctx.server });
     registerMoveRoutes(app, ctx);
+    registerOldBoardRoutes(app, ctx);
     registerServerMoveRoutes(app, ctx);
     registerDeviceRoutes(app, {
       config: ctx.config,
