@@ -2,6 +2,7 @@ import {
   brandEnv,
   APP_SIGN_IN_PATH,
   APP_SIGN_IN_TOKEN_PATH,
+  FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
   PASSKEY_NEW_OPTIONS_PATH,
   SERVER_MOVE_ALLOW_PATH,
@@ -171,6 +172,22 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
 
     const origin = publicOrigin(signIn, config.port);
     const { host } = new URL(origin);
+    // With `local`, a machine joins and connects at the address the owner gave Add machine, which may be a proxy in front
+    // of this computer for https (Caddy, nginx, `tailscale serve`) with a Host and headers of its own. On these two paths
+    // what gets in is the code or a machine's credential alone, as on the localhost guard before: never a browser, so a
+    // page that names this computer by a name of its own gets nothing from them.
+    if (local && (path === FLEET_JOIN_PATH || path === FLEET_CONNECT_PATH)) {
+      if (c.req.header("origin") !== undefined) return forbidden(c, "Forbidden origin");
+      if (path === FLEET_CONNECT_PATH) {
+        const token = /^Bearer (.+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+        const device = token ? devices.verify(token) : null;
+        if (device?.kind !== "runner") return unauthorized(c);
+        setCaller(c, { device, address: peer });
+      } else {
+        setCaller(c, { device: null, address: peer });
+      }
+      return withHeaders(c, next, origin);
+    }
     const forwarding = readForwarding(c, config.proxy ?? null, host);
     if (forwarding.refused !== null) {
       logRefusal(`proxy: ${forwarding.refused}`, forwarding.refused);

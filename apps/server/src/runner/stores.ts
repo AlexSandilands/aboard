@@ -301,13 +301,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   // The first store's guard, run before the front door picks a store by what a call names: the refusal of an unclear call
   // names tasks, so nothing that the store's own app would turn away may get one, nor have the stores searched for it.
   const frontGuard = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path })
-    .use(
-      "*",
-      guard({
-        config,
-        verifyDevice: (token) => first.services.devices.verify(token),
-      }),
-    )
+    .use("*", guard({ config }))
     .all("*", () => new Response(null, { status: 204 }));
   /** Null when the guard lets the request in, else its refusal. */
   const refusedAtDoor = async (request: Request, env: unknown): Promise<Response | null> => {

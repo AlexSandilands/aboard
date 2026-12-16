@@ -3,6 +3,7 @@ import {
   APP_SIGN_IN_PATH,
   DEVICES_PATH,
   FLEET_CONNECT_PATH,
+  FLEET_JOIN_PATH,
   JOIN_CODES_PATH,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
@@ -601,6 +602,30 @@ describe("a Cortex with local sign-in", () => {
     expect(
       (await ask("/api/board", { peer: "203.0.113.7", headers: { authorization: `Bearer ${h.credential}` } })).status,
     ).toBe(403);
+  });
+
+  it("lets a machine join and connect through a proxy in front of this computer, and nothing else through it", async () => {
+    const { h, ask } = localCortex();
+    // What Caddy or `tailscale serve` sends on: its own name, and the client it forwards.
+    const proxied = { host: "board.example.com", "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
+    expect((await ask(FLEET_JOIN_PATH, { headers: proxied })).status).toBe(200);
+    const runner = h.services.devices.add({ kind: "runner", name: "engine" }).token;
+    const connect = await ask(FLEET_CONNECT_PATH, { headers: { ...proxied, authorization: `Bearer ${runner}` } });
+    expect(connect.status).toBe(200);
+    // Only a machine's credential, and never a browser, a page of this server's own included.
+    expect((await ask(FLEET_CONNECT_PATH, { headers: proxied })).status).toBe(401);
+    expect(
+      (await ask(FLEET_CONNECT_PATH, { headers: { ...proxied, authorization: `Bearer ${h.credential}` } })).status,
+    ).toBe(401);
+    const page = { ...proxied, origin: "https://board.example.com" };
+    expect((await ask(FLEET_JOIN_PATH, { method: "POST", headers: page })).status).toBe(403);
+    expect((await ask(FLEET_JOIN_PATH, { method: "POST", headers: { origin: "http://127.0.0.1:4317" } })).status).toBe(
+      403,
+    );
+    // The board itself stays this computer's alone.
+    for (const path of ["/api/board", "/mcp", SESSION_PATH, JOIN_CODES_PATH]) {
+      expect([path, (await ask(path, { headers: proxied })).status]).toEqual([path, 403]);
+    }
   });
 
   it("keeps a live update open for the owner on this computer", async () => {

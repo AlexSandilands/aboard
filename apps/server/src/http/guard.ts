@@ -1,10 +1,9 @@
-import { FLEET_CONNECT_PATH, FLEET_DESCRIPTOR_PATH, FLEET_JOIN_PATH, type Device } from "@repo/contracts";
+import { FLEET_DESCRIPTOR_PATH } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import { isIP } from "node:net";
 import type { Config } from "../config.ts";
 import type { MachinePairing } from "../integrations/fleet/outward.ts";
 import { addressKind } from "./addresses.ts";
-import { setCaller } from "./caller.ts";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -73,15 +72,11 @@ export function machinePairingOf(c: Context): MachinePairing {
 }
 
 export interface GuardOptions {
-  config: Pick<Config, "token" | "port" | "webPort"> & Partial<Pick<Config, "role" | "bind">>;
-  /** The device a credential belongs to (services.devices.verify): how a machine connects to a board. */
-  verifyDevice: (token: string) => Device | null;
+  config: Pick<Config, "token" | "port" | "webPort"> & Partial<Pick<Config, "bind">>;
 }
 
-const bearerOf = (c: Context): string | null => /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? null;
-
 /**
- * The guard every request passes (ADRs 0003 and 0015), except on a cloud server, which has its own (publicGuard.ts).
+ * A runner's guard (ADR 0003). Cortex has its own (publicGuard.ts), where machines join and connect.
  *
  * Everything but a runner's machine API is local only: it rejects non-local Host headers (DNS rebinding), browser
  * requests from any origin other than this server or the Vite dev server, and any peer that isn't this machine,
@@ -92,17 +87,14 @@ const bearerOf = (c: Context): string | null => /^Bearer (.+)$/.exec(c.req.heade
  * A runner's machine API (`/fleet/*`, and the few `/machine/*` paths) is what its board calls, over the connection the
  * runner opened to it (ADR 0027). Those calls never reach the listener; there, everything but the descriptor is refused,
  * and it never answers a browser.
- *
- * A board has two paths for other computers, and neither answers a browser: where a machine connects to it (ADR 0027),
- * which needs the machine's credential, from loopback too, and where a machine swaps a join code for one (ADR 0031).
  */
-export function guard({ config, verifyDevice }: GuardOptions): MiddlewareHandler {
+export function guard({ config }: GuardOptions): MiddlewareHandler {
   return async (c, next) => {
     const path = c.req.path;
     const host = c.req.header("host");
     const origin = c.req.header("origin");
 
-    if (config.role === "runner" && isFleetPath(path)) {
+    if (isFleetPath(path)) {
       if (pairings.has(c.req.raw)) return next();
       if (origin !== undefined) return forbidden(c, "Forbidden origin");
       if (host && !isFleetHost(host)) return forbidden(c, "Forbidden host");
@@ -112,29 +104,11 @@ export function guard({ config, verifyDevice }: GuardOptions): MiddlewareHandler
     }
 
     const peer = peerAddress(c);
-    if (config.role !== "runner" && path === FLEET_CONNECT_PATH) {
-      // Any Host and any peer the listener takes: what gets in here is the credential alone, which no browser holds.
-      if (origin !== undefined) return forbidden(c, "Forbidden origin");
-      const token = bearerOf(c);
-      const device = token ? verifyDevice(token) : null;
-      if (!device) return unauthorized(c);
-      setCaller(c, { device, address: peer });
-      return next();
-    }
-
-    if (config.role !== "runner" && path === FLEET_JOIN_PATH) {
-      // The code is what gets in, and the route checks it. It limits wrong ones by the address they come from.
-      if (origin !== undefined) return forbidden(c, "Forbidden origin");
-      setCaller(c, { device: null, address: peer });
-      return next();
-    }
-
     // Bound to loopback, the kernel only delivers local peers. Bound wider, a peer we can't see is not let in.
     const local = peer === null ? (config.bind ?? "loopback") === "loopback" : addressKind(peer) === "loopback";
     if (!local) return forbidden(c, "Forbidden peer");
-    // A proxy on this machine (for https) makes every one of its clients a loopback peer, whatever the server listens on.
-    // Only the machine API, or on a board the paths machines join and connect at, is for them, so a request it forwarded to
-    // anything else is refused, as its sender would have been.
+    // A proxy on this machine makes every one of its clients a loopback peer, whatever the server listens on. Nothing here
+    // is for them, so a request it forwarded is refused, as its sender would have been.
     if (PROXY_HEADERS.some((name) => c.req.header(name) !== undefined)) return forbidden(c, "Forbidden peer");
     if (host && !LOCAL_HOSTS.has(hostname(host))) return forbidden(c, "Forbidden host");
     if (origin && !isAllowedOrigin(origin, config)) return forbidden(c, "Forbidden origin");

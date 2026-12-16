@@ -105,7 +105,7 @@ export function guardedApp({ config, devices, connectorAccess }: GuardedBy): Hon
     // What a request changes is put down to its credential, whatever name it gives itself (cortex.md#approval).
     app.use("*", (c, next) => asRequester(internalRequester(c.req.raw) ?? requesterOf(deviceOf(c)), next));
   } else {
-    app.use("*", guard({ config, verifyDevice: (token) => devices.verify(token) }));
+    app.use("*", guard({ config }));
   }
   // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
   app.use("*", (c, next) => {

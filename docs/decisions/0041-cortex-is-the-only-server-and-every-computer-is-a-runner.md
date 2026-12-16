@@ -145,7 +145,9 @@ Settings › Integrations › Boards, keeping the same history; machines join ag
 - `local` makes loopback trust part of Cortex's guard, so its checks are 0003's: the Host has to be this computer's
   (`127.0.0.1`, `localhost` or `[::1]` at the server's port, or at Vite's port, `WEB_PORT`, whose proxy passes on the
   page's Host and Origin in development), a browser's Origin has to be too, and no forwarding header may come along.
-  Vite's port counts only for callers on this computer. A change to them is a change to both.
+  Vite's port counts only for callers on this computer. A change to them is a change to both. As on 0003's guard, the
+  two paths a machine joins and connects at take any Host and a proxy's headers, so a machine can join through an https
+  proxy: there the code or the machine's credential is what gets in, and neither answers a browser.
 - Every caller on this computer is the owner, agents included, as on a board: what an agent starts counts as approved
   by the owner (0030's gate holds for other machines' credentials only). What only the owner does at a browser
   (0026's owner-only rules: devices and join codes, boards, what a start is made of, letting the desktop app in or a

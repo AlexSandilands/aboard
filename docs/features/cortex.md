@@ -79,6 +79,10 @@ own `Host`, its own `Origin` or none, and no proxy's header. The guard gives it
 A call that brings a credential is checked as that device, so a runner on this computer is still a runner.
 Host and Origin may name it `127.0.0.1`, `localhost` or `[::1]` at its port or at Vite's (`brandEnv("WEB_PORT")`): in
 development the page is Vite's, whose proxy passes its own Host and Origin on (`localHosts` in `publicGuard.ts`).
+The two paths a machine uses, `/fleet/join` and `/fleet/connect`, skip the Host and proxy checks, as the localhost
+guard's did: a machine may reach this computer through an https proxy in front of it (Caddy, nginx, `tailscale serve`),
+under that proxy's name. What gets in there is a join code or a machine's credential, and neither path answers a
+browser, so nothing else of the board is reachable through such a proxy.
 
 Every caller on this computer is the owner, agents included: whatever an agent starts counts as
 [approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
