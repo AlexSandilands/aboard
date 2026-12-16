@@ -491,8 +491,9 @@ Another computer then gets in only with a device's credential, or to `/fleet/joi
 [Cortex](cortex.md#local-sign-in)).
 
 A reverse proxy for https on Cortex's computer reaches it over loopback, so have it forward `/fleet/connect` and
-`/fleet/join` **only**. Cortex lets those two through under the proxy's name and headers, and refuses everything else
-it forwards (`http/publicGuard.ts`).
+`/fleet/join` **only**. Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
+refuses anything else a proxy forwards with its own Host or forwarding headers, but one that sends neither (nginx's
+plain `proxy_pass`) looks like this computer, whose callers are the owner ([Cortex](cortex.md#local-sign-in)).
 
 The Add machine window says when other computers can't connect yet, and changes nothing (`joinAddress` in
 `GET /api/fleet`: the tailnet address of a Cortex with `local` sign-in, or a cloud Cortex's public one, and whether it
