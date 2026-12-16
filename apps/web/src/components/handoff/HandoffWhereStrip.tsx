@@ -33,7 +33,7 @@ export function HandoffWhereStrip({
   move?: MovePick | undefined;
   /** The folder and branch pickers in order, with a WhereStripSeparator between them. */
   children?: ReactNode;
-  /** How the launch opens (a terminal, SSH and tmux on a machine), shown on hover of an info button. */
+  /** How the launch opens (a terminal, or tmux on a machine), shown on hover of an info button. */
   info?: ReactNode;
 }) {
   const shown = useRunOnStripShown(runOnTask);

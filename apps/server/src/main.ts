@@ -17,9 +17,6 @@ const USAGE = `Usage:
   ${BRAND.id}-server connect <url> [code]  connect this machine to a board it can reach, such as one in the cloud
   ${BRAND.id}-server connect status        the board it connects to, and whether it is connected
   ${BRAND.id}-server connect stop          stop connecting to it
-  ${BRAND.id}-server pair                  print a one-time code to pair this machine with a board
-  ${BRAND.id}-server pair list             the board this machine is paired with
-  ${BRAND.id}-server pair revoke <id>      unpair a board (--all: every board)
   ${BRAND.id}-server sign-in setup         print a one-time link that adds a passkey to this computer's Cortex
   ${BRAND.id}-server old-boards            what this computer's board server from before Cortex has
   ${BRAND.id}-server old-boards export [file]  write its boards to a file, to import on a Cortex elsewhere
@@ -32,9 +29,6 @@ if (args[0] === "service") {
 } else if (args[0] === "setup") {
   const { runSetupCommand } = await import("./service/setup.ts");
   process.exitCode = await runSetupCommand(args.slice(1));
-} else if (args[0] === "pair") {
-  const { runPairCommand } = await import("./pairCli.ts");
-  process.exitCode = runPairCommand(args.slice(1));
 } else if (args[0] === "sign-in") {
   const { runSignInCommand } = await import("./signInCli.ts");
   process.exitCode = runSignInCommand(args.slice(1));

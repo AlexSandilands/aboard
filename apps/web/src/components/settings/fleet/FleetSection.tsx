@@ -1,29 +1,9 @@
-import {
-  BRAND,
-  MACHINE_NOTE_MAX,
-  SERVER_LAUNCHER_NAME,
-  machineRouteLabel,
-  type Machine,
-  type MachineInstall,
-  type FleetResponse,
-} from "@repo/contracts";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  CheckIcon,
-  ChevronRightIcon,
-  CircleDashedIcon,
-  CircleIcon,
-  MinusIcon,
-  PlusIcon,
-  ServerIcon,
-  XIcon,
-} from "lucide-react";
+import { BRAND, MACHINE_NOTE_MAX, SERVER_LAUNCHER_NAME, type Machine, type FleetResponse } from "@repo/contracts";
+import { ChevronRightIcon, MinusIcon, PlusIcon, ServerIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Spinner } from "~/components/ui/spinner";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useInCloud } from "~/state/queries";
@@ -31,11 +11,9 @@ import {
   useCheckMachine,
   useCheckMachineReadiness,
   useConnectMachineT3,
-  useDismissMachineInstall,
   machineAnchor,
   useMachineFocus,
   useFleet,
-  useRepairMachine,
   useRequestMachineUpdate,
   useUpdateMachine,
 } from "~/state/fleet";
@@ -53,20 +31,18 @@ import { RemoveMachineCallout } from "./RemoveMachine";
 import { ThisComputerRow } from "./ThisComputerRow";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
 import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
-import { asSentence, directRouteFrom, machineSummary, moveRoute, t3Line, untilLabel, versionLine } from "./fleet.logic";
+import { asSentence, machineSummary, t3Line, versionLine } from "./fleet.logic";
+import { canJoinAt } from "./joinMachine.logic";
 
 /** What stands between the board and the machine, with the one thing to do about it. */
 function ConnectionCallout({ machine }: { machine: Machine }) {
   const check = useCheckMachine();
-  const repair = useRepairMachine();
-  const [code, setCode] = useState("");
   if (machine.connection === "unreachable") {
     return (
       <Callout tone="error">
         <p>
-          <strong className="font-semibold">No route to {machine.name} works right now.</strong>{" "}
-          {machine.error ? `${asSentence(machine.error)} ` : ""}The board keeps trying; the machine carries on with its
-          tasks meanwhile.
+          <strong className="font-semibold">{machine.name} isn&apos;t connected right now.</strong>{" "}
+          {machine.error ? `${asSentence(machine.error)} ` : ""}It connects again by itself once it is on and online.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="xs" variant="outline" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
@@ -78,30 +54,13 @@ function ConnectionCallout({ machine }: { machine: Machine }) {
     );
   }
   if (machine.connection === "unpaired") {
-    const pair = () =>
-      code.trim() && repair.mutate({ id: machine.id, code: code.trim() }, { onSuccess: () => setCode("") });
     return (
       <Callout tone="warning">
         <p>
-          <strong className="font-semibold">{machine.name} no longer accepts this board.</strong> On the machine, run{" "}
-          <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} pair</code> and enter the code it prints.
+          <strong className="font-semibold">{machine.name} no longer works for this board.</strong> To connect it again,
+          choose Add machine and run the <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} connect</code>{" "}
+          command it shows on {machine.name}.
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            size="sm"
-            className="w-44"
-            aria-label="Pairing code"
-            placeholder="XXXX-XXXX-XXXX"
-            spellCheck={false}
-            autoComplete="off"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && pair()}
-          />
-          <Button size="xs" disabled={!code.trim() || repair.isPending} onClick={pair}>
-            Pair
-          </Button>
-        </div>
       </Callout>
     );
   }
@@ -244,125 +203,6 @@ function T3Part({ machine }: { machine: Machine }) {
           <p className="break-words">{asSentence(warning)}</p>
         </Callout>
       ) : null}
-    </Part>
-  );
-}
-
-/** `asOf`: when the list was read, which a failed route's next try is counted from. */
-function RoutesPart({ machine, asOf }: { machine: Machine; asOf: number }) {
-  const save = useUpdateMachine();
-  const [adding, setAdding] = useState(false);
-  const [address, setAddress] = useState("");
-  const route = directRouteFrom(address);
-  const setRoutes = (routes: Machine["routes"]) => save.mutate({ id: machine.id, routes });
-  const add = () => {
-    if (!route) return;
-    setRoutes([...machine.routes, route]);
-    setAdding(false);
-    setAddress("");
-  };
-  return (
-    <Part
-      title="Routes"
-      action={
-        adding ? null : (
-          <Button size="xs" variant="ghost" onClick={() => setAdding(true)}>
-            <PlusIcon /> Add route
-          </Button>
-        )
-      }
-    >
-      <ol className="flex flex-col">
-        {machine.routes.map((r, i) => {
-          const state = machine.routeStates[i];
-          const label = machineRouteLabel(r);
-          return (
-            <li key={label} className="flex min-w-0 items-center gap-2 py-1">
-              <span className="w-4 shrink-0 text-end text-xs text-muted-foreground tabular-nums">{i + 1}</span>
-              <div className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span
-                    className={
-                      r.kind === "socket"
-                        ? "min-w-0 text-xs first-letter:uppercase"
-                        : "min-w-0 font-mono text-xs break-all"
-                    }
-                  >
-                    {label}
-                  </span>
-                  {state?.status === "active" ? <ToneBadge tone="success">In use</ToneBadge> : null}
-                  {state?.status === "standby" ? <Badge variant="outline">Standby</Badge> : null}
-                  {state?.status === "connecting" ? <ToneBadge tone="info">Trying</ToneBadge> : null}
-                  {state?.status === "failed" ? <ToneBadge tone="error">Failed</ToneBadge> : null}
-                </span>
-                {state?.status === "failed" ? (
-                  <p className="text-xs break-words text-muted-foreground">
-                    {state.error ? `${asSentence(state.error)} ` : ""}Next try in {untilLabel(state.retryAt, asOf)}.
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex shrink-0 items-center">
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={`Move ${label} up`}
-                  disabled={i === 0 || save.isPending}
-                  onClick={() => setRoutes(moveRoute(machine.routes, i, -1))}
-                >
-                  <ArrowUpIcon />
-                </Button>
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={`Move ${label} down`}
-                  disabled={i === machine.routes.length - 1 || save.isPending}
-                  onClick={() => setRoutes(moveRoute(machine.routes, i, 1))}
-                >
-                  <ArrowDownIcon />
-                </Button>
-                {r.kind === "socket" ? null : (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    aria-label={`Remove ${label}`}
-                    disabled={machine.routes.length === 1 || save.isPending}
-                    onClick={() => setRoutes(machine.routes.filter((_, at) => at !== i))}
-                  >
-                    <XIcon />
-                  </Button>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      {adding ? (
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              size="sm"
-              autoFocus
-              className="min-w-0 flex-1 sm:max-w-80"
-              aria-label="Route address"
-              placeholder="http://100.101.102.103:4318"
-              spellCheck={false}
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && add()}
-            />
-            <Button size="xs" disabled={!route} onClick={add}>
-              Add
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-          </div>
-          <Hint>The machine's Tailscale address or name with its port, or an https URL.</Hint>
-        </div>
-      ) : null}
-      <Hint>
-        Tried in this order. The board falls to the next when one stops working and moves back when it returns.
-      </Hint>
     </Part>
   );
 }
@@ -516,7 +356,6 @@ function MachineRow({
   machines,
   providersInUse,
   open,
-  asOf,
   onToggle,
   onShown,
 }: {
@@ -525,7 +364,6 @@ function MachineRow({
   machines: readonly Machine[];
   providersInUse: FleetResponse["providersInUse"];
   open: boolean;
-  asOf: number;
   onToggle: () => void;
   /** It was brought into view for the user: it stays open once the focus is gone. */
   onShown: () => void;
@@ -536,7 +374,7 @@ function MachineRow({
   const readyRef = useRef<HTMLDivElement>(null);
   const checkReadiness = useCheckMachineReadiness();
   const connected = machine.connection === "connected";
-  // Opened: check the ssh login and the status again, so the card isn't up to five minutes behind.
+  // Opened: check its status again, so the card isn't up to five minutes behind.
   useEffect(() => {
     if (open && connected) checkReadiness.mutate(machine.id);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per opening, not on every mutation state change
@@ -606,7 +444,6 @@ function MachineRow({
           <div ref={t3Ref} className="scroll-mt-4">
             <T3Part machine={machine} />
           </div>
-          <RoutesPart machine={machine} asOf={asOf} />
           <IdentityPart machine={machine} />
         </div>
       ) : null}
@@ -614,76 +451,13 @@ function MachineRow({
   );
 }
 
-const STEP_ICONS = {
-  done: <CheckIcon className="size-3.5 text-success" />,
-  running: <Spinner className="size-3.5" />,
-  failed: <XIcon className="size-3.5 text-destructive-foreground" />,
-  pending: <CircleIcon className="size-3.5 text-muted-foreground/40" />,
-} as const;
-
-/** An install over SSH, where the machine will appear: its steps, and what failed. */
-function InstallRow({ install, onRetry }: { install: MachineInstall; onRetry: () => void }) {
-  const dismiss = useDismissMachineInstall();
-  const failed = install.status === "failed";
-  return (
-    <div className="flex flex-col gap-2.5 px-3 py-3 text-sm sm:px-4">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        {failed ? (
-          <StatusDot tone="danger" label="Install failed" />
-        ) : (
-          <CircleDashedIcon className="size-3.5 text-info-foreground" />
-        )}
-        <span className="font-semibold">{install.target}</span>
-        <span className="text-xs text-muted-foreground">{failed ? "Install failed" : "Installing the runner…"}</span>
-      </div>
-      <ol className="flex flex-col gap-1">
-        {install.steps.map((step) => (
-          <li
-            key={step.key}
-            className={cn(
-              "flex items-center gap-2 text-xs",
-              step.status === "pending" && "text-muted-foreground/70",
-              step.status === "done" && "text-muted-foreground",
-              step.status === "running" && "font-medium text-foreground",
-              step.status === "failed" && "font-medium text-destructive-foreground",
-            )}
-          >
-            {STEP_ICONS[step.status]}
-            {step.label}
-          </li>
-        ))}
-      </ol>
-      {failed ? (
-        <Callout tone="error">
-          <p className="break-words">{install.error}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="xs" variant="outline" onClick={onRetry}>
-              Try again
-            </Button>
-            <Button size="xs" variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutate(install.id)}>
-              Dismiss
-            </Button>
-          </div>
-        </Callout>
-      ) : null}
-      {install.log.trim() ? (
-        <pre className="max-h-40 overflow-auto rounded-lg border border-border/60 bg-muted/40 px-2.5 py-2 font-mono text-[11px] leading-5 text-foreground/80">
-          {install.log.trim()}
-        </pre>
-      ) : null}
-    </div>
-  );
-}
-
-function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number; onAdd: (target?: string) => void }) {
+function MachineList({ data, onAdd }: { data: FleetResponse; onAdd: () => void }) {
   const inCloud = useInCloud();
   // What the user opened or closed; a machine they haven't touched opens by itself when it needs something.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   // A machine the user was sent to opens, whatever they did with it before.
   const focused = useMachineFocus((state) => state.id);
-  // A finished install is the machine below it.
-  const installs = data.installs.filter((install) => install.status !== "done");
-  if (data.machines.length === 0 && installs.length === 0) {
+  if (data.machines.length === 0) {
     return (
       <SettingsGroup>
         <div className="flex flex-col items-center gap-2 px-4 py-9 text-center">
@@ -703,9 +477,6 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
   }
   return (
     <SettingsGroup>
-      {installs.map((install) => (
-        <InstallRow key={install.id} install={install} onRetry={() => onAdd(install.target)} />
-      ))}
       {data.machines.map((machine) => {
         const open =
           focused === machine.id || (toggled[machine.id] ?? machineSummary(machine, data.providersInUse).attention);
@@ -716,7 +487,6 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
             machines={data.machines}
             providersInUse={data.providersInUse}
             open={open}
-            asOf={asOf}
             onToggle={() => setToggled((prev) => ({ ...prev, [machine.id]: !open }))}
             onShown={() => setToggled((prev) => ({ ...prev, [machine.id]: true }))}
           />
@@ -728,25 +498,25 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
 
 /**
  * Settings › Integrations › Fleet: the other computers this board runs tasks on
- * (docs/features/fleet.md#the-fleet-page). One row per machine that opens to its version, logins,
- * routes and name; a machine that needs something opens by itself.
+ * (docs/features/fleet.md#the-fleet-page). One row per machine that opens to its version, logins and
+ * name; a machine that needs something opens by itself.
  */
 export function FleetSection() {
   const inCloud = useInCloud();
   const machines = useFleet();
-  // `null`: closed. A string prefills the SSH destination, for trying a failed install again.
-  const [adding, setAdding] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const join = useJoinCode();
-  const open = (target = "") => {
-    setAdding(target);
-    if (inCloud) join.make();
+  const data = machines.data;
+  const open = () => {
+    setAdding(true);
+    // Where the board answers, the code is there at once. Otherwise the window says what to set up first.
+    if (inCloud || (data && canJoinAt(data.joinAddress.url, data.joinAddress))) join.make();
   };
   const close = () => {
-    setAdding(null);
+    setAdding(false);
     join.close();
   };
-  const data = machines.data;
-  const empty = data ? data.machines.length === 0 && data.installs.every((i) => i.status === "done") : true;
+  const empty = data ? data.machines.length === 0 : true;
   return (
     <section id="integrations.fleet.list" className="scroll-mt-4 space-y-2.5">
       <SettingsSectionHeader
@@ -762,15 +532,13 @@ export function FleetSection() {
       {data && inCloud ? <ThisComputerRow data={data} /> : null}
       {inCloud ? <AlwaysOnOffer /> : null}
       {data ? (
-        <MachineList data={data} asOf={machines.dataUpdatedAt} onAdd={open} />
+        <MachineList data={data} onAdd={open} />
       ) : (
         <SettingsGroup>
           <SettingsNote>{machines.error ? machines.error.message : "Loading machines..."}</SettingsNote>
         </SettingsGroup>
       )}
-      {data && adding !== null ? (
-        <AddMachineDialog key={adding} data={data} inCloud={inCloud} join={join} target={adding} onClose={close} />
-      ) : null}
+      {data && adding ? <AddMachineDialog data={data} inCloud={inCloud} join={join} onClose={close} /> : null}
     </section>
   );
 }

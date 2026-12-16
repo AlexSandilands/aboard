@@ -759,7 +759,7 @@ describe("start planned tasks: skipped when no longer eligible", () => {
     const machine = s.fleet.add({
       instanceId: "i-1",
       name: "engine",
-      routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+      routes: [{ kind: "socket" as const, deviceId: "device-1" }],
     });
     s.projects.update(s.projects.list()[0]!.id, { runOn: machine.id });
     expect(await check(true)).toHaveLength(1);

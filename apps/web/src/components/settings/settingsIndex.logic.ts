@@ -743,16 +743,14 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "integrations.fleet.list",
     "Fleet",
-    "Other computers this board runs tasks on. The board installs a runner on each and keeps it on its own version.",
+    "Other computers this board runs tasks on. Each runs a runner that connects to the board, which keeps it on its own version.",
     [
       "machines",
       "remote machine",
       "runner",
-      "ssh",
       "tailscale",
       "add machine",
-      "pairing code",
-      "routes",
+      "join code",
       "logins",
       "update",
       "works for",
@@ -764,7 +762,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "integrations.fleet.add",
     "Add machine",
-    "Connect a server or a second computer to this board: over SSH, with a pairing code, or with a code the machine joins with by itself.",
+    "Connect a server or a second computer to this board with a code the machine joins with. It then connects by itself.",
     [
       "join",
       "join code",

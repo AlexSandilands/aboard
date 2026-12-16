@@ -473,7 +473,7 @@ function Composer({
           options ? (
             <>
               {options.machine
-                ? `Runs on ${options.machine.name}: opens over SSH in tmux there, so it keeps going when this terminal closes. `
+                ? `Runs on ${options.machine.name}: it starts in tmux there, so it keeps going when this terminal closes. `
                 : null}
               {options.namedWindow
                 ? `Opens in the Windows Terminal window ${taskWindowName(taskNumberValue(task))}${selfLinks ? "." : ", which the session's link brings back while it runs."}`

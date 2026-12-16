@@ -2,35 +2,26 @@ import {
   BRAND,
   FLEET_DESCRIPTOR_PATH,
   MACHINE_PROTOCOL_VERSION,
+  FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
   FLEET_UPDATE_PATH,
   FleetResponse,
-  RUNNER_INSTALL_RESULT_PREFIX,
-  RUNNER_INSTALL_STEP_PREFIX,
-  machineRouteLabel,
-  type Machine,
 } from "@repo/contracts";
-import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { AppError } from "../../errors.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { machineLine } from "../../test/machineSocket.ts";
 import type { ProbeResult } from "./logins.ts";
-import type { SshChild } from "./ssh.ts";
 
-// A board and a runner, each the real app on its own in-memory database. The board's requests are handed straight
-// to the runner's app, and `ssh` is a stand-in: the install prints what the script would, and a tunnel's local port
-// "reaches" the runner because every request does.
-
-const RUNNER_PORT = 4318;
-const TUNNEL_PORT = 45_999;
-const TAILNET = "http://100.101.102.103:4318";
+// A board and a runner, each the real app on its own in-memory database. The runner joins the board as a machine
+// does and connects to it over an in-memory socket (ADR 0027); `net` changes what the board reads back from it.
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-function setup(options: { releaseUrl?: string } = {}) {
+async function setup(options: { releaseUrl?: string } = {}) {
   const loggedIn: ProbeResult = { code: 0, stdout: "", stderr: "" };
   const runner = createTestHarness({
     role: "runner",
@@ -45,8 +36,6 @@ function setup(options: { releaseUrl?: string } = {}) {
   });
   runner.services.settings.update({ machineName: "engine" });
   const net = {
-    /** Hosts that answer; a request to any other fails as an unreachable machine does. */
-    reachable: new Set(["127.0.0.1", "100.101.102.103"]),
     /** Changes the descriptor the board reads, to stand in for a runner on another version. */
     descriptor: (d: Record<string, unknown>): Record<string, unknown> => d,
     /** Changes the status the board reads, to stand in for a runner the install script installed. */
@@ -55,97 +44,33 @@ function setup(options: { releaseUrl?: string } = {}) {
     updateAnswer: null as Record<string, unknown> | null,
     sent: [] as Array<{ path: string; method: string; body: string | null }>,
   };
-  const fetchFn = (async (input: string, init?: RequestInit) => {
-    const url = new URL(input);
-    if (!net.reachable.has(url.hostname)) throw new TypeError("fetch failed");
-    net.sent.push({
-      path: url.pathname,
-      method: init?.method ?? "GET",
-      body: typeof init?.body === "string" ? init.body : null,
-    });
-    if (url.pathname === FLEET_UPDATE_PATH && net.updateAnswer) return Response.json(net.updateAnswer);
-    const { signal: _signal, ...rest } = init ?? {};
-    const res = await runner.request(`${url.pathname}${url.search}`, {
-      ...rest,
-      headers: { ...Object.fromEntries(new Headers(init?.headers)), host: url.host },
-    });
-    if (url.pathname === FLEET_STATUS_PATH && res.ok) {
-      return Response.json(net.status((await res.json()) as Record<string, unknown>));
-    }
-    if (url.pathname !== FLEET_DESCRIPTOR_PATH || !res.ok) return res;
-    return Response.json(net.descriptor((await res.json()) as Record<string, unknown>));
-  }) as typeof fetch;
 
-  const ssh = {
-    /** What the install's ssh does: `ok` prints the script's lines, `denied` fails to log in. */
-    install: "ok" as "ok" | "denied",
-    tailscaleIp: null as string | null,
-    tunnels: 0,
-    killed: 0,
-  };
-  const spawn = (args: string[]): SshChild => {
-    if (args.includes("-N")) {
-      ssh.tunnels += 1;
-      let end: (value: { code: number | null }) => void = () => {};
-      return {
-        onStdout: () => {},
-        onStderr: () => {},
-        exit: new Promise((resolve) => (end = resolve)),
-        kill: () => {
-          ssh.killed += 1;
-          end({ code: null });
-        },
-      };
-    }
-    let out: (text: string) => void = () => {};
-    let err: (text: string) => void = () => {};
-    return {
-      onStdout: (listener) => (out = listener),
-      onStderr: (listener) => (err = listener),
-      exit: Promise.resolve().then(() => {
-        if (ssh.install === "denied") {
-          err("alex@engine: Permission denied (publickey).\n");
-          return { code: 255 };
-        }
-        const { code } = runner.services.fleetAuth.createPairingCode();
-        const pair = {
-          code,
-          port: RUNNER_PORT,
-          instanceId: runner.instanceId,
-          name: "engine",
-          tailscaleIp: ssh.tailscaleIp,
-        };
-        const steps = ["download", "verify", "service", "pair"].map((s) => `${RUNNER_INSTALL_STEP_PREFIX}${s}\n`);
-        out(`${steps.join("")}Wrote the unit\n${RUNNER_INSTALL_RESULT_PREFIX}${JSON.stringify(pair)}\n`);
-        return { code: 0 };
-      }),
-      kill: () => {},
-    };
-  };
-
-  const board = createTestHarness({
-    ...options,
-    integrations: {
-      fleet: {
-        fetch: fetchFn,
-        spawn,
-        freePort: () => Promise.resolve(TUNNEL_PORT),
-        portOpen: () => Promise.resolve(true),
-      },
-      log: { warn: () => {} },
+  const board = createTestHarness({ ...options, integrations: { log: { warn: () => {} } } });
+  const fleet = board.integrations.fleet;
+  const device = board.services.devices.add({ kind: "runner", name: "engine" }).device;
+  const line = machineLine(board, runner, device, {
+    before: async (path, method, body) => {
+      net.sent.push({ path, method, body: body.length > 0 ? new TextDecoder().decode(body) : null });
+    },
+    after: async (path, res) => {
+      if (path === FLEET_UPDATE_PATH && net.updateAnswer) return Response.json(net.updateAnswer);
+      if (!res.ok) return res;
+      if (path === FLEET_STATUS_PATH) return Response.json(net.status((await res.json()) as Record<string, unknown>));
+      if (path === FLEET_DESCRIPTOR_PATH) {
+        return Response.json(net.descriptor((await res.json()) as Record<string, unknown>));
+      }
+      return res;
     },
   });
-  const fleet = board.integrations.fleet;
-  cleanups.push(() => fleet.stop());
+  cleanups.push(() => {
+    line.drop();
+    fleet.stop();
+  });
+  await line.connect();
+  const machine = board.services.fleet.byInstance(runner.instanceId);
+  if (!machine) throw new Error("The machine didn't join");
+  const id = machine.id;
 
-  const installed = async (): Promise<Machine> => {
-    await vi.waitFor(() => expect(fleet.list().installs[0]?.status).not.toBe("running"));
-    const machine = fleet.list().machines[0];
-    if (!machine) throw new Error(fleet.list().installs[0]?.error ?? "no machine");
-    return machine;
-  };
-  const connectByCode = () =>
-    fleet.connect({ via: "code", url: TAILNET, code: runner.services.fleetAuth.createPairingCode().code });
   const reasonOf = async (promise: Promise<unknown>) => {
     try {
       await promise;
@@ -155,26 +80,18 @@ function setup(options: { releaseUrl?: string } = {}) {
       throw error;
     }
   };
-  return { board, runner, fleet, net, ssh, installed, connectByCode, reasonOf };
+  return { board, runner, fleet, net, line, id, device, reasonOf };
 }
 
-describe("connecting a machine over SSH", () => {
-  it("installs the runner, pairs through a tunnel and connects, showing each step", async () => {
-    const { board, runner, fleet, ssh, installed } = setup({ releaseUrl: "http://releases.test" });
-    const { install, machine: none } = await fleet.connect({ via: "ssh", target: "alex@engine", tailscale: false });
-    expect(none).toBeNull();
-    expect(install).toMatchObject({ target: "alex@engine", status: "running" });
-    expect(install?.steps[0]).toMatchObject({ key: "login", status: "running" });
-
-    const machine = await installed();
-    const job = fleet.list().installs[0];
-    expect(job).toMatchObject({ status: "done", error: null, machineId: machine.id, log: "Wrote the unit\n" });
-    expect(job?.steps.every((s) => s.status === "done")).toBe(true);
+describe("a machine that connects", () => {
+  it("is connected, on the board's version, with what is missing on it reported login by login", async () => {
+    const { board, fleet, runner, id, device } = await setup();
+    const machine = await fleet.check(id);
     expect(machine).toMatchObject({
       name: "engine",
       prefix: "E",
       instanceId: runner.instanceId,
-      routes: [{ kind: "ssh", target: "alex@engine", port: null, remotePort: RUNNER_PORT }],
+      routes: [{ kind: "socket", deviceId: device.id }],
       connection: "connected",
       activeRoute: 0,
       version: BRAND.version,
@@ -183,155 +100,28 @@ describe("connecting a machine over SSH", () => {
       versionState: "same",
       update: null,
     });
-    // What is missing on the machine is reported, login by login.
     expect(machine.logins?.map((l) => [l.name, l.state])).toEqual([
       ["claude", "missing"],
       ["codex", "missing"],
       ["gh", "ok"],
       ["git", "missing"],
     ]);
-    expect(runner.services.fleetAuth.pairings()[0]?.board.instanceId).toBe(board.instanceId);
-    // One tunnel for pairing, closed again, and one the link keeps.
-    expect(ssh.tunnels).toBe(2);
-    expect(ssh.killed).toBe(1);
     expect(board.events.some((e) => e.type === "fleet.changed")).toBe(true);
-
-    fleet.dismissInstall(job!.id);
-    expect(fleet.list().installs).toEqual([]);
   });
 
-  it("adds the machine's Tailscale address as a second route when it was asked to listen there", async () => {
-    const { fleet, ssh, installed } = setup({ releaseUrl: "http://releases.test" });
-    ssh.tailscaleIp = "100.101.102.103";
-    await fleet.connect({ via: "ssh", target: "engine", tailscale: true, name: "Engine room", prefix: "ER" });
-    const machine = await installed();
-    expect(machine).toMatchObject({ name: "Engine room", prefix: "ER", activeRoute: 0 });
-    expect(machine.routes).toEqual([
-      { kind: "ssh", target: "engine", port: null, remotePort: RUNNER_PORT },
-      { kind: "direct", url: TAILNET },
-    ]);
-    expect(machine.routeStates.map((r) => r.status)).toEqual(["active", "standby"]);
-  });
-
-  it("fails at the step that failed, with what to do, and connects nothing", async () => {
-    const { fleet, ssh } = setup({ releaseUrl: "http://releases.test" });
-    ssh.install = "denied";
-    await fleet.connect({ via: "ssh", target: "alex@engine", tailscale: false });
-    await vi.waitFor(() => expect(fleet.list().installs[0]?.status).toBe("failed"));
-    const job = fleet.list().installs[0];
-    expect(job?.error).toContain("ssh-copy-id alex@engine");
-    expect(job?.steps.map((s) => s.status)).toEqual(["failed", "pending", "pending", "pending", "pending", "pending"]);
-    expect(fleet.list().machines).toEqual([]);
-  });
-
-  it("is refused onto a machine already connected on a newer version than the board", async () => {
-    const { board, fleet, ssh, reasonOf } = setup({ releaseUrl: "http://releases.test" });
-    const engine = board.services.fleet.add({
-      instanceId: randomUUID(),
-      name: "engine",
-      routes: [{ kind: "ssh", target: "alex@engine", port: null, remotePort: RUNNER_PORT }],
-    });
-    board.services.fleet.observe(engine.id, { version: "9.9.9", protocolVersion: MACHINE_PROTOCOL_VERSION });
-    expect(await reasonOf(fleet.connect({ via: "ssh", target: "alex@engine", tailscale: false }))).toMatch(
-      /^CONFLICT: .*never moved back/,
-    );
-    expect(fleet.list().installs).toEqual([]);
-    expect(ssh.tunnels).toBe(0);
-  });
-
-  it("is refused on a board run from source, which has no release to install", async () => {
-    const { fleet, reasonOf } = setup();
-    expect(fleet.list().releaseAvailable).toBe(false);
-    expect(await reasonOf(fleet.connect({ via: "ssh", target: "engine", tailscale: false }))).toMatch(
-      /^CONFLICT: .*from source/,
-    );
-  });
-});
-
-describe("connecting a machine by its pairing code", () => {
-  it("pairs at the address given and uses it as the route", async () => {
-    const { connectByCode, fleet } = setup();
-    const { machine } = await connectByCode();
-    expect(machine).toMatchObject({ name: "engine", prefix: "E", routes: [{ kind: "direct", url: TAILNET }] });
-    expect(await fleet.check(machine!.id)).toMatchObject({ connection: "connected", activeRoute: 0, error: null });
-  });
-
-  it("refuses a wrong code, an address that isn't safe for plain http, and a prefix in use", async () => {
-    const { board, fleet, reasonOf, runner } = setup();
-    expect(await reasonOf(fleet.connect({ via: "code", url: TAILNET, code: "AAAA-AAAA-AAAA" }))).toMatch(
-      /^VALIDATION: .*wrong/,
-    );
-    expect(await reasonOf(fleet.connect({ via: "code", url: "http://192.168.1.20:4318", code: "x" }))).toMatch(
-      /^VALIDATION: .*tailnet/,
-    );
-    // Another machine has the prefix; the runner isn't known yet, so the code isn't even spent.
-    board.services.fleet.add({
-      instanceId: randomUUID(),
-      name: "x-ray",
-      prefix: "X",
-      routes: [{ kind: "direct", url: "http://100.9.9.9:4318" }],
-    });
-    const code = runner.services.fleetAuth.createPairingCode().code;
-    expect(await reasonOf(fleet.connect({ via: "code", url: TAILNET, code, prefix: "x" }))).toMatch(
-      /^CONFLICT: .*prefix/,
-    );
-    expect((await fleet.connect({ via: "code", url: TAILNET, code })).machine).toMatchObject({ prefix: "E" });
-  });
-
-  it("connecting the same machine again keeps it one machine, with the new route first", async () => {
-    const { fleet, connectByCode, runner } = setup();
-    const { machine } = await connectByCode();
-    const code = runner.services.fleetAuth.createPairingCode().code;
-    // Its own prefix typed again is not a prefix "in use".
-    await fleet.connect({
-      via: "code",
-      url: "http://127.0.0.1:4318",
-      code,
-      name: "ignored",
-      prefix: machine!.prefix,
-    });
-    const list = fleet.list().machines;
-    expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ id: machine!.id, name: machine!.name });
-    expect(list[0]?.routes.map(machineRouteLabel)).toEqual(["http://127.0.0.1:4318", TAILNET]);
-  });
-});
-
-describe("a connected machine", () => {
-  it("is unreachable while nothing answers and connected again when it does", async () => {
-    const { fleet, connectByCode, net } = setup();
-    const id = (await connectByCode()).machine!.id;
-    net.reachable.clear();
+  it("is unreachable while its connection is closed and connected again when it opens one", async () => {
+    const { fleet, line, id, reasonOf } = await setup();
+    line.drop();
+    await Promise.resolve();
     expect(await fleet.check(id)).toMatchObject({ connection: "unreachable", activeRoute: null });
-    expect((await fleet.check(id)).error).toContain("Nothing answers");
-    expect(await reasonOf(fleet.request(id, "/fleet/session"))).toMatch(/^CONFLICT: .*isn't connected/);
-    net.reachable.add("100.101.102.103");
+    expect(await reasonOf(fleet.request(id, FLEET_SESSION_PATH))).toMatch(/^CONFLICT: .*isn't connected/);
+    await line.connect();
     expect(await fleet.check(id)).toMatchObject({ connection: "connected", error: null });
-    expect((await fleet.request(id, "/fleet/session")).status).toBe(200);
-
-    async function reasonOf(promise: Promise<unknown>) {
-      try {
-        await promise;
-        return "no error";
-      } catch (error) {
-        return error instanceof AppError ? `${error.code}: ${error.message}` : String(error);
-      }
-    }
-  });
-
-  it("that dropped this board is unpaired until it is paired again with a new code", async () => {
-    const { fleet, connectByCode, runner, reasonOf } = setup();
-    const id = (await connectByCode()).machine!.id;
-    runner.services.fleetAuth.revokeAll();
-    expect(await fleet.check(id)).toMatchObject({ connection: "unpaired", activeRoute: 0 });
-    expect(await reasonOf(fleet.repair(id, "AAAA-AAAA-AAAA"))).toMatch(/^VALIDATION/);
-    const repaired = await fleet.repair(id, runner.services.fleetAuth.createPairingCode().code);
-    expect(repaired).toMatchObject({ connection: "connected", error: null });
+    expect((await fleet.request(id, FLEET_SESSION_PATH)).status).toBe(200);
   });
 
   it("on another protocol version needs updating: nothing is exchanged with it but the update request", async () => {
-    const { fleet, connectByCode, net, reasonOf } = setup({ releaseUrl: "http://releases.test" });
-    const id = (await connectByCode()).machine!.id;
+    const { fleet, net, id, reasonOf } = await setup({ releaseUrl: "http://releases.test" });
     await fleet.check(id);
     net.descriptor = (d) => ({ ...d, protocolVersion: MACHINE_PROTOCOL_VERSION + 1, version: "0.0.0-old" });
     const failed = { state: "failed", targetVersion: BRAND.version, error: "The download doesn't match its checksum" };
@@ -353,7 +143,7 @@ describe("a connected machine", () => {
     expect(net.sent.map((s) => s.path).filter((p) => p !== FLEET_DESCRIPTOR_PATH && p !== FLEET_UPDATE_PATH)).toEqual(
       [],
     );
-    expect(await reasonOf(fleet.request(id, "/fleet/session"))).toMatch(/^CONFLICT: .*isn't connected/);
+    expect(await reasonOf(fleet.request(id, FLEET_SESSION_PATH))).toMatch(/^CONFLICT: .*isn't connected/);
 
     // A failed update isn't asked for again by itself, only when the user does.
     net.sent.length = 0;
@@ -371,8 +161,7 @@ describe("a connected machine", () => {
   });
 
   it("that is behind the board is asked to update once, and not again while it says it is waiting", async () => {
-    const { fleet, connectByCode, net } = setup({ releaseUrl: "http://releases.test" });
-    const id = (await connectByCode()).machine!.id;
+    const { fleet, net, id } = await setup({ releaseUrl: "http://releases.test" });
     const waiting = { state: "waiting", targetVersion: BRAND.version, error: null };
     net.descriptor = (d) => ({ ...d, version: "0.0.0-old" });
     net.updateAnswer = waiting;
@@ -400,8 +189,7 @@ describe("a connected machine", () => {
   });
 
   it("that can't update itself, or is newer than the board, is never asked to", async () => {
-    const { fleet, connectByCode, net, reasonOf } = setup({ releaseUrl: "http://releases.test" });
-    const id = (await connectByCode()).machine!.id;
+    const { fleet, net, id, reasonOf } = await setup({ releaseUrl: "http://releases.test" });
     const asked = () => net.sent.some((s) => s.path === FLEET_UPDATE_PATH);
     // Behind, but not installed by the script (what the runner under test truly is).
     net.descriptor = (d) => ({ ...d, version: "0.0.0-old" });
@@ -416,10 +204,9 @@ describe("a connected machine", () => {
   });
 
   it("that runs inside the app on its machine is reported as behind, on any protocol, and never asked to update", async () => {
-    const { fleet, connectByCode, net, reasonOf } = setup({ releaseUrl: "http://releases.test" });
-    const id = (await connectByCode()).machine!.id;
+    const { fleet, net, id, reasonOf } = await setup({ releaseUrl: "http://releases.test" });
     const asked = () => net.sent.some((s) => s.path === FLEET_UPDATE_PATH);
-    // A board's own runner of an older version (the hosted runner #401 removed): the app it is part of updates it.
+    // A runner the desktop app runs, of an older version: the app it is part of updates it.
     net.descriptor = (d) => ({
       ...d,
       version: "0.0.0-old",
@@ -441,57 +228,42 @@ describe("a connected machine", () => {
     expect(asked()).toBe(false);
   });
 
-  it("is renamed, re-prefixed and re-routed, and removing it unpairs the runner", async () => {
-    const { fleet, connectByCode, runner } = setup();
-    const id = (await connectByCode()).machine!.id;
+  it("is renamed and re-prefixed, and removing it ends its session on the runner", async () => {
+    const { fleet, net, id } = await setup();
     await fleet.check(id);
-    const routes = [
-      { kind: "ssh" as const, target: "engine", port: null, remotePort: RUNNER_PORT },
-      { kind: "direct" as const, url: TAILNET },
-    ];
-    expect(fleet.update(id, { name: "Engine", prefix: "EN", routes })).toMatchObject({
-      name: "Engine",
-      prefix: "EN",
-      routes,
-    });
+    expect(fleet.update(id, { name: "Engine", prefix: "EN" })).toMatchObject({ name: "Engine", prefix: "EN" });
     expect(await fleet.check(id)).toMatchObject({ connection: "connected", activeRoute: 0 });
-    expect(runner.services.fleetAuth.paired()).toBe(true);
+    net.sent.length = 0;
     await fleet.remove(id);
     expect(fleet.list().machines).toEqual([]);
-    expect(runner.services.fleetAuth.paired()).toBe(false);
+    expect(net.sent).toContainEqual(expect.objectContaining({ path: FLEET_SESSION_PATH, method: "DELETE" }));
   });
 });
 
 describe("the Fleet API", () => {
-  it("lists machines with the commands for installing by hand, and connects one by code", async () => {
-    const { board, runner } = setup();
-    const empty = FleetResponse.parse(await (await board.request("/api/fleet")).json());
-    expect(empty).toMatchObject({ machines: [], installs: [], releaseAvailable: false });
-    expect(empty.installCommand).toContain(`/v${BRAND.version}/install-runner.sh | sh`);
-    expect(empty.installCommandTailscale).toContain("--tailscale");
+  it("lists machines with the command for installing by hand, and checks, renames and removes one", async () => {
+    const { board, id } = await setup();
+    const list = FleetResponse.parse(await (await board.request("/api/fleet")).json());
+    expect(list).toMatchObject({ machines: [{ id }], releaseAvailable: false });
+    expect(list.installCommand).toContain(`/v${BRAND.version}/install-runner.sh | sh`);
 
-    const code = runner.services.fleetAuth.createPairingCode().code;
-    const created = await board.request("/api/fleet", { method: "POST", json: { via: "code", url: TAILNET, code } });
-    expect(created.status).toBe(201);
-    const { machine } = (await created.json()) as { machine: Machine };
-    const checked = await board.request(`/api/fleet/${machine.id}/check`, { method: "POST" });
+    const checked = await board.request(`/api/fleet/${id}/check`, { method: "POST" });
     expect(await checked.json()).toMatchObject({ connection: "connected" });
-    const renamed = await board.request(`/api/fleet/${machine.id}`, { method: "PATCH", json: { prefix: "x9" } });
+    const renamed = await board.request(`/api/fleet/${id}`, { method: "PATCH", json: { prefix: "x9" } });
     expect(await renamed.json()).toMatchObject({ prefix: "X9" });
-    expect((await board.request(`/api/fleet/${machine.id}`, { method: "DELETE" })).status).toBe(204);
+    expect((await board.request(`/api/fleet/${id}`, { method: "DELETE" })).status).toBe(204);
     expect((await board.request("/api/fleet/nope/check", { method: "POST" })).status).toBe(404);
   });
 
   it("is a board's: a runner has no machines to connect to", async () => {
-    const { runner } = setup();
+    const { runner } = await setup();
     expect((await runner.request("/api/fleet")).status).toBe(404);
   });
 });
 
 describe("a runner's status", () => {
   it("carries each project's push in memory, and reads a runner that sends none or sends one it can't read", async () => {
-    const { fleet, connectByCode, net } = setup();
-    const id = (await connectByCode()).machine!.id;
+    const { fleet, net, id } = await setup();
     // A runner with no projects yet has nothing to say: its git login stands for the machine.
     expect((await fleet.check(id)).pushes).toBeNull();
     const failing = {

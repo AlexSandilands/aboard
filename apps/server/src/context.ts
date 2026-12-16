@@ -12,7 +12,6 @@ import type { RunnerScope } from "./runner/types.ts";
 import { othersOnMachine } from "./runner/share.ts";
 import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
-import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
 import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
 import { machineWorkWait, taskWorkMachine, workMachine } from "./integrations/fleet/workWait.ts";
 import { createServices } from "./services/index.ts";
@@ -126,7 +125,6 @@ function wire(
         instanceId,
         modelPricesPath,
         // An in-memory board keeps its machine tokens in memory too.
-        fleetSecretsPath: config.dbPath === ":memory:" ? null : fleetSecretsPath(dirname(config.dbPath)),
         reposDir:
           config.dbPath === ":memory:"
             ? join(tmpdir(), "repos-test", instanceId)

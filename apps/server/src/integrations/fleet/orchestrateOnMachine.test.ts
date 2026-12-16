@@ -488,7 +488,7 @@ describe("the tools of a look on a machine", () => {
     expect(asked.map((ref) => ref.number)).toEqual([7]);
   });
 
-  it("wait out a break in the connection", async () => {
+  it("say the server can't be reached during a break in the connection, and work again once it is back", async () => {
     const { machine, runOn, stalled, pass, agent, call, link, board } = await setup();
     runOn(machine.id);
     const task = stalled("Stuck");
@@ -496,16 +496,15 @@ describe("the tools of a look on a machine", () => {
     const said: Array<{ text: string; isError: boolean }> = [];
     agent.does = async (request) => {
       await link(false);
-      const asked = call(request, "get_task", { task: ref });
-      await new Promise((resolve) => {
-        setTimeout(resolve, 20);
-      });
-      expect(said).toEqual([]);
+      said.push(await call(request, "get_task", { task: ref }));
       await link(true);
-      said.push(await asked);
+      said.push(await call(request, "get_task", { task: ref }));
     };
     await pass();
-    expect(said).toMatchObject([{ isError: false, text: expect.stringContaining("Stuck") }]);
+    expect(said).toMatchObject([
+      { isError: true, text: expect.stringContaining("can't be reached") },
+      { isError: false, text: expect.stringContaining("Stuck") },
+    ]);
   });
 });
 

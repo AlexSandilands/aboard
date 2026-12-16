@@ -58,14 +58,13 @@ async function setup() {
   };
   engine.services.workingCopies.setCheckout(copied, engineRepo);
 
-  /** Has the board take the machine for one that opens its connection, with a credential of its own. */
-  const connectsItself = (id: string) => {
-    const { instanceId, name, routes } = services.fleet.get(id);
-    const { device } = services.devices.add({ kind: "runner", name, instanceId });
-    services.fleet.update(id, { routes: [{ kind: "socket", deviceId: device.id }, ...routes] });
-    return device.id;
+  /** The credential the machine connects with. */
+  const deviceOf = (id: string) => {
+    const [route] = services.fleet.get(id).routes;
+    if (!route) throw new Error("The machine has no connection");
+    return route.deviceId;
   };
-  const devices = { engine: connectsItself(machine.id), fresh: connectsItself(fresh.machine.id) };
+  const devices = { engine: deviceOf(machine.id), fresh: deviceOf(fresh.machine.id) };
 
   const add = (title: string) => services.tasks.create({ projectId: project.id, title, plan: PLAN });
   const handOver = (id: string) => board.integrations.fleetSync.handOver(id, machine.id, "user");
@@ -212,16 +211,6 @@ describe("replacing a machine", () => {
     await t.board.integrations.fleetSync.handOver(own.id, fresh.machine.id, "user");
     expect(await t.refused()).toBe(`engine 2 has tasks of its own: #${own.number}. Take them back to the board first.`);
     await t.board.integrations.fleetSync.release(own.id, {}, "user");
-
-    const direct = services.fleet.get(machine.id).routes.filter((r) => r.kind !== "socket");
-    const { routes } = services.fleet.get(machine.id);
-    services.fleet.update(machine.id, { routes: direct });
-    expect(await t.refused()).toContain("This board reaches engine itself");
-    services.fleet.update(machine.id, { routes });
-    const freshRoutes = services.fleet.get(fresh.machine.id).routes;
-    services.fleet.update(fresh.machine.id, { routes: freshRoutes.filter((r) => r.kind !== "socket") });
-    expect(await t.refused()).toContain("Only a machine that joined with a code can replace another");
-    services.fleet.update(fresh.machine.id, { routes: freshRoutes });
 
     expect((await t.replaceWith({ id: fresh.machine.id, instanceId: randomUUID() })).status).toBe(409);
     expect((await t.replaceWith({ id: "nobody", instanceId: randomUUID() })).status).toBe(404);

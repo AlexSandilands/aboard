@@ -9,7 +9,7 @@ import { createTestHarness } from "../test/harness.ts";
 
 // Where a task runs (fleet.md#choosing-the-machine): the task's choice, the project's default, and the lock.
 
-const routes: MachineRoute[] = [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }];
+const routes: MachineRoute[] = [{ kind: "socket" as const, deviceId: "device-1" }];
 
 function setup() {
   const h = createTestHarness();

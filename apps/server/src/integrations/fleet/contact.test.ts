@@ -14,7 +14,7 @@ function setup() {
   const { services } = h;
   const contact = createMachineContact({ services: () => services, now: () => clock.now, log: { warn: () => {} } });
   const add = (name: string, n: number) =>
-    services.fleet.add({ instanceId: `i-${n}`, name, routes: [{ kind: "direct", url: `http://100.64.0.${n}:4318` }] });
+    services.fleet.add({ instanceId: `i-${n}`, name, routes: [{ kind: "socket", deviceId: `device-${n}` }] });
   /** Time going by as it does while the board runs: with a look every 15 seconds. */
   const pass = (ms: number) => {
     for (let gone = 0; gone < ms; gone += 15_000) {

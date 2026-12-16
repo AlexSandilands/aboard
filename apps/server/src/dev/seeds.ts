@@ -1863,7 +1863,7 @@ const handback: Scenario = (s) => {
     instanceId: "00000000-0000-4000-8000-00000000e001",
     name: "Engine",
     prefix: "E",
-    routes: [{ kind: "direct", url: "http://127.0.0.1:9/" }],
+    routes: [{ kind: "socket", deviceId: "seed-engine" }],
   });
   const holdOn = (taskId: string) => {
     const request = s.holds.prepare(taskId, engine.id, null);
@@ -1933,7 +1933,7 @@ const merging: Scenario = (s) => {
     instanceId: "00000000-0000-4000-8000-00000000e002",
     name: "Engine",
     prefix: "E",
-    routes: [{ kind: "direct", url: "http://127.0.0.1:9/" }],
+    routes: [{ kind: "socket", deviceId: "seed-engine" }],
   });
   const now = new Date().toISOString();
   let prNumber = 300;

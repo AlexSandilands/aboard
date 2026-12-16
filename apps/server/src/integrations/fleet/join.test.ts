@@ -110,19 +110,14 @@ describe("a machine that joined with a code", () => {
   });
 
   it("leaves a credential its ten minutes when the board refuses the machine, at home too", () => {
-    const { h, connect, devices } = setup();
-    const known = randomUUID();
-    h.services.fleet.add({
-      instanceId: known,
-      name: "engine",
-      prefix: "E",
-      routes: [{ kind: "direct", url: "http://127.0.0.1:4318" }],
-    });
-    const { device } = devices.add({ kind: "runner", name: "engine" });
-    expect(() => connect(device, known)).toThrow("already reaches this machine");
-    expect(devices.list()).toMatchObject([{ expiresAt: expect.any(String) }]);
+    const { swap, connect, devices } = setup();
+    const engine = randomUUID();
+    connect(swap(engine).device, engine);
+    const { device } = devices.add({ kind: "runner", name: "laptop" });
+    expect(() => connect(device, engine)).toThrow("Revoke that one first");
+    expect(devices.list().find((d) => d.id === device.id)).toMatchObject({ expiresAt: expect.any(String) });
     connect(device, randomUUID(), "laptop");
-    expect(devices.list()).toMatchObject([{ expiresAt: null }]);
+    expect(devices.list().find((d) => d.id === device.id)).toMatchObject({ expiresAt: null });
   });
 
   it("takes the place of a credential made by hand", () => {

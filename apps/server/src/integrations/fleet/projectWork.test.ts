@@ -720,8 +720,16 @@ describe("a script of a cloud server's automation", () => {
     const { key } = automation("Tickets", HOURLY, CustomAction.parse({ kind: "agent", prompt: "Do it", check: CHECK }));
     printed.stdout = '{"key":"T-1"}\n';
     later(61);
-    await passes(board, board, board);
+    // The machine runs each job on its own; the server reads how it went on a later pass.
+    await vi.waitFor(async () => {
+      await passes(board);
+      expect(runs(key)).toHaveLength(1);
+    });
     later(60);
+    await vi.waitFor(async () => {
+      await passes(board);
+      expect(did.scripts).toHaveLength(2);
+    });
     await passes(board, board, board);
     expect(did.scripts).toHaveLength(2);
     expect(did.scripts[0]!.cwd).toBe(runner.services.projects.list()[0]!.workspaceRoot);

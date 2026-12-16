@@ -27,7 +27,7 @@ describe("removing a machine that holds a task", () => {
     board.services.fleet.add({
       instanceId: "instance-other",
       name: "other",
-      routes: [{ kind: "direct", url: "http://100.101.102.104:4318" }],
+      routes: [{ kind: "socket" as const, deviceId: "device-1" }],
     });
     await board.integrations.fleet.remove(machine.id);
 

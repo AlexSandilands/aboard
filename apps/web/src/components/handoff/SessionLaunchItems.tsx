@@ -8,7 +8,7 @@ import { useMachineFocus } from "~/state/fleet";
 import type { HandoffCli } from "./handoff.logic";
 
 /**
- * Checks the machine again while the menu is open (its ssh login and status), so a session it just became able to open
+ * Checks the machine again while the menu is open (its status), so a session it just became able to open
  * isn't shown as off for minutes. Quiet: the menu still works on what was known.
  */
 function CheckMachineOnOpen({ machineId }: { machineId: string }) {

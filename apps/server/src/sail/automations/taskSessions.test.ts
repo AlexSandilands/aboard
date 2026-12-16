@@ -252,7 +252,7 @@ describe("Task sessions", () => {
     const machine = held.s.fleet.add({
       instanceId: "engine-3",
       name: "engine",
-      routes: [{ kind: "ssh", target: "me@engine", port: null, remotePort: 4318 }],
+      routes: [{ kind: "socket" as const, deviceId: "device-1" }],
     });
     createRepos(held.db).holds.insert({
       taskId: held.task.id,
@@ -290,7 +290,7 @@ describe("Task sessions", () => {
     const machine = s.fleet.add({
       instanceId: "engine-2",
       name: "engine",
-      routes: [{ kind: "ssh", target: "me@engine", port: null, remotePort: 4318 }],
+      routes: [{ kind: "socket" as const, deviceId: "device-2" }],
     });
     createRepos(db).holds.insert({
       taskId: task.id,
@@ -366,7 +366,7 @@ describe("start_task_session's refusals", () => {
     const machine = s.fleet.add({
       instanceId: "engine-1",
       name: "engine",
-      routes: [{ kind: "ssh", target: "me@engine", port: null, remotePort: 4318 }],
+      routes: [{ kind: "socket" as const, deviceId: "device-3" }],
     });
     createRepos(h.db).holds.insert({
       taskId: held.id,

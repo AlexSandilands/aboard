@@ -60,7 +60,6 @@ import { createDevicesService } from "./devices.ts";
 import { createPasskeysService } from "./passkeys.ts";
 import type { FailureLimit } from "./failureLimit.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
-import { createFleetAuthService } from "./fleetAuth.ts";
 import { createWorkPlacesService } from "./workPlaces.ts";
 import { createFleetService, shareMachineChanges } from "./fleet.ts";
 import type { SharedMachines } from "../boards/machines.ts";
@@ -485,7 +484,6 @@ export function createServices(deps: ServiceDeps): Services {
     notifications,
     social: createSocialService(core, { resolveTask: (ref) => tasks.service.resolveId(ref) }),
     attention,
-    fleetAuth: createFleetAuthService(core),
     devices,
     connectorAccess: createConnectorAccess(core, devices),
     passkeys: createPasskeysService(core, { rpName: BRAND.name }),

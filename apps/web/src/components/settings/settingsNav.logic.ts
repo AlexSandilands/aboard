@@ -189,12 +189,10 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "machines",
         "remote",
         "runner",
-        "ssh",
         "tailscale",
         "server",
         "another computer",
-        "pairing code",
-        "routes",
+        "join code",
       ]),
       section("integrations.devices", "Devices", [
         "browsers",

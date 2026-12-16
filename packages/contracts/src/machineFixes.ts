@@ -85,8 +85,7 @@ export function installFix(tool: InstallTool, os: MachineOs | null): MachineFix 
 
 /**
  * A fix the board can name: installing a tool, or `gh auth setup-git` (git pushing with gh's login). Logins that open
- * a browser or ask for a password (`claude`, `codex login`, `gh auth login`) and the board's own `ssh-copy-id` have
- * none: only the user can do them.
+ * a browser or ask for a password (`claude`, `codex login`, `gh auth login`) have none: only the user can do them.
  */
 export const MachineFixId = z.enum([
   "install-tmux",

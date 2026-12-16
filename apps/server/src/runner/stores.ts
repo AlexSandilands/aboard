@@ -14,7 +14,7 @@ import { asConnected, guard } from "../http/guard.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
-import type { MachinePairing } from "../services/fleetAuth.ts";
+import type { MachinePairing } from "../integrations/fleet/outward.ts";
 import { ASK_WITHIN_MS, type CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { RunnerScope } from "./types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
@@ -192,8 +192,6 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         undefined,
         scopeOf(boardId),
       );
-      // The server pairs with the machine once, and every board's calls come with that pairing.
-      Object.assign(ctx.services, { fleetAuth: first.services.fleetAuth });
       // What was set on the machine, at first the board's settings too until the board sends its own.
       copySettings(first.db, ctx.db, made ? new Set([...COPIED_SETTINGS, ...MACHINES_SETTINGS]) : MACHINE_KEYS);
       const store: Store = { boardId, ctx, fetch: deps.app(ctx), stop: null };
@@ -315,7 +313,6 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       "*",
       guard({
         config,
-        verifyFleetToken: (token) => first.services.fleetAuth.verify(token),
         verifyDevice: (token) => first.services.devices.verify(token),
       }),
     )
@@ -324,11 +321,6 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   const refusedAtDoor = async (request: Request, env: unknown): Promise<Response | null> => {
     const answer = await frontGuard.fetch(request, env);
     return answer.status === 204 ? null : answer;
-  };
-
-  const pairingOf = (request: Request): MachinePairing | null => {
-    const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-    return token ? first.services.fleetAuth.verify(token) : null;
   };
 
   const runnerStores: RunnerStores = {
@@ -352,7 +344,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       }
       if (isFleetPath(path)) {
         // Only the server this runner works for opens a store, and the guard of the store takes the server's word.
-        const caller = pairing ?? pairingOf(request);
+        const caller = pairing;
         if (!caller) return Response.json({ error: { code: "VALIDATION", message: "Unauthorized" } }, { status: 401 });
         const store = open(board, true);
         if (!store) {

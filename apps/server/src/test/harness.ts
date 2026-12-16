@@ -7,10 +7,11 @@ import { BRAND, type BoardEvent } from "@repo/contracts";
 import { GhError } from "../integrations/gh.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
-import type { SpawnSsh } from "../integrations/fleet/ssh.ts";
 import type { Config } from "../config.ts";
 import { STAND_IN_OWNER, type SignInConfig } from "../signInConfig.ts";
 import type { ClientMetadataReader } from "../integrations/clientMetadata.ts";
+import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
+import type { RunnerScope } from "../runner/types.ts";
 
 /** In-memory server context + app for tests. `events` collects everything published on the bus. */
 /** Nothing in a test may reach `gh`, GitHub or Claude Code; an import started by a route fails at once instead. */
@@ -51,17 +52,9 @@ const NO_READINESS = {
  */
 const NO_LOGINS = { find: () => null } satisfies NonNullable<IntegrationOverrides["runnerHost"]>["logins"];
 
-/** An `ssh` that never starts: it exits the way one does for a host it can't reach. */
-const NO_SSH: SpawnSsh = () => ({
-  onStdout: () => {},
-  onStderr: (listener) => queueMicrotask(() => listener("ssh: tests don't reach other machines\n")),
-  exit: Promise.resolve({ code: 255 }),
-  kill: () => {},
-});
-
 /**
- * The defaults with a test's own overrides on top. `runnerHost` and `machines` merge key by key, so a test that sets
- * `runnerHost.update` or `machines.fetch` still gets the fake logins and ssh. For a test that starts a whole server.
+ * The defaults with a test's own overrides on top. `runnerHost` merges key by key, so a test that sets
+ * `runnerHost.update` still gets the fake logins. For a test that starts a whole server.
  */
 export function withoutProcesses(integrations: IntegrationOverrides = {}): IntegrationOverrides {
   return {
@@ -72,7 +65,6 @@ export function withoutProcesses(integrations: IntegrationOverrides = {}): Integ
       ...integrations.runnerHost,
       logins: { ...NO_LOGINS, ...integrations.runnerHost?.logins },
     },
-    fleet: { spawn: NO_SSH, ...integrations.fleet },
   };
 }
 
@@ -117,9 +109,22 @@ export function createTestHarness(
     bucket?: Config["bucket"];
     /** Where release files are: with it, a board from source (version 0.0.0) can install and update machines. */
     releaseUrl?: string;
+    /** A runner's link to the Cortex it works for (test/machineSocket.ts): it then keeps no copies of tasks (ADR 0042). */
+    cortex?: () => CortexLink | null;
   } = {},
 ) {
-  const { integrations, readClientMetadata, ...config } = overrides;
+  const { integrations, readClientMetadata, cortex, ...config } = overrides;
+  // As a runner's first store has it (runner/stores.ts), with this one store only.
+  const scope: RunnerScope | undefined = cortex
+    ? {
+        boardId: null,
+        workInFlight: () => ctx.integrations.runnerHost.workInFlight(),
+        machine: null,
+        stores: () => [{ boardId: null, services: ctx.services }],
+        dropStore: () => null,
+        cortex,
+      }
+    : undefined;
   const ctx = createContext(
     {
       dbPath: ":memory:",
@@ -143,6 +148,8 @@ export function createTestHarness(
       ...config,
     },
     withoutProcesses(integrations),
+    undefined,
+    scope,
   );
   if (readClientMetadata) ctx.readClientMetadata = readClientMetadata;
   const app = createApp(ctx);

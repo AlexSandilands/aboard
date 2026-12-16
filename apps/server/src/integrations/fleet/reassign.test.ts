@@ -814,7 +814,7 @@ describe("moving a Cortex task to another machine", () => {
   });
 
   it("tells an old machine that couldn't be reached to stop and push once it is", async () => {
-    const { board, laptop, machine, net, task, giveUps } = await cortexPair();
+    const { board, laptop, machine, net, task, giveUps, link } = await cortexPair();
     net.up = false;
 
     await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
@@ -826,8 +826,7 @@ describe("moving a Cortex task to another machine", () => {
     expect(board.services.tasks.summary(task.id).lettingGo).toBeUndefined();
     expect(board.services.holds.stillToTell(task.id)).toEqual([machine.id]);
 
-    net.up = true;
-    await board.integrations.fleet.check(machine.id);
+    await link(true);
     // Ready as far as the test's machine can be, but for the task it hasn't been told to give up.
     const fleet = { ...board.integrations.fleet, waitFor: () => null, can: () => true, clonesProjects: () => true };
     const engineWait = () =>
@@ -862,11 +861,10 @@ describe("moving a Cortex task to another machine", () => {
   });
 
   it("goes back to an old machine that hasn't been told yet without telling it", async () => {
-    const { board, laptop, machine, net, task, giveUps } = await cortexPair();
+    const { board, laptop, machine, net, task, giveUps, link } = await cortexPair();
     net.up = false;
     await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
-    net.up = true;
-    await board.integrations.fleet.check(machine.id);
+    await link(true);
 
     await asOwner(() => board.integrations.fleetSync.reassign(task.id, machine.id, "user"));
     expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(machine.id);

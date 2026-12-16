@@ -43,10 +43,8 @@ function staticCacheControl(root: string) {
 }
 
 /** Why a runner may not connect to `board`: it serves one board, and never one it runs beside. */
-function refusalOf(board: PairedBoard, paired: PairedBoard | null, own: readonly string[]): string | null {
-  if (own.includes(board.instanceId)) return "This is the board's own machine: its tasks already run here.";
-  if (!paired || paired.instanceId === board.instanceId) return null;
-  return `This machine is paired with another board (${paired.name}). Unpair it first: ${BRAND.id}-server pair revoke --all`;
+function refusalOf(board: PairedBoard, own: readonly string[]): string | null {
+  return own.includes(board.instanceId) ? "This is the board's own machine: its tasks already run here." : null;
 }
 
 export interface RunningServer {
@@ -244,7 +242,6 @@ function serveRunner(
     overrides,
     app: (store) => createApp(store).fetch,
     prepare: (ctx, all) => {
-      const { fleetAuth } = ctx.services;
       ctx.serverMoveHosting = hosting;
       if (service) {
         ctx.integrations.runnerHost.besideBoard(() => {
@@ -268,12 +265,7 @@ function serveRunner(
           ),
         ),
         serve: async (request, pairing) => all.fetch(request, undefined, pairing),
-        refuse: (board) =>
-          refusalOf(
-            board,
-            fleetAuth.pairings()[0]?.board ?? null,
-            ctx.integrations.runnerHost.localBoard()?.instanceIds ?? [],
-          ),
+        refuse: (board) => refusalOf(board, ctx.integrations.runnerHost.localBoard()?.instanceIds ?? []),
         ...overrides?.runnerHost?.outward,
         ...(overrides?.log ? { log: overrides.log } : {}),
       });
@@ -282,7 +274,7 @@ function serveRunner(
   });
   const ctx = stores.first;
   return {
-    fetch: (request, env) => stores.fetch(request, env),
+    fetch: (request, env, pairing) => stores.fetch(request, env, pairing),
     start: () => stores.start(),
     close: () => {
       void hosting.close();

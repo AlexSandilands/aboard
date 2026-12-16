@@ -170,10 +170,7 @@ export function JoinMachinePart({
         <li className="flex min-w-0 flex-col gap-1.5">
           <span>1. On the machine, install the runner, unless it is there already:</span>
           {data.releaseAvailable ? (
-            <>
-              <CommandSnippet command={data.installCommand} />
-              <Hint>You don&apos;t need the pairing code it prints.</Hint>
-            </>
+            <CommandSnippet command={data.installCommand} />
           ) : (
             <Hint>
               This board runs from source, so there is no release for an install command to download. Install a runner

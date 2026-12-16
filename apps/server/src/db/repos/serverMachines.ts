@@ -1,7 +1,6 @@
-import { MachineRoute, SailLimits, SailLimitsOverride } from "@repo/contracts";
-import { z } from "zod";
+import { SailLimits, SailLimitsOverride } from "@repo/contracts";
 import { parseJson } from "../database.ts";
-import type { MachineRecord } from "./fleet.ts";
+import { routesOf, type MachineRecord } from "./fleet.ts";
 import type { Sql } from "./sql.ts";
 
 /**
@@ -35,14 +34,12 @@ interface Row {
   created_at: string;
 }
 
-const Routes = z.array(MachineRoute);
-
 const recordOf = (r: Row): ServerMachineRecord => ({
   id: r.id,
   instanceId: r.instance_id,
   name: r.name,
   prefix: r.prefix,
-  routes: Routes.safeParse(parseJson(r.routes_json)).data ?? [],
+  routes: routesOf(r.routes_json),
   note: r.note,
   knownAs: r.known_as,
   replacedAt: r.replaced_at,

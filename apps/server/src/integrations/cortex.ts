@@ -1,6 +1,5 @@
 import {
   AGENT_HARNESSES,
-  SERVER_LAUNCHER_NAME,
   canFork,
   isT3ThreadId,
   resumeArgv,
@@ -54,7 +53,7 @@ export const CLOUD_STANDS = {
   prHostHoldsTasks: HERE,
   prAgentHints: HERE,
   runTools: HERE,
-  fleet: PARTLY,
+  fleet: HERE,
   runnerHost: HERE,
   fleetSync: HERE,
   // On the machine holding the task. Nothing works on one the server holds.
@@ -151,15 +150,6 @@ const throwing = (feature: string) => (): never => {
   throw needsRunner(feature);
 };
 
-const machinesConnect = () =>
-  Promise.reject(
-    new AppError(
-      "CONFLICT",
-      "A board in the cloud can't reach your machines, so they connect to it: make a code under Add machine, then run " +
-        `\`${SERVER_LAUNCHER_NAME} connect <this board's address> <code>\` on the machine.`,
-    ),
-  );
-
 const usesDeployKey = () =>
   Promise.reject(
     new AppError(
@@ -208,12 +198,6 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     if (!look.onMachine(taskId, moveTo)) throw noMachine(taskId, SESSION);
   };
   const partly: Pick<Integrations, PartlyKey> = {
-    // The server can't reach a computer at home, nor log in to one over SSH: a machine opens the connection (ADR 0027).
-    fleet: {
-      ...all.fleet,
-      connect: machinesConnect,
-      repair: machinesConnect,
-    },
     // Running accepted checks is the machines' work; proposing them has an agent read the project's folder.
     projectChecks: { ...all.projectChecks, generate: throwing("Proposing a checklist") },
     // A PR's state comes from its host. A session's or a thread's is on the computer it runs on.

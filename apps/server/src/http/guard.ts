@@ -1,14 +1,8 @@
-import {
-  FLEET_CONNECT_PATH,
-  FLEET_DESCRIPTOR_PATH,
-  FLEET_JOIN_PATH,
-  FLEET_PAIR_PATH,
-  type Device,
-} from "@repo/contracts";
+import { FLEET_CONNECT_PATH, FLEET_DESCRIPTOR_PATH, FLEET_JOIN_PATH, type Device } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import { isIP } from "node:net";
 import type { Config } from "../config.ts";
-import type { MachinePairing } from "../services/fleetAuth.ts";
+import type { MachinePairing } from "../integrations/fleet/outward.ts";
 import { addressKind } from "./addresses.ts";
 import { setCaller } from "./caller.ts";
 
@@ -46,7 +40,7 @@ export function peerAddress(c: Context): string | null {
 const isFleetPath = (path: string) => path.startsWith("/fleet/") || path.startsWith("/machine/");
 
 /** The machine API's two routes that take no token: who the runner is, and trading a pairing code for a token. */
-const isPublicFleetPath = (path: string) => path === FLEET_DESCRIPTOR_PATH || path === FLEET_PAIR_PATH;
+const isPublicFleetPath = (path: string) => path === FLEET_DESCRIPTOR_PATH;
 
 /**
  * A Host a runner's machine API answers to: an IP address, a local name or a Tailscale name. A board reaches a
@@ -71,7 +65,7 @@ export function asConnected(request: Request, pairing: MachinePairing): Request 
   return request;
 }
 
-/** The pairing whose token the guard accepted for this machine API request. */
+/** The board this machine API request came from, over the connection the runner opened to it. */
 export function machinePairingOf(c: Context): MachinePairing {
   const pairing = pairings.get(c.req.raw);
   if (!pairing) throw new Error(`${c.req.path} was not authenticated by the guard`);
@@ -80,8 +74,6 @@ export function machinePairingOf(c: Context): MachinePairing {
 
 export interface GuardOptions {
   config: Pick<Config, "token" | "port" | "webPort"> & Partial<Pick<Config, "role" | "bind">>;
-  /** The pairing a machine token belongs to (services.fleetAuth.verify). */
-  verifyFleetToken: (token: string) => MachinePairing | null;
   /** The device a credential belongs to (services.devices.verify): how a machine connects to a board. */
   verifyDevice: (token: string) => Device | null;
 }
@@ -97,14 +89,14 @@ const bearerOf = (c: Context): string | null => /^Bearer (.+)$/.exec(c.req.heade
  * optional bearer token on /api, /mcp and /events. `/mcp/run` (run tools, and its hook) is not behind the board's token: a run's own token is
  * the credential, so an agent reading untrusted text never holds the board's.
  *
- * A runner's machine API (`/fleet/*`, and the few `/machine/*` paths) is what a board on another machine calls. It never answers a browser, and
- * everything but the descriptor and the pairing exchange needs a paired board's token, loopback included: an SSH
- * tunnel arrives from loopback too. A machine token is good for nothing else.
+ * A runner's machine API (`/fleet/*`, and the few `/machine/*` paths) is what its board calls, over the connection the
+ * runner opened to it (ADR 0027). Those calls never reach the listener; there, everything but the descriptor is refused,
+ * and it never answers a browser.
  *
  * A board has two paths for other computers, and neither answers a browser: where a machine connects to it (ADR 0027),
  * which needs the machine's credential, from loopback too, and where a machine swaps a join code for one (ADR 0031).
  */
-export function guard({ config, verifyFleetToken, verifyDevice }: GuardOptions): MiddlewareHandler {
+export function guard({ config, verifyDevice }: GuardOptions): MiddlewareHandler {
   return async (c, next) => {
     const path = c.req.path;
     const host = c.req.header("host");
@@ -114,12 +106,8 @@ export function guard({ config, verifyFleetToken, verifyDevice }: GuardOptions):
       if (pairings.has(c.req.raw)) return next();
       if (origin !== undefined) return forbidden(c, "Forbidden origin");
       if (host && !isFleetHost(host)) return forbidden(c, "Forbidden host");
-      if (!isPublicFleetPath(path)) {
-        const token = bearerOf(c);
-        const pairing = token ? verifyFleetToken(token) : null;
-        if (!pairing) return unauthorized(c);
-        pairings.set(c.req.raw, pairing);
-      }
+      // Everything else comes over the connection the runner opened (asConnected), never to its listener.
+      if (!isPublicFleetPath(path)) return unauthorized(c);
       return next();
     }
 

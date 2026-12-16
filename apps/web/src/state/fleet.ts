@@ -1,6 +1,4 @@
 import {
-  type ConnectMachineInput,
-  type ConnectMachineResult,
   type ConnectMachineT3Response,
   type LocalBoardChange,
   type Machine,
@@ -43,21 +41,6 @@ export function useFleet(enabled = true) {
 
 const failed = (title: string) => (error: unknown) =>
   toastManager.add({ type: "error", title, description: error instanceof Error ? error.message : String(error) });
-
-/** Connects a machine. The add dialog shows a failure itself, so this raises no toast. */
-export function useConnectMachine() {
-  return useMutation({
-    mutationFn: (input: ConnectMachineInput) =>
-      api<ConnectMachineResult>("/api/fleet", { method: "POST", body: input }),
-  });
-}
-
-export function useDismissMachineInstall() {
-  return useMutation({
-    mutationFn: (id: string) => api<void>(`/api/fleet/installs/${enc(id)}`, { method: "DELETE" }),
-    onError: failed("Couldn't dismiss the install"),
-  });
-}
 
 export function useUpdateMachine() {
   return useMutation({
@@ -102,7 +85,7 @@ export function useReplaceMachine() {
   });
 }
 
-/** Tries every route to the machine now. */
+/** Checks the machine now. */
 export function useCheckMachine() {
   return useMutation({
     mutationFn: (id: string) => api<Machine>(`/api/fleet/${enc(id)}/check`, { method: "POST" }),
@@ -118,20 +101,11 @@ export function useRunMachineProjectChecks() {
   });
 }
 
-/** Checks again now what the machine is ready for: the ssh login sessions there need, and its status. */
+/** Checks again now what the machine is ready for: its status. */
 export function useCheckMachineReadiness() {
   return useMutation({
     mutationFn: (id: string) => api<Machine>(`/api/fleet/${enc(id)}/readiness`, { method: "POST" }),
     onError: failed("Couldn't check the machine"),
-  });
-}
-
-/** Pairs again with a machine that dropped this board. */
-export function useRepairMachine() {
-  return useMutation({
-    mutationFn: ({ id, code }: { id: string; code: string }) =>
-      api<Machine>(`/api/fleet/${enc(id)}/pair`, { method: "POST", body: { code } }),
-    onError: failed("Couldn't pair with the machine"),
   });
 }
 

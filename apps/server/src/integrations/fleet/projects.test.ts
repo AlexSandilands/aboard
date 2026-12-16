@@ -538,14 +538,14 @@ describe("forgetting a project's folder on a machine", () => {
   });
 
   it("asks a machine it couldn't reach again on a later report, once a while has passed", async () => {
-    const { board, clock, machine, net, runner, project, projects } = await setup();
+    const { board, clock, machine, net, runner, project, projects, link } = await setup();
     await projects.set(machine.id, project.id, "~/Projects/app");
 
     net.up = false;
     board.services.projects.delete(project.id);
     // The first try fails on the way.
     await new Promise((resolve) => setImmediate(resolve));
-    net.up = true;
+    await link(true);
     await board.integrations.fleet.refresh(machine.id);
     // Too soon: the machine was asked a moment ago.
     expect(rootedAt(runner)).toHaveLength(1);

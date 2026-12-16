@@ -68,7 +68,18 @@ const NAMES_A_MACHINE = [
   ["machine_picks", "machine_id"],
 ] as const;
 
-const Routes = z.array(MachineRoute);
+/**
+ * The routes of a machine this version knows. Another kind is left out: an SSH tunnel or the runner's own address,
+ * which boards no longer use (machines connect by themselves, ADR 0027), or one a later version wrote.
+ */
+export function routesOf(json: string): MachineRoute[] {
+  const routes: unknown = parseJson(json);
+  if (!Array.isArray(routes)) return [];
+  return routes.flatMap((route: unknown) => {
+    const known = MachineRoute.safeParse(route);
+    return known.success ? [known.data] : [];
+  });
+}
 const Logins = z.array(MachineLogin);
 
 const recordOf = (r: MachineRow): MachineRecord => ({
@@ -77,8 +88,7 @@ const recordOf = (r: MachineRow): MachineRecord => ({
   name: r.name,
   prefix: r.prefix,
   prefixFixed: r.prefix_fixed === 1,
-  // A route kind a later version wrote would fail the parse; such a machine has no routes this version can use.
-  routes: Routes.safeParse(parseJson(r.routes_json)).data ?? [],
+  routes: routesOf(r.routes_json),
   version: r.version,
   protocolVersion: r.protocol_version,
   platform: r.platform,

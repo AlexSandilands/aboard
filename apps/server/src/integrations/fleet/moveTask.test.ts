@@ -5,7 +5,6 @@ import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import type { LaunchSpec } from "../terminal.ts";
 import { createLaunchHandOver } from "./launchOn.ts";
-import type { SpawnSsh } from "./ssh.ts";
 
 // Moving a started task for a session that writes code (#234, ADR 0020): the board checks the machine with the code,
 // then pulls the task back from it and hands it to the new one before the session starts.
@@ -16,7 +15,7 @@ afterEach(() => {
 });
 
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-const ROUTES = [{ kind: "ssh" as const, target: "engine", port: null, remotePort: 4318 }];
+const ROUTES = [{ kind: "socket" as const, deviceId: "device-engine" }];
 const CLEAN: TaskCodeState = { branch: "aboard/1-abc", unpushed: [], dirty: [] };
 
 /** A started task, on the board or held by "engine", with fake machines and a recording sync. */
@@ -243,16 +242,9 @@ describe("moving a started task for a session that writes code", () => {
 describe("moving a started task between a board and a runner", () => {
   async function setup(runnerGit?: (args: string[], cwd: string) => void) {
     const spawned: LaunchSpec[] = [];
-    const spawn: SpawnSsh = () => ({
-      onStdout: (listener) => queueMicrotask(() => listener("checked\n")),
-      onStderr: () => {},
-      exit: new Promise((resolve) => setTimeout(() => resolve({ code: 0 }), 0)),
-      kill: () => {},
-    });
     const pair = await createBoardAndRunner({
       remotes: { "/work/app": "git@github.com:acme/app.git" },
       board: {
-        fleet: { spawn },
         terminalHost: () => ({ platform: "linux", env: {}, readFile: () => null, which: () => "/usr/bin/xterm" }),
         spawnTerminal: (spec) => {
           spawned.push(spec);

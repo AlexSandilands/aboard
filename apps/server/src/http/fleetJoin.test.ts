@@ -116,22 +116,6 @@ describe("a join code", () => {
     expect((await join(next.code)).status).toBe(201);
   });
 
-  it("isn't spent on a machine the board already reaches itself", async () => {
-    const { h, make, join } = setup();
-    const instanceId = randomUUID();
-    const machine = h.services.fleet.add({
-      instanceId,
-      name: "engine",
-      routes: [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }],
-    });
-    const { code } = await make();
-    const refused = await join(code, { instanceId });
-    expect(refused.status).toBe(409);
-    expect(await messageOf(refused)).toContain("already reaches this machine itself, as engine");
-    h.services.fleet.remove(machine.id);
-    expect((await join(code, { instanceId })).status).toBe(201);
-  });
-
   it("gives a machine the name it has, with a number when the board has a machine of that name", async () => {
     const { h, make, join } = setup();
     for (const name of ["Engine", "engine 2"]) {

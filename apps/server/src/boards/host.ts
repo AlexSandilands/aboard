@@ -1,8 +1,9 @@
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { MachinePairing } from "../integrations/fleet/outward.ts";
 import {
   boardBasePath,
   boardMachineName,
@@ -67,7 +68,11 @@ import { followZone } from "./zone.ts";
 // does by itself. Only this module opens, starts and stops them.
 
 type BoardContext = AppContext & { db: Db };
-export type BoardFetch = (request: Request, env?: unknown) => Response | Promise<Response>;
+/**
+ * A server's app as one function. A runner's takes `pairing` for a call of its board's that came over the connection it
+ * opened (outward.ts); nothing else does.
+ */
+export type BoardFetch = (request: Request, env?: unknown, pairing?: MachinePairing) => Response | Promise<Response>;
 
 interface Runtime {
   id: string;
@@ -264,8 +269,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const machineBoards = (): MachineBoard[] => running().map(({ record, ctx }) => ({ id: record.id, ctx }));
   const machines = createSharedMachines({
     store,
-    homeDir: inMemory ? null : config.homeDir,
-    boardFolders: () => records().map((record) => dirname(boardConfig(config, record).dbPath)),
     running: machineBoards,
     // While the whole server moves away (ADR 0043) its boards are archived, and its machines stay connected through
     // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way.

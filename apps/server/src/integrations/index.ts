@@ -78,7 +78,6 @@ import { createIssueImporter } from "./issueImport.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import type { RunnerScope } from "../runner/types.ts";
-import { createFleetSecrets, createMemoryFleetSecrets, type FleetSecrets } from "./fleetSecrets.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
 import { askGoAheadFirst } from "./fleet/goAhead.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
@@ -122,7 +121,7 @@ import { createLoginDetector, type LoginProbes } from "./fleet/logins.ts";
 import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "./fleet/readiness.ts";
 import { createSelfUpdater, type SelfUpdateDeps } from "./fleet/selfUpdate.ts";
 import type { OutwardDeps } from "./fleet/outward.ts";
-import { createRouteOpener, type TunnelDeps } from "./fleet/tunnel.ts";
+import { createRouteOpener } from "./fleet/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
@@ -178,8 +177,6 @@ export interface IntegrationDeps {
         | "boardRef"
       >
     > & {
-      /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
-      fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
       reposDir: string;
       /** This board's id (instance.ts), which owns its folder in the backup repo. */
@@ -277,14 +274,8 @@ export interface IntegrationOverrides {
   runScript?: RunScript;
   /** The clock for notifications (retention, quiet hours; read by the services, see createContext). */
   now?: () => Date;
-  /** Reaching connected machines: `ssh`, the tunnel's ports, the network and name lookups. */
-  fleet?: TunnelDeps & {
-    fetch?: typeof fetch;
-    resolve?: (hostname: string) => Promise<string[]>;
-    /** The tokens it holds for machines, for a test that pairs one by itself (a cloud server is paired with none). */
-    secrets?: FleetSecrets;
-    /** Check each machine's ssh login in the background with pollers off, for a test of that schedule. */
-    backgroundSshChecks?: boolean;
+  /** Machines that connect. */
+  fleet?: {
     /** How long a machine may be quiet before it counts as disconnected, and how often that is looked at. */
     contact?: { disconnectAfterMs?: number; lookEveryMs?: number };
   };
@@ -569,11 +560,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     machineId: deps.config.instanceId,
     always: deps.config.role === "runner",
     ...(isRunner ? {} : { movedAway: (link: Extract<TaskLink, { kind: "agent_session" }>) => sessionMovedAway(link) }),
-    machine: (instanceId) => {
-      const record = deps.services().fleet.byInstance(instanceId);
-      return record ? { id: record.id, name: record.name, routes: record.routes } : null;
-    },
-    ...(overrides.fleet?.spawn ? { spawnSsh: overrides.fleet.spawn } : {}),
     ...(overrides.processProbe ? { probe: overrides.processProbe } : {}),
     ...(overrides.terminalHost ? { host: overrides.terminalHost } : {}),
     ...(overrides.spawnTerminal ? { spawn: overrides.spawnTerminal } : {}),
@@ -595,7 +581,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.sailGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
     boardRef: ownBoardRef,
-    ...(isCortex ? { detached: true } : {}),
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
     ...(isRunner
       ? {}
@@ -604,7 +589,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           launchTarget: (taskId: string, moveTo?: string | null) => launchOn.target(taskId, moveTo),
           moves: (taskId: string, moveTo: string) => launchOn.move(taskId, moveTo) !== null,
         }),
-    ...(overrides.fleet?.spawn ? { spawnSsh: overrides.fleet.spawn } : {}),
     sessionAvailability: (machineId, harness) => {
       const machine = fleet.list().machines.find((m) => m.id === machineId);
       return machine ? cliSessionAvailability(machine, harness) : { state: "unknown", reason: null };
@@ -867,13 +851,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  // On a server with several boards the machines are the server's: one token or credential and one connection each,
-  // whichever board uses them (ADR 0038).
+  // On a server with several boards the machines are the server's: one credential and one connection each, whichever
+  // board uses them (ADR 0038).
   const shared = deps.server?.machines;
-  const fleetSecrets =
-    overrides.fleet?.secrets ??
-    shared?.secrets ??
-    (deps.config.fleetSecretsPath ? createFleetSecrets(deps.config.fleetSecretsPath) : createMemoryFleetSecrets());
   const thisBoard = (instanceId?: string) => {
     const own = {
       instanceId: deps.config.instanceId,
@@ -912,7 +892,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const fleet: FleetIntegration = createFleetIntegration({
     services: deps.services,
     bus: deps.bus,
-    secrets: fleetSecrets,
     connections,
     ownsConnections: !shared,
     ...(shared && deps.server
@@ -935,17 +914,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           },
         }
       : {}),
-    client: createFleetClient({
-      secrets: fleetSecrets,
-      connections,
-      board: thisBoard,
-      ...(overrides.fleet?.fetch ? { fetch: overrides.fleet.fetch } : {}),
-      ...(overrides.fleet?.resolve ? { resolve: overrides.fleet.resolve } : {}),
-    }),
-    open: createRouteOpener(overrides.fleet, connections),
-    ...(overrides.fleet?.spawn ? { spawnSsh: overrides.fleet.spawn } : {}),
-    // Not with pollers off (tests, the sandbox), unless a test asks for it; the card and menus still check on demand.
-    backgroundSshChecks: deps.config.pollers || overrides.fleet?.backgroundSshChecks === true,
+    client: createFleetClient({ connections }),
+    open: createRouteOpener(connections),
     releaseUrl: deps.config.releaseUrl ?? null,
     joinAddress: () => joinAddressOf(deps.config),
     // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs

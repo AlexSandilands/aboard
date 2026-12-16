@@ -13,7 +13,7 @@ import { taskRunsOn } from "./runOn.ts";
 // the board's database, so the board answers a machine's question after a restart as it would have before.
 
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-const ROUTES = [{ kind: "direct" as const, url: "http://100.101.102.103:4318" }];
+const ROUTES = [{ kind: "socket" as const, deviceId: "device-1" }];
 
 const dirs: string[] = [];
 afterEach(() => {

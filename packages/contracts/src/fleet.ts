@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { DEFAULT_RUNNER_PORT } from "./desktop.ts";
 import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
 import { MachineLocalBoards } from "./machineBoards.ts";
@@ -26,7 +25,6 @@ export const machineProtocolCompatible = (ours: number, theirs: number): boolean
  * every other one looks. `FLEET_UPDATE_PATH` is kept for the same reason.
  */
 export const FLEET_DESCRIPTOR_PATH = "/machine/descriptor";
-export const FLEET_PAIR_PATH = "/machine/pair";
 export const FLEET_SESSION_PATH = "/fleet/session";
 
 /** What a runner can do, so a board never has to guess from its version. */
@@ -155,21 +153,6 @@ export const PairedBoard = z.object({
   name: z.string().trim().min(1).max(100),
 });
 export type PairedBoard = z.infer<typeof PairedBoard>;
-
-/** `POST /machine/pair`: a one-time pairing code, and who is asking. */
-export const PairMachineInput = z.object({
-  code: z.string().trim().min(1).max(64),
-  board: PairedBoard,
-});
-export type PairMachineInput = z.infer<typeof PairMachineInput>;
-
-/** The token is returned this once and stored only hashed on the runner. */
-export const PairMachineResult = z.object({
-  token: z.string().min(1),
-  tokenId: z.string().min(1),
-  instanceId: z.uuid(),
-});
-export type PairMachineResult = z.infer<typeof PairMachineResult>;
 
 /** `GET /fleet/session`: what the token that asked is good for. */
 export const MachineSession = z.object({
@@ -342,20 +325,6 @@ export type MachineReadinessItem = z.infer<typeof MachineReadinessItem>;
 export const MachineSudo = z.enum(["passwordless", "asks", "none"]);
 export type MachineSudo = z.infer<typeof MachineSudo>;
 
-/**
- * Whether the board can open an ssh session on the machine's way in for terminals (sshRouteOf) without a prompt.
- * `none`: it has no such route. Checked by the board, never by the machine.
- */
-export const MachineSshCheck = z.object({
-  /** `ssh engine` or `ssh riv@engine:2222`, as the route reads. Null when there is no route. */
-  target: z.string().nullable(),
-  state: z.enum(["ok", "failing", "unknown", "none"]),
-  detail: z.string().nullable(),
-  fix: MachineFix.nullable(),
-  checkedAt: z.string().nullable(),
-});
-export type MachineSshCheck = z.infer<typeof MachineSshCheck>;
-
 /** `GET /fleet/status`: what the board shows about a connected machine. */
 export const MachineStatus = z.object({
   version: z.string(),
@@ -520,36 +489,6 @@ export function suggestMachinePrefix(name: string, taken: Iterable<string>): str
 }
 
 /**
- * Where ssh logs in: `host`, `user@host` or a name from `~/.ssh/config`. It becomes an argument to `ssh`, so it
- * can't start with a dash or hold anything a shell or ssh would read as more than a destination.
- */
-export const SshTarget = z
-  .string()
-  .trim()
-  .max(255)
-  .regex(/^[A-Za-z0-9_][A-Za-z0-9_.@:[\]%-]*$/, "A host, user@host or an ssh config name");
-
-const Port = z.number().int().min(1).max(65535);
-
-/** An SSH tunnel (`ssh -N -L`) to the runner's loopback port. */
-export const SshMachineRoute = z.object({
-  kind: z.literal("ssh"),
-  target: SshTarget,
-  /** The SSH port, when it isn't 22 or the one in `~/.ssh/config`. */
-  port: Port.nullable().default(null),
-  /** The port the runner listens on, on its own loopback. */
-  remotePort: Port.default(DEFAULT_RUNNER_PORT),
-});
-export type SshMachineRoute = z.infer<typeof SshMachineRoute>;
-
-/** The runner's own address: its Tailscale address or name over http, or an https URL. */
-export const DirectMachineRoute = z.object({
-  kind: z.literal("direct"),
-  url: z.url().max(500),
-});
-export type DirectMachineRoute = z.infer<typeof DirectMachineRoute>;
-
-/**
  * The connection the machine opens itself (fleetConnection.ts), with the credential `deviceId` names. It is made by the
  * machine connecting, never by the user: a board can only wait for it.
  */
@@ -560,19 +499,12 @@ export const SocketMachineRoute = z.object({
 export type SocketMachineRoute = z.infer<typeof SocketMachineRoute>;
 
 /** One way to reach a machine. A machine's routes are tried in order; the first is the one preferred. */
-export const MachineRoute = z.discriminatedUnion("kind", [SshMachineRoute, DirectMachineRoute, SocketMachineRoute]);
+export const MachineRoute = z.discriminatedUnion("kind", [SocketMachineRoute]);
 export type MachineRoute = z.infer<typeof MachineRoute>;
 
-/** How a route reads in a sentence: `ssh engine`, the URL, or the connection the machine opens. */
-export function machineRouteLabel(route: MachineRoute): string {
-  switch (route.kind) {
-    case "ssh":
-      return `ssh ${route.target}${route.port ? `:${route.port}` : ""}`;
-    case "direct":
-      return route.url;
-    case "socket":
-      return "its own connection";
-  }
+/** How a route reads in a sentence. */
+export function machineRouteLabel(_route: MachineRoute): string {
+  return "its own connection";
 }
 
 /**
@@ -649,8 +581,6 @@ export const Machine = z.object({
   os: MachineOs.nullable(),
   /** What it last reported checking beyond logins; null when not known (not reached yet, or an older runner). */
   readiness: z.array(MachineReadinessItem).nullable(),
-  /** Whether the board can open an ssh session there, as last checked; null before the first check. */
-  ssh: MachineSshCheck.nullable(),
   /**
    * Whether the board can have it fix what it is missing (`prerequisiteFixes`), and what sudo does there, which
    * decides Fix with agent; null for a runner that can't, or one not heard from yet.
@@ -695,77 +625,10 @@ const MachineDisplayName = z.string().trim().min(1).max(100);
 
 export const MACHINE_NOTE_MAX = 120;
 
-/**
- * `POST /api/fleet`: connect a machine. `ssh` installs the runner there over SSH and pairs with it; the answer
- * is the install to watch. `code` pairs with a runner already installed, by the code its install script printed.
- */
-export const ConnectMachineInput = z.discriminatedUnion("via", [
-  z.object({
-    via: z.literal("ssh"),
-    target: SshTarget,
-    port: Port.nullable().optional(),
-    /** Also let the runner be reached at its Tailscale address, and add that as a second route. */
-    tailscale: z.boolean().default(false),
-    name: MachineDisplayName.optional(),
-    prefix: MachinePrefix.optional(),
-  }),
-  z.object({
-    via: z.literal("code"),
-    /** The runner's address, as its install script printed it. */
-    url: z.url().max(500),
-    code: z.string().trim().min(1).max(64),
-    name: MachineDisplayName.optional(),
-    prefix: MachinePrefix.optional(),
-  }),
-]);
-export type ConnectMachineInput = z.infer<typeof ConnectMachineInput>;
-
-export const MachineInstallStepKey = z.enum(["login", "download", "verify", "service", "pair", "connect"]);
-export type MachineInstallStepKey = z.infer<typeof MachineInstallStepKey>;
-
-/** The steps of an SSH install, in order, with what each is called while it runs. */
-export const MACHINE_INSTALL_STEPS: ReadonlyArray<{ key: MachineInstallStepKey; label: string }> = [
-  { key: "login", label: "Log in over SSH" },
-  { key: "download", label: "Download the runner" },
-  { key: "verify", label: "Check the download" },
-  { key: "service", label: "Start the background service" },
-  { key: "pair", label: "Pair with this board" },
-  { key: "connect", label: "Connect" },
-];
-
-/** An install over SSH: started by `POST /api/fleet`, then read until it is done or failed. */
-export const MachineInstall = z.object({
-  id: z.string(),
-  target: z.string(),
-  status: z.enum(["running", "done", "failed"]),
-  steps: z.array(
-    z.object({
-      key: MachineInstallStepKey,
-      label: z.string(),
-      status: z.enum(["pending", "running", "done", "failed"]),
-    }),
-  ),
-  /** What went wrong, in a sentence. */
-  error: z.string().nullable(),
-  /** The end of what the remote printed, with any pairing code taken out. */
-  log: z.string(),
-  /** The machine it made, once done. */
-  machineId: z.string().nullable(),
-});
-export type MachineInstall = z.infer<typeof MachineInstall>;
-
-/** What `POST /api/fleet` answers: the machine (`code`) or the install to watch (`ssh`). */
-export const ConnectMachineResult = z.object({
-  machine: Machine.nullable(),
-  install: MachineInstall.nullable(),
-});
-export type ConnectMachineResult = z.infer<typeof ConnectMachineResult>;
-
 /** `PATCH /api/fleet/:id`. `routes` replaces the list, in the order to try them. */
 export const UpdateMachineInput = z.object({
   name: MachineDisplayName.optional(),
   prefix: MachinePrefix.optional(),
-  routes: z.array(MachineRoute).min(1).max(8).optional(),
   /** Blank or null takes the note off. */
   note: z
     .string()
@@ -783,10 +646,6 @@ export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
  */
 export const ReplaceMachineInput = z.object({ machineId: z.string().min(1), instanceId: z.uuid() });
 export type ReplaceMachineInput = z.infer<typeof ReplaceMachineInput>;
-
-/** `POST /api/fleet/:id/pair`: pair again with a machine that dropped this board, by a new code from it. */
-export const RepairMachineInput = z.object({ code: z.string().trim().min(1).max(64) });
-export type RepairMachineInput = z.infer<typeof RepairMachineInput>;
 
 /** `POST /api/fleet/:id/update`. `now` doesn't wait for the machine's runs to end. */
 export const RequestMachineUpdateInput = z.object({ now: z.boolean().default(false) });
@@ -808,11 +667,8 @@ export type JoinAddress = z.infer<typeof JoinAddress>;
 /** `GET /api/fleet`. */
 export const FleetResponse = z.object({
   machines: z.array(Machine),
-  /** Installs over SSH that are running, or ended and not yet dismissed; newest first. */
-  installs: z.array(MachineInstall),
-  /** The commands to run on a machine the board can't reach over SSH: they install the runner and print a pairing code. */
+  /** The command that installs the runner on a machine, before it joins with a code. */
   installCommand: z.string(),
-  installCommandTailscale: z.string(),
   /** Whether this board's version has a release a machine can install: false for one run from source. */
   releaseAvailable: z.boolean(),
   /**

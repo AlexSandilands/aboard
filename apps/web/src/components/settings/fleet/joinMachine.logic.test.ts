@@ -1,14 +1,6 @@
 import type { JoinCodeStatus, Machine, TaskHold, TaskStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  addMachineWays,
-  canJoinAt,
-  connectCommand,
-  countdown,
-  joinStep,
-  joinUrlFrom,
-  replacedTasks,
-} from "./joinMachine.logic";
+import { canJoinAt, connectCommand, countdown, joinStep, joinUrlFrom, replacedTasks } from "./joinMachine.logic";
 
 const status = (over: Partial<JoinCodeStatus> = {}): JoinCodeStatus => ({
   id: "c1",
@@ -18,13 +10,6 @@ const status = (over: Partial<JoinCodeStatus> = {}): JoinCodeStatus => ({
   ...over,
 });
 const engine = { id: "m1", name: "engine" } as Machine;
-
-describe("the ways to add a machine", () => {
-  it("offers a board in the cloud the one way that works there, and a board at home all three", () => {
-    expect(addMachineWays(true)).toEqual(["machine"]);
-    expect(addMachineWays(false)).toEqual(["ssh", "code", "machine"]);
-  });
-});
 
 describe("what became of a code", () => {
   const step = (s: JoinCodeStatus | null, machines: Machine[] = []) => joinStep({ status: s, gone: false }, machines);

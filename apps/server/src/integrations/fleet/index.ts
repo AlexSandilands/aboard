@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { WebSocket } from "ws";
 import {
   ApiErrorBody,
@@ -7,10 +6,8 @@ import {
   type ConnectMachineT3Input,
   type ConnectMachineT3Response,
   BRAND,
-  MACHINE_INSTALL_STEPS,
   MACHINE_PROTOCOL_VERSION,
   FLEET_DESCRIPTOR_PATH,
-  FLEET_PAIR_PATH,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
   FLEET_STORES_PATH,
@@ -27,8 +24,6 @@ import {
   FIRST_STORE,
   splitBoardPath,
   serverReleaseBaseUrl,
-  type ConnectMachineInput,
-  type ConnectMachineResult,
   type Device,
   type Machine,
   type MachineBoardInput,
@@ -38,17 +33,13 @@ import {
   type MachineBoardState,
   type SailLimitsOverride,
   type MachineCapability,
-  type MachineInstall,
   type MachineCheckout,
   type MachineDescriptor,
-  type MachineInstallStepKey,
   type MachineRoute,
-  type MachineSshCheck,
   type FleetResponse,
   type JoinAddress,
   type MachineWait,
   type Project,
-  type SshMachineRoute,
   type UpdateMachineInput,
   type UpdateMachineRequest,
 } from "@repo/contracts";
@@ -57,37 +48,26 @@ import type { MachineRecord } from "../../db/repos/fleet.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { FleetClientError, type FleetClient, type MachineTarget } from "../fleetClient.ts";
-import type { FleetSecrets } from "../fleetSecrets.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
-import { remoteSh, sshRouteOf } from "../remoteTerminal.ts";
-import { SshInstallError, runSshInstall } from "./bootstrap.ts";
-import { connectionDevice, type MachineConnections } from "./connections.ts";
+import type { MachineConnections } from "./connections.ts";
 import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "./link.ts";
 import { providersInUse } from "./providersInUse.ts";
-import { spawnSsh as defaultSpawnSsh, sshArgs, sshFailure, type SpawnSsh } from "./ssh.ts";
 import type { OpenRoute } from "./tunnel.ts";
 import type { LocalBoardsReport } from "../../boards/machines.ts";
 
-// The machines a board is connected to, live (docs/features/fleet.md#connecting-a-machine): installing a
-// runner over SSH, pairing, one link per machine, what each last said of itself, and keeping it on this board's
-// version. What is remembered across restarts is services/fleet; the tokens are fleetSecrets.
+// The machines a board is connected to, live (docs/features/fleet.md#connecting-a-machine): the connections they open,
+// one link per machine, what each last said of itself, and keeping it on this board's version. What is remembered
+// across restarts is services/fleet.
 
 export interface FleetDeps {
   services: () => Services;
   bus: EventBus;
   client: FleetClient;
-  secrets: FleetSecrets;
   open: OpenRoute;
   /** The connections machines opened to this board (ADR 0027). */
   connections: MachineConnections;
   /** False when they are the server's, shared by its boards (ADR 0038): stopping this board leaves them open. */
   ownsConnections?: boolean;
-  spawnSsh?: SpawnSsh;
-  /**
-   * Check each connected machine's ssh login every few minutes by itself. Off where background work is (tests, the
-   * sandbox): the card and the hand-off menu still ask for one when they open.
-   */
-  backgroundSshChecks?: boolean;
   /** Where release files are, instead of GitHub: lets a board run from source install and update a machine. */
   releaseUrl: string | null;
   /** Where a machine that opens the connection itself reaches this board. */
@@ -128,8 +108,6 @@ export interface FleetDeps {
 
 export interface FleetIntegration {
   list(): FleetResponse;
-  /** Connects a machine: by a pairing code, at once; over SSH, as an install to watch in `list().installs`. */
-  connect(input: ConnectMachineInput): Promise<ConnectMachineResult>;
   /** Takes over a WebSocket a machine opened with the credential of `device`, which the guard has checked. */
   acceptConnection(device: ConnectingDevice, socket: WebSocket): void;
   /** Throws the sentence to refuse a machine with that connects with a credential that isn't for it. */
@@ -145,10 +123,8 @@ export interface FleetIntegration {
   reading(id: string): { reading: MachineLoad; ageMs: number } | null;
   /** Ends the connection a credential just revoked had opened, rather than at its next use. */
   credentialRevoked(deviceId: string): void;
-  /** Forgets an install that has ended. One still running is left alone. */
-  dismissInstall(id: string): void;
   update(id: string, input: UpdateMachineInput): Machine;
-  /** Unpairs (telling the runner when it can be reached) and forgets the machine. The runner stays installed there. */
+  /** Tells the runner to stop connecting, when it is connected, and forgets the machine. The runner stays installed there. */
   remove(id: string): Promise<void>;
   /**
    * Puts the install of `fresh`, a machine that joined as another, in the place of the machine `id`, whose old install is
@@ -157,13 +133,8 @@ export interface FleetIntegration {
   replace(id: string, fresh: { id: string; instanceId: string }, actor: string): Machine;
   /** Tries every route now, whatever their waits. */
   check(id: string): Promise<Machine>;
-  /**
-   * Checks again now what the machine is ready for: the ssh login sessions there need, and its status. A check made in
-   * the last few seconds is reused, so opening the card and a menu together asks once.
-   */
+  /** Checks again now what the machine is ready for: reads its status again. */
   checkReadiness(id: string): Promise<Machine>;
-  /** Pairs again with a machine that dropped this board, by a new code from it. */
-  repair(id: string, code: string): Promise<Machine>;
   /** Asks the machine to update to this board's version; `now` doesn't wait for its runs. */
   requestUpdate(id: string, now: boolean): Promise<Machine>;
   /**
@@ -241,10 +212,8 @@ export interface FleetIntegration {
 /** Whose credential a machine connects with. Its name is what the owner calls the machine. */
 export type ConnectingDevice = Pick<Device, "id" | "name">;
 
-/** What `/api/demo` may stand in for: what a machine reports, and the board's own ssh check. */
-export type DemoMachineReport = Partial<
-  Pick<Machine, "logins" | "pushes" | "t3" | "os" | "readiness" | "ssh" | "fixes">
->;
+/** What `/api/demo` may stand in for: what a machine reports. */
+export type DemoMachineReport = Partial<Pick<Machine, "logins" | "pushes" | "t3" | "os" | "readiness" | "fixes">>;
 
 interface Live {
   link: MachineLink;
@@ -259,18 +228,11 @@ interface Live {
   boardsAskedAt: number;
   /** Whether it said it updates with the app it is part of, when it last answered. */
   updatesWithApp: boolean;
-  /** Whether the board can log in over ssh for a session there, as last checked; null before the first check. */
-  ssh: MachineSshCheck | null;
-  /** The ssh check going on now, which a second asker waits for. */
-  sshRunning: Promise<void> | null;
-  /** Ends that check's ssh when the link closes. */
-  sshAbort: AbortController | null;
 }
 
-/** The calls that are about the machine and not a board's store on it: who it is, its pairing, its update, its T3 Code. */
+/** The calls that are about the machine and not a board's store on it: who it is, its connection, its update, its T3 Code. */
 const MACHINE_WIDE_PATHS: ReadonlySet<string> = new Set([
   FLEET_DESCRIPTOR_PATH,
-  FLEET_PAIR_PATH,
   FLEET_SESSION_PATH,
   FLEET_UPDATE_PATH,
   FLEET_T3_CONNECT_PATH,
@@ -280,69 +242,6 @@ const MACHINE_WIDE_PATHS: ReadonlySet<string> = new Set([
 const MACHINE_WIDE_UNDER: readonly string[] = [FLEET_STORES_PATH, FLEET_BOARDS_PATH];
 /** How often a connected machine is asked for the boards on its computer. */
 const BOARDS_EVERY_MS = 60_000;
-
-const MAX_INSTALLS = 10;
-/** How often the ssh login sessions need is checked while the machine is connected. */
-export const SSH_CHECK_EVERY_MS = 5 * 60_000;
-/** A check this recent is reused when the card or a menu asks for one. */
-const SSH_CHECK_REUSE_MS = 15_000;
-const SSH_CHECK_TIMEOUT_MS = 20_000;
-
-/**
- * Whether the board can open an ssh session on the machine's way in for terminals, with no prompt (BatchMode): a
- * login that runs `echo checked` there and nothing else. What fixes a refusal is run on this machine, not that one.
- */
-export async function checkSsh(
-  spawn: SpawnSsh,
-  machine: Pick<MachineRecord, "id" | "name" | "routes">,
-  now: () => number = Date.now,
-  signal?: AbortSignal,
-): Promise<MachineSshCheck> {
-  const checkedAt = new Date(now()).toISOString();
-  const route = sshRouteOf(machine.routes);
-  if (!route) {
-    // The card says what to do (add a route there); the launch's own refusal is noSshRoute's.
-    return { target: null, state: "none", detail: null, fix: null, checkedAt };
-  }
-  const target = `${route.target}${route.port ? `:${route.port}` : ""}`;
-  const child = spawn([...sshArgs(route), remoteSh("echo checked")]);
-  let out = "";
-  let err = "";
-  child.onStdout((text) => (out += text));
-  child.onStderr((text) => (err += text));
-  const timer = setTimeout(() => child.kill(), SSH_CHECK_TIMEOUT_MS);
-  const stop = () => child.kill();
-  signal?.addEventListener("abort", stop, { once: true });
-  const exit = await child.exit.finally(() => {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", stop);
-  });
-  if (/^checked$/m.test(out)) return { target, state: "ok", detail: null, fix: null, checkedAt };
-  if (exit.error)
-    return { target, state: "unknown", detail: sshFailure(route.target, err, exit.error), fix: null, checkedAt };
-  const port = route.port ? `-p ${route.port} ` : "";
-  const fix = /Permission denied/i.test(err)
-    ? { command: `ssh-copy-id ${port}${route.target}`, where: "here" as const }
-    : /Host key verification failed/i.test(err) && !/HAS CHANGED/i.test(err)
-      ? { command: `ssh ${port}${route.target}`, where: "here" as const }
-      : null;
-  return {
-    target,
-    state: "failing",
-    detail:
-      exit.code === null && !err.trim()
-        ? `ssh ${route.target} didn't answer within ${SSH_CHECK_TIMEOUT_MS / 1000}s.`
-        : sshFailure(route.target, err),
-    fix,
-    checkedAt,
-  };
-}
-const LOG_TAIL = 4_000;
-
-/** Why an ssh or direct route to a machine that connects by itself isn't used; shown beside the route. */
-const NOT_THE_WAY_IN = "It connects by itself, so this board has no pairing to use here.";
-
-const snapshot = (job: MachineInstall): MachineInstall => ({ ...job, steps: job.steps.map((s) => ({ ...s })) });
 
 /** A client error as the API reports it: a state the user can change is a CONFLICT, a bad input a VALIDATION. */
 function asAppError(error: unknown): unknown {
@@ -358,7 +257,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   /** Each machine's last load reading, when this board received it: in memory only, like its status. */
   const readings = new Map<string, { reading: MachineLoad; at: number }>();
   const demoReports = new Map<string, DemoMachineReport>();
-  const installs: MachineInstall[] = [];
   let started = false;
   // A board run from source has version 0.0.0, which no release carries.
   const releaseAvailable =
@@ -432,7 +330,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       pushes: entry?.status?.pushes ?? null,
       os: entry?.status?.os ?? null,
       readiness: entry?.status?.readiness ?? null,
-      ssh: entry?.ssh ?? null,
       fixes: entry?.capabilities?.includes("prerequisiteFixes") ? { sudo: entry.status?.sudo ?? null } : null,
       updatesWithApp: entry?.updatesWithApp ?? false,
       clonesProjects: clonesProjects(entry),
@@ -507,19 +404,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     if (descriptor.instanceId !== machine.instanceId) {
       throw new FleetClientError("wrong-machine", `${descriptor.name} answers there, not ${machine.name}`);
     }
-    // A machine that connects by itself was never paired with, so this route isn't one the board can use: it fails, and
-    // the link goes on to the connection. Once the credential is revoked, pairing with a code is the way back in.
-    const connectsItself = connectionDevice(url) === null && socketDevices(machine.routes).some(activeDevice);
-    if (connectsItself && !deps.secrets.get(machine.instanceId)) throw new Error(NOT_THE_WAY_IN);
     if (!machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, descriptor.protocolVersion)) {
       return { state: "needs-update", descriptor };
     }
     try {
       await deps.client.session(targetOf(machine, url));
     } catch (error) {
-      const reason = error instanceof FleetClientError ? error.reason : null;
-      if (reason !== "revoked" && reason !== "not-paired") throw error;
-      if (connectsItself) throw new Error(NOT_THE_WAY_IN, { cause: error });
+      if (!(error instanceof FleetClientError) || error.reason !== "revoked") throw error;
       return { state: "unpaired", descriptor };
     }
     return { state: "connected", descriptor };
@@ -594,11 +485,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         log.warn(`[fleet] ${machine.name}: after reaching it: ${messageOf(error)}`);
       }
     }
-    // Sessions there need an ssh login of the board's own; checked in the background, every few minutes.
-    const sshAt = entry.ssh?.checkedAt ? Date.parse(entry.ssh.checkedAt) : 0;
-    if (deps.backgroundSshChecks && found.state === "connected" && Date.now() - sshAt > SSH_CHECK_EVERY_MS) {
-      void refreshSsh(id);
-    }
     if (machine.version !== descriptor.version) {
       logInfo(
         log,
@@ -634,36 +520,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     changed();
   }
 
-  /** Checks the ssh login again, once at a time, and tells the page. */
-  function refreshSsh(id: string): Promise<void> {
-    const entry = live.get(id);
-    if (!entry) return Promise.resolve();
-    if (entry.sshRunning) return entry.sshRunning;
-    const machine = fleet().get(id);
-    const abort = new AbortController();
-    entry.sshAbort = abort;
-    const running = (async () => {
-      try {
-        const ssh = await checkSsh(deps.spawnSsh ?? defaultSpawnSsh, machine, Date.now, abort.signal);
-        if (abort.signal.aborted) return;
-        // A link restarted meanwhile (its routes changed) checks for itself.
-        if (live.get(id) === entry) entry.ssh = ssh;
-      } catch (error) {
-        log.warn(`[fleet] ${machine.name}: ssh check failed: ${messageOf(error)}`);
-      } finally {
-        entry.sshRunning = null;
-        entry.sshAbort = null;
-        if (!abort.signal.aborted) changed();
-      }
-    })();
-    entry.sshRunning = running;
-    return running;
-  }
-
-  /** Closes a machine's link and ends its ssh check, if one is going. */
+  /** Closes a machine's link. */
   function closeLink(entry: Live | undefined): void {
     entry?.link.close();
-    entry?.sshAbort?.abort();
   }
 
   const shapeOf = (machine: MachineRecord): string => JSON.stringify([machine.routes, machine.name]);
@@ -673,9 +532,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     const entry: Live = {
       shape: shapeOf(machine),
       status: null,
-      ssh: null,
-      sshRunning: null,
-      sshAbort: null,
       capabilities: live.get(machine.id)?.capabilities ?? null,
       boardsAskedAt: 0,
       updatesWithApp: live.get(machine.id)?.updatesWithApp ?? false,
@@ -734,12 +590,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
           .list()
           .find((m) => m.prefix === wanted);
   };
-  const requireFreePrefix = (prefix: string | undefined): void => {
-    const owner = prefixOwner(prefix);
-    if (owner) throw new AppError("CONFLICT", `The prefix ${owner.prefix} is ${owner.name}'s. Pick another.`);
-  };
 
-  /** Records a machine just paired with, or the new routes of one already known, and (re)starts its link. */
+  /** Records a machine that just joined, or the new routes of one already known, and (re)starts its link. */
   function remember(input: {
     instanceId: string;
     name: string;
@@ -747,27 +599,17 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     routes: MachineRoute[];
   }): MachineRecord {
     const known = fleet().byInstance(input.instanceId);
-    const sameRoute = (a: MachineRoute, b: MachineRoute) =>
-      a.kind === "ssh" && b.kind === "ssh"
-        ? a.target === b.target
-        : a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b);
-    let machine: MachineRecord;
-    try {
-      machine = known
-        ? // Connected again (a reinstall, a new code): the routes just used go first, and its name and prefix stay.
-          fleet().update(known.id, {
-            routes: [...input.routes, ...known.routes.filter((r) => !input.routes.some((n) => sameRoute(n, r)))],
-          })
-        : fleet().add({
-            ...input,
-            // Taken while the install ran: the machine is paired by now, so it gets a suggested one, not an error.
-            prefix: prefixOwner(input.prefix) ? undefined : input.prefix,
-          });
-    } catch (error) {
-      // Paired but not stored: nothing would show it or could unpair it, so the token is given up.
-      if (!known) deps.secrets.remove(input.instanceId);
-      throw error;
-    }
+    const sameRoute = (a: MachineRoute, b: MachineRoute) => JSON.stringify(a) === JSON.stringify(b);
+    const machine = known
+      ? // Connected again (a new code): the routes just used go first, and its name and prefix stay.
+        fleet().update(known.id, {
+          routes: [...input.routes, ...known.routes.filter((r) => !input.routes.some((n) => sameRoute(n, r)))],
+        })
+      : fleet().add({
+          ...input,
+          // Taken meanwhile: the machine has joined by now, so it gets a suggested one, not an error.
+          prefix: prefixOwner(input.prefix) ? undefined : input.prefix,
+        });
     startLink(machine);
     changed();
     return machine;
@@ -791,10 +633,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     const known = fleet().byInstance(descriptor.instanceId);
     if (!known || known.id === owner?.id) return;
     const devices = socketDevices(known.routes);
-    // An instance id is public, so a credential alone doesn't make its holder a machine the board already works with.
-    if (devices.length === 0) {
-      throw new Error(`The board already reaches this machine itself, as ${known.name}. Remove it there first.`);
-    }
     // One it got with a join code is for this very install, so it may take the place of the one before (ADR 0031).
     if (madeFor === null && devices.some(activeDevice)) {
       throw new Error(`This machine is ${known.name} on the board, with another credential. Revoke that one first.`);
@@ -892,158 +730,14 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     deps.onHeard?.(machine.id);
   }
 
-  /** A connection is made by the machine, so editing the routes may reorder it, or drop one whose credential is gone. */
-  function requireSameConnections(machine: MachineRecord, routes: readonly MachineRoute[]): void {
-    const had = socketDevices(machine.routes);
-    const has = socketDevices(routes);
-    if (has.some((id) => !had.includes(id)) || new Set(has).size !== has.length) {
-      throw new AppError("VALIDATION", "A machine adds the connection it opens by connecting, not here.");
-    }
-    if (had.some((id) => !has.includes(id) && activeDevice(id))) {
-      throw new AppError(
-        "CONFLICT",
-        `${machine.name} connects by itself. Revoke its credential or remove the machine to end that.`,
-      );
-    }
-  }
-
-  async function connectByCode(input: Extract<ConnectMachineInput, { via: "code" }>): Promise<Machine> {
-    const url = new URL(input.url).origin;
-    let descriptor;
-    try {
-      // Who is there, before the code is spent: a machine already connected keeps its prefix, whatever was typed.
-      const found = await deps.client.describe(url);
-      if (!fleet().byInstance(found.instanceId)) requireFreePrefix(input.prefix);
-      descriptor = await deps.client.pair(url, input.code, found.instanceId);
-    } catch (error) {
-      throw asAppError(error);
-    }
-    return compose(
-      remember({
-        instanceId: descriptor.instanceId,
-        name: input.name ?? descriptor.name,
-        prefix: input.prefix,
-        routes: [{ kind: "direct", url }],
-      }),
-    );
-  }
-
-  function startInstall(input: Extract<ConnectMachineInput, { via: "ssh" }>): MachineInstall {
-    // An install onto a machine already connected (found by its SSH destination) keeps that machine's prefix.
-    const known = fleet()
-      .list()
-      .find((m) => m.routes.some((r) => r.kind === "ssh" && r.target === input.target));
-    if (!known) requireFreePrefix(input.prefix);
-    // The install script refuses this too, on what is truly installed; this spares the SSH login when it is known.
-    if (known?.version && compareReleaseVersions(known.version, BRAND.version) > 0) {
-      throw new AppError(
-        "CONFLICT",
-        `${known.name} runs ${known.version}, newer than this board (${BRAND.version}). Update the board; a machine is never moved back a version.`,
-      );
-    }
-    if (!releaseAvailable) {
-      throw new AppError(
-        "CONFLICT",
-        `This board runs from source, and version ${BRAND.version} has no release to install on another machine.`,
-      );
-    }
-    const job: MachineInstall = {
-      id: randomUUID(),
-      target: input.target,
-      status: "running",
-      steps: MACHINE_INSTALL_STEPS.map((s, i) => ({ ...s, status: i === 0 ? "running" : "pending" })),
-      error: null,
-      log: "",
-      machineId: null,
-    };
-    // What the caller gets is the install as it starts; the list has it as it goes.
-    const initial = snapshot(job);
-    installs.unshift(job);
-    // Ended installs beyond the last few go; a running one is never dropped.
-    for (let i = installs.length - 1; i >= 0 && installs.length > MAX_INSTALLS; i--) {
-      if (installs[i]?.status !== "running") installs.splice(i, 1);
-    }
-    const advance = (key: MachineInstallStepKey) => {
-      const at = job.steps.findIndex((s) => s.key === key);
-      job.steps.forEach((step, i) => {
-        step.status = i < at ? "done" : i === at ? "running" : "pending";
-      });
-      changed();
-    };
-
-    const run = async () => {
-      const port = input.port ?? null;
-      const result = await runSshInstall(
-        { target: input.target, port, version: BRAND.version, tailscale: input.tailscale, baseUrl: deps.releaseUrl },
-        {
-          onStep: advance,
-          onLog: (line) => {
-            job.log = `${job.log}${line}\n`.slice(-LOG_TAIL);
-          },
-        },
-        deps.spawnSsh,
-      );
-      advance("pair");
-      const ssh: SshMachineRoute = { kind: "ssh", target: input.target, port, remotePort: result.port };
-      const tunnel = await deps.open(ssh);
-      let descriptor;
-      try {
-        // The id the install printed: the tunnel must end at the runner just installed, not at whatever else
-        // listens on that port there.
-        descriptor = await deps.client.pair(tunnel.url, result.code, result.instanceId);
-      } finally {
-        tunnel.close();
-      }
-      advance("connect");
-      const machine = remember({
-        instanceId: descriptor.instanceId,
-        name: input.name ?? descriptor.name,
-        prefix: input.prefix,
-        routes: [
-          ssh,
-          ...(result.tailscaleIp
-            ? [{ kind: "direct" as const, url: `http://${result.tailscaleIp}:${result.port}` }]
-            : []),
-        ],
-      });
-      await live.get(machine.id)?.link.check();
-      job.machineId = machine.id;
-      job.steps.forEach((step) => (step.status = "done"));
-      job.status = "done";
-    };
-    run()
-      .catch((error: unknown) => {
-        const running = job.steps.find((s) => s.status === "running");
-        if (running) running.status = "failed";
-        job.status = "failed";
-        job.error = messageOf(error);
-        if (
-          !(error instanceof SshInstallError) &&
-          !(error instanceof FleetClientError) &&
-          !(error instanceof AppError)
-        ) {
-          log.warn(`[fleet] install on ${input.target} failed: ${messageOf(error)}`);
-        }
-      })
-      .finally(changed);
-    return initial;
-  }
-
   return {
     list: () => ({
       machines: fleet().list().map(compose),
-      installs: installs.map(snapshot),
       installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
-      installCommandTailscale: runnerInstallCommand(BRAND.version, { tailscale: true, baseUrl: deps.releaseUrl }),
       releaseAvailable,
       providersInUse: providersInUse(deps.services()),
       joinAddress: deps.joinAddress(),
     }),
-
-    async connect(input) {
-      if (input.via === "code") return { machine: await connectByCode(input), install: null };
-      return { machine: null, install: startInstall(input) };
-    },
 
     acceptConnection(device, socket) {
       deps.connections.accept(device, socket).catch((error: unknown) => {
@@ -1056,17 +750,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     heartbeat,
     credentialRevoked: (deviceId) => deps.connections.drop(deviceId, "Its credential was revoked."),
 
-    dismissInstall(id) {
-      const at = installs.findIndex((job) => job.id === id && job.status !== "running");
-      if (at < 0) return;
-      installs.splice(at, 1);
-      changed();
-    },
-
     update(id, input) {
-      if (input.routes !== undefined) requireSameConnections(fleet().get(id), input.routes);
       const machine = fleet().update(id, input);
-      if (input.routes !== undefined || !live.has(id)) startLink(machine);
+      if (!live.has(id)) startLink(machine);
       changed();
       return compose(machine);
     },
@@ -1075,9 +761,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       const machine = fleet().get(id);
       const entry = live.get(id);
       const url = entry?.link.url();
-      // Told while its route is still open; a machine that can't be reached is unpaired there with `pair revoke`.
+      // Told while it is connected; one that isn't is ended by revoking its credential, below.
       if (url) await deps.client.unpair(targetOf(machine, url));
-      else deps.secrets.remove(machine.instanceId);
       closeLink(entry);
       live.delete(id);
       // Its credential was for this machine only, and would let it join again by itself.
@@ -1199,7 +884,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       // Done already, by the click before this one.
       if (!joining) return compose(machine);
       for (const deviceId of revoked) deps.connections.drop(deviceId, "Another install has this machine's place.");
-      deps.secrets.remove(old.instanceId);
       // Nothing of what either said of itself holds for the record as it is now.
       for (const gone of [joining.id, id]) {
         closeLink(live.get(gone));
@@ -1222,21 +906,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     async checkReadiness(id) {
       const { entry } = entryOf(id);
-      const at = entry.ssh?.checkedAt ? Date.parse(entry.ssh.checkedAt) : 0;
-      await Promise.all([Date.now() - at > SSH_CHECK_REUSE_MS ? refreshSsh(id) : entry.sshRunning, entry.link.check()]);
-      return compose(fleet().get(id));
-    },
-
-    async repair(id, code) {
-      const { machine, entry } = entryOf(id);
-      if (connectionDevice(reachableUrl(machine, entry)) !== null) {
-        throw new AppError("CONFLICT", `${machine.name} connects by itself, with a credential instead of a code.`);
-      }
-      try {
-        await deps.client.pair(reachableUrl(machine, entry), code, machine.instanceId);
-      } catch (error) {
-        throw asAppError(error);
-      }
       await entry.link.check();
       return compose(fleet().get(id));
     },

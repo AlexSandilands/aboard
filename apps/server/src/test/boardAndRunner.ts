@@ -3,12 +3,8 @@ import { CopiedProject, HandOverRequest, FLEET_TASKS_PATH } from "@repo/contract
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { GitResult } from "../integrations/backup.ts";
-import { createFleetClient } from "../integrations/fleetClient.ts";
-import { createMemoryFleetSecrets } from "../integrations/fleetSecrets.ts";
 import { createTestHarness } from "./harness.ts";
-
-/** The address the board reaches the runner at: a tailnet one, which plain http may go to. */
-const RUNNER_URL = "http://100.101.102.103:4318";
+import { machineLine, type MachineLine } from "./machineSocket.ts";
 
 export interface PairOptions {
   /** `origin` of each project folder on the board, by its path; a folder not listed has none. */
@@ -26,10 +22,7 @@ export interface PairOptions {
    * from before then expect. False leaves every project not set up, for tests of that.
    */
   autoSetUp?: boolean;
-  /**
-   * `cortex` makes the board a cloud server. A machine opens the connection to a real one; here it is reached as on a
-   * board at home, which is the same to everything above the connection.
-   */
+  /** `cortex` makes the board a cloud server, and the runner one of Cortex's, which keeps no copies (ADR 0042). */
   boardRole?: "cortex";
   /** Where the runner makes its worktrees, for tests that check what it removes. */
   runnerWorktreesDir?: string;
@@ -53,27 +46,56 @@ function carriedProject(body: string): CopiedProject | null {
   return read.success ? read.data : null;
 }
 
-/** The link to a machine added beside the first: `answering` runs before an answer of its reaches the board. */
-interface OtherLink {
+/** Whether a machine can be reached, as the test sets it: down ends its connection, up opens a new one. */
+export interface MachineNet {
   up: boolean;
+  /** Runs before an answer of the machine's reaches the board. */
   answering: ((path: string) => Promise<void>) | null;
 }
 
 /**
- * A board and a runner, each the real app on its own in-memory database, paired and connected. The board's
- * requests to the runner are handed straight to the runner's app; `net.up = false` makes them fail as a machine
- * that can't be reached does. Nothing polls: a test drives each round with `sync()`.
+ * A board and a runner, each the real app on its own in-memory database, the runner connected to the board as a machine
+ * connects (ADR 0027), over an in-memory socket (test/machineSocket.ts). `net.up = false` ends the connection as a
+ * machine that can't be reached; `true` connects it again. Nothing polls: a test drives each round with `sync()`.
  */
 export async function createBoardAndRunner(options: PairOptions = {}) {
   const clock = { now: new Date("2026-01-05T10:00:00.000Z") };
-  const net = {
-    up: true,
+  /** Connections being opened again, which the next round waits for. */
+  const reconnecting = new Set<Promise<void>>();
+  const settle = async () => {
+    while (reconnecting.size > 0) await Promise.allSettled(reconnecting);
+  };
+  const reconnect = (line: MachineLine) => {
+    const opening = line.connect().catch(() => {});
+    reconnecting.add(opening);
+    void opening.finally(() => reconnecting.delete(opening));
+  };
+  /** A machine's reachability, which connects or drops `line` as it is set. */
+  const netOf = (line: () => MachineLine): MachineNet => {
+    let up = true;
+    return {
+      get up() {
+        return up;
+      },
+      set up(next: boolean) {
+        if (next === up) return;
+        up = next;
+        if (next) reconnect(line());
+        else line().drop();
+      },
+      answering: null,
+    };
+  };
+
+  let line: MachineLine;
+  const link = netOf(() => line);
+  const net = Object.assign(link, {
     /** How many of the runner's next answers are lost on the way back, after the runner has acted on the request. */
     loseAnswers: 0,
     sent: [] as Array<{ path: string; method: string }>,
     /** Changes the runner's answers on the way back: an older runner's descriptor, say. */
     rewrite: null as ((path: string, res: Response) => Response | Promise<Response>) | null,
-  };
+  });
   const cloned: Array<{ url: string; dir: string }> = [];
   /** What the user would do on the machine first: choose the project's folder, here the one `clone` fills. */
   const setUpFor = async (project: CopiedProject) => {
@@ -87,6 +109,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   };
   const runner = createTestHarness({
     role: "runner",
+    cortex: () => line.cortex(),
     ...(options.runnerSessionDirs ? { sessionDirs: options.runnerSessionDirs } : {}),
     ...(options.runnerT3Home ? { t3Home: options.runnerT3Home } : {}),
     ...(options.runnerWorktreesDir ? { worktreesDir: options.runnerWorktreesDir } : {}),
@@ -108,50 +131,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   });
   runner.services.settings.update({ machineName: "engine" });
 
-  /** The machines added beside the first one (`addRunner`), by host. */
-  const others = new Map<string, { app: ReturnType<typeof createTestHarness>; net: OtherLink }>();
-
-  const fetchFn = (async (input: string, init?: RequestInit) => {
-    const other = others.get(new URL(input).host);
-    if (other) {
-      const { signal: _signal, ...rest } = init ?? {};
-      const { pathname, search, host } = new URL(input);
-      if (!other.net.up) throw new TypeError("fetch failed");
-      const res = await other.app.request(`${pathname}${search}`, {
-        ...rest,
-        headers: { ...Object.fromEntries(new Headers(init?.headers)), host },
-      });
-      await other.net.answering?.(pathname);
-      if (!other.net.up) throw new TypeError("fetch failed");
-      return res;
-    }
-    if (!net.up) throw new TypeError("fetch failed");
-    const url = new URL(input);
-    net.sent.push({ path: url.pathname, method: init?.method ?? "GET" });
-    const { signal: _signal, ...rest } = init ?? {};
-    if (options.autoSetUp !== false && url.pathname === FLEET_TASKS_PATH && init?.method === "POST") {
-      // The board's own requests carry their body as a string.
-      await setUpFor(HandOverRequest.parse(JSON.parse(init.body as string)).project);
-    } else if (options.autoSetUp !== false && typeof init?.body === "string") {
-      // Cortex's work on a task carries it, with no hand-over before (ADR 0042): the project is set up as it arrives.
-      const carried = carriedProject(init.body);
-      if (carried) await setUpFor(carried);
-    }
-    const res = await runner.request(`${url.pathname}${url.search}`, {
-      ...rest,
-      headers: { ...Object.fromEntries(new Headers(init?.headers)), host: url.host },
-    });
-    // The link went down while the runner was answering: the answer is lost.
-    if (!net.up) throw new TypeError("fetch failed");
-    if (net.loseAnswers > 0 && url.pathname !== "/machine/descriptor") {
-      net.loseAnswers -= 1;
-      throw new TypeError("fetch failed");
-    }
-    return net.rewrite ? net.rewrite(url.pathname, res) : res;
-  }) as typeof fetch;
-
   const remotes = options.remotes ?? {};
-  const secrets = createMemoryFleetSecrets();
   const board = createTestHarness({
     ...(options.boardRole ? { role: options.boardRole } : {}),
     integrations: {
@@ -164,58 +144,92 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
         ),
       log: { warn: () => {} },
       ...options.board,
-      fleet: { ...options.board?.fleet, fetch: fetchFn, secrets },
     },
   });
-  const client = createFleetClient({
-    secrets,
-    board: () => ({ instanceId: board.instanceId, name: "board" }),
-    fetch: fetchFn,
-  });
-  /** Pairs a machine with the board and looks at it once. */
-  const pair = async (app: typeof runner, url: string) => {
-    const descriptor = await client.pair(url, app.services.fleetAuth.createPairingCode().code, app.instanceId);
-    const { id } = board.services.fleet.add({
-      instanceId: descriptor.instanceId,
-      name: descriptor.name,
-      routes: [{ kind: "direct", url }],
-    });
-    // Starts its link.
-    const added = board.integrations.fleet.update(id, {});
-    await board.integrations.fleet.check(id);
-    return added;
+
+  /** Connects a machine to the board with a credential of its own, and looks at it once. */
+  const join = async (app: typeof runner, name: string, made: MachineLine) => {
+    await made.connect();
+    const record = board.services.fleet.byInstance(app.instanceId);
+    if (!record) throw new Error(`${name} didn't join the board`);
+    return board.integrations.fleet.check(record.id);
   };
-  const machine = await pair(runner, RUNNER_URL);
+  /** A credential made for `app`'s install, as a join code makes one (ADR 0031). */
+  const newLine = (app: typeof runner, name: string, hooks: Parameters<typeof machineLine>[3]) =>
+    machineLine(
+      board,
+      app,
+      board.services.devices.add({ kind: "runner", name, instanceId: app.instanceId }).device,
+      hooks,
+    );
+
+  line = newLine(runner, "engine", {
+    async before(path, method, body) {
+      net.sent.push({ path, method });
+      if (options.autoSetUp === false || body.length === 0) return;
+      if (path === FLEET_TASKS_PATH && method === "POST") {
+        await setUpFor(HandOverRequest.parse(JSON.parse(new TextDecoder().decode(body))).project);
+      } else {
+        // Cortex's work on a task carries it, with no hand-over before (ADR 0042): the project is set up as it arrives.
+        const carried = carriedProject(new TextDecoder().decode(body));
+        if (carried) await setUpFor(carried);
+      }
+    },
+    async after(path, res) {
+      await link.answering?.(path);
+      // The link went down while the runner was answering: the answer is lost.
+      if (!link.up) return null;
+      if (net.loseAnswers > 0 && path !== "/machine/descriptor") {
+        net.loseAnswers -= 1;
+        // The connection drops with it, and the machine connects again, as it does.
+        reconnectSoon(line);
+        return null;
+      }
+      return net.rewrite ? net.rewrite(path, res) : res;
+    },
+  });
+  const reconnectSoon = (which: MachineLine) => queueMicrotask(() => link.up && reconnect(which));
+  const machine = await join(runner, "engine", line);
 
   /** One round of the board with the runner: edits out, log in, questions answered. */
-  const sync = () => board.integrations.fleetSync.pump(machine.id);
+  const sync = async () => {
+    await settle();
+    return board.integrations.fleetSync.pump(machine.id);
+  };
   /** Takes the link down or brings it back, telling the board's link to look again. */
-  const link = async (up: boolean) => {
-    net.up = up;
-    // Past the client's memory of who answered, so the next request asks again.
+  const setLink = async (up: boolean) => {
+    link.up = up;
+    await settle();
     clock.now = new Date(clock.now.getTime() + 60_000);
     await board.integrations.fleet.check(machine.id).catch(() => {});
   };
-  /** Connects one more machine, with a link of its own. Its projects' folders are the test's to set up. */
+  /** The machines added beside the first one (`addRunner`). */
+  const others: Array<{ app: typeof runner; line: MachineLine }> = [];
+  /** Connects one more machine, with a connection of its own. Its projects' folders are the test's to set up. */
   const addRunner = async (name: string, own: { worktreesDir?: string; integrations?: IntegrationOverrides } = {}) => {
+    let made: MachineLine;
+    const reach = netOf(() => made);
     const app = createTestHarness({
       role: "runner",
+      cortex: () => made.cortex(),
       ...(own.worktreesDir ? { worktreesDir: own.worktreesDir } : {}),
       integrations: { now: () => clock.now, readRemote: () => null, ...own.integrations },
     });
     app.services.settings.update({ machineName: name });
-    const host = `100.101.102.${110 + others.size}:4318`;
-    const reach: OtherLink = { up: true, answering: null };
-    others.set(host, { app, net: reach });
-    return { app, machine: await pair(app, `http://${host}`), net: reach };
+    made = newLine(app, name, {
+      async after(path, res) {
+        await reach.answering?.(path);
+        return reach.up ? res : null;
+      },
+    });
+    others.push({ app, line: made });
+    return { app, machine: await join(app, name, made), net: reach };
   };
   const stop = () => {
-    for (const { app } of others.values()) app.integrations.runnerHost.bridge.wake();
+    line.drop();
+    for (const other of others) other.line.drop();
     board.integrations.fleet.stop();
     board.integrations.fleetSync.stop();
-    // The fake fetch can't abort the runner's side of a held read of the log, which would wait out its 8 seconds while
-    // the next test files run in this worker (as a tracked job: loopMonitor.test.ts).
-    runner.integrations.runnerHost.bridge.wake();
   };
-  return { board, runner, machine, net, clock, cloned, sync, link, stop, setUpFor, addRunner };
+  return { board, runner, machine, net, clock, cloned, sync, link: setLink, stop, setUpFor, addRunner };
 }

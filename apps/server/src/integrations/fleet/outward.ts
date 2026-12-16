@@ -16,7 +16,6 @@ import {
   type OutwardStatus,
   type PairedBoard,
 } from "@repo/contracts";
-import type { MachinePairing } from "../../services/fleetAuth.ts";
 import { safeBoardAddresses } from "../fleetClient.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
@@ -31,6 +30,14 @@ import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "./s
 
 /** The pairing a call over the connection counts as. There is no token behind it: the connection is the credential. */
 export const CONNECTION_PAIRING_ID = "connection";
+
+/** The board a call over the connection came from (guard.ts), and since when this machine has worked for it. */
+export interface MachinePairing {
+  tokenId: string;
+  board: PairedBoard;
+  pairedAt: string;
+  lastUsedAt: string | null;
+}
 
 /** How often the file is looked at, so that `connect` and `connect stop` need no restart. */
 const FILE_CHECK_MS = 2_000;

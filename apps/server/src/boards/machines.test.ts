@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_SAIL_ENGINE, DEVICES_PATH, limitsOf, type AddDeviceResult, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,6 @@ import { openDatabase } from "../db/database.ts";
 import { createFleetRepo, type MachineRecord } from "../db/repos/fleet.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
-import { createFleetSecrets, fleetSecretsPath } from "../integrations/fleetSecrets.ts";
 import { CAPABILITIES } from "../http/routes/fleetApi.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
@@ -391,7 +390,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       name: "engine",
       prefix: "E",
       prefixFixed: true,
-      routes: [{ kind: "direct", url: "http://127.0.0.1:1" }],
+      routes: [{ kind: "socket" as const, deviceId: "device-1" }],
       version: null,
       protocolVersion: null,
       platform: null,
@@ -419,11 +418,6 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const sideDbOpen = openDatabase(sideDb);
     createFleetRepo(createSql(sideDbOpen)).setSailLimits(theirs.id, sideLimits);
     sideDbOpen.close();
-    createFleetSecrets(fleetSecretsPath(dirname(sideDb))).set(theirs.instanceId, {
-      token: "side-token",
-      tokenId: "t1",
-      pairedAt: new Date().toISOString(),
-    });
     const list = openServerStore(join(config.homeDir, SERVER_DB_FILE));
     list.settings.delete("machinesTakenIn");
     list.close();
@@ -453,8 +447,6 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machines.addressOn(ours.instanceId, { id: home, instanceId: homeId })).toBe("");
     expect(machines.addressOn(ours.instanceId, { id: side, instanceId: sideId })).toBe(`/b/${side}`);
     expect(machines.addressOn(theirs.instanceId, { id: side, instanceId: sideId })).toBe("");
-    // The side board's token is the server's now.
-    expect(machines.secrets.get(theirs.instanceId)?.token).toBe("side-token");
     // And the limits it set are the machine's, for every board.
     expect(main.services.sail.machineLimits(theirs.id)).toMatchObject({ limits: sideLimits, own: true, shared: true });
     expect(main.services.sail.machineLimits(ours.id).own).toBe(false);

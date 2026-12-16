@@ -71,8 +71,6 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   counters: "stays",
   fleet: "stays",
   fleet_sync: "stays",
-  fleet_tokens: "stays",
-  fleet_pairing_codes: "stays",
   devices: "stays",
   oauth_clients: "stays",
   oauth_codes: "stays",

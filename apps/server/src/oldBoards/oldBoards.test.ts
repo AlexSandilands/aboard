@@ -106,7 +106,7 @@ async function oldFolder({ unreadable = false }: { unreadable?: boolean } = {}) 
   const engine = first.services.fleet.add({
     instanceId: "i-engine",
     name: "engine",
-    routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+    routes: [{ kind: "socket" as const, deviceId: "device-1" }],
   });
   const heldTask = first.services.tasks.create({ projectId: project.id, title: "On the engine" });
   first.db

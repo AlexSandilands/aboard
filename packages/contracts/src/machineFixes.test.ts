@@ -83,7 +83,6 @@ const engine = (over: Partial<Machine> = {}): FixMachine => ({
   t3: null,
   os: os("apt", "ubuntu"),
   readiness: [item("tmux", "missing"), item("cli:claude-code", "ok"), item("cli:codex", "missing")],
-  ssh: null,
   fixes: { sudo: "asks" },
   ...over,
 });
@@ -103,7 +102,6 @@ describe("what the card offers to fix", () => {
     expect(row(m, "cli:codex").fixId).toBe("install-codex");
     expect(row(m, "login:git").fixId).toBe("gh-setup-git");
     expect(row(m, "login:codex").fixId).toBeNull();
-    expect(row(m, "ssh").fixId).toBeNull();
   });
 
   it("offers Fix for an allow-listed command, and the agent only where Fix can't do it", () => {

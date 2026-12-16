@@ -1,6 +1,5 @@
 import {
   CloneMachineProjectInput,
-  ConnectMachineInput,
   MachineCheckoutInput,
   MachineFixId,
   type MachineFixesResponse,
@@ -10,13 +9,11 @@ import {
   type MachineProjectT3,
   ConnectMachineT3Input,
   type ConnectMachineT3Response,
-  RepairMachineInput,
   ReplaceMachineInput,
   RequestMachineUpdateInput,
   UpdateMachineInput,
   MachineBoardInput,
   LocalBoardChange,
-  type ConnectMachineResult,
   type FleetResponse,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
@@ -27,27 +24,14 @@ import { boardsOwnerOnly } from "./boards.ts";
 
 /**
  * The machines a board is connected to (docs/features/fleet.md#connecting-a-machine), for Settings. A
- * board's routes only: a runner connects to no machines. Nothing here returns a pairing code or a token.
+ * board's routes only: a runner connects to no machines. Machines join with a code (joinCodes); nothing here returns a
+ * credential.
  */
 export function registerFleetRoutes(app: Hono, { config, integrations }: AppContext): void {
   const { fleet } = integrations;
   app.get(
     "/api/fleet",
     handle((c) => c.json(fleet.list() satisfies FleetResponse)),
-  );
-  // `via: "code"` answers with the machine; `via: "ssh"` with an install, which then shows in the list until dismissed.
-  app.post(
-    "/api/fleet",
-    handle(async (c) =>
-      c.json((await fleet.connect(await parseBody(c, ConnectMachineInput))) satisfies ConnectMachineResult, 201),
-    ),
-  );
-  app.delete(
-    "/api/fleet/installs/:id",
-    handle((c) => {
-      fleet.dismissInstall(idParam(c));
-      return noContent(c);
-    }),
   );
   app.patch(
     "/api/fleet/:id",
@@ -168,10 +152,6 @@ export function registerFleetRoutes(app: Hono, { config, integrations }: AppCont
       integrations.projectChecks.runOn(idParam(c));
       return noContent(c);
     }),
-  );
-  app.post(
-    "/api/fleet/:id/pair",
-    handle(async (c) => c.json(await fleet.repair(idParam(c), (await parseBody(c, RepairMachineInput)).code))),
   );
   // Connects the machine's own T3 Code; the pairing link or token is passed on to it, never kept or returned here.
   app.post(

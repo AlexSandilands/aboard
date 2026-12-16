@@ -6,7 +6,6 @@ import type { Config } from "./config.ts";
 import type { EventBus } from "./bus.ts";
 import { createFailureLimit, type FailureLimit } from "./services/failureLimit.ts";
 import type { DevicesService } from "./services/devices.ts";
-import type { MachinePairing } from "./services/fleetAuth.ts";
 import type { Services } from "./services/types.ts";
 import type { Integrations } from "./integrations/types.ts";
 import { registerSse } from "./sse.ts";
@@ -82,8 +81,6 @@ export interface AppContext {
 export interface GuardedBy {
   config: AppContext["config"];
   devices: DevicesService;
-  /** A runner's: whose a paired board's token is. */
-  verifyFleetToken: (token: string) => MachinePairing | null;
   signInProvider?: SignInProvider;
   /** The server's count of them, which its boards share; one of its own unless set. */
   failedSignIns?: FailureLimit;
@@ -108,7 +105,7 @@ let processMetadataReader: ClientMetadataReader | null = null;
  * An app behind the guard of its role, with nothing in it yet. The board in front of a path is taken off before any route
  * or rule looks at it, so `/b/<id>/api/tasks` is `/api/tasks` to all of them: the server picked this app by it.
  */
-export function guardedApp({ config, devices, verifyFleetToken, connectorAccess }: GuardedBy): Hono {
+export function guardedApp({ config, devices, connectorAccess }: GuardedBy): Hono {
   const app = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path });
   const { signIn } = config;
   if (config.role === "cortex") {
@@ -118,7 +115,7 @@ export function guardedApp({ config, devices, verifyFleetToken, connectorAccess 
     // What a request changes is put down to its credential, whatever name it gives itself (cortex.md#approval).
     app.use("*", (c, next) => asRequester(internalRequester(c.req.raw) ?? requesterOf(deviceOf(c)), next));
   } else {
-    app.use("*", guard({ config, verifyFleetToken, verifyDevice: (token) => devices.verify(token) }));
+    app.use("*", guard({ config, verifyDevice: (token) => devices.verify(token) }));
   }
   // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
   app.use("*", (c, next) => {
@@ -176,11 +173,10 @@ export function registerSignIn(
 
 /** Composes the HTTP app of one board. Exported separately from main.ts so tests can drive it via app.request(). */
 export function createApp(ctx: AppContext): Hono {
-  const { devices, fleetAuth } = ctx.services;
+  const { devices } = ctx.services;
   const by: GuardedBy = {
     config: ctx.config,
     devices,
-    verifyFleetToken: (token) => fleetAuth.verify(token),
     connectorAccess: ctx.services.connectorAccess,
     passkeys: ctx.services.passkeys,
     ...(ctx.readClientMetadata ? { readClientMetadata: ctx.readClientMetadata } : {}),

@@ -80,7 +80,7 @@ describe("MCP on a cloud server", () => {
   describe("the machine a task runs on", () => {
     const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
     const addMachine = (name: string, note: string | null = null) => {
-      const routes = [{ kind: "direct" as const, url: `http://${name}.test:4318` }];
+      const routes = [{ kind: "socket" as const, deviceId: `device-${name}` }];
       const { id } = h.services.fleet.add({ instanceId: randomUUID(), name, routes });
       return h.services.fleet.update(id, { note });
     };

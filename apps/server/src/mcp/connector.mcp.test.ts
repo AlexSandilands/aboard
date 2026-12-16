@@ -131,7 +131,7 @@ describe("the tools the connector is offered", () => {
 
   describe("stopping a task", () => {
     const heldTask = (h: Harness, branch: string | null = "t3/ship-it") => {
-      const routes = [{ kind: "direct" as const, url: "http://bridge.test:4318" }];
+      const routes = [{ kind: "socket" as const, deviceId: "device-bridge" }];
       const machine = h.services.fleet.add({ instanceId: randomUUID(), name: "bridge", routes });
       const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
       const task = h.services.tasks.create({ projectId: project.id, title: "Ship it" });

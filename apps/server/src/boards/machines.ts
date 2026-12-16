@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import {
   MachineLocalBoard,
   type MachineBoardState,
@@ -13,12 +12,6 @@ import { AppError } from "../errors.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
 import { createMachineConnections, type MachineConnections } from "../integrations/fleet/connections.ts";
 import { readDescriptor } from "../integrations/fleetClient.ts";
-import {
-  createFleetSecrets,
-  createMemoryFleetSecrets,
-  fleetSecretsPath,
-  type FleetSecrets,
-} from "../integrations/fleetSecrets.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { ServerStore } from "./store.ts";
 
@@ -48,7 +41,6 @@ export interface SharedMachines {
    * store it always had there, and `/b/<board id>` for every other.
    */
   addressOn(instanceId: string, board: { id: string; instanceId: string }): string;
-  secrets: FleetSecrets;
   connections: MachineConnections;
   /** A board wrote these machines (null: removed it): the list and every other board that runs follow. */
   changedOn(
@@ -112,10 +104,6 @@ export type LocalBoardsReport = z.infer<typeof LocalBoardsReport>;
 
 export interface SharedMachinesDeps {
   store: ServerStore;
-  /** The data dir; null keeps the tokens in memory. */
-  homeDir: string | null;
-  /** Each board's folder, for the tokens it kept before machines were the server's. */
-  boardFolders: () => string[];
   /** The boards that run now. */
   running: () => MachineBoard[];
   /** The boards of a server that is moving away, which its machines stay connected through; none otherwise. */
@@ -140,7 +128,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
   const log = deps.log ?? console;
   const { store } = deps;
   const repo = store.machines;
-  const secrets = deps.homeDir ? createFleetSecrets(fleetSecretsPath(deps.homeDir)) : createMemoryFleetSecrets();
 
   const identityFor = (instanceId: string | null | undefined, board: PairedBoard): PairedBoard => {
     const knownAs = instanceId ? repo.byInstance(instanceId)?.knownAs : undefined;
@@ -241,7 +228,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       const knownAs = repo.byInstance(instanceId)?.knownAs;
       return knownAs === undefined || knownAs === board.instanceId ? "" : `/b/${board.id}`;
     },
-    secrets,
     connections,
 
     changedOn({ id: boardId, instanceId }, machines) {
@@ -335,20 +321,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         }
         store.settings.set(TAKEN_IN_KEY, true);
       });
-      // Each board kept the tokens of its own machines.
-      for (const folder of deps.boardFolders()) {
-        const path = fleetSecretsPath(folder);
-        if (!deps.homeDir || folder === deps.homeDir || !existsSync(path)) continue;
-        try {
-          const theirs = createFleetSecrets(path);
-          for (const machine of repo.all()) {
-            const token = theirs.get(machine.instanceId);
-            if (token && !secrets.get(machine.instanceId)) secrets.set(machine.instanceId, token);
-          }
-        } catch (error) {
-          log.warn(`[fleet] couldn't read the machine tokens in ${folder}: ${messageOf(error)}`);
-        }
-      }
       const count = repo.all().length;
       if (count > 0) logInfo(log, "fleet", `${count} machine${count === 1 ? "" : "s"} now work for every board here`);
       for (const board of deps.running()) shared.follow(board);

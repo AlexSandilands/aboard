@@ -6,7 +6,6 @@ import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import type { LaunchSpec } from "../terminal.ts";
 import { createLaunchHandOver } from "./launchOn.ts";
-import type { SpawnSsh } from "./ssh.ts";
 
 // Hand-over at launch (ADR 0020): a session from the hand-off window on a Backlog task set to run on a machine hands
 // the task there first, then starts through the routes a held task's sessions take.
@@ -16,19 +15,12 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-/** A board and an "engine" runner; `sshOut` is what the board's ssh check of the machine prints. */
-async function setup(sshOut = "checked\n") {
+/** A board and an "engine" runner. */
+async function setup() {
   const spawned: LaunchSpec[] = [];
-  const spawn: SpawnSsh = () => ({
-    onStdout: (listener) => queueMicrotask(() => listener(sshOut)),
-    onStderr: () => {},
-    exit: new Promise((resolve) => setTimeout(() => resolve({ code: 0 }), 0)),
-    kill: () => {},
-  });
   const pair = await createBoardAndRunner({
     remotes: { "/work/app": "git@github.com:acme/app.git" },
     board: {
-      fleet: { spawn },
       terminalHost: () => ({ platform: "linux", env: {}, readFile: () => null, which: () => "/usr/bin/xterm" }),
       spawnTerminal: (spec) => {
         spawned.push(spec);
@@ -139,8 +131,8 @@ describe("a session on a Backlog task set to run on a machine", () => {
 
 describe("handing a Backlog task over at launch", () => {
   /** A flagged Backlog task with a task it blocks, both set to run on engine. */
-  async function withDependent(sshOut?: string) {
-    const s = await setup(sshOut);
+  async function withDependent() {
+    const s = await setup();
     const { board, backlog, machine } = s;
     board.services.tasks.update(backlog.id, { sail: true }, "user");
     const dependent = board.services.tasks.create({ projectId: backlog.projectId, title: "After it" });
@@ -154,18 +146,6 @@ describe("handing a Backlog task over at launch", () => {
     const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
     expect(res.status).toBe(201);
     expect(board.services.holds.get(dependent.id)).toMatchObject({ machineId: machine.id });
-  });
-
-  it("takes the task back, and leaves what it blocks here, when the session can't start once it is there", async () => {
-    const { board, backlog, dependent } = await withDependent("tmux=no\nchecked\n");
-    const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
-    expect(res.status).toBe(400);
-    const { error } = (await res.json()) as { error: { message: string } };
-    expect(error.message).toContain(`#${backlog.number} was taken back from engine.`);
-    expect(board.services.holds.get(backlog.id)).toBeNull();
-    expect(board.services.holds.get(dependent.id)).toBeNull();
-    const kinds = board.services.tasks.detail(backlog.id).events.map((e) => e.type);
-    expect(kinds).toEqual(expect.arrayContaining(["handed_over", "released"]));
   });
 
   it("refuses a second launch while one is handing the task over", async () => {
@@ -368,7 +348,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
     const engine = s.fleet.add({
       instanceId: randomUUID(),
       name: "engine",
-      routes: [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }],
+      routes: [{ kind: "socket" as const, deviceId: "device-1" }],
     });
     const task = s.tasks.create({ projectId: project.id, title: "Shape it" });
     s.tasks.setRunOn(task.id, engine.id, "user");
@@ -427,7 +407,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
     const engine = s.fleet.add({
       instanceId: randomUUID(),
       name: "engine",
-      routes: [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }],
+      routes: [{ kind: "socket" as const, deviceId: "device-2" }],
     });
     const task = s.tasks.create({ projectId: project.id, title: "Shape it" });
     s.tasks.setRunOn(task.id, engine.id, "user");

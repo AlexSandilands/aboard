@@ -10,7 +10,6 @@ import {
   DEVICES_PATH,
   FLEET_CONNECT_PATH,
   FLEET_DESCRIPTOR_PATH,
-  FLEET_PAIR_PATH,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
   FleetConnectInfo,
@@ -264,7 +263,6 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     for (const path of ["/api/settings", "/fleet/../api/settings", "/mcp", "/api/health", "//elsewhere/fleet/status"]) {
       expect({ path, status: (await machine.ask(path)).status }).toEqual({ path, status: 404 });
     }
-    expect((await machine.ask(FLEET_PAIR_PATH, "POST")).status).toBe(404);
   });
 
   it("connects again by itself after the board was away, and the board uses it at once", async () => {
@@ -367,37 +365,6 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     expect(machinesOf(board)[0]).toMatchObject({ id: machine.id, connection: "connected" });
   });
 
-  it("doesn't take over a machine the board reaches by itself", async () => {
-    const board = await start({});
-    const runner = await start({ role: "runner" });
-    const { code } = runner.ctx.services.fleetAuth.createPairingCode();
-    await board.ctx.integrations.fleet.connect({ via: "code", url: runner.url, code });
-    connectTo(runner, board, (await credential(board)).token);
-    await until(async () => expect((await statusOf(runner)).error).toContain("already reaches this machine"));
-    expect(machinesOf(board)[0]?.routes.map((r) => r.kind)).toEqual(["direct"]);
-  });
-
-  it("works for one board: a machine paired with another doesn't connect, and a connected one doesn't pair", async () => {
-    const [board, other] = [await start({}), await start({})];
-    const paired = await start({ role: "runner" });
-    await other.ctx.integrations.fleet.connect({
-      via: "code",
-      url: paired.url,
-      code: paired.ctx.services.fleetAuth.createPairingCode().code,
-    });
-    connectTo(paired, board, (await credential(board)).token);
-    await until(async () => expect((await statusOf(paired)).error).toContain("paired with another board"));
-    expect(machinesOf(board)).toHaveLength(0);
-
-    const runner = await start({ role: "runner" });
-    connectTo(runner, board, (await credential(board, "laptop")).token);
-    await connected(board);
-    const { code } = runner.ctx.services.fleetAuth.createPairingCode();
-    await expect(other.ctx.integrations.fleet.connect({ via: "code", url: runner.url, code })).rejects.toThrow(
-      "connects to another board",
-    );
-  });
-
   it("stops connecting when the board removes the machine, whose credential is then worth nothing", async () => {
     const board = await start({});
     const runner = await start({ role: "runner" });
@@ -410,53 +377,6 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     expect(board.ctx.services.devices.active(device.id)).toBe(false);
     await until(async () => expect(await statusOf(runner)).toMatchObject({ state: "off", url: null }));
     expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
-  });
-
-  it("keeps the connection among the routes while its credential stands, and takes none from the user", async () => {
-    const board = await start({});
-    const runner = await start({ role: "runner" });
-    connectTo(runner, board, (await credential(board)).token);
-    const { id, routes } = await connected(board);
-    const { fleet } = board.ctx.integrations;
-    const direct = { kind: "direct" as const, url: "https://engine.example" };
-    expect(() => fleet.update(id, { routes: [direct] })).toThrow("connects by itself");
-    expect(() => fleet.update(id, { routes: [...routes, { kind: "socket", deviceId: "made-up" }] })).toThrow(
-      "by connecting",
-    );
-    expect(fleet.update(id, { routes: [direct, ...routes] }).routes).toEqual([direct, ...routes]);
-  });
-
-  it("is used over its connection, whatever route the user puts above it", async () => {
-    const board = await start({});
-    const runner = await start({ role: "runner" });
-    const { token, device } = await credential(board);
-    connectTo(runner, board, token);
-    const { id, routes } = await connected(board);
-    const { fleet } = board.ctx.integrations;
-    // The runner answers there, but the board has no pairing with it to use.
-    const direct = { kind: "direct" as const, url: runner.url };
-    fleet.update(id, { routes: [direct, ...routes] });
-    const machine = await fleet.check(id);
-    expect(machine).toMatchObject({ connection: "connected", activeRoute: 1, error: null });
-    expect(machine.routeStates[0]).toMatchObject({ status: "failed", error: expect.stringContaining("by itself") });
-    expect((await fleet.request(id, FLEET_SESSION_PATH)).status).toBe(200);
-
-    // With the credential gone, pairing is what is left, and that route is the one to do it over.
-    board.ctx.services.devices.revoke(device.id);
-    fleet.credentialRevoked(device.id);
-    expect(await fleet.check(id)).toMatchObject({ connection: "unpaired", activeRoute: 0 });
-  });
-
-  it("is told when the board removes it, with another route above its connection", async () => {
-    const board = await start({});
-    const runner = await start({ role: "runner" });
-    connectTo(runner, board, (await credential(board)).token);
-    const { id, routes } = await connected(board);
-    const { fleet } = board.ctx.integrations;
-    fleet.update(id, { routes: [{ kind: "direct", url: runner.url }, ...routes] });
-    await fleet.check(id);
-    await fleet.remove(id);
-    await until(async () => expect(await statusOf(runner)).toMatchObject({ state: "off", url: null }));
   });
 
   // Windows has no mode bits: the file is as private as the user's profile folder.
@@ -766,9 +686,6 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
     connectTo(runner, cortex, devices.add({ kind: "runner", name: "engine" }).token);
     const machine = await connected(cortex);
     expect(machine.name).toBe("engine");
-    await expect(
-      cortex.ctx.integrations.fleet.connect({ via: "code", url: runner.url, code: "ABCD-EFGH-JKMN" }),
-    ).rejects.toThrow("they connect to it");
   });
 
   it("works on a project the board knows by its repository's address alone, in the machine's own clone", async () => {

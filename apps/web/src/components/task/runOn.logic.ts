@@ -52,7 +52,7 @@ export const runsOnMachines = (
 /** What the Run on menu says of a machine other than the one a project's folder is on. */
 export const OTHER_MACHINES_FOLDER = "The project's folder is on another machine";
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
-  Partial<Pick<Machine, "ssh" | "readiness" | "t3" | "note">>;
+  Partial<Pick<Machine, "readiness" | "t3" | "note">>;
 
 /** A machine that can't be worked with now; `connecting` is only the link coming up, so it isn't counted. */
 export function machineOffline(machine: Pick<Machine, "connection">): boolean {
@@ -338,10 +338,9 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
 /** The project's checkout on a machine, from that machine's Projects view; undefined while it isn't known. */
 export type CheckoutOf = (machineId: string) => Pick<MachineProjectView, "state" | "path"> | undefined;
 
-function machineDetail(machine: MachineLike, state: MachineOption, inCloud: boolean): string {
-  // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice. A cloud board's
-  // machine starts its sessions by itself, so ssh to it doesn't matter there.
-  const noSessions = cliSessionsBlocked(machine, undefined, { detached: inCloud });
+function machineDetail(machine: MachineLike, state: MachineOption): string {
+  // No CLI session opens there (no tmux), but its runs and threads do: it stays a choice.
+  const noSessions = cliSessionsBlocked(machine);
   switch (state.state) {
     case "ready":
       if (!state.folder) break;
@@ -436,7 +435,7 @@ export function runOnOptions(
         };
       }
       const wait = inCloud ? waitOf(machine.id) : null;
-      const detail = machineDetail(machine, state, inCloud);
+      const detail = machineDetail(machine, state);
       return {
         value: machine.id,
         label: machine.name,

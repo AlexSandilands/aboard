@@ -510,19 +510,21 @@ describe("a run failed because its machine couldn't be reached", () => {
     runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
     work.end({ runner: "headless", result: "Done" });
     let refused = 0;
+    let refusing = true;
     net.rewrite = (path, res) => {
-      if (path !== `/fleet/jobs/${run.id}` || refused > 0) return res;
+      if (path !== `/fleet/jobs/${run.id}` || !refusing) return res;
       refused += 1;
       return new Response(JSON.stringify({ error: { code: "INTERNAL", message: "disk full" } }), { status: 500 });
     };
     await reconnect();
-    await vi.waitFor(() => expect(refused).toBe(1));
+    await vi.waitFor(() => expect(refused).toBeGreaterThan(0));
     await tick();
     // Not how the job ended: the run stands as it was, still to be read again.
     expect(runOf(run.id)).toMatchObject({ status: "failed", error: UNREACHABLE });
     expect(board.services.sail.unreachableOn(machine.id).map((r) => r.id)).toEqual([run.id]);
     expect(net.sent.some((r) => r.path === `/fleet/jobs/${run.id}` && r.method === "DELETE")).toBe(false);
 
+    refusing = false;
     await board.integrations.fleet.check(machine.id);
     await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
   });

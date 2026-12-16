@@ -82,8 +82,8 @@ export function boardWhere(tc: Pick<ToolContext, "ctx" | "services" | "forMachin
   const { ctx, services } = tc;
   const machine = services.settings.get().machineName;
   if (ctx.config.role === "runner") {
-    // A runner works for one board: the one it connects out to (a join code, or Cortex), else the one paired with it.
-    const owner = (ctx.outward?.board() ?? services.fleetAuth.pairings()[0]?.board)?.name;
+    // A runner works for one board: the one it connects out to.
+    const owner = ctx.outward?.board()?.name;
     return `Board: ${owner ? `"${owner}"` : "the board this machine works for"}, which handed the task to this machine (${machine})`;
   }
   const named = ctx.server?.boards.several() ? `, "${ctx.server.name()}"` : "";

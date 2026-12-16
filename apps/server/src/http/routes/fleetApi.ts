@@ -16,7 +16,6 @@ import {
   ReferencesUpdate,
   ReleaseQuery,
   FLEET_TASKS_PATH,
-  FLEET_PAIR_PATH,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
@@ -54,7 +53,6 @@ import {
   MachineJobQuery,
   MachineSettingsInput,
   MachineTranscriptRequest,
-  PairMachineInput,
   UpdateMachineRequest,
   serverPlatformOf,
   localTimeZone,
@@ -69,16 +67,14 @@ import {
   type MachineSession,
   type MachineStatusInput,
   type OutwardStatus,
-  type PairMachineResult,
 } from "@repo/contracts";
 import { existsSync } from "node:fs";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { CONNECTION_PAIRING_ID } from "../../integrations/fleet/outward.ts";
 import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/fleet/projectFolders.ts";
-import { machinePairingOf, peerAddress } from "../guard.ts";
+import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
 import type { LocalBoards } from "../../runner/localBoards.ts";
 import { elapsed, logInfo } from "../../integrations/util.ts";
@@ -139,7 +135,7 @@ export function registerFleetApiRoutes(
     protocolVersion: MACHINE_PROTOCOL_VERSION,
     role,
     capabilities: role === "runner" ? [...CAPABILITIES, "checkouts", "t3Projects"] : [],
-    paired: services.fleetAuth.paired() || Boolean(outward?.board()),
+    paired: Boolean(outward?.board()),
     updatesWithApp: Boolean(config.insideCortex),
   });
 
@@ -154,27 +150,6 @@ export function registerFleetApiRoutes(
       handle((c) => c.json(outward.status() satisfies OutwardStatus)),
     );
 
-  app.post(
-    FLEET_PAIR_PATH,
-    handle(async (c) => {
-      const input = await parseBody(c, PairMachineInput);
-      // A runner beside a board on this machine works for other boards: that one has the tasks already.
-      if (integrations.runnerHost.localBoard()?.instanceIds.includes(input.board.instanceId)) {
-        throw new AppError("CONFLICT", "This is the board's own machine: its tasks already run here.");
-      }
-      const connected = outward?.board();
-      if (connected && connected.instanceId !== input.board.instanceId) {
-        throw new AppError(
-          "CONFLICT",
-          `This machine connects to another board (${connected.name}). End that on the machine first: ${BRAND.id}-server connect stop`,
-        );
-      }
-      const { token, tokenId } = services.fleetAuth.pair(input, peerAddress(c));
-      // The one response that carries a token; nothing may keep it.
-      c.header("cache-control", "no-store");
-      return c.json({ token, tokenId, instanceId } satisfies PairMachineResult);
-    }),
-  );
   app.get(
     FLEET_SESSION_PATH,
     handle((c) => {
@@ -182,13 +157,12 @@ export function registerFleetApiRoutes(
       return c.json({ tokenId, board, pairedAt, machine: descriptor() } satisfies MachineSession);
     }),
   );
-  // The board unpairing itself: its token stops working at once, or the machine stops connecting to it.
+  // The board letting go of the machine: it stops connecting to it.
   app.delete(
     FLEET_SESSION_PATH,
     handle((c) => {
-      const { tokenId } = machinePairingOf(c);
-      if (tokenId === CONNECTION_PAIRING_ID) outward?.forget();
-      else services.fleetAuth.revoke(tokenId);
+      machinePairingOf(c);
+      outward?.forget();
       return noContent(c);
     }),
   );

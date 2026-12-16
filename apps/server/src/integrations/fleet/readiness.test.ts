@@ -2,101 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MachineRoute, ProviderId } from "@repo/contracts";
+import type { ProviderId } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
-import { checkSsh } from "./index.ts";
 import { createReadinessDetector, loginShellEnvironment, parseSudoCheck, SUDO_CHECK_SCRIPT } from "./readiness.ts";
-import type { SpawnSsh } from "./ssh.ts";
 
-// What a machine is ready for (docs/features/fleet.md#ready-for): the board's ssh check, and the runner's own
-// check of tmux and the CLIs in use.
-
-/** An ssh that prints `out` and `err` and exits with `code`, or can't start (`error`); the calls it was given. */
-function fakeSsh(result: { out?: string; err?: string; code?: number | null; error?: string }) {
-  const calls: string[][] = [];
-  const spawn: SpawnSsh = (args) => {
-    calls.push(args);
-    return {
-      onStdout: (listener) => queueMicrotask(() => result.out && listener(result.out)),
-      onStderr: (listener) => queueMicrotask(() => result.err && listener(result.err)),
-      exit: new Promise((resolve) =>
-        setTimeout(
-          () =>
-            resolve({
-              code: result.code === undefined ? 0 : result.code,
-              ...(result.error ? { error: result.error } : {}),
-            }),
-          0,
-        ),
-      ),
-      kill: () => {},
-    };
-  };
-  return { spawn, calls };
-}
-
-const NOW = Date.parse("2026-11-29T10:00:00Z");
-const ssh = (target = "riv@engine", port: number | null = null): MachineRoute => ({
-  kind: "ssh",
-  target,
-  port,
-  remotePort: 4318,
-});
-const machineWith = (routes: MachineRoute[]) => ({ id: "m1", name: "engine", routes });
-
-describe("the board's ssh check of a machine", () => {
-  it("passes when a BatchMode login runs the command there", async () => {
-    const { spawn, calls } = fakeSsh({ out: "checked\n" });
-    await expect(checkSsh(spawn, machineWith([ssh()]), () => NOW)).resolves.toEqual({
-      target: "riv@engine",
-      state: "ok",
-      detail: null,
-      fix: null,
-      checkedAt: "2026-11-29T10:00:00.000Z",
-    });
-    expect(calls[0]).toContain("BatchMode=yes");
-    expect(calls[0]!.at(-1)).toBe("sh -lc 'echo checked'");
-  });
-
-  it("offers ssh-copy-id, run on this machine, for a login that asks for a password", async () => {
-    const { spawn } = fakeSsh({ err: "riv@engine: Permission denied (publickey,password).", code: 255 });
-    const found = await checkSsh(spawn, machineWith([ssh("riv@engine", 2222)]), () => NOW);
-    expect(found).toMatchObject({
-      target: "riv@engine:2222",
-      state: "failing",
-      fix: { command: "ssh-copy-id -p 2222 riv@engine", where: "here" },
-    });
-    expect(found.detail).toContain("without asking for a password");
-  });
-
-  it("says why for a machine it can't reach, with nothing to copy", async () => {
-    const { spawn } = fakeSsh({ err: "ssh: connect to host engine port 22: Connection timed out", code: 255 });
-    await expect(checkSsh(spawn, machineWith([ssh()]), () => NOW)).resolves.toMatchObject({
-      state: "failing",
-      detail: "ssh riv@engine: connect to host engine port 22: Connection timed out",
-      fix: null,
-    });
-  });
-
-  it("asks to accept a host key it has never seen", async () => {
-    const { spawn } = fakeSsh({ err: "Host key verification failed.", code: 255 });
-    await expect(checkSsh(spawn, machineWith([ssh()]), () => NOW)).resolves.toMatchObject({
-      state: "failing",
-      fix: { command: "ssh riv@engine", where: "here" },
-    });
-  });
-
-  it("can't tell when ssh won't start here, and has no route to try on a machine without one", async () => {
-    const { spawn } = fakeSsh({ code: null, error: "spawn ssh ENOENT" });
-    await expect(checkSsh(spawn, machineWith([ssh()]), () => NOW)).resolves.toMatchObject({ state: "unknown" });
-    const direct = fakeSsh({ out: "checked\n" });
-    await expect(
-      checkSsh(direct.spawn, machineWith([{ kind: "direct", url: "https://engine.example.com" }]), () => NOW),
-    ).resolves.toMatchObject({ target: null, state: "none" });
-    expect(direct.calls).toHaveLength(0);
-  });
-});
+// What a machine is ready for (docs/features/fleet.md#ready-for): the runner's own check of tmux and the CLIs in use.
 
 describe("the runner's check of what a CLI session there would find", () => {
   function detector(out: string, opts: { enabled?: ProviderId[]; platform?: NodeJS.Platform } = {}) {
@@ -240,16 +151,10 @@ describe("readiness between a board and its machine", () => {
     for (const stop of stops.splice(0)) stop();
   });
 
-  /** A board and runner whose runner reports `script` from its check, and whose ssh answers `checked`. */
+  /** A board and runner whose runner reports `script` from its check. */
   async function pair(script: string) {
-    const sshCalls: string[][] = [];
-    const spawn: SpawnSsh = (args) => {
-      sshCalls.push(args);
-      return fakeSsh({ out: "checked\n" }).spawn(args);
-    };
     const p = await createBoardAndRunner({
       remotes: { "/work/app": "git@github.com:acme/app.git" },
-      board: { fleet: { spawn, backgroundSshChecks: true } },
       runner: {
         runnerHost: {
           clone: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
@@ -258,28 +163,12 @@ describe("readiness between a board and its machine", () => {
       },
     });
     stops.push(p.stop);
-    const until = async (done: () => boolean) => {
-      for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 5));
-    };
     const machineNow = () => p.board.integrations.fleet.list().machines[0]!;
-    return { ...p, sshCalls, until, machineNow };
+    return { ...p, machineNow };
   }
-  const loginChecks = (calls: string[][]) => calls.filter((args) => args.at(-1) === "sh -lc 'echo checked'");
-
-  it("checks the ssh login once when the machine is reached, and reuses it for a while", async () => {
-    const { board, machine, sshCalls, until, machineNow } = await pair("tmux=yes\nchecked\n");
-    await until(() => machineNow().ssh !== null);
-    expect(machineNow().ssh).toMatchObject({ state: "ok", target: "100.101.102.103" });
-    expect(loginChecks(sshCalls)).toHaveLength(1);
-    // Read again within five minutes: not again.
-    await board.integrations.fleet.check(machine.id);
-    // The card asking within a few seconds of that check: the same one.
-    await board.request(`/api/fleet/${machine.id}/readiness`, { method: "POST" });
-    expect(loginChecks(sshCalls)).toHaveLength(1);
-  });
 
   it("reports what the machine found, and turns off a held task's CLI sessions only when it is sure", async () => {
-    const { board, machine, until, machineNow } = await pair("tmux=no\nos.id=ubuntu\npm=apt-get\nchecked\n");
+    const { board, machine, machineNow } = await pair("tmux=no\nos.id=ubuntu\npm=apt-get\nchecked\n");
     const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
     const task = board.services.tasks.create({
       projectId: project.id,
@@ -287,7 +176,6 @@ describe("readiness between a board and its machine", () => {
       plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
     });
     await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    await until(() => machineNow().ssh !== null);
     await board.integrations.fleet.check(machine.id);
     expect(machineNow()).toMatchObject({
       os: { id: "ubuntu", packageManager: "apt" },
@@ -305,7 +193,7 @@ describe("readiness between a board and its machine", () => {
   });
 
   it("leaves a held task's sessions offered when the machine couldn't tell", async () => {
-    const { board, machine, until, machineNow } = await pair("tmux=");
+    const { board, machine, machineNow } = await pair("tmux=");
     const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
     const task = board.services.tasks.create({
       projectId: project.id,
@@ -313,7 +201,6 @@ describe("readiness between a board and its machine", () => {
       plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
     });
     await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    await until(() => machineNow().ssh !== null);
     await board.integrations.fleet.check(machine.id);
     expect(machineNow().readiness).toEqual([expect.objectContaining({ id: "tmux", state: "unknown" })]);
     const options = (await (await board.request(`/api/tasks/${task.id}/session-launch-options`)).json()) as {

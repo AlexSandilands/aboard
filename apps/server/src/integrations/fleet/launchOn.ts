@@ -19,7 +19,6 @@ import { defaultBranchOf } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { RunGit } from "../backup.ts";
 import { codeStateRefusal, taskCodeState } from "../codeState.ts";
-import { noSshRoute, sshRouteOf } from "../remoteTerminal.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
@@ -211,7 +210,6 @@ export function createLaunchHandOver(deps: {
 
   /** Throws when `machine` can't take the task for this kind of session. */
   const checkMachine = (task: TaskSummary, machine: { id: string; name: string }, kind: LaunchKind): void => {
-    const s = deps.services();
     const fleet = deps.fleet();
     const live = liveMachine(machine.id);
     if (live?.connection !== "connected") {
@@ -230,20 +228,12 @@ export function createLaunchHandOver(deps: {
       }
       const t3 = machineT3Unavailable(machine.name, live.t3);
       if (t3) throw new AppError("CONFLICT", t3);
-    } else if (deps.inCloud) {
-      // A cloud board has no terminal: the machine starts the session by itself (detachedSessions.ts).
-      if (fleet.can(machine.id, "detachedSessions") === false) {
-        throw new AppError(
-          "CONFLICT",
-          `${machine.name} runs a version that can't start a session by itself; update it first`,
-        );
-      }
-    } else {
-      if (fleet.can(machine.id, "sessions") === false) {
-        throw new AppError("CONFLICT", `${machine.name} runs a version that can't start sessions; update it first`);
-      }
-      // A CLI session there opens over SSH: without a route, handing the task over would only be undone.
-      if (!sshRouteOf(s.fleet.get(machine.id).routes)) throw noSshRoute(machine);
+    } else if (fleet.can(machine.id, "detachedSessions") === false) {
+      // The machine starts the session by itself (detachedSessions.ts).
+      throw new AppError(
+        "CONFLICT",
+        `${machine.name} runs a version that can't start a session by itself; update it first`,
+      );
     }
   };
 

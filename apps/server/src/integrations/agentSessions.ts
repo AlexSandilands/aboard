@@ -1,6 +1,5 @@
 import type { UsageService } from "../services/usage.ts";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -15,7 +14,6 @@ import {
   type AgentSessionSnapshot,
   type AgentSessionStatus,
   type SailRun,
-  type MachineRoute,
   type ResumeCommand,
   type ResumeMode,
   type ResumeResult,
@@ -31,16 +29,6 @@ import type { SailService } from "../services/sail.ts";
 import type { LinksService, SettingsService } from "../services/types.ts";
 import { readAntigravityState } from "./antigravityState.ts";
 import { createTitleReader, tidy } from "./claudeSessionTitle.ts";
-import { spawnSsh, type SpawnSsh } from "./fleet/ssh.ts";
-import {
-  noSshRoute,
-  remotePreflight,
-  remoteSessionArgv,
-  remoteSessionScript,
-  runnerPortOf,
-  sshRouteOf,
-  tmuxSessionName,
-} from "./remoteTerminal.ts";
 import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import { endProcess } from "./processTree.ts";
 import { messageOf } from "./util.ts";
@@ -645,13 +633,6 @@ export function createAgentSessionsIntegration(deps: {
   movedAway?: (link: SessionLink) => string | null;
   /** Poll with no browser connected: a runner has none, and its board shows what it reads. */
   always?: boolean;
-  /**
-   * A connected machine by its instance id: its name and routes, for opening a session that lives there over ssh. Null
-   * for a machine this board isn't connected to. A runner has none.
-   */
-  machine?: (instanceId: string) => { id: string; name: string; routes: MachineRoute[] } | null;
-  /** Runs `ssh` to ask a machine whether a session can open there. */
-  spawnSsh?: SpawnSsh;
   probe?: ProcessProbe;
   host?: () => TerminalHost;
   spawn?: SpawnTerminal;
@@ -798,74 +779,12 @@ export function createAgentSessionsIntegration(deps: {
     }
   };
 
-  /**
-   * How a session on a connected machine opens from here: ssh to the machine, then tmux there. Resuming attaches to
-   * the session's tmux session when it is open, and makes it otherwise; a fork is a new session, in a tmux session of
-   * its own. Throws with what to do when the board can't reach the machine with ssh.
-   */
-  const onMachine = (ref: AgentSessionRef, mode: ResumeMode) => {
-    const name = ref.machine?.name ?? "another machine";
-    const machine = ref.machine ? deps.machine?.(ref.machine.id) : null;
-    if (!machine) {
-      throw new AppError(
-        "CONFLICT",
-        `This session ran on ${name}, which this board isn't connected to, so it can't be opened from here. Open it there.`,
-      );
-    }
-    const route = sshRouteOf(machine.routes);
-    if (!route) throw noSshRoute(machine);
-    // The name the machine recorded when the board opened it there (a Codex session's isn't its id's). A fork is a new
-    // session in a tmux session of its own: where the CLI can fork into an id it is given, the board picks it and names
-    // the tmux session from it, which is the name opening the fork's own link falls back to, so nothing is recorded.
-    const forkId = mode === "fork" && AGENT_HARNESSES[ref.harness].forkIntoArgs ? randomUUID() : undefined;
-    const tmuxName =
-      mode === "fork" ? tmuxSessionName(forkId ?? randomUUID()) : (ref.tmux ?? tmuxSessionName(ref.sessionId));
-    // The machine's own CLI, on its PATH: the path set here is this machine's.
-    const argv = resumeArgv(ref, mode, forkId);
-    const script = remoteSessionScript({
-      cwd: ref.cwd,
-      argv,
-      tmuxName,
-      mcpUrl: `http://127.0.0.1:${runnerPortOf(machine.routes)}/mcp`,
-    });
-    return { machine, route, tmuxName, argv, command: remoteSessionArgv(route, script) };
-  };
-
-  const resumeOnMachine = async (
-    link: SessionLink,
-    ref: AgentSessionRef,
-    mode: ResumeMode,
-    force: boolean,
-  ): Promise<ResumeResult> => {
-    const there = onMachine(ref, mode);
-    const { resolved, error, host: h } = terminal();
-    const command = copyCommand(resolved?.shell ?? defaultShell(h.platform), there.command, deps.userHome);
-    const { open } = await remotePreflight(deps.spawnSsh ?? spawnSsh, there.machine, there.route, {
-      cwd: ref.cwd,
-      harness: ref.harness,
-      exe: there.argv[0]!,
-      tmuxName: there.tmuxName,
-    });
-    // Open in its tmux session: attaching shows it, and is no second writer. Running outside tmux (a headless run, or
-    // a session started on the machine itself) is asked about as a running session here is.
-    if (mode === "resume" && !force && !open && isRunningSession(link.snapshot?.status)) {
-      throw new AppError("CONFLICT", "The session is still running", link.snapshot);
-    }
-    if (!resolved) return { launched: false, command, error };
-    let spec: LaunchSpec;
-    try {
-      spec = resolved.launch(there.command, deps.userHome);
-    } catch (launchError) {
-      return { launched: false, command, error: messageOf(launchError) };
-    }
-    try {
-      await spawnFn(spec);
-      return { launched: true, command, error: null };
-    } catch (spawnError) {
-      log.warn(`[sessions] couldn't start ${displayLaunch(spec, h.platform)}: ${messageOf(spawnError)}`);
-      return { launched: false, command, error: `Couldn't start ${resolved.label}: ${messageOf(spawnError)}` };
-    }
-  };
+  /** A session that lives on another machine is opened there, where its folder and history are. */
+  const elsewhere = (ref: AgentSessionRef): AppError =>
+    new AppError(
+      "CONFLICT",
+      `This session ran on ${ref.machine?.name ?? "another machine"}, so it can't be opened from here. Open it there.`,
+    );
 
   return {
     pollLive,
@@ -908,8 +827,7 @@ export function createAgentSessionsIntegration(deps: {
       const { link, ref } = sessionOf(linkId, mode);
       const { resolved, host: h } = terminal();
       if (!here(link)) {
-        const shell = resolved?.shell ?? defaultShell(h.platform);
-        return { command: copyCommand(shell, onMachine(ref, mode).command, deps.userHome), cwd: deps.userHome };
+        throw elsewhere(ref);
       }
       return { command: copyFor(resolved, h, ref, mode), cwd: ref.cwd };
     },
@@ -919,7 +837,7 @@ export function createAgentSessionsIntegration(deps: {
       const { link, ref } = sessionOf(linkId, mode);
       const moved = deps.movedAway?.(link);
       if (moved) throw new AppError("CONFLICT", moved);
-      if (!here(link)) return resumeOnMachine(link, ref, mode, force);
+      if (!here(link)) throw elsewhere(ref);
       if (!isDirectory(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
       // An app can run agy with a folder of its own (T3 Code can), where this machine's agy doesn't look: it would only
       // say the conversation isn't there.

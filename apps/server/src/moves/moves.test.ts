@@ -205,7 +205,7 @@ describe("moving a board to Cortex", () => {
     const machine = ctx.services.fleet.add({
       instanceId: "i-1",
       name: "engine",
-      routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+      routes: [{ kind: "socket" as const, deviceId: "device-1" }],
     });
     ctx.db
       .prepare("INSERT INTO task_holds (task_id, machine_id, held_at, after_log_id) VALUES (?, ?, ?, 0)")

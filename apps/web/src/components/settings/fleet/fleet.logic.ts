@@ -7,7 +7,6 @@ import {
   type MachineProjectState,
   type MachineProjectT3,
   type MachineProjectView,
-  type MachineRoute,
   type MachineT3State,
   type ProviderId,
   type ReadinessGroupView,
@@ -19,7 +18,7 @@ export type BadgeTone = "success" | "warning" | "error" | "info";
 
 export interface MachineSummary {
   tone: StatusTone;
-  /** "Connected over SSH", "Can't be reached", … */
+  /** "Connected over its own connection", "Can't be reached", … */
   text: string;
   /** What is wrong or going on, named on the closed row. */
   badges: Array<{ tone: BadgeTone; label: string }>;
@@ -34,8 +33,7 @@ export const listWords = (words: readonly string[]): string =>
   words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
 /** A check as a tile names it: short, since the tile lists every one that needs the user. */
-const shortName = (row: ReadinessRow): string =>
-  row.id === "ssh" ? "ssh login" : row.id.startsWith("push:") ? "git push" : row.name;
+const shortName = (row: ReadinessRow): string => (row.id.startsWith("push:") ? "git push" : row.name);
 
 /** A tile's second line: what the group unlocks when it is ready, else what stands in its way. */
 export function groupNeeds(group: ReadinessGroupView): string {
@@ -45,29 +43,9 @@ export function groupNeeds(group: ReadinessGroupView): string {
   return `${listWords(names)} ${group.missing.every((r) => r.state === "missing") ? "missing" : "to fix"}`;
 }
 
-/** Whether a route's URL is a Tailscale address (100.64.0.0/10) or MagicDNS name. */
-function onTailnet(url: string): boolean {
-  let host: string;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    return false;
-  }
-  const [a, b] = host.split(".").map(Number);
-  return host.endsWith(".ts.net") || (a === 100 && b !== undefined && b >= 64 && b <= 127);
-}
-
 export function machineSummary(machine: Machine, providersInUse?: readonly ProviderId[]): MachineSummary {
   const route = machine.activeRoute === null ? undefined : machine.routes[machine.activeRoute];
-  const via = route
-    ? route.kind === "ssh"
-      ? " over SSH"
-      : route.kind === "socket"
-        ? " over its own connection"
-        : onTailnet(route.url)
-          ? " over Tailscale"
-          : " directly"
-    : "";
+  const via = route ? " over its own connection" : "";
   const view = machineReadiness(machine, providersInUse);
   const headless = view.groups.find((g) => g.id === "headless")?.missing ?? [];
   const missing = headless.filter((row) => row.id.startsWith("login:")).length;
@@ -111,16 +89,6 @@ export function machineSummary(machine: Machine, providersInUse?: readonly Provi
 
 /** `text` as a sentence to carry on from: one full stop at its end, whether or not it came with one. */
 export const asSentence = (text: string): string => `${text.trim().replace(/[.!?]+$/, "")}.`;
-
-/** "40s", "2m", "1m 20s": how long until `at`, from `now`; "a moment" once it is due. */
-export function untilLabel(at: string | null, now: number): string {
-  const seconds = at === null ? 0 : Math.round((Date.parse(at) - now) / 1000);
-  if (!(seconds > 0)) return "a moment";
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
-}
 
 export interface VersionLine {
   badge: { tone: BadgeTone; label: string } | null;
@@ -197,33 +165,6 @@ export function versionLine(machine: Machine, boardVersion: string): VersionLine
   }
   return { badge: null, text: "Not known until it has answered once.", action: null };
 }
-
-/** `routes` with the one at `index` moved one place up (`-1`) or down (`1`); unchanged at either end. */
-export function moveRoute(routes: readonly MachineRoute[], index: number, by: -1 | 1): MachineRoute[] {
-  const to = index + by;
-  const next = [...routes];
-  const moved = next[index];
-  const other = next[to];
-  if (!moved || !other) return next;
-  next[index] = other;
-  next[to] = moved;
-  return next;
-}
-
-/** A direct route from what was typed: a full URL, or a bare address given `http://`. Null when it is neither. */
-export function directRouteFrom(typed: string): MachineRoute | null {
-  const text = typed.trim();
-  if (text === "") return null;
-  try {
-    const url = new URL(/^https?:\/\//i.test(text) ? text : `http://${text}`);
-    return url.hostname ? { kind: "direct", url: url.origin } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The name a machine added over SSH will get when none is typed: the host part of the destination. */
-export const nameFromTarget = (target: string): string => target.trim().split("@").pop() ?? "";
 
 /** How the machine's own T3 Code reads in its badge. */
 export const T3_BADGES: Record<MachineT3State, { tone: BadgeTone; label: string }> = {

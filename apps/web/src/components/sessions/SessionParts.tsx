@@ -65,7 +65,7 @@ export function useTaskHandoffClis(task: {
   }
   const machine = machines?.find((m) => m.id === held.machineId);
   return {
-    clis: heldHandoffClis(settings, machine, undefined, { inCloud: task.inCloud ?? false }),
+    clis: heldHandoffClis(settings, machine, { inCloud: task.inCloud ?? false }),
     machine: { id: held.machineId, name: machine?.name ?? held.machineName },
   };
 }

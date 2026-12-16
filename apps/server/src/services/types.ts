@@ -69,7 +69,6 @@ import type { ConnectorAccess } from "./connectorAccess.ts";
 import type { DevicesService } from "./devices.ts";
 import type { PasskeysService } from "./passkeys.ts";
 import type { JoinCodesService } from "./joinCodes.ts";
-import type { FleetAuthService } from "./fleetAuth.ts";
 import type { WorkPlacesService } from "./workPlaces.ts";
 import type { FleetService } from "./fleet.ts";
 import type { MergeClaims } from "./mergeClaims.ts";
@@ -127,7 +126,6 @@ export interface Services {
   repoPrReviews: RepoPrReviewsService;
   /** Orchestrate's requests for a new agent session on a task, which Task sessions runs. */
   taskSessions: TaskSessionsService;
-  fleetAuth: FleetAuthService;
   /** A cloud server's: the credentials of the owner's browsers, apps and machines. */
   devices: DevicesService;
   passkeys: PasskeysService;
