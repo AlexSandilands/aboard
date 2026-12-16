@@ -27,6 +27,7 @@ import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.
 import type { ConnectorAccess } from "./services/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
 import { registerMoveRoutes } from "./http/routes/moves.ts";
+import { registerServerMoveRoutes } from "./http/routes/serverMoves.ts";
 import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
 import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
@@ -34,9 +35,11 @@ import type { SignInProvider } from "./integrations/signIn/types.ts";
 import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
 import { registerFleetJoinRoutes } from "./http/routes/fleetJoin.ts";
 import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
+import { registerServerMoveHostingRoutes } from "./http/routes/serverMoveHosting.ts";
 import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
 import type { HostedRunner } from "./hostedRunner.ts";
 import type { Outward } from "./integrations/fleet/outward.ts";
+import type { ServerMoveHosting } from "./serverMoves/hosting.ts";
 import type { RunnerScope } from "./runner/types.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
@@ -70,6 +73,8 @@ export interface AppContext {
   server?: BoardScope;
   /** A runner's: the connection it opens to its board, when its user gave it one to connect to. */
   outward?: Outward;
+  /** A runner's: what it does when the server it works for moves, to this machine or elsewhere (ADR 0043). */
+  serverMoveHosting?: ServerMoveHosting;
   /** A runner's store: what it knows of the runner's other stores, one for each board of the server (ADR 0038). */
   runner?: RunnerScope;
   /** A cloud server's sign-in service, when a test brings its own; made from the config unless set. */
@@ -97,6 +102,8 @@ export interface GuardedBy {
   boardName?: (id: string) => string | null;
   /** The owner's passkeys, the server's: what `passkey` sign-in checks. */
   passkeys: PasskeysService;
+  /** Why devices and passkeys aren't changed now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
+  devicesRefusal?: () => string | null;
 }
 
 /** One for the process: what it keeps is about apps, not boards. */
@@ -142,6 +149,7 @@ export function registerSignIn(
     readClientMetadata,
     boardName,
     passkeys,
+    devicesRefusal,
   }: GuardedBy,
 ): void {
   const { signIn } = config;
@@ -154,7 +162,9 @@ export function registerSignIn(
     { config },
     { signIn, provider, flow, failures, devices, appCodes: appSignIns ?? createAppSignInCodes() },
   );
-  if (provider.kind === "ceremony") registerPasskeyRoutes(app, { signIn, flow, failures, passkeys });
+  if (provider.kind === "ceremony") {
+    registerPasskeyRoutes(app, { signIn, flow, failures, passkeys, refusal: devicesRefusal });
+  }
   // An app the owner talks to connects by signing in (ADR 0035): only a server that has sign-in, which is a cloud one.
   if (config.role === "cortex") {
     registerConnectRoutes(app, {
@@ -185,6 +195,7 @@ export function createApp(ctx: AppContext): Hono {
           failedSignIns: ctx.server.failedSignIns,
           appSignIns: ctx.server.appSignIns,
           boardName: (id: string) => ctx.server!.boards.list().find((board) => board.id === id)?.name ?? null,
+          devicesRefusal: () => ctx.server!.serverMoves()?.devicesRefusal() ?? null,
         }
       : {}),
   };
@@ -197,6 +208,7 @@ export function createApp(ctx: AppContext): Hono {
     if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
     if (ctx.server) registerProjectMoveRoutes(app, { config: ctx.config, server: ctx.server });
     registerMoveRoutes(app, ctx);
+    registerServerMoveRoutes(app, ctx);
     registerDeviceRoutes(app, {
       config: ctx.config,
       devices,
@@ -204,6 +216,7 @@ export function createApp(ctx: AppContext): Hono {
       credentialRevoked: (id) => (ctx.server?.boards ?? ctx.integrations.fleet).credentialRevoked(id),
       redirectOf: (id) => ctx.services.connectorAccess.redirectOf(id),
       passkeys: ctx.services.passkeys,
+      refusal: () => ctx.server?.serverMoves()?.devicesRefusal() ?? null,
     });
     registerFleetConnectRoute(app, ctx);
     registerFleetJoinRoutes(app, ctx);
@@ -214,6 +227,7 @@ export function createApp(ctx: AppContext): Hono {
     return device === null || isLocalOwner(device) || ctx.services.devices.active(device.id);
   });
   registerFleetApiRoutes(app, ctx);
+  registerServerMoveHostingRoutes(app, ctx);
   registerApiRoutes(app, ctx);
   registerMcp(app, ctx);
   registerRunMcp(app, ctx);

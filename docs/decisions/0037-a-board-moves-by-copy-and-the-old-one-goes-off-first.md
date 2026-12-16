@@ -1,6 +1,7 @@
 # 0037 A board moves between a computer and Cortex as a new board, and the old one goes off before the new one comes on
 
-Status: Accepted
+Status: Accepted. Amended by [0043](0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md): a whole
+Cortex moves to another one by one copy, with its devices and machines, and the old copy stays a week.
 
 Amends [0025](0025-cortex-cloud-server.md) (a cloud server restores only its own backups),
 [0030](0030-the-owner-approves-what-others-add.md) (a task brought from another board keeps no approval) and

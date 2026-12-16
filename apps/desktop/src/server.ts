@@ -27,6 +27,8 @@ export interface ServerOptions {
   attachOnly: boolean;
   /** Called if a server we own dies after startup. */
   onUnexpectedExit(details: string): void;
+  /** Called once a Cortex we own has stopped because the whole server moved to `url` (ADR 0043). */
+  onServerMoved?(url: string): void;
 }
 
 export class ServerStartError extends Error {
@@ -135,6 +137,7 @@ function spawnServer(url: string, options: ServerOptions): Promise<BoardServer> 
 Full log: ${logPath}`;
   let ready = false;
   let stopping = false;
+  let movedTo: string | null = null;
   const exited = new Promise<number>((resolve) => child.once("exit", resolve));
 
   const server: BoardServer = {
@@ -163,7 +166,10 @@ Full log: ${logPath}`;
       child.kill();
     }, READY_TIMEOUT_MS);
     child.on("message", (message: unknown) => {
-      if ((message as { type?: unknown } | null)?.type !== "ready") return;
+      const said = message as { type?: unknown; url?: unknown } | null;
+      // The server moved away (run.ts `stopHere`): it stops next, and that is no crash.
+      if (said?.type === "server-moved" && typeof said.url === "string") movedTo = said.url;
+      if (said?.type !== "ready") return;
       clearTimeout(timer);
       ready = true;
       resolve(server);
@@ -175,6 +181,7 @@ Full log: ${logPath}`;
       log.end(`--- exited with code ${code}
 `);
       if (!ready) fail(`The server exited during startup (code ${code}).`);
+      else if (!stopping && movedTo && options.onServerMoved) options.onServerMoved(movedTo);
       else if (!stopping) options.onUnexpectedExit(report());
     });
   });

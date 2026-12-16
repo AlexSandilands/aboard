@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, SERVICE_SWITCHES_FILE, SYSTEMD_UNIT } from "@repo/contracts";
+import { BRAND, SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, SYSTEMD_UNIT } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { serviceRuns } from "./service.ts";
+import { forgetMovedServer, movedServer, serviceRuns } from "./service.ts";
 
 let home: string;
 beforeEach(() => {
@@ -55,5 +55,29 @@ describe("serviceRuns", () => {
     switches('{ "runner": true }');
     expect(runs("cortex")).toBe(false);
     expect(runs("runner")).toBe(true);
+  });
+});
+
+describe("movedServer", () => {
+  const files = () => ({ env: {}, home, platform: "linux" as const });
+  const notice = (text: string) => {
+    const dir = join(home, `.${BRAND.id}-runner`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, SERVER_MOVED_FILE), text);
+  };
+
+  it("is where a server move took the service's Cortex, until the app forgets it", () => {
+    expect(movedServer(files())).toBeNull();
+    notice('{ "url": "https://board.example.com", "at": "2026-12-16T00:00:00.000Z" }');
+    expect(movedServer(files())).toBe("https://board.example.com");
+    forgetMovedServer(files());
+    expect(movedServer(files())).toBeNull();
+  });
+
+  it("is nothing for a notice that can't be read", () => {
+    notice("{ nonsense");
+    expect(movedServer(files())).toBeNull();
+    notice('{ "url": "not an address", "at": "" }');
+    expect(movedServer(files())).toBeNull();
   });
 });
