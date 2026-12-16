@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { taskLabel, attachmentToken, MAX_LAUNCH_IMAGES, StepStatus } from "@repo/contracts";
+import { taskLabel, attachmentToken, MAX_LAUNCH_IMAGES, StepStatus, type TaskAttachment } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import type { Services } from "../../services/types.ts";
 import { batchedCompletionHint, harnessOfClient } from "../format.ts";
 import {
   actorField,
@@ -9,6 +10,7 @@ import {
   run,
   taskField,
   taskResult,
+  type PassedOnCall,
   type ToolRegistrar,
 } from "../shared.ts";
 
@@ -20,7 +22,26 @@ const stepField = z
 const SHOWN_DELETED = 15;
 
 /** Plan tools: set_plan, update_plan, add_steps, update_step. */
-export const registerPlanTools: ToolRegistrar = (server, { services, ctx, actor, client }) => {
+/**
+ * The images an agent named by path, stored for the task. From a runner of a Cortex (ADR 0042) the paths are on the
+ * machine, which read the files and sent them with the call; a path it didn't send is refused.
+ */
+function storeImages(
+  services: Services,
+  taskId: string,
+  paths: readonly string[],
+  passedOn: PassedOnCall | undefined,
+): TaskAttachment[] {
+  if (!passedOn) return services.attachments.uploadFromPaths(taskId, paths);
+  const files = paths.map((path) => {
+    const file = passedOn.files.find((f) => f.path === path);
+    if (!file) throw new AppError("VALIDATION", `Can't read ${path} on ${passedOn.name}: it didn't come with the call`);
+    return { filename: file.filename, mime: file.mime, bytes: file.bytes };
+  });
+  return services.attachments.uploadFiles(taskId, files);
+}
+
+export const registerPlanTools: ToolRegistrar = (server, { services, ctx, actor, client, passedOn }) => {
   server.registerTool(
     "set_plan",
     {
@@ -253,7 +274,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         const id = services.tasks.resolveId(args.task);
         const stepId = services.plans.resolveStepId(id, args.step);
         // Stored before the step changes, and all-or-nothing: a bad path fails here and leaves the step as it was.
-        const images = args.images?.length ? services.attachments.uploadFromPaths(id, args.images) : [];
+        const images = args.images?.length ? storeImages(services, id, args.images, passedOn) : [];
         const appendNotes = [args.appendNotes, ...images.map((a) => attachmentToken(a.id, a.filename))]
           .filter(Boolean)
           .join("\n\n");

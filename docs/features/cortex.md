@@ -654,8 +654,9 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
 - **It is on with `local` and off otherwise.** `brandEnv("LOCAL_RUNNER")=on|off` switches it either way; a cloud host has
   no agents, folders or logins of the user's.
 
-Agents on this computer reach Cortex's MCP over loopback with no token, by [local sign-in](#local-sign-in). Passing a
-runner's calls through to Cortex, so an agent can use either address, comes with #395.
+Agents on this computer reach Cortex's MCP over loopback with no token, by [local sign-in](#local-sign-in). An agent that
+calls the runner instead reaches the same board: the runner asks Cortex over its connection for every call but those
+about the tasks it holds ([tools on a machine](fleet.md#tools-on-a-machine), ADR 0042), as every runner of a Cortex does.
 
 ### Moving a board here or away
 

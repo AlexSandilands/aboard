@@ -20,8 +20,8 @@ import type { Services } from "../../services/types.ts";
 import { FRESH_BUDGETS_PER_PR, freshBudgetRefusal } from "../../sail/automations/fixPrs.ts";
 import {
   actorField,
+  boardInCloud,
   boardUrl,
-  inCloud,
   run,
   taskField,
   taskResult,
@@ -170,8 +170,9 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
       }),
   );
 
-  // A board in the cloud has its own, which saves the automation switched off (tools/automations.ts).
-  if (inCloud(ctx)) return;
+  // A board in the cloud has its own, which saves the automation switched off (tools/automations.ts); so does a runner
+  // of one, which passes it on.
+  if (boardInCloud(ctx)) return;
   server.registerTool(
     "draft_automation",
     {

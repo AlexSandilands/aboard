@@ -1,10 +1,19 @@
 import { z } from "zod";
 import { approvalText, CameFrom, needsApproval, originText, taskLabel, type TaskSummary } from "@repo/contracts";
-import { inCloud, isConnector, run, taskField, taskResult, type ToolContext, type ToolRegistrar } from "../shared.ts";
+import {
+  boardInCloud,
+  inCloud,
+  isConnector,
+  run,
+  taskField,
+  taskResult,
+  type ToolContext,
+  type ToolRegistrar,
+} from "../shared.ts";
 
 /** `cameFrom` on the tools that create a task, offered only where it does something: a board in the cloud. */
 export const cameFromFields = (ctx: ToolContext["ctx"]): { cameFrom: ReturnType<typeof cameFromField> } =>
-  (inCloud(ctx) ? { cameFrom: cameFromField() } : {}) as { cameFrom: ReturnType<typeof cameFromField> };
+  (boardInCloud(ctx) ? { cameFrom: cameFromField() } : {}) as { cameFrom: ReturnType<typeof cameFromField> };
 
 const cameFromField = () =>
   CameFrom.optional().describe(

@@ -120,6 +120,11 @@ export const MachineCapability = z.enum([
    * machine, and sends its load and free slots with its heartbeat (ADR 0039). Without it a machine is never picked.
    */
   "goAhead",
+  /**
+   * Keeps no copies of a Cortex's tasks (ADR 0042): its agents' calls go to Cortex over its connection, and the work Cortex
+   * sends comes with its task. Said by every runner of this version; what counts is that it connects to a Cortex.
+   */
+  "passThrough",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

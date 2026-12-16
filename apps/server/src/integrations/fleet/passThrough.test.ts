@@ -1,0 +1,404 @@
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { CallToolReply, taskLabel, type Machine } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Config } from "../../config.ts";
+import { startServer, type RunningServer } from "../../server.ts";
+import { TEST_SIGN_IN, withoutProcesses } from "../../test/harness.ts";
+import { git } from "../../test/gitRepo.ts";
+import { serverConfig } from "../../test/serverConfig.ts";
+import { asOwner } from "../../test/signIn.ts";
+import type { IntegrationOverrides } from "../index.ts";
+import { createConnectionFile } from "./connectionFile.ts";
+import { CortexUnreachableError } from "./cortexLink.ts";
+
+// A runner of a Cortex keeps no copies, and its agents' calls go to Cortex over its connection (ADR 0042): real servers on
+// real sockets.
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
+});
+
+const quiet = { warn: () => {}, info: () => {} };
+const until = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 10_000, interval: 25 });
+
+async function start(config: Partial<Config>, overrides: IntegrationOverrides = {}): Promise<RunningServer> {
+  const full = serverConfig(config);
+  const server = await startServer(
+    full,
+    withoutProcesses({
+      log: quiet,
+      runnerHost: { outward: { fileCheckMs: 50, retryDelay: (failures) => (failures > 100 ? 60_000 : 100) } },
+      ...overrides,
+    }),
+  );
+  cleanups.push(async () => {
+    await server.close();
+    if (!config.homeDir) rmSync(full.homeDir, { recursive: true, force: true });
+  });
+  return server;
+}
+
+const startCortex = (overrides: IntegrationOverrides = {}) =>
+  start(
+    {
+      role: "cortex",
+      signIn: TEST_SIGN_IN,
+    },
+    overrides,
+  );
+
+const machinesOf = (server: RunningServer): Machine[] => server.ctx.integrations.fleet.list().machines;
+
+/** A Cortex and a runner connected to it as `name`. */
+async function joined(name = "engine", userHome?: string) {
+  const cortex = await startCortex();
+  const runner = await start({ role: "runner", ...(userHome ? { userHome } : {}) });
+  const { token } = cortex.ctx.services.devices.add({ kind: "runner", name });
+  createConnectionFile((runner.ctx.config as Config).homeDir).write({
+    url: cortex.url,
+    token,
+    board: { instanceId: cortex.ctx.instanceId, name: "board" },
+  });
+  const machine = await until(() => {
+    const found = machinesOf(cortex).find((m) => m.name === name && m.connection === "connected");
+    expect(found).toBeDefined();
+    return found!;
+  });
+  const link = await until(() => {
+    const found = runner.ctx.runner?.cortex() ?? null;
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  return { cortex, runner, machine, link };
+}
+
+/** An agent's MCP client on the machine, calling the runner as agents there do. */
+async function agentOn(runner: RunningServer, name = "claude-code") {
+  const client = new Client({ name, version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${runner.url}/mcp`)));
+  cleanups.push(() => client.close());
+  const call = async (tool: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name: tool, arguments: args });
+    const first = (result.content as Array<{ type: string; text?: string }>)[0];
+    return { text: first?.text ?? "", isError: result.isError === true };
+  };
+  return { client, call };
+}
+
+describe("a runner of a Cortex asks it over its connection", { timeout: 30_000 }, () => {
+  it("runs any tool there, as the agent on that machine", async () => {
+    const { cortex, link } = await joined();
+    const { services } = cortex.ctx;
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+
+    const reply = CallToolReply.parse(
+      await link.ask("callTool", {
+        name: "add_to_backlog",
+        arguments: { projectId: project.id, title: "Filed from the machine" },
+        actor: "claude-code",
+      }),
+    );
+    expect(reply.isError).toBe(false);
+    const [task] = services.tasks.summaries({ projectId: project.id });
+    expect(task).toMatchObject({ title: "Filed from the machine" });
+    // Numbered by Cortex, as every task is: no machine prefix.
+    expect(taskLabel(task!)).toBe("#1");
+    const created = services.tasks.detail(task!.id).events.find((entry) => entry.type === "created");
+    expect(created?.actor).toBe("claude-code on engine");
+  });
+
+  it("is refused for a board that isn't on the server", async () => {
+    const { runner } = await joined();
+    await expect(
+      runner.ctx.outward!.ask("nope", "callTool", { name: "list_projects", arguments: {} }, 5_000),
+    ).rejects.toThrow("There is no board nope");
+  });
+});
+
+/** A one-pixel PNG. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
+  /** A Cortex with a project whose folder is set up on the machine, and an agent there. */
+  async function working() {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), "pass-through-")));
+    cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, "app");
+    mkdirSync(folder);
+    git(folder, "init", "--quiet");
+    git(folder, "remote", "add", "origin", "git@github.com:acme/app.git");
+    const { cortex, runner, machine, link } = await joined("engine", home);
+    const { services, integrations } = cortex.ctx;
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    await until(() => expect(integrations.machineProjects.state(machine.id, project.id)).not.toBe("unknown"));
+    await integrations.machineProjects.set(machine.id, project.id, folder);
+    const agent = await agentOn(runner);
+    return { cortex, runner, machine, link, services, project, folder, home, agent };
+  }
+
+  it("reads and changes the board on Cortex, whatever task it names, and every write is Cortex's", async () => {
+    const { services, project, folder, agent, runner } = await working();
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const other = asOwner(() => services.tasks.create({ projectId: project.id, title: "Not on this machine", plan }));
+
+    // Filed by folder: Cortex's project, numbered there.
+    const created = await agent.call("create_task", {
+      workspacePath: folder,
+      title: "Made on the machine",
+      markdown: "## Build\n- [ ] Write it",
+    });
+    expect(created.isError).toBe(false);
+    const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Made on the machine")!;
+    expect(taskLabel(made)).toBe("#2");
+    // Nothing of it on the machine.
+    expect(runner.ctx.services.tasks.summaries({}).length).toBe(0);
+
+    // A task the machine never had is read and changed as any other.
+    const read = await agent.call("get_task", { task: taskLabel(other) });
+    expect(read.text).toContain("Not on this machine");
+    expect(read.text).toContain("Board: Cortex, which engine passes your calls to");
+    expect((await agent.call("update_step", { task: other.id, step: "1.1", status: "in_progress" })).isError).toBe(
+      false,
+    );
+    expect(services.tasks.detail(other.id).phases[0]!.steps[0]!.status).toBe("in_progress");
+    expect(
+      (await agent.call("add_note", { task: other.id, text: "From the machine", actor: "claude-code" })).isError,
+    ).toBe(false);
+    const note = services.tasks.detail(other.id).events.find((e) => e.type === "note");
+    expect(note?.actor).toBe("claude-code on engine");
+
+    // What the board does: an epic, and a list of the whole board.
+    const epic = await agent.call("create_epic", { workspacePath: folder, title: "Group", tasks: [other.id, made.id] });
+    expect(epic.isError).toBe(false);
+    expect(services.tasks.summary(other.id).parent).not.toBeNull();
+    const listed = await agent.call("list_tasks", { workspacePath: folder });
+    expect(listed.text).toContain("Not on this machine");
+    expect(listed.text).toContain("Made on the machine");
+  });
+
+  it("sends the screenshots it names by path, and fetches a task's images to open them here", async () => {
+    const { services, project, agent, home } = await working();
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "With a picture", plan }));
+    const shot = join(home, "shot.png");
+    writeFileSync(shot, PNG);
+
+    const updated = await agent.call("update_step", { task: task.id, step: "1.1", status: "done", images: [shot] });
+    expect(updated).toMatchObject({ isError: false });
+    const [image] = services.attachments.forTask(task.id);
+    expect(image).toMatchObject({ filename: "shot.png", mime: "image/png" });
+
+    const read = await agent.call("get_task", { task: task.id });
+    const path = new RegExp(`(\\S+${image!.id}\\.png)`).exec(read.text)?.[1];
+    expect(path).toBeDefined();
+    expect(readFileSync(path!).equals(PNG)).toBe(true);
+  });
+
+  it("links its own session as one on this machine", async () => {
+    const { services, project, agent, runner, folder } = await working();
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Linked", plan: undefined }));
+    const sessionId = "0a54048e-6927-4cf7-b070-aea7cd3801cc";
+    const linked = await agent.call("link", {
+      task: taskLabel(task),
+      agentSession: { harness: "claude-code", sessionId, cwd: folder, tmux: "theirs" },
+      label: "Implementing",
+    });
+    expect(linked).toMatchObject({ isError: false });
+    const link = services.tasks.detail(task.id).links.find((l) => l.kind === "agent_session");
+    expect(link).toMatchObject({
+      ref: { sessionId, machine: { id: runner.ctx.instanceId, name: "engine" } },
+    });
+    // The agent can't say which terminal it is in: only the runner can.
+    expect((link as { ref: { tmux?: string } }).ref.tmux).toBeUndefined();
+  });
+
+  it("changes a task handed to this machine on its copy here, which reaches Cortex by itself", async () => {
+    const { cortex, runner, machine, services, project, agent } = await working();
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Handed over", plan }));
+    await cortex.ctx.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    const here = runner.ctx.services;
+    expect(here.workingCopies.role(task.id)).toBe("held");
+
+    expect(await agent.call("update_step", { task: task.id, step: "1.1", status: "in_progress" })).toMatchObject({
+      isError: false,
+    });
+    // Changed here first, as the work on it reads this copy; Cortex has it with the machine's log.
+    expect(here.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("in_progress");
+    await until(() => expect(services.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("in_progress"));
+
+    // A call that also names a task the machine doesn't hold is Cortex's.
+    const other = asOwner(() => services.tasks.create({ projectId: project.id, title: "Elsewhere", plan }));
+    const epic = await agent.call("create_epic", { projectId: project.id, title: "Both", tasks: [task.id, other.id] });
+    expect(epic.isError).toBe(false);
+    expect(services.tasks.summary(other.id).parent).not.toBeNull();
+    // So is a blocker it doesn't hold, which this machine's copy couldn't name.
+    const blocked = await agent.call("update_task", { task: task.id, addBlockedBy: [other.id] });
+    expect(blocked.isError).toBe(false);
+    expect(services.tasks.summary(task.id).blockedBy.map((b) => b.id)).toEqual([other.id]);
+
+    // A follow-up blocked only by the held task is still Cortex's, with Cortex's number, and nothing is made here.
+    const before = here.tasks.summaries({}).length;
+    const followUp = await agent.call("add_to_backlog", {
+      projectId: project.id,
+      title: "Follow-up",
+      blockedBy: [task.id],
+    });
+    expect(followUp.isError).toBe(false);
+    const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Follow-up")!;
+    expect(taskLabel(made)).toMatch(/^#\d+$/);
+    expect(made.blockedBy.map((b) => b.id)).toEqual([task.id]);
+    expect(here.tasks.summaries({})).toHaveLength(before);
+  });
+
+  it("makes a task with its T3 Code thread, on this machine whether named by ref or by id", async () => {
+    const { services, project, agent, runner } = await working();
+    const environmentId = "env-here";
+    const named = { environmentId, threadId: "c7b4f7f1-4a40-4c7e-9a11-1ad3a1f0b1a2" };
+    const byId = "5f0d1c2b-63a8-4f7e-8b3c-2d9e6a7f8c90";
+    // This machine's T3 Code knows the bare id, as it would with T3 Code running here.
+    const resolve = runner.ctx.integrations.resolveLinkInput.bind(runner.ctx.integrations);
+    vi.spyOn(runner.ctx.integrations, "resolveLinkInput").mockImplementation(async (input, opts) =>
+      input.value === byId
+        ? {
+            input: {
+              t3Thread: { environmentId, threadId: byId, machine: { id: runner.ctx.instanceId, name: "engine" } },
+            },
+          }
+        : resolve(input, opts),
+    );
+    const here = { id: runner.ctx.instanceId, name: "engine" };
+    const threadOf = (title: string) => {
+      const made = services.tasks.summaries({ projectId: project.id }).find((t) => t.title === title)!;
+      return services.tasks.detail(made.id).links.find((l) => l.kind === "t3_thread")?.ref;
+    };
+
+    expect(
+      await agent.call("add_to_backlog", { projectId: project.id, title: "By ref", t3Thread: named }),
+    ).toMatchObject({ isError: false });
+    expect(threadOf("By ref")).toMatchObject({ ...named, machine: here });
+    const byValue = await agent.call("add_to_backlog", { projectId: project.id, title: "By id", links: [byId] });
+    expect(byValue).toMatchObject({ isError: false });
+    expect(byValue.text).not.toContain("Not linked");
+    expect(threadOf("By id")).toMatchObject({ environmentId, threadId: byId, machine: here });
+  });
+
+  it("is offered Cortex's own tools and fields, which reach it as the agent sent them", async () => {
+    const { agent, project } = await working();
+    const { tools } = await agent.client.listTools();
+    const draft = tools.find((t) => t.name === "draft_automation")!;
+    expect(Object.keys(draft.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["projects", "machine"]));
+    expect(tools.map((t) => t.name)).toContain("get_automation");
+    expect(await agent.call("get_automation")).toMatchObject({ isError: false });
+
+    const made = await agent.call("add_to_backlog", { projectId: project.id, title: "From mail", cameFrom: "email" });
+    expect(made.isError).toBe(false);
+    expect((await agent.call("get_task", { task: "#1" })).text).toContain("from an email");
+  });
+
+  it("is refused while Cortex can't be reached, saying where and since when, and nothing waits", async () => {
+    const { cortex, runner, agent, project } = await working();
+    // What the machine calls itself (its host's name, unless the user named it), not Cortex's name for it.
+    const here = runner.ctx.services.settings.get().machineName;
+    await cortex.close();
+    const refused = await agent.call("add_to_backlog", { projectId: project.id, title: "Lost" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^UNAVAILABLE: .* at http:\/\/127\.0\.0\.1:\d+ can't be reached from (.+) since /);
+    expect(refused.text).toContain(`can't be reached from ${here} since `);
+    // Nothing waits on the machine to be sent later.
+    expect(runner.ctx.services.tasks.summaries({})).toHaveLength(0);
+  });
+
+  it("moves a task to the project of another folder here, by that folder's git remote", async () => {
+    const { services, project, agent, home } = await working();
+    const other = services.projects.create({ title: "Other", repository: "github.com/acme/other" });
+    const elsewhere = join(home, "other");
+    mkdirSync(elsewhere);
+    git(elsewhere, "init", "--quiet");
+    git(elsewhere, "remote", "add", "origin", "git@github.com:acme/other.git");
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Moving", plan: undefined }));
+
+    const moved = await agent.call("update_task", { task: task.id, moveToWorkspacePath: elsewhere });
+    expect(moved).toMatchObject({ isError: false });
+    expect(services.tasks.summary(task.id).projectId).toBe(other.id);
+  });
+
+  it("is told here what Cortex keeps for its own page, and that a review needs the task on this machine", async () => {
+    const { services, project, agent, runner } = await working();
+    const here = runner.ctx.services.settings.get().machineName;
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Reviewed", plan: undefined }));
+
+    const thread = await agent.call("start_task_thread", { task: task.id });
+    expect(thread.isError).toBe(true);
+    expect(thread.text).toContain(`start_task_thread isn't available to an agent on ${here}`);
+    const review = await agent.call("start_review", { task: task.id });
+    expect(review.isError).toBe(true);
+    expect(review.text).toContain(`${here} doesn't hold it`);
+    // On Cortex a pick alone hands nothing over (ADR 0029): the advice is to start the work there.
+    expect(review.text).toContain("start the work (a session, or Sail)");
+    expect(review.text).not.toContain("NEEDS_RUNNER");
+  });
+
+  it("says a call may have been made when Cortex got it and its answer was lost", async () => {
+    const { services, project, agent, runner } = await working();
+    const outward = runner.ctx.outward!;
+    const ask = outward.ask.bind(outward);
+    vi.spyOn(outward, "ask").mockImplementationOnce(async (...args: Parameters<typeof ask>) => {
+      await ask(...args);
+      throw new CortexUnreachableError("the connection closed before it answered", true);
+    });
+
+    const lost = await agent.call("add_to_backlog", { projectId: project.id, title: "Made once" });
+    expect(lost.isError).toBe(true);
+    expect(lost.text).toMatch(/^UNAVAILABLE: .* got this call, but its answer was lost .* so it may have been made/);
+    // It was made: the agent is told to look before it calls again.
+    expect(services.tasks.summaries({ projectId: project.id }).map((t) => t.title)).toEqual(["Made once"]);
+  });
+
+  it("takes the terminal a session links from only once Cortex has the link", async () => {
+    const { services, project, agent, runner, folder } = await working();
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Linked", plan: undefined }));
+    const { interactive } = runner.ctx.integrations.runnerHost;
+    const found = vi.spyOn(interactive, "terminalFor").mockReturnValue("aboard-term");
+    const outward = runner.ctx.outward!;
+    const ask = outward.ask.bind(outward);
+    // The call itself is made on Cortex, and its answer lost; the ask for which task the reference names isn't.
+    let loseCall = true;
+    const lost = vi.spyOn(outward, "ask").mockImplementation(async (...args: Parameters<typeof ask>) => {
+      const answer = await ask(...args);
+      if (args[1] !== "callTool" || !loseCall) return answer;
+      loseCall = false;
+      throw new CortexUnreachableError("the connection closed before it answered", true);
+    });
+    const link = {
+      task: taskLabel(task),
+      agentSession: {
+        harness: "codex",
+        sessionId: "5b6c7d8e-2a43-4c55-9d3a-6f2c1e7d8a90",
+        cwd: folder,
+        launch: "0123456789abcdef01",
+      },
+    };
+
+    // The answer is lost: the terminal is only looked up, so the call can be made again.
+    expect(await agent.call("link", link)).toMatchObject({ isError: true });
+    expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }]);
+    lost.mockRestore();
+
+    // Answered: looked up again, then taken.
+    expect(await agent.call("link", link)).toMatchObject({ isError: false });
+    expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }, { keep: true }, undefined]);
+    // Matched on the task Cortex says the reference names, not on the reference itself.
+    expect(found.mock.calls.every(([asked]) => asked.taskId === task.id)).toBe(true);
+    const linked = services.tasks.detail(task.id).links.find((l) => l.kind === "agent_session");
+    expect((linked as { ref: { tmux?: string } }).ref.tmux).toBe("aboard-term");
+  });
+});

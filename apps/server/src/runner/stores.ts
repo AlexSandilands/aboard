@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { BOARD_ID_PATTERN, boardBasePath, splitBoardPath } from "@repo/contracts";
+import { BOARD_ID_PATTERN, FoundTaskReply, boardBasePath, splitBoardPath } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import { COPIED_SETTINGS, MACHINES_SETTINGS, copySettings } from "../boards/copySettings.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER } from "../boards/onDisk.ts";
@@ -15,6 +15,7 @@ import type { IntegrationOverrides } from "../integrations/index.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { MachinePairing } from "../services/fleetAuth.ts";
+import { ASK_WITHIN_MS, type CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { RunnerScope } from "./types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
 import { callNames, fromBrowser, toolCallOf } from "../http/hostedForward.ts";
@@ -106,6 +107,10 @@ function withPath(request: Request, path: string): Request {
   return new Request(url, request);
 }
 
+/** How a store of a Cortex finds a task, which it keeps no copy of: by asking Cortex (ADR 0042). */
+const findTaskOn = (cortex: CortexLink | null): Pick<RoutedStore, "findTask"> =>
+  cortex ? { findTask: async (ref) => FoundTaskReply.parse(await cortex.ask("findTask", { ref })) } : {};
+
 export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   const { config, overrides } = deps;
   const log = deps.log ?? overrides?.log ?? console;
@@ -129,6 +134,17 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
           },
     stores: () => all().map((store) => ({ boardId: store.boardId, services: store.ctx.services })),
     dropStore: (deleted) => drop(deleted),
+    cortex: () => {
+      const outward = first.outward;
+      const cortex = outward?.cortex();
+      if (!outward || !cortex) return null;
+      return {
+        url: cortex.url,
+        board: cortex.board,
+        downSince: () => outward.cortex()?.downSince ?? null,
+        ask: (method, params, timeoutMs = ASK_WITHIN_MS) => outward.ask(boardId, method, params, timeoutMs),
+      };
+    },
   });
 
   const first = createContext(config, overrides, undefined, scopeOf(null));
@@ -233,6 +249,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     all().map((store) => ({
       boardId: store.boardId,
       services: store.ctx.services,
+      ...findTaskOn(store.ctx.runner?.cortex() ?? null),
       config:
         store.boardId === null
           ? config
@@ -261,7 +278,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       const task = decoded(ref);
       // One that can't be read names nothing here: the first store's route answers it, as it would anything else.
       if (task === null) return null;
-      const route = routeAmongStores({ tasks: [task], paths: [], projectIds: [] }, routedStores());
+      const route = await routeAmongStores({ tasks: [task], paths: [], projectIds: [] }, routedStores());
       if (route.to === "ambiguous") {
         return Response.json(
           { error: { code: "CONFLICT", message: route.message.replace(/^CONFLICT: /, "") } },
@@ -280,7 +297,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         error: { code: -32600, message: "Send one tool call at a time: each may be for another board." },
       });
     }
-    const route = routeAmongStores(callNames(call.args), routedStores());
+    const route = await routeAmongStores(callNames(call.args), routedStores());
     if (route.to === "ambiguous") {
       return Response.json({
         jsonrpc: "2.0",
