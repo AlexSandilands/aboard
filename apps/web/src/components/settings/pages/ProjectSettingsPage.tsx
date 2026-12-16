@@ -203,11 +203,11 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: (() =>
               </>
             }
           />
-          {inCloud && project.onMachine ? (
+          {inCloud && (project.onMachine || (!project.repository && board.data?.generalProjectId !== project.id)) ? (
             <ProjectOnMachineRow
-              key={`${project.onMachine.machineId}:${project.onMachine.folder}`}
+              key={project.onMachine ? `${project.onMachine.machineId}:${project.onMachine.folder}` : "none"}
               project={project}
-              onMachine={project.onMachine}
+              onMachine={project.onMachine ?? null}
             />
           ) : null}
           {inCloud ? (

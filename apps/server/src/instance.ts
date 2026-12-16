@@ -18,6 +18,9 @@ const readId = (path: string): string | null => {
   }
 };
 
+/** The data dir's instance id, or null when it has none yet. Makes nothing. */
+export const readInstanceId = (homeDir: string): string | null => readId(join(homeDir, INSTANCE_FILE));
+
 /** The data dir's instance id, created on first call. Two processes starting at once agree on one id. */
 export function instanceIdOf(homeDir: string): string {
   const path = join(homeDir, INSTANCE_FILE);

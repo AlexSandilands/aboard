@@ -111,6 +111,16 @@ export const MoveManifest = z.object({
   dumpSha256: Sha256Hex,
   parts: z.number().int().min(1).max(MOVE_MAX_PARTS),
   images: z.array(MoveImage),
+  /**
+   * Moving to Cortex: the installs of the runners on the computer. A project with no repository becomes the folder on
+   * whichever of them is one of Cortex's machines (cortex.md#projects-by-machine-and-folder).
+   */
+  runners: z.array(z.string().min(1).max(100)).max(8).optional(),
+  /** Moving from Cortex: the install of each machine a project's folder is on, by the machine's id there. */
+  folderMachines: z
+    .array(z.object({ id: z.string().min(1).max(100), instanceId: z.string().min(1).max(100) }))
+    .max(1000)
+    .optional(),
 });
 export type MoveManifest = z.infer<typeof MoveManifest>;
 

@@ -21,7 +21,8 @@ import {
   type TaskLink,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import type { Config } from "../config.ts";
+import { hostedRunnerHome, type Config } from "../config.ts";
+import { readInstanceId } from "../instance.ts";
 import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
@@ -856,6 +857,13 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           cortex: null,
           computer: createComputerMoves(host, {
             fetch: overrides?.moveFetch ?? fetch,
+            // The board's own runner and the computer's background service: the machines its folders are on.
+            runners:
+              overrides?.moveRunners ??
+              (() =>
+                [hostedRunnerHome(config), config.otherRunnerHome].flatMap((home) =>
+                  home && !inMemory ? (readInstanceId(home) ?? []) : [],
+                )),
             runGit: overrides?.runGit ?? defaultRunGit,
             log,
             now,

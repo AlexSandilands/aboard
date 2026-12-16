@@ -1032,6 +1032,69 @@ describe("a board moved there and back", () => {
   });
 });
 
+describe("a folder with no repository moved there and back", () => {
+  it("is the folder on the computer's machine on Cortex, and the folder here again", async () => {
+    const [home, cloud] = await Promise.all([computer({ moveRunners: () => ["runner-of-home"] }), cortex()]);
+    const folder = mkdtempSync(join(tmpdir(), `${BRAND.id}-move-diary-`));
+    const diary = home.server.ctx.services.projects.create({ title: "Diary", workspaceRoot: folder });
+    const machine = cloud.server.ctx.services.fleet.add({
+      instanceId: "runner-of-home",
+      name: "home",
+      routes: [{ kind: "socket", deviceId: "home" }],
+    });
+
+    const out = await home.json<StartedMove>(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "to-cortex", deleteOld: false },
+    });
+    const browser = await ownerBrowser(cloud);
+    await allow(browser, out.allowUrl);
+    await home.host.moves.computer!.idle();
+    expect((await home.json<{ move: MoveView }>(`${LOCAL_MOVES_PATH}/current`)).move.error).toBeNull();
+    const there = cloud.host.list().find((b) => b.id !== cloud.host.defaultId())!;
+    const onCortex = cloud.host.moving.contextOf(there.id)!;
+    expect(onCortex.services.projects.get(diary.id)).toMatchObject({
+      workspaceRoot: null,
+      repository: null,
+      onMachine: { machineId: machine.id, folder },
+      runOn: machine.id,
+    });
+
+    await home.request(`${LOCAL_MOVES_PATH}/${out.move.id}/dismiss`, { method: "POST" });
+    const back = await home.json<StartedMove>(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "from-cortex", deleteOld: false },
+    });
+    await allow(browser, back.allowUrl, there.id);
+    await home.host.moves.computer!.idle();
+    expect((await home.json<{ move: MoveView }>(`${LOCAL_MOVES_PATH}/current`)).move.error).toBeNull();
+    const arrived = (await home.list()).find((b) => b.state === "open")!;
+    const again = home.host.moving.contextOf(arrived.id)!;
+    expect(again.services.projects.get(diary.id)).toMatchObject({
+      workspaceRoot: folder,
+      onMachine: null,
+      runOn: null,
+    });
+  });
+
+  it("keeps no key when none of the computer's runners is one of Cortex's machines", async () => {
+    const [home, cloud] = await Promise.all([computer({ moveRunners: () => ["unknown-runner"] }), cortex()]);
+    const folder = mkdtempSync(join(tmpdir(), `${BRAND.id}-move-diary-`));
+    const diary = home.server.ctx.services.projects.create({ title: "Diary", workspaceRoot: folder });
+    const out = await home.json<StartedMove>(LOCAL_MOVES_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url, direction: "to-cortex", deleteOld: false },
+    });
+    await allow(await ownerBrowser(cloud), out.allowUrl);
+    await home.host.moves.computer!.idle();
+    const there = cloud.host.list().find((b) => b.id !== cloud.host.defaultId())!;
+    expect(cloud.host.moving.contextOf(there.id)!.services.projects.get(diary.id)).toMatchObject({
+      repository: null,
+      onMachine: null,
+    });
+  });
+});
+
 describe("moving a board from Cortex", () => {
   it("fetches the board the owner picks, lists it here, and archives it there", async () => {
     const [home, cloud] = await Promise.all([computer(), cortex()]);
