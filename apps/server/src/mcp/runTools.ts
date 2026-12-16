@@ -15,6 +15,7 @@ import { RUNNER_READ_TOOLS, guardRunnerTools, taskRefs } from "./runnerTools.ts"
 import { registerBoardTools } from "./server.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
 import { messageOf } from "../integrations/util.ts";
+import type { MachineCodeState } from "../integrations/fleet/remoteWork.ts";
 import { hookVerdict } from "../integrations/runPolicy.ts";
 import { RUN_SERVER_NAME, type PrSlice, type RunGrant, type RunTokens } from "./runTokens.ts";
 import { UNTRUSTED, cached, commentsPage, diffPage, filesPage, more, pageField, renderOverview } from "./runRender.ts";
@@ -30,6 +31,12 @@ export const PR_REVIEW_TOOLS = ["pr_overview", "pr_files", "pr_diff", "pr_commen
 
 /** The run-only board tool a board slice with a project may name: asking for a session on a stalled task (ADR 0018). */
 export const START_TASK_SESSION = "start_task_session";
+
+/**
+ * The run-only board tool that reads what the machine a task runs on has of its code, for Orchestrate on a server whose
+ * tasks run on several machines (#411). Read only: it starts nothing.
+ */
+export const MACHINE_STATUS = "machine_status";
 
 /**
  * The run tools' route. The token goes in an `Authorization: Bearer` header, never in the URL, so it shows up in no
@@ -207,7 +214,9 @@ function registerRepoPrReviewTools(server: McpServer, grant: RunGrant, target: P
         "Read one issue of this pull request's repository by number: its title, state, labels and description. Use " +
         "it for the issues the PR closes (the spec it implements) and the open issues that mention it (often a bug " +
         "report against it). It reads no other repository.",
-      inputSchema: { number: z.number().int().min(1).describe("The issue's number in this repository.") },
+      inputSchema: {
+        number: z.number().int().min(1).describe("The issue's number in this repository."),
+      },
       annotations: readOnly,
     },
     ({ number }) =>
@@ -265,7 +274,12 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
               "told the note is yours, not the user's.",
           ),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
     ({ task, note }) =>
       run(() => {
@@ -289,6 +303,114 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
             `this run: look at ${taskLabel(summary)} again on a later run, and mention it in your handover.`,
         );
       }),
+  );
+}
+
+const utcMinute = (iso: string): string => {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? iso : `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+};
+
+/** "3 hours ago", for a commit's age. */
+const ago = (iso: string, now: number): string => {
+  const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  if (Number.isNaN(minutes)) return "at an unknown time";
+  const [n, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 48 * 60
+        ? [Math.round(minutes / 60), "hour"]
+        : [Math.round(minutes / 1440), "day"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+};
+
+/** machine_status's answer, as plain text for the run. */
+export function machineStatusText(ref: string, status: MachineCodeState, now: number): string {
+  if (status.kind === "no-machine") {
+    return `${ref} runs on no machine, so there is no other machine's code to read: its PR (get_task, pr_status) is what there is.`;
+  }
+  const { name } = status.machine;
+  if (status.kind === "offline") {
+    const seen = status.lastSeenAt ? `, last seen ${utcMinute(status.lastSeenAt)}` : "";
+    return `${ref} runs on ${name}, which is offline${seen}. Nothing was read; whatever it has that isn't pushed stays there until it is back.`;
+  }
+  if (status.kind === "unanswered") {
+    return `${ref} runs on ${name}, which is online but didn't answer: ${status.error}. Nothing was read.`;
+  }
+  const { state } = status;
+  const lines = [
+    `${ref} runs on ${name} (online). Read from its git just now; "pushed" is as its checkout last fetched origin.`,
+  ];
+  lines.push(
+    state.branch
+      ? `Branch to carry on from: ${state.branch} (on origin).`
+      : "Branch to carry on from: none on origin yet.",
+  );
+  const unpushed = new Map(state.unpushed.map((b) => [b.branch, b.commits]));
+  const last = new Map((state.lastCommits ?? []).map((c) => [c.branch, c]));
+  const branches = [...new Set([...unpushed.keys(), ...last.keys()])];
+  if (branches.length === 0) lines.push(`Branches on ${name}: none of the task's.`);
+  else {
+    lines.push(`Branches on ${name}:`);
+    for (const branch of branches) {
+      const commits = unpushed.get(branch) ?? 0;
+      const pushed = commits > 0 ? `${commits} commit${commits === 1 ? "" : "s"} not pushed` : "all pushed";
+      const commit = last.get(branch);
+      const newest = commit
+        ? `; last commit ${utcMinute(commit.at)} (${ago(commit.at, now)}): ${JSON.stringify(commit.subject)}`
+        : "";
+      lines.push(`- ${branch}: ${pushed}${newest}`);
+    }
+  }
+  if (state.dirty.length === 0) lines.push("Uncommitted changes: none.");
+  else {
+    lines.push("Uncommitted changes:");
+    for (const d of state.dirty) {
+      lines.push(`- ${d.files} file${d.files === 1 ? "" : "s"} in ${d.path}${d.branch ? ` (on ${d.branch})` : ""}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Reads what the machine a task of the run's project runs on has of its code (#411): asked of that machine over its
+ * connection, read only, with a timeout.
+ */
+function registerMachineStatus(server: McpServer, projectId: string, app: AppContext): void {
+  const { services } = app;
+  server.registerTool(
+    MACHINE_STATUS,
+    {
+      title: "Read the task's code on the machine it runs on",
+      description:
+        "Read what the machine a task runs on has of its code, which you can't see from here: the task's branches " +
+        "there, how many commits on each aren't pushed, each branch's newest commit (time and subject), and " +
+        "worktrees with uncommitted changes. Use it on a task In Progress or in Review whose PR is missing, " +
+        "stale, or behind what its thread or notes say, to tell work that is there but not pushed from work that " +
+        "never happened. Read only, a few seconds at most; it starts nothing. When the machine is offline, " +
+        "doesn't answer, or the task runs on no machine, it says so. Refused for a task outside this project.",
+      inputSchema: { task: taskField },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ task }) => {
+      try {
+        const summary = services.tasks.summary(services.tasks.resolveId(task));
+        const ref = `${taskLabel(summary)} "${summary.title}"`;
+        if (summary.projectId !== projectId) {
+          const title = services.projects.get(projectId).title;
+          return errorResult(`CONFLICT: ${taskLabel(summary)} isn't in ${title}, the project this run looks after.`);
+        }
+        const status = await app.integrations.remoteWork.codeState(summary.id);
+        return textResult(machineStatusText(ref, status, Date.now()));
+      } catch (error) {
+        return errorResult(messageOf(error));
+      }
+    },
   );
 }
 
@@ -359,7 +481,12 @@ function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void
 function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext): void {
   const slice = grant.board!;
   const allowed = new Set(slice.tools);
-  const tc: ToolContext = { ctx: app, services: app.services, actor: () => slice.actor, client: () => undefined };
+  const tc: ToolContext = {
+    ctx: app,
+    services: app.services,
+    actor: () => slice.actor,
+    client: () => undefined,
+  };
   if (slice.onServer) {
     askingServer(server, grant, app);
     onlyNamed(server, allowed);
@@ -367,6 +494,7 @@ function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext)
     if (allowed.has(START_TASK_SESSION) && slice.projectId) {
       registerStartTaskSession(server, grant, slice.projectId, app.services);
     }
+    if (allowed.has(MACHINE_STATUS) && slice.projectId) registerMachineStatus(server, slice.projectId, app);
     return;
   }
   // Outermost last: a name filter, then the project's bounds, then a runner's refusals, then the tool.
@@ -377,6 +505,10 @@ function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext)
   // Minting refuses the name without a project (runTokens.ts).
   if (allowed.has(START_TASK_SESSION) && slice.projectId) {
     registerStartTaskSession(server, grant, slice.projectId, app.services);
+  }
+  // A runner standing in for its board has no machines of its own to ask: the tasks it sees are its own.
+  if (allowed.has(MACHINE_STATUS) && slice.projectId && app.config.role !== "runner") {
+    registerMachineStatus(server, slice.projectId, app);
   }
 }
 
@@ -422,10 +554,17 @@ function createRunServer(grant: RunGrant, app: AppContext, prHost: RunHost | nul
 }
 
 const rpcError = (status: number, message: string) =>
-  new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
+  new Response(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code: -32001, message },
+      id: null,
+    }),
+    {
+      status,
+      headers: { "content-type": "application/json" },
+    },
+  );
 
 /** The bearer token of a request, or null. */
 const bearer = (header: string | undefined): string | null => {

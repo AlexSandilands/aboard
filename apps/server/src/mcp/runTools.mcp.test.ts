@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -6,7 +6,7 @@ import type { PrRef } from "@repo/contracts";
 import { pageDiff, type GitHostReads, type HostPrFile } from "../integrations/gitHost.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createRunTokens, RUN_TOKEN_MAX_TTL_MS, type RunToolScope } from "./runTokens.ts";
-import { PR_REVIEW_TOOLS, RUN_TOOLS_PATH, START_TASK_SESSION } from "./runTools.ts";
+import { MACHINE_STATUS, PR_REVIEW_TOOLS, RUN_TOOLS_PATH, START_TASK_SESSION, machineStatusText } from "./runTools.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -392,6 +392,132 @@ describe("Orchestrate's run tools", () => {
     );
     expect((await board.listTools()).tools.map((t) => t.name)).not.toContain("start_task_session");
     await board.close();
+  });
+});
+
+describe("Orchestrate's machine_status", () => {
+  let h: Harness;
+  beforeEach(() => {
+    h = createTestHarness({ token: "board-secret" });
+  });
+  afterEach(() => h.db.close());
+
+  const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
+
+  it("reads the task's machine for an Orchestrate run, in its project only, and no other agent sees it", async () => {
+    const s = h.services;
+    const alpha = s.projects.create({
+      title: "Alpha",
+      workspaceRoot: "/work/alpha",
+    });
+    const beta = s.projects.create({
+      title: "Beta",
+      workspaceRoot: "/work/beta",
+    });
+    const task = s.tasks.create({
+      projectId: alpha.id,
+      title: "Half done",
+      plan,
+    });
+    const elsewhere = s.tasks.create({
+      projectId: beta.id,
+      title: "Elsewhere",
+      plan,
+    });
+    const { token } = h.integrations.runTools.tokens.mint(
+      "orchestrate-run",
+      {
+        board: {
+          tools: [MACHINE_STATUS],
+          projectId: alpha.id,
+          actor: "orchestrate",
+        },
+      },
+      60_000,
+    );
+    const client = await connect(h, token);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual([MACHINE_STATUS]);
+
+    const none = await client.callTool({
+      name: MACHINE_STATUS,
+      arguments: { task: `#${task.number}` },
+    });
+    expect(text(none)).toContain(`#${task.number} "Half done" runs on no machine`);
+
+    const ask = vi.spyOn(h.integrations.remoteWork, "codeState").mockResolvedValue({
+      kind: "answered",
+      machine: { id: "m1", name: "engine" },
+      state: {
+        branch: null,
+        unpushed: [{ branch: "aboard/1-work", commits: 2 }],
+        dirty: [{ path: "/w/1-work", branch: "aboard/1-work", files: 3 }],
+        lastCommits: [
+          {
+            branch: "aboard/1-work",
+            at: "2026-12-16T09:38:00+13:00",
+            subject: "Add the parser",
+          },
+        ],
+      },
+    });
+    const read = await client.callTool({
+      name: MACHINE_STATUS,
+      arguments: { task: `#${task.number}` },
+    });
+    expect((read as CallToolResult).isError).toBeFalsy();
+    expect(ask).toHaveBeenCalledWith(task.id);
+    expect(text(read)).toContain("runs on engine (online)");
+    expect(text(read)).toContain("- aboard/1-work: 2 commits not pushed; last commit 2026-12-15 20:38 UTC (");
+    expect(text(read)).toContain('"Add the parser"');
+    expect(text(read)).toContain("- 3 files in /w/1-work (on aboard/1-work)");
+
+    const other = await client.callTool({
+      name: MACHINE_STATUS,
+      arguments: { task: `#${elsewhere.number}` },
+    });
+    expect((other as CallToolResult).isError).toBe(true);
+    expect(text(other)).toContain("isn't in Alpha, the project this run looks after");
+    expect(ask).toHaveBeenCalledTimes(1);
+    await client.close();
+
+    const board = new Client({ name: "claude-code", version: "1.0.0" });
+    await board.connect(
+      new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
+        fetch: fetchVia(h),
+        requestInit: { headers: { authorization: "Bearer board-secret" } },
+      }),
+    );
+    expect((await board.listTools()).tools.map((t) => t.name)).not.toContain(MACHINE_STATUS);
+    await board.close();
+  });
+
+  it("says plainly when the machine is offline or didn't answer, and when nothing is left", () => {
+    const machine = { id: "m1", name: "engine" };
+    expect(machineStatusText("#4", { kind: "offline", machine, lastSeenAt: "2026-12-16T08:00:00.000Z" }, 0)).toBe(
+      "#4 runs on engine, which is offline, last seen 2026-12-16 08:00 UTC. Nothing was read; whatever it has that isn't pushed stays there until it is back.",
+    );
+    expect(machineStatusText("#4", { kind: "unanswered", machine, error: "timed out" }, 0)).toBe(
+      "#4 runs on engine, which is online but didn't answer: timed out. Nothing was read.",
+    );
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    const state = {
+      branch: "aboard/4-x",
+      unpushed: [],
+      dirty: [],
+      lastCommits: [
+        {
+          branch: "aboard/4-x",
+          at: "2026-12-16T09:00:00.000Z",
+          subject: "Done",
+        },
+      ],
+    };
+    expect(machineStatusText("#4", { kind: "answered", machine, state }, now).split("\n").slice(1)).toEqual([
+      "Branch to carry on from: aboard/4-x (on origin).",
+      "Branches on engine:",
+      '- aboard/4-x: all pushed; last commit 2026-12-16 09:00 UTC (3 hours ago): "Done"',
+      "Uncommitted changes: none.",
+    ]);
   });
 });
 
