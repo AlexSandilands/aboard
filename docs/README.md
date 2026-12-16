@@ -141,6 +141,7 @@ files under each app.
 - [0040 A project moves to another board of its server whole, by a journal, and leaves only pointers](decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md)
 - [0041 Cortex is the only server, and every computer, its own included, is a runner of it](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)
 - [0042 A runner of Cortex keeps no copy of a task: its agents' calls go to Cortex, and its work comes with the task](decisions/0042-runners-pass-every-call-through-to-cortex.md)
+- [0044 Cortex decides every run of work without a task, and Any machine picks one for each run](decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)
 
 ### Reference
 
