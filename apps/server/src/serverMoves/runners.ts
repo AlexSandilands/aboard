@@ -16,6 +16,12 @@ export const deviceOfMachine = (machine: Pick<ServerMachineRecord, "routes">): s
 export const machinesOf = (host: BoardHost): ServerMachineRecord[] =>
   host.store.machines.all().filter((machine) => machine.replacedAt === null);
 
+/** Whether a machine is connected now, whichever board is archived. */
+export function isConnected(host: BoardHost, machine: Pick<ServerMachineRecord, "routes">): boolean {
+  const deviceId = deviceOfMachine(machine);
+  return deviceId !== null && host.scope(host.defaultId()).machines.connections.connected(deviceId);
+}
+
 /** A call to a machine over its connection. Throws when it isn't connected or doesn't answer in time. */
 export function requestMachine(
   host: BoardHost,

@@ -929,7 +929,7 @@ async function chooseElsewhere(address: string): Promise<void> {
   await loadShown();
 }
 
-/** Keeps the old board for now, as before the first run, until moving it into Cortex comes (#399). */
+/** Keeps the old board for now, as before the first run: its Settings migrate it into a Cortex (#399). */
 async function keepBoard(): Promise<void> {
   await leaveServer("board");
   await handOverService("board");

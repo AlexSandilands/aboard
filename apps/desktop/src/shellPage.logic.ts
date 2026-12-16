@@ -218,7 +218,7 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
       [
         page.refused ? `${page.refused} Nothing was changed.` : null,
         page.oldBoard
-          ? `This computer has a board from before Cortex, in ${page.oldBoard}. It stays as it is, and the app keeps it running until you choose: moving its tasks into Cortex comes in a later version.`
+          ? `This computer has a board from before Cortex, in ${page.oldBoard}. It stays as it is, and the app keeps it running until you choose. To move its boards into a Cortex with all their history, keep using it for now, then open its Settings › Integrations › Boards › Migrate into Cortex.`
           : null,
       ]
         .filter(Boolean)

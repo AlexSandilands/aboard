@@ -17,6 +17,7 @@ import {
   typedBoardName,
   type ListedBoard,
   type MoveDirection,
+  type MoveKind,
   type MoveStage,
   type TaskLink,
 } from "@repo/contracts";
@@ -58,6 +59,7 @@ import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
 import type { ComputerMoves } from "../moves/computerSide.ts";
+import { createMigration, type Migration } from "../moves/migration.ts";
 import type { CortexMoves } from "../moves/cortexSide.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
 import { followZone } from "./zone.ts";
@@ -125,6 +127,8 @@ export interface BoardHost extends Boards {
 export interface BoardMoves {
   computer: ComputerMoves | null;
   cortex: CortexMoves | null;
+  /** A board server's migration of all its boards into a Cortex (#399), built on `computer`. */
+  migration: Migration | null;
 }
 
 /** The boards' side of a move (ADR 0037): a board built apart until it is whole, and one archived to leave. */
@@ -148,7 +152,7 @@ export interface MovingBoards {
    * Archives a board to leave this server, even the last one that runs, marked as moving to `to`. Throws CONFLICT,
    * naming what is in the way, while anything is at work for it or a machine holds one of its tasks.
    */
-  leave(id: string, move: { to: string; direction: MoveDirection }): Promise<void>;
+  leave(id: string, move: { to: string; direction: MoveDirection; kind?: MoveKind }): Promise<void>;
   /** The move is done: the board stays archived, marked as moved to `to`. */
   left(id: string, to: string): void;
   /** The move was cancelled: the board runs again as it was. */
@@ -237,7 +241,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const defaultId = (): string => {
     const all = records();
-    return (all.find((b) => b.archivedAt === null) ?? all[0]!).id;
+    // A board that couldn't be opened answers nothing, not even the migration screen: once a migration has archived
+    // every other board, the one it left read-only serves the server's own pages instead.
+    const opens = (b: BoardRecord) => !runtimes.get(b.id)?.error;
+    return (
+      all.find((b) => b.archivedAt === null && opens(b)) ??
+      all.find(opens) ??
+      all.find((b) => b.archivedAt === null) ??
+      all[0]!
+    ).id;
   };
   const running = (): Array<{ record: BoardRecord; ctx: BoardContext }> =>
     records().flatMap((record) => {
@@ -261,9 +273,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     boardFolders: () => records().map((record) => dirname(boardConfig(config, record).dbPath)),
     running: machineBoards,
     // While the whole server moves away (ADR 0043) its boards are archived, and its machines stay connected through
-    // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way.
+    // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way. A migration into
+    // Cortex (#399) archives them too, and points the machines at Cortex over those connections.
     leaving: () =>
-      host.serverMoves?.leaving()
+      host.serverMoves?.leaving() || host.moves.migration?.keepsMachines()
         ? records().flatMap((record) => {
             const ctx = runtimes.get(record.id)?.ctx;
             return ctx ? [{ id: record.id, ctx }] : [];
@@ -544,7 +557,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (store.boards.get(id) || inMemory) return;
       rmSync(boardFolder(config, stagedRecord(id)), { recursive: true, force: true });
     },
-    leave: (id, { to, direction }) =>
+    leave: (id, { to, direction, kind }) =>
       inTurn(() => {
         const record = recordOf(id);
         if (record.archivedAt !== null) {
@@ -553,7 +566,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const ctx = runtimes.get(id)?.ctx;
         if (!ctx) throw new AppError("CONFLICT", `"${record.name}" can't be opened, so it can't be moved`);
         // Again as it goes off: something may have started since the owner looked.
-        const refusals = moveRefusals(ctx, direction);
+        const refusals = moveRefusals(ctx, direction, { kind });
         if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
         const at = new Date().toISOString();
         store.write(() => {
@@ -595,7 +608,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const host: BoardHost = {
     moving,
-    moves: { computer: null, cortex: null },
+    moves: { computer: null, cortex: null, migration: null },
     serverMoves: null,
     projectMoves: null as unknown as ProjectMoves,
     store,
@@ -830,6 +843,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (config.pollers) copies?.start();
       tidyMoves();
       host.moves.computer?.resume();
+      host.moves.migration?.resume();
       host.serverMoves?.start();
       const { cortex } = host.moves;
       if (cortex) {
@@ -871,26 +885,46 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const now = () => overrides?.now?.() ?? new Date();
   let sweepTimer: NodeJS.Timeout | undefined;
+  // The board's own runner and the computer's background service: the machines its folders are on.
+  const runners =
+    overrides?.moveRunners ??
+    (() =>
+      [hostedRunnerHome(config), config.otherRunnerHome].flatMap((home) =>
+        home && !inMemory ? (readInstanceId(home) ?? []) : [],
+      ));
   host.moves =
     config.role === "cortex"
-      ? { computer: null, cortex: createCortexMoves(host, { log, now }) }
+      ? {
+          computer: null,
+          cortex: createCortexMoves(host, {
+            log,
+            now,
+            ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
+          }),
+          migration: null,
+        }
       : {
+          migration: null,
           cortex: null,
           computer: createComputerMoves(host, {
             fetch: overrides?.moveFetch ?? fetch,
-            // The board's own runner and the computer's background service: the machines its folders are on.
-            runners:
-              overrides?.moveRunners ??
-              (() =>
-                [hostedRunnerHome(config), config.otherRunnerHome].flatMap((home) =>
-                  home && !inMemory ? (readInstanceId(home) ?? []) : [],
-                )),
+            runners,
             runGit: overrides?.runGit ?? defaultRunGit,
             log,
             now,
             port: () => config.port,
           }),
         };
+  if (host.moves.computer) {
+    host.moves.migration = createMigration(host, host.moves.computer, {
+      fetch: overrides?.moveFetch ?? fetch,
+      log,
+      now,
+      port: () => config.port,
+      ownRunner: () => (inMemory ? null : readInstanceId(hostedRunnerHome(config))),
+      runners,
+    });
+  }
   host.serverMoves =
     config.role === "cortex"
       ? createServerMoves(host, {
@@ -958,8 +992,13 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     const zone = config.role === "cortex" ? storedTimeZone(store) : null;
     if (zone) applyTimeZone(zone);
     for (const record of records()) runtimes.set(record.id, open(record));
-    // Every board archived happens only by a move (ADR 0037): the server starts, to show where they went.
-    const allMoved = records().every((b) => b.archivedAt !== null) && host.readable().length > 0;
+    // No board left running happens only by moves (ADR 0037): the server starts, to show where they went. A migration
+    // moves every board that opens and leaves one that doesn't where it was.
+    const broken = (b: BoardRecord) => b.archivedAt === null && Boolean(runtimes.get(b.id)?.error);
+    const allMoved =
+      records().every((b) => b.archivedAt !== null || broken(b)) &&
+      (!records().some(broken) || records().some((b) => b.archivedAt !== null && b.moved)) &&
+      host.readable().length > 0;
     if (running().length === 0 && !allMoved) {
       const failed = records().find((b) => b.archivedAt === null) ?? records()[0]!;
       throw runtimes.get(failed.id)?.cause ?? new Error("No board could be opened");

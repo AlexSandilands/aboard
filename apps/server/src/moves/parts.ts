@@ -5,6 +5,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   MOVE_MAX_DUMP_BYTES,
   MOVE_PART_BYTES,
+  MigrationExtras,
   type BoardDump,
   type MoveImage,
   type MoveManifest,
@@ -23,8 +24,12 @@ export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update
 /** Where a move's parts wait on the server that receives them. */
 export const partsDir = (homeDir: string, moveId: string): string => join(homeDir, "moves", moveId);
 
-/** The dump as the bytes that travel, cut into parts. */
-export function dumpParts(dump: BoardDump): { parts: Buffer[]; bytes: number; sha256: string } {
+/** The dump as the bytes that travel, cut into parts; a migration's carries its extras beside it, under `migration`. */
+export function dumpParts(dump: BoardDump & { migration?: MigrationExtras }): {
+  parts: Buffer[];
+  bytes: number;
+  sha256: string;
+} {
   const whole = Buffer.from(JSON.stringify(dump));
   if (whole.length > MOVE_MAX_DUMP_BYTES) {
     throw new AppError(
@@ -96,6 +101,19 @@ export function stillMissing(dir: string, manifest: MoveManifest): { parts: numb
 
 /** The dump the parts make, checked against the manifest. */
 export function assembledDump(dir: string, manifest: MoveManifest): BoardDump {
+  return parseDump(assembledValue(dir, manifest));
+}
+
+/** A migration's dump and what it carries beside it (#399), checked against the manifest. */
+export function assembledMigration(dir: string, manifest: MoveManifest): { dump: BoardDump; extras: MigrationExtras } {
+  const value = assembledValue(dir, manifest);
+  const extras = MigrationExtras.safeParse((value as { migration?: unknown } | null)?.migration ?? null);
+  if (!extras.success)
+    throw new AppError("VALIDATION", "The migration that arrived carries no history beside the board");
+  return { dump: parseDump(value), extras: extras.data };
+}
+
+function assembledValue(dir: string, manifest: MoveManifest): unknown {
   const missing = stillMissing(dir, manifest);
   if (missing.parts.length > 0)
     throw new AppError("CONFLICT", `${missing.parts.length} part(s) of the board are missing`);
@@ -111,7 +129,7 @@ export function assembledDump(dir: string, manifest: MoveManifest): BoardDump {
   } catch {
     throw new AppError("VALIDATION", "The board that arrived isn't a board's backup");
   }
-  return parseDump(value);
+  return value;
 }
 
 /** Removes a move's parts. */
@@ -133,12 +151,16 @@ export function partsFolders(homeDir: string): string[] {
 export function buildBoard(
   dump: BoardDump,
   target: { dbPath: string; attachmentsDir: string },
-  { imagesFrom, images }: { imagesFrom: string; images: readonly MoveImage[] },
+  {
+    imagesFrom,
+    images,
+    extras = null,
+  }: { imagesFrom: string; images: readonly MoveImage[]; extras?: MigrationExtras | null },
 ): void {
   if (existsSync(target.dbPath))
     throw new AppError("CONFLICT", "A board is already there; a move never writes into one");
   mkdirSync(dirname(target.dbPath), { recursive: true });
-  restoreBoard(target.dbPath, dump);
+  restoreBoard(target.dbPath, dump, { extras });
   const wanted = new Set(dump.tasks.flatMap((b) => b.task_attachments).flatMap((row) => attachmentRelPath(row) ?? []));
   for (const image of images) {
     if (!wanted.has(image.path)) continue;

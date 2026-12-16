@@ -114,6 +114,11 @@ tasks handed to a machine still go there as copies until #405. The other follow-
 With #394: the `passkey`, `tailscale` and `oidc` providers, `PUBLIC_URL`, the setup link and the passkeys on the
 Devices page ([Cortex](../features/cortex.md#sign-in-and-devices)).
 
+With #399: every board of an old board server migrates into a Cortex with its history, from its Settings or
+`<id>-server migrate`, and its machines are told to join that Cortex
+([Migrating into Cortex](../features/board-moves.md#migrating-into-cortex)). Projects of one repository are combined
+then, and machine numbers (`#E7`) become board numbers that the old ones still find.
+
 ## Consequences
 
 - One way to connect a machine and one server to reason about. A machine's card, its credential and its joining are
