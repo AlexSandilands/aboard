@@ -503,8 +503,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   const freeName = (wanted: string): string => {
     const taken = new Set(records().map((b) => b.name.toLowerCase()));
     if (!taken.has(wanted.toLowerCase())) return wanted;
+    // "Main 2" taken too becomes "Main 3", not "Main 2 2".
+    const base = wanted.replace(/ \d+$/, "").slice(0, 55);
     for (let n = 2; ; n += 1) {
-      const name = `${wanted.slice(0, 55)} ${n}`;
+      const name = `${base} ${n}`;
       if (!taken.has(name.toLowerCase())) return name;
     }
   };

@@ -255,11 +255,13 @@ function OldBoardsSection() {
           </div>
         </SettingsRow>
       ) : null}
-      {!removed && (report.boards.length > 0 || !brought) ? (
+      {/* Brought once, its boards are here: bringing them again is refused while they are. */}
+      {brought ? null : (
         <SettingsRow
           id="integrations.boards.old-bring"
           title={<span className="break-all">The boards in {report.dataDir}</span>}
-          description={`${oldFolderSummary(report)} The folder is only read, and each board comes with Sail paused.`}
+          // A refusal has a box of its own below.
+          description={`${report.refusal ? "" : `${oldFolderSummary(report)} `}The folder is only read, and each board comes with Sail paused.`}
           control={
             <Button size="sm" disabled={!canBring} onClick={() => bring.mutate()}>
               {bring.isPending ? <Spinner className="size-3.5" /> : <FolderInputIcon />}
@@ -291,7 +293,7 @@ function OldBoardsSection() {
                 </ul>
               </Callout>
             ) : null}
-            {brought ? null : <Leftovers machines={report.machines} worktrees={report.worktrees} />}
+            <Leftovers machines={report.machines} worktrees={report.worktrees} />
             {bring.error ? (
               <p role="alert" className="font-medium break-words text-destructive-foreground">
                 {bring.error.message}
@@ -299,7 +301,7 @@ function OldBoardsSection() {
             ) : null}
           </div>
         </SettingsRow>
-      ) : null}
+      )}
       {removing ? <RemoveFolderDialog dir={report.dataDir} onClose={() => setRemoving(false)} /> : null}
     </SettingsSection>
   );

@@ -1,5 +1,6 @@
 import type { BoardDump, BroughtBoard, MigrationExtras, MoveImage, Requester } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
+import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { combinedProjects, fitForCortex, fitMigration, projectsOfDump } from "../moves/fit.ts";
 import { buildBoard } from "../moves/parts.ts";
@@ -93,9 +94,14 @@ export async function placeFolders(
         ctx.services.projects.update(project.id, { onMachine: { machineId, folder: entry.folder } });
       }
     } catch (error) {
-      // Most often the runner isn't connected yet: it is tried again once it is.
-      waiting.push(entry);
-      logInfo(log, "boards", `a brought folder waits: ${messageOf(error)}`);
+      // The runner refused the folder (a worktree, a folder that isn't there): it would refuse again, so it is said
+      // once. Anything else, most often a runner not connected or not answered yet, is tried again once it is.
+      if (!(error instanceof AppError && error.code === "VALIDATION")) {
+        waiting.push(entry);
+        logInfo(log, "boards", `a brought folder waits: ${messageOf(error)}`);
+      } else {
+        notes.push(`${project.title}: ${entry.folder} can't be its folder: ${messageOf(error)}`);
+      }
     }
   }
   return { waiting, notes };
