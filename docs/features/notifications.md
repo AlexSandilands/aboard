@@ -30,7 +30,7 @@ write that made the change, so the change and its notification commit together.
 | `task_unblocked` ("A task's last blocker finished")                 | The last unfinished blocker of a task reached Done (or was closed) in the last 24 hours; a partially unblocked task waits                                                                                                                                                                                                                                                                                                   | `unblock:<taskId>:<latest blocker statusChangedAt>`                                                        |
 | `sail_notice`                                                  | Anything else an automation sends through `notify()`: a new digest (task-less, with the counts)                                                                                                                                                                                                                                                                                                                             | the caller's (`digest:<id>`)                                                                               |
 | `suggestion`                                                        | An agent suggests a change to a prompt or skill ([suggestions](suggestions.md)); task-less, opens Settings › Suggestions from the inbox                                                                                                                                                                                                                                                                                     | `suggestion:<id>`                                                                                          |
-| `automation_draft`                                                  | An agent drafts a custom automation (`draft_automation`, [sail](sail.md#drafts)); task-less, opens Needs you in Settings › Sail, which lists the drafts                                                                                                                                                                                                                                                      | `automation_draft:<id>`                                                                                    |
+| `automation_draft`                                                  | An agent writes a custom automation, which waits switched off, or proposes a change to one (`draft_automation`, [Cortex](cortex.md#automations-agents-write)); task-less, opens Needs you in Settings › Sail, where the owner says yes                                                                                                                                                                     | `automation_request:<id>:<time>`, the older ones resolved                                                   |
 | `pr_ready`                                                          | Review PRs found another person's PR clean, but the approval gate (or its Approve switch being off) leaves the approval to the user ([sail](sail.md#other-peoples-prs)); task-less, opens Settings › Sail › Needs you                                                                                                                                                                                        | `pr-ready:<host>/<repo>#<n>:<head>`, marked read once the PR leaves Needs you                              |
 | `backup_notice`                                                     | The git backup moved a flat backup repo into this machine's folder, or set unpushed backups that clashed with another machine's folder aside on a branch ([backup](backup.md#machine-folders)); task-less, opens Settings › Data. Also: a task moved to another machine that had changed here since the backup it was taken from, or had work going on it ([backup](backup.md#moving-tasks-between-machines)); on that task | `backup_notice:migrated:<instanceId>`, `backup_notice:set-aside:<sha>`, `backup_notice:moved:<transferId>` |
 
@@ -44,9 +44,9 @@ aren't activity, or the note would end the quiet period it reports. A reminder i
 dedupe key exists, or when the retired automation has a run under that key (its notices were `sail_notice`, off by
 default, so they may never have been stored), so an upgrade doesn't repeat what was already reported. The key lives in
 the notification, which is pruned after 30 days: a task left quiet, or a thread left waiting, longer than that is
-reminded of once more, with another note, each month. After the board boots or wakes, a task a machine holds is
-skipped until that machine's log has been read since (or the machine has stayed out of reach for two minutes), so a night's work there
-isn't taken for quiet ([Fleet](fleet.md#after-a-wake)). They were the Remind me about stuck tasks
+reminded of once more, with another note, each month. After the board boots or wakes, a task that runs on a machine is
+skipped until a round with that machine has gone through since (or the machine has stayed out of reach for two minutes),
+so a night's work there isn't taken for quiet ([Fleet](fleet.md#after-a-wake)). They were the Remind me about stuck tasks
 (`unstick`) and Unblock dependents (`unblock_dependents`) automations, with the same detection and dedupe keys. One thing
 is gone: a quiet task no longer gets a "Stale" reason on its card and in the sidebar's Needs attention list, because
 that came from the automation's run, and a reminder records none; the inbox notice is the signal now; the
@@ -56,11 +56,9 @@ three switches: each of the two automations' effective state somewhere (the proj
 unarchived epic with it On) became the setting, and an install with no projects or Sail settings keeps the defaults
 (on, on, and off for `task_unblocked`).
 
-**On a connected machine.** What a runner raises (an agent's request for attention, a failed run of its own Sail,
-failing checks on a held task's PR) is passed to the board in its change log, before the runner's own switches decide
-anything, and the board raises it again under the same dedupe key, by its own switches and quiet hours. So it
-reaches the inbox once, when the board next reads the machine's log
-([Fleet](fleet.md#sail-on-the-machine)).
+**On a connected machine.** A task that runs on a machine notifies on the board like any other: an agent's
+`request_attention` there is a call to the board, the task's Sail runs are the board's, and the board polls its PRs
+([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). So each reaches the inbox by the board's switches and quiet hours.
 
 The thread and PR producers sit in `links.setSnapshot`, the call both pollers make, and compare the new
 snapshot with the stored one. **A link seen for the first time never notifies**: whatever state it was linked
@@ -112,7 +110,7 @@ REST (`http/routes/notifications.ts`):
 
 `notification.created` carries the notification, the new `unread` count and `popup`. `popup` is false during
 quiet hours when **Mute during quiet hours** is on (the window is Sail's, `engine.quietHours`, on the
-server's clock or a cloud board's [time zone](cortex.md#time-zone)): the
+board's [time zone](cortex.md#time-zone)): the
 notification is in the inbox but nothing pops up. `notifications.changed` carries `unread` after notifications
 are read, or removed with their task. See [live sync](live-sync.md).
 

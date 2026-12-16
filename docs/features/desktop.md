@@ -1,7 +1,8 @@
 # Desktop app
 
-An Electron shell for Windows and Linux. It runs the server in the background and keeps it in the tray, so the
-board and the MCP endpoint are up without a terminal. The main process only manages the window, the tray
+An Electron shell for Windows and Linux. It runs this computer's server in the background and keeps it in the tray, so
+the board and the MCP endpoint are up without a terminal: this computer's [Cortex](cortex.md), or only its runner when
+Cortex is elsewhere. The main process only manages the window, the tray
 and the server's lifecycle; the board itself is the same web app and server as in the browser.
 
 ## How it works
@@ -11,13 +12,13 @@ and the server's lifecycle; the board itself is the same web app and server as i
 The first time it starts, the app asks where the server runs (the `first-run` [page](#the-apps-own-pages)), and keeps
 the answer in `prefs.json` as `setup` ([ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md);
 the user's side is the [install guide](../guide/install.md)). Each answer is one server the app manages
-(`managedServer` in `localServer.logic.ts`) and one Cortex it shows:
+(`managedServer` in `localServer.logic.ts`) and one Cortex it shows. A `setup` it doesn't know, such as the `board` of
+versions before Cortex was the only server, reads as no choice, so the first run shows again:
 
 | `setup`         | Server the app runs or attaches to                                                                                                                             | Board on screen                                       |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | `this-computer` | This computer's Cortex (`localCortexEnv`: role `cortex`, `local` sign-in, the runner inside it on the runner's home and port), on 4319 in `~/.<id>-cortex` | It, at `http://127.0.0.1:4319` (`localCortexUrl`)    |
 | `elsewhere`     | The runner alone (`--runner`, `~/.<id>-runner` on 4318), joined to the Cortex chosen                                                                         | That Cortex, signed in [through the browser](#signing-in-to-cortex) |
-| `board`         | The old board on 4317, as before #E8                                                                                                                           | Both groups, [This computer and Cortex](#boards-on-a-cortex) |
 
 - **This computer** needs no question after the choice: the app saves its Cortex's address as `cortexUrl`, starts it
   (Starting the server, then the board), and Cortex joins its own runner in-process
@@ -35,21 +36,19 @@ the user's side is the [install guide](../guide/install.md)). Each answer is one
   runs `connect stop` first; working for another remote Cortex, it leaves it alone and logs why, as a machine works for
   one board. Use this computer on that Cortex's page goes through the same code, so its dialog says to stop by removing
   the machine on Cortex.
-- **An old board.** When the old board's data is there (`data.sqlite` or `server.sqlite` in `brandEnv("HOME")` or
-  `~/.<id>`), the first run says it stays as it is, and the app keeps running that board until a choice is made, so
-  agents' MCP keeps working. Nothing here touches its data. **This computer** starts this computer's Cortex with the
-  old board's folder as its `BOARD_HOME` (`localCortexEnv`), and Cortex's Settings › Integrations › Boards brings the
-  boards in ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). **Export the old boards to a file…** is
-  for a Cortex in the cloud or elsewhere: it asks where to save, stops the app's old board server while it writes (the
-  folder is refused while its server runs), runs `old-boards export` from the bundle (`runBundleCommand`), shows the
-  file on a page of its own with **Show the file**, and starts the board again. **Keep using this computer's board for
-  now** saves `board`, and forgets this computer's own Cortex as the Cortex address if it was that.
+- **Boards from before Cortex.** When this computer's old board server left its data (`data.sqlite` in
+  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run says where, and that nothing in that folder changes.
+  **This computer** starts this computer's Cortex with that folder as its `BOARD_HOME` (`localCortexEnv`), and Cortex's
+  Settings › Integrations › Boards brings the boards in ([Migrating into Cortex](board-moves.md#migrating-into-cortex)).
+  **Export the old boards to a file…** is for a Cortex in the cloud or elsewhere: it asks where to save, runs
+  `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes nothing, and shows the
+  file on a page of its own with **Show the file**. The app never runs the old board server.
 - **Windows** has no background service, so the first run says this computer's Cortex runs while the app is open, and to
   put Cortex on an always-on machine for work overnight.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
-  `service cortex on`, and Somewhere else or the old board, when the service runs this computer's Cortex,
-  `service cortex off` and `service runner on`. The app then attaches to the service's server.
+  `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
+  `service runner on`. The app then attaches to the service's server.
 - **A runner that works for another server.** Before This computer starts anything, the app asks where the runner
   connects (`ownRunner.worksElsewhere`: its API, or `connect status` while it is down). If that is a server other than
   this computer's own Cortex or the Cortex elsewhere being left (a runner joined with `connect` before this version,
@@ -60,8 +59,10 @@ the user's side is the [install guide](../guide/install.md)). Each answer is one
   the runner off the Cortex elsewhere the user leaves (`connect stop`, only when its connection names that Cortex), then
   stops the server the app started, signs the app out of the Cortex it leaves, and starts the new one. The same choice
   again keeps the server running, and the app's handle on it.
-- **In dev** (`pnpm desktop`, the sandbox's shell) the setup is always `board`, as `pnpm dev` runs the board role
-  until #401.
+- **In dev** (`pnpm desktop`, the sandbox's shell) the setup is always `this-computer`, and the app only attaches
+  (`attachOnly`) to the Cortex `pnpm dev` or the sandbox runs, loading its pages from Vite (`brandEnv("DEV_URL")`) for
+  hot reload. It never asks where the server runs (`canChoose` is false): **Where the server runs…** is off, the app's
+  pages have no **Choose where the server runs**, and a profile's saved choice is set to that Cortex at start.
 
 When the Cortex the app runs on this computer [moves away](server-moves.md), it stops and tells the app its new
 address (`server-moved` from the server's process, `onServerMoved` in `server.ts`). The app checks that address as it
@@ -77,49 +78,51 @@ removes it (`followServiceMove` in `main.ts`).
 ### Attach or spawn
 
 On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes the server of the [setup](#where-the-server-runs),
-`http://127.0.0.1:<port>/api/health` (4317 for the board, 4319 for Cortex, 4318 for the runner):
+`http://127.0.0.1:<port>/api/health` (4319 for Cortex, 4318 for the runner):
 
 | Answer                              | Shell does                                                        |
 | ----------------------------------- | ----------------------------------------------------------------- |
-| Our server's health in the role it wants (`id` matches `BRAND.id`; `role` is that role, and for the board `board` or missing) | Attaches. It never stops a server it didn't start |
-| Our server in another role (a runner on the board's port, the old board where Cortex should be) | Fails like something else, naming the old board when it is one |
-| Something else                      | Fails: the port is used by another app                            |
-| Nothing, in dev (`brandEnv("DEV_URL")` set) | Fails: start the app with `pnpm desktop`                  |
-| Nothing, with the machine's [background service](fleet.md#the-service) running that part (Linux: `server`, `cortex`, or the runner on its own) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
+| Our server's health in the role it wants (`id` matches `BRAND.id`, `role` is that role) | Attaches. It never stops a server it didn't start |
+| An older version's board server (`role` `board`, or none) | Fails: the port is in use by an older version of the product's server |
+| Something else, our server in the other role included | Fails: the port is used by another application |
+| Nothing, in dev (`brandEnv("DEV_URL")` set) | Fails: no Cortex answers, and the app only attaches in development; start it with `pnpm desktop` or `pnpm sandbox --desktop` |
+| Nothing, with the machine's [background service](fleet.md#the-service) running that part (Linux: `cortex`, or the runner on its own) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
 | Nothing                             | Spawns the server                                                 |
 
 Spawning forks the bundled server (`apps/server/dist/server.mjs`, from `pnpm --filter @repo/server bundle`)
-in an Electron `utilityProcess`: with no arguments for the board, `--runner` for the runner, and for Cortex with
-`localCortexEnv`'s variables. Its environment is the app's with the setup's variables over it, and a variable the
-setup unsets (the board's `HOME` and `TOKEN`, for Cortex) removed (`withEnv`). The same bundle, on a Node of its own,
-is the headless server for remote machines ([Fleet](fleet.md)). It gets the port through env vars (and, when packaged, the
-bundled web dist), plus `NODE_NO_WARNINGS`. Its output goes to `server.log` in the app's logs folder, each line stamped with the time in ISO UTC by the server
-(a runner it hosts marks its lines `[runner]`; [logs](fleet.md#logs)); startup failures show the
-last 40 lines in a dialog.
+in an Electron `utilityProcess`: for Cortex with `localCortexEnv`'s variables, for the runner with `--runner`. Its
+environment is the app's with the setup's variables over it, and a variable the setup leaves unset removed (`withEnv`):
+for Cortex, `TOKEN`, and the plain `HOME` and `BIND` unless `CORTEX_HOME` and `CORTEX_BIND` name them. The same bundle,
+on a Node of its own, is the headless server for remote machines ([Fleet](fleet.md)). It gets the port through env vars
+(and, when packaged, the bundled web dist), plus `NODE_NO_WARNINGS`. Its output goes to `server.log` in the app's logs
+folder, each line stamped with the time in ISO UTC by the server (the runner inside Cortex marks its lines `[runner]`;
+[logs](fleet.md#logs)). A start that fails keeps the last 40 lines as the reason, which the app's page for this
+computer's Cortex shows.
 
 ### The server's side
 
 `apps/server/src/run.ts` talks to the shell over `process.parentPort`:
 
-- it posts `{type: "ready", url}` once listening (the shell waits up to 30 seconds);
+- it posts `{type: "ready", url}` once listening (the shell waits up to 30 seconds), and `{type: "server-moved", url}`
+  when a [server move](server-moves.md) took Cortex elsewhere;
 - on the message `"shutdown"` it closes the server and database and exits. The shell sends it on quit and
   kills the process after 5 seconds. A clean stop checkpoints the SQLite WAL, which a kill skips on
   Windows.
 
-An unexpected exit after startup shows an error and quits the app, unless a Cortex board is on screen
-([Boards on a Cortex](#boards-on-a-cortex)): the app then stays open, and the tray offers to start the server again.
+An unexpected exit after startup doesn't quit the app. For this computer's Cortex its page says the server stopped, with
+**Start it again**; for a runner alone the tray's tooltip says so. Either way the tray's **Restart server** becomes
+**Start server (not running)**.
 
-A board server runs no runner of its own: one that ran tasks for another board went in #401
-([Fleet](fleet.md#a-board-that-was-also-a-runner)). This computer's runner is the one inside its Cortex, or the one the
-app or the background service runs for a Cortex elsewhere ([Where the server runs](#where-the-server-runs)).
+This computer's runner is the one inside its Cortex, or the one the app or the background service runs for a Cortex
+elsewhere ([Where the server runs](#where-the-server-runs)).
 
 ### Window and tray
 
 - Closing the window hides it to the tray, so agents keep their MCP endpoint. **Quit** in the tray stops
   an owned server first.
-- The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (the `/mcp` of
-  the server on screen: this computer's with `?token=` when set; for Cortex its address only, as an agent there needs a
-  credential of its own), **Where the server runs…** ([the first run](#where-the-server-runs)), **Tray icon**, **Start at login**
+- The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (the Cortex's
+  `/mcp`, which serves all its boards; never with the runner's token: an agent of a Cortex elsewhere needs a credential
+  of its own), **Where the server runs…** ([the first run](#where-the-server-runs); off in dev), **Tray icon**, **Start at login**
   (packaged only; starts hidden), **Check for updates automatically**, the update item ([updates](#updates)),
   **Restart server**, Quit. Every item has an icon. On Linux Start at login is a
   plain item whose icon is a ticked or empty square, because Qt menus put a real checkbox in a column left of the
@@ -139,10 +142,10 @@ app or the background service runs for a Cortex elsewhere ([Where the server run
   looks like. The choice applies at once and is kept in `prefs.json` in the shell's `userData` folder
   (`desktopPrefs.ts`), not in the board's settings. A missing or corrupt file means Colour.
 - **Restart server** stops the server the shell runs, starts it again and reloads the window. It is disabled
-  when the shell only attached to one it didn't start (`pnpm dev`, or a sandbox shell). While it runs the
-  item reads "Restarting server…" and is disabled. If the new server doesn't start, the same dialog as at
-  startup shows (Quit quits, Open log folder leaves the tray running) and the item can be tried again.
-  Quitting mid-restart waits for it, then stops what it started.
+  when the shell only attached to one it didn't start (`pnpm dev`'s, the background service's, or a sandbox's). While
+  it runs the item reads "Restarting server…" and is disabled. If the new server doesn't start, the item becomes
+  **Start server (not running)**, which tries again; in dev that attaches again to the Cortex `pnpm dev` or the sandbox
+  runs. Quitting mid-restart waits for it, then stops what it started.
 - A single-instance lock brings the existing window forward. The dev app is named `<Name> Dev`, so its
   data folders and lock never clash with an installed copy.
 - Navigation: URLs on the origin of the server on screen load in the window; `http`, `https`, `mailto` and `t3code` links open in
@@ -183,33 +186,30 @@ The window is frameless with Windows' native controls painted over the page (`ti
 
 ### Boards on a Cortex
 
-The app shows one board at a time, from this computer's server or from a [Cortex](cortex.md), the cloud server. The
-choice is in the tray, in a submenu named after the board on screen, and in Settings › Board › Desktop app › **Board on
-screen**. Both list the boards in two groups, This computer and Cortex, each from its server's `GET /api/boards`
-(`readBoards` in `boardServers.ts`), archived ones left out but for the one on screen. A group that can't list says why
-in a line of its own: Connect to Cortex… (no address yet, opens this computer's Settings at the Cortex row, so it is off while that server
-isn't running), Sign in to Cortex…, Can't
-be reached, or this computer's server isn't running (with Start it). **Look again** reads both lists again.
+The app shows one board at a time, of the one [Cortex](cortex.md) it runs or was given: this computer's, or one
+elsewhere. The choice is in the tray, in a submenu named after the board on screen, and in Settings › Board › Desktop
+app › **Board on screen**. Both list Cortex's boards from its `GET /api/boards` (`readBoards` in `boardServers.ts`),
+archived ones left out but for the one on screen. When it can't list them a line says why: Not connected (no address
+yet), Not signed in (in the tray, **Sign in to Cortex…**), or Can't be reached. **Look again** reads the list again,
+and the app reads it every two minutes by itself.
 
-- **The address.** One Cortex, saved in `prefs.json` as an origin (`cortexUrl`), after `/api/health` said it is one
-  (`setCortexAddress`, `healthVerdict` in `boards.logic.ts`). `parseCortexAddress` (contracts) takes `https`, and plain
-  `http` only on this computer, for a sandbox. A hand-edited address that it wouldn't give is dropped at start.
-  Settings' **Cortex** row sets, changes and forgets it, shows Signed in / Not signed in / Can't be reached, and signs
-  in or out. Only a page of this computer may change it or sign the app out (`fromLocalBoard`); on a Cortex page the
-  rows are read only.
-- **What is remembered.** The board on screen (`shown`: `{server, board}`) is kept in `prefs.json` and opened again at
-  start. A Cortex board is shown only while there is an address.
-- **This computer's server keeps running** while Cortex is on screen, so agents keep their board. At start Cortex
-  opens without waiting for it; if it fails to start, the tray's Restart server becomes **Start server** and its
-  tooltip says it isn't running, and the start dialog offers **Open Cortex** when an address is set.
-- **The bridge follows the switch.** Every IPC message is checked against the server on screen
-  (`fromBoardOnScreen`: the top frame, that server's origin, not one of the app's own pages), and navigation against
-  its origin. A page of the server that isn't on screen gets no answer.
-- **The local token never leaves this computer.** It is added only to this computer's URLs (`withToken`,
-  `localFetch`); Cortex is called with the app's session cookie (`cortexFetch`) or nothing.
+- **The address.** One Cortex, saved in `prefs.json` as an origin (`cortexUrl`) by the first run: this computer's
+  (`localCortexUrl`), or the address given for one elsewhere once `/api/health` said it is a Cortex
+  (`checkCortexAddress`, `healthVerdict` in `boards.logic.ts`). `parseCortexAddress` (contracts) takes `https`, and
+  plain `http` only on this computer, for a sandbox. A hand-edited address that it wouldn't give is dropped at start.
+  Only the first run changes it, never a page. Settings' **Cortex** row shows Signed in / Not signed in / Can't be
+  reached and signs in; it is hidden while there is no address.
+- **What is remembered.** The board on screen (`shown`: `{board}`, null for Cortex's default board) is kept in
+  `prefs.json` and opened again at start. A choice saved by an older version, with `server: "local"`, reads as the
+  default board.
+- **The bridge follows the switch.** Every IPC message is checked against the board on screen
+  (`fromBoardOnScreen`: the top frame, Cortex's origin, not one of the app's own pages), and navigation against
+  its origin.
+- **The runner's token never leaves this computer.** It is sent only to this computer's runner (`localFetch`); Cortex
+  is called with the app's session cookie (`cortexFetch`) or nothing.
 - **Another version.** A Cortex page may be newer or older than the app. The new bridge methods are optional, the web
-  app shows the board rows only when the shell has all of them (`boardsBridgeOf`), and `DesktopBoards` defaults what an
-  older shell leaves out.
+  app shows the board rows only when the shell has all of them (`boardsBridgeOf`), and `DesktopBoards` drops what a
+  newer shell adds.
 - **No copy of a Cortex board is kept.** When it can't be reached the app shows [Can't reach Cortex](#the-apps-own-pages);
   a board already open stays on screen, read only, as a board does when its server goes away.
 
@@ -235,10 +235,11 @@ and shows the app's sign-in page instead.
 ### The app's own pages
 
 Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's Where should the server run? (three
-choices, This computer marked Recommended) and its address page, Starting the server, The server on this computer isn't running
-(**Start it again**, **Choose where the server runs**, **Open log folder**), Can't reach Cortex (**Try again**, **Switch
-to this computer** with the old board, else **Choose where the server runs**, and the error), the sign-in pages above,
-and This computer's server isn't running (**Start it again**, **Switch to Cortex**, **Open log folder**). They are `data:` URLs without script: each button is a link to
+choices, This computer marked Recommended, and **Export the old boards to a file…** when there are old boards) and its
+address page, Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
+server runs**, **Open log folder**), Can't reach Cortex (**Try again**, **Choose where the server runs**, and the
+error), the old boards' export, and the sign-in pages above. **Choose where the server runs** is left out in dev
+(`canChoose`). They are `data:` URLs without script: each button is a link to
 `https://app.invalid/<action>`, which the window catches while one of these pages is on screen (`shellActionOf`) and
 nowhere else. A Cortex page that fails to load shows Can't reach Cortex too.
 
@@ -252,8 +253,7 @@ desktop app new enough to have its two bridge methods. It makes this computer a 
 2. The app asks in a native dialog that names the Cortex ("Let cortex.example.com run tasks on this computer?"), Cancel
    the default. A page can't answer it, and one dialog shows at a time.
 3. On yes, it joins this computer's runner (`ownRunner.ts`) to the app's saved Cortex address (never one the page
-   gives) with the code. With the old board kept, this computer has no runner, and the row says to move its boards into
-   Cortex first (`BOARD_HAS_NO_RUNNER`).
+   gives) with the code.
 
 The row says where this computer stands (`thisComputerView`): not one of the board's machines yet; joining, until the
 Fleet lists it; running tasks for this board, as its name (or not connected, and why); running tasks for another board,
@@ -398,27 +398,29 @@ version last seen. The same dialog opens any time from Settings → Desktop app 
   fuses turn off run-as-node, `NODE_OPTIONS` and inspect flags. Releases run it in CI
   ([releases.md](releases.md)).
 
-`pnpm desktop` runs the dev server, Vite and the shell together; the shell waits for both to answer, then
-attaches.
+`pnpm desktop` runs `pnpm dev` (this computer's Cortex on 4319 with its runner inside, and Vite on 5317) and the shell
+together; the shell waits for both to answer, then attaches.
 
 ### Against a sandbox
 
-`pnpm desktop` uses the real data dir and the real ports (:4317 / :5317), so it is for the main checkout.
-Anywhere else, `pnpm sandbox --desktop` starts (or reuses) this checkout's sandbox, then opens the shell on
-it (`openDesktop` in `apps/server/scripts/sandbox.ts`). `--live` is refused: the shell must never attach to
-the real board. The shell is a dev shell like `pnpm desktop` (it loads the sandbox's Vite and attaches to
-its server, never spawning one) with these differences:
+`pnpm desktop` uses the real data dirs (`~/.<id>-cortex`, `~/.<id>-runner`) and the real ports (:4319 / :5317), so it
+is for the main checkout. Anywhere else, `pnpm sandbox --desktop` starts (or reuses) this checkout's sandbox, then opens
+the shell on it (`openDesktop` in `apps/server/scripts/sandbox.ts`). `--live` and `--stand-in` are refused: the shell
+must never attach to the real Cortex, and it attaches as this computer's, which signs in with `local`. The shell is a
+dev shell like `pnpm desktop` (it loads the sandbox's Vite and attaches to the sandbox's Cortex, never spawning one)
+with these differences:
 
-- With `--cortex`, its `prefs.json` is given the sandbox Cortex's address on its first open, so the board list has the
-  Cortex group to sign in to.
-- `desktopSandboxEnv` (contracts) gives it the sandbox's ports, `DEV_URL` and `brandEnv("DESKTOP_SANDBOX")`
-  (the sandbox's home), and drops the user's token and data dir.
+- `desktopSandboxEnv` (contracts) gives it the sandbox's Cortex port (`CORTEX_PORT`), its runner's data dir and port
+  (`RUNNER_HOME`, `RUNNER_PORT`), Vite's port and `DEV_URL`, and `brandEnv("DESKTOP_SANDBOX")` (the sandbox's home),
+  and drops the user's token and data dirs (`HOME`, `CORTEX_HOME`).
 - It is named `<Name> Sandbox`: the window title ends in "- Sandbox", and the tray tooltip, the tray's
   Open item and the app user model id say so too. Its `userData` (profile, logs, single-instance lock) is
   `<sandbox home>/desktop`, so it runs beside the real app and other worktrees' sandboxes, and
   `pnpm sandbox stop` deletes it.
-- Before starting, `readDesktopSandbox` checks the setup and the shell exits with a message if it would
-  touch the real data dir or a real port.
+- Before starting, `readDesktopSandbox` checks the setup, and the shell exits with a message if it would touch a real
+  data dir or a real port (4317, 4318, 4319, 5317). `sandboxPlaceProblem` (`localServer.logic.ts`) then refuses a
+  Cortex or runner left to the user's defaults: the Cortex port, the runner's port and a runner data dir inside the
+  sandbox's home must all be named.
 
 The sandbox state file records the shell's pid. `pnpm sandbox stop` (and Ctrl+C on the sandbox) closes it,
 only when the pid is still the process the sandbox started. Its output goes to `desktop.log` in the sandbox
@@ -431,8 +433,8 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 - **The service's server before one of our own.** The user switched it on so that agents have a board while the app is
   closed; a server of the app's would take its data dir each time the app opened.
 - **A `utilityProcess`, not the main process.** The server keeps its own event loop, apart from the
-  window, and it's the same bundle that runs on plain Node. The shell still quits if the server dies, since
-  the window is useless without it.
+  window, and it's the same bundle that runs on plain Node. When it dies the app stays, says so and offers to start it
+  again: a Cortex elsewhere may still be on screen, and the tray is how the user gets it back.
 - **Packaging config is code.** `package.ts` derives every name from `BRAND`, so renaming the product is a
   `package.json` change.
 - **Updates install on a click, never by themselves.** The download happens in the background, but restarting stops
@@ -455,9 +457,9 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | ------------------------------------- | ---------------------------------------------------------------- |
 | `apps/desktop/src/main.ts`            | Window, tray, single instance, quit, theme IPC                   |
 | `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: where the server runs, tray icon style, auto-check, Insiders, last notified update, release notes seen and shown, cache version, Cortex address, board on screen |
-| `apps/desktop/src/localServer.logic.ts`, `server.ts` | The server each setup runs (`managedServer`), attaching to it or spawning it, and running a command of the bundle |
-| `apps/desktop/src/ownRunner.ts`       | This computer's runner outside the old board: its connection, joining the chosen Cortex |
-| `apps/desktop/src/boards.logic.ts`, `boardServers.ts` | The board on screen, its origin, the IPC check, reading each server's boards and health |
+| `apps/desktop/src/localServer.logic.ts`, `server.ts` | The server each setup runs (`managedServer`), `sandboxPlaceProblem`, attaching to it or spawning it, and running a command of the bundle |
+| `apps/desktop/src/ownRunner.ts`       | This computer's runner, inside its Cortex or alone: its connection, joining the chosen Cortex |
+| `apps/desktop/src/boards.logic.ts`, `boardServers.ts` | The board on screen, its origin, the IPC check, reading Cortex's boards and health |
 | `apps/desktop/src/cortexSignIn.ts`    | Signing in to Cortex through the browser: the loopback listener and the exchange |
 | `apps/desktop/src/shellPage.logic.ts` | The app's own pages and their actions                            |
 | `apps/desktop/src/thisComputer.ts`    | Use this computer: this computer's runner, the native dialog, the join |
@@ -468,11 +470,11 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx` | The release notes dialog; `ReleaseNotesHost` opens it after an update |
 | `apps/desktop/src/icon.ts`            | Window, tray and menu icon images                                |
 | `apps/desktop/src/server.ts`          | `connectServer`: probe, attach, spawn, stop                      |
-| `apps/desktop/src/service.ts`         | Whether the machine's background service runs the local server, and starting it |
+| `apps/desktop/src/service.ts`         | Whether the machine's background service runs this computer's Cortex or runner, and starting it |
 | `apps/desktop/src/shell.logic.ts`     | Pure helpers (tested): health check, navigation, log tail, update mode and state |
 | `apps/desktop/src/titleBar.ts`        | Title bar overlay options and sync                               |
 | `apps/desktop/src/loginItem.ts`       | Start at login: Electron's login item, or an XDG autostart entry on Linux |
-| `packages/contracts/src/desktop.ts`   | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard) |
+| `packages/contracts/src/desktop.ts`   | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard), the ports |
 | `apps/desktop/src/preload.ts`, `ipc.ts` | `window.desktopBridge`                                         |
 | `apps/desktop/scripts/*.ts`           | Build, launch, package                                           |
 | `apps/server/scripts/bundle.ts`       | The server bundle                                                |

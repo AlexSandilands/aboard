@@ -24,6 +24,11 @@ uses right now. Each target has a key agents pass around (`editableTargetKey` in
 | A custom automation's agent prompt                          | `automation:<id>`           | The automation's prompt                |
 | A skill a custom automation names                           | `skill:<path to SKILL.md>`  | The file                               |
 
+> [!NOTE]
+> [Cortex](cortex.md) lists only custom automations' prompts: it has no skill files of the user's
+> (`skillFiles: false` in `services/index.ts`), and an agent on a machine suggests through it. The skill targets, and
+> writing a built-in skill's change as a global skill, are still in the service, but no server offers them now.
+
 A custom automation names its skill, not a path, so the board looks for it the way the agent would
 (`discoverSkills`): in the user's global skill folders and in the folders of the projects the automation covers. A
 skill found in a project's folder is `inRepo`: accepting changes a file in that repository, which the user commits.
@@ -126,8 +131,7 @@ how it runs as an automation: [sail.md](sail.md#automations).
   becomes a link.
 - **Only listed targets.** A key names a target, never a free path: `skill:<path>` is accepted only while that path is
   a skill the board uses, and it must be a `SKILL.md`, so a suggestion can't aim a write at any other file. This
-  limits what the board will write; it isn't a sandbox (an agent on this machine can write files itself). In
-  [Cortex](cortex.md), which has no skill files, only custom automations' prompts are listed.
+  limits what the board will write; it isn't a sandbox (an agent on the same computer can write files itself).
 - **Stale, not merged.** If the text changed after the agent read it, the suggestion goes stale instead of being
   merged in: a merge the user didn't see is exactly what a suggestion is meant to avoid. The agent can suggest again
   on the new text.

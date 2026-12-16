@@ -62,29 +62,28 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   are its `variables_json` column, which goes with the project) are exported, and so is `generalProjectId` (which project is General), so a
   restore doesn't make a second one; a dump from before General existed gets a new one on the next start;
   its pause (`sailPaused`) isn't, so restoring a backup can't lift Pause Sail.
-  Neither is a cloud board's time zone (`timeZone`): the first browser to open a restored one gives it a new one
+  Neither is the board's time zone (`timeZone`): the first browser to open a restored one gives it a new one
   ([Cortex](cortex.md#time-zone)).
 - **Sail runs** are history, so they stay out; Sail's settings go in ([sail](sail.md)). The same
   goes for deleting them: the run history page deletes runs by hand ([sail](sail.md#run-history)), and a
   backup can't bring them back.
-- **Automation drafts** (`sail_drafts`, [sail](sail.md#drafts)) are a hand-off from an agent that
-  expires; only importing one makes it the user's, as a custom automation, which is backed up.
-- **Which machine holds a task** ([Fleet](fleet.md#held-tasks)): `task_holds`, the position in
-  each machine's log (`fleet_sync`), the edits waiting for a machine (`held_edits`), the archives, deletes and
-  moves waiting for one (`held_intents`) and the tasks a machine lost (`lost_holds`, `replaced_holds`), like the `fleet` table
-  itself, belong to this board and that machine. The dump lists its tables by name, so none of them is in it, and a
-  runner's working copies and change log aren't either. A held task is backed up as the board last saw it; restored,
-  it is a task the board holds itself: restoring the whole board from Settings drops every hold and every edit
-  waiting for a machine, and a machine that still has one of the tasks is told to drop it. The counters are in the dump, so the highest number each machine's prefix
-  reached (`machine_task_number:<prefix>`) survives a restore.
-- **Which machine does a cloud board's work without a task** ([Cortex](cortex.md#work-without-a-task)): the machine
+- **Automation drafts** (`sail_drafts`, [sail](sail.md#drafts)) expire, so they stay out. A custom automation, the
+  form an agent's draft takes once it is saved, is backed up.
+- **Which machine a task runs on** ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)): `task_holds`, the machines still
+  to be told to give a task up (`lost_holds`) and Any machine's picks (`machine_picks`), like the `fleet` table itself,
+  belong to this board and that machine. The dump lists its tables by name, so none of them is in it. A machine keeps no
+  copy of a task, so there is nothing of it to back up there. Restored, a task runs on no machine: restoring the whole
+  board from Settings drops every hold, lost hold and pick, and nothing tells a machine that was working on one of the
+  tasks. The counters are in the dump, so the highest number each machine's prefix reached
+  (`machine_task_number:<prefix>`, from older data: machines no longer number tasks) survives a restore.
+- **Which machine does the board's work without a task** ([Cortex](cortex.md#work-without-a-task)): the machine
   picked for Orchestrate in a project (`sail_machines`) and the machine each piece of work is with now (`sail_work`).
   A machine gets a new id on each server it is connected to, so in a new database a pick would name nothing; restoring
   onto the same server leaves both as they are. On a server filled from a backup, pick Orchestrate's machines again, as
-  you choose each project's **Runs on** again.
-- **What a cloud server keeps for itself:** its devices, its [secrets](cortex.md#secrets) and the record of images in its
+  you choose each project's machine again.
+- **What the server keeps for itself:** its devices, its [secrets](cortex.md#secrets) and the record of images in its
   bucket (`image_copies`). On a server filled from a backup, add the devices and the backup's key again.
-- **Approvals** on a [cloud board](cortex.md#approval) are in the dump, and count only when the owner restores it, signed
+- **Approvals** ([Cortex](cortex.md#approval)) are in the dump, and count only when the owner restores it, signed
   in. Restored by anyone else, or moved from another board, every task needs approval again.
 - **A link's `snapshot_json`, `synced_at` and `pr_changes_json`** are the GitHub and T3 pollers' cache, rewritten on
   every poll (`pr_changes_json` is when each PR state began, for Sail's custom PR triggers).
@@ -105,7 +104,7 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 5. Moves the old database aside as `<db>.before-restore-<time>` and swaps the new one in.
 
 [Cortex](cortex.md#projects-by-repository) first refuses a board whose projects have folders or share a repository
-(`assertCloudDump`), here and when restoring from Settings.
+(`assertCloudDump`), here and when restoring from Settings, since it finds its projects by repository.
 
 [Bringing boards into Cortex](board-moves.md) builds a board through `restoreBoard` too, into a database of its own that
 is put on the list only once it is checked, and never into a board that is there.
@@ -126,9 +125,9 @@ status ([epics](epics.md)). A task in the trash here is replaced without force, 
 restored task comes back live (`deleted_at` cleared). A dump at an older schema is first
 loaded into an in-memory database, migrated and dumped again, so its rows fit the current tables. One from before
 Sail, Fleet and the Logbook had their names has its tables and stored values renamed on the way in (`renamedDump`,
-[ADR 0024](../decisions/0024-sail-fleet-logbook.md)). The CLI
-sends it to the running server (`POST /api/backup/restore-task`) so open boards update, or writes the
-database directly when no server is running. Beside a running [Cortex](cortex.md#projects-by-repository) it refuses.
+[ADR 0024](../decisions/0024-sail-fleet-logbook.md)). The CLI writes the database directly, so it refuses while
+the server runs on the data dir: the server's `POST /api/backup/restore-task` takes a device's credential at its public
+address only, and the CLI has neither. Stop the server first, or restore the task from Settings (below).
 
 Pasted images are copied next to the JSON and copied back by a restore; see [attachments.md](attachments.md).
 
@@ -168,11 +167,13 @@ Settings → Board → Data → **Restore…** (`RestoreDialog.tsx`) restores fr
 
 ### Scheduled git backup
 
-Settings → Board → Data sets a folder, an optional remote, an interval and the machine's name.
+Settings → Board → Data → Backup connects a GitHub repository with a deploy key, sets the interval and names the
+board's folder in the repo (the machine name); the clone is in the data dir (`<the board's folder>/backup`), so there is
+no folder to choose. How it signs in is in [Cortex](cortex.md#backup-to-a-github-repository).
 `apps/server/src/integrations/backup.ts` checks every minute whether a run is due (and once shortly after startup).
 A run:
 
-1. Prepares the folder: an empty folder is cloned from the remote (or `git init`ed without one). A folder
+1. Prepares the clone: an empty folder is cloned from the remote (or `git init`ed without one). A folder
    with no `.git` is accepted only if it already holds a backup. A repo with tracked files but no backup of ours
    (a `backup.json`, a flat dump, or a machine folder) is refused, so the board never commits into someone else's
    repo; a README, licence, `.gitignore` or `.gitattributes` (what a host adds to a new repo) doesn't count.
@@ -187,9 +188,9 @@ A run:
    and commits only if `git status` shows changes. The message counts task files: `Back up board: 2 tasks changed, 1 added`.
 6. Pushes when the branch is ahead of its upstream (or has none yet).
 
-The machine's own `git` does the work, so pushing uses the credentials it already has (Git Credential
-Manager, SSH keys) and the board stores no token. `GIT_TERMINAL_PROMPT=0` makes a missing credential fail
-instead of hanging. When the machine has no git identity, commits use the app's name. A failed run or push is
+git runs with the deploy key and nothing else of the computer's git setup (`deployKey.ts`), so the computer's own git
+logins are never used. `GIT_TERMINAL_PROMPT=0` makes a missing credential fail instead of hanging. When git has no
+identity, commits use the app's name. A failed run or push is
 recorded as `lastError` in the status and retried next run; commits made while offline queue locally and go
 out with the next push.
 
@@ -198,55 +199,22 @@ The status (last run, last commit, last push, last error) is held in memory and 
 repo's machine folders (folder, owner, whether it is this board's, when a commit last touched it, as of the
 clone's last pull).
 
-Text settings saved on blur use `BlurInput`, which replaces its draft immediately when the saved
-value changes, even while focused. Setup, restore and live updates therefore appear without a reload,
-and blurring an unchanged field does not save an older value over them. Ordinary typing is preserved
-until the saved value changes.
 
-A [cloud server](cortex.md#backup-to-a-github-repository) runs the same backup with a deploy key instead of the machine's
-logins, keeps the clone in its data dir, and has a setup of its own.
+### The setup for a folder of the user's own
 
-### Guided setup
+A board on a computer once set up its backup in a folder the user chose, with any remote, signed in with the
+computer's own git logins, through a guided dialog. That dialog and the section's Clear and Reset rows were removed in
+#401 with the board role. The routes are still there (`apps/server/src/integrations/backupSetup.ts`), and Cortex
+refuses the two that need the computer's sign-in to GitHub:
 
-Settings → Board → Data shows **Set up backup** while no folder is set, and a **Local only: commits aren't
-pushed** row with **Connect GitHub** while no remote is (`backupState` in `backupSetup.logic.ts`); runs without a
-remote only ever committed locally, and nothing used to say so. Both open `BackupSetupDialog`: folder → remote →
-first backup. The server side is `apps/server/src/integrations/backupSetup.ts`:
+- `GET /api/backup/setup-info`: the git host's CLI (gh) and whether it is signed in, the default folder
+  `<data dir>/backup`, the current folder, remote and machine name, the repo name to offer (`<product id>-backup`), and
+  the remote another board of the server uses (`otherBoardsRemote`).
+- `POST /api/backup/github-repo` (`gh repo create <name> --private`) and `POST /api/backup/check-remote`
+  (`git ls-remote`): refused on Cortex with "backs up with a deploy key" (`usesDeployKey` in `integrations/cortex.ts`).
 
-- `GET /api/backup/setup-info`: `host` (`{kind, available, signedIn, login}`): the git host's CLI (gh) installed and
-  signed in to its main site, github.com (re-checked on each call, so a `gh auth login` made with the dialog open
-  shows up after "Check gh again"). The dialog words its hints from the kind's definition
-  (`packages/contracts/src/gitHosts.ts`: the CLI's name, login command and site). Then the default folder
-  `<data dir>/backup`, the current folder, remote and machine name, and the repo name to offer
-  (`<product id>-backup`).
-- `POST /api/backup/github-repo` asks the host to make the repo (`GitHost.createRepo`; GitHub's runs
-  `gh repo create <name> --private` in `githubHost.ts`) and returns the clone URL: SSH when gh's
-  `git_protocol` is `ssh`, else HTTPS, which `gh auth setup-git` signs git in for. A name the account already has
-  is a `CONFLICT` that says to use it as an existing repo.
-- `POST /api/backup/check-remote` runs `git ls-remote` in a scratch folder: reachable, `auth_failed`, `not_found`
-  (GitHub's answer for a private repo the account can't see, too) or `error`. A repo with branches is cloned with
-  `--depth 1` to say whether it is empty (only a README and the like), a backup (with its machine folders, so the
-  dialog can refuse a name another machine has) or something else, which the run would refuse.
-
-The last step saves the folder, remote and machine name, turns backup on and calls `POST /api/backup/run`,
-showing the commit, the push or the error. gh and git keep the credentials; the board stores none.
-
-#### Clearing and resetting
-
-Both are web-only: `PATCH /api/settings` already takes the nulls (`CLEAR_BACKUP_FOLDER` and
-`RESET_BACKUP_SETTINGS` in `backupSetup.logic.ts`), each behind a `ConfirmDialog`.
-
-- **Clear** (beside **Change**, only with a folder) sends `backupEnabled: false, backupDir: null`. Backup can't run
-  without a folder, so it goes off too; the remote and machine name stay.
-- **Reset…** (the last row, shown while anything is set: `canResetBackup`) sends `backupEnabled: false` and null for
-  `backupDir`, `backupRemote` and `machineName`, so the name follows the host name again. It stays reachable after
-  **Clear**, which leaves a remote or custom name behind. The section is `unconfigured` again and **Set up backup**
-  reruns the dialog.
-- Nothing on disk or on the remote is touched, and the dialogs say so: the folder, its backups and the take-over
-  adoption file in its `.git` stay. Setting the same folder up again therefore picks up where it was; under the old
-  machine name the folder's `instanceId` is still this board's, so it is accepted without a take-over.
-- Without a folder the scheduler's `tick` skips, **Back up now** is disabled and the Last backup row says "No backup
-  folder is set." instead of the previous run's error.
+`PATCH /api/settings` still takes `backupDir: null` and the other backup settings, though Cortex's clone ignores
+`backupDir`.
 
 ### Machine folders
 
@@ -258,13 +226,16 @@ laptop/          one machine's dump, laid out as above (manifest.json, tasks/, e
 desktop/
 ```
 
-- **Identity.** Each board has an `instanceId`: a random uuid in `<data dir>/instance-id`
-  (`apps/server/src/instance.ts`), made on first start by writing a temp file and hard-linking it into place, so
-  two processes starting at once agree on one id. It is not a setting, so it is never part of a dump and a restore
-  doesn't change it: a board restored onto a new machine is a new machine. The folder's `manifest.json` records
+- **Identity.** Each board has an `instanceId`: a random uuid kept in its database as the `instanceId` setting
+  (`instanceIdIn` in `context.ts`), first taken from `<data dir>/instance-id` (`apps/server/src/instance.ts`, made by
+  writing a temp file and hard-linking it into place, so two processes starting at once agree on one id). A board that
+  comes back from the bucket on an empty volume is then still the same board. It isn't on the allow-list, so it is
+  never part of a dump and a restore keeps the one the database has: a board restored onto a new server is a new
+  machine. The folder's `manifest.json` records
   the `instanceId` and `machineName` that wrote it, which is how a folder's owner is known.
-- **The name** is the `machineName` setting, machine-only like the rest of the backup settings. Unset, it is the
-  host name made folder-safe (`machineNameFrom`), and the first backup saves it as the setting, because some host
+- **The name** is the `machineName` setting, machine-only like the rest of the backup settings. The setup connects
+  with the name it is given, `cortex` unless another is typed (`CLOUD_MACHINE_NAME`, since a container's host name is
+  random). Unset, it is the host name made folder-safe (`machineNameFrom`), and the first backup saves it as the setting, because some host
   names change with the network (macOS) and each change would move the folder. It must be letters, digits, `.`,
   `_` or `-`, starting with a letter or digit; not `tasks`, `events`, `attachments`, `backup.json` or
   `manifest.json`; and not a name Windows can't use as a folder (`con`, `nul`, `com1`, ..., or a trailing dot), so
@@ -337,11 +308,11 @@ from; running tasks on another machine is #12.
   folder: that is Restore) and its `machine.json`, and returns its tasks (`onBoard`: `no`, `here`, or `archived` for
   an archived copy here) and its projects, each matched to one here (`matchProjects`): the same project id (a board
   restored from this one shares them), then the same repo, then the same title. `machine.json` is written by each
-  run beside the dump: its projects' origins (`git remote get-url origin` in each `workspaceRoot` that exists, else the
-  project's stored `repository`; `normalizeRemote`d so SSH and HTTPS forms match) and `busyTaskIds`, tasks with a queued or running Sail run
-  or a running agent session, and tasks a connected machine holds (a move of one is refused like any busy task's:
-  the machine orders its changes; a move that arrives anyway ends the hold), with `heldBy` naming each one's machine
-  so the refusal says where to take it back. Neither is in the dump (runs and link snapshots aren't backed up), which is why the
+  run beside the dump: its projects' origins (the project's stored `repository`, or `git remote get-url origin` in a
+  project folder on the server's computer, which Cortex's projects don't have; `normalizeRemote`d so SSH and HTTPS
+  forms match) and `busyTaskIds`, tasks with a queued or running Sail run or a running agent session, and tasks that
+  run on a connected machine (a move of one is refused like any busy task's; a move that arrives anyway ends the
+  hold), with `heldBy` naming each one's machine so the refusal says where to take it back. Neither is in the dump (runs and link snapshots aren't backed up), which is why the
   file exists; it is not part of `BoardDump`.
 - **Import.** `POST /api/backup/import-tasks` (`machine`, `taskIds`, `mode`, `projectMap`) runs
   `backup.importTasks`, each task in its own write (epics first, so a task picked with its epic goes back into it):
@@ -397,7 +368,8 @@ from; running tasks on another machine is #12.
 - **Restore through the dump's schema version** rather than mapping old rows onto the current schema in
   code. The migrations already know how to move data forward, including the data fixes some of them make.
 - **Allow-list for settings.** "Everything except secrets" leaks the next secret someone adds.
-- **Use the system git.** No credentials to store, and it works with whatever git sign-in you already use.
+- **git with a deploy key.** The key opens one repository and nothing else, and the server needs no sign-in to GitHub
+  for it ([Cortex](cortex.md#backup-to-a-github-repository)).
 - **One repo, a folder per machine** rather than a repo per machine or one shared dump. Machines don't share a
   board (each has its own database), so their dumps can't be merged; folders keep them side by side, and each
   machine only ever writing its own folder means the existing `pull --rebase` never meets a conflict.
@@ -406,10 +378,11 @@ from; running tasks on another machine is #12.
 - **The dump format stays at 1.** A machine folder holds the same dump as before; the manifest's new keys are
   optional and older versions ignore them, so bumping `BACKUP_FORMAT_VERSION` would only make older versions
   refuse dumps they read correctly. The repo layout has its own `repoFormat` in `backup.json`.
-- **The instance id is a file, not a setting.** Settings travel in backups and restores; an identity that
-  did would let a restored board claim the folder of the machine it came from.
+- **The instance id is never exported.** Exported settings travel in backups and restores; an identity that did
+  would let a restored board claim the folder of the machine it came from. It is kept in the database, so it comes
+  back with the database from the bucket but not with a dump.
 - **Point it at a private repo.** Anything an agent pastes into a note stays in git history for good. The
-  settings row says so.
+  setup dialog says so.
 
 - **Moves are applied by the machine that loses the task.** Each machine only writes its own folder, so the
   importing machine can't archive anything on the source; it records the move where the source reads it. A move
@@ -435,7 +408,7 @@ together: rows without their cursors would be read again and counted twice. See 
 | Sync the data dir with OneDrive             | Copies WAL files independently, locks files, makes conflict copies                     |
 | `VACUUM INTO` a backup `.db` and commit it  | Consistent, but binary: no diffs, a large blob per commit, no single-task restore      |
 | One big JSON file                           | Every change rewrites one huge file; diffs are noisy and restoring one task is harder |
-| Store a GitHub token and push over the API  | A secret to keep; the system git already has working credentials                       |
+| Store a GitHub token and push over the API  | A token opens more than the one repository; a deploy key opens only it                 |
 
 ## Code map
 
@@ -453,8 +426,9 @@ together: rows without their cursors would be read again and counted twice. See 
 | `apps/server/src/backupCli.ts`                    | `pnpm backup export / import / restore-task`                         |
 | `apps/server/src/serverFile.ts`                   | `server.json` in the data dir, so the CLI can tell a server is up    |
 | `apps/server/src/db/database.ts`                  | `migrate(db, upTo)` and `schemaVersion`                              |
-| `apps/server/src/integrations/backupSetup.ts`     | Guided setup: setup info, making the repo on the git host, checking a remote |
-| `apps/web/src/components/settings/BackupSection.tsx` | The Settings → Board → Data section                                     |
+| `apps/server/src/integrations/backupSetup.ts`     | Setup info, making the repo on the git host, checking a remote (the last two refused on Cortex) |
+| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts` | Signing in with a deploy key ([Cortex](cortex.md#backup-to-a-github-repository)) |
+| `apps/web/src/components/settings/CloudBackupSection.tsx`, `backupRows.tsx` | The Settings → Board → Data → Backup section: the repository, interval, Back up now, Restore and Move tasks |
 | `apps/web/src/components/settings/RestoreDialog.tsx` | The Restore dialog: machine and commit, tasks or the whole board        |
 | `apps/web/src/components/settings/MoveTasksDialog.tsx` | Moving or copying tasks from another machine; its rules in `moveTasks.logic.ts` |
-| `apps/web/src/components/settings/BackupSetupDialog.tsx` | The setup dialog; its wording and checks are in `backupSetup.logic.ts` |
+| `apps/web/src/components/settings/CloudBackupDialog.tsx` | Connecting a repository with a deploy key; `cloudBackup.logic.ts` |

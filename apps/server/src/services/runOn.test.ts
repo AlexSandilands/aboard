@@ -118,7 +118,7 @@ describe("where a task runs, in get_task", () => {
   it("says where a task that is back from its machine ran", () => {
     const { s, task } = setup();
     const back = { ...s.tasks.detail(task.id), ranOn: { machineId: "m", machineName: "engine", prefix: "E" } };
-    expect(renderTaskDetail(back, undefined)).toContain("Ran on: engine (the machine that last held this task");
+    expect(renderTaskDetail(back, undefined)).toContain("Ran on: engine (the machine this task last ran on");
     expect(renderTaskDetail(s.tasks.detail(task.id), undefined)).not.toContain("Ran on:");
   });
 });

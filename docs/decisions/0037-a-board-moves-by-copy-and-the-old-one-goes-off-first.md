@@ -4,7 +4,12 @@ Status: Accepted. Amended by [0043](0043-a-whole-server-moves-by-copy-and-the-ol
 Cortex moves to another one by one copy, with its devices and machines, and the old copy stays a week. Amended below
 for migrating every board of an old board server into Cortex (#399); that amendment is superseded by
 [0045](0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md): Cortex reads the old folder, or a board
-file, instead.
+file, instead. Retired in part with the board role in #401: what a move is, who allows it (`/auth/move` and the move key),
+the order of a move each way, what happens when an answer is lost, what fits the other server, and the #399 amendment are
+gone; old boards come in by 0045. What still holds, in moving a whole Cortex ([0043](0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)) and in 0045: an archived
+board is read-only and says where it went, the last one that runs included; a board is built apart and comes on the
+list in one step; a copy goes in parts of at most 4 MB, each image checked by its SHA-256; and tasks brought from an
+old board count as approved (`how: "moved"`).
 
 Amends [0025](0025-cortex-cloud-server.md) (a cloud server restores only its own backups),
 [0030](0030-the-owner-approves-what-others-add.md) (a task brought from another board keeps no approval) and

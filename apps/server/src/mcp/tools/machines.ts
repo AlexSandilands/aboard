@@ -55,7 +55,7 @@ export const registerMachineTools: ToolRegistrar = (server, tc) => {
         const machines = ctx.integrations.fleet.list().machines;
         if (machines.length === 0) {
           return textResult(
-            "No machine is connected, and this board runs in the cloud, so nothing can run a task yet. The user connects one in Settings, Fleet.",
+            "No machine is connected, and this board runs nothing itself, so nothing can run a task yet. The user connects one in Settings, Fleet.",
           );
         }
         const lines = machines.map((machine) => {

@@ -35,9 +35,9 @@ other side, no key and no old copy to turn off.
 
 `<id>-server old-boards` prints what the folder has, as the section shows it.
 
-The folder is `BOARD_HOME`, else `~/.<id>`. The desktop app's and the background service's Cortex on this computer
-(`localCortexEnv`) pass the old board's `HOME` as `BOARD_HOME`; the sandbox passes its own folder, so a sandbox never
-reads the real one. A Cortex reads no folder of its own (`BOARD_HOME` is its `HOME`).
+The folder is `BOARD_HOME`, else `~/.<id>`. This computer's Cortex (`<id>-server --cortex`, the desktop app's and the
+background service's, `localCortexEnv`) passes the old board's `HOME` as `BOARD_HOME`; the sandbox passes a folder of
+its own, so a sandbox never reads the real one. A Cortex reads no folder of its own (`BOARD_HOME` is its `HOME`).
 
 ### Reading the folder
 

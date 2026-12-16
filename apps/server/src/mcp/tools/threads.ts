@@ -81,7 +81,7 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx }) =>
             `${taskLabel(task)} is blocked by ${by}, which aren't Done yet. Start it once they are.`,
           );
         }
-        // T3 Code runs on the user's computer, which this server isn't.
+        // T3 Code runs on one of the user's machines, which Cortex isn't.
         throw new AppError("VALIDATION", `${T3_UNAVAILABLE}. ${fallback(ref)}`);
       }),
   );

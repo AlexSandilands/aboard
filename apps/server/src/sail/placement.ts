@@ -57,7 +57,7 @@ export interface Placement {
   countsOn?(candidate: Candidate, automation: Automation): string | null;
   /**
    * Whether starting this task here only hands it to the machine it is set to run on, whose own Sail then
-   * starts it (fleet.md#handing-over-at-start). Such a start runs no agent here. A board's only.
+   * starts it (fleet.md#choosing-the-machine). Such a start runs no agent here. A board's only.
    */
   handsOver?(taskId: string): boolean;
   /**

@@ -11,7 +11,7 @@ Amends [0015](0015-machine-api-auth.md), which stays the rule for every runner a
 ## Context
 
 A laptop with its own board may also be the machine another board runs tasks on (epic #178,
-[remote machines](../features/fleet.md#a-board-that-is-also-a-runner)). Installing a second program there
+[remote machines](../features/fleet.md#a-board-that-was-also-a-runner)). Installing a second program there
 for the runner role would mean a second updater, a second service and a second set of logins for one machine the
 user already runs the app on. One install has to play both roles.
 

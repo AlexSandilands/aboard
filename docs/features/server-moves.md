@@ -42,7 +42,7 @@ once a second one has joined. A single board doesn't move between servers any mo
 ### Refusals
 
 For every board at once (`moveRefusals` in `serverMoves/checks.ts`): anything running (agent sessions, Sail runs,
-reviews, imports), a task a machine holds, a project move under way. A server move runs
+reviews, imports), a task that runs on a machine (`task_holds`), a project move under way. A server move runs
 alone: none of the others starts while it does. A target is refused when it isn't empty (an installed Cortex with tasks,
 projects beyond General, or machines), can't be reached, speaks another protocol, or is older than this server's
 schemas; a machine is refused outside the background service or with a Cortex already running on its data.
@@ -108,7 +108,7 @@ again on the old copy (`backFrom`).
 ## Decisions
 
 - **The section is the server's, beside Boards.** Every board is archived while the server moves, and the section's
-  Finish and Roll back have to work there; it is shown only on Cortex.
+  Finish and Roll back have to work there.
 - **Machines are told before a rolled-back host archives its boards.** Archiving the last board closes the connections
   they would be told over.
 - **A rolled-back host keeps taking machines for a week, to send them back.** A machine that followed the server there

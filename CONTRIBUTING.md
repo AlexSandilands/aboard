@@ -68,7 +68,9 @@ The sandbox's pollers are off, so what the GitHub poller and Sail would do goes 
 pretend Sail runs, through the same service calls the poller and the engine make. Starting a
 session is stubbed too: the director points the terminal at `true {command}` and the Claude Code CLI path
 at a script that only answers `--version`, so nothing real is launched. The storefront project points at
-a throwaway repo in `/tmp/demo`, so no real path shows.
+a throwaway repo in `/tmp/demo`, so no real path shows. The director still sets these up as it did for the board
+server from before Cortex, where sessions and folders were the server's own; on Cortex they are its runner's, and
+bringing the recording in line with that is a follow-up.
 
 ## Checks
 

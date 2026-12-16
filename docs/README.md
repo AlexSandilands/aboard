@@ -9,7 +9,7 @@ files under each app.
 | Doc                                      | Holds                                                                                  | Write or update it when                                                                  |
 | ---------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `guide/<name>.md`                        | How to use one part of the board, for users: what it does and how to set it up         | What a user sees or has to do changes. Keep the detail of how it works in the feature doc   |
-| [architecture.md](architecture.md)       | The system overview: packages, how a request flows, data model, guard, data dir        | A package, a cross-cutting flow, a table or an env var changes                           |
+| [architecture.md](architecture.md)       | The system overview: packages, roles, how a request flows, data model, guards, data dirs | A package, a cross-cutting flow, a table or an env var changes                           |
 | `features/<name>.md`                     | How one feature works, the decisions behind it, the alternatives turned down, its code | You add a feature, or change how one behaves                                             |
 | `decisions/NNNN-title.md`                | One cross-cutting decision (an ADR): context, decision, consequences                   | A choice constrains code beyond one feature. Never rewrite one; supersede it with a new one |
 | `reference/<name>.md`                    | Lookup material that isn't about our behaviour, such as where the styles come from     | The source it describes changes                                                          |
@@ -51,11 +51,11 @@ files under each app.
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
 - [Connecting an assistant app](guide/connect-an-app.md): adding a board in the cloud to Claude, ChatGPT or another app you talk to
 - [Local review](guide/local-review.md): turning on the review loop
-- [Your Fleet](guide/fleet.md): running tasks on other machines, adding a machine over SSH or by a pairing code, logins, routes, updates
+- [Your Fleet](guide/fleet.md): running tasks on other machines, joining a machine with a code, logins, updates
 - [Hosting a board in the cloud](guide/hosting.md): Cortex on Railway or any machine with Docker, sign-in, machines, Sail, backups, upgrading
 - [Sail](guide/sail.md): switching automations on, reviewing PRs, limits, pausing
 - [T3 Code](guide/t3-code.md): thread links, pairing, starting threads
-- [Configuration](guide/configuration.md): data folder, ports, access token, the desktop tray
+- [Configuration](guide/configuration.md): data folders, ports, the desktop tray
 - [Notifications](guide/notifications.md): the inbox, pop-ups, taskbar badge and what you're told about
 - [Stats](guide/stats.md): the weekly charts of work, reviews, PRs and Sail
 
@@ -84,8 +84,8 @@ files under each app.
 - [Local review](features/local-review.md): the review loop before a PR
 - [Desktop app](features/desktop.md): the Electron shell
 - [Releases](features/releases.md): cutting a release (by hand or with the release skill), the release notes format the desktop app reads, the installers and the pacman repo CI builds for it
-- [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, and held tasks: working copies, the change log, replay and machine-prefixed numbers
-- [Cortex](features/cortex.md): the board as a cloud server: the cortex role, sign-in and devices, its image and Railway setup, what needs a runner there, approving tasks, work without a task, automations agents write, projects by repository address
+- [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, joining and the connection, and tasks on a machine: hand-over, taking back, machine-prefixed numbers
+- [Cortex](features/cortex.md): the board's server, on this computer or in the cloud: the cortex role, `local` sign-in and this computer's runner, sign-in and devices, its image and Railway setup, what needs a runner there, approving tasks, work without a task, automations agents write, projects by repository address
 - [GitHub setup](features/github-setup.md): the rulesets on `main` and release tags, repo options, Dependabot, applying them
 - [Notifications](features/notifications.md): the attention inbox, OS pop-ups, badges
 - [Rich Markdown editor](features/rich-editor.md): editing descriptions and notes as rich text, stored as exact Markdown

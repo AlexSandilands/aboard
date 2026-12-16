@@ -890,7 +890,7 @@ export { RETRIED_PREFIX, isRetried, unretiredKey };
 /**
  * A board's Start planned run that handed its task to a machine running Sail itself takes this key
  * (`handover:<task>:<runId>`) in place of its `start:` one, so the machine's own run of the start has that key to
- * itself and nothing retires either (fleet.md#handing-over-at-start). It started no agent, and has no Retry:
+ * itself and nothing retires either (fleet.md#choosing-the-machine). It started no agent, and has no Retry:
  * the machine starts the task.
  */
 export const HANDOVER_KEY_PREFIX = "handover:";

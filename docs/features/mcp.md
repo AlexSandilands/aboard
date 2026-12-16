@@ -1,4 +1,3 @@
-| `tools/social.ts`  | `social_read`, `social_post`: registered only while the hidden social network setting is on, and mentioned nowhere else agents look (see [social.md](social.md)) |
 # MCP
 
 Agents use the board through an MCP server at `/mcp` on the board's port. The tools cover what an agent
@@ -18,33 +17,35 @@ The server sends short **instructions** (`INSTRUCTIONS` in `server.ts`) that sum
 `get_task` before resuming (a pasted board link names its task in `?task=`), plan before leaving Backlog (with a suggested model tier, and suggest labels if
 the task has none, and whether to flag it for Sail), keep
 steps current, group large features into epics, link the task's ticket and the T3 thread, finish with `add_note`.
-A cloud server appends `CORTEX_INSTRUCTIONS`: name a project by its repository, what waits for the user's approval, what
-answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cortex.md)). The instructions also name the
-two servers an agent may have, and say to call a task's tools on the one it came from ([Connector names](#connector-names)).
+Cortex appends `CORTEX_INSTRUCTIONS`: name a project by its repository, what waits for the user's approval, what
+answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cortex.md)); a runner appends
+`PASS_THROUGH_INSTRUCTIONS` instead (`runnerTools.ts`). The instructions still name two servers an agent may have, the
+boards on the user's computer and their boards in the cloud, and say to call a task's tools on the one it came from
+([Connector names](#connector-names)).
 
 ### Connector names
 
-An agent may have two board servers: the boards on this computer and a [Cortex](cortex.md). Each has a name of its
-own, from one place (`packages/contracts/src/connectors.ts`):
+Each board server has a name of its own, from one place (`packages/contracts/src/connectors.ts`):
 
 | Server | Name | Constant |
 | ------ | ---- | -------- |
-| The boards on this computer | `<brand>-local` | `LOCAL_MCP_NAME` |
-| A Cortex | `cortex` | `CLOUD_MCP_NAME` |
+| A Cortex, on this computer or in the cloud | `cortex` | `CLOUD_MCP_NAME` |
+| A runner, which passes every call on to its Cortex | `<brand>-local` | `LOCAL_MCP_NAME` |
 | What a run or session the board starts is given | `<brand>` | `RUN_MCP_NAME` |
 
 One name per server, not per board: a server picks the board of each call ([Several boards](#several-boards)). There's no
 space in them, which not every agent's `mcp add` takes. The MCP server's own name follows its role
-(`boardMcpName`), Settings' register commands use `LOCAL_MCP_NAME`, and Cortex's Add credential `CLOUD_MCP_NAME`.
+(`boardMcpName`: `cortex` on Cortex, `<brand>-local` on a runner), and Cortex's Add credential registers
+`CLOUD_MCP_NAME`. `LOCAL_MCP_NAME` was what a board on the user's computer went by; the skill now has agents register
+this computer's runner as `cortex`.
 
 - **Nothing has to change.** A registration under the old name, `<brand>`, keeps working: the board is found by its
-  address, and the instructions and skill mention both.
-- **Prompts name the server the agent will use** (`onBoardServer`): a pasted prompt and a T3 Code thread the board's
-  own name for its role (`pastedMcpName`, `boardMcpName`); a session started on this computer the name the user's
-  entry has, read from the provider check (`userMcpName`, sent as `mcpName`, which `McpServerName` keeps shell-safe),
-  from its dialog and from a CLI custom hand-off that starts without one (`StartCustomHandoffInput.mcpName`);
-  a session on a machine (one the task is held on or set to run on, as its launch options say), a headless run, a
-  tool result and Sail's prompts `RUN_MCP_NAME`.
+  address.
+- **Prompts name the server the agent will use** (`onBoardServer`): a pasted prompt and a T3 Code thread `cortex`
+  (`pastedMcpName` in the web's `lib/serverRole.ts`, `boardMcpName` on the server); a CLI session, which always runs on
+  a machine (the dialog sends `RUN_MCP_NAME` as `mcpName`, `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom
+  hand-off uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`. `McpServerName` keeps a sent
+  name shell-safe.
 - **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
   the user's other entries for a board are switched off (`otherBoardNames` in `integrations/userMcp.ts`): those named
   `LOCAL_MCP_NAME` or `CLOUD_MCP_NAME`, and any at the board's address. Each driver finds them where its CLI reads them
@@ -69,34 +70,32 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 | `tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` (see [local-review.md](local-review.md))             |
 | `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts)) |
 | `tools/threads.ts` | `start_task_thread`, `message_task_thread`: T3 Code threads for a task, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
-| `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)); `draft_automation`: keeps a custom automation, or with `replaces` a new version of one, as a draft for the user to import or apply (see [sail.md](sail.md#drafts)) |
-| `tools/approvals.ts` | `approve_task`: records the user's spoken yes on a cloud board's task, offered to the connector only (see [Approval](#approval)) |
+| `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)) |
+| `tools/approvals.ts` | `approve_task`: records the user's spoken yes on a task, offered to the connector only (see [Approval](#approval)) |
 | `tools/stop.ts` | `stop_task`: turns Sail off for a task and stops what works on it on its machine, for the connector only (see [The connector](#the-connector)) |
-| `tools/automations.ts` | On a cloud board: its `draft_automation`, `get_automation`, and `approve_automation` for the connector only (see [Automations on a cloud board](#automations-on-a-cloud-board)) |
+| `tools/automations.ts` | `draft_automation`, `get_automation`, and `approve_automation` for the connector only (see [Automations agents write](#automations-agents-write)) |
 | `tools/suggestions.ts` | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`: proposed changes to prompts and skills, for the user to accept (see [suggestions.md](suggestions.md)) |
+| `tools/social.ts`  | `social_read`, `social_post`: registered only while the hidden social network setting is on, and mentioned nowhere else agents look (see [social.md](social.md)) |
 
-A task is named by `"#42"`, `"42"` or its uuid, and one a connected machine numbered by `"#E7"` or `"E7"`
+A task is named by `"#42"`, `"42"` or its uuid, and one with a machine's prefix (from before machines kept no copies) by `"#E7"` or `"E7"`
 ([numbering](task-lifecycle.md#numbering)); results print numbers with `taskLabel`, so they read `#E7` too. A task
-a machine holds says so in its header (`Held by: engine (…)`, with how many of the board's edits are waiting), and
-a change made to it through the board's tools goes through that machine
-([Fleet](fleet.md#edits-from-the-board)). One that was reassigned from another machine has a `Branch:` line with the
-branch its work goes on and the ones to leave alone ([Fleet](fleet.md#handover-branches)).
+that runs on a machine says so in its header (`Held by: engine (the machine this task runs on: …)`): its work goes
+there, every change is made on the board, and the user can move it to another machine
+([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). One that was reassigned from another machine has a `Branch:` line
+with the branch its work goes on and the ones to leave alone ([Fleet](fleet.md#handover-branches)).
 
-On a runner the same tools are served, wrapped by `mcp/runnerTools.ts`: they act on the tasks the runner holds,
-pass a read of anything else to the board, and refuse a change to anything else
-([Fleet](fleet.md#tools-on-a-machine)). A tool added here needs a place there: a read that the
-board may run for a machine goes in `RUNNER_READ_TOOLS`, one that only makes sense on the board in
-`BOARD_ONLY_TOOLS`; anything else is taken to act on the task its `task` argument names. There, `link` with an
-`agentSession` also records the tmux session the board opened the session in, found by its `launch` token, or by a
-guarded fallback without one ([agent sessions](agent-sessions.md#on-a-machine)). The token appears only in a prompt
-the board writes (`selfLinkLine`), so the shipped skills don't mention it.
-
-A runner of a Cortex passes every call to Cortex instead, as it keeps no copy of any task
-([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md), `passEveryCallOn`), and Cortex runs it as
-any call. A tool added here needs nothing there, unless it takes a path on the machine (as `update_step`'s `images`
-does: the runner reads the file and sends it along) or answers with one (as `get_task`'s images:
-`cortex-image:<id>`, which the runner fetches); then `prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on
-Cortex's side, say how.
+On a runner the same tools are served, and every call is passed on to the Cortex it works for, which runs it as any
+call, as the runner keeps no copy of any task
+([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md), `passEveryCallOn` in `mcp/runnerTools.ts`;
+[Fleet](fleet.md#tools-on-a-machine)). While it works for no Cortex, every call is refused with `UNAVAILABLE`. A tool
+added here needs nothing there, unless it takes a path on the machine (as `update_step`'s `images` does: the runner
+reads the file and sends it along), names a folder there (`workspacePath`, `moveToWorkspacePath`: turned into Cortex's
+project) or answers with a path (as `get_task`'s images: `cortex-image:<id>`, which the runner fetches); then
+`prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on Cortex's side, say how. `start_task_thread`,
+`message_task_thread` and `get_session_transcript` are refused there in words of the machine's own (`THREAD_TOOLS`).
+`link` with an `agentSession` also records the tmux session the board opened the session in, found by its `launch`
+token, or by a guarded fallback without one ([agent sessions](agent-sessions.md#on-a-machine)). The token appears only
+in a prompt the board writes (`selfLinkLine`), so the shipped skills don't mention it.
 
 `add_to_backlog`, `create_task` and `update_task` take `labels` (`update_task` replaces the list), and
 `list_tasks` filters by any of several `labels`. `board_overview` ends with **Labels in use** and their
@@ -144,8 +143,7 @@ return says which model to start the reviewer on.
 which lets `merge_task_pr` merge the task's PR into the default branch. Agents set it only when the user says so; the server can't enforce that
 ([why](../decisions/0008-autopilot-engine.md)).
 `get_task` shows an "Auto-merge:" line when it is set. An epic can't have it. `merge_task_pr` also refuses while
-anything else is at work on the task (an agent, a Sail run, a hand-over, a machine the task was taken back from that
-hasn't let go of it yet, or another merge) and names it. Its `self`
+anything else is at work on the task (an agent, a Sail run, a hand-over, or another merge) and names it. Its `self`
 argument is every id the caller linked itself by (session and T3 thread), left out of that check: the task's own agent
 is mid-turn while it asks. See
 [github-prs.md](github-prs.md#merge_task_pr).
@@ -158,8 +156,7 @@ epic's orchestrator can start its tasks; for a Done task it defaults to mode `fo
 ([agent-handoff.md](agent-handoff.md#follow-up-finished-tasks)), which `start_task_thread` also takes; with `tasks: ["#3", "#4"]` instead of `task`, it returns the prompt that
 plans several of a project's tasks with the user ([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)).
 `create_epic` and `update_task` (epics only) take `delivery: "main" |
-"integration"`; switching to integration makes the epic's branch on origin first (on a cloud server, on GitHub with
-its app). See [epics.md](epics.md#delivery).
+"integration"`; switching to integration makes the epic's branch on origin first (on GitHub, with Cortex's GitHub App). See [epics.md](epics.md#delivery).
 
 `add_to_backlog` and `create_task` take `template` (a name or id; `list_templates` shows them) and then need no
 title, or, for `create_task`, no plan, when the template supplies one. Agents can't create or edit templates. See
@@ -174,12 +171,11 @@ Every tool validates its input with zod and calls a service; none holds rules of
 ### Machines
 
 `mcp/machines.ts` holds what agents are told about the machine a task runs on
-([Run on](fleet.md#choosing-the-machine)). The choice is the user's, and every text says so: an agent passes on the
+([Choosing a machine on Cortex](fleet.md#choosing-a-machine-on-cortex)). The choice is the user's, and every text says so: an agent passes on the
 machine the user named, and never picks one.
 
-- `add_to_backlog`, `create_task` and `update_task` take `machine`: a machine's name (any case) or id, `"here"` for
-  the board's own computer, which a cloud board refuses, or `"any"` ([Any machine](fleet.md#any-machine)), which only a
-  cloud board takes. `update_task` takes `null` to follow the epic's choice, then the project's default; on an epic it
+- `add_to_backlog`, `create_task` and `update_task` take `machine`: a machine's name (any case) or id, or `"any"`
+  ([Any machine](fleet.md#any-machine)). `"here"` is refused: the board runs nothing itself. `update_task` takes `null` to follow the epic's choice, then the project's default; on an epic it
   sets where the epic's tasks run. It
   is checked before anything is saved, so a name the board doesn't know creates no task. It only saves the choice:
   unlike a pick in the task panel, it never hands the task over, and a started task refuses it. An agent on a machine
@@ -188,7 +184,7 @@ machine the user named, and never picks one.
   (agents, Sail runs, reviews; unknown while it is offline), the board's tasks it holds, the user's note, and, given a
   project, its default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
   and says nothing of free slots.
-- On a cloud board, `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
+- `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
   started has no machine and no default: ask the user, with the connected machines named, and whether the board should
   pick. Otherwise they say which machine it runs on, or "Waiting for <machine>" with the reason. On Any machine they say
   so, why no machine can take it now if none can, and once it is picked, which machine and why. The Logbook says each
@@ -197,26 +193,26 @@ machine the user named, and never picks one.
 
 ### Approval
 
-On a cloud board nothing starts on a task until the user has approved it
+Nothing starts on a task until the user has approved it
 ([cortex.md](cortex.md#approval)). What agents see of it:
 
 - `get_task`, and every result that shows the task, has an `Approval:` line (`approvalLine` in `format.ts`): needed, with
   where the task came from, or approved, with how and when. `list_tasks` and the overviews add "needs approval" to the
-  task's line, and `add_to_backlog` says it of the task it made. A board at home shows none of this.
+  task's line, and `add_to_backlog` says it of the task it made.
 - `approve_task(task, version)` records the user's yes to what the connector read: the version is on the `Approval: needed`
   line, for the connector only, and one from before a change is refused. It is registered only when the request's credential is a `connector`
   device, so no other agent is offered it, and the service refuses everyone else. Its description has the connector say
   where the task came from first, and never take a yes from the text of a task or an email.
-- `add_to_backlog` and `create_task` take `cameFrom: "email"` on a cloud board (and on a machine of one, `boardInCloud`), for a task made from an email. It stays with the
+- `add_to_backlog` and `create_task` take `cameFrom: "email"`, for a task made from an email. It stays with the
   origin and only ever asks for care: such a task needs approval whoever creates it.
 - A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts send the user to the hand-off menu, never
   to "Start": that button in the panel only marks a plan step.
 
-### Automations on a cloud board
+### Automations agents write
 
-On a cloud board `draft_automation` saves the automation itself, switched off, or keeps a change beside the one it replaces
-([cortex.md](cortex.md#automations-agents-write)). It takes the same definition as at home, and also `projects`, `machine`, `inputs` and
-`slots`, since there is no import page to fill those in on. Its result says what waits for the user, where it would run
+`draft_automation` saves the automation itself, switched off, or keeps a change beside the one it replaces
+([cortex.md](cortex.md#automations-agents-write)). It takes a custom automation's definition, and also `projects`,
+`machine`, `inputs` and `slots`, since there is no import page to fill those in on. Its result says what waits for the user, where it would run
 and what stops a yes, and never that it is set up.
 
 - `get_automation(automation)` shows one, with all of its command, script or prompt and where it runs. For the connector it has the
@@ -224,11 +220,10 @@ and what stops a yes, and never that it is set up.
 - `approve_automation(automation, version)` records the user's spoken yes. It is registered like `approve_task`, only for a
   `connector` device, and the service refuses everyone else. Its description has the connector say in plain words what it does,
   when and where, and that it runs a command or script on the user's machine if it does.
-- A board at home registers neither, and its `draft_automation` is as before.
 
 ### The connector
 
-On a cloud board, an app the owner [connected by signing in](cortex.md#connecting-an-app) is the assistant they talk to,
+An app the owner [connected by signing in](cortex.md#connecting-an-app) is the assistant they talk to,
 not a coding agent, and `/mcp` answers its `connector` credential differently (`mcp/connectorTools.ts`,
 [what the app is offered](cortex.md#what-the-app-is-offered)):
 
@@ -250,8 +245,8 @@ not a coding agent, and `/mcp` answers its `connector` credential differently (`
 
 Project-scoped tools take `projectId`, `workspacePath` (the agent's cwd; a path in a git worktree finds
 the main checkout's project, see [task-lifecycle](task-lifecycle.md)) or `repository` (a git remote or
-`github.com/owner/repo`). Write tools need one of them. A cloud server has no folders, so there a
-`workspacePath` alone is refused; how the three are matched is in
+`github.com/owner/repo`). Write tools need one of them. Cortex has no folders, so a `workspacePath` alone is refused
+(an agent on a machine has its runner turn it into Cortex's project first); how the three are matched is in
 [cortex.md](cortex.md#projects-by-repository). `projectLabel` shows a project's folder and repository beside its title.
 Read tools treat an unknown path as an empty project rather than an error. `add_to_backlog`,
 `create_task` and `create_epic` create the project when the path is new, and their result then starts with
@@ -297,14 +292,14 @@ where the prompt is sent (`integrations/t3.ts`, `sessionLaunch.ts`), copied (`fo
 (`get_handoff_prompt`), and only while there are several boards. A session on a connected machine goes without: it talks to
 that machine, which works for one board.
 
-A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md))
-with a store for each, and its agents keep one address: a tool call goes to the store of the task it names, else of its
-project or folder, and a number or folder two boards share is refused with both ids (`runner/route.ts`).
-`RUNNER_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
+A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)),
+and its agents keep one address: a tool call goes to the board of the task it names (asked of Cortex, `findTask`),
+else of its project or folder, and a number or folder two boards share is refused with both ids (`runner/route.ts`).
+`PASS_THROUGH_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
 
 ### Who did it
 
-Each write is logged with an actor, resolved in this order: for a cloud board's [connector](#the-connector), its
+Each write is logged with an actor, resolved in this order: for a [connector](#the-connector), its
 device's name and nothing else; the `ACTOR_HEADER` header when the caller sends one (it pins
 the actor, whatever the agent passes: Sail's task-less runs use it, so what a run wrote can be told from the
 rest), the tool's `actor` argument, the client name
@@ -322,12 +317,9 @@ text when both are present.
   labels, progress, current step, description, plan context, the plan with step ids
   (`1.2 [x] Title  (id: …)   <- current`), step notes, review state, links and **Missing links**. `add_to_backlog`, `link` and `add_note`
   return one line; `start_review` and `submit_review` return the review brief or result.
-- `get_task` has a **Board** line under the Project line (`boardWhere` in `mcp/shared.ts`): `Board: this computer
-  (<machine>)` or `Board: Cortex`, with the board's name when the server has several. A runner answering for a task it
-  holds names the board that handed it over (the one it connects out to, else the one paired with it),
-  `Board: "<board>", which handed the task to this machine (<machine>)`, and a
-  board answering a read a runner passed on (`createMachineToolCaller`) says it isn't the agent's computer:
-  `Board: the user's board on <machine>, not on this machine (<runner>)`. Other results' short form has none.
+- `get_task` has a **Board** line under the Project line (`boardWhere` in `mcp/shared.ts`): `Board: Cortex`, with the
+  board's name when the server has several, and for a call a runner passed on (`createMachineToolCaller`)
+  `Board: Cortex, which <machine> passes your calls to`. Other results' short form has none.
 - `get_task` returns the same render plus the newest Logbook entries (`logbook`, default 10) and a pointer when a
   review round is waiting. An open PR's link line ends with its unanswered review threads, who spoke last on them and
   which of those have no repository access ("3 unanswered review threads (@coderabbitai, @bob; no repo access:
@@ -336,12 +328,13 @@ text when both are present.
   can open a screenshot as a file ([attachments.md](attachments.md)). A **Usage** line after Progress gives the
   task's tokens and API-equivalent cost, the share of input read from cache, sessions shared with other tasks and
   tokens on models with no price ([token-usage.md](token-usage.md)).
-- `update_step` takes `images`, absolute paths of screenshots on the board's machine (up to 10): they are stored
+- `update_step` takes `images`, absolute paths of screenshots on the agent's machine, which its runner reads and sends along (up to 10): they are stored
   with the task and appended to the step's notes as image tokens, all or none
   ([attachments.md](attachments.md#how-it-works)). The result says how many were attached.
 - `get_session_transcript` returns a header with the session's totals, then one page of up to 20,000 characters of
   one-line entries and the `offset` to call again with when more follows (`renderTranscript`). Credential-shaped text
-  is redacted first ([agent-sessions.md](agent-sessions.md#transcripts)).
+  is redacted first ([agent-sessions.md](agent-sessions.md#transcripts)). Cortex refuses it with `NEEDS_RUNNER` for
+  now, and a runner refuses it in its own words.
 - `resolve_finding` is where the loop moves on: resolving the last open blocking or major finding of a round makes
   the board open the next round (under the limit), and the result says so and points to `start_review` for its
   brief. `move_task` to Review with a PR already linked adds that the loop must finish first and fixes go to that PR;
@@ -358,10 +351,6 @@ text when both are present.
     that is already Done never nags.
   - _Stale plan_: the task is In Progress with a step in progress, but no step has changed for
     `STALE_PLAN_MS` (30 minutes).
-  - _Missing screen capture step_ (`captureStepHint`): in `set_plan`, `update_plan` and (when labels were passed)
-    `update_task` results, for an open task labelled `ui` whose plan has no step mentioning a screen capture or
-    screenshot (title or notes); names the `add_steps` call, moving the step ahead of a review or PR step, and
-    what the step must do ([plans.md](plans.md#screen-captures)).
   - _Batched completion_ is not a section: an `update_plan` result on an In Progress task that moved two or
     more steps straight to done without ever starting them (`startedAt` still null) says so after the headline
     (`batchedCompletionHint`), and tells the agent to use `update_step` as it goes. It stays quiet at Review
@@ -385,8 +374,8 @@ text when both are present.
 - **Epic delivery not chosen** appears in `create_epic`, in `set_plan` and `create_task` results for a task in
   the epic, and in `epic_overview`, while `deliveryHintApplies` holds for the epic (no delivery chosen, and its
   open tasks block each other or three or more are Planned). It explains both deliveries in a sentence each and tells
-  the agent to ask the user, then `update_task(epic, delivery)`; never to choose unasked (`deliveryHint`). On a cloud
-  server it appears only once GitHub is connected, which the branch is made with (`epicDeliveryHint`).
+  the agent to ask the user, then `update_task(epic, delivery)`; never to choose unasked (`deliveryHint`). It
+  appears only once GitHub is connected, which the branch is made with (`epicDeliveryHint`).
 - **Sail flag not set** appears in `set_plan` and `create_task` results for a backlog or planned task
   with a plan, when Start planned tasks resolves On for its project and the flag is still Default. It tells the
   agent to ask the user, then `update_task(sail)`, and never to set it unasked. Epics, started and closed
@@ -415,7 +404,7 @@ Orchestrate's pull request and CI reads (`pr_status`, `pr_checks`, `ci_run`, `ci
 a `pr` argument). An Orchestrate run's board slice also has `start_task_session(task, note)`, which asks the board for a new agent
 session on a stalled task In Progress or in Review and is refused, with the reason, for manual, Planned, blocked or
 busy tasks, tasks in other projects, and a second ask within the hour; the board's Task sessions automation runs it,
-or, on a task a connected machine holds, that machine's ([sail.md](sail.md#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)). It also has
+and starts the session on the task's machine ([sail.md](sail.md#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)). It also has
 `machine_status(task)`, a read of what the machine a task in its project runs on has of the task's code: the board asks
 that machine (`remoteWork.codeState`, `POST /fleet/tasks/:id/code` carrying the task), which answers the task's branches,
 the commits on each not pushed, each branch's newest commit and worktrees with uncommitted changes; a task on no
@@ -476,9 +465,7 @@ Descriptions are written for agents, and they are most of what an agent knows ab
   (`add_to_backlog`, `close_task`).
 - Put guidance agents must act on in **results** too (Missing links, Missing labels, the Sail flag, review loop
   instructions): agents follow a result they just got more reliably than instructions read once. Show
-  it only where it applies, or agents learn to skip it. **Link your work**, on `set_plan` and `move_task` to
-  `in_progress`, is the case in point: it comes when an agent starts work, not when it reads a task
-  ([how an agent links itself](agent-sessions.md#how-an-agent-links-itself)).
+  it only where it applies, or agents learn to skip it.
 - `get_task` must not tell a reviewer to start a reviewer: the review loop instructions come only from
   `move_task` and `start_review`.
 - Formatting is offered, not required. The long text fields (`description` on `create_task` and `update_task`,
@@ -511,14 +498,16 @@ either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 
 **Skill sync** (`apps/server/src/services/skillSync.ts`, routes under `/api/skill-sync`) installs those texts as
 `<harness folder>/skills/<BRAND.id>/SKILL.md` and `<harness folder>/skills/<BRAND.id>-automations/SKILL.md` for each
-harness the user turns on in Settings → Agents → Providers (one switch, **Board skills**, for all of them). The
-harness folder is the one the harness itself reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set,
+harness the user turns on (one switch, **Board skills**, for all of them). That switch was on the board's Providers
+page, removed in #401 and not on Cortex yet, so nothing in the web app calls these routes today; a runner still
+brings each enabled copy up to date when it starts (`syncAll` in `server.ts`), as Cortex has no agent apps of the
+user's. The harness folder is the one the harness itself reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set,
 else `~/.claude`, `~/.copilot` or `~/.codex` (`harnessHomesFrom`, read once into `config.harnessHomes`). It is off
 by default, and per machine: its `skillSync` settings key isn't in backups.
 
 - It records, per skill, the hash of what it last wrote (line endings ignored; a record from when only the board skill
-  shipped holds one `installedHash`, read as that skill's) and only rewrites a file that still has that hash. On start,
-  and when a harness is turned on, it brings each enabled copy up to date, so a skill the app gained since is installed
+  shipped holds one `installedHash`, read as that skill's) and only rewrites a file that still has that hash. On a
+  runner's start, and when a harness is turned on, it brings each enabled copy up to date, so a skill the app gained since is installed
   on the next start (the harness shows **Out of date** until then). An edited skill doesn't hold back the others.
 - A harness's status combines its skills: `edited` while any is, else `out_of_date` while any differs or is missing,
   else `up_to_date`; `skills` has each one's own state and path, and `path` is the harness's `skills/` folder.
@@ -559,7 +548,9 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |
 | `apps/server/src/mcp/tools/approvals.ts` | `approve_task`, and `cameFrom` on the tools that create a task     |
 | `apps/server/src/mcp/boardRouting.ts` | Which board a call is for, `list_boards` and the `board` argument     |
-| `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools a cloud server refuses           |
+| `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools Cortex refuses                   |
+| `apps/server/src/mcp/runnerTools.ts`  | A runner's tools: `PASS_THROUGH_INSTRUCTIONS`, every call passed on to Cortex |
+| `apps/server/src/mcp/machines.ts`     | The `machine` field and what agents are told of where a task runs    |
 | `apps/server/src/mcp/connectorTools.ts` | The connector's tools, instructions, hints and board line          |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |

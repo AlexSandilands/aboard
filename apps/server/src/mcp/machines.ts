@@ -46,7 +46,7 @@ export function machineRef(ctx: AppContext, value: string, opts: { any?: boolean
   if (value.toLowerCase() === RUN_HERE) {
     throw new AppError(
       "VALIDATION",
-      `This board runs in the cloud, so a task needs a machine to run on. ${listed(machines.map((m) => m.name))}`,
+      `This board runs nothing itself, so a task needs a machine to run on. ${listed(machines.map((m) => m.name))}`,
     );
   }
   throw new AppError(
@@ -107,7 +107,7 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
   const machines = ctx.services.fleet.list();
   if (machines.length === 0) {
     return (
-      "No machine: this board runs in the cloud and no machine is connected to it, so nothing can run the task. The " +
+      "No machine: this board runs nothing itself and no machine is connected to it, so nothing can run the task. The " +
       "user connects one in Settings, Fleet."
     );
   }

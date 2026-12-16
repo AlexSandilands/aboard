@@ -24,11 +24,6 @@ compares with the period of the same length just before it ("+20% vs previous 12
 better and worse only where that is clear: more tasks finished is better, a longer cycle time is worse. Counts
 such as PRs merged or runs are shown neutrally, since more or fewer isn't good or bad by itself.
 
-- **Plan limits**: how much of each enabled provider's subscription quota is used right now, read from its CLI on
-  this computer (Claude Code, Codex and Antigravity). Each provider's row shows the window closest to its limit;
-  click it for the 5-hour, weekly and any other windows, with when each resets. Bars turn amber from 75% and red from
-  90%. It isn't tied to the period or projects you picked. It's read when you open Stats and kept for five minutes;
-  **Refresh** reads again (once a minute at most). A provider that's signed out or too old to report its quota says so.
 - **Throughput**: tasks created and finished each week. Epics aren't counted, and neither are tasks closed as a
   duplicate or won't do.
 - **Cycle time**: the median time from starting a task (its first move to In Progress) to finishing it, and
@@ -64,6 +59,9 @@ such as PRs merged or runs are shown neutrally, since more or fewer isn't good o
 - **Breakdowns**: the whole period split by category, largest first, each with the previous period beside it:
   finished tasks by label (a task with several labels counts under each) and by suggested model tier, and
   sessions by what ran them (Claude Code, Copilot CLI or a T3 Code thread). Labels and tiers are as they are now.
+
+Stats used to show **Plan limits**, how much of each provider's subscription quota is used, read from its CLI on your
+computer. Cortex can't read it from your machines yet, so it isn't shown.
 
 Weeks start on Monday, and the last bar or point is the current week so far, so it is usually the smallest.
 

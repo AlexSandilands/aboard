@@ -2,7 +2,8 @@
 
 Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for a machine that is replaced by a new install,
 and by [0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md) for a cloud board's task on Any machine that
-hasn't started, and, once #405 lands, by [0042](0042-runners-pass-every-call-through-to-cortex.md): a machine of a Cortex will hold no copy, so what it says of a lost task is no longer refused. Until then this stands there too
+hasn't started, and by [0042](0042-runners-pass-every-call-through-to-cortex.md) (#405): a machine holds no copy, so what it says of a lost
+task is no longer refused. Since #401 that is so on every server; the rest holds as written
 
 Builds on [0016](0016-held-tasks-single-writer.md) and [0027](0027-runners-connect-outward.md), which left open when a
 machine counts as disconnected. Amends 0016: what a machine logs for a task it no longer holds was skipped; it is now

@@ -12,8 +12,9 @@ finds its way back to the task.
 
 There are two directions, and they use different channels.
 
-**Agent → board: MCP.** Every agent session talks to the board through the MCP server at
-`http://127.0.0.1:4317/mcp`. The agent reads the task (`get_task`), writes the plan (`set_plan`), updates
+**Agent → board: MCP.** Every agent session talks to the board through Cortex's MCP server, `<address>/mcp`
+(`http://127.0.0.1:4319/mcp` for this computer's Cortex), or through its machine's runner, which passes each call on to
+Cortex. The agent reads the task (`get_task`), writes the plan (`set_plan`), updates
 steps, links PRs and leaves handover notes. The skill in `skills/aboard/` teaches agents that workflow.
 This direction works with any MCP-capable harness and needs no configuration on the board's side.
 
@@ -135,9 +136,9 @@ PR doesn't carry the unmerged epic to the default branch).
 - `start_task_thread(task, mode: "followup")` does the same over MCP, beside a thread still busy on the task.
 
 Agents get the same prompts over MCP with `get_handoff_prompt(task, mode?, subagent?)`, which defaults the mode
-like the menu does. Its board link points at this server when it serves the built web app, else at the Vite dev
-server (`boardUrl` in `apps/server/src/mcp/shared.ts`). Under `pnpm dev` with a `dist/` left from an earlier
-build, that means the server's stale copy on :4317 rather than Vite.
+like the menu does. Its board link points at the address the owner opens Cortex at (`boardUrl` in
+`apps/server/src/mcp/shared.ts`, `publicOrigin`): with `local` sign-in Cortex's own port, never Vite's, so under
+`pnpm dev` it opens the build in `apps/web/dist`, which may be older than the code.
 
 ### Suggested model
 

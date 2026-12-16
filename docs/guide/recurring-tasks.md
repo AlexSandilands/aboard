@@ -17,7 +17,7 @@ a rule that is on runs.
 2. In the editor, give it a name and pick the template. The template needs a title pattern, which names each
    task (`Bump dependencies {{date}}`).
 3. Choose when: on chosen **weekdays**, or **every N days** counted from a start date, at a time of day. Times
-   are local, or in the board's [time zone](hosting.md#its-time-zone) when it is in the cloud.
+   are in the board's [time zone](hosting.md#its-time-zone).
 4. **Flag for Sail** gives the new tasks the Sail flag, so Start planned tasks may pick them up.
 
 Each rule shows when it is next due and what became of the last task it made. The switch on a rule pauses it. Pause Sail stops every rule too, until it is lifted.

@@ -255,7 +255,7 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
         "hand-off prompt and your note, on the runner and provider the user set for task runs (T3 Code or a headless " +
         "CLI), on the task's open PR branch when it has one, else on a new branch. It starts on a later Sail " +
         `pass, as a Sail run under the user's pause, quiet hours and caps, which may hold it for up to ${hours} ` +
-        "hours; on a task a connected machine holds, that machine's Sail starts it, and the result says so. " +
+        "hours. " +
         "Refused, with the reason, for a manual task, an epic, a task in Planned (Start planned's to start), " +
         "Backlog or Done, a blocked task, one with a T3 thread or agent session working on it (message the thread " +
         "instead), one a Sail run is working on, one outside this project, and one a session was already " +
@@ -285,13 +285,8 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
         });
         const summary = services.tasks.summary(request.taskId);
         const ref = `${taskLabel(summary)} "${summary.title}"`;
-        const machine = request.passedTo ? services.taskSessions.heldElsewhere(request.taskId) : null;
-        const where = machine
-          ? `Queued for ${machine}, which holds the task: its Sail's Task sessions starts it on a later pass ` +
-            "once it has the request (at once if it is connected, else when it reconnects)"
-          : "Sail's Task sessions starts it on a later pass";
         return textResult(
-          `Asked for a new agent session on ${ref}. ${where}, as a Sail run under the user's limits (it may ` +
+          `Asked for a new agent session on ${ref}. Sail's Task sessions starts it on a later pass, as a Sail run under the user's limits (it may ` +
             `wait up to ${hours} hours for room, and is dropped after). Don't message the task's thread or ask again ` +
             `this run: look at ${taskLabel(summary)} again on a later run, and mention it in your handover.`,
         );
@@ -497,8 +492,8 @@ function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void
 }
 
 /**
- * The board slice: the board's own tools named in it, registered as `/mcp` registers them (so held tasks, a runner's
- * refusals and every description behave the same), with its writes pinned to the slice's actor.
+ * The board slice: the board's own tools named in it, registered as `/mcp` registers them (so a runner's pass-through,
+ * its refusals and every description behave the same), with its writes pinned to the slice's actor.
  */
 function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext): void {
   const slice = grant.board!;
@@ -523,7 +518,7 @@ function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext)
   if (allowed.has(START_TASK_SESSION) && slice.projectId) {
     registerStartTaskSession(server, grant, slice.projectId, app.services);
   }
-  // A runner standing in for its board has no machines of its own to ask: the tasks it sees are its own.
+  // A runner passes its calls on to Cortex and has no machines of its own to ask.
   if (allowed.has(MACHINE_STATUS) && slice.projectId && app.config.role !== "runner") {
     registerMachineStatus(server, slice.projectId, app);
   }

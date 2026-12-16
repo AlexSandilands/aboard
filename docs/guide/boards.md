@@ -1,7 +1,7 @@
 # Several boards
 
 One board holds all your projects, and for most people that is enough. Make another to keep things apart, such as a board
-for personal projects beside the one for work. This works on your computer and on
+for personal projects beside the one for work. This works with Cortex on your computer and on
 [a server you host](hosting.md).
 
 Each board has its own projects, tasks and task numbers, settings, [Sail](sail.md), notifications, machines and backup.
@@ -33,7 +33,7 @@ or repository an agent names, and its replies say which board they are about.
   board's name. When it isn't clear which board is meant, the agent is asked instead of changing the wrong one.
 - An agent can list your boards, but can't make, archive or delete one.
 
-Limits on how many agents run at once count every board on the same computer, since they share it.
+Limits on how many agents run at once count every board a machine works for, since they share it.
 
 ## Machines
 
@@ -58,17 +58,6 @@ can't archive your last board, or one that agents are at work for.
 worktrees in the board's folder for good, so it asks you to type the board's name. While a worktree has changes that
 aren't committed, it says which and deletes nothing. A backup on GitHub stays where it is, and the bucket of a server you host
 keeps its copy for seven more days.
-
-### Boards on your other machines
-
-Below this server's boards, the page lists the boards stored on each connected machine's own computer: in the desktop
-app there, or the board its service runs. While the machine is online you can make a board there, rename it, change its
-colour, archive, restore or delete it; every question names the machine, and the machine checks its own rules, so it
-refuses to archive a board its agents are working for. A machine that is offline is grayed out with when it was last
-seen, and nothing in it can be changed until it is back. You can't open those boards from here: open them on that
-computer.
-
-Only you can do this, from the page: an agent's or a machine's credential can't.
 
 ### A board that can't be opened
 
@@ -115,8 +104,7 @@ A single board doesn't move between servers. Instead:
 ## Backups
 
 Each board is [backed up to GitHub](configuration.md#backup-and-restore) by itself, so set it up on each one. They can
-share a repository: a new board offers the one you use already, and gets its own folder in it. The
-[bucket](hosting.md#the-bucket) of a server you host has every board. The `pnpm backup` commands are about your first board
+share a repository, each in its own folder. The [bucket](hosting.md#the-bucket) has every board. The `pnpm backup` commands are about your first board
 unless you add `--board Personal`.
 
 With a shared repository you can also move tasks from one board to another: on the board they should go to, open

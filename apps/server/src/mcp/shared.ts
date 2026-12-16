@@ -87,22 +87,26 @@ export type ToolRegistrar = (server: McpServer, tc: ToolContext) => void;
 // ── Shared input fields ──────────────────────────────────────────────────
 
 export const projectFields = {
-  projectId: z.string().optional().describe("Project id. Usually omit and pass workspacePath instead."),
+  projectId: z
+    .string()
+    .optional()
+    .describe("Project id. Usually omit it and pass workspacePath or repository, as the server's instructions say."),
   workspacePath: z
     .string()
     .optional()
     .describe(
-      "Absolute path of the repo/workspace you are working in (your cwd). Identifies the project. A path inside " +
-        "a git worktree finds the main checkout's project.",
+      "Absolute path of the repo/workspace you are working in (your cwd). Identifies the project when you call through " +
+        "the runner on your machine. A path inside a git worktree finds the main checkout's project. Cortex itself reads " +
+        "no folders and refuses it alone: pass repository there.",
     ),
   repository: z
     .string()
     .optional()
     .describe(
       "The project's repository: its git remote (git remote get-url origin) or host/owner/repo. Identifies the " +
-        "project on a board in the cloud, which has no folders: there a folder with no git remote is named by " +
-        "workspacePath, through the board's server on the machine it is on. On the user's computer pass " +
-        "workspacePath; this one helps when the board doesn't know the folder.",
+        "project when you call Cortex directly, which reads no folders; there a folder with no git remote is named by " +
+        "workspacePath through the runner on the machine it is on, or by projectId. Through a runner, workspacePath is " +
+        "enough: the runner reads the folder's remote for you.",
     ),
 };
 
@@ -117,7 +121,9 @@ export const generalField = z
 export const taskField = z
   .string()
   .min(1)
-  .describe('Task reference: "#42", "42", or the task uuid. A task numbered by a connected machine is "#E7" or "E7".');
+  .describe(
+    'Task reference: "#42", "42", or the task uuid. An older task may have a machine\'s prefix, "#E7": pass it as written.',
+  );
 
 export const epicField = z
   .string()
@@ -508,8 +514,8 @@ export function boardUrl(ctx: AppContext): string {
   return boardUrlOf(ctx.config);
 }
 
-/** Why an agent can't start T3 threads for a board's tasks: T3 Code runs on the user's computer, which this isn't. */
-export const T3_UNAVAILABLE = "T3 Code runs on the user's computer, and this board runs in the cloud";
+/** Why an agent can't start T3 threads for a board's tasks here: T3 Code runs on a machine, which Cortex isn't. */
+export const T3_UNAVAILABLE = "T3 Code runs on the user's machines, and Cortex has no T3 Code of its own";
 
 export function safeProject(services: Services, id: string): Project | undefined {
   try {
@@ -541,7 +547,7 @@ export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string
 
 /**
  * Mutating tools answer with a one-line confirmation plus the task's new state. `planningHints` adds the
- * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Sail flag" nudges; only the planning
+ * "Missing labels", "Suggested model" and (when Start planned tasks is on) "Sail flag" nudges; only the planning
  * moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result carries the "Plan progress"
  * nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows for a task that is already
  * Done.

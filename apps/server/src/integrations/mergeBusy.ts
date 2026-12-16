@@ -15,9 +15,8 @@ const agentKind = (link: AgentLink): string =>
 /**
  * What is at work on a task whose PR the server is about to merge (ADR 0034), said as a sentence; null when nothing is.
  * The Merge button warns with it and merges anyway once the user confirms; merge_task_pr refuses with it. Counts a
- * hand-over going, a Sail run queued or running (the board's own or a machine's, as its log reported it), a machine the
- * task was taken back from by force that hasn't let go of it yet, and an agent session or thread that is working where
- * the task's code is now.
+ * hand-over going, a Sail run queued or running (the board's own or a machine's, as its log reported it), and an agent
+ * session or thread that is working where the task's code is now.
  *
  * `self` is every id merge_task_pr's caller linked itself by (its session id and, in T3 Code, its thread id too): the
  * task's own agent is mid-turn while it asks, so it isn't counted, or it could never merge. It is the caller's word, as

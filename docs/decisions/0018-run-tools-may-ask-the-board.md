@@ -1,6 +1,7 @@
 # 0018 A run tool may ask the board for work, bound to the run's scope
 
-Status: Accepted
+Status: Accepted. Its amendment for a request on a task a machine holds (#222) no longer applies: machines hold no copies
+([0042](0042-runners-pass-every-call-through-to-cortex.md)), Cortex's Sail runs every automation of a task, and held edits were removed in #401
 
 Amends [0013](0013-board-served-run-tools.md), whose run tools only read; it stays the rule for every tool that reads
 a git host.

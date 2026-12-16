@@ -35,9 +35,10 @@ describe("MCP on a cloud server", () => {
     return () => client.close();
   });
 
-  it("tells agents it runs in the cloud and how to name a project", () => {
-    expect(client.getInstructions()).toContain("runs in the cloud");
+  it("tells agents it reads no folders and how to name a project", () => {
+    expect(client.getInstructions()).toContain("reads no folders");
     expect(client.getInstructions()).toContain("git remote get-url origin");
+    expect(client.getInstructions()).not.toContain("Identify the project by passing workspacePath");
   });
 
   it("creates, plans and moves a task in a project named by its repository", async () => {

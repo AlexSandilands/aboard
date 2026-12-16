@@ -24,7 +24,7 @@ function NotListening() {
       <ul className="flex list-disc flex-col gap-1 ps-4">
         <li>
           <strong className="font-semibold">Over Tailscale:</strong> start the board with{" "}
-          <Code>{brandEnv("BIND")}=private</Code>, or <Code>{brandEnv("BOARD_BIND")}=private</Code> if the background
+          <Code>{brandEnv("BIND")}=private</Code>, or <Code>{brandEnv("CORTEX_BIND")}=private</Code> if the background
           service runs it. Other computers can then connect as machines and do nothing else.
         </li>
         <li>

@@ -18,7 +18,6 @@ import {
   selfLinkCall,
   selfLinkUnless,
   selfLinkLookups,
-  selfLinkReminder,
   type AgentHarness,
   TASK_STATUSES,
   checksWaitText,
@@ -75,12 +74,6 @@ import { redact } from "../integrations/claudeTranscript.ts";
 import type { SessionTranscript } from "../integrations/sessionTranscript.ts";
 
 /** Plaintext renderings for agents. Compact, stable, no JSON dumps. */
-
-/** Who is starting work (null for a client the board can't place), and the name its session should go by. */
-export interface SelfLinkAsk {
-  harness: AgentHarness | null;
-  label: string;
-}
 
 /**
  * The harness an MCP client is, when it can link its own session: Claude Code says `claude-code`; Copilot CLI's name
@@ -600,30 +593,6 @@ export function labelHint(task: TaskDetail, labelsInUse: ReadonlyArray<LabelUsag
   );
 }
 
-/** A step title or note that already asks for a screen capture. */
-const CAPTURE_WORDS = /screen[ -]?(?:capture|shot)|screenshot/i;
-
-/** Tasks the board treats as UI work for the screen capture nudges: the planning agent judges, the label is ours. */
-const isUiTask = (task: Pick<TaskDetail, "labels">): boolean => task.labels.some((l) => l.toLowerCase() === "ui");
-
-/** A nudge to add a screen capture step to the plan of an open task labelled ui that has none. */
-export function captureStepHint(task: TaskDetail): string | null {
-  if (!isUiTask(task) || task.kind === "epic" || task.manual || task.progress.total === 0) return null;
-  if (task.resolution || task.archivedAt || task.status === "review" || task.status === "done") return null;
-  const mentioned = task.phases.some((p) =>
-    p.steps.some((s) => CAPTURE_WORDS.test(s.title) || CAPTURE_WORDS.test(s.notes ?? "")),
-  );
-  if (mentioned) return null;
-  return (
-    "This task is labelled ui, but no plan step asks for a screen capture. Add one with " +
-    `add_steps(task: "${taskLabel(task)}", steps: [{title: "Screen capture: ...", notes: "<the states to capture>"}]), ` +
-    "and if the plan has a review or PR step, move it ahead of that with update_plan (move: {before}): " +
-    "open the changed surface in a real browser in each state the change introduced (menus open, warnings showing, " +
-    "narrow width where relevant), look at every screenshot, fix what is wrong, then attach them with " +
-    'update_step(step, status: "done", images: [absolute paths]).'
-  );
-}
-
 /** A nudge, at planning moments, to suggest a model tier for a planned open task that has none. */
 export function suggestedModelHint(task: TaskDetail): string | null {
   if (task.suggestedModel || task.manual || task.progress.total === 0 || task.resolution || task.status === "done") {
@@ -957,12 +926,8 @@ export function renderTaskDetail(
     logbook?: number;
     labelsInUse?: ReadonlyArray<LabelUsage>;
     modelHint?: boolean;
-    /** Asks for a screen capture step when a ui task's plan has none (captureStepHint). */
-    captureHint?: boolean;
     /** The harness calling, when it is one that can link its own session; the Missing links hint asks for it. */
     sessionHarness?: AgentHarness | null;
-    /** The caller is starting work on the task: tell it how to link itself, whatever is linked already. */
-    selfLink?: SelfLinkAsk;
     /** False in the cloud, which can't open the agent's session or thread: nothing asks for a link to it. */
     selfLinkHints?: boolean;
     /** Whether Start planned tasks is on for the task's scope, which makes the Sail flag worth asking about. */
@@ -1030,7 +995,7 @@ export function renderTaskDetail(
   } else if (opts.machineLine) {
     lines.push(opts.machineLine);
   } else if (task.ranOn) {
-    lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
+    lines.push(`Ran on: ${task.ranOn.machineName} (the machine this task last ran on; it runs on none now)`);
   }
   if (task.sail !== null) lines.push(`Sail: flagged ${task.sail ? "on" : "off"}`);
   const approval = approvalLine(task, opts.canApprove ?? false);
@@ -1135,21 +1100,16 @@ export function renderTaskDetail(
       lines.push(`- ${linkText(link, opts.ticketSystems, opts.trustedBots, wait)}`);
     }
   }
-  const reminder = opts.selfLink && !task.manual && task.status !== "done" && !task.archivedAt ? opts.selfLink : null;
   const missing = missingLinkHints(
     task,
     opts.sessionHarness ?? null,
     opts.ticketSystems,
     opts.autoReview ?? false,
-    opts.selfLinkHints !== false && reminder === null,
+    opts.selfLinkHints !== false,
   );
   if (missing.length) {
     lines.push("", "Missing links:");
     for (const hint of missing) lines.push(`- ${hint}`);
-  }
-  if (reminder) {
-    lines.push("", "Link your work:");
-    for (const line of selfLinkReminder({ task: `"${taskLabel(task)}"`, ...reminder })) lines.push(`- ${line}`);
   }
   const progress = opts.progress
     ? progressHints(task, opts.progress.now, { closing: opts.progress.closing ?? false })
@@ -1162,8 +1122,6 @@ export function renderTaskDetail(
   if (labels) lines.push("", "Missing labels:", `- ${labels}`);
   const model = opts.modelHint ? suggestedModelHint(task) : null;
   if (model) lines.push("", "Missing suggested model:", `- ${model}`);
-  const capture = opts.captureHint ? captureStepHint(task) : null;
-  if (capture) lines.push("", "Missing screen capture step:", `- ${capture}`);
   const sail = opts.sailHint ? sailFlagHint(task) : null;
   if (sail) lines.push("", "Sail flag not set:", `- ${sail}`);
   if (opts.deliveryHint) lines.push("", "Epic delivery not chosen:", `- ${opts.deliveryHint}`);
@@ -1212,7 +1170,6 @@ export function renderTaskShort(
   opts: {
     labelsInUse?: ReadonlyArray<LabelUsage>;
     modelHint?: boolean;
-    captureHint?: boolean;
     sailHint?: boolean;
     deliveryHint?: string | null;
     progress?: { now: number; closing?: boolean };
@@ -1220,7 +1177,6 @@ export function renderTaskShort(
     ticketSystems?: readonly TicketSystem[];
     /** Fix PRs' trusted bots for the task, as get_task passes them, so the PR line reads the same in both. */
     trustedBots?: readonly string[];
-    selfLink?: SelfLinkAsk;
     selfLinkHints?: boolean;
     machineLine?: string | null;
     canApprove?: boolean;

@@ -2,17 +2,17 @@
 
 Board tasks: #339, #341, #342, #343, #344, #346, #388, #E8, #394 (epic #357).
 
-Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
-folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same web board,
-REST, SSE and MCP. Why it is a role and not a second server is in [ADR 0025](../decisions/0025-cortex-cloud-server.md), with the
-whole design.
+Cortex is the board's server, on the user's computer or in the cloud: the `cortex` role, with no project folders,
+terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the web board, REST, SSE and
+MCP. Why it is a role of the one server is in [ADR 0025](../decisions/0025-cortex-cloud-server.md), with the whole
+design.
 
-The role, its sign-in and its [image](#the-image) are built, so it can be hosted at a public address: how is in the
-[hosting guide](../guide/hosting.md). It is becoming the only way to run the board
-([ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)): on this computer it lets
+It is the only way to run the board
+([ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). On this computer it lets
 the computer's own callers in with [`local` sign-in](#local-sign-in) and starts
-[this computer's runner](#this-computers-runner) inside it, so work that needs a computer has one. The user's machines [connect to it](#machines) and can hold its tasks.
-[Sail](#sail) doesn't start agents on them yet; a T3 Code thread is [started by hand](#in-the-web-app).
+[this computer's runner](#this-computers-runner) inside it, so work that needs a computer has one. In the cloud it signs
+in with passkeys, Tailscale, OpenID Connect or WorkOS, and its [image](#the-image) is built for a public address: how is
+in the [hosting guide](../guide/hosting.md). The user's machines [connect to it](#machines) and run its tasks.
 
 ## How it works
 
@@ -20,17 +20,20 @@ the computer's own callers in with [`local` sign-in](#local-sign-in) and starts
 
 `apps/cortex` calls `runServer` (`apps/server/src/run.ts`) with `brandEnv("ROLE")=cortex`; the server started any other
 way with that variable behaves the same. `config.ts` gives the role its own defaults: port 4319, data dir
-`~/.<id>-cortex`. It serves the built web app as a board does. `brandEnv("BIND")=private` listens on the
+`~/.<id>-cortex`. It serves the built web app. `<id>-server --cortex` (`pnpm dev`, `pnpm start`), like the desktop app and
+the background service, starts it with `local` sign-in and this computer's runner (`localCortexEnv`), taking its data
+dir, port and listening from `CORTEX_HOME`, `CORTEX_PORT` and `CORTEX_BIND`. `brandEnv("BIND")=private` listens on the
 user's own network as well ([local sign-in](#local-sign-in) says who gets in from there), and it doesn't start without
 [sign-in](#setting-up-sign-in): WorkOS unless `brandEnv("SIGN_IN")` names another, such as [`local`](#local-sign-in) or
-[`passkey`](#passkeys). The folders where other roles look for the user's
+[`passkey`](#passkeys). The folders where a runner looks for the user's
 skills, sessions and T3 Code (`cloudHomes`) point inside the data dir at one that is never made, so that whatever is
 on the host isn't taken for the user's.
 
-`pnpm sandbox --cortex` runs one beside the sandbox's board, with a throwaway data dir, a free port and a fresh build of
-the web app: `local` sign-in, and this computer's runner in a folder of the sandbox's with a free port of its own.
-`--stand-in` runs it with a stand-in for the sign-in service instead, and no runner. The guard answers one address, so
-Vite can't stand in front of it: after a change to the web app, start the sandbox again.
+`pnpm sandbox` runs this checkout's Cortex with a throwaway data dir and free ports: `local` sign-in, this computer's
+runner in a folder of the sandbox's with a free port of its own, and Vite in front for hot reload, whose Host and Origin
+`local` lets in ([local sign-in](#local-sign-in)). `--stand-in` runs it with a stand-in for the sign-in service instead,
+and no runner. Its guard then answers one address, so it serves a build of the web app itself, and a change to the web
+app needs the sandbox started again. `--runner` adds a second runner that joins with a code, as another machine would.
 
 ### Sign-in and devices
 
@@ -69,17 +72,17 @@ does a passkey or setup link that doesn't check out.
 
 #### Local sign-in
 
-`brandEnv("SIGN_IN")=local` lets in whatever calls from this computer as the owner, with no credential: the browser, the desktop app and an agent's MCP alike, as the
-[localhost guard](../decisions/0003-localhost-guard.md) lets them into a board of their own. Such a call has to come from
-loopback with the server's own `Host`, its own `Origin` or none, and no proxy's header. The guard gives it
+`brandEnv("SIGN_IN")=local` lets in whatever calls from this computer as the owner, with no credential: the browser, the desktop app and an agent's MCP alike, by the
+[localhost guard](../decisions/0003-localhost-guard.md)'s rules. Such a call has to come from loopback with the server's
+own `Host`, its own `Origin` or none, and no proxy's header. The guard gives it
 `LOCAL_OWNER` (`http/caller.ts`), a `browser` device no row has, so whatever asks for the owner's browser takes it.
 A call that brings a credential is checked as that device, so a runner on this computer is still a runner.
-Host and Origin may name it `127.0.0.1`, `localhost` or `[::1]` at its port, as on a board.
+Host and Origin may name it `127.0.0.1`, `localhost` or `[::1]` at its port or at Vite's (`brandEnv("WEB_PORT")`): in
+development the page is Vite's, whose proxy passes its own Host and Origin on (`localHosts` in `publicGuard.ts`).
 
-Every caller on this computer is the owner, agents included, as on a board: whatever an agent starts counts as
+Every caller on this computer is the owner, agents included: whatever an agent starts counts as
 [approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
-desktop app's sign-in and a server move's allow page) takes a page of this server, as a board's Boards page does: a
-request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
+desktop app's sign-in and a server move's allow page) takes a page of this server: a request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
 it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
 (nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner. So `local` is only ever chosen,
 never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): choosing this
@@ -178,7 +181,7 @@ Cortex reads these from its environment when it starts and names every one that 
 | `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` | `workos`: the WorkOS API key (`sk_…`) and client ID (`client_…`) |
 | `ABOARD_WORKOS_REDIRECT_URL` | `workos`, before `PUBLIC_URL`: `https://<address>/auth/callback`. Still read when `PUBLIC_URL` isn't set, and has to agree with it when both are |
 | `ABOARD_BIND` | `public` to listen beyond the computer it is on. The image sets it |
-| `ABOARD_PROXY` | The proxy before it ([below](#behind-a-proxy)) |
+| `brandEnv("PROXY")` | The proxy before it ([below](#behind-a-proxy)) |
 | `ABOARD_PORT` | 4319 unless set |
 | `ABOARD_LOCAL_RUNNER` | `on` or `off`: [this computer's runner](#this-computers-runner). On with `local` unless set |
 | `ABOARD_RUNNER_HOME`, `ABOARD_RUNNER_PORT` | That runner's data dir (`~/.<id>-runner` unless set) and port (4318) |
@@ -225,12 +228,10 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 - Credentials from before the limit have no `expires_at` and keep working, used or not.
 - An app [connected by signing in](#connecting-an-app) has none: its device is made once the owner said Allow and the app
   traded its code, which is its first use.
-- The same holds on a board at home, whose only devices are machines.
 
 ##### The Devices page
 
-**Settings → Integrations → Devices**, right below Fleet and only in the cloud (`CLOUD_ONLY_SECTIONS` in `settingsNav.logic.ts`):
-at home the machines are in the Fleet and nobody signs in. It starts with **Sign-in**, which says how the owner signs in
+**Settings → Integrations → Devices**, right below Fleet. It starts with **Sign-in**, which says how the owner signs in
 (`signIn` in `/api/session`) and that changing it means setting `SIGN_IN` and starting the server again; with `passkey`,
 then **Passkeys** ([above](#passkeys)). Then three groups:
 
@@ -340,8 +341,9 @@ It is a connector of its own, separate from Kaylee: neither reaches the other.
 
 #### The desktop app
 
-The desktop app shows a Cortex's boards beside this computer's ([Desktop](desktop.md#boards-on-a-cortex)). It signs in
-through the owner's browser, where the passkey works, and gets a `browser` device of its own, as only that kind may
+The desktop app shows one Cortex's boards: this computer's, or one elsewhere
+([Desktop](desktop.md#boards-on-a-cortex)). This computer's lets it in by [`local` sign-in](#local-sign-in); one
+elsewhere it signs in to through the owner's browser, where the passkey works, and gets a `browser` device of its own, as only that kind may
 approve tasks and change what only the owner changes
 ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through-the-browser.md)).
 
@@ -377,25 +379,26 @@ open. A test lists every other route that writes, so a new one has to be put on 
    or with `BIND=private`, on the user's own network.
 3. The proxy's headers are right ([below](#behind-a-proxy)).
 4. `Host` is the server's own address, and so is `Origin` when there is one. A write with a browser's cookie needs one.
-   With [`local` sign-in](#local-sign-in) a call from this computer with no credential is the owner from here on, and
-   one from another computer needs a credential, and its `Host` isn't checked.
+   With [`local` sign-in](#local-sign-in) either may name the server by a loopback name, at its port or Vite's, and a
+   call from this computer with no credential is the owner from here on; one from another computer needs a credential,
+   and its `Host` isn't checked.
 5. The sign-in pages need no credential (the [passkey pages](#passkeys) included), nor do the paths [an app connects through](#connecting-an-app)
    (`isConnectPath`: the two `/.well-known/` documents and `/oauth/*`), nor `/fleet/join`, where
    [a machine trades a code for one](#machines). Everything else does, a path that doesn't exist included. A page goes to
    sign in; a program gets a 401, which on `/mcp` names the resource's metadata.
 6. A `connector` opens `/mcp` and nothing else, however it was made; a connected app's key, only at the address it was
-   issued for.
+   issued for. A `runner` opens `/fleet/*` and `/api/session` only.
 
 A 401 means there is no valid credential, a 403 that this one, or this caller, may not.
 
 #### Behind a proxy
 
-Anyone can send the headers a proxy adds. With `ABOARD_PROXY` unset, a request with any of them is refused. With a proxy
+Anyone can send the headers a proxy adds. With `brandEnv("PROXY")` unset, a request with any of them is refused. With a proxy
 named, they have to be what that proxy sets, which it sets anew whatever the client sent: one address for the client,
 `https` in `X-Forwarded-Proto` and, when it is there, the server's own address in `X-Forwarded-Host`. `Forwarded`, which
 none of them sets, is refused.
 
-| `ABOARD_PROXY` | The client's address is in | |
+| `brandEnv("PROXY")` | The client's address is in | |
 | -------------- | -------------------------- | - |
 | `railway` | `X-Real-IP` ([Railway](https://docs.railway.com/networking/public-networking/specs-and-limits)) | `X-Forwarded-For` is never read, since a client can start the list |
 | `caddy` (`reverse_proxy`), `tailscale` (`tailscale serve`) | `X-Forwarded-For` | A list is refused, and so is `X-Real-IP`, which only the client can have sent |
@@ -530,7 +533,7 @@ cookie secret changes it can't be read: Settings says so and offers a new key.
 ### GitHub
 
 The server reads and merges pull requests through a GitHub App of its own, not `gh`
-([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)). A board on a computer keeps using `gh`.
+([ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)).
 
 - **Connecting.** Settings › Integrations › GitHub has **Connect GitHub**, the owner's alone. `POST /api/github-app/start`
   answers with a manifest and GitHub's address, which carries a one-time state; the browser posts the manifest there in a
@@ -570,8 +573,7 @@ nothing works on the task there Cortex has the machine clean its worktrees.
   second is refused, naming the first. A hand-over is refused while a merge is claimed, when it starts and again when it is
   confirmed, and a machine refuses to give up a task its own Sail is merging. After a restart there is no claim, and
   GitHub's head check (`expectedHeadOid`) still merges a head once.
-- **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, a machine the task was
-  taken back from that hasn't let go of it yet, or an agent at work on the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
+- **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, or an agent at work on the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
   then warns and offers **Merge anyway**, since the owner may be merging from a phone because the machine is away;
   `merge_task_pr` refuses and says which.
 - **Workflow files:** the app doesn't ask for the Workflows permission
@@ -597,7 +599,7 @@ nothing works on the task there Cortex has the machine clean its worktrees.
 
 ### Machines
 
-A machine at home can't be reached from the cloud, so it connects by itself: the owner clicks **Add machine** in the Fleet,
+Cortex never reaches out to a machine, which may be behind a home router, so a machine connects by itself: the owner clicks **Add machine** in the Fleet,
 which gives them a code, and the machine runs
 
 ```sh
@@ -606,7 +608,7 @@ aboard-server connect https://<address> <code>
 
 It swaps the code for a `runner` [device](#devices) of its own ([how](fleet.md#joining-with-a-code)). From then on it is a machine of this board's [Fleet](fleet.md#a-machine-that-connects-by-itself),
 which has how the connection works, what it may ask for and how it ends. The server never dials a machine or logs in to
-one, so adding one by address, pairing code or SSH is refused with a `CONFLICT` that says what to do instead. The
+one, and has no other way to add one. The
 [Docker image](#the-image) needs nothing for it: the connection arrives at the address everything else does.
 
 A task, an epic or a project can also be set to **Any machine**, and then the server picks a ready machine with room
@@ -614,13 +616,11 @@ as each task starts, preferring ones that are always on and less loaded; the mac
 first starts the task ([Any machine](fleet.md#any-machine)).
 
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
-owner, by the same rules as on a board at home, except a task it was picked for and hasn't started, which is picked
+owner, except a task it was picked for and hasn't started, which is picked
 again. A deploy isn't that: the server starts counting again when it starts.
 
 With several boards, one machine works for all of them over its one connection, with a store for each, shared limits and
-a switch per board ([a machine for several boards](fleet.md#a-machine-for-several-boards)). The Boards page also lists
-the boards on each machine's own computer, which the signed-in owner can change there while it is online
-([fleet](fleet.md#the-boards-on-a-machines-computer)).
+a switch per board ([a machine for several boards](fleet.md#a-machine-for-several-boards)).
 
 ### This computer's runner
 
@@ -642,9 +642,8 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
   `checkouts`, so the board never takes it for a board's own runner (`clonesProjects`), which clones its projects and
   shares that board's T3 Code; its T3 Code is connected from the card like any machine's.
 - **It steps aside.** While another runner already runs in its home, such as the computer's background service, Cortex
-  starts none and logs which. Nor does it start one whose connection file names another server, or that a board paired
-  with over SSH: the file or pairing is left alone, and Cortex's log says how to end it (`<id>-server connect stop`,
-  `<id>-server pair revoke --all`) to use it here. Why it isn't running is in
+  starts none and logs which. Nor does it start one whose connection file names another server: the file is left
+  alone, and Cortex's log says how to end it (`<id>-server connect stop`) to use it here. Why it isn't running is in
   the log only for now. The desktop app keeps one runner per computer anyway: with this computer's Cortex chosen it
   runs none of its own, and on a change of choice the runner stops working for the Cortex elsewhere the user left
   ([desktop](desktop.md#where-the-server-runs)). A runner home connected some other way (by hand, or by Use this computer
@@ -717,13 +716,12 @@ a skill file. The prompts of custom automations are, as they are stored on the b
 
 ### In the web app
 
-The page asks `/api/health` for the server's role (`lib/serverRole.ts`), which can't change while it is open. On a board
-on a computer nothing below applies. On a cloud server:
+Every page comes from a Cortex, so the web app has no role to tell apart:
 
 - **Signed out:** a 401 sends the page to the sign-in screen, which brings it back to where it was
   (`lib/signIn.logic.ts`). The live updates of a revoked browser end at the server's next message, and the page then asks
-  `/api/session` why. **Sign out** is at the foot of the sidebar.
-- **A T3 Code thread** starts on the machine that holds the task, as it does [on a board](agent-handoff.md), or on the one
+  `/api/session` why. **Sign out** is at the foot of the sidebar, except with `local` sign-in.
+- **A T3 Code thread** starts on the machine that holds the task ([hand-off](agent-handoff.md)), or on the one
   a task that hasn't started is set to run on. With neither, the hand-off menu's entry is off and says what is missing: a machine, the
   project's repository, or a choice under **Run on** (`cloudRunner.logic.ts`).
 - **Custom hand-offs** are offered on a task whose machine can start their target, a T3 Code thread or a CLI session,
@@ -739,16 +737,17 @@ on a computer nothing below applies. On a cloud server:
   board ([Desktop](desktop.md#use-this-computer)).
 - **Local review** shows only the rounds a task already has, with no way to start another.
 - **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
-  (`/api/integrations/status`, which any device may read). **Plan limits** is left out of Stats, a Sail run's
-  session has no **Open session**, and a suggested change to a skill can be rejected but not accepted.
-- **Run on** has **No machine** where a board has This machine. A task with no machine says **Choose a machine**, one whose
+  (`/api/integrations/status`, which any device may read). A suggested change to a skill can be rejected but not
+  accepted.
+- **Run on** offers the machines and **No machine**. A task with no machine says **Choose a machine**, one whose
   machine can't take it now **Waiting for <machine>**. The picker offers machines that are offline too, and shows each
   one's note and how many tasks it runs at once ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
 - **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
 - **Settings** replaces what sets up the user's computer (issue import's agent, local review, the terminal) with a note, shows a
-  project's repository in place of its folder, and gives the command a machine connects with in place of **Add machine**.
+  project's repository or its folder on a machine, and **Add machine** gives a join code and the command a machine
+  joins with.
   The settings search leaves the same rows out (`rowIsShown`).
 - **Add project** takes a repository address or a name.
 - **Offline:** an open board that loses the server stays on screen, read-only, until it is back
@@ -809,27 +808,23 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
   doesn't pass off the new text as approved.
 - Being In Progress isn't proof of a start, as any agent can move a task there. The approval is marked `begun` when an agent
   starts on a machine: it moves the task to In Progress or Review there, or a session or thread is linked to it there while
-  it is in one. A link Sail makes doesn't count, as its reviewers get one too, and neither does an edit the board sent. A
+  it is in one. A link Sail makes doesn't count, as its reviewers get one too. A
   task rewritten before that shows as needing approval again, beside the approval it keeps, and no agent starts on it.
-  On Cortex, whose machines keep no copy, "there" is a call the machine holding the task passes on for its agent;
+  Machines keep no copy, so "there" is a call the machine holding the task passes on for its agent;
   one from another machine or a credential of its own vouches for nothing.
   That includes one waiting on the machine it was handed to. Back in Backlog or Planned, a task hasn't begun.
 - When the owner gives a project another default machine, what they approved for the old one counts for the new one,
-  started and finished tasks included (`approveDefaultMachine`). A held task is where it was sent, so another default
+  started and finished tasks included (`approveDefaultMachine`). A task on a machine is where it was sent, so another default
   changes nothing for it. Only the owner
   [reassigns](fleet.md#reassigning-a-task) it (`assertMayReassign`), which is then the machine they approved. The same
   goes for an epic's machine, for its tasks that follow it (`approveEpicMachine`).
 - [Any machine](fleet.md#any-machine) is approved as a machine is: the machine the board then picks, or picks again after
   one dropped out, changes nothing that was approved.
-- A move that [waits for a held task](fleet.md#archiving-deleting-and-moving-a-held-task) is made as whoever asked for it
-  (`held_intents.requester_json`), not as whoever takes the task back.
 
-**On a machine.** A held task carries its approval to the machine (`runner_state["approvals"]` says it has a gate), whose own Sail
-checks it too. The machine takes the board's word for it, if its copy still has the text that was approved, and keeps its
-own mark that the task was changed there until the owner says a new yes. When an approval is given, cancelled or marked
-on the board, the machine hears of it in an edit of its own (`approvals.changed`). Only the machine can tell that an agent started: its log
-entries name the approval one has started under (`begun`), which the board takes as it is. A task made
-there by an agent arrives unapproved. Edits still on their way to the machine don't count as changes made there.
+**On a machine.** A machine keeps no copy of a task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)):
+the task comes with the work Cortex sends, its approval with it, and a machine told the board has a gate checks it too
+before its own Sail starts anything (`GATED_STATE` in `runner_state`). Whether an agent began is the call the machine
+passes on for it, as above.
 
 **A backup** holds both columns. Restored by anyone but the owner, or brought over from another board, no task keeps an
 approval. A restore takes a whole dump from its caller, so its origin isn't believed either: a task this board has (the
@@ -932,7 +927,7 @@ Limits:
 ### Other people's pull requests
 
 With **Other people's PRs** on in Review PRs, the server's own Review PRs finds the project's open pull requests with its
-[GitHub App](#merging-on-the-server), as it reads its tasks' pull requests, and decides what to review as a board at home does
+[GitHub App](#merging-on-the-server), as it reads its tasks' pull requests, and decides what to review as Sail does anywhere
 ([Sail](sail.md#other-peoples-prs)). The reviewing agent runs on the machine the project's choice gives (on Any machine, the one picked
 for the run), in a checkout of the pull request's branch, read-only, with that machine's GitHub login for its pull request tools. The
 server posts what Sail decided, and does what needs the board: the row under **Needs you** for a pull request that is ready for
@@ -947,15 +942,14 @@ still kept by `services/repoPrReviews.ts`, with the machine.
 
 ### Automations agents write
 
-At home `draft_automation` writes a draft the user imports, which comes in in Preview. On a cloud board there is no import: it
-saves the automation, switched **off**, and it runs nothing until the owner says yes. Preview isn't enough of a gate, since a check
+On Cortex `draft_automation` has no import step: it saves the automation, switched **off**, and it runs nothing until the owner says yes. Preview isn't enough of a gate, since a check
 script really runs in it.
 
 - **A new one** is in the list, off, and under **Needs you** with who wrote it. Until it gets its first yes an agent may
   change it in place, and it keeps the projects it was asked for unless the correction names others. At most 20 (`AUTOMATION_DRAFTS_MAX`) wait at a time.
 - **A change to any other** waits beside it, and the automation goes on as it was. Both kinds are in `sail_custom.proposal_json`.
 - **The yes** is given on its review page, signed in, or by the connector's `approve_automation`
-  ([MCP](mcp.md#automations-on-a-cloud-board)), a tool no other credential is offered. It names `version`, a hash of all that was shown: the
+  ([MCP](mcp.md#automations-agents-write)), a tool no other credential is offered. It names `version`, a hash of all that was shown: the
   definition with its whole command, script or prompt, its settings, the projects and their machines, and the epics where it is on only in those. If anything changed since, it is a
   `CONFLICT`. Who said yes, how and when is kept in `sail_custom.approval_json` and shown on the automation.
 - **One that was on before** goes back on where it was last on, epics included: everywhere, with the projects that were
@@ -972,8 +966,7 @@ no tool switches an automation off. An automation that starts an agent on a task
 
 A cloud host's clock is usually UTC, so a board here has a time zone of its own (`AppSettings.timeZone`, Settings →
 Board → Time zone). It covers everything the server does by a local time: digests, recurring tasks, muted pop-ups, its
-own daily limits and where a day starts in Stats. A board on a computer goes by that computer's clock: it has no such
-setting, reads null and refuses one. Each machine goes by its own clock too, its quiet hours and daily caps included.
+own daily limits and where a day starts in Stats. Each machine goes by its own clock too, its quiet hours and daily caps included.
 
 - **The whole process switches** (`applyTimeZone` in `services/timeZone.ts` sets `process.env.TZ`): at the start, before
   anything reads a local time, and as a change is saved. Every `Date` then follows, so no code passes a zone along.
@@ -1007,17 +1000,18 @@ of a git remote, the repository's web page or the address itself gives the same 
 (`repositoryAddressOf` in contracts). A path isn't one, and is refused.
 
 The REST project routes take and return it, and the MCP tools take it as `repository` (and `moveToRepository` in
-`update_task`). How a project is found:
+`update_task`). It is the key: a second project of one repository is a `CONFLICT`, and an archived one comes back
+instead. How a call finds its project:
 
-| | On a board | In Cortex |
-| - | ---------- | --------- |
-| Key | The folder. Two projects may share a repository | The repository. A second project of one is a `CONFLICT`; an archived one comes back instead. One with none: [a folder on a machine](#projects-by-machine-and-folder) |
-| `projectId` | Wins | Wins |
-| `workspacePath` | Wins over the repository | From a machine's server, the folder project on that machine that holds the path, when the repository matches none. Sent straight here, alone it is `NEEDS_RUNNER`, saying what to pass |
-| `repository` | Used when no folder matches. If several projects share it, the call is refused and lists them | Finds the project |
-| Neither matches, on a write that may create | A project with the folder, and the address if given | A project named after the repository, else from a machine's server the folder on that machine |
+| Argument | |
+| - | - |
+| `projectId` | Wins |
+| `workspacePath` | From a machine's server, the folder project on that machine that holds the path, when the repository matches none. Sent straight here, alone it is `NEEDS_RUNNER`, saying what to pass |
+| `repository` | Finds the project |
+| Neither matches, on a write that may create | A project named after the repository, else from a machine's server the folder on that machine |
 
-A project with no key at all, such as General, works in both.
+A project with no repository is [a folder on a machine](#projects-by-machine-and-folder). One with no key at all, such
+as General, works too.
 
 Backups match projects between boards by the same address, so a machine's tasks can be imported into Cortex and the
 other way round. A local review round still waiting for its reviewer is left behind, as it would hold the PR back for good. A whole board's backup is refused if its projects have folders or share a repository
@@ -1025,14 +1019,9 @@ other way round. A local review round still waiting for its reviewer is left beh
 
 `pnpm backup restore-task` refuses while a Cortex runs on the data dir, as it has no credential to call it with: stop
 Cortex first. To put a task back while it runs, send the dump with a `client` credential to
-`POST /api/backup/restore-task` (`{dump, number}`), which is what the command does on a board.
+`POST /api/backup/restore-task` (`{dump, number}`).
 
-On a board the address fills itself in: `integrations/repositoryAddresses.ts` runs `git remote get-url origin` in each
-project folder that has none, when the board starts and when a project is added, moved or cleared. It never replaces an
-address that is there. Moving a project to another folder clears the address, unless the same change gives one, so that it is
-read again. A folder with no usable `origin` is asked once per start. With the pollers off nothing is read.
-
-In Cortex the web app shows it in the project's settings, where it can be changed.
+The web app shows it in the project's settings, where it can be changed.
 
 ### Projects by machine and folder
 
@@ -1101,10 +1090,8 @@ a machine, never both; General has neither.
   board from their computer. Only settings with nothing to act on are gone.
 - **`NEEDS_RUNNER` is a 409, not a 501.** A proxy or browser may cache a 501, and what is refused today works once a
   runner can do it.
-- **A shared repository is never guessed at.** On a board with two folders of one repository, picking the first would
-  file tasks in the wrong lane without anyone noticing. The refusal lists both ids.
-- **The address column isn't unique.** A board allows what Cortex doesn't, and both run the same migrations. Cortex's
-  rule is in `services/projects.ts`.
+- **The address column isn't unique.** A runner's database, from the same migrations, keys its projects by folder, so
+  two folders there may share a repository. Cortex's rule is in `services/projects.ts`.
 - **A workspace path isn't turned into a repository.** The server can't read the folder, and the agent can: one
   command gives it the address.
 - **A folder project's machine is the caller's, not an argument.** The runner's credential says which machine a passed-on
@@ -1136,9 +1123,9 @@ a machine, never both; General has neither.
 | File | What it does |
 | ---- | ------------ |
 | `apps/cortex/src/main.ts` | Starts the server in the role |
-| `apps/web/src/lib/serverRole.ts`, `lib/signIn.logic.ts` | The role as the page knows it, and going to sign in |
+| `apps/web/src/lib/signIn.logic.ts` | Going to sign in |
 | `apps/web/src/components/handoff/cloudRunner.logic.ts` | What the menus say is missing |
-| `apps/web/src/components/settings/settingsNav.logic.ts` | `rowIsShown`: the settings a cloud server has |
+| `apps/web/src/components/settings/settingsNav.logic.ts` | `rowIsShown`: the settings rows the page has |
 | `apps/cortex/Dockerfile`, `scripts/bundle.ts` | The image and what is bundled into it |
 | `apps/cortex/src/entrypoint.ts`, `hosting.ts` | What the image runs, and what it makes of the host's environment |
 | `.railway/railway.ts` | The project on Railway |
@@ -1146,6 +1133,7 @@ a machine, never both; General has neither.
 | `.github/scripts/cortex-image-test.sh` | Runs the image with a volume and a bucket |
 | `apps/server/src/run.ts` | `runServer`: what every entrypoint runs |
 | `apps/server/src/config.ts` | The role's port, data dir and `cloudHomes`; `loadLocalRunner`, `localRunnerConfig` |
+| `packages/contracts/src/machineService.ts` | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner |
 | `apps/server/src/signInConfig.ts` | The sign-in variables and what is refused |
 | `apps/server/src/http/publicGuard.ts` | The guard, `ownerOnly`, `asInternal` |
 | `apps/server/src/http/caller.ts` | `deviceOf`: whose credential a request came with |
@@ -1194,5 +1182,4 @@ a machine, never both; General has neither.
 | `apps/server/src/errors.ts` | `needsRunner` |
 | `apps/server/src/services/projects.ts` | Finding a project by folder or repository |
 | `apps/server/src/services/backup/restore.ts` | `assertCloudDump`: which backups Cortex restores |
-| `apps/server/src/integrations/repositoryAddresses.ts` | Reads each folder's `origin` |
 | `packages/contracts/src/repository.ts` | `repositoryAddressOf`, `repositoryName`, `remoteRepo` |

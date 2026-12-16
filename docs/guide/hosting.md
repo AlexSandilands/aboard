@@ -1,12 +1,12 @@
 # Hosting a board in the cloud
 
-A board normally runs on your computer, and is gone while that computer is off. **Cortex** is the same board as a
-server you host: on [Railway](#railway), or on [any machine with Docker](#any-machine-with-docker), such as a mini PC at
-home. It is optional, and one person's: only you can sign in.
+**Cortex**, the server that holds your boards, normally runs on your computer ([installing](install.md)), and is gone
+while that computer is off. This guide puts it on a server you host instead: on [Railway](#railway), or on
+[any machine with Docker](#any-machine-with-docker), such as a mini PC at home. It is optional, and one person's: only
+you can sign in.
 
-It is new, and does less than the board on your computer. You open it in any browser, agents can write tasks and plans to
-it from anywhere over MCP, and your machines can [connect to it](#connecting-a-machine) and run T3 Code threads and
-[Sail](#sail-on-your-machines) for it. It reads and merges GitHub pull requests through a [GitHub App](#github) of its own. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
+You open it in any browser, agents can write tasks and plans to it from anywhere over MCP, and your machines
+[connect to it](#connecting-a-machine) and run T3 Code threads and [Sail](#sail-on-your-machines) for it. It reads and merges GitHub pull requests through a [GitHub App](#github) of its own. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
 
 The image is `ghcr.io/alexsandilands/aboard-cortex`, for x86 and ARM. Every release of the app has one with its version
 (`:1.4.2`), and `:latest` is the newest. A release candidate has only its own version (`:1.5.0-rc.1`), so you never get one
@@ -246,7 +246,7 @@ A request with the wrong headers gets a 403, and `docker compose logs cortex` sa
 
 ## Using the board
 
-Open the address and sign in. It is the board you know, with a few differences:
+Open the address and sign in. It works as Cortex on your computer does:
 
 - Agents run on your machines, never on the server. [Connect one](#connecting-a-machine), give the project its repository
   under **Settings → Projects**, and [choose a machine](#choosing-where-a-task-runs) for the task. A T3 Code thread then
@@ -254,7 +254,7 @@ Open the address and sign in. It is the board you know, with a few differences:
 - A Claude Code or Codex session for a task starts on the task's machine, in tmux, rather than in a terminal window: see
   [Terminal sessions](#terminal-sessions). Planning sessions can't be started from it; copy the prompt instead.
 - When the connection drops, the board stays on screen and can be read but not changed. It reconnects by itself.
-- **Sign out** is at the bottom of the sidebar.
+- **Sign out** is at the bottom of the sidebar. Cortex on your computer has none, as it signs nobody in.
 
 A server can hold [several boards](boards.md), all opened with the same sign-in.
 
@@ -288,10 +288,6 @@ Once the server is up, point the desktop app at it. The app shows one Cortex, an
 - The app is a device of its own under **Settings → Integrations → Devices**, named after your computer. Signing out in the
   app, or revoking it there, signs it out.
 - When the server can't be reached, the app says so, with **Try again** and **Choose where the server runs**.
-- **Kept the board from before Cortex?** With **Keep using this computer's board for now**, the app works as it did:
-  type the server's address in **Settings → Board → Desktop app** under **Cortex**, and it shows the server's boards
-  beside your computer's. **Use this computer**, at the top of **Settings → Integrations → Fleet**, then makes this
-  computer one of the server's machines.
 
 ### Its time zone
 
@@ -305,7 +301,9 @@ Orchestrate's checks, digests, recurring tasks, muted pop-ups, the board's own d
 
 ## Connecting an agent
 
-Each agent app gets a credential of its own, which you can take back.
+On a computer that runs the server's tasks, agents need no credential: they use that computer's runner, which passes
+their calls on ([connecting agents](connect-agents.md)). An agent anywhere else gets a credential of its own, which you
+can take back.
 
 1. In **Settings → Integrations → Devices**, click **Add → Agent…** and give it a name, such as "Claude Code on my laptop".
 2. Pick the agent app and copy what the window shows: a command to run, or lines for Codex's config file. It is shown this once.
@@ -348,7 +346,7 @@ The computer that runs the desktop app joins by itself once the app signs in to 
    ([how](fleet.md#projects)).
 
 With several boards on the server, a machine you connect once works for all of them
-([Several boards](boards.md#machines)), and the Boards page also lists the boards on its own computer.
+([Several boards](boards.md#machines)).
 
 ## Choosing where a task runs
 
@@ -360,9 +358,7 @@ Choose **Any machine** when you don't mind which one runs it. As the task starts
 ready and has room. It prefers one that is always on to a laptop that is often asleep, then the one with the most free
 slots, then the least busy one. It skips a machine whose processor or memory is nearly full. Until then the chip says
 **Any machine**, and the hand-off window shows which machine it would go to now. Once it goes, the chip says
-**Going to devbox** and why, and the task's Logbook keeps each pick. If the picked machine goes quiet for five minutes
-before it started the task, the server takes the task back and picks another. Once it has started, the task stays where
-it is.
+**Going to devbox** and why, and the task's Logbook keeps each pick. Once it has started, the task stays where it is.
 
 - **Choose a machine** on a task means it has none and its project has no default. It stays in Planned until you pick one.
 - **Waiting for laptop** means the machine can't take the task now, and the task says why. It may be offline, need an
@@ -370,8 +366,9 @@ it is.
   once that is sorted. It never goes to another machine by itself.
 - **Waiting for a machine** means the task is on Any machine and none can take it now. Hover the chip to see why for each
   machine. It goes as soon as one can.
-- You can change the machine as often as you like until the task starts. The task stays on the server until then, so you
-  can edit it while the machine is off. After that, [reassign it](fleet.md#reassigning-a-task).
+- You can change the machine as often as you like until the task starts. After that,
+  [reassign it](fleet.md#reassigning-a-task). The task is always on the server, so you can edit it while its machine is
+  off.
 
 Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself, once
 you have [approved it](#approving-tasks).
@@ -392,16 +389,13 @@ your password or a token of yours.
 Every board on the server uses the one app, and each reaches only its own projects' repositories. **Disconnect** forgets it
 for all of them; the app stays on GitHub until you delete it there.
 
-- **Merging from your phone.** **Merge** on a pull request merges it through the app, even while one of your machines has
-  the task: the machine finishes the task when it next looks. If something is still at work on it (an agent, a Sail run),
+- **Merging from your phone.** **Merge** on a pull request merges it through the app, even while one of your machines runs
+  the task. If something is still at work on it (an agent, a Sail run),
   the board says what first, and the button reads **Merge anyway**.
 - **Who it shows as.** What the server merges or posts shows as the app (`<name>[bot]`). What your machines do shows as
   their own GitHub login, as before. A branch rule that only lets certain people merge needs the app added to it.
 - **A stuck pull request**, one that conflicts or fails its checks, is flagged. The server can merge but can't fix code,
   so the flag offers **Hand to laptop**: one of your machines then works on it. It never does that by itself.
-- **Waiting for laptop to let go.** When you take a task back from a machine that is off, the machine may still be working
-  on it, so Sail leaves the task alone until the machine comes back and lets go of it, however long that takes. The task
-  says so. You can still **Merge now**, or remove the machine if it isn't coming back.
 
 ## Sail on your machines
 
@@ -480,8 +474,8 @@ aren't in it: keep the cookie secret somewhere safe too.
 ### Backing up to GitHub
 
 1. Open **Settings → Board → Data** and click **Connect…** beside GitHub.
-2. Click **New repository on GitHub** and make a **private** one, then paste its address. The repository your desktop app
-   backs up to works too: each board has its own folder in it.
+2. Click **New repository on GitHub** and make a **private** one, then paste its address. A repository another board or server
+   backs up to works too: each has its own folder in it.
 3. Copy the key the dialog shows, click **Add a deploy key on GitHub**, paste it and tick **Allow write access**.
 4. Click **Check the key**, then **Next** and **Back up now**.
 

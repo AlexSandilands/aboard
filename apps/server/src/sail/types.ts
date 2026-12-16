@@ -366,7 +366,7 @@ export interface RunnerRequest {
 
 /**
  * The run's task went to the machine it is set to run on, which runs Sail itself and starts it there: nothing
- * starts here (fleet.md#handing-over-at-start).
+ * starts here (fleet.md#choosing-the-machine).
  */
 export class HandedOverError extends Error {
   constructor(

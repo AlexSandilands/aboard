@@ -27,17 +27,17 @@ to its TanStack Query cache.
 | `notification.created` | the notification, `unread`, `popup` | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md)) |
 | `notifications.changed` | `unread`                    | Invalidates the inbox query                         |
 | `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans. Also sent when a check run behind a cached answer finds something new ([agent sessions](agent-sessions.md#providers-and-detection)) |
-| `time_zone.changed`    | a cloud board's time zone     | Patches the settings query's `timeZone`, which every time shown goes by, and refetches Stats. Sent before the `sail.changed` of the same write ([Cortex](cortex.md#time-zone)) |
+| `time_zone.changed`    | the board's time zone     | Patches the settings query's `timeZone`, which every time shown goes by, and refetches Stats. Sent before the `sail.changed` of the same write ([Cortex](cortex.md#time-zone)) |
 | `fleet.changed`     | nothing                     | Invalidates Settings' machines query ([Fleet](fleet.md#the-fleet-page)) |
 | `board.reset`          | nothing                     | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring-from-settings)) |
 
 `task.upserted` is always followed by `task.detail_changed`. Changes that only affect a task's detail send
 `task.detail_changed` alone.
 
-A task a connected machine holds changes on that machine. The board applies the machine's change log in a write of
-its own ([Fleet](fleet.md#replay)), so those changes reach browsers as the same `task.upserted`
-and `task.detail_changed`, one pair per task for each read of the log. The summary's `hold` says which machine holds
-the task and how many edits made on the board are waiting for it; a change in that count is a `task.upserted` too.
+A task that runs on a connected machine changes on the board like any other: an agent there calls the board through
+its runner ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)), so those changes reach browsers as the same
+`task.upserted` and `task.detail_changed`. The summary's `hold` says which machine the task runs on and since when the
+board counts that machine as disconnected; a change in either is a `task.upserted` too.
 
 ### Web app
 
@@ -51,8 +51,7 @@ the task and how many edits made on the board are waiting for it; a change in th
 
 ### Offline
 
-Only a board [in the cloud](cortex.md#in-the-web-app) goes offline. One on the user's computer is down when its server is,
-and shows what it always did.
+A board goes offline when it loses its server ([Cortex](cortex.md#in-the-web-app)), wherever that server runs.
 
 `state/connection.logic.ts` has the phases: `opening` until the first `ready`, `live`, `dropped` when the stream breaks, and
 `offline` once that has lasted 4 seconds, so a restart or a short gap shows nothing. A stream with no message for 60
