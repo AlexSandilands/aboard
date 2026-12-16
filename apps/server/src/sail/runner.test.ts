@@ -353,6 +353,23 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     }
   });
 
+  it("makes a worktree for a project rooted in a subfolder of a repository, which has no .git of its own", async () => {
+    const sub = join(repo.checkout, "apps", `web-${randomUUID().slice(0, 8)}`);
+    mkdirSync(sub, { recursive: true });
+    try {
+      const { h, project, jobs, start, patches } = setup();
+      h.services.projects.update(project.id, { workspaceRoot: sub });
+      const out = await start({ options: { runner: "headless" } });
+      expect(out.worktreePath).toBeTruthy();
+      expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+      expect(jobs[0]!.cwd).not.toBe(sub);
+      expect(jobs[0]!.prompt).not.toContain("isn't a git repository");
+      expect(jobs[0]!.prompt).toContain("git push");
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
   it("lets one run at a time work in a folder that isn't a git repository; the next waits", async () => {
     const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
     mkdirSync(folder, { recursive: true });

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +36,7 @@ import {
 } from "@repo/contracts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { notInstalled } from "../integrations/userMcp.ts";
+import { isPlainFolder } from "../services/projects.ts";
 import { messageOf } from "../integrations/util.ts";
 import {
   type AgentArgsInput,
@@ -211,9 +211,6 @@ export function folderWorkspaceNote(folder: string, readOnly: boolean): string {
   const where = `You are running unattended as ${BRAND.name} Sail, in the project's folder (${folder}), which isn't a git repository: there is no branch or pull request, and what you change there is the user's copy. Sail tracks this session on the task itself, so don't link it yourself.`;
   return readOnly ? `${where} Don't edit files.` : `${where} Change only what the task asks for.`;
 }
-
-/** A project folder with no git repository of its own, which Sail runs in directly instead of a worktree. */
-const isPlainFolder = (folder: string) => existsSync(folder) && !existsSync(join(folder, ".git"));
 
 /**
  * The same for a terminal session, which the hand-off launch puts in a worktree of its own. A CLI that picks its own

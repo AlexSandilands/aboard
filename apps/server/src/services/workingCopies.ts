@@ -514,11 +514,31 @@ export function createWorkingCopiesService(
         const machine = deps.services().settings.get().machineName;
         throw new AppError("CONFLICT", `${project.title}'s folder on ${machine}, ${folder}, isn't there any more`);
       }
-      if (!known) return adopt(project, folder);
-      if (known.workspaceRoot === folder) return known;
-      // Pointed at another folder on the board: the project here moves with it, and its T3 Code project is matched again.
-      deps.projects.update(known.id, { workspaceRoot: folder });
-      return deps.projects.setT3Project(known.id, null);
+      if (known?.workspaceRoot === folder) return known;
+      return core.write(() => {
+        // The runner's project at exactly that folder, never one whose folder merely holds it: resolving `/notes/drafts`
+        // would find `/notes`, another of the board's projects, and the two would take turns with its folder.
+        const existing = projectAt(folder);
+        const owner = existing ? copies.project(existing.id) : null;
+        if (owner?.boardId && owner.boardId !== project.id) {
+          const machine = deps.services().settings.get().machineName;
+          throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machine}`);
+        }
+        const mapped = { boardId: project.id, remote: project.remote, remoteUrl: project.remoteUrl };
+        if (known && !existing) {
+          // Pointed at another folder on the board: the project here moves with it, and its T3 Code project is matched
+          // again. A mapping names one project of the runner's, so no other board project's moves with it.
+          deps.projects.update(known.id, { workspaceRoot: folder });
+          return deps.projects.setT3Project(known.id, null);
+        }
+        // A project of the runner's already there (an agent's) becomes the board's, as a chosen checkout does; the old
+        // one is left unmapped rather than two projects claiming one folder.
+        if (known) copies.dropProject(known.id);
+        const made = existing ?? deps.projects.create({ title: project.title, workspaceRoot: folder });
+        const named = made.title === project.title ? made : deps.projects.update(made.id, { title: project.title });
+        copies.setProject({ projectId: named.id, ...mapped });
+        return named;
+      });
     },
 
     checkoutOf(project) {

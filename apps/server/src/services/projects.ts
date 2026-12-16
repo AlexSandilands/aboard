@@ -45,6 +45,15 @@ export function repositoryRootOf(path: string): string {
   }
 }
 
+/**
+ * Whether `path` is an existing folder outside any git repository: none in it or any folder above it. A project rooted
+ * in a subfolder of a checkout (`<repo>/apps/web`) is in one, so Sail and sessions make worktrees of that repository.
+ */
+export function isPlainFolder(path: string): boolean {
+  if (!existsSync(path)) return false;
+  return !existsSync(resolve(repositoryRootOf(path), ".git"));
+}
+
 /** Where a path inside a linked git worktree sits: the worktree's root, the main checkout's, and the same path there. */
 export interface WorktreeLocation {
   worktree: string;
@@ -545,6 +554,10 @@ export function createProjectsService(
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
         fx.project(id);
+        // Machines are sent the folder or repository each pinned automation's project runs in (sailSync): a project
+        // re-pointed, moved to another machine or given a repository is sent again now, not at the next Sail change.
+        const onMachineOf = (p: Project) => (p.onMachine ? `${p.onMachine.machineId}\n${p.onMachine.folder}` : null);
+        if (onMachineOf(next) !== onMachineOf(current) || next.repository !== current.repository) fx.sail();
         // Its tasks not started yet follow the default: their cards say when they have no machine to start on, and the
         // machine is part of what the owner approved (approvals.ts).
         if (repos.inCloud && next.runOn !== current.runOn) {

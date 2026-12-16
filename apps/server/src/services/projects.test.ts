@@ -9,7 +9,7 @@ import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { mainCheckoutOf, repositoryRootOf } from "./projects.ts";
+import { isPlainFolder, mainCheckoutOf, repositoryRootOf } from "./projects.ts";
 import { defaultSettings, TEST_JIRA } from "../test/fixtures.ts";
 
 const codeOf = (fn: () => unknown): string | undefined => {
@@ -219,6 +219,25 @@ describe("projects", () => {
       );
     });
 
+    it("has machines sent Sail's settings again when a project's folder or key changes, not when its title does", () => {
+      const h = createTestHarness({ role: "cortex" });
+      const s = h.services;
+      const engine = s.fleet.add({
+        instanceId: randomUUID(),
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "e" }],
+      });
+      const site = s.projects.create({ onMachine: { machineId: engine.id, folder: "/srv/site" } });
+      const sailChanges = () => h.events.filter((e) => e.type === "sail.changed").length;
+      const before = sailChanges();
+      s.projects.update(site.id, { title: "Site" });
+      expect(sailChanges()).toBe(before);
+      s.projects.update(site.id, { onMachine: { machineId: engine.id, folder: "/srv/site2" } });
+      expect(sailChanges()).toBe(before + 1);
+      s.projects.update(site.id, { repository: "github.com/acme/site" });
+      expect(sailChanges()).toBe(before + 2);
+    });
+
     it("leaves General and repository projects without a machine, and a removed machine's project keeps its key", () => {
       const { s, engine } = cloud();
       s.projects.ensureGeneral();
@@ -419,6 +438,17 @@ describe("repositoryRootOf", () => {
     mkdirSync(join(root, "apps", "web"), { recursive: true });
     expect(repositoryRootOf(join(root, "apps", "web"))).toBe(root);
     expect(repositoryRootOf("Z:/does/not/exist")).toBe("Z:/does/not/exist");
+  });
+
+  it("calls a folder plain only when no folder above it is a repository either", () => {
+    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
+    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    mkdirSync(join(root, "repo", "apps", "web"), { recursive: true });
+    mkdirSync(join(root, "notes"));
+    expect(isPlainFolder(join(root, "notes"))).toBe(true);
+    expect(isPlainFolder(join(root, "repo"))).toBe(false);
+    expect(isPlainFolder(join(root, "repo", "apps", "web"))).toBe(false);
+    expect(isPlainFolder(join(root, "missing"))).toBe(false);
   });
 });
 

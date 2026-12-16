@@ -25,8 +25,14 @@ export function ProjectOnMachineRow({ project, onMachine }: { project: Project; 
   const updateProject = useUpdateProject();
   const [editing, setEditing] = useState(false);
   const name = onMachine ? onMachineName(onMachine, machines) : null;
-  const [machineId, setMachineId] = useState(onMachine && name ? onMachine.machineId : (machines[0]?.id ?? ""));
-  const [folder, setFolder] = useState(onMachine?.folder ?? "");
+  const [machineId, setMachineId] = useState("");
+  const [folder, setFolder] = useState("");
+  // Filled as the form opens, not at mount: the machines may not have loaded then, and a cancelled draft isn't kept.
+  const openEdit = () => {
+    setMachineId(onMachine && name ? onMachine.machineId : (machines[0]?.id ?? ""));
+    setFolder(onMachine?.folder ?? "");
+    setEditing(true);
+  };
   const save = () => {
     const next = { machineId, folder: folder.trim() };
     if (!next.machineId || !next.folder) return;
@@ -58,7 +64,7 @@ export function ProjectOnMachineRow({ project, onMachine }: { project: Project; 
       }
       control={
         editing ? null : (
-          <Button size="sm" variant="outline" disabled={machines.length === 0} onClick={() => setEditing(true)}>
+          <Button size="sm" variant="outline" disabled={machines.length === 0} onClick={openEdit}>
             {onMachine ? "Change" : "Choose"}
           </Button>
         )

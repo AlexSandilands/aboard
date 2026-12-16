@@ -1039,8 +1039,11 @@ a machine, never both; General has neither.
   can't be set to another or to Any machine (`machineChoice`), and `machineWait` says every other machine
   `not-set-up` ("… is a folder on another machine") while its own needs no folder chosen. Work without a task goes to
   that machine whatever was picked (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
-  adopts it as its project there (`workingCopies.folderProject`) rather than cloning, follows it when it is changed, and
-  refuses work while it is gone. In a folder that isn't a git repository there is no worktree to make: a session asked
+  adopts it as its project there (`workingCopies.folderProject`) rather than cloning: a project of its own at exactly
+  that folder, even inside another project's folder (`/notes/drafts` beside `/notes`). Changing the folder or machine
+  sends Sail's settings again, so the machine follows it even with no task handed over, and it refuses work while the
+  folder is gone. In a folder inside no git repository (`isPlainFolder`, which looks above it too, so a project at
+  `<repo>/apps/web` still gets worktrees) there is no worktree to make: a session asked
   for a new worktree works in the folder itself, and so does a task's headless Sail run, which records no worktree, so
   cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time; the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
   worktree; an automation that runs only in T3 Code says why it can't. Making such a project of a folder through REST

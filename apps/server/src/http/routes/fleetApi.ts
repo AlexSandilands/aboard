@@ -610,6 +610,22 @@ export function registerFleetApiRoutes(
         `took the board's Sail settings (revision ${revision}${sent.paused ? ", paused" : ""}${missing.length > 0 ? `, cloning ${missing.length} pinned project${missing.length === 1 ? "" : "s"}` : ""})`,
       );
       for (const project of missing) void adoptForSail(project);
+      // A project keyed by its folder here that the board has pointed at another folder moves with it now, so its
+      // automations don't keep running in the old one until a task is handed over.
+      let moved = false;
+      for (const project of sent.projects) {
+        if (project.remote !== null || !project.folder) continue;
+        const known = copies.projectFor(project);
+        if (!known || known.workspaceRoot === project.folder) continue;
+        try {
+          const now = copies.folderProject(project);
+          moved = true;
+          logInfo(console, "fleet", `${project.title}, pinned to an automation, moved to ${now.workspaceRoot}`);
+        } catch (error) {
+          console.warn(`[fleet] couldn't move ${project.title} to ${project.folder}: ${String(error)}`);
+        }
+      }
+      if (moved) services.runnerSail.reapply();
       return c.json({ revision } satisfies MachineSailAck);
     }),
   );

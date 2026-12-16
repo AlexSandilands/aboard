@@ -533,6 +533,28 @@ describe("an automation of a project that is a folder on one machine", () => {
       { machineId: null, wait: { reason: "no-machine", detail: MACHINE_REMOVED } },
     );
   });
+
+  it("moves to another folder there as soon as the project is pointed at it, with no task handed over", async () => {
+    const { board, runner, machine, automation, sync } = await setup();
+    const first = mkdtempSync(join(tmpdir(), "project-work-notes-"));
+    const second = mkdtempSync(join(tmpdir(), "project-work-notes-"));
+    stops.push(() => {
+      for (const folder of [first, second]) rmSync(folder, { recursive: true, force: true });
+    });
+    const notes = asOwner(() =>
+      board.services.projects.create({ onMachine: { machineId: machine.id, folder: first } }),
+    );
+    // A schedule in the project pins it to its machine, which is sent the folder with Sail's settings.
+    automation("Nightly", HOURLY, SHELL);
+    await sync();
+    const here = () =>
+      runner.services.workingCopies.projectFor({ id: notes.id, title: "notes", remote: null, remoteUrl: null });
+    await vi.waitFor(() => expect(here()?.workspaceRoot).toBe(first));
+
+    asOwner(() => board.services.projects.update(notes.id, { onMachine: { machineId: machine.id, folder: second } }));
+    await sync();
+    await vi.waitFor(() => expect(here()).toMatchObject({ workspaceRoot: second }));
+  });
 });
 
 describe("a schedule by its machine's clock", () => {
