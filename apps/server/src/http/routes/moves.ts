@@ -1,10 +1,13 @@
 import {
   BRAND,
+  LOCAL_MIGRATION_PATH,
   LOCAL_MOVES_PATH,
   MAX_ATTACHMENT_BYTES,
   MOVE_ALLOW_PATH,
   MOVE_ALLOWED_PATH,
   MOVE_HELLO_PATH,
+  MOVE_JOIN_CODE_PATH,
+  MOVE_CHECKOUTS_PATH,
   MOVE_KEY_PATH,
   MOVE_PART_BYTES,
   MOVE_PROTOCOL,
@@ -14,8 +17,10 @@ import {
   MoveKeyExchange,
   MoveManifest,
   SIGN_IN_PAGE_PATH,
+  StartMigrationInput,
   StartMoveInput,
   type Device,
+  type MigrationView,
   type MoveHello,
   type MoveView,
 } from "@repo/contracts";
@@ -28,6 +33,7 @@ import { migrationNames } from "../../db/database.ts";
 import type { MoveRecord } from "../../db/repos/moves.ts";
 import { AppError } from "../../errors.ts";
 import type { CortexMoves } from "../../moves/cortexSide.ts";
+import type { Migration } from "../../moves/migration.ts";
 import { publicOrigin } from "../../signInConfig.ts";
 import { readSessionCookie } from "../authCookies.ts";
 import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts";
@@ -62,14 +68,61 @@ function registerComputerRoutes(app: Hono, server: BoardScope): void {
     if (!computer) throw new AppError("NOT_FOUND", "This server doesn't move boards");
     return computer;
   };
+  const migration = (): Migration => {
+    const it = server.moves().migration;
+    if (!it) throw new AppError("NOT_FOUND", "This server doesn't migrate boards");
+    return it;
+  };
   // Only the owner moves a board: a page of this server, which sends Origin with every write; curl and agents don't.
-  app.use(`${LOCAL_MOVES_PATH}/*`, async (c, next) => {
-    if (c.req.method === "GET" || c.req.method === "HEAD") return next();
-    if (c.req.header("origin") === undefined) {
-      return forbidden(c, "Only the user moves a board, in Settings under Integrations, Boards");
-    }
-    return next();
-  });
+  for (const path of [LOCAL_MOVES_PATH, LOCAL_MIGRATION_PATH]) {
+    app.use(`${path}/*`, async (c, next) => {
+      if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+      if (c.req.header("origin") === undefined) {
+        return forbidden(c, "Only the user moves a board, in Settings under Integrations, Boards");
+      }
+      return next();
+    });
+  }
+  app.use(LOCAL_MIGRATION_PATH, async (c, next) =>
+    c.req.method !== "GET" && c.req.header("origin") === undefined
+      ? forbidden(c, "Only the user migrates the boards, in Settings under Integrations, Boards")
+      : next(),
+  );
+  app.get(
+    `${LOCAL_MIGRATION_PATH}/preview`,
+    handle(async (c) => c.json(await migration().preview())),
+  );
+  app.post(
+    LOCAL_MIGRATION_PATH,
+    handle(async (c) => c.json(await migration().start(await parseBody(c, StartMigrationInput)), 201)),
+  );
+  app.get(
+    `${LOCAL_MIGRATION_PATH}/current`,
+    handle((c) => c.json({ migration: migration().current() } satisfies { migration: MigrationView | null })),
+  );
+  app.post(
+    `${LOCAL_MIGRATION_PATH}/retry`,
+    handle((c) => c.json(migration().retry())),
+  );
+  app.post(
+    `${LOCAL_MIGRATION_PATH}/cancel`,
+    handle(async (c) => c.json(await migration().cancel())),
+  );
+  app.post(
+    `${LOCAL_MIGRATION_PATH}/machines`,
+    handle(async (c) => c.json(await migration().machinesAgain())),
+  );
+  app.post(
+    `${LOCAL_MIGRATION_PATH}/remove-old`,
+    handle(async (c) => c.json(await migration().removeOld())),
+  );
+  app.post(
+    `${LOCAL_MIGRATION_PATH}/dismiss`,
+    handle((c) => {
+      migration().dismiss();
+      return noContent(c);
+    }),
+  );
   app.get(
     `${LOCAL_MOVES_PATH}/preview`,
     handle(async (c) => {
@@ -89,6 +142,23 @@ function registerComputerRoutes(app: Hono, server: BoardScope): void {
   // move this server started, and the code is worth nothing without the secret only this server has.
   app.get(MOVE_ALLOWED_PATH, async (c) => {
     try {
+      // A migration's yes, by its state; otherwise a move's.
+      const migrating = await server.moves().migration?.allowed(c.req.query());
+      if (migrating) {
+        const back = `<a class="button primary" href="${escapeHtml(`${server.pagePath()}/settings`)}">Back to the board</a>`;
+        if (migrating.stage === "cancelled")
+          return page(c, 200, "The migration was cancelled", "Nothing changed.", back);
+        if (migrating.stage === "failed") {
+          return page(c, 200, "The migration didn't start", migrating.error ?? "", back);
+        }
+        return page(
+          c,
+          200,
+          "The boards are moving into Cortex",
+          "Follow it on the board, where the migration screen shows each board.",
+          back,
+        );
+      }
       const move = await moves().allowed(c.req.query());
       if (!move) return page(c, 400, "This move isn't waiting", "Start it again from the board, in Settings.");
       const back = `<a class="button primary" href="${escapeHtml(`${server.pagePath()}/`)}">Back to the board</a>`;
@@ -163,6 +233,23 @@ function registerCortexRoutes(app: Hono, ctx: AppContext, server: BoardScope): v
     const cancel =
       `<form method="post" action="${MOVE_ALLOW_PATH}">${fields}` +
       `<button name="decision" value="cancel">Cancel</button></form>`;
+    if (direction === "to-cortex" && request.data.kind === "migration") {
+      const names = board.split("\n").filter(Boolean);
+      const one = names.length === 1;
+      return page(
+        c,
+        200,
+        `Move ${one ? "the board" : `all ${names.length} boards`} of ${computer} here?`,
+        `${names.map((name) => `“${name}”`).join(", ")} ` +
+          (one
+            ? `moves here with all its history and is archived on ${computer}, read-only, until you remove it there. Its tasks`
+            : `move here with all their history, one after the other, each archived on ${computer}, read-only, until you remove it there. Their tasks`) +
+          ` count as approved by you, except any from an email, and the machines connected to ${computer} are pointed here. Say yes only if you just asked for this on that computer.`,
+        `<form method="post" action="${MOVE_ALLOW_PATH}">${fields}` +
+          `<button class="primary" name="decision" value="allow">Move ${one ? "it" : "them"} here</button></form>${cancel}`,
+        formTo,
+      );
+    }
     if (direction === "to-cortex") {
       const old = deleteOld === "1" ? `then deleted on ${computer}` : `then archived on ${computer}, read-only`;
       return page(
@@ -311,6 +398,17 @@ function registerCortexRoutes(app: Hono, ctx: AppContext, server: BoardScope): v
   app.get(
     `${MOVES_PATH}/:id/images/:task/:file`,
     handle((c) => octets(c, moves().readImage(moveOf(c), imagePath(c)))),
+  );
+  app.post(
+    `${MOVES_PATH}/:id${MOVE_JOIN_CODE_PATH}`,
+    handle((c) => {
+      c.header("cache-control", "no-store");
+      return c.json(moves().joinCode(moveOf(c)));
+    }),
+  );
+  app.post(
+    `${MOVES_PATH}/:id${MOVE_CHECKOUTS_PATH}`,
+    handle(async (c) => c.json(await moves().checkouts(moveOf(c)))),
   );
   app.post(
     `${MOVES_PATH}/:id/commit`,

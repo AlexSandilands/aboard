@@ -7,23 +7,29 @@ import {
   MOVE_FINISH_MS,
   MoveManifest,
   type BoardDump,
+  type MigrationExtras,
   type BoardMoveRefusal,
   type CortexMoveState,
   type CortexMoveStatus,
   type MoveAllowRequest,
   type MoveExport,
   type MoveKey,
+  type MoveKind,
+  type NewJoinCode,
   type Requester,
 } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import type { MoveRecord } from "../db/repos/moves.ts";
 import { AppError } from "../errors.ts";
+import { joinAddressOf } from "../http/addresses.ts";
+import { isConnected } from "../serverMoves/runners.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
-import { assertCloudDump, upgradeDump } from "../services/backup/restore.ts";
+import { assertCloudDump, upgradeDump, upgradeMigration } from "../services/backup/restore.ts";
 import { moveRefusals } from "./checks.ts";
-import { fitForCortex } from "./fit.ts";
+import { combinedProjects, fitForCortex, fitMigration, projectsOfDump } from "./fit.ts";
 import {
   assembledDump,
+  assembledMigration,
   boardImages,
   buildBoard,
   dumpParts,
@@ -51,7 +57,20 @@ interface CortexData {
   board?: { name: string; color: number };
   /** Moving from here: the board is archived for this move, which turns it back on if it doesn't commit. */
   left?: boolean;
+  /** Absent before migrations: a `move`. */
+  kind?: MoveKind;
+  /** A migration's: the new board's id for each project of the old one, the combined ones included. */
+  projects?: Record<string, string>;
+  /** A migration's: the checkouts on this computer's runner that couldn't be set, each in a sentence. */
+  checkouts?: string[];
+  /** A migration's: the folders not set yet, tried again once this computer's runner is one of the machines here. */
+  unplaced?: Array<{ projectId: string; folder: string }>;
+  /** A migration's: until when its key may ask for join codes for the computer's machines. */
+  pointUntil?: string;
 }
+
+/** How long a migrated board's key can ask for its machines' join codes: the owner points them the same day. */
+const POINT_MS = 24 * 60 * 60_000;
 
 interface PendingCode {
   challenge: string;
@@ -104,9 +123,36 @@ export interface CortexMoves {
   restoredWhileMoving(boardId: string): void;
   /** Cancels what wasn't committed in time, and forgets moves whose keys are past use. */
   sweep(): Promise<void>;
+  /**
+   * A migration's, once its board is on the list: a code for one of the old server's machines to join this server with
+   * (#399). Each code cancels the one before it, so the computer asks for one per machine as it points each.
+   */
+  joinCode(move: MoveRecord): NewJoinCode;
+  /**
+   * A migration's, once its board is on the list: sets the computer's folders it couldn't set at the commit, now that the
+   * computer's runner joined. Waits a little for the runner to connect, which it does within seconds of joining.
+   */
+  checkouts(move: MoveRecord): Promise<CortexMoveStatus>;
 }
 
-export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; now: () => Date }): CortexMoves {
+/** How long Cortex waits for the computer's runner to connect after it joined, before it says the folders wait. */
+const CHECKOUTS_WAIT_MS = 30_000;
+
+export function createCortexMoves(
+  host: BoardHost,
+  {
+    log,
+    now,
+    ownRunner = () => null,
+    checkoutsWaitMs = CHECKOUTS_WAIT_MS,
+  }: {
+    log: Logger;
+    now: () => Date;
+    /** This Cortex's own runner, on the computer it runs on. */
+    ownRunner?: () => string | null;
+    checkoutsWaitMs?: number;
+  },
+): CortexMoves {
   const { store } = host;
   const codes = new Map<string, PendingCode>();
   const dataOf = (move: MoveRecord) => move.data as unknown as CortexData;
@@ -116,6 +162,19 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
     return next;
   };
   const fresh = (move: MoveRecord): MoveRecord => store.moves.get(move.id) ?? move;
+  /** Where another computer gets an answer from this Cortex, as its Add machine shows it. */
+  const machineUrl = (): string | null => {
+    const address = joinAddressOf(host.config);
+    return address.listens ? address.url : null;
+  };
+  /**
+   * The machine here the computer's folders are on: one of its runners that joined, else this Cortex's own runner when
+   * the computer is the one it runs on.
+   */
+  const folderMachineOf = (manifest: MoveManifest | undefined): string | null => {
+    const runners = [...(manifest?.runners ?? []), ...(manifest?.sameComputer ? [ownRunner()] : [])];
+    return runners.map((id) => (id ? store.machines.byInstance(id)?.id : undefined)).find(Boolean) ?? null;
+  };
   const parts = (move: MoveRecord) => partsDir(host.config.homeDir, move.id);
   const requireState = (move: MoveRecord, ...states: CortexMoveState[]): void => {
     if (states.includes(move.state as CortexMoveState)) return;
@@ -138,6 +197,53 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
     return manifest;
   };
 
+  /**
+   * A migration's folders on the computer, on its runner here (#399): a project of a repository gets its folder as the
+   * checkout there, one with none becomes that folder on it. What can't be set yet is kept, to be tried again once the
+   * runner joined, and said in a sentence: the owner sets it here otherwise.
+   */
+  async function placeFolders(move: MoveRecord, wanted: Array<{ projectId: string; folder: string }>): Promise<void> {
+    const data = dataOf(move);
+    const ctx = move.newBoardId ? host.moving.contextOf(move.newBoardId) : null;
+    if (wanted.length === 0 || !ctx) return;
+    const machineId = folderMachineOf(data.manifest);
+    const notes: string[] = [];
+    const unplaced: Array<{ projectId: string; folder: string }> = [];
+    const seen = new Set<string>();
+    // A project combined into another comes after the one kept, whose own folder wins.
+    const ordered = [...wanted].sort(
+      (a, b) =>
+        Number((data.projects?.[a.projectId] ?? a.projectId) !== a.projectId) -
+        Number((data.projects?.[b.projectId] ?? b.projectId) !== b.projectId),
+    );
+    for (const entry of ordered) {
+      const id = data.projects?.[entry.projectId] ?? entry.projectId;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const { folder } = entry;
+      const project = ctx.services.projects.list({ includeArchived: true }).find((p) => p.id === id);
+      if (!project || (!project.repository && project.onMachine)) continue;
+      if (!machineId) {
+        notes.push(`${folder}: this computer's runner isn't one of Cortex's machines yet`);
+        unplaced.push(entry);
+        continue;
+      }
+      try {
+        if (project.repository) {
+          const check = await ctx.integrations.machineProjects.set(machineId, id, folder);
+          if (!check.ok) notes.push(`${folder}: ${check.error ?? "it can't be the checkout"}`);
+        } else {
+          ctx.services.projects.update(id, { onMachine: { machineId, folder } });
+        }
+      } catch (error) {
+        notes.push(`${folder}: ${messageOf(error)}`);
+      }
+    }
+    const latest = fresh(move);
+    save(latest, { data: { ...dataOf(latest), checkouts: notes, unplaced } });
+    if (notes.length > 0) log.warn(`[moves] some folders of the migrated board weren't set: ${notes.join("; ")}`);
+  }
+
   const service: CortexMoves = {
     allow(request, owner, boardId) {
       for (const [code, pending] of codes) if (pending.expiresAt <= now().getTime()) codes.delete(code);
@@ -157,36 +263,54 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       codes.delete(code);
       if (!pending || pending.expiresAt <= now().getTime() || !same(hashOf(secret), pending.challenge)) return null;
       const { request, by, boardId } = pending;
-      const key = randomBytes(32).toString("base64url");
       const at = now();
       const board = boardId ? store.boards.get(boardId) : null;
-      const move: MoveRecord = {
-        id: newMoveId(),
-        side: "cortex",
-        direction: request.direction,
-        state: "allowed",
-        boardId,
-        newBoardId: null,
-        keyHash: keyHashOf(key),
-        data: {
-          computer: request.computer,
-          deleteOld: request.deleteOld === "1",
-          by,
-          copyUntil: new Date(at.getTime() + MOVE_COPY_MS).toISOString(),
-          finishBy: new Date(at.getTime() + MOVE_FINISH_MS).toISOString(),
-        } satisfies CortexData,
-        createdAt: at.toISOString(),
-        updatedAt: at.toISOString(),
-      };
-      store.write(() => store.moves.put(move));
-      logInfo(log, "moves", `the owner allowed a move ${request.direction} with ${request.computer}`);
+      // A migration's one yes covers each of its boards, which move one after another, each with a key of its own.
+      const migration = request.kind === "migration" && request.direction === "to-cortex";
+      const made = Array.from({ length: migration ? request.boards : 1 }, () => {
+        const key = randomBytes(32).toString("base64url");
+        const move: MoveRecord = {
+          id: newMoveId(),
+          side: "cortex",
+          direction: request.direction,
+          state: "allowed",
+          boardId,
+          newBoardId: null,
+          keyHash: keyHashOf(key),
+          data: {
+            computer: request.computer,
+            deleteOld: request.deleteOld === "1",
+            by,
+            // A migration's boards wait their turn: each has its hour once it starts (`expect`), and the last can
+            // only start once those before it had theirs.
+            copyUntil: new Date(at.getTime() + MOVE_COPY_MS * (migration ? request.boards : 1)).toISOString(),
+            finishBy: new Date(at.getTime() + MOVE_FINISH_MS).toISOString(),
+            kind: migration ? "migration" : "move",
+          } satisfies CortexData,
+          createdAt: at.toISOString(),
+          updatedAt: at.toISOString(),
+        };
+        return { move, key };
+      });
+      store.write(() => {
+        for (const { move } of made) store.moves.put(move);
+      });
+      const [first, ...more] = made as [(typeof made)[number], ...typeof made];
+      logInfo(
+        log,
+        "moves",
+        migration
+          ? `the owner allowed a migration of ${made.length} board(s) from ${request.computer}`
+          : `the owner allowed a move ${request.direction} with ${request.computer}`,
+      );
       return {
-        moveId: move.id,
-        key,
-        direction: move.direction,
+        moveId: first.move.id,
+        key: first.key,
+        direction: first.move.direction,
         board: board ? { id: board.id, name: board.name, color: board.color } : null,
         deleteOld: request.deleteOld === "1",
-        copyUntil: dataOf(move).copyUntil,
+        copyUntil: dataOf(first.move).copyUntil,
+        more: more.map(({ move, key }) => ({ moveId: move.id, key })),
       };
     },
 
@@ -207,6 +331,9 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
         state: move.state as CortexMoveState,
         board: record && listed ? { id: record.id, name: record.name, color: record.color, path: listed.path } : null,
         why: data.why ?? null,
+        checkouts: data.checkouts ?? [],
+        machineUrl: data.kind === "migration" ? machineUrl() : null,
+        machineListens: data.kind === "migration" && joinAddressOf(host.config).listens,
       };
     },
 
@@ -215,10 +342,13 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       requireState(move, "allowed");
       copying(move);
       const parsed = MoveManifest.parse(manifest);
-      const before = dataOf(move).manifest;
+      const data = dataOf(move);
+      const before = data.manifest;
       // Another board than the one parts came for: what came is of no use.
       if (before && before.dumpSha256 !== parsed.dumpSha256) removeParts(parts(move));
-      const next = save(move, { data: { ...dataOf(move), manifest: parsed, board: parsed.board } });
+      const copyUntil =
+        data.kind === "migration" && !before ? new Date(now().getTime() + MOVE_COPY_MS).toISOString() : data.copyUntil;
+      const next = save(move, { data: { ...data, manifest: parsed, board: parsed.board, copyUntil } });
       return stillMissing(parts(next), parsed);
     },
 
@@ -241,18 +371,46 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       const manifest = manifestOf(move);
       const dir = parts(move);
       const data = dataOf(move);
-      let dump: BoardDump = upgradeDump(assembledDump(dir, manifest));
+      const migration = data.kind === "migration";
+      let dump: BoardDump;
+      let extras: MigrationExtras | null = null;
+      let projects: Record<string, string> | undefined;
+      if (migration) {
+        // Upgraded together, then fitted: projects of one repository combined, machines' numbers made the board's.
+        const arrived = assembledMigration(dir, manifest);
+        const upgraded = upgradeMigration(arrived.dump, arrived.extras);
+        const into = combinedProjects(projectsOfDump(upgraded.dump));
+        projects = Object.fromEntries(
+          upgraded.dump.projects.map((p) => [String(p.id), into.get(String(p.id))?.id ?? String(p.id)]),
+        );
+        const fitted = fitMigration(upgraded.dump, upgraded.extras, {
+          board: manifest.board.name,
+          at: now().toISOString(),
+        });
+        dump = fitted.dump;
+        extras = fitted.extras;
+      } else {
+        dump = upgradeDump(assembledDump(dir, manifest));
+      }
       // Its projects have lost their folders below; two of one repository can't both be found by it here.
       assertCloudDump({ ...dump, projects: dump.projects.map((p) => ({ ...p, workspace_root: null })) });
       // The computer's folders are on whichever of its runners is one of this server's machines.
-      const machineId = (manifest.runners ?? []).map((id) => store.machines.byInstance(id)?.id).find(Boolean) ?? null;
-      dump = fitForCortex(dump, { origins: new Map(), folderMachine: machineId, by: data.by, at: now().toISOString() });
+      dump = fitForCortex(dump, {
+        origins: new Map(),
+        folderMachine: folderMachineOf(manifest),
+        by: data.by,
+        at: now().toISOString(),
+        keepApprovals: migration,
+      });
       // A build the server stopped in the middle of left its board behind; it is never listed, so it goes.
       if (move.newBoardId) host.moving.dropStaged(move.newBoardId);
       const staged = host.moving.stage();
-      move = save(fresh(move), { newBoardId: staged.id });
+      move = save(fresh(move), {
+        newBoardId: staged.id,
+        ...(projects ? { data: { ...dataOf(fresh(move)), projects } } : {}),
+      });
       try {
-        buildBoard(dump, staged, { imagesFrom: join(dir, "images"), images: manifest.images });
+        buildBoard(dump, staged, { imagesFrom: join(dir, "images"), images: manifest.images, extras });
         // Opened once now, so a board that can't run fails the build rather than the commit.
         host.moving.checkStaged(staged.id);
       } catch (error) {
@@ -349,9 +507,14 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       if (move.direction === "to-cortex") {
         requireState(move, "built");
         await host.moving.listStaged(move.newBoardId!, data.board ?? { name: "Moved board", color: 210 });
-        const done = save(fresh(move), { state: "committed" });
+        const pointUntil = new Date(now().getTime() + POINT_MS).toISOString();
+        const done = save(fresh(move), {
+          state: "committed",
+          ...(data.kind === "migration" ? { data: { ...dataOf(fresh(move)), pointUntil } } : {}),
+        });
         logInfo(log, "moves", `the board from ${data.computer} is on the list`);
-        return service.status(done);
+        if (data.kind === "migration") await placeFolders(fresh(done), data.manifest?.migration?.checkouts ?? []);
+        return service.status(fresh(done));
       }
       requireState(move, "exported");
       const done = save(fresh(move), { state: "committed" });
@@ -395,6 +558,47 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       if (!move) return;
       save(move, { state: "cancelled", data: { ...dataOf(move), why: "The owner turned the board back on here" } });
       removeParts(parts(move));
+    },
+
+    joinCode(move) {
+      if (dataOf(move).kind !== "migration") throw new AppError("CONFLICT", "Only a migration points machines here");
+      requireState(move, "committed");
+      // The key outlives the migration for days; it makes join codes, each cancelling the owner's, only that day.
+      const until = dataOf(move).pointUntil;
+      if (!until || Date.parse(until) <= now().getTime()) {
+        throw new AppError(
+          "CONFLICT",
+          "The migration's day to point machines is over. Add them in Machines with a code.",
+        );
+      }
+      const ctx = move.newBoardId ? host.moving.contextOf(move.newBoardId) : null;
+      if (!ctx) throw new AppError("NOT_FOUND", "The migrated board isn't here any more");
+      logInfo(log, "moves", `a join code for a machine of ${dataOf(move).computer}`);
+      return ctx.services.joinCodes.create();
+    },
+
+    async checkouts(move) {
+      if (dataOf(move).kind !== "migration") throw new AppError("CONFLICT", "Only a migration sets folders here");
+      requireState(move, "committed");
+      const { unplaced = [], manifest } = dataOf(move);
+      if (unplaced.length === 0) return service.status(move);
+      // The runner joined with a code a moment ago: it connects within seconds, then says what it can do, and only then
+      // can a folder be set on it.
+      const until = now().getTime() + checkoutsWaitMs;
+      const board = move.newBoardId ? host.moving.contextOf(move.newBoardId) : null;
+      const ready = () => {
+        const id = folderMachineOf(manifest);
+        const machine = id ? store.machines.get(id) : null;
+        return (
+          machine !== null &&
+          board !== null &&
+          isConnected(host, machine) &&
+          board.integrations.fleet.can(machine.id, "checkouts") !== null
+        );
+      };
+      while (!ready() && now().getTime() < until) await new Promise((resolve) => setTimeout(resolve, 100));
+      await placeFolders(fresh(move), unplaced);
+      return service.status(fresh(move));
     },
 
     async sweep() {

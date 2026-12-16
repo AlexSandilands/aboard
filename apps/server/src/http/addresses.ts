@@ -44,6 +44,12 @@ export function addressKind(address: string): AddressKind {
  * the tailnet. Both ends must be: a cloud VM or a router's port forward hands a public client to a private local
  * address, and a machine with a public address gets private-looking sources only from someone forging them.
  */
+/** Whether an address is this computer's own, which no other computer can use. */
+export function isOwnComputer(url: string): boolean {
+  const host = new URL(url).hostname;
+  return host === "localhost" || addressKind(host) === "loopback";
+}
+
 export function acceptsPeer(socket: {
   localAddress?: string | undefined;
   remoteAddress?: string | undefined;

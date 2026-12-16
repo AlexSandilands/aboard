@@ -129,6 +129,8 @@ export const queryKeys = {
   boards: ["boards"] as const,
   movePreview: (direction: string) => ["movePreview", direction] as const,
   currentMove: ["currentMove"] as const,
+  migrationPreview: ["migrationPreview"] as const,
+  currentMigration: ["currentMigration"] as const,
   serverMovePreview: ["serverMovePreview"] as const,
   currentServerMove: ["currentServerMove"] as const,
 };

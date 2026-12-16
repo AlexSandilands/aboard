@@ -34,7 +34,10 @@ export interface Boards {
   all(): BoardSummary[];
   /** The boards that can be read now, the default one first and the archived ones last. */
   readable(): ReadableBoard[];
-  /** The board an address without a board opens. It may have failed to open, and then it isn't in `readable`. */
+  /**
+   * The board an address without a board opens: one that runs, else one that opens read-only. Only when none opens is
+   * it one that failed to, and then it isn't in `readable`.
+   */
   defaultId(): string;
   /** Whether the server has more boards that run than one, so that a board has to be named. */
   several(): boolean;

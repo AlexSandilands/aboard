@@ -4,18 +4,21 @@ import {
   BACKUP_FORMAT_VERSION,
   BRAND,
   LEGACY_TABLES,
+  MIGRATION_TABLES,
   renamedSettingKey,
   TASK_BUNDLE_TABLES,
   TaskOrigin,
   type BackupRow,
   type BoardDump,
+  type MigrationExtras,
   type TaskBundle,
 } from "@repo/contracts";
 import { migrate, migrationNames, openDatabase, transaction, type Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
 import { currentRequester } from "../requester.ts";
 import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS, SERVER_COPY_KEY } from "../settings.ts";
-import { dumpBoard } from "./dump.ts";
+import { THIS_COMPUTERS } from "../../boards/copySettings.ts";
+import { dumpBoard, dumpMigrationExtras } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 
 /** Restore order: parents before children (foreign keys are deferred anyway, but this reads as the schema does). */
@@ -172,7 +175,12 @@ function sweepOrphans(db: Db, restored: ReadonlySet<string>): void {
  * doesn't hold: a task that comes back keeps its notifications and Sail runs, and only rows left pointing at
  * nothing are removed, as the cascade would have.
  */
-export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = []): void {
+export function loadDump(
+  db: Db,
+  dump: BoardDump,
+  keep: readonly BackupRow[] = [],
+  extras: MigrationExtras | null = null,
+): void {
   const rows = rowsByTable(dump);
   // An older schema lacks later tables (label_colors before 005); a dump taken at it has no rows for them.
   const existing = new Set(
@@ -189,12 +197,25 @@ export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = [
     return false;
   });
   const restored = new Set<string>(tables.map(nameHere));
+  // A migration's rows of the tables a dump leaves out (#399), checked as strictly as the dump's own.
+  const extraTables = extras
+    ? MIGRATION_TABLES.filter((table) => {
+        if (existing.has(table)) return true;
+        if ((extras.tables[table] ?? []).length > 0) {
+          throw new AppError("VALIDATION", `The migration has ${table} rows, but its schema has no ${table}`);
+        }
+        return false;
+      })
+    : [];
+  for (const table of extraTables) restored.add(table);
   transaction(db, () => {
     // Rows reference each other in both directions (tasks closed against tasks); check them all at COMMIT.
     db.exec("PRAGMA defer_foreign_keys = ON");
     // A fresh database isn't quite empty: migrations seed some rows (the task number counter).
+    for (const table of [...extraTables].reverse()) db.exec(`DELETE FROM ${table}`);
     for (const table of [...tables].reverse()) db.exec(`DELETE FROM ${nameHere(table)}`);
     for (const table of tables) insertRows(db, nameHere(table), rows[table]);
+    for (const table of extraTables) insertRows(db, table, extras?.tables[table] ?? []);
 
     sweepOrphans(db, restored);
     const broken = db.prepare("PRAGMA foreign_key_check").all();
@@ -208,8 +229,44 @@ export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = [
         throw new AppError("VALIDATION", `Restored ${n} ${table} row(s) but the backup's manifest lists ${expected}`);
       }
     }
+    for (const table of extraTables) {
+      const expected = extras?.tables[table]?.length ?? 0;
+      const { n } = db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number };
+      if (n !== expected) {
+        throw new AppError("VALIDATION", `Restored ${n} ${table} row(s) but the migration has ${expected}`);
+      }
+    }
     insertRows(db, "settings", keep);
+    if (extras) insertRows(db, "settings", migratedSettings(extras));
   });
+}
+
+/**
+ * The settings of a migration's that a board takes: this computer's own (`THIS_COMPUTERS`), and nothing else whatever
+ * the migration says, as they go in beside the board's checked ones.
+ */
+const migratedSettings = (extras: MigrationExtras): BackupRow[] => {
+  const allowed = new Set<string>(THIS_COMPUTERS);
+  return extras.settings
+    .filter((row) => allowed.has(String(row.key)))
+    .map((row) => ({ key: String(row.key), value_json: String(row.value_json) }));
+};
+
+/** A migration's dump and extras at this server's schema, upgraded together as `upgradeDump` upgrades a dump. */
+export function upgradeMigration(
+  dump: BoardDump,
+  extras: MigrationExtras,
+): { dump: BoardDump; extras: MigrationExtras } {
+  checkManifest(dump);
+  if (dump.manifest.schemaVersion === migrationNames().at(-1)) return { dump, extras };
+  const db = openDatabase(":memory:", { migrateTo: dump.manifest.schemaVersion });
+  try {
+    loadDump(db, dump, [], { tables: extras.tables, settings: [] });
+    migrate(db);
+    return { dump: dumpBoard(db), extras: { ...dumpMigrationExtras(db, []), settings: extras.settings } };
+  } finally {
+    db.close();
+  }
 }
 
 /** The dump at this server's schema: an older dump is loaded into a scratch database, migrated and dumped again. */
@@ -282,6 +339,8 @@ export interface RestoreResult {
 
 export interface RestoreOptions {
   force?: boolean;
+  /** A migration's rows beside the dump (#399), at the dump's schema version. */
+  extras?: MigrationExtras | null;
   /** The backup folder the dump was read from, and the data dir's attachments folder to copy its images into. */
   attachments?: { from: string | null; to: string };
 }
@@ -307,7 +366,7 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
   removeTmp();
   const db = openDatabase(tmpPath, { migrateTo: dump.manifest.schemaVersion });
   try {
-    loadDump(db, dump);
+    loadDump(db, dump, [], options.extras ?? null);
     migrate(db);
     transaction(db, () => insertRows(db, "settings", kept));
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
