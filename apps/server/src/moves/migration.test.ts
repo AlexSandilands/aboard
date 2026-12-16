@@ -324,7 +324,19 @@ describe("migrating a computer's boards into Cortex", () => {
     );
     const runnerHome = (runner.ctx.config as Config).homeDir;
     try {
-      const [home, cloud] = await Promise.all([computer({ moveRunners: () => [runner.ctx.instanceId] }), cortex()]);
+      // What the owner's screen says while Cortex sets the folders.
+      const whileSetting: Array<string | undefined> = [];
+      let watched: BoardsServer | null = null;
+      const moveFetch: typeof fetch = (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.endsWith("/checkouts")) whileSetting.push(watched?.host.moves.migration!.current()?.stage);
+        return fetch(input, init);
+      };
+      const [home, cloud] = await Promise.all([
+        computer({ moveRunners: () => [runner.ctx.instanceId], moveFetch }),
+        cortex(),
+      ]);
+      watched = home;
       const { folder } = await seed(home);
       git(folder, "init", "-q");
       git(folder, "remote", "add", "origin", "https://github.com/acme/app.git");
@@ -360,8 +372,10 @@ describe("migrating a computer's boards into Cortex", () => {
         machineId: onCortex.id,
         folder: scripts,
       });
-      // The repository's folder is its checkout on the runner now, so the owner has none left to choose.
+      // The repository's folder is its checkout on the runner now, so the owner has none left to choose. The migration
+      // was done only after that, so nothing showed the folders as waiting once it was.
       expect(migration.boards[0]!.checkouts).toEqual([]);
+      expect(whileSetting).toEqual(["machines"]);
       const cortexMove = cloud.host.store.moves.all("cortex")[0]!;
       expect(cortexMove.data.unplaced).toEqual([]);
     } finally {

@@ -582,12 +582,19 @@ export function createCortexMoves(
       requireState(move, "committed");
       const { unplaced = [], manifest } = dataOf(move);
       if (unplaced.length === 0) return service.status(move);
-      // The runner joined with a code a moment ago: it connects within seconds, and then it is one of the machines here.
+      // The runner joined with a code a moment ago: it connects within seconds, then says what it can do, and only then
+      // can a folder be set on it.
       const until = now().getTime() + checkoutsWaitMs;
+      const board = move.newBoardId ? host.moving.contextOf(move.newBoardId) : null;
       const ready = () => {
         const id = folderMachineOf(manifest);
         const machine = id ? store.machines.get(id) : null;
-        return machine !== null && isConnected(host, machine);
+        return (
+          machine !== null &&
+          board !== null &&
+          isConnected(host, machine) &&
+          board.integrations.fleet.can(machine.id, "checkouts") !== null
+        );
       };
       while (!ready() && now().getTime() < until) await new Promise((resolve) => setTimeout(resolve, 100));
       await placeFolders(fresh(move), unplaced);

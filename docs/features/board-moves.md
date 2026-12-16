@@ -193,8 +193,9 @@ own runner. A project with no repository gets the folder as it is built (`fitFor
 as its checkout once the board is on the list (`placeFolders`). Usually no runner of the computer is one of Cortex's
 machines yet when the boards arrive, as they join only after every board moved. Cortex keeps those folders
 (`unplaced`). Once one of this computer's runners joined, the old server asks Cortex to set them
-(`POST /moves/<id>/checkouts`, with the move's key). Cortex waits up to half a minute for that runner to connect, sets
-the folders, and answers with what is left. A folder still not set is listed with the board's result (`checkouts`), on
+(`POST /moves/<id>/checkouts`, with the move's key). Cortex waits up to half a minute for that runner to connect and
+say what it can do, sets the folders, and answers with what is left. The migration stays at `machines` until then, so
+the screen and the terminal show the folders as they end up, and it can't be dismissed while the calls use its keys. A folder still not set is listed with the board's result (`checkouts`), on
 the screen and at the terminal, to choose again on Cortex.
 
 ### When it fails

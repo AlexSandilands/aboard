@@ -401,7 +401,7 @@ export function createMigration(
         results.push(byHand("unreached", messageOf(error)));
       }
     }
-    save({ machines: results, stage: "done" });
+    save({ machines: results });
     logInfo(
       log,
       "moves",
@@ -411,7 +411,10 @@ export function createMigration(
     const oursOnCortex = results.some(
       (m) => (m.state === "joined" || m.state === "already") && ours.has(instanceOf.get(m.id) ?? ""),
     );
+    // Still `machines` while Cortex sets the folders: the screen and the terminal follow it until they are set, and it
+    // can't be dismissed, which would forget the keys the calls use.
     if (oursOnCortex) await placeFolders(record);
+    save({ stage: "done" });
   }
 
   /**
@@ -672,6 +675,7 @@ export function createMigration(
       inTurn(async () => {
         const record = read();
         if (!record || record.stage !== "done") throw new AppError("CONFLICT", "The boards haven't all moved yet");
+        save({ stage: "machines" });
         await pointMachines();
         return viewOf(read()!);
       }),
