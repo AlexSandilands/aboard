@@ -211,10 +211,11 @@ an epic, when the provider is added and on in Settings → Agents → Providers 
 - a token is set;
 - the project has a T3 project id or a workspace folder T3 could know.
 
-Each of these entries also has a **Show in hand-off menus** switch in Settings → Agents → Providers (T3 Code, Claude Code,
-Copilot), stored as `handoffMenus` (each switch merges in, like notification kinds). Turning one off takes it out of the hand-off, Plan tasks, Suggest epics
-and Fix PR menus (`canStartProjectT3Thread`, `handoffClis`), for someone who has the tool but doesn't want it offered.
-Sessions and threads already linked still open, and agents can still start threads (`agentT3Threads`).
+Each of these entries can be left out of the menus by the `handoffMenus` setting (T3 Code, Claude Code, Copilot; each
+switch merges in, like notification kinds). Its **Show in hand-off menus** switches were on the Providers page, removed
+in #401 and not on Cortex yet ([provider settings](sail.md#provider-settings)), so `PATCH /api/settings` sets it. Turning
+one off takes it out of the hand-off, Plan tasks, Suggest epics and Fix PR menus (`canStartProjectT3Thread`,
+`handoffClis`), for someone who has the tool but doesn't want it offered. Sessions and threads already linked still open.
 
 After those entries comes **Custom hand-offs**, listing the user's saved prompts shown on the task's project whose
 target can start here (see [Custom hand-offs](#custom-hand-offs)). With none, it stays and leads to their settings.
@@ -580,8 +581,8 @@ For starting T3 threads:
 The chosen option means the board writes to T3 Code, which it originally never did. It still never touches
 T3's database or files; it only acts through T3's own API, with a token you issue. [Local review](local-review.md) uses the same channel for one more write: when nobody runs a review
 round, it posts a message into the task's linked thread (`orchestration.dispatchCommand`, `message.dispatch`).
-Epics add the only writes an agent can trigger: `start_task_thread` and `message_task_thread`. They stay off until
-the user turns on **Let agents start threads** ([epics.md](epics.md#t3-code-threads)).
+Epics add the only write an agent can trigger, `message_task_thread`; `start_task_thread` is refused on Cortex
+([epics.md](epics.md#t3-code-threads)).
 
 ## Code map
 

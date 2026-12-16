@@ -279,51 +279,23 @@ The prompt names harnesses only as examples, so the same text reads right in any
 
 #### T3 Code threads
 
-Starting threads with no one watching is off until the user turns on **Let agents start threads** (`agentT3Threads`).
-It has no switch in Settings now: the one on T3 Code's Providers entry was removed in #401 and isn't on Cortex yet
-([provider settings](sail.md#provider-settings)), so `PATCH /api/settings` sets it. Unlike the launch dialog, nobody sees the model or access before the agent starts,
-and messages land in threads as if the user had typed them.
+Cortex has no T3 Code of its own: T3 runs on the user's machines. So `epic_overview` always says T3 Code is not
+available (`apps/server/src/mcp/tools/read.ts`), and `start_task_thread` refuses every task with `T3_UNAVAILABLE`
+and points at `get_handoff_prompt(task, subagent: true)` and the pasted-prompt route
+(`apps/server/src/mcp/tools/threads.ts`). An agent starting a thread on a machine, with the task's model, access and
+a new worktree, was a feature of the board server before Cortex and went with it in #401; it isn't on Cortex yet.
 
-`epic_overview` starts with a line saying whether an agent can start threads for the epic's project
-(`t3LaunchBlocker` in `apps/server/src/mcp/shared.ts`). That needs T3 running, a token set, the setting on and a
-project folder, the same checks as the board's **New T3 Code thread…**. Whether T3 knows the project, or has a model
-ready, is only found out at launch. If it can:
-
-- `start_task_thread(task, mode?, baseRef?, startFromOrigin?)` starts a thread with the task's hand-off prompt
-  (the linked-thread variant, with the mode defaulting like the menu) and links it. There is no dialog, so
-  `autoLaunchSettings` (`integrations/t3Launch.ts`) picks what the dialog would start on:
-  - the model: the suggested tier's model for work, else T3's default;
-  - the access: T3's default, or the most the provider allows below it, never more (no supported mode at
-    or below it refuses the launch);
-  - the workspace: **always a new worktree**, so tasks can run side by side. It branches from `baseRef` (the
-    default branch when there is none). With a `baseRef` it starts from the local branch unless
-    `startFromOrigin` says otherwise, because a branch to build on is usually another task's unpushed one. A
-    folder that isn't a git repository runs in the folder itself, and the result says to start such tasks one
-    at a time. If T3 can't list the branches, the launch is refused rather than falling back to the shared
-    checkout.
-
-  The result names the model, access and workspace it chose, and says when the suggested model wasn't used.
-- Both tools work on any task, in an epic or not, so Sail's Orchestrate (and any orchestrating agent) can
-  restart or nudge loose tasks too. The user's **Let agents start threads** setting still gates them, and `start_task_thread` refuses a
-  task (in work mode) whose blockers aren't Done, as Start planned does. `baseRef` must look like
-  a branch name (no leading `-`, `..`, spaces or the characters git refuses).
-- The launch's `commandId` is derived from the task and how many threads were ever linked to it (unlinked ones
-  included, so removing a link never brings an old id back). A retry after a timeout or an
-  unreadable reply therefore gets the same thread back from T3 instead of a second one. The error says so and
-  doesn't suggest another route.
-- It refuses a task that already has a thread on it: working, waiting, asking for input or approval, or linked
-  in the last two minutes and not yet polled. It says to message that thread instead. A thread that is done,
-  failed, idle or settled doesn't block a new one, and neither does a follow-up thread.
-- When T3 can't take the task, the error says why and points at `get_handoff_prompt(task, subagent: true)` and the
-  pasted-prompt route.
-- `message_task_thread(task, text)` posts into the task's [implementing thread](agent-handoff.md#follow-up-threads),
-  never into a follow-up the user opened. With no such thread it is refused and points at `start_task_thread`. It uses the same `message.dispatch` as the [review nudge](local-review.md), prefixed "From an
-  orchestrating agent (sent through the board)". Each call is a new message, so a retry can post it twice.
+`message_task_thread(task, text)` still works: it posts into the task's
+[implementing thread](agent-handoff.md#follow-up-threads) on the machine that has it, never into a follow-up the user
+opened. With no such thread it is refused and says to leave an `add_note` instead. It uses the same
+`message.dispatch` as the [review nudge](local-review.md), prefixed "From an orchestrating agent (sent through the
+board)". Each call is a new message, so a retry can post it twice. A runner refuses both tools for its agents in words
+of its own (`THREAD_TOOLS` in `runnerTools.ts`).
 
 A Jira import run, which reads untrusted issue text, denies tools named with `message`, `dispatch`, `launch` or
 `start` among its write verbs, so an injected instruction can't drive these tools.
 
-T3 threads are top-level sessions, so they run their own review loop.
+T3 threads the user starts are top-level sessions, so they run their own review loop.
 
 #### Subagent tasks
 

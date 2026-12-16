@@ -397,8 +397,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         `${wait.detail}: choose its folder there under Settings › Fleet › ${machine.name} › Projects`,
       );
     }
-    // A board on a computer keys a project by its folder, not a repository, so the check above doesn't see it: what the
-    // machine said of the folder does, as Run on asks it.
+    // A project made by machine and folder has no repository, so the check above doesn't see it: what the machine said
+    // of the folder does, as Run on asks it.
     services().projects.machineChoice(task.projectId, machineId);
     const detail = services().holds.place(task.id, machineId, actor, {
       ...(opts.forRun ? { forRun: opts.forRun } : {}),

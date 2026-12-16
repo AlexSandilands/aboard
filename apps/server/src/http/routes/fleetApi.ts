@@ -208,7 +208,7 @@ export function registerFleetApiRoutes(
   const { bridge } = integrations.runnerHost;
   const copies = services.workingCopies;
   copies.onAppended(() => bridge.wake());
-  /** Per paired board, when it last polled, so only its first poll after a gap is said. */
+  /** Per board it works for, when it last polled, so only its first poll after a gap is said. */
   const lastPolls = new Map<string, number>();
 
   // What a task Cortex runs here has of its code (Orchestrate's machine_status). It comes with the request: there is no

@@ -46,13 +46,7 @@ import {
   type TierChange,
   type TierProvider,
 } from "../modelTiers.logic";
-import {
-  SETTINGS_PICKER_WIDTH,
-  SettingsLink,
-  SettingsRow,
-  SettingsSectionHeader,
-  SettingsSubsection,
-} from "../settingsLayout";
+import { SETTINGS_PICKER_WIDTH, SettingsRow, SettingsSectionHeader, SettingsSubsection } from "../settingsLayout";
 import {
   modelItemOfTarget,
   modelSummary,
@@ -399,9 +393,7 @@ function ModelRows({
             }
             status={
               provider === "t3" && !providers.t3Ready ? (
-                <span>
-                  <SettingsLink to="agents.providers.t3-code.pairing">Connect T3 Code</SettingsLink> to pick its models.
-                </span>
+                <span>Connect T3 Code on a machine under Fleet to pick its models.</span>
               ) : null
             }
             control={

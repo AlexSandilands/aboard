@@ -19,9 +19,9 @@ the task has none, and whether to flag it for Sail), keep
 steps current, group large features into epics, link the task's ticket and the T3 thread, finish with `add_note`.
 Cortex appends `CORTEX_INSTRUCTIONS`: name a project by its repository, what waits for the user's approval, what
 answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cortex.md)); a runner appends
-`PASS_THROUGH_INSTRUCTIONS` instead (`runnerTools.ts`). The instructions still name two servers an agent may have, the
-boards on the user's computer and their boards in the cloud, and say to call a task's tools on the one it came from
-([Connector names](#connector-names)).
+`PASS_THROUGH_INSTRUCTIONS` instead (`runnerTools.ts`). Their opening is chosen by role (`instructionsFor`): a runner's
+says to name the project by `workspacePath`, which it turns into Cortex's project, and Cortex's by `repository`, since
+it reads no folders ([Connector names](#connector-names)).
 
 ### Connector names
 

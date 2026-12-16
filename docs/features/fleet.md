@@ -495,7 +495,8 @@ A reverse proxy for https on Cortex's computer reaches it over loopback, so have
 
 The Add machine window says when other computers can't connect yet, and changes nothing (`joinAddress` in
 `GET /api/fleet`: the tailnet address of a Cortex with `local` sign-in, or a cloud Cortex's public one, and whether it
-listens there).
+listens there). A cloud Cortex's address is `fixed`; a local Cortex's is only filled in, and the window has a field to
+enter another, such as an https proxy's, which the connect command then uses (`JoinMachinePart.tsx`).
 
 #### When the server moves
 

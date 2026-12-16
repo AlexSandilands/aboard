@@ -39,7 +39,7 @@ export function peerAddress(c: Context): string | null {
 /** `/machine/` is where the machine API was before protocol 2, and where its three paths that never move still are. */
 const isFleetPath = (path: string) => path.startsWith("/fleet/") || path.startsWith("/machine/");
 
-/** The machine API's two routes that take no token: who the runner is, and trading a pairing code for a token. */
+/** The machine API's one route that answers without the connection: who the runner is. */
 const isPublicFleetPath = (path: string) => path === FLEET_DESCRIPTOR_PATH;
 
 /**

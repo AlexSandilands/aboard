@@ -80,8 +80,8 @@ number from before the move is answered with where the task is now and its uuid.
    stalls and notes, each section capped, with task numbers to open with `get_task`.
 2. **Resume.** Before continuing an existing task, call `get_task`. It shows the plan with statuses,
    the current step, linked PRs/threads and the latest handover notes. Pick up from there. If it lists
-   **Missing links**, add them now: the task's ticket and, if you're working on it, your own thread or session
-   (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
+   **Missing links**, add them now. If you're working on it, link your own thread or session too; no result asks
+   for it (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
    text, shown there as `![..](attachment:id)`), open each file path with your file tools: they are often the bug.
 3. **The backlog is cheap.** When something worth doing comes up mid-task (a bug you noticed, a refactor, a
    follow-up, a ticket for later), call `add_to_backlog` once and carry on with your current work.
@@ -376,7 +376,7 @@ review as a separate pass yourself and `submit_review` with actor `self-review`.
 ## Linking your session or thread
 
 Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one.
-`set_plan` and `move_task` to `in_progress` remind you how, and `get_task` asks on a task already in progress. Linking
+No result reminds you, so do it as you start. Linking
 again is harmless, even when someone else's thread or session is already linked, and a task can have several. A
 thread or session the board started says so in its first message.
 

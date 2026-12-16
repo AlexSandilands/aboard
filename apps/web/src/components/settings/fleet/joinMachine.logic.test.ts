@@ -64,10 +64,10 @@ describe("the connect command", () => {
 
   it("needs a board that answers there: one that listens, or https in front of it", () => {
     const url = "http://100.101.102.103:4317";
-    expect(canJoinAt(url, { url, listens: true })).toBe(true);
-    expect(canJoinAt(url, { url, listens: false })).toBe(false);
-    expect(canJoinAt("https://board.example.com", { url, listens: false })).toBe(true);
-    expect(canJoinAt(null, { url: null, listens: true })).toBe(false);
+    expect(canJoinAt(url, { url, listens: true, fixed: false })).toBe(true);
+    expect(canJoinAt(url, { url, listens: false, fixed: false })).toBe(false);
+    expect(canJoinAt("https://board.example.com", { url, listens: false, fixed: false })).toBe(true);
+    expect(canJoinAt(null, { url: null, listens: true, fixed: false })).toBe(false);
   });
 });
 

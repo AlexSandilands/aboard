@@ -73,7 +73,8 @@ export function joinAddressOf(
   tailnet: () => string | null = tailnetAddress,
 ): JoinAddress {
   // A Cortex with `local` sign-in is reached from other computers as a board at home is (ADR 0041).
-  if (signIn && signIn.provider.kind !== "local") return { url: publicOrigin(signIn, port), listens: true };
+  if (signIn && signIn.provider.kind !== "local")
+    return { url: publicOrigin(signIn, port), listens: true, fixed: true };
   const address = tailnet();
-  return { url: address && `http://${address}:${port}`, listens: bind === "private" };
+  return { url: address && `http://${address}:${port}`, listens: bind === "private", fixed: false };
 }

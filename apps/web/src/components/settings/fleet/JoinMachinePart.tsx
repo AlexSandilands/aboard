@@ -1,6 +1,7 @@
 import { SERVER_LAUNCHER_NAME, brandEnv, type FleetResponse, type Machine } from "@repo/contracts";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useNow } from "~/hooks/useNow";
 import { boardBase } from "~/lib/boardAddress";
@@ -126,7 +127,10 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
   const step = joinStep(join, data.machines);
   const open = code !== null && step.kind === "waiting";
   const now = useNow(1_000, open);
-  const url = joinUrlFrom(data.joinAddress.url ?? "");
+  // A local Cortex's tailnet address is only a suggestion: an https proxy in front of it works too.
+  const [typed, setTyped] = useState(data.joinAddress.url ?? "");
+  const addressId = useId();
+  const url = joinUrlFrom(data.joinAddress.fixed ? (data.joinAddress.url ?? "") : typed);
   const ready = canJoinAt(url, data.joinAddress);
 
   const newCode = (label: string, variant: "default" | "outline") => (
@@ -167,6 +171,26 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
         </li>
         <li className="flex min-w-0 flex-col gap-2.5">
           <span>2. Then connect it to this board:</span>
+          {data.joinAddress.fixed ? null : (
+            <div className="flex min-w-0 flex-col gap-1">
+              <label htmlFor={addressId} className="text-xs font-medium text-foreground/80">
+                This board&apos;s address, as the machine reaches it
+              </label>
+              <Input
+                id={addressId}
+                size="sm"
+                value={typed}
+                placeholder="https://board.example.com"
+                spellCheck={false}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+              <Hint>
+                {data.joinAddress.url
+                  ? "Filled in with its Tailscale address. An https address works too; plain http on a home network doesn't."
+                  : "This computer has no Tailscale address. Enter an https address that leads to this board."}
+              </Hint>
+            </div>
+          )}
           {code && url ? (
             <>
               <CommandSnippet wrap command={connectCommand(`${url}${boardBase}`, code.code)} />

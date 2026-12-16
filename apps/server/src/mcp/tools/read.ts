@@ -110,7 +110,9 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         const active = snapshot.tasks.filter((t) => !t.archivedAt);
         const lines: string[] = [];
         if (snapshot.projects.length === 0) {
-          lines.push(`The board is empty. add_to_backlog or create_task with your repository to start a project.`);
+          lines.push(
+            `The board is empty. add_to_backlog or create_task with your workspacePath (through your runner) or your repository to start a project.`,
+          );
         }
         for (const project of snapshot.projects.filter((p) => !p.archivedAt)) {
           const inProject = active.filter((t) => t.projectId === project.id);

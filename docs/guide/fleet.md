@@ -50,8 +50,8 @@ it for you. There are two ways:
 - **Over Tailscale:** start the board with `ABOARD_BIND=private`, or `ABOARD_CORTEX_BIND=private` if the
   [background service](#a-board-on-a-machine-without-the-app) runs it. Other computers can then connect as machines and
   do nothing else: the page and the API stay closed to them.
-- **Over https:** put a proxy in front of the board that forwards only `/fleet/connect` and `/fleet/join`, and use its
-  address in the command.
+- **Over https:** put a proxy in front of the board that forwards only `/fleet/connect` and `/fleet/join`, and enter
+  its address in Add machine's address field, which the command then uses.
 
 Plain `http` is refused on an ordinary home network, since the machine's credential would travel in the open.
 

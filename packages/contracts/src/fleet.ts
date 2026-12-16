@@ -637,10 +637,15 @@ export type ConnectMachineT3Response = z.infer<typeof ConnectMachineT3Response>;
 
 /** Where a machine connects to this board, for the command its owner runs there. */
 export const JoinAddress = z.object({
-  /** A cloud server's public address, or a board's on the tailnet; null when the board knows none. */
+  /** A cloud server's public address, or a local Cortex's on the tailnet; null when the server knows none. */
   url: z.string().nullable(),
-  /** Whether another computer gets an answer there: not from a board that listens on its own computer only. */
+  /** Whether another computer gets an answer there: not from a server that listens on its own computer only. */
   listens: z.boolean(),
+  /**
+   * A cloud server's own address, which Add machine shows as it is. A local Cortex's (false) is only a suggestion: the
+   * owner may enter another, such as an https proxy in front of it.
+   */
+  fixed: z.boolean().default(false),
 });
 export type JoinAddress = z.infer<typeof JoinAddress>;
 
