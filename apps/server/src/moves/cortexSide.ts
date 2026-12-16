@@ -378,7 +378,7 @@ export function createCortexMoves(
         folderMachine: folderMachineOf(manifest),
         by: data.by,
         at: now().toISOString(),
-        keepApprovals: migration,
+        keepApprovals: migration ? "approved" : false,
       });
       // A build the server stopped in the middle of left its board behind; it is never listed, so it goes.
       if (move.newBoardId) host.moving.dropStaged(move.newBoardId);

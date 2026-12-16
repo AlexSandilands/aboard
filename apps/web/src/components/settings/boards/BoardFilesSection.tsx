@@ -6,6 +6,7 @@ import {
   type BroughtBoards,
   type OldBoard,
   type OldFolderReport,
+  typedPathMatches,
 } from "@repo/contracts";
 import { DownloadIcon, FolderInputIcon, UploadIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -34,7 +35,7 @@ import {
 import { useInCloud } from "~/state/queries";
 import { Callout, Hint } from "../fleet/parts";
 import { CommandSnippet, SettingsRow, SettingsSection } from "../settingsLayout";
-import { fileProblem, sizeLine, typedPathMatches } from "./boardFiles.logic";
+import { fileProblem, sizeLine } from "./boardFiles.logic";
 
 // Settings › Integrations › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
 // board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
@@ -171,13 +172,22 @@ function Brought({ brought }: { brought: BroughtBoards }) {
   );
 }
 
-function RemoveFolderDialog({ dir, onClose }: { dir: string; onClose: () => void }) {
+function RemoveFolderDialog({
+  dir,
+  warnings,
+  onClose,
+}: {
+  dir: string;
+  /** What removing it would lose, as the server said: shown, then sent with the removal. */
+  warnings: readonly string[];
+  onClose: () => void;
+}) {
   const remove = useRemoveOldFolder();
   const [typed, setTyped] = useState("");
   const inputId = useId();
   const ready = typedPathMatches(typed, dir) && !remove.isPending;
   const submit = () => {
-    if (ready) remove.mutate(typed, { onSuccess: onClose });
+    if (ready) remove.mutate({ typed, warned: [...warnings] }, { onSuccess: onClose });
   };
   return (
     <Dialog open onOpenChange={(next) => !next && !remove.isPending && onClose()}>
@@ -190,6 +200,18 @@ function RemoveFolderDialog({ dir, onClose }: { dir: string; onClose: () => void
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-2 text-sm">
+          {warnings.length > 0 ? (
+            <Callout tone="warning">
+              <p>It still has what isn&apos;t here:</p>
+              <ul className="list-disc ps-5 text-xs">
+                {warnings.map((line) => (
+                  <li key={line} className="break-words">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </Callout>
+          ) : null}
           <label htmlFor={inputId} className="text-xs font-medium text-foreground/80">
             Type <span className="font-mono break-all select-all">{dir}</span> to remove it
           </label>
@@ -250,8 +272,20 @@ function OldBoardsSection() {
             )
           }
         >
-          <div className="mt-3">
+          <div className="mt-3 flex flex-col gap-3 text-sm">
             <Brought brought={brought} />
+            {report.unreadable.length > 0 ? (
+              <Callout tone="warning">
+                <p>Couldn&apos;t be read, so they weren&apos;t brought:</p>
+                <ul className="list-disc ps-5 text-xs">
+                  {report.unreadable.map((line) => (
+                    <li key={line} className="break-words">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </Callout>
+            ) : null}
           </div>
         </SettingsRow>
       ) : null}
@@ -302,7 +336,9 @@ function OldBoardsSection() {
           </div>
         </SettingsRow>
       )}
-      {removing ? <RemoveFolderDialog dir={report.dataDir} onClose={() => setRemoving(false)} /> : null}
+      {removing ? (
+        <RemoveFolderDialog dir={report.dataDir} warnings={data.warnings} onClose={() => setRemoving(false)} />
+      ) : null}
     </SettingsSection>
   );
 }

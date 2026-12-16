@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   truncateSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import {
   BRAND,
   MOVE_PART_BYTES,
   OLD_BOARDS_PATH,
+  isUnapproved,
   type BoardUpload,
   type BroughtBoards,
   type OldBoardsView,
@@ -91,7 +93,7 @@ function history(ctx: MovingContext, taskId: string, projectId: string) {
  * image, a task a machine numbered, a task a machine holds, two projects of one repository, a folder whose repository
  * only its `origin` names, and a worktree with work not committed.
  */
-async function oldFolder() {
+async function oldFolder({ unreadable = false }: { unreadable?: boolean } = {}) {
   const home = await computer();
   const { project, task, image, folder } = await seed(home);
   const first = home.host.moving.contextOf(home.host.defaultId())!;
@@ -128,10 +130,13 @@ async function oldFolder() {
   second.services.tasks.create({ projectId: one.id, title: "In one" });
   second.services.tasks.create({ projectId: one.id, title: "Also in one" });
   const inTwo = second.services.tasks.create({ projectId: two.id, title: "In two" });
+  // A board on the list whose database is gone, so it can't be read.
+  const gone = unreadable ? await home.add("Gone") : null;
 
   const dir = home.config.homeDir;
   const name = (await home.list())[0]!.name;
   await home.stop();
+  if (gone) rmSync(join(dir, "boards", gone.id), { recursive: true, force: true });
   // Sail's worktree of a task, with a file not committed.
   const tree = join(dir, "worktrees", "app", "task-1");
   mkdirSync(tree, { recursive: true });
@@ -229,13 +234,14 @@ describe("reading an old board server's folder", () => {
 
 describe("bringing the old folder's boards into a Cortex on this computer", () => {
   it("builds every board with its history, once, and the old folder stays as it was until removed", async () => {
-    const old = await oldFolder();
+    const old = await oldFolder({ unreadable: true });
     const before = snapshot(old.dir);
     const cloud = await cortexOn(old.dir);
     const browser = await ownerBrowser(cloud);
 
     const view = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
     expect(view.found && view.report.boards.length).toBe(2);
+    expect(view.found && view.report.unreadable).toEqual(["Gone: its database isn't there"]);
     // Only the owner at a browser: an agent on the computer, or curl, is refused.
     expect((await fetch(`${cloud.server.url}${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(401);
 
@@ -283,19 +289,29 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(again.status).toBe(409);
     expect(await again.text()).toMatch(/were brought here on/);
 
-    // Removing the old folder wants its path typed, then it is gone; what was brought still shows.
-    const wrong = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ typed: "yes" }),
-    });
-    expect(wrong.status).toBe(400);
+    // Removing the old folder wants its path typed, and the owner shown what only it still has: the board that
+    // couldn't be read, and changes made on the old board after the bring.
+    const remove = (body: object) =>
+      browser.request(`${OLD_BOARDS_PATH}/remove`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await remove({ typed: "yes" })).status).toBe(400);
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(old.dir, "data.sqlite"), later, later);
+    const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    if (!shown.found) throw new Error("no old folder");
+    expect(shown.brought?.boards).toHaveLength(2);
+    expect(shown.warnings).toEqual([
+      expect.stringMatching(/^Gone: its database isn't there\. It wasn't brought/),
+      expect.stringMatching(/^The old board changed after its boards were brought/),
+    ]);
+    const unseen = await remove({ typed: old.dir, warned: shown.warnings.slice(0, 1) });
+    expect(unseen.status).toBe(409);
+    expect(await unseen.text()).toMatch(/Look at this before removing it: The old board changed/);
     expect(existsSync(old.dir)).toBe(true);
-    const removed = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ typed: old.dir }),
-    });
+    const removed = await remove({ typed: `${old.dir}/`, warned: shown.warnings });
     expect(removed.status).toBe(204);
     expect(existsSync(old.dir)).toBe(false);
     const after = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
@@ -378,6 +394,11 @@ describe("board files", () => {
     const owner = await ownerBrowser(first);
     expect((await owner.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
     const side = first.host.list().find((b) => b.name === "Side")!;
+    // A task waiting for the owner's approval, as one an agent or a connector added on Cortex does.
+    first.host.moving
+      .contextOf(side.id)!
+      .db.prepare("UPDATE tasks SET approval_json = NULL WHERE id = ?")
+      .run(old.inTwo.id);
 
     const download = await owner.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
     expect(download.status).toBe(200);
@@ -400,6 +421,12 @@ describe("board files", () => {
           .map((t) => t.title)
           .sort(),
       ).toEqual(["Also in one", "In one", "In two"]);
+      // Approvals come as they were: the task that waited still waits, and the approved ones stay approved.
+      const waiting = ctx.services.tasks.detail(old.inTwo.id);
+      expect(waiting.gate?.approval ?? null).toBeNull();
+      expect(isUnapproved(waiting)).toBe(true);
+      const approved = ctx.services.tasks.summaries().find((t) => t.title === "In one")!;
+      expect(ctx.services.tasks.detail(approved.id).gate?.approval?.how).toBe("moved");
 
       // Every board at once.
       const all = await owner.request(`${BOARD_FILES_PATH}/export`);

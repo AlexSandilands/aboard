@@ -18,9 +18,12 @@ import {
   MOVE_PART_BYTES,
   boardFileName,
   rejoinCommand,
+  typedPathMatches,
   type BoardUpload,
   type OldBoardsView,
+  type OldFolderReport,
   type OldMachine,
+  type RemoveOldFolderInput,
   type Requester,
   type StartBoardUpload,
 } from "@repo/contracts";
@@ -33,7 +36,7 @@ import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
 import { bringBoards, folderMachineOf, placeFolders, type WaitingFolder } from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
-import { hasOldData, oldFolderRefusal, readOldFolder } from "./folder.ts";
+import { hasOldData, oldDatabasesStamp, oldFolderRefusal, readOldFolder } from "./folder.ts";
 import { boardImages } from "../moves/parts.ts";
 import { isConnected } from "../serverMoves/runners.ts";
 
@@ -50,7 +53,12 @@ const WAITING_KEY = "broughtFolders";
 /** How long an upload that isn't imported is kept. */
 const UPLOAD_MS = 24 * 60 * 60_000;
 
-const Brought = BroughtBoards.extend({ dataDir: z.string(), removed: z.boolean().default(false) });
+const Brought = BroughtBoards.extend({
+  dataDir: z.string(),
+  removed: z.boolean().default(false),
+  /** The boards there that couldn't be read, so weren't brought, each with why: the old folder is their only copy. */
+  leftOut: z.array(z.string()).default([]),
+});
 type Brought = z.infer<typeof Brought>;
 const Imported = z.record(z.string(), z.object({ at: z.string(), boardIds: z.array(z.string()) }));
 
@@ -64,8 +72,11 @@ export interface BoardBringing {
   old(): Promise<OldBoardsView>;
   /** Reads the old folder and builds its boards here. */
   bringOld(by: Requester): Promise<BroughtBoards>;
-  /** Deletes the old folder for good, once its boards are here: `typed` is its path. */
-  removeOld(typed: string): void;
+  /**
+   * Deletes the old folder for good, once its boards are here: `typed` is its path, `warned` the view's warnings the
+   * owner was shown.
+   */
+  removeOld(input: RemoveOldFolderInput): void;
   /** A file of one board here, or of every one. */
   export(boardId: string | null): { fileName: string; bytes: number; stream: Readable };
   startUpload(input: StartBoardUpload): BoardUpload;
@@ -112,6 +123,33 @@ export function createBoardBringing(
   };
   /** Of `ids`, the boards still here. */
   const stillHere = (ids: readonly string[]) => ids.filter((id) => store.boards.get(id));
+  /** The last bring from `dir`, while a board it brought is still here: until then the folder can be brought again. */
+  const broughtFrom = (dir: string): Brought | null => {
+    const brought = readBrought();
+    if (!brought || brought.removed || brought.dataDir !== dir) return null;
+    return stillHere(brought.boards.map((b) => b.id)).length > 0 ? brought : null;
+  };
+  /** What removing the old folder now would lose, each in a sentence (`OldBoardsView.warnings`). */
+  const removeWarnings = (dir: string, brought: Brought): string[] => {
+    const here = new Set(stillHere(brought.boards.map((b) => b.id)));
+    const warnings = [
+      ...brought.leftOut.map((line) => `${line}. It wasn't brought, so the old folder is its only copy.`),
+      ...brought.boards
+        .filter((b) => !here.has(b.id))
+        .map((b) => `${b.name} was deleted here after it was brought: the old folder is its only copy.`),
+    ];
+    if (oldDatabasesStamp(dir).latest > Date.parse(brought.at)) {
+      warnings.push(
+        `The old board changed after its boards were brought on ${brought.at.slice(0, 10)}: what changed since isn't here.`,
+      );
+    }
+    return warnings;
+  };
+  /**
+   * The last full read of the old folder, kept while its databases stay as they are: a read copies and migrates every
+   * database and hashes every image, which is too much to do each time the page opens.
+   */
+  let lastRead: { dir: string; stamp: string; report: OldFolderReport } | null = null;
 
   const uploadsRoot = join(config.homeDir, "board-files");
   const uploadDir = (id: string) => {
@@ -129,6 +167,34 @@ export function createBoardBringing(
   const missingOf = (dir: string, parts: number): number[] =>
     Array.from({ length: parts }, (_, i) => i).filter((i) => !existsSync(join(dir, "got", String(i))));
 
+  /** A sweep is under way: one slow to hear from a runner isn't joined by the next. */
+  let sweeping = false;
+  /** Sets each waiting folder whose runner is connected now, and keeps the rest waiting. */
+  const placeWaiting = async (): Promise<void> => {
+    const waiting = readWaiting();
+    const left: WaitingFolder[] = [];
+    for (const entry of waiting) {
+      if (!store.boards.get(entry.boardId)) continue;
+      const machineId = folderMachineOf(host, entry.runners);
+      const machine = machineId ? store.machines.get(machineId) : null;
+      // A checkout is set through the runner, so it waits until it is connected.
+      if (!machineId || !machine || !isConnected(host, machine)) {
+        left.push(entry);
+        continue;
+      }
+      try {
+        const placed = await placeFolders(host, entry.boardId, machineId, [entry], log);
+        for (const w of placed.waiting) left.push({ ...entry, ...w });
+        for (const note of placed.notes) log.warn(`[boards] a brought folder couldn't be set: ${note}`);
+      } catch (error) {
+        log.warn(`[boards] a brought folder couldn't be set: ${messageOf(error)}`);
+        left.push(entry);
+      }
+    }
+    // Written again only if it changed: a sweep that sets nothing changes nothing.
+    if (left.length !== waiting.length) store.write(() => store.settings.set(WAITING_KEY, left));
+  };
+
   return {
     async old() {
       const dir = oldDir();
@@ -143,22 +209,48 @@ export function createBoardBringing(
               refusal: null,
               boards: [],
               movedAlready: [],
-              unreadable: [],
+              unreadable: brought.leftOut,
               machines: [],
               worktrees: [],
             },
             brought,
             removed: true,
+            warnings: [],
           };
         }
         return { found: false, dataDir: dir };
+      }
+      const refusal = oldFolderRefusal(dir);
+      const brought = broughtFrom(dir);
+      // Brought: what came shows, and the folder isn't read again.
+      if (brought) {
+        return {
+          found: true,
+          report: {
+            dataDir: dir,
+            refusal,
+            boards: [],
+            movedAlready: [],
+            unreadable: brought.leftOut,
+            machines: [],
+            worktrees: [],
+          },
+          brought,
+          removed: false,
+          warnings: removeWarnings(dir, brought),
+        };
+      }
+      const stamp = oldDatabasesStamp(dir).key;
+      if (!refusal && lastRead?.dir === dir && lastRead.stamp === stamp) {
+        return { found: true, report: lastRead.report, brought: null, removed: false, warnings: [] };
       }
       const read = await readOldFolder(dir, {
         runGit: deps.runGit,
         cortexUrl: machineUrl(),
         ownRunners: [deps.ownRunner()].filter((id): id is string => Boolean(id)),
       });
-      return { found: true, report: read.report, brought: readBrought(), removed: false };
+      lastRead = read.report.refusal ? null : { dir, stamp, report: read.report };
+      return { found: true, report: read.report, brought: null, removed: false, warnings: [] };
     },
 
     bringOld: (by) =>
@@ -196,7 +288,7 @@ export function createBoardBringing(
             held: b.preview.held,
           })),
           // The folders are this computer's, and so on this Cortex's own runner.
-          { by, now, log, runners: ownRunner ? [ownRunner] : [] },
+          { by, now, log, runners: ownRunner ? [ownRunner] : [], from: "old-folder" },
         );
         addWaiting(built.waiting);
         const result: Brought = {
@@ -206,21 +298,25 @@ export function createBoardBringing(
           at: now().toISOString(),
           dataDir: dir,
           removed: false,
+          leftOut: read.report.unreadable,
         };
         store.write(() => store.settings.set(BROUGHT_KEY, result));
         logInfo(log, "boards", `brought ${built.boards.length} board(s) from ${dir}`);
         return BroughtBoards.parse(result);
       }),
 
-    removeOld(typed) {
-      const brought = readBrought();
+    removeOld({ typed, warned }) {
       const dir = oldDir();
-      if (!brought || !dir || brought.dataDir !== dir) {
+      const brought = dir ? broughtFrom(dir) : null;
+      if (!dir || !brought) {
         throw new AppError("CONFLICT", "Bring its boards here first: the old folder is removed only once they are");
       }
-      if (typed.trim() !== dir) throw new AppError("VALIDATION", `Type ${dir} to remove it`);
+      if (!typedPathMatches(typed, dir)) throw new AppError("VALIDATION", `Type ${dir} to remove it`);
       const refusal = oldFolderRefusal(dir);
       if (refusal) throw new AppError("CONFLICT", refusal);
+      // Something it would lose that the owner wasn't shown: they look again first.
+      const unseen = removeWarnings(dir, brought).filter((w) => !warned.includes(w));
+      if (unseen.length > 0) throw new AppError("CONFLICT", `Look at this before removing it: ${unseen.join(" ")}`);
       rmSync(dir, { recursive: true, force: true });
       store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, removed: true }));
       logInfo(log, "boards", `removed the old board server's folder ${dir}`);
@@ -338,7 +434,7 @@ export function createBoardBringing(
               folders: b.entry.folders,
               held: b.entry.held,
             })),
-            { by, now, log, runners: read.header.runners },
+            { by, now, log, runners: read.header.runners, from: read.header.from },
           );
           addWaiting(built.waiting);
           const at = now().toISOString();
@@ -374,29 +470,14 @@ export function createBoardBringing(
           if (at + UPLOAD_MS <= now().getTime()) rmSync(join(uploadsRoot, id), { recursive: true, force: true });
         }
       }
-      const waiting = readWaiting();
-      if (waiting.length === 0) return;
-      const left: WaitingFolder[] = [];
-      for (const entry of waiting) {
-        if (!store.boards.get(entry.boardId)) continue;
-        const machineId = folderMachineOf(host, entry.runners);
-        const machine = machineId ? store.machines.get(machineId) : null;
-        // A checkout is set through the runner, so it waits until it is connected.
-        if (!machineId || !machine || !isConnected(host, machine)) {
-          left.push(entry);
-          continue;
-        }
-        try {
-          const placed = await placeFolders(host, entry.boardId, machineId, [entry], log);
-          for (const w of placed.waiting) left.push({ ...entry, ...w });
-          for (const note of placed.notes) log.warn(`[boards] a brought folder couldn't be set: ${note}`);
-        } catch (error) {
-          log.warn(`[boards] a brought folder couldn't be set: ${messageOf(error)}`);
-          left.push(entry);
-        }
+      if (sweeping || readWaiting().length === 0) return;
+      sweeping = true;
+      try {
+        // In turn with brings and imports, which add to the list this writes back.
+        await inTurn(placeWaiting);
+      } finally {
+        sweeping = false;
       }
-      // Written again only if it changed: a sweep that sets nothing changes nothing.
-      if (left.length !== waiting.length) store.write(() => store.settings.set(WAITING_KEY, left));
     },
   };
 }

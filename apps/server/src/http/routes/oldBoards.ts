@@ -50,7 +50,7 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
   app.post(
     `${OLD_BOARDS_PATH}/remove`,
     handle(async (c) => {
-      bringing().removeOld((await parseBody(c, RemoveOldFolderInput)).typed);
+      bringing().removeOld(await parseBody(c, RemoveOldFolderInput));
       return noContent(c);
     }),
   );

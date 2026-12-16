@@ -37,21 +37,25 @@ The outline was decided on #410.
   refused, with what to do.
 - **Every board that opens comes at once, all or nothing**: a board that fails takes the ones built before it off the
   list again. A board a move already took to a Cortex is left out, and an archived board comes archived. The boards are
-  built as #399 built them: with Sail's run history and the other history tables, approvals as they were, projects of
-  one repository combined, machines' numbers made the board's, and Sail paused.
+  built as #399 built them: with Sail's run history and the other history tables, approvals given kept (the old board
+  had no gate, so the rest are approved as they arrive), projects of one repository combined, machines' numbers made
+  the board's, and Sail paused.
 - **Held tasks come as the board last knew them.** The machine isn't asked: what it changed since is named in the
   result, and stays on the machine.
 - **Machines aren't contacted.** Each is listed with the command that joins it to Cortex again. Sail's worktrees with
   work not committed are listed too, and stay where they are.
-- **The old folder stays until the owner removes it**, by typing its path, once its boards are here. Its boards are
-  brought once: again only after those on Cortex are deleted.
+- **The old folder stays until the owner removes it**, by typing its path, once its boards are here. Removing it
+  first shows what only the folder still has (a board that couldn't be read, one deleted on Cortex since, changes made
+  on the old board after the bring), and is refused for one it didn't show. Its boards are brought once: again only
+  after those on Cortex are deleted.
 
 ### Board files
 
 - **A board file is one JSON header line, then each board's dump and images**, each piece with its length and SHA-256
   in the header (`BoardFileHeader`). Cortex exports one board, or every board, as a download; the owner imports one in
   the same section. It is uploaded in parts, so a file of gigabytes survives a dropped connection, and built as a
-  brought folder is. One file is imported once while its boards are here.
+  brought folder is, except that every task keeps its approval as it was: a file from a Cortex may hold tasks waiting
+  for the owner, and importing it doesn't approve them. One file is imported once while its boards are here.
 - **The old folder can be written to a file** by the desktop app's first run or `<id>-server old-boards export`, for a
   Cortex in the cloud or on another computer. That file also names the computer's runners, so the folders are set on
   this computer once it is one of Cortex's machines.

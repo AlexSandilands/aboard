@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  BOARDS_SETTINGS_PLACE,
   BRAND,
   SERVER_LAUNCHER_NAME,
   boardFileName,
@@ -24,7 +25,7 @@ import { hasOldData, oldDataDirOf, readOldFolder } from "./folder.ts";
 export const OLD_BOARDS_USAGE = `Usage:
   ${SERVER_LAUNCHER_NAME} old-boards                  what this computer's board server from before Cortex has
   ${SERVER_LAUNCHER_NAME} old-boards export [file]    write its boards to a board file, to import on a Cortex elsewhere
-                                          under Settings › Boards › Import (default: a file in your home folder)`;
+                                          under ${BOARDS_SETTINGS_PLACE} (default: a file in your home folder)`;
 
 /** The installs of this computer's runners, which have its folders: the background service's, and the old board's own. */
 export const ownRunners = (env: NodeJS.ProcessEnv = process.env): string[] =>
@@ -100,8 +101,9 @@ export async function exportOldFolder(
 /** The lines that say where a file is and how to import it. */
 export const importLines = (path: string, header: BoardFileHeader): string[] => [
   `Wrote ${header.boards.length} board(s) to ${path}.`,
-  "On your Cortex, open Settings › Boards › Import… and choose that file. It holds the boards' whole history and this",
-  "computer's T3 Code token: keep it private, and delete it once it is imported.",
+  `On your Cortex, open ${BOARDS_SETTINGS_PLACE} › Import a board file and choose that file.`,
+  "It holds the boards' whole history and this computer's T3 Code token: keep it private, and delete it once it is",
+  "imported.",
 ];
 
 export async function runOldBoardsCommand(

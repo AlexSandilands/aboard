@@ -1,4 +1,4 @@
-import type { DesktopSignInStatus } from "@repo/contracts";
+import { BOARDS_SETTINGS_PLACE, type DesktopSignInStatus } from "@repo/contracts";
 
 // The app's own pages, shown in the window in place of a board it can't show (docs/features/desktop.md#the-apps-own-pages).
 // They run no script: each button is a link to `SHELL_ACTION_ORIGIN`, which the window never loads. main.ts catches the
@@ -227,7 +227,7 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
       [
         page.refused ? `${page.refused} Nothing was changed.` : null,
         page.oldBoard
-          ? `This computer has boards from before Cortex, in ${page.oldBoard}, and the app keeps them running until you choose. Nothing in that folder changes. Choose This computer, and Cortex's Settings › Integrations › Boards brings them in with all their history. For a Cortex in the cloud or elsewhere, export them to a file below and import it there, in the same place.`
+          ? `This computer has boards from before Cortex, in ${page.oldBoard}, and the app keeps them running until you choose. Nothing in that folder changes. Choose This computer, and Cortex's ${BOARDS_SETTINGS_PLACE} brings them in with all their history. For a Cortex in the cloud or elsewhere, export them to a file below and import it there, in the same place.`
           : null,
       ]
         .filter(Boolean)
@@ -276,7 +276,7 @@ function oldBoardsExportContent(page: Extract<ShellPage, { kind: "old-boards-exp
     case "written":
       return {
         title: "The old boards are in a file",
-        text: "Import it on your Cortex, in Settings › Integrations › Boards › Import a board file. It holds every task on them: keep it private.",
+        text: `Import it on your Cortex, in ${BOARDS_SETTINGS_PLACE} › Import a board file. It holds every task on them: keep it private.`,
         detail: page.lines,
         buttons: [{ action: "show-old-boards-file", label: "Show the file", primary: true }, back],
       };

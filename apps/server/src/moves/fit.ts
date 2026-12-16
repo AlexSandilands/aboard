@@ -54,8 +54,12 @@ export function fitForCortex(
     folderMachine?: string | null;
     by: Requester;
     at: string;
-    /** A migration: a task approved already keeps its approval as it was (#399). */
-    keepApprovals?: boolean;
+    /**
+     * `approved`: from a board with no gate (an old board server's, #399), a task approved already keeps its approval and
+     * the rest are approved by the move. `exactly`: from another Cortex (#410), every task keeps its approval or its
+     * lack of one, so a task waiting for the owner still waits.
+     */
+    keepApprovals?: false | "approved" | "exactly";
   },
 ): BoardDump {
   const projects = dump.projects.map((project) => {
@@ -85,7 +89,7 @@ export function fitForCortex(
       // Sealed when the board opens: what was approved is the task as it arrived.
       approval_json:
         kept ??
-        (fromEmail
+        (fromEmail || keepApprovals === "exactly"
           ? null
           : JSON.stringify({ how: "moved", by, at, content: null, place: null, drifted: false, begun: false })),
     };

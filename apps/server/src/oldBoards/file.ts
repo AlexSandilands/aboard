@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
+  BOARDS_SETTINGS_PLACE,
   BOARD_FILE_FORMAT,
   BOARD_FILE_MAX_BYTES,
   BOARD_FILE_MAX_HEADER_BYTES,
@@ -190,7 +191,10 @@ export async function readBoardFile(
       const start = Buffer.concat(blocks).subarray(0, 64).toString("utf8");
       if (start.startsWith(`{"format":"${BOARD_FILE_FORMAT}"`))
         throw damaged("it is cut short. Copy or download it again.");
-      throw new AppError("VALIDATION", `This isn't a board file: export one from ${BRAND.name}'s Settings › Boards`);
+      throw new AppError(
+        "VALIDATION",
+        `This isn't a board file: export one from ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE} › Export`,
+      );
     }
     let header: BoardFileHeader;
     try {

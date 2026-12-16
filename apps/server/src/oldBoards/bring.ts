@@ -1,4 +1,4 @@
-import type { BoardDump, BroughtBoard, MigrationExtras, MoveImage, Requester } from "@repo/contracts";
+import type { BoardDump, BoardFileSource, BroughtBoard, MigrationExtras, MoveImage, Requester } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
@@ -42,6 +42,11 @@ interface BringDeps {
   log: Logger;
   /** The installs of the runners of the computer the boards came from. */
   runners: readonly string[];
+  /**
+   * Where the boards were: an old board server had no approval gate, so its tasks are approved as they arrive; another
+   * Cortex's keep their approvals as they were, a task waiting for the owner included.
+   */
+  from: BoardFileSource;
 }
 
 /** The id of a dump's General project, from its settings. */
@@ -140,7 +145,13 @@ export async function bringBoards(
           // The General project has no folder of its own on Cortex.
           projects: fitted.dump.projects.map((p) => (String(p.id) === general ? { ...p, workspace_root: null } : p)),
         },
-        { origins: new Map(), folderMachine: machineId, by: deps.by, at, keepApprovals: true },
+        {
+          origins: new Map(),
+          folderMachine: machineId,
+          by: deps.by,
+          at,
+          keepApprovals: deps.from === "cortex" ? "exactly" : "approved",
+        },
       );
       const staged = host.moving.stage();
       try {

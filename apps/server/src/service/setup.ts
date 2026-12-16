@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
+  BOARDS_SETTINGS_PLACE,
   BRAND,
   DEFAULT_CORTEX_PORT,
   HOSTING_GUIDE_URL,
@@ -150,7 +151,7 @@ async function elsewhere(choice: SetupChoice, given: string | undefined, code: s
  * Cortex reads it and brings them in from its Settings; a Cortex elsewhere imports them from a file written here.
  */
 async function offerOldBoards(choice: SetupChoice, old: string, deps: SetupDeps): Promise<void> {
-  const where = "Settings › Integrations › Boards";
+  const where = BOARDS_SETTINGS_PLACE;
   if (choice === "this-machine") {
     deps.out(
       `This computer has boards from before Cortex, in ${old}, left as they are. Cortex brings them in with all ` +

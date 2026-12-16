@@ -1,6 +1,6 @@
 import { MOVE_PART_BYTES } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { fileProblem, leftToDo, partRange, sizeLine, typedPathMatches } from "./boardFiles.logic";
+import { fileProblem, partRange, sizeLine } from "./boardFiles.logic";
 
 describe("partRange", () => {
   it("cuts a file into move parts, the last one short", () => {
@@ -19,34 +19,10 @@ describe("fileProblem", () => {
   });
 });
 
-describe("typedPathMatches", () => {
-  it("needs the folder's path, with or without a slash at the end", () => {
-    expect(typedPathMatches("/home/me/.board/", "/home/me/.board")).toBe(true);
-    expect(typedPathMatches(" /home/me/.board ", "/home/me/.board")).toBe(true);
-    expect(typedPathMatches("/home/me", "/home/me/.board")).toBe(false);
-    expect(typedPathMatches("", "/")).toBe(false);
-  });
-});
-
 describe("sizeLine", () => {
   it("reads as people do", () => {
     expect(sizeLine(512)).toBe("512 B");
     expect(sizeLine(1536)).toBe("1.5 KB");
     expect(sizeLine(300 * 1024 * 1024)).toBe("300 MB");
-  });
-});
-
-describe("leftToDo", () => {
-  it("counts folders, machines and worktrees", () => {
-    const board = { id: "b", name: "B", path: "/b/b", archived: false, projects: [], held: [] };
-    const counts = { tasks: 0, projects: 0, images: 0, machineNumbered: 0, sailRuns: 0, notifications: 0 };
-    expect(
-      leftToDo({
-        boards: [{ ...board, counts, folders: ["a", "b"] }],
-        machines: [{ name: "m", command: "c" }],
-        worktrees: [],
-        at: "",
-      }),
-    ).toBe(3);
   });
 });

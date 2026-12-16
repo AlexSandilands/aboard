@@ -109,13 +109,33 @@ export const OldBoardsView = z.discriminatedUnion("found", [
     brought: BroughtBoards.nullable(),
     /** The folder is gone (removed here, or by hand) after its boards were brought: only what they brought shows. */
     removed: z.boolean(),
+    /**
+     * What removing the old folder now would lose, each in a sentence: a board that couldn't be read, one deleted here
+     * since it was brought, changes made on the old board since. Empty when it loses nothing that isn't here.
+     */
+    warnings: z.array(z.string()),
   }),
 ]);
 export type OldBoardsView = z.infer<typeof OldBoardsView>;
 
-/** `POST OLD_BOARDS_PATH/remove`: the folder's path typed again, as it is deleted for good. */
-export const RemoveOldFolderInput = z.object({ typed: z.string().trim().min(1).max(1024) });
+/**
+ * `POST OLD_BOARDS_PATH/remove`: the folder's path typed again, as it is deleted for good, and the view's `warnings` the
+ * owner was shown. One they weren't shown refuses it.
+ */
+export const RemoveOldFolderInput = z.object({
+  typed: z.string().trim().min(1).max(1024),
+  warned: z.array(z.string().max(2000)).max(200).default([]),
+});
 export type RemoveOldFolderInput = z.infer<typeof RemoveOldFolderInput>;
+
+/** The path typed again is the folder's, ignoring spaces around it and a slash at its end. */
+export function typedPathMatches(typed: string, dir: string): boolean {
+  const plain = (path: string) => path.trim().replace(/[\\/]+$/, "");
+  return plain(typed) !== "" && plain(typed) === plain(dir);
+}
+
+/** Where Cortex brings boards in, exports and imports board files: what the terminal, the desktop app and errors name. */
+export const BOARDS_SETTINGS_PLACE = "Settings › Integrations › Boards";
 
 /** The command a machine joins a Cortex with. */
 export const rejoinCommand = (cortexUrl: string | null): string =>
@@ -193,11 +213,11 @@ export function parseBoardFileHeader(line: string): BoardFileHeader {
   try {
     value = JSON.parse(line);
   } catch {
-    throw new Error(`This isn't a board file: export one from ${BRAND.name}'s Settings › Boards`);
+    throw new Error(`This isn't a board file: export one from ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE} › Export`);
   }
   const shape = z.object({ format: z.string(), version: z.number() }).safeParse(value);
   if (!shape.success || shape.data.format !== BOARD_FILE_FORMAT) {
-    throw new Error(`This isn't a board file: export one from ${BRAND.name}'s Settings › Boards`);
+    throw new Error(`This isn't a board file: export one from ${BRAND.name}'s ${BOARDS_SETTINGS_PLACE} › Export`);
   }
   if (shape.data.version > BOARD_FILE_VERSION) {
     throw new Error(`A newer version of ${BRAND.name} wrote this file. Update this Cortex, then import it again.`);

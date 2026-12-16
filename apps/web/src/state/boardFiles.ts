@@ -4,6 +4,7 @@ import {
   type BoardUpload,
   type BroughtBoards,
   type OldBoardsView,
+  type RemoveOldFolderInput,
 } from "@repo/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { partRange } from "~/components/settings/boards/boardFiles.logic";
@@ -38,8 +39,9 @@ export function useBringOldBoards() {
 export function useRemoveOldFolder() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (typed: string) => api<void>(`${OLD_BOARDS_PATH}/remove`, { body: { typed } }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.oldBoards }),
+    mutationFn: (input: RemoveOldFolderInput) => api<void>(`${OLD_BOARDS_PATH}/remove`, { body: input }),
+    // Refused for something the dialog didn't show: it shows it now.
+    onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.oldBoards }),
   });
 }
 

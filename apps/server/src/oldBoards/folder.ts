@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -101,6 +101,31 @@ function liveServer(dir: string, alive: (pid: number) => boolean): { pid: number
 function copyDatabase(from: string, to: string): void {
   copyFileSync(from, to);
   if (existsSync(`${from}-wal`)) copyFileSync(`${from}-wal`, `${to}-wal`);
+}
+
+/**
+ * The old folder's databases as they stand on disk, each file's size and time: `key` changes when any of them does, and
+ * `latest` is when one last changed. Reads no database.
+ */
+export function oldDatabasesStamp(dir: string): { key: string; latest: number } {
+  const boards = join(dir, BOARDS_FOLDER);
+  const databases = [
+    join(dir, SERVER_DB_FILE),
+    join(dir, BOARD_DB_FILE),
+    ...(existsSync(boards) ? readdirSync(boards).map((id) => join(boards, id, BOARD_DB_FILE)) : []),
+  ];
+  const parts: string[] = [];
+  let latest = 0;
+  for (const path of databases.flatMap((db) => [db, `${db}-wal`])) {
+    try {
+      const stat = statSync(path);
+      parts.push(`${path}:${stat.size}:${stat.mtimeMs}`);
+      latest = Math.max(latest, stat.mtimeMs);
+    } catch {
+      // Not there: nothing to stamp.
+    }
+  }
+  return { key: parts.join("|"), latest };
 }
 
 const tables = (db: Db): Set<string> =>

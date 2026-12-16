@@ -142,10 +142,16 @@ not a move: there is no yes on the other side, no key and no old copy to turn of
   the folder has (`GET /api/old-boards`): each board, what each of its projects becomes, held tasks, the machines and
   Sail's worktrees with work not committed. **Bring them in** builds them all (`POST /api/old-boards/bring`). The result
   links each board, with its counts, and says what became of its folders. **Remove the old folder…** deletes the folder
-  for good, once its path is typed again (`POST /api/old-boards/remove`).
+  for good, once its path is typed again (`POST /api/old-boards/remove`). Its dialog first lists what only the folder
+  still has (`warnings`): a board that couldn't be read, one deleted on Cortex since it was brought, changes made on the
+  old board after the bring (a database newer than the bring). The removal sends the warnings it showed, and one it
+  didn't show refuses it, so the dialog shows that too.
+- The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
+  sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.
+  Once they are brought, the section shows what was brought and reads no database.
 - **Cortex elsewhere.** The desktop app's first run offers **Export the old boards to a file…**, and
-  `<id>-server setup cloud` / `elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a terminal. The owner imports the
-  file on Cortex, under [Board files](#board-files).
+  `<id>-server setup cloud` / `elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a
+  terminal. The owner imports the file on Cortex, under [Board files](#board-files).
 
 `<id>-server old-boards` prints what the folder has, as the section shows it.
 
@@ -169,17 +175,17 @@ reads the real one. A Cortex reads no folder of its own (`BOARD_HOME` is its `HO
 
 ### What it keeps that a move doesn't
 
-| What                                                               | How                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sail's run history, digests and auto-pauses                        | `MIGRATION_TABLES`, carried beside the dump as `MigrationExtras`, upgraded with it and checked by row count and foreign key on arrival. Machine ids in them are cleared, as Cortex's machines have their own.                                |
-| Notifications, social posts, session requests, PR reviews, imports | The same                                                                                                                                                                                                                                     |
-| This computer's settings                                           | `THIS_COMPUTERS` (T3 Code token and access, terminal, social feed), from the old folder only; a board exported from a Cortex carries none                                                                                                    |
-| Approvals                                                          | Kept as they were (`keepApprovals`); a task with none gets the owner's                                                                                                                                                                       |
-| Held tasks                                                         | Come as the board last knew them. The machine isn't asked: each is named with the machine and since when, as what it changed since isn't brought                                                                                             |
-| Projects of one repository                                         | Combined on arrival, where a move refuses them: the project kept is the unarchived one with the most tasks, then the oldest; the other's tasks, Sail scopes and references follow it. Tasks keep their numbers, as the board has one counter |
-| Tasks a machine numbered (`#E7`)                                   | Get the board's next free numbers. `moved_from_json` keeps the old number with `sameBoard: true`, so `#E7` still finds the task in the API, MCP and links (`byNumberRefAny`), and the card says **was #E7**                                  |
-| Folders                                                            | Each folder but the General project's goes to this computer's runner on Cortex. See [Folders](#folders)                                                                                                                                      |
-| Sail                                                               | Paused on each board, so nothing starts before the owner has looked it over                                                                                                                                                                  |
+| What                                                               | How                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sail's run history, digests and auto-pauses                        | `MIGRATION_TABLES`, carried beside the dump as `MigrationExtras`, upgraded with it and checked by row count and foreign key on arrival. Machine ids in them are cleared, as Cortex's machines have their own.                                                             |
+| Notifications, social posts, session requests, PR reviews, imports | The same                                                                                                                                                                                                                                                                  |
+| This computer's settings                                           | `THIS_COMPUTERS` (T3 Code token and access, terminal, social feed), from the old folder only; a board exported from a Cortex carries none                                                                                                                                 |
+| Approvals                                                          | A task approved already keeps its approval (`keepApprovals: "approved"`); the rest are approved by the owner who brought them, as the old board had no gate. A file from another Cortex keeps every task's as it was, a task waiting for the owner included (`"exactly"`) |
+| Held tasks                                                         | Come as the board last knew them. The machine isn't asked: each is named with the machine and since when, as what it changed since isn't brought                                                                                                                          |
+| Projects of one repository                                         | Combined on arrival, where a move refuses them: the project kept is the unarchived one with the most tasks, then the oldest; the other's tasks, Sail scopes and references follow it. Tasks keep their numbers, as the board has one counter                              |
+| Tasks a machine numbered (`#E7`)                                   | Get the board's next free numbers. `moved_from_json` keeps the old number with `sameBoard: true`, so `#E7` still finds the task in the API, MCP and links (`byNumberRefAny`), and the card says **was #E7**                                                               |
+| Folders                                                            | Each folder but the General project's goes to this computer's runner on Cortex. See [Folders](#folders)                                                                                                                                                                   |
+| Sail                                                               | Paused on each board, so nothing starts before the owner has looked it over                                                                                                                                                                                               |
 
 The boards are built in turn, all or nothing (`bringBoards`): a board that fails takes those built before it off the
 list again. A board of a taken name gets the next free number (`Main 2`; `Main 3` when that is taken). The boards of a
@@ -209,8 +215,9 @@ Board task: #410. **Settings › Integrations › Boards › Board files**, on C
   history and images. A board that can't be read is left out of a file of every board.
 - **Import a board file** uploads one in parts of `MOVE_PART_BYTES` (`POST /api/board-files`, then
   `PUT /api/board-files/<id>/parts/<n>`, each tried up to three times), then builds its boards
-  (`POST /api/board-files/<id>/import`) as a bring from the folder does. An upload not imported is forgotten after a
-  day. One file is imported once while its boards are here (`boardFilesImported`).
+  (`POST /api/board-files/<id>/import`) as a bring from the folder does, except that a Cortex's file keeps every
+  approval as it was. An upload not imported is forgotten after a day. One file is imported once while its boards are
+  here (`boardFilesImported`).
 
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer
 and its runners, the machines and worktrees, and each board's name, counts and pieces), then each board's dump, its

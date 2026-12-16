@@ -1,4 +1,4 @@
-import { BOARD_FILE_EXTENSION, BOARD_FILE_MAX_BYTES, MOVE_PART_BYTES, type BroughtBoards } from "@repo/contracts";
+import { BOARD_FILE_EXTENSION, BOARD_FILE_MAX_BYTES, MOVE_PART_BYTES } from "@repo/contracts";
 
 // Bringing boards into Cortex from the old board server's folder or a board file
 // (docs/features/board-moves.md#migrating-into-cortex): the pure parts of Settings › Boards.
@@ -19,12 +19,6 @@ export function fileProblem(file: { name: string; size: number }): string | null
   return null;
 }
 
-/** The path typed again matches the folder's, ignoring a slash at the end, so it can be removed. */
-export function typedPathMatches(typed: string, dir: string): boolean {
-  const plain = (path: string) => path.trim().replace(/[\\/]+$/, "");
-  return plain(typed) !== "" && plain(typed) === plain(dir);
-}
-
 /** A size in the units people read. */
 export function sizeLine(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -36,9 +30,4 @@ export function sizeLine(bytes: number): string {
     unit += 1;
   }
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
-}
-
-/** What still has to be done by hand once boards are in: folders to choose, machines to connect, worktrees left. */
-export function leftToDo(brought: BroughtBoards): number {
-  return brought.boards.reduce((n, b) => n + b.folders.length, 0) + brought.machines.length + brought.worktrees.length;
 }
