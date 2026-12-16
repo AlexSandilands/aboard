@@ -1040,8 +1040,11 @@ a machine, never both; General has neither.
   `not-set-up` ("… is a folder on another machine") while its own needs no folder chosen. Work without a task goes to
   that machine whatever was picked (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
   adopts it as its project there (`workingCopies.folderProject`) rather than cloning, follows it when it is changed, and
-  refuses work while it is gone. A session asked for a new worktree in a folder that isn't a git repository works in
-  the folder itself.
+  refuses work while it is gone. In a folder that isn't a git repository there is no worktree to make: a session asked
+  for a new worktree works in the folder itself, and so does a task's headless Sail run, which records no worktree, so
+  cleanup never removes the folder (`startHeadless`). Auto runs it headless rather than in T3 Code, which always makes a
+  worktree; an automation that runs only in T3 Code says why it can't. Making such a project of a folder through REST
+  (`POST /api/projects` with `onMachine`) is the owner's at a browser; an agent names its folder through its machine.
 - **A removed machine** leaves its projects, with nothing running for them: Sail says `MACHINE_REMOVED`, and the
   project's settings show **Machine removed**.
 - **Settings › Projects › General › Folder** shows the machine and the folder, and **Change** points the project at a
