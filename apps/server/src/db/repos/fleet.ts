@@ -49,6 +49,8 @@ interface MachineRow {
 /** Where a machine's id is kept for as long as what it is kept on. Its holds and edits aren't: a machine without any. */
 const NAMES_A_MACHINE = [
   ["projects", "run_on"],
+  // The machine a project with no repository is keyed by: a new install of it has the same folders.
+  ["projects", "machine_id"],
   ["tasks", "run_on"],
   ["tasks", "ran_on_machine_id"],
   ["sail_custom", "machine_id"],
@@ -144,7 +146,9 @@ export function createFleetRepo(sql: Sql) {
      */
     give(from: string, to: string): void {
       for (const [table, column] of NAMES_A_MACHINE) {
-        sql.run(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, to, from);
+        // A folder `to` already has a project for keeps the one it has: the old machine's stays, saying so.
+        const or = table === "projects" && column === "machine_id" ? "OR IGNORE " : "";
+        sql.run(`UPDATE ${or}${table} SET ${column} = ? WHERE ${column} = ?`, to, from);
       }
       sql.run("DELETE FROM fleet_sync WHERE machine_id = ?", to);
       sql.run("UPDATE fleet_sync SET machine_id = ? WHERE machine_id = ?", to, from);

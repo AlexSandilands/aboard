@@ -406,13 +406,21 @@ export function hasProjectRef(args: ProjectRefArgs): boolean {
   return Boolean(args.projectId || args.workspacePath || args.repository);
 }
 
-export function projectRef(args: ProjectRefArgs): ProjectRef {
+/**
+ * The project the arguments name. `machineId` is the machine a passed-on call came from (ToolContext's `passedOn`): on a
+ * board in the cloud it and the folder name a project with no repository (cortex.md#projects-by-machine-and-folder).
+ */
+export function projectRef(args: ProjectRefArgs, machineId?: string): ProjectRef {
   return {
     ...(args.projectId ? { projectId: args.projectId } : {}),
     ...(args.workspacePath ? { workspacePath: args.workspacePath } : {}),
     ...(args.repository ? { repository: args.repository } : {}),
+    ...(args.workspacePath && machineId ? { machineId } : {}),
   };
 }
+
+/** The machine a call was passed on from, which says where its folders are. */
+export const callerMachine = (tc: Pick<ToolContext, "passedOn">): string | undefined => tc.passedOn?.machineId;
 
 /** What the caller named the project by, for a result that says there is none. */
 export const projectRefText = (args: ProjectRefArgs): string =>
@@ -449,11 +457,21 @@ export function requireWritingProject(args: WritingProjectArgs): void {
  * The project a new task goes to: General, or the one the path, repository or id names, made if the board doesn't know it.
  * `created` says it was just made, so the result can say so (see `newProjectNotice`).
  */
-export function writingProject(services: Services, args: WritingProjectArgs): { project: Project; created: boolean } {
+export function writingProject(
+  services: Services,
+  args: WritingProjectArgs,
+  machineId?: string,
+): { project: Project; created: boolean } {
   return args.general
     ? { project: services.projects.general(), created: false }
-    : services.projects.resolveOrCreate(projectRef(args));
+    : services.projects.resolveOrCreate(projectRef(args, machineId));
 }
+
+/** Where a project is, as a result names it: its folder, its repository, or its folder on a machine. */
+export const projectPlace = (project: Project): string =>
+  project.workspaceRoot ??
+  project.repository ??
+  (project.onMachine ? `${project.onMachine.folder} on its machine` : "no folder");
 
 /**
  * Leads a result whose call made a new project. A success that quietly filed tasks into a stray lane (a copy of a
@@ -462,16 +480,16 @@ export function writingProject(services: Services, args: WritingProjectArgs): { 
 export function newProjectNotice(project: Project, created: boolean, what: string): string {
   if (!created) return "";
   return (
-    `Created a NEW project ${project.title} at ${project.workspaceRoot ?? project.repository ?? "no folder"}. If ${what} belongs to a ` +
+    `Created a NEW project ${project.title} at ${projectPlace(project)}. If ${what} belongs to a ` +
     "project the board already has, move it with update_task(moveToProjectId) and tell the user the new project " +
     "can be deleted.\n\n"
   );
 }
 
 /** Read-only lookup: an unknown project is "no tasks yet", not an error. */
-export function findProject(services: Services, args: ProjectRefArgs) {
+export function findProject(services: Services, args: ProjectRefArgs, machineId?: string) {
   try {
-    return services.projects.resolve(projectRef(args), { autoCreate: false });
+    return services.projects.resolve(projectRef(args, machineId), { autoCreate: false });
   } catch (error) {
     if (error instanceof AppError && error.code === "NOT_FOUND") return null;
     throw error;

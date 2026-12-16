@@ -21,6 +21,7 @@ import {
 } from "../integrations/fleet/cortexLink.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
+import { mainCheckoutOf, repositoryRootOf } from "../services/projects.ts";
 import type { Services } from "../services/types.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
@@ -321,7 +322,10 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
   const { services, ctx } = tc;
   const machine = () => services.settings.get().machineName;
 
-  /** Cortex's project for a folder here: the one the user chose it for, else the repository its `origin` names. */
+  /**
+   * Cortex's project for a folder here: the one the user chose it for, else the repository its `origin` names, else the
+   * folder on this machine.
+   */
   const projectOf = async (path: string, ids: FolderArgument): Promise<Args> => {
     const project = findProject(services, { workspacePath: path });
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
@@ -329,10 +333,10 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
     const repository = origin?.code === 0 ? origin.stdout.trim() : "";
     if (repository) return { [ids.repository]: repository };
-    throw new Error(
-      `${path} isn't the folder of a project set up on ${machine()}, and has no git remote to find one by. Pass ` +
-        `${ids.repository} (its git remote) or ${ids.projectId}, or ask the user to choose the project's folder on this machine.`,
-    );
+    // No remote: the folder itself, on this machine, is the project's key (cortex.md#projects-by-machine-and-folder).
+    // Cortex adds which machine from the connection, never from the call. A checkout's root, as a board on a computer
+    // makes one: a worktree's main checkout, or the folder itself when it isn't in a repository.
+    return { [ids.folder]: mainCheckoutOf(path)?.main ?? repositoryRootOf(path) };
   };
 
   /**

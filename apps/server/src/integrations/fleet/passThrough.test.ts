@@ -331,6 +331,42 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect(services.tasks.summary(task.id).projectId).toBe(other.id);
   });
 
+  it("files a task from a folder with no git remote in that folder's project on this machine, not General", async () => {
+    const { cortex, services, machine, agent, home } = await working();
+    services.projects.ensureGeneral();
+    const notes = join(home, "notes");
+    mkdirSync(join(notes, "drafts"), { recursive: true });
+    const plain = join(home, "plain-repo");
+    mkdirSync(plain);
+    git(plain, "init", "--quiet");
+
+    const made = await agent.call("add_to_backlog", { workspacePath: notes, title: "Tidy the notes" });
+    expect(made.isError).toBe(false);
+    expect(made.text).toContain(`Created a NEW project notes at ${notes} on its machine`);
+    const project = services.projects.list().find((p) => p.title === "notes")!;
+    // Keyed by the folder the agent named and the machine it called from, which runs its work.
+    expect(project).toMatchObject({ onMachine: { machineId: machine.id, folder: notes }, runOn: machine.id });
+    expect(services.tasks.summaries({ projectId: project.id }).map((t) => t.title)).toEqual(["Tidy the notes"]);
+
+    // A folder in it is the same project; a git repository with no remote is one of its own, at its root.
+    const again = await agent.call("add_to_backlog", { workspacePath: join(notes, "drafts"), title: "Again" });
+    expect(again).toMatchObject({ isError: false });
+    expect(again.text).not.toContain("NEW project");
+    expect(services.tasks.summaries({ projectId: project.id })).toHaveLength(2);
+    const listed = await agent.call("list_tasks", { workspacePath: notes });
+    expect(listed.text).toContain("Again");
+    expect((await agent.call("add_to_backlog", { workspacePath: plain, title: "In the repo" })).isError).toBe(false);
+    expect(services.projects.list().find((p) => p.title === "plain-repo")?.onMachine).toEqual({
+      machineId: machine.id,
+      folder: plain,
+    });
+    expect(services.tasks.summaries({ projectId: services.projects.general().id })).toEqual([]);
+
+    // Straight to Cortex, a folder names nothing: there is no machine to say where it is.
+    const direct = cortex.ctx.services.projects.knows({ workspacePath: notes });
+    expect(direct).toBe(false);
+  });
+
   it("is told here what Cortex keeps for its own page, and that a review needs the task on this machine", async () => {
     const { services, project, agent, runner } = await working();
     const here = runner.ctx.services.settings.get().machineName;

@@ -1,4 +1,5 @@
 import { normalizeWorkspaceKey, type PrSnapshot } from "@repo/contracts";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -127,6 +128,97 @@ describe("projects", () => {
       expect(codeOf(() => s.projects.update(app.id, { workspaceRoot: "/home/me/app" }))).toBe("NEEDS_RUNNER");
       // A project of no repository, such as General, still works.
       expect(s.projects.create({ title: "Notes" }).repository).toBeNull();
+    });
+  });
+
+  describe("by machine and folder, in the cloud", () => {
+    const cloud = () => {
+      const s = createTestHarness({ role: "cortex" }).services;
+      const add = (name: string) =>
+        s.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] }).id;
+      return { s, engine: add("engine"), bridge: add("bridge") };
+    };
+
+    it("makes a project of a folder with no repository, found by its machine and any folder in it", () => {
+      const { s, engine } = cloud();
+      const made = s.projects.resolveOrCreate({ workspacePath: "/home/me/notes", machineId: engine });
+      expect(made.created).toBe(true);
+      expect(made.project).toMatchObject({
+        title: "notes",
+        repository: null,
+        workspaceRoot: null,
+        onMachine: { machineId: engine, folder: "/home/me/notes" },
+        // Its work runs on the folder's machine.
+        runOn: engine,
+      });
+      const inside = { workspacePath: "/home/me/notes/drafts/", machineId: engine };
+      expect(s.projects.resolveOrCreate(inside)).toEqual({ project: made.project, created: false });
+      expect(s.projects.knows(inside)).toBe(true);
+      // Without the machine a folder names nothing here.
+      expect(codeOf(() => s.projects.resolve({ workspacePath: "/home/me/notes" }))).toBe("NEEDS_RUNNER");
+      expect(s.projects.knows({ workspacePath: "/home/me/notes" })).toBe(false);
+      expect(codeOf(() => s.projects.resolve({ workspacePath: "/home/me/other", machineId: engine }))).toBe(
+        "NOT_FOUND",
+      );
+    });
+
+    it("keeps the same folder on two machines as two projects, and refuses a second of one", () => {
+      const { s, engine, bridge } = cloud();
+      const one = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      const two = s.projects.create({ onMachine: { machineId: bridge, folder: "/srv/site" } });
+      expect(two.id).not.toBe(one.id);
+      expect(s.projects.resolve({ workspacePath: "/srv/site", machineId: bridge }).id).toBe(two.id);
+      expect(() => s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site/" } })).toThrow(
+        "A project already uses /srv/site/ on engine: site",
+      );
+      expect(codeOf(() => s.projects.create({ onMachine: { machineId: "gone", folder: "/srv" } }))).toBe("VALIDATION");
+      expect(
+        codeOf(() =>
+          s.projects.create({ repository: "github.com/acme/app", onMachine: { machineId: engine, folder: "/x" } }),
+        ),
+      ).toBe("VALIDATION");
+      // An archived one comes back rather than a second.
+      s.projects.update(one.id, { archived: true });
+      expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } }).id).toBe(one.id);
+    });
+
+    it("runs only on its machine, and re-points or re-keys by its repository", () => {
+      const { s, engine, bridge } = cloud();
+      const site = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      expect(() => s.projects.update(site.id, { runOn: bridge })).toThrow(
+        "site is the folder /srv/site on engine, so its tasks run there only",
+      );
+      expect(codeOf(() => s.projects.update(site.id, { runOn: "any" }))).toBe("CONFLICT");
+      expect(codeOf(() => s.projects.machineChoice(site.id, bridge))).toBe("CONFLICT");
+      expect(s.projects.machineChoice(site.id, engine)).toBe(engine);
+      // Pointed at a folder on another machine, it runs there.
+      const moved = s.projects.update(site.id, { onMachine: { machineId: bridge, folder: "/data/site" } });
+      expect(moved).toMatchObject({ onMachine: { machineId: bridge, folder: "/data/site" }, runOn: bridge });
+      // Given a repository, that is its key from then on.
+      const keyed = s.projects.update(site.id, { repository: "git@github.com:acme/site.git" });
+      expect(keyed).toMatchObject({ repository: "github.com/acme/site", onMachine: null, runOn: bridge });
+      expect(codeOf(() => s.projects.update(site.id, { onMachine: { machineId: engine, folder: "/x" } }))).toBe(
+        "VALIDATION",
+      );
+    });
+
+    it("leaves General and repository projects without a machine, and a removed machine's project keeps its key", () => {
+      const { s, engine } = cloud();
+      s.projects.ensureGeneral();
+      const general = s.projects.general();
+      expect(general.onMachine).toBeNull();
+      expect(codeOf(() => s.projects.update(general.id, { onMachine: { machineId: engine, folder: "/x" } }))).toBe(
+        "VALIDATION",
+      );
+      expect(s.projects.create({ repository: "github.com/acme/app" }).onMachine).toBeNull();
+      const notes = s.projects.create({ onMachine: { machineId: engine, folder: "/home/me/notes" } });
+      s.fleet.remove(engine);
+      expect(s.projects.get(notes.id).onMachine).toEqual({ machineId: engine, folder: "/home/me/notes" });
+    });
+
+    it("is keyed by a folder only in the cloud", () => {
+      const { services: s } = createTestHarness();
+      expect(codeOf(() => s.projects.create({ onMachine: { machineId: "m", folder: "/x" } }))).toBe("VALIDATION");
     });
   });
 
