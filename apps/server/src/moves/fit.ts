@@ -72,6 +72,7 @@ export function fitForCortex(
       machine_id: folder ? folderMachine : null,
       machine_folder: folder,
       machine_folder_key: folder ? normalizeWorkspaceKey(folder) : null,
+      machine_folder_remote: null,
     };
   });
   const tasks = dump.tasks.map((bundle) => {
@@ -123,6 +124,7 @@ export function fitForComputer(
       machine_id: null,
       machine_folder: null,
       machine_folder_key: null,
+      machine_folder_remote: null,
     };
   });
   const tasks = dump.tasks.map((bundle) => ({ ...bundle, task: { ...bundle.task, run_on: null } }));

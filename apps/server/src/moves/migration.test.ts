@@ -371,6 +371,7 @@ describe("migrating a computer's boards into Cortex", () => {
       expect(projects.find((p) => p.title === "Scripts")?.onMachine).toEqual({
         machineId: onCortex.id,
         folder: scripts,
+        remote: null,
       });
       // The repository's folder is its checkout on the runner now, so the owner has none left to choose. The migration
       // was done only after that, so nothing showed the folders as waiting once it was.
@@ -401,6 +402,7 @@ describe("migrating a computer's boards into Cortex", () => {
     expect(main.services.projects.list().find((p) => p.title === "Scripts")?.onMachine).toEqual({
       machineId: mine.id,
       folder: scripts,
+      remote: null,
     });
     // The repository's checkout was tried on it: it isn't connected in this test, which the owner is told.
     const [note] = migration.boards[0]!.checkouts;
