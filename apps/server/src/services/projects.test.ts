@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
@@ -160,6 +161,22 @@ describe("projects", () => {
       expect(codeOf(() => s.projects.resolve({ workspacePath: "/home/me/other", machineId: engine }))).toBe(
         "NOT_FOUND",
       );
+    });
+
+    it("moves a machine's folders to its new install, leaving one the new install already has on the old machine", () => {
+      const h = createTestHarness({ role: "cortex" });
+      const s = h.services;
+      const add = (name: string) =>
+        s.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] }).id;
+      const [engine, fresh] = [add("engine"), add("engine-new")];
+      const notes = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/notes" } });
+      const site = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      const kept = s.projects.create({ title: "site again", onMachine: { machineId: fresh, folder: "/srv/site" } });
+      createRepos(h.db).fleet.give(engine, fresh);
+      expect(s.projects.get(notes.id)).toMatchObject({ onMachine: { machineId: fresh }, runOn: fresh });
+      // Its folder and where its work runs stay together, on the machine that was replaced.
+      expect(s.projects.get(site.id)).toMatchObject({ onMachine: { machineId: engine }, runOn: engine });
+      expect(s.projects.get(kept.id)).toMatchObject({ onMachine: { machineId: fresh }, runOn: fresh });
     });
 
     it("keeps the same folder on two machines as two projects, and refuses a second of one", () => {

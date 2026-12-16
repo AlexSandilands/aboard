@@ -330,6 +330,29 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
   });
 
+  it("runs in a project folder that isn't a git repository itself, recording no worktree; T3 only can't", async () => {
+    const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
+    mkdirSync(folder, { recursive: true });
+    try {
+      const { h, project, task, jobs, start, patches } = setup({ t3: T3_UP });
+      h.services.projects.update(project.id, { workspaceRoot: folder });
+      // Auto would start a T3 thread, which needs a worktree: it runs headless instead.
+      const out = await start({ options: { runner: "auto" } });
+      expect(out).toEqual({ runner: "headless", sessionId: SESSION, costUsd: 0.75, result: "Done" });
+      expect(patches[0]).not.toHaveProperty("worktreePath");
+      const job = jobs[0]!;
+      expect(job.cwd).toBe(folder);
+      expect(job.prompt).toContain(`in the project's folder (${folder}), which isn't a git repository`);
+      expect(job.prompt).not.toContain("git push");
+      const session = h.services.tasks.summary(task.id).links.find((l) => l.kind === "agent_session");
+      expect(session).toMatchObject({ ref: { sessionId: SESSION, cwd: folder } });
+
+      await expect(start({ options: { runner: "t3" } })).rejects.toThrow("isn't a git repository");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   describe("in a terminal", () => {
     it("opens the CLI's session in a new worktree from origin's default branch, and records the session it linked", async () => {
       const { jobs, launches, sessions, start, patches } = setup({ t3: T3_UP });
