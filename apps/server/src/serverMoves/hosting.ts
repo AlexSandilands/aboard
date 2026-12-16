@@ -35,6 +35,8 @@ import { removeSignInFile, signInFilePath, writeSignInFile, type StoredSignIn } 
 // hands over to its service, which runs that Cortex from then on, this runner inside it.
 
 export interface ServerMoveHosting {
+  /** The runner's data dir: its connection file and its install. */
+  readonly runnerHome: string;
   info(): Promise<ServerMoveHostInfo>;
   start(request: ServerMoveHostRequest): Promise<void>;
   stop(): Promise<void>;
@@ -174,6 +176,7 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
   }
 
   return {
+    runnerHome: deps.runnerHome,
     async info() {
       let config: Config | null;
       try {

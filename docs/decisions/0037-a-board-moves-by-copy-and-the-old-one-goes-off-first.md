@@ -1,7 +1,8 @@
 # 0037 A board moves between a computer and Cortex as a new board, and the old one goes off before the new one comes on
 
 Status: Accepted. Amended by [0043](0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md): a whole
-Cortex moves to another one by one copy, with its devices and machines, and the old copy stays a week.
+Cortex moves to another one by one copy, with its devices and machines, and the old copy stays a week. Amended below
+for migrating every board of an old board server into Cortex (#399).
 
 Amends [0025](0025-cortex-cloud-server.md) (a cloud server restores only its own backups),
 [0030](0030-the-owner-approves-what-others-add.md) (a task brought from another board keeps no approval) and
@@ -116,3 +117,25 @@ fetches and builds it (4, 5), `commit` tells Cortex the move is done, and only t
 | Cortex pulls from the computer | Cortex can't reach a computer at home |
 | Archive the old board only after the new one is on | The two are both in charge between the steps, and for good if the answer is lost |
 | Take held tasks back as part of the move | Taking one back waits on its machine; refusing names it, and the owner takes it back as they do now |
+
+## Amendment: migrating every board into Cortex (#399)
+
+When Cortex became the only server ([0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)), a computer
+running the old board server has to bring its boards over once, keeping all their history. That is a **migration**: a
+kind of move, with the rules above, except:
+
+- **One yes moves every board that runs on the server**, one move each, run in turn. Cortex's trade makes a move and a
+  key per board. A board that fails or is cancelled stops the rest, which run here again; the boards that moved stay.
+- **It keeps what a move leaves behind on purpose**, as the owner and the place are the same: Sail's run history,
+  notifications and the other history tables, this computer's settings that mean the same on a Cortex it runs tasks
+  for, and approvals as they were.
+- **It takes held tasks back** instead of refusing them, and **combines projects of one repository** instead of
+  refusing them, in the dump before the board is built.
+- **Tasks a machine numbered get board numbers**, the old one kept in `moved_from_json` so it still finds them.
+- **It points the old server's machines at Cortex** with a join code from Cortex, sent over their connection; its keys
+  stay until then, so the archived boards keep their machines connected while it does.
+- **The old boards stay archived until the owner removes them** from the migration screen; there is no Delete the old
+  board switch.
+
+Projects are combined in the dump rather than by a project move after arrival
+([0040](0040-a-project-moves-between-boards-whole-by-a-journal.md)), as both arrive on one board.

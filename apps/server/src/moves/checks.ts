@@ -1,4 +1,11 @@
-import { linkedAgents, taskLabel, type BoardMoveRefusal, type MoveDirection, type TaskSummary } from "@repo/contracts";
+import {
+  linkedAgents,
+  taskLabel,
+  type BoardMoveRefusal,
+  type MoveDirection,
+  type MoveKind,
+  type TaskSummary,
+} from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
 
@@ -39,7 +46,7 @@ function running({ services }: Pick<AppContext, "services">, now: Date): string[
 }
 
 /** Tasks a connected machine holds, with the machine. */
-function held({ services, db }: MovingBoard): string[] {
+export function held({ services, db }: MovingBoard): string[] {
   const rows = db.prepare("SELECT task_id, machine_id FROM task_holds ORDER BY held_at").all() as Array<{
     task_id: string;
     machine_id: string;
@@ -56,11 +63,16 @@ function held({ services, db }: MovingBoard): string[] {
 /**
  * Why the board of `ctx` can't leave now; empty when it can. `origins` gives the repository a project's folder names
  * where the project has none stored, as the move to Cortex fills it in: two clones of one repository share it only then.
+ * A migration combines those instead (#399), and has taken held tasks back before it asks.
  */
 export function moveRefusals(
   ctx: MovingBoard,
   direction: MoveDirection,
-  { now = new Date(), origins }: { now?: Date; origins?: ReadonlyMap<string, string> } = {},
+  {
+    now = new Date(),
+    origins,
+    kind = "move",
+  }: { now?: Date; origins?: ReadonlyMap<string, string>; kind?: MoveKind } = {},
 ): BoardMoveRefusal[] {
   const refusals: BoardMoveRefusal[] = [];
   const atWork = running(ctx, now);
@@ -76,11 +88,13 @@ export function moveRefusals(
     refusals.push({
       kind: "held",
       message:
-        "Machines hold some of its tasks. Take each one back in its panel, under Runs on, then move the board: the machines aren't moved with it.",
+        kind === "migration"
+          ? "Machines still hold some of its tasks: they were asked to give them back, and haven't yet. Wait for them, or take each one back in its panel, under Runs on, then migrate again."
+          : "Machines hold some of its tasks. Take each one back in its panel, under Runs on, then move the board: the machines aren't moved with it.",
       items: holds,
     });
   }
-  if (direction === "to-cortex") {
+  if (direction === "to-cortex" && kind === "move") {
     const shared = sharedRepositories(
       ctx.services.projects.list({ includeArchived: true }).map((project) => ({
         id: project.id,

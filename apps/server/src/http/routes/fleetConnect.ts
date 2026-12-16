@@ -21,9 +21,11 @@ export function registerFleetConnectRoute(app: Hono, { services, integrations, i
       // Devices are the server's, but a machine works for the board that let it join.
       if (services.devices.ofAnotherBoard(device.id)) return forbidden(c, "This machine works for another board here");
       // Whose board it is, a machine may ask even of an archived one: it checks a server that moved (ADR 0043) before it
-      // follows it there. While the server moves away, machines stay connected: a Move back reaches its machine so.
+      // follows it there. While the server moves away, machines stay connected: a Move back reaches its machine so. So
+      // they do while the boards migrate into Cortex (#399), whose last step tells them to join it.
       const opening = c.req.header("upgrade")?.toLowerCase() === "websocket";
-      if (opening && server?.readOnly() && !server.serverMoves()?.leaving()) {
+      const keeps = server?.serverMoves()?.leaving() || server?.moves().migration?.keepsMachines();
+      if (opening && server?.readOnly() && !keeps) {
         return forbidden(c, "This board is archived, so machines don't connect to it");
       }
       return next();

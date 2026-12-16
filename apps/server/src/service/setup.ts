@@ -151,8 +151,8 @@ export async function runSetupCommand(args: string[], deps: SetupDeps = defaultD
     const exitCode = choice === "this-machine" ? await thisMachine(deps) : await elsewhere(choice, url, code, deps);
     if (old) {
       deps.out(
-        `This computer's board from before is left as it is, in ${old}. Moving it into Cortex comes in a later ` +
-          "version; until then the desktop app still opens it.",
+        `This computer's board from before is left as it is, in ${old}. To move its boards into Cortex, with their ` +
+          `history, run its server and then \`${SERVER_LAUNCHER_NAME} migrate <cortex-url>\`.`,
       );
     }
     return exitCode;

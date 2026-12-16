@@ -670,6 +670,11 @@ export const MovedFrom = z.object({
   number: z.number().int(),
   numberPrefix: z.string(),
   at: z.string(),
+  /**
+   * The number was this same board's, before a migration into Cortex gave a machine's number (`#E7`) a board number
+   * (#399): a reference to it still finds the task here.
+   */
+  sameBoard: z.boolean().optional(),
 });
 export type MovedFrom = z.infer<typeof MovedFrom>;
 

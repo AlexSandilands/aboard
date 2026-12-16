@@ -167,9 +167,12 @@ export function movedAwayText(moved: MovedAway): string {
   return `${was} moved with its project to the board "${moved.board.name}", as ${taskLabel(now)}, on ${moved.at.slice(0, 10)}.`;
 }
 
-/** A renumbered task's old number, short: "was #12 on Main". */
-export const movedFromText = (from: MovedFrom): string => `was ${taskLabel(from)} on ${from.board}`;
+/** A renumbered task's old number, short: "was #12 on Main", or "was #E7" for one a migration renumbered. */
+export const movedFromText = (from: MovedFrom): string =>
+  from.sameBoard ? `was ${taskLabel(from)}` : `was ${taskLabel(from)} on ${from.board}`;
 
 /** "Was #12 on the board "Main" until it moved here with its project on 2026-12-15." */
 export const movedFromLine = (from: MovedFrom): string =>
-  `Was ${taskLabel(from)} on the board "${from.board}" until it moved here with its project on ${from.at.slice(0, 10)}.`;
+  from.sameBoard
+    ? `Was ${taskLabel(from)}, a machine's number on the board "${from.board}", until the board moved into Cortex on ${from.at.slice(0, 10)}; ${taskLabel(from)} still finds it.`
+    : `Was ${taskLabel(from)} on the board "${from.board}" until it moved here with its project on ${from.at.slice(0, 10)}.`;
