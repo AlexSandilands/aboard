@@ -1,4 +1,13 @@
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -283,6 +292,18 @@ export function oldGitDirs(dir: string): string[] {
 }
 
 /**
+ * One spelling of a folder: git names a worktree's repository by its long path, and the clone's own `.git` resolves
+ * against the path it was found by, which on Windows may be a short `RUNNER~1` one.
+ */
+function sameFolder(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
  * Git work in the old folder that nothing else has, which stays where it is: changes not committed, and commits on
  * branches no remote has. A worktree shares its clone's branches, so those are counted once a repository, on the first
  * of its folders found. Reads only: `git status` doesn't refresh an index in the old folder.
@@ -302,7 +323,7 @@ export async function workOnlyHere(dirs: readonly string[], runGit: RunGit): Pro
       const changes = status?.code === 0 ? status.stdout.split("\n").filter((l) => l.trim()).length : 0;
       let unpushed = 0;
       const common = await runGit(["rev-parse", "--git-common-dir"], dir).catch(() => null);
-      const repository = common?.code === 0 ? resolve(dir, common.stdout.trim()) : null;
+      const repository = common?.code === 0 ? sameFolder(resolve(dir, common.stdout.trim())) : null;
       if (repository && !repositories.has(repository)) {
         repositories.add(repository);
         const ahead = await runGit(["rev-list", "--count", "--branches", "--not", "--remotes"], dir).catch(() => null);
