@@ -171,22 +171,6 @@ describe("where a task runs, on the board", () => {
     expect(board.services.sail.runsForTask(task.id)[0]?.dedupeKey).toBe(start.run.dedupeKey);
   });
 
-  it("refuses a hand-over while a board run on the task is going, but not the start doing it", async () => {
-    const { board, machine, task } = await setup();
-    const sync = board.integrations.fleetSync;
-    const review = runFor({ board }, task.id, SAIL_REVIEW_PRS);
-    await expect(sync.handOver(task.id, machine.id, "user")).rejects.toThrow(
-      /Review PRs is running for #\d+; hand it over once that finishes/,
-    );
-    board.services.sail.finish(review.run.id, { status: "succeeded" });
-
-    board.services.tasks.setRunOn(task.id, machine.id, "user");
-    const start = runFor({ board }, task.id);
-    await expect(sync.handOver(task.id, machine.id, "user")).rejects.toThrow(/Start planned tasks is running/);
-    await handOverAtStart(board.services, sync, start, () => true);
-    expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
-  });
-
   it("keeps a task set to this machine here", async () => {
     const { board, machine, project, task } = await setup();
     board.services.projects.update(project.id, { runOn: machine.id });

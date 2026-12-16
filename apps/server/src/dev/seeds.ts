@@ -1,5 +1,4 @@
 import {
-  CHANGE_LOG_FORMAT,
   taskLabel,
   sailSessionName,
   BOARD_REVIEWER,
@@ -1865,11 +1864,7 @@ const handback: Scenario = (s) => {
     prefix: "E",
     routes: [{ kind: "socket", deviceId: "seed-engine" }],
   });
-  const holdOn = (taskId: string) => {
-    const request = s.holds.prepare(taskId, engine.id, null);
-    s.holds.confirm(taskId, engine.id, request.state, 0, "user");
-    return request;
-  };
+  const holdOn = (taskId: string) => s.holds.place(taskId, engine.id, "user");
   // Screenshots the agent on the machine attached, not copied to the board yet: their pills say where they are.
   const capture = (name: string, n: number) => attachmentToken(`00000000-0000-4000-8000-0000000000c${n}`, name);
   holdOn(
@@ -1895,24 +1890,10 @@ const handback: Scenario = (s) => {
     }),
   );
   holdOn(addTask(s, project.id, { title: "Retry failed card payments", status: "done", labels: ["backend"] }));
-  // Handed over, finished there and given back: what the machine's `released` entry does on the board.
+  // Handed over, finished there and given back: the card still says where it ran.
   const back = addTask(s, project.id, { title: "Send receipts by email", status: "done", labels: ["backend"] });
-  const { state } = holdOn(back);
-  s.holds.apply(engine.id, {
-    epoch: "seed",
-    head: 1,
-    held: [],
-    entries: [
-      {
-        id: 1,
-        version: CHANGE_LOG_FORMAT,
-        kind: "released",
-        taskId: back,
-        at: new Date().toISOString(),
-        payload: { state, events: [], handBack: { reason: "done", kept: [] } },
-      },
-    ],
-  });
+  holdOn(back);
+  s.holds.unplace(back, "user", { handedBack: true });
   addTask(s, project.id, {
     title: "Show stock on the product page",
     status: "review",
@@ -1924,12 +1905,13 @@ const handback: Scenario = (s) => {
 
 /**
  * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
- * work on (the dialog warns), one taken back by force from a machine that hasn't let go yet, and one stuck on a
- * conflict and a failing check, which a cloud board offers to hand to a machine.
+ * work on (the dialog warns), and one stuck on a conflict and a failing check, which a cloud board offers to hand to a
+ * machine.
  */
 const merging: Scenario = (s) => {
   const project = s.projects.create({ title: "Shop", workspaceRoot: "/nonexistent/shop" });
-  const engine = s.fleet.add({
+  // The machine the stuck one can be handed to.
+  s.fleet.add({
     instanceId: "00000000-0000-4000-8000-00000000e002",
     name: "Engine",
     prefix: "E",
@@ -1972,11 +1954,6 @@ const merging: Scenario = (s) => {
     model: "claude-opus",
     branch: null,
   });
-  // Handed to Engine, which then went quiet, and taken back without waiting for it: it hasn't let go yet.
-  const lost = withPr("Show stock on the product page", ready);
-  const request = s.holds.prepare(lost, engine.id, null);
-  s.holds.confirm(lost, engine.id, request.state, 0, "user");
-  s.holds.forceRelease(lost, "user");
   withPr("Retry failed card payments", { checks: "failing", mergeable: "conflicting" });
 };
 

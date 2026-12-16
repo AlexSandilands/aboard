@@ -51,7 +51,6 @@ import { createAgentSessionsIntegration, type ProcessProbe, sessionKey } from ".
 import { createRepoGate, gateFetches } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
-import { createTakeOver } from "./fleet/handoverFork.ts";
 import { createTaskStopper } from "./stopTask.ts";
 import { createBackupSetup } from "./backupSetup.ts";
 import { createBackupKeys, createCloudBackup, type CloudBackup } from "./cloudBackup.ts";
@@ -79,7 +78,6 @@ import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import type { RunnerScope } from "../runner/types.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
-import { askGoAheadFirst } from "./fleet/goAhead.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
 import { createMachineContact } from "./fleet/contact.ts";
 import { createMachineConnections } from "./fleet/connections.ts";
@@ -93,7 +91,6 @@ import { pickFor } from "./fleet/picking.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
 import { sailPlace, sailPlaces, taskWorkMachine, workMachine } from "./fleet/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
-import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./fleet/jobs.ts";
 import { createReattacher } from "./fleet/reattach.ts";
 import { createMachineFixes } from "./fleet/fixes.ts";
@@ -292,8 +289,6 @@ export interface IntegrationOverrides {
     /** The folder machine-wide operations run in, instead of the user's home. */
     home?: () => string;
   };
-  /** The connected machine a task not held yet would run on (`taskRunsOn` unless set), for its dependents' hand-over. */
-  machineFor?: (taskId: string) => string | null;
   /** The repository a folder's `origin` names, read on the spot (read by the services, see createContext). */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
   /** A cloud server's sign-in service (read by the app, see createContext). */
@@ -329,11 +324,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const poller = createPrPoller({
     services: deps.services,
     hosts,
-    polledElsewhere: (taskId) => {
-      if (deps.config.role === "runner") return false;
-      const hold = deps.services().holds.get(taskId);
-      return hold !== null && runsSail(hold.machineId) !== false;
-    },
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const merges = createPrMerges({
@@ -370,10 +360,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const isRunner = deps.config.role === "runner";
   const isCortex = deps.config.role === "cortex";
   /**
-   * Whether a machine runs Sail for the tasks it holds. Never on Cortex, whose machines keep no copies: its own Sail runs
-   * them, and sends their work there (ADR 0042).
+   * Whether a machine runs Sail for the tasks it holds: never, as it keeps no copy of them. This server's own Sail runs
+   * every task and sends its work there with the task (ADR 0042).
    */
-  const runsSail = (machineId: string): boolean | null => (isCortex ? false : fleet.can(machineId, "sail"));
+  const runsSail = (): boolean | null => false;
   /** This server as a link made on it names it, on a runner. */
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
   // What this board starts on this computer reaches every board of the server over `/mcp`, so it is told which is its own.
@@ -410,23 +400,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     t3,
     executor: headless,
-    // Unknown until the machine has answered once: then it is taken to, as every machine on this version does. On
-    // Cortex none does: its rounds are its own, and its board review runs on the task's machine (ADR 0042).
-    reviewsThere: (machineId) => !isCortex && fleet.can(machineId, "runs") !== false,
-    ...(isCortex
-      ? {
-          reviewOn: async (machineId, task, job) => {
-            const carried = await remoteWork.carried(task.id, machineId);
-            const answer = await remoteWork.taskless(
-              machineId,
-              { scope: "project", projectId: task.projectId },
-              REVIEW_TASK_OPERATION,
-              { carried, ...job },
-            );
-            return MachineReview.parse(answer);
-          },
-        }
-      : {}),
+    // A task on a machine is reviewed by its board, in the machine's worktree for it: the machine keeps no copy of the
+    // task to run rounds of its own (ADR 0042).
+    reviewOn: async (machineId, task, job) => {
+      const carried = await remoteWork.carried(task.id, machineId);
+      const answer = await remoteWork.taskless(
+        machineId,
+        { scope: "project", projectId: task.projectId },
+        REVIEW_TASK_OPERATION,
+        { carried, ...job },
+      );
+      return MachineReview.parse(answer);
+    },
     ...(deps.config.role === "runner"
       ? {
           worktreeOf: (task) => machineWorktreeOf(task, deps.config.instanceId),
@@ -750,11 +735,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     cortex: () => deps.runner?.cortex() ?? null,
   });
-  // A task the board picked this machine for starts only once the board says so (fleet.md#any-machine).
-  const machineStarts = askGoAheadFirst(
-    { services: deps.services, ask: (taskId) => bridge.request("goAhead", { taskId }) },
-    stopper.runner(machineRunner),
-  );
+  const machineStarts = stopper.runner(machineRunner);
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
@@ -824,10 +805,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
-    // Each candidate is one server's: a runner's Sail acts on the tasks it holds (fleet.md).
-    placement: isRunner
-      ? runnerPlacement(deps.services, deps.config.instanceId, bridge, () => deps.runner?.cortex() != null)
-      : ownPlacement,
+    // Each candidate is one server's (fleet.md).
+    placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId) : ownPlacement,
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -922,7 +901,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // ended.
     onConnected: (machineId) => {
       void reattacher.correct(machineId);
-      void fleetSync.handOverReplaced(machineId);
     },
     onHeard: (machineId) => contact.heard(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -932,9 +910,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     fleet,
     bringImage,
     runGit: overrides.runGit ?? defaultRunGit,
-    // Built below; only called once a job has ended.
-    pump: (machineId) => fleetSync.pump(machineId),
-    copies: !isCortex,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const projectChecks = createProjectChecks({
@@ -985,15 +960,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       observe: (machineId, held) => sailSync.observe(machineId, held),
       settled: (machineId, held) => sailSync.settled(machineId, held),
     },
-    // Where a task not held yet would run (its own choice, then its project's): dependents set to the same machine
-    // go with a flagged task, so the machine can start them while the board is off. A cloud server is never off, and
-    // keeps each task until it starts.
     freshness: heldFreshness,
     contact,
-    machineFor: overrides.machineFor ?? ((taskId) => (isCortex ? null : taskRunsOn(deps.services(), taskId).machineId)),
     // A start handed to a machine that never gets going there is the user's to hear of.
     afterRead: (machineId, result) => stuckStarts.read(machineId, result),
-    copies: !isCortex,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -1095,12 +1065,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       stopper,
       threadWorktree: async (link) =>
         ownThread(link) ? ((await ownT3.threadWorkspace(link))?.worktreePath ?? null) : null,
-      ...(overrides.log ? { log: overrides.log } : {}),
-    }),
-    takeOver: createTakeOver({
-      services: deps.services,
-      runGit: overrides.sailGit ?? defaultRunGit,
-      hosts,
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     stopper,

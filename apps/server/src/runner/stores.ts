@@ -213,8 +213,6 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     if (!BOARD_ID_PATTERN.test(boardId)) return `"${boardId}" isn't a board id, so nothing was removed`;
     const store = stores.get(boardId);
     if (store) {
-      const held = store.ctx.services.workingCopies.heldIds().length;
-      if (held > 0) return `It still holds ${held === 1 ? "a task" : `${held} tasks`} of that board`;
       if (store.ctx.integrations.runnerHost.workInFlight() > 0) return "Work for that board is still going on here";
       store.stop?.();
       store.stop = null;

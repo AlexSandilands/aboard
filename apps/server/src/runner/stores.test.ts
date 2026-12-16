@@ -6,7 +6,6 @@ import {
   FLEET_STATUS_PATH,
   FLEET_STORES_PATH,
   limitsOf,
-  SAIL_START_PLANNED,
   taskLabel,
   type SailLimits,
 } from "@repo/contracts";
@@ -14,11 +13,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
 import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import { createSettingsRepo } from "../db/repos/settings.ts";
-import { createWorkingCopiesRepo } from "../db/repos/workingCopies.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { CONNECTION_PAIRING_ID } from "../integrations/fleet/outward.ts";
-import { agentHold, roomOnMachine } from "../sail/limits.ts";
+import { agentHold } from "../sail/limits.ts";
 import type { Services } from "../services/types.ts";
 import { SAIL_MACHINE_TOTALS_KEY } from "../services/sailKeys.ts";
 import { withoutProcesses } from "../test/harness.ts";
@@ -59,10 +57,6 @@ const call = (server: RunningServer, path: string, from?: typeof FROM_SERVER, in
     ? Promise.resolve(server.fetch(new Request(`${server.url}${path}`, init), undefined, from))
     : fetch(`${server.url}${path}`, init);
 
-const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-/** The machine's limits for every board, as a board's Sail config leaves them in a store. */
-const HOUR = 60 * 60_000;
-
 const setTotals = (ctx: AppContext, totals: SailLimits) =>
   createSettingsRepo(createSql((ctx as StoreContext).db)).set(SAIL_MACHINE_TOTALS_KEY, totals);
 
@@ -88,8 +82,6 @@ describe("a runner's stores", () => {
     expect(boardMcpUrl(first!.config)).toMatch(/:\d+\/mcp$/);
 
     // The same number on two boards, each in its own store.
-    first!.services.workingCopies.setNumbering("E", 0);
-    store!.services.workingCopies.setNumbering("E", 0);
     const mine = first!.services.tasks.create({ title: "Mine", projectId: first!.services.projects.general().id });
     const theirs = store!.services.tasks.create({ title: "Theirs", projectId: store!.services.projects.general().id });
     expect(taskLabel(mine)).toBe(taskLabel(theirs));
@@ -164,7 +156,7 @@ describe("a runner's stores", () => {
     expect(store.integrations.runnerHost.updater).toBe(server.ctx.integrations.runnerHost.updater);
   });
 
-  it("holds each board's Sail to the machine's limits for all of them, and lets a waiting board take its turn", async () => {
+  it("holds each board's Sail to the machine's limits for all of them", async () => {
     const server = await runner();
     const token = FROM_SERVER;
     await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
@@ -174,7 +166,6 @@ describe("a runner's stores", () => {
     // Without the machine's limits (a board that is the server's only one) a store goes by its own alone.
     expect(second!.sail.machineShare(at)).toBeNull();
     for (const ctx of server.contexts()) setTotals(ctx, totals);
-    for (const store of [first!, second!]) store.workingCopies.setNumbering("E", 0);
 
     const start = (store: Services, key: string) => {
       const task = store.tasks.create({ projectId: store.projects.general().id, title: key });
@@ -197,37 +188,10 @@ describe("a runner's stores", () => {
     expect(agentHold(first!, engine(first!), at)).toBe("concurrency");
     expect(agentHold(second!, engine(second!), at)).toBe("concurrency");
 
-    // With one slot free and the second board's task waiting, the first, already at its share, leaves it to the second.
+    // A slot free again: either board may take it.
     second!.sail.finish(two.id, { status: "succeeded", summary: "done" });
-    const waiting = second!.tasks.create({
-      projectId: second!.projects.general().id,
-      title: "Waiting",
-      status: "planned",
-      plan,
-      sail: true,
-    });
-    second!.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
-    // A task the second board only has as a reference (another's blocker, say) isn't its to start: no turn for it.
-    const copies = (index: number) => createWorkingCopiesRepo(createSql((server.contexts()[index] as StoreContext).db));
-    const copy = (taskId: string, role: "held" | "reference") =>
-      copies(1).upsert({ taskId, role, lastEventId: 0, loggedState: null, createdAt: at.toISOString() });
-    copy(waiting.id, "reference");
-    expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(1);
-    copy(waiting.id, "held");
-    expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(0);
-    expect(roomOnMachine(second!.sail.machineShare(at), 0)).toBe(1);
-    // Nor in the second board's own quiet hours, when it couldn't start it if a slot came free.
-    const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    const quietNow = {
-      enabled: true,
-      start: hhmm(new Date(at.getTime() - HOUR)),
-      end: hhmm(new Date(at.getTime() + HOUR)),
-    };
-    const awake = second!.sail.engine().quietHours;
-    second!.sail.updateEngine({ quietHours: quietNow });
-    expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(1);
-    second!.sail.updateEngine({ quietHours: awake });
-    expect(roomOnMachine(first!.sail.machineShare(at), 1)).toBe(0);
+    expect(agentHold(first!, engine(first!), at)).toBeNull();
+    expect(agentHold(second!, engine(second!), at)).toBeNull();
 
     // The day's runs count across the boards too: three started, the machine's cap.
     first!.sail.finish(one.id, { status: "succeeded", summary: "done" });
@@ -241,7 +205,6 @@ describe("a runner's stores", () => {
     const token = FROM_SERVER;
     await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
     const [first, second] = server.contexts().map((ctx) => ctx.services);
-    for (const store of [first!, second!]) store.workingCopies.setNumbering("E", 0);
     const mine = first!.tasks.create({ title: "Mine", projectId: first!.projects.general().id });
     const theirs = second!.tasks.create({ title: "Theirs", projectId: second!.projects.general().id });
     const only = second!.tasks.create({ title: "Only theirs", projectId: second!.projects.general().id });
@@ -261,11 +224,16 @@ describe("a runner's stores", () => {
     expect(unclear.isError).toBe(true);
     expect(unclear.text).toContain(mine.id);
     expect(unclear.text).toContain(theirs.id);
-    // An id, or a number only one board has, is that board's.
-    expect((await tool("get_task", { task: theirs.id })).text).toContain("Theirs");
-    expect((await tool("get_task", { task: mine.id })).text).toContain("Mine");
-    expect((await tool("get_task", { task: taskLabel(only) })).text).toContain("Only theirs");
-    // A project of one board's store.
+    // A project of one board's store. The store keeps no task as held (ADR 0042), so its tools only read here what the
+    // store has: a list of the project's tasks shows which store answered.
+    const listed = async (projectId: string, at = "") => {
+      const res = await tool("list_tasks", { projectId }, at);
+      expect(res.isError).toBe(false);
+      return res.text;
+    };
+    expect(await listed(second!.projects.general().id)).toMatch(/Theirs[\s\S]*Only theirs|Only theirs[\s\S]*Theirs/);
+    expect(await listed(first!.projects.general().id)).not.toContain("Theirs");
+    expect(await listed(first!.projects.general().id)).toContain("Mine");
     const project = second!.projects.create({ title: "Errands" });
     expect((await tool("list_tasks", { projectId: project.id })).isError).toBe(false);
     // Several calls in one message may each be for another board, so a batch is refused rather than given to the first.
@@ -285,10 +253,16 @@ describe("a runner's stores", () => {
       error: { code: -32600, message: expect.stringContaining("one tool call") },
     });
     // At a store's own address, as its runs are given, nothing is routed: that board's alone.
-    expect((await tool("get_task", { task: taskLabel(mine) }, "/b/work1234")).text).toContain("Theirs");
-    // The REST route of a task, as a script on the machine calls it.
-    const rest = await fetch(`${server.url}/api/tasks/${theirs.id}`);
-    expect(((await rest.json()) as { title: string }).title).toBe("Theirs");
+    const own = await tool("list_tasks", {}, "/b/work1234");
+    expect(own.text).toContain("Theirs");
+    expect(own.text).not.toContain("Mine");
+    // The REST route of a task, as a script on the machine calls it: an id, or a number only one board has, is that
+    // board's.
+    const titleOf = async (ref: string) =>
+      ((await (await fetch(`${server.url}/api/tasks/${encodeURIComponent(ref)}`)).json()) as { title: string }).title;
+    expect(await titleOf(theirs.id)).toBe("Theirs");
+    expect(await titleOf(mine.id)).toBe("Mine");
+    expect(await titleOf(taskLabel(only))).toBe("Only theirs");
     expect((await fetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`)).status).toBe(409);
     // A reference that can't be decoded is the first store's to answer, not a crash at the door.
     expect((await fetch(`${server.url}/api/tasks/%E0%A4%A`)).status).toBeLessThan(500);
@@ -299,7 +273,6 @@ describe("a runner's stores", () => {
     const token = FROM_SERVER;
     await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
     const [first, second] = server.contexts().map((ctx) => ctx.services);
-    for (const store of [first!, second!]) store.workingCopies.setNumbering("E", 0);
     const mine = first!.tasks.create({ title: "Mine", projectId: first!.projects.general().id });
     second!.tasks.create({ title: "Theirs", projectId: second!.projects.general().id });
 

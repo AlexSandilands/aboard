@@ -24,18 +24,17 @@ import {
   Undo2Icon,
   WifiOffIcon,
 } from "lucide-react";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { MACHINE_FILL, MACHINE_INK } from "~/components/sessions/machineTone";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
-import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
-import { useCancelHeldIntent, useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
+import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
 import { useReadOnly } from "~/state/connection";
 import { useBoard, useInCloud, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
 import {
@@ -47,7 +46,6 @@ import {
   codeValueOf,
   moveOptions,
   heldLabel,
-  intentText,
   handOverTo,
   heldSinceText,
   machineNeed,
@@ -508,12 +506,7 @@ function HeldChip({
   const run = useTaskActiveRun(task.id);
   const pullBack = usePullBack(task.id);
   const reassign = useReassign(task.id, { errorTitle: `${taskLabel(task)} wasn't reassigned` });
-  const cancelIntent = useCancelHeldIntent(task.id);
-  const tone = placement.offline
-    ? "text-muted-foreground"
-    : placement.waiting + placement.intents.length > 0
-      ? "border-transparent bg-warning/8 text-warning-foreground dark:bg-warning/16"
-      : "text-foreground/80";
+  const tone = placement.offline ? "text-muted-foreground" : "text-foreground/80";
   const label = taskLabel(task);
   const onSuccess = () => {
     setOpen(false);
@@ -607,41 +600,10 @@ function HeldChip({
               <div className="min-w-0">
                 <p className="font-medium text-foreground">{placement.machineName}</p>
                 <p className="text-muted-foreground">
-                  {[
-                    placement.offline ? capitalize(sinceText(placement.machine?.lastSeenAt ?? null)) : "Connected",
-                    placement.waiting > 0
-                      ? `${placement.waiting} ${placement.waiting === 1 ? "change" : "changes"} made here waiting for it`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {placement.offline ? capitalize(sinceText(placement.machine?.lastSeenAt ?? null)) : "Connected"}
                 </p>
               </div>
             </div>
-            {placement.intents.length > 0 ? (
-              <div className="space-y-1">
-                <p className="font-medium text-foreground">Waiting for {placement.machineName} to give it back</p>
-                {placement.intents.map((intent) => (
-                  <div
-                    key={intent.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-border px-2 py-1"
-                  >
-                    <span className="min-w-0">
-                      <span className="block text-foreground">{intentText(intent, task.id)}</span>
-                      <span className="block text-muted-foreground">{askedText(intent.requestedAt)}</span>
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      disabled={cancelIntent.isPending}
-                      onClick={() => cancelIntent.mutate(intent.id)}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
             <PullBackAction
               disabledReason={
                 run
@@ -678,12 +640,6 @@ function HeldChip({
     </Popover>
   );
 }
-
-/** "Asked just now", "Asked 5m ago". */
-const askedText = (at: string) => {
-  const elapsed = formatElapsedDurationLabel(at);
-  return elapsed === "just now" ? "Asked just now" : `Asked ${elapsed} ago`;
-};
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -879,7 +835,6 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
     );
   }
   const offline = placement.state === "held" && placement.offline;
-  const waiting = placement.state === "held" && placement.waiting + placement.intents.length > 0 && !offline;
   return (
     <span
       title={placementTitle(placement) ?? undefined}
@@ -895,9 +850,6 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
     >
       <b className={cn("font-bold", offline ? "line-through" : MACHINE_INK)}>{letter}</b>
       {rest}
-      {waiting ? (
-        <span aria-hidden className="absolute -end-1 -top-1 size-1.5 rounded-full bg-warning ring-2 ring-card" />
-      ) : null}
       <span className="sr-only">{placementTitle(placement)}</span>
     </span>
   );
@@ -920,7 +872,6 @@ export function MachineOfflineCallout({ placement, sail }: { placement: Placemen
         {placement.beforeGoAhead
           ? `It hasn't started the task: if it stays away five minutes, the board takes the task back and picks another machine. `
           : "Its agent carries on there. "}
-        What you change here is shown now and lands on {machineName} when it&apos;s back.
         {placement.disconnected
           ? `${sail ? "" : " Sail is off for this task."} To go on without waiting, reassign it or take it back from the chip above.`
           : null}
@@ -930,48 +881,6 @@ export function MachineOfflineCallout({ placement, sail }: { placement: Placemen
         Try now
       </Button>
     </div>
-  );
-}
-
-/** The steps that edits made here, still waiting for the machine holding the task, change (TaskHold.waitingSteps). */
-const WaitingStepsContext = createContext<{
-  steps: ReadonlySet<string>;
-  machineName: string;
-} | null>(null);
-
-export function WaitingStepsProvider({ task, children }: { task: Pick<TaskSummary, "hold">; children: ReactNode }) {
-  const steps = task.hold?.waitingSteps;
-  const machineName = task.hold?.machineName ?? "";
-  const value = useMemo(
-    () => (steps && steps.length > 0 ? { steps: new Set(steps), machineName } : null),
-    [steps, machineName],
-  );
-  return <WaitingStepsContext.Provider value={value}>{children}</WaitingStepsContext.Provider>;
-}
-
-/** A clock beside a step whose change made here hasn't reached the machine yet. Nothing otherwise. */
-export function StepWaitingMark({ stepId }: { stepId: string }) {
-  const waiting = useContext(WaitingStepsContext);
-  if (!waiting?.steps.has(stepId)) return null;
-  const text = `Changed here, waiting for ${waiting.machineName}: shown already, applied once it can be reached`;
-  return (
-    <span title={text} className="flex shrink-0 text-warning-foreground">
-      <ClockIcon aria-hidden className="size-3.5" />
-      <span className="sr-only">{text}</span>
-    </span>
-  );
-}
-
-/** In place of a Logbook entry's age while the edit that wrote it waits for the machine. */
-export function EventWaitingMark({ machineName }: { machineName: string }) {
-  return (
-    <span
-      title={`Waiting for ${machineName}: shown already, applied once it can be reached`}
-      className="flex shrink-0 items-center gap-1 text-2xs text-warning-foreground"
-    >
-      <ClockIcon aria-hidden className="size-3" />
-      waiting for {machineName}
-    </span>
   );
 }
 

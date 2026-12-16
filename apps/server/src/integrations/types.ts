@@ -86,7 +86,6 @@ import type { RunnerWork } from "./fleet/runnerWork.ts";
 import type { SailSync } from "./fleet/sailSync.ts";
 import type { RunnerInteractive } from "./fleet/runnerInteractive.ts";
 import type { RunnerRelease } from "./fleet/runnerRelease.ts";
-import type { TakeOver } from "./fleet/handoverFork.ts";
 import type { TaskStopper } from "./stopTask.ts";
 import type { HeldFreshness } from "./fleet/freshness.ts";
 import type { FleetSync } from "./fleet/sync.ts";
@@ -143,8 +142,6 @@ export interface RunnerHost {
   t3Projects: RunnerT3Projects;
   /** Gives a held task back to the board, refusing while it is busy here and cleaning up its worktrees when asked. */
   release: RunnerRelease;
-  /** Starts another machine's task on a fresh branch here (fleet.md#handover-branches). */
-  takeOver: TakeOver;
   /** Stops what works on a task on this computer. */
   stopper: TaskStopper;
 }

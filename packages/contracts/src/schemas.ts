@@ -153,20 +153,6 @@ const IsoDate = z.string();
 // ── Entities ─────────────────────────────────────────────────────────────
 
 /**
- * An archive or delete of a project that waits for tasks of it a machine holds to come back
- * (fleet.md#archiving-or-deleting-a-project-with-held-tasks). Derived from the held tasks' waiting actions.
- */
-export const ProjectWaiting = z.object({
-  action: z.enum(["archive", "delete"]),
-  /** The held tasks it waits for, and their labels ("#3", "#E5") and machines, for the notice. */
-  taskIds: z.array(z.string()),
-  tasks: z.array(z.string()),
-  machines: z.array(z.string()),
-  requestedAt: IsoDate,
-});
-export type ProjectWaiting = z.infer<typeof ProjectWaiting>;
-
-/**
  * On a board in the cloud, where a project with no repository is: the machine its folder is on and the folder there,
  * which together are its key (docs/features/cortex.md#projects-by-machine-and-folder).
  */
@@ -216,8 +202,6 @@ export const Project = z.object({
    * user added one. Written only through `PUT /api/projects/:id/checklist`.
    */
   checklist: ProjectChecklist.nullable().optional(),
-  /** Its archive or delete waiting for held tasks to come back; absent when nothing waits. */
-  waiting: ProjectWaiting.optional(),
   position: z.string(),
   collapsed: z.boolean(),
   archivedAt: IsoDate.nullable(),
@@ -552,7 +536,6 @@ export const AttentionReason = z.object({
     "agent_request",
     "machine_disconnected",
     "choose_machine",
-    "machine_letting_go",
   ]),
   severity: z.enum(["warning", "error"]),
   message: z.string(),
@@ -684,46 +667,6 @@ export const MovedFrom = z.object({
 });
 export type MovedFrom = z.infer<typeof MovedFrom>;
 
-/**
- * What only the board can do to a held task, so it waits for the task to come back
- * (fleet.md#archiving-deleting-and-moving-a-held-task).
- */
-export const HeldIntentAction = z.enum(["archive", "delete", "move_project", "archive_project", "delete_project"]);
-export type HeldIntentAction = z.infer<typeof HeldIntentAction>;
-
-/** One action waiting for the machine to give a held task back. */
-export const HeldIntent = z.object({
-  id: z.string(),
-  action: HeldIntentAction,
-  /**
-   * The task it is done to: the held task itself, or its epic when the epic's archive, delete or move waits for it. For
-   * a project's archive or delete, the held task itself, with the project in `projectId`.
-   */
-  targetId: z.string(),
-  /** For a move: the project it goes to. For archive_project and delete_project: the project. */
-  projectId: z.string().optional(),
-  requestedAt: IsoDate,
-});
-export type HeldIntent = z.infer<typeof HeldIntent>;
-
-/**
- * An archive, delete or move of this task (an epic) that waits for tasks of it a machine holds to come back: shown on
- * the epic, which no machine holds itself.
- */
-export const WaitingOnHeld = z.object({
-  action: HeldIntentAction,
-  /** For a move: the project it goes to. */
-  projectId: z.string().optional(),
-  /** The held tasks it waits for ("#3", "#E5"), and the machines holding them. */
-  tasks: z.array(z.string()),
-  machines: z.array(z.string()),
-});
-export type WaitingOnHeld = z.infer<typeof WaitingOnHeld>;
-
-/** `DELETE /api/tasks/:id/held-intents`: takes back what waits to be done to the task, of one action or all. */
-export const CancelHeldIntentsQuery = z.object({ action: HeldIntentAction.optional() });
-export type CancelHeldIntentsQuery = z.infer<typeof CancelHeldIntentsQuery>;
-
 /** The machine holding a task (fleet.md#held-tasks), on the task's summary. */
 export const TaskHold = z.object({
   machineId: z.string(),
@@ -731,28 +674,8 @@ export const TaskHold = z.object({
   since: IsoDate,
   /** Since when the board counts the machine as disconnected (nothing heard for five minutes); null while it doesn't. */
   disconnectedAt: IsoDate.nullable().optional(),
-  /** Edits made on the board that the machine hasn't taken yet: they show here already, and may still be refused. */
-  waiting: z.number().int().nonnegative(),
-  /** The steps those edits change, so the panel can mark them as waiting. */
-  waitingSteps: z.array(z.string()).optional(),
-  /** The Logbook entries those edits wrote here, which read "waiting for <machine>" until the machine answers. */
-  waitingEvents: z.array(z.number().int()).optional(),
-  /** Archive, delete or move asked here, carried out once the machine gives the task back; oldest first. */
-  intents: z.array(HeldIntent).optional(),
 });
 export type TaskHold = z.infer<typeof TaskHold>;
-
-/**
- * A machine the task was taken back from by force while it was away (fleet.md#taking-a-task-back), on the task's
- * summary until it reconnects and lets go of its copy, or is removed. Until then Sail leaves the task alone.
- */
-export const TaskLettingGo = z.object({
-  machineId: z.string(),
-  machineName: z.string(),
-  /** When the board took the task back. */
-  since: IsoDate,
-});
-export type TaskLettingGo = z.infer<typeof TaskLettingGo>;
 
 /**
  * The last machine that held a task, kept once it is back (fleet.md#where-a-task-ran): the card keeps its
@@ -804,10 +727,6 @@ export const TaskSummary = z.object({
   numberPrefix: z.string().optional(),
   /** The connected machine that holds the task and orders its changes; null for a task the board holds itself. */
   hold: TaskHold.nullable().optional(),
-  /** What waits to be done to this task (an epic) for held tasks of it to come back; absent when nothing does. */
-  waitingOnHeld: z.array(WaitingOnHeld).optional(),
-  /** The machines the board waits for to let go of their copy of the task, oldest first; absent when none. */
-  lettingGo: z.array(TaskLettingGo).optional(),
   /**
    * Where the task is to run: a connected machine's id, `here`, or `any` (Any machine, a cloud board's); null follows its
    * epic's, then its project's default (runOn.ts). On a cloud board's epic, the choice for its tasks.
@@ -1195,8 +1114,6 @@ export type TaskRefsInput = z.infer<typeof TaskRefsInput>;
 /** What a delete put in the trash: the ids to pass back to restore for Undo. */
 export const DeleteTasksResult = z.object({
   deleted: z.array(z.string()),
-  /** Tasks a machine holds (or epics waiting for one), deleted once it gives them back. */
-  waiting: z.array(z.string()).optional(),
 });
 export type DeleteTasksResult = z.infer<typeof DeleteTasksResult>;
 

@@ -115,7 +115,7 @@ describe("MCP on a cloud server", () => {
     it("follows the project's default without asking", async () => {
       const bridge = addMachine("bridge");
       await call("add_to_backlog", { repository, title: "First" });
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id }, "user");
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id });
       const { text } = await call("add_to_backlog", { repository, title: "Second" });
       expect(text).not.toContain("No machine");
       expect(text).toContain("Waiting for bridge");
@@ -162,7 +162,7 @@ describe("MCP on a cloud server", () => {
       );
       expect(picked).toContain("picked bridge: the only machine that can take it now");
 
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: "any" }, "user");
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: "any" });
       expect((await call("list_machines", { repository })).text).toContain("The project's tasks run on Any machine");
     });
 
@@ -178,7 +178,7 @@ describe("MCP on a cloud server", () => {
       const bridge = addMachine("bridge", "strong GPU");
       addMachine("engine");
       await call("add_to_backlog", { repository, title: "First" });
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id }, "user");
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id });
       const { text } = await call("list_machines", { repository });
       expect(text).toContain(
         "- bridge (the project's default): offline, not ready: bridge is offline; what runs there is unknown; holds " +
@@ -197,7 +197,7 @@ describe("MCP on a cloud server", () => {
       asRequester({ kind: "connector", id: connectorId, name: "Phone app" }, () =>
         h.services.approvals.approve(task.id, h.services.tasks.summary(task.id).gate!.version ?? ""),
       );
-      h.services.holds.confirm(task.id, bridge.id, h.services.holds.prepare(task.id, bridge.id, null).state, 0, "user");
+      h.services.holds.place(task.id, bridge.id, "user");
       const fleet = h.integrations.fleet;
       const { machines } = fleet.list();
       vi.spyOn(fleet, "list").mockReturnValue({

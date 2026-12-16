@@ -97,13 +97,14 @@ describe("where a task runs, in get_task", () => {
     );
   });
 
-  it("says a held task comes back once it is finished, or when the user pulls it back", () => {
+  it("says a held task is let go once it is finished, and that the user can move it to another machine", () => {
     const { s, task } = setup();
-    const held = { ...s.tasks.detail(task.id), hold: { machineId: "m", machineName: "engine", since: "", waiting: 0 } };
+    const held = { ...s.tasks.detail(task.id), hold: { machineId: "m", machineName: "engine", since: "" } };
     const text = renderTaskDetail(held, undefined);
     expect(text).toContain("Held by: engine");
-    expect(text).toContain("It comes back to the board by itself once it is finished");
-    expect(text).toContain("or when the user pulls it back");
+    expect(text).toContain("every change, yours included, is made on the board");
+    expect(text).toContain("Once it is finished (Done, Won't do or archived) and nothing works on it there");
+    expect(text).toContain("The user can move it to another machine at any time");
     expect(text).not.toContain("Ran on:");
   });
 

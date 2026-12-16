@@ -44,8 +44,6 @@ import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
 import { createCore, type ServerData } from "./core.ts";
 import { isOwner } from "./requester.ts";
-import { routeHeldEdits } from "./heldEdits.ts";
-import { createHeldIntentsService } from "./heldIntents.ts";
 import { createHoldsService } from "./holds.ts";
 import { createMergeClaims } from "./mergeClaims.ts";
 import { createWorkingCopiesService } from "./workingCopies.ts";
@@ -147,8 +145,6 @@ export interface ServiceDeps {
    * review, ticket imports or project folders (cortex.md); a board otherwise.
    */
   role?: ServerRole;
-  /** Whether a connected machine runs Sail for the tasks it holds (null until it has said). */
-  machineRunsSail?: (machineId: string) => boolean | null;
   /** Whether a connected machine said it can do `capability` (null until it has said). */
   machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   /**
@@ -156,8 +152,6 @@ export interface ServiceDeps {
    * say. A choice of Run on is refused only for a machine known not to have it.
    */
   machineCheckout?: (machineId: string, projectId: string) => MachineProjectState;
-  /** Called when an edit to a held task is queued for its machine, so it is sent at once. */
-  onHeldEdit?: (machineId: string) => void;
   /** What this board shares with the others on its server; its own database's unless set (ADR 0033). */
   shared?: ServerData & {
     /** This board's id in the server's list. */
@@ -255,14 +249,11 @@ export function createServices(deps: ServiceDeps): Services {
   const approvals = createApprovalsService(core, {
     role,
     detail: (id) => all!.tasks.detail(id),
-    onQueued: (machineId) => deps.onHeldEdit?.(machineId),
   });
   const workingCopies = createWorkingCopiesService(core, {
     projects,
     services: () => all!,
-    readRemote,
     logs: role === "runner",
-    usageOf: (taskId) => usage.copyOf(taskId),
   });
   if (role === "runner") {
     raised = (input) => workingCopies.logNotice(input);
@@ -282,8 +273,6 @@ export function createServices(deps: ServiceDeps): Services {
     attachments,
     usage,
     approvals: () => approvals,
-    // A task made on a runner takes a number the board gave out, or the machine's own prefixed one.
-    ...(role === "runner" ? { numbering: () => workingCopies.nextNumber() } : {}),
   });
   relations = createRelations(core, { resolveId: (ref) => tasks.service.resolveId(ref), record: tasks.record });
   imports = createImportsService(core, { tasks: () => tasks.service, settings, tickets: !inCloud });
@@ -491,19 +480,15 @@ export function createServices(deps: ServiceDeps): Services {
     workPlaces,
     joinCodes,
     holds: createHoldsService(core, {
-      projects,
       merging: (taskId) => mergeClaims.holder(taskId),
       approvals,
       detail: (id) => tasks.service.detail(id),
-      keepUsage: (machineId, taskId, rows) => usage.keepFromMachine(machineId, taskId, rows),
       keepRun: (run, machine) => all!.sail.keepFromMachine(run, machine),
       keepRepoPr: (reviewed, machineId) => all!.repoPrReviews.keepFromMachine(reviewed, machineId),
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
       endMachineRuns: (machineId, error, taskId) => void all!.sail.endMachineRuns(machineId, error, taskId),
-      automationTitle: (key) => automationTitleOf(automations(), key),
       takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
-      copies: !inCloud,
     }),
     approvals,
     disconnects: createDisconnectsService(core, {
@@ -518,7 +503,6 @@ export function createServices(deps: ServiceDeps): Services {
       holds: () => all!.holds,
       sail: () => all!.sail,
     }),
-    heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,
     runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),
     repoPrReviews: createRepoPrReviewsService(core, {
@@ -533,13 +517,8 @@ export function createServices(deps: ServiceDeps): Services {
       runsForTask: (taskId) => all!.sail.runsForTask(taskId, 20),
       self: () => all!.taskSessions,
       ...(inCloud ? { machineOf: (taskId: string) => taskRunsOn(all!, taskId).machineId } : {}),
-      // As boardPlacement: a machine whose answer is unknown counts as running Sail itself.
-      holder: (taskId) => {
-        const hold = all!.holds.get(taskId);
-        if (!hold || (deps.machineRunsSail?.(hold.machineId) ?? null) === false) return null;
-        const name = all!.fleet.list().find((m) => m.id === hold.machineId)?.name ?? "a connected machine";
-        return { id: hold.machineId, name };
-      },
+      // No machine's own Sail looks after a task: it keeps no copy, and this server's Sail runs it there (ADR 0042).
+      holder: () => null,
       ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
     }),
     sail,
@@ -572,14 +551,5 @@ export function createServices(deps: ServiceDeps): Services {
       automationTitle: (key) => automationTitleOf(automations(), key),
     }),
   };
-  // Last, so every wrapper above is inside it: an edit to a held task is queued for its machine whoever makes it. Not
-  // on Cortex, whose machines keep no copies: every edit is Cortex's own (ADR 0042).
-  if (!inCloud)
-    routeHeldEdits(core, all, {
-      role: role === "runner" ? "runner" : "board",
-      onQueued: (machineId) => deps.onHeldEdit?.(machineId),
-      ...(deps.machineRunsSail ? { runsSail: deps.machineRunsSail } : {}),
-      ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
-    });
   return all;
 }

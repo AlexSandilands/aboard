@@ -1,11 +1,10 @@
 import {
   SAIL_ACTIVE_STATUSES,
   RUN_HERE,
-  TaskCodeState,
+  type TaskCodeState,
   agentAtWorkOn,
   codeMachineOf,
   handsOverAtLaunch,
-  fleetTaskCodePath,
   machineT3Unavailable,
   movesForCode,
   taskLabel,
@@ -93,7 +92,7 @@ export interface LaunchHandOver {
 export function createLaunchHandOver(deps: {
   services: () => Services;
   fleet: () => Pick<FleetIntegration, "list" | "can" | "checkouts" | "request">;
-  sync: () => Pick<FleetSync, "handOver" | "handingOver" | "handOverDependents" | "release" | "pullBack">;
+  sync: () => Pick<FleetSync, "handOver" | "handingOver" | "release">;
   remote: () => Pick<RemoteWork, "t3Before">;
   /** Reads the board's checkout when the task's code is here. */
   runGit: RunGit;
@@ -237,14 +236,9 @@ export function createLaunchHandOver(deps: {
     }
   };
 
-  /** What the machine with the task's code has that origin doesn't: asked of a runner, read with git here. */
-  const codeState = async (task: TaskSummary, from: Where): Promise<TaskCodeState> => {
+  /** What the task's code has that origin doesn't, read with git here. */
+  const codeState = async (task: TaskSummary): Promise<TaskCodeState> => {
     const s = deps.services();
-    if (from) {
-      const res = await deps.fleet().request(from.id, fleetTaskCodePath(task.id), { method: "GET" });
-      if (!res.ok) throw new AppError("CONFLICT", `${from.name} couldn't say what of ${taskLabel(task)} is pushed`);
-      return TaskCodeState.parse(await res.json());
-    }
     const root = s.projects.get(task.projectId).workspaceRoot;
     const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
     const worktrees = s.sail.runsForTask(task.id, 200).flatMap((run) => (run.worktreePath ? [run.worktreePath] : []));
@@ -267,19 +261,6 @@ export function createLaunchHandOver(deps: {
       refusal,
     });
     const on = moving.from ? `on ${moving.from.name}` : "on this machine";
-
-    // Its project waits for its held tasks to come back (services/heldIntents.ts): pulling the task back would archive
-    // or delete the project under the session, and handing it over is refused anyway.
-    const waiting = s.projects.get(task.projectId).waiting;
-    if (waiting) {
-      const done = waiting.action === "delete" ? "deleted" : "archived";
-      const are = waiting.tasks.length === 1 ? "is" : "are";
-      return result({
-        reason: "project",
-        headline: `${label}'s project is ${done} once ${waiting.tasks.join(", ")} ${are} back.`,
-        detail: "Cancel that in the project's settings to move the task.",
-      });
-    }
 
     if (moving.to) {
       try {
@@ -318,21 +299,21 @@ export function createLaunchHandOver(deps: {
           detail: `Take ${label} back without it, or wait until it's back.`,
         });
       }
-      if (deps.fleet().can(moving.from.id, "codeState") === false) {
-        return result({
-          reason: "outdated",
-          headline: `${moving.from.name} runs a version that can't say whether its work is pushed.`,
-          detail: `Update it first, or pull ${label} back from the task's panel.`,
-        });
-      }
+      // A machine keeps no copy of the task to read its code from (ADR 0042): a reassign stops it there and has it push
+      // first, so the move goes that way.
+      return result({
+        reason: "destination",
+        headline: `${label} runs on ${moving.from.name}.`,
+        detail: `Reassign it from the task's panel first: ${moving.from.name} stops its agent and pushes its work, and the next machine goes on from there.`,
+      });
     }
     let state: TaskCodeState;
     try {
-      state = await codeState(task, moving.from);
+      state = await codeState(task);
     } catch (error) {
       return result({ reason: "outdated", headline: `${label} can't move yet.`, detail: messageOf(error) });
     }
-    const left = codeStateRefusal(state, moving.from?.name ?? "this machine");
+    const left = codeStateRefusal(state, "this machine");
     return result(left, state.branch);
   };
 
@@ -425,10 +406,9 @@ export function createLaunchHandOver(deps: {
           deps.services().machinePicks.picked(taskId, machine, reason, { goAhead: true, actor });
           recorded = true;
         };
-        // Alone: if the launch fails the task comes back, and what it blocks shouldn't be left there without it.
         await deps
           .sync()
-          .handOver(taskId, machine.id, actor, { alone: true, owned })
+          .handOver(taskId, machine.id, actor, { owned })
           .catch((error: unknown) => {
             if (recorded) deps.services().machinePicks.failed(taskId, machine.id);
             throw error;
@@ -438,7 +418,6 @@ export function createLaunchHandOver(deps: {
           if (recorded) deps.services().machinePicks.failed(taskId, machine.id);
           throw back;
         });
-        await deps.sync().handOverDependents(taskId, machine.id, actor);
         return launched;
       } finally {
         launching.delete(taskId);
@@ -479,8 +458,7 @@ export function createLaunchHandOver(deps: {
 
   /**
    * A session that writes code on another machine than the one with the task's code (#234): checked again here (the
-   * window's check may be minutes old), then the task is pulled back from its machine, handed to the new one, and the
-   * session starts there. Not its dependents: a move is for this session, not what the task blocks.
+   * window's check may be minutes old), then the task is handed to the new one, and the session starts there. Not its dependents: a move is for this session, not what the task blocks.
    */
   async function moveThenLaunch<T>(
     taskId: string,
@@ -500,13 +478,10 @@ export function createLaunchHandOver(deps: {
       // What the launch would refuse wherever it runs (here too), before the task is moved for it.
       await validate?.();
       const label = () => taskLabel(deps.services().tasks.summary(taskId));
-      if (moving.from) await deps.sync().pullBack(taskId, {}, actor);
-      if (!moving.to) {
-        logInfo(log, "fleet", `moved ${label()} from ${moving.from?.name ?? "this machine"} to this machine`);
-        return await launch();
-      }
-      await deps.sync().handOver(taskId, moving.to.id, actor, { alone: true });
-      logInfo(log, "fleet", `moved ${label()} from ${moving.from?.name ?? "this machine"} to ${moving.to.name}`);
+      // Only from here: a move away from a machine is refused above, for a reassign to make.
+      if (!moving.to) return await launch();
+      await deps.sync().handOver(taskId, moving.to.id, actor);
+      logInfo(log, "fleet", `moved ${label()} from this machine to ${moving.to.name}`);
       const to = moving.to;
       return await launch().catch(async (error: unknown) => {
         throw await tookBack(taskId, to, actor, error);

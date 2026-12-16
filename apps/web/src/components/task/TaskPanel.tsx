@@ -6,7 +6,7 @@ import {
   type Project,
   type TaskDetail,
 } from "@repo/contracts";
-import { ArrowRightLeftIcon, ClockIcon, FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
+import { ArrowRightLeftIcon, FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -30,7 +30,7 @@ import { useReadOnly } from "~/state/connection";
 import { useBoard, useInCloud, useSailRuns, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
-import { useDialogs, usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
+import { usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
 import { cn } from "~/lib/utils";
 import { SailSection } from "~/components/sail/SailSection";
 import { LabelsSection } from "~/components/labels/LabelsSection";
@@ -67,10 +67,7 @@ import {
   type TaskPanelLayout,
 } from "./sections.logic";
 import { TaskLayoutContext } from "./taskLayout";
-import { MachineNeedCallout, MachineOfflineCallout, WaitingStepsProvider, useRunOn } from "./RunOn";
-import { lettingGoView, waitingOnHeldText } from "./runOn.logic";
-import { RemoveMachineCallout } from "~/components/settings/fleet/RemoveMachine";
-import { useCancelWaiting } from "~/state/mutations";
+import { MachineNeedCallout, MachineOfflineCallout, useRunOn } from "./RunOn";
 
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 540;
@@ -313,26 +310,22 @@ export function TaskPanelContent({
         onOpenPlanEditor={openPlanEditor}
       />
       <HeldOfflineCallout task={task} />
-      <LettingGoCallout task={task} />
       <MachineNeedCallout task={task} />
-      <WaitingOnHeldCallout task={task} />
       <div className="min-h-0 flex-1">
         <PanelTaskLinksProvider>
-          <WaitingStepsProvider task={task}>
-            <AttachmentSourceProvider
-              value={{ taskId: task.id, machineName: task.hold?.machineName ?? null, revision: detail.dataUpdatedAt }}
-            >
-              <TaskPanelBody
-                task={task}
-                layout={layout}
-                projects={projects}
-                onOpenEditor={openEditor}
-                titleActions={
-                  <TaskActions task={task} projects={projects} onClose={onClose} onOpenPlanEditor={openPlanEditor} />
-                }
-              />
-            </AttachmentSourceProvider>
-          </WaitingStepsProvider>
+          <AttachmentSourceProvider
+            value={{ taskId: task.id, machineName: task.hold?.machineName ?? null, revision: detail.dataUpdatedAt }}
+          >
+            <TaskPanelBody
+              task={task}
+              layout={layout}
+              projects={projects}
+              onOpenEditor={openEditor}
+              titleActions={
+                <TaskActions task={task} projects={projects} onClose={onClose} onOpenPlanEditor={openPlanEditor} />
+              }
+            />
+          </AttachmentSourceProvider>
         </PanelTaskLinksProvider>
       </div>
       <PlanEditor
@@ -525,88 +518,6 @@ function PanelSkeleton({ layout, onClose }: { layout: TaskPanelLayout; onClose: 
           ))}
         </div>
         <TaskSectionNavSkeleton />
-      </div>
-    </div>
-  );
-}
-
-/**
- * Under the header of an epic whose archive, delete or move waits for tasks of it a machine holds: what waits, with
- * Cancel (the held tasks' own chips list it too).
- */
-function WaitingOnHeldCallout({ task }: { task: TaskDetail }) {
-  const cancel = useCancelWaiting();
-  if (!task.waitingOnHeld?.length) return null;
-  return (
-    <div className="shrink-0 space-y-1.5 px-3 pt-2">
-      {task.waitingOnHeld.map((waiting) => (
-        <div
-          key={`${waiting.action}:${waiting.tasks.join(",")}`}
-          role="status"
-          className="flex items-center justify-between gap-2 rounded-lg bg-warning/8 px-3 py-2 text-xs text-warning-foreground dark:bg-warning/16"
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <ClockIcon aria-hidden className="size-3.5 shrink-0" />
-            {waitingOnHeldText(waiting)}
-          </span>
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={cancel.isPending}
-            onClick={() => cancel.mutate({ taskId: task.id, action: waiting.action })}
-          >
-            Cancel
-          </Button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/**
- * Under the header while the board waits for a machine the task was taken back from to let go of it
- * (fleet.md#taking-a-task-back): Merge now when that is all that stops the PR, and Remove for a machine that is gone.
- */
-function LettingGoCallout({ task }: { task: TaskDetail }) {
-  const readOnly = useReadOnly();
-  const openMergePr = useDialogs((s) => s.openMergePr);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const view = lettingGoView(task);
-  if (!view) return null;
-  const { mergeLinkId } = view;
-  const machine = view.machines.find((m) => m.machineId === removing);
-  return (
-    <div className="shrink-0 px-3 pt-2">
-      <div
-        role="status"
-        className="space-y-1.5 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-foreground/85"
-      >
-        <p className="flex items-start gap-2">
-          <ClockIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-          <span>
-            <span className="font-medium text-foreground">{view.title}.</span> {view.detail}
-          </span>
-        </p>
-        {machine ? (
-          <RemoveMachineCallout
-            machine={{ id: machine.machineId, name: machine.machineName }}
-            onCancel={() => setRemoving(null)}
-            onRemoved={() => setRemoving(null)}
-          />
-        ) : readOnly ? null : (
-          <div className="flex flex-wrap gap-2">
-            {mergeLinkId ? (
-              <Button size="xs" onClick={() => openMergePr(task.id, mergeLinkId)}>
-                Merge now
-              </Button>
-            ) : null}
-            {view.machines.map((m) => (
-              <Button key={m.machineId} size="xs" variant="outline" onClick={() => setRemoving(m.machineId)}>
-                Remove {m.machineName}…
-              </Button>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

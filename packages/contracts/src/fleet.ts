@@ -54,10 +54,7 @@ export const MachineCapability = z.enum([
    * by itself and doesn't say it.
    */
   "checkouts",
-  /**
-   * `DELETE /fleet/tasks/:id` takes `ReleaseQuery`: it refuses while the task is busy there (`ifIdle`), cleans up
-   * its worktrees and says why it came back (`handBack`), so the board hands finished tasks back by itself.
-   */
+  /** A board-held copy's hand-back (`DELETE /fleet/tasks/:id`), from before machines kept no copies; still sent. */
   "releaseIfIdle",
   /** `GET`/`POST /fleet/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
   "t3Projects",
@@ -66,20 +63,14 @@ export const MachineCapability = z.enum([
    * `sudo` in its status.
    */
   "prerequisiteFixes",
-  /**
-   * Takes a task over from another machine, on a fresh branch (`HandOverRequest.fork`), stops what works on a task
-   * (`/stop`) and gives up one it lost (`/give-up`): fleet.md#reassigning-a-task.
-   */
+  /** Stops what works on a task (`/stop`) and gives up one it lost (`/give-up`): fleet.md#reassigning-a-task. */
   "reassign",
   /**
    * `POST /fleet/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
    * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
    */
   "launchHandOver",
-  /**
-   * `GET /fleet/tasks/:id/code`: what a task it holds has that origin doesn't (unpushed commits, uncommitted
-   * changes), which the board checks before it moves the task to another machine (#234).
-   */
+  /** `GET /fleet/tasks/:id/code`, from before machines kept no copies; still sent, and read by no board. */
   "codeState",
   /**
    * A Sail run there set to T3 Code (or Auto) starts a thread in the machine's own T3 Code when it is connected
@@ -113,10 +104,7 @@ export const MachineCapability = z.enum([
    * archive, restore and delete them there (ADR 0038).
    */
   "manageBoards",
-  /**
-   * Asks its board for the go-ahead (the bridge's `goAhead`) before it first starts a task it was picked for on Any
-   * machine, and sends its load and free slots with its heartbeat (ADR 0039). Without it a machine is never picked.
-   */
+  /** Sends its load and free slots with its heartbeat (ADR 0039). Without it a machine is never picked. */
   "goAhead",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;

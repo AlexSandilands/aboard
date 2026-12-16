@@ -3,7 +3,6 @@ import {
   SailRun,
   MACHINE_OPERATION_KIND,
   MAX_OPERATION_TIMEOUT_MS,
-  MachineJobRequest,
   MachineOperationRequest,
   MachineProjectJobKind,
   MachineProjectJobRequest,
@@ -11,7 +10,6 @@ import {
   UpdateSettingsInput,
   BRAND,
   implementingThread,
-  taskLabel,
   type AppSettings,
   type AgentSessionRef,
   type T3ThreadRef,
@@ -30,15 +28,15 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunScript, ScriptRequest } from "../scriptRunner.ts";
 import type { T3Integration } from "../t3.ts";
-import type { RunShell, ShellRequest } from "../shellCommand.ts";
+import type { RunShell } from "../shellCommand.ts";
 import { redact } from "../claudeTranscript.ts";
 import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 
-// What a runner does for its board on a task it holds (docs/features/fleet.md#work-on-the-machine): a
-// run with the same runner code a board uses (in this machine's own T3 Code or headless), and a custom automation's
+// What a runner does for its board (docs/features/fleet.md#work-on-the-machine): a run with the same runner code a
+// board uses (in this machine's own T3 Code or headless), with the task the board sent along, and a custom automation's
 // command or script, in this machine's own checkout and as its own user.
 
 type ThreadLinkOf = Extract<TaskLink, { kind: "t3_thread" }>;
@@ -367,7 +365,7 @@ export function createRunnerWork(deps: {
 
   /** A job's handler that says when the board's job came and how it ended, by its kind, id and task only. */
   const logged =
-    <R extends MachineJobRequest | MachineOperationRequest | MachineProjectJobRequest>(
+    <R extends MachineOperationRequest | MachineProjectJobRequest>(
       label: string,
       handler: JobHandler<R>,
     ): JobHandler<R> =>
@@ -384,77 +382,6 @@ export function createRunnerWork(deps: {
         throw error;
       }
     };
-
-  /** The folder a held task's commands run in: this machine's checkout of its project. */
-  const checkoutOf = (taskId: string): string => {
-    const s = deps.services();
-    const task = s.tasks.summary(taskId);
-    const project = s.projects.get(task.projectId);
-    if (!project.workspaceRoot) {
-      throw new Error(`${project.title} has no repository on this machine to run that in`);
-    }
-    return project.workspaceRoot;
-  };
-
-  const run: JobHandler<MachineJobRequest> = async (job, update) => {
-    const s = deps.services();
-    const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
-    const task = s.tasks.summary(job.taskId);
-    // It works in this machine's checkout, not the board's folder the board's run named when it started there.
-    const checkoutPath = s.projects.get(task.projectId).workspaceRoot;
-    // The board's run, kept here so this machine counts it, finds its session and cleans up its worktree.
-    const adopted = s.sail.adopt({ ...sent.run, taskId: task.id, checkoutPath }, task.projectId);
-    const record = (patch: RunPatch) => {
-      try {
-        s.sail.update(adopted.id, patch);
-      } catch (error) {
-        log.warn(`[fleet] couldn't record run ${adopted.id}: ${messageOf(error)}`);
-      }
-      if (patch.sessionId) sessionId = patch.sessionId;
-      update(patch);
-    };
-    let sessionId: string | null = null;
-    // The board's copy of the run says the same.
-    update({ checkoutPath });
-    const ended = () => {
-      if (sessionId) deps.runEnded?.(sessionId);
-    };
-    try {
-      // The runner given is the machine's (`createMachineRunner`), which starts it as every run here starts.
-      const result = await deps.runner.start({ ...sent, run: adopted, kind: "start" }, record);
-      const { result: _text, output: _output, ...patch } = result;
-      s.sail.settle(adopted.id, "succeeded", patch);
-      sessionId = result.sessionId ?? sessionId;
-      ended();
-      return result;
-    } catch (error) {
-      s.sail.settle(adopted.id, "failed", { error: messageOf(error) });
-      ended();
-      throw error;
-    }
-  };
-
-  const shell: JobHandler<MachineJobRequest> = (job, _update, signal) => {
-    const { request } = ShellParams.parse(job.params);
-    return deps.runShell({
-      ...request,
-      cwd: checkoutOf(job.taskId),
-      taskId: job.taskId,
-      signal,
-    } satisfies ShellRequest);
-  };
-
-  const script: JobHandler<MachineJobRequest> = (job, _update, signal) => {
-    const { request } = ScriptParams.parse(job.params);
-    return deps.runScript({
-      ...request,
-      cwd: checkoutOf(job.taskId),
-      taskId: job.taskId,
-      signal,
-    } as ScriptRequest);
-  };
-
-  const handlers: Record<string, JobHandler<MachineJobRequest>> = { run, shell, script };
 
   /**
    * This machine's project for work a cloud server sent it with no held task (ADR 0032). One with a repository must be
@@ -584,25 +511,11 @@ export function createRunnerWork(deps: {
 
   return {
     start(raw) {
-      // A task-less job has no task to be held: it is checked against the operations instead.
+      // A task-less job is checked against the operations.
       if ((raw as { kind?: unknown } | null)?.kind === MACHINE_OPERATION_KIND) return startOperation(raw);
       if (MachineProjectJobKind.safeParse((raw as { kind?: unknown } | null)?.kind).success) return startInProject(raw);
-      const request = MachineJobRequest.parse(raw);
-      const handler = handlers[request.kind];
-      if (!handler) {
-        throw new AppError("VALIDATION", `This machine's version can't do "${request.kind}"; update it`);
-      }
-      const s = deps.services();
-      let label = "That task";
-      try {
-        label = taskLabel(s.tasks.summary(request.taskId));
-      } catch {
-        // Not a task this machine has at all.
-      }
-      if (s.workingCopies.role(request.taskId) !== "held") {
-        throw new AppError("CONFLICT", `${label} isn't held by this machine, so nothing runs for it here`);
-      }
-      return deps.jobs.start(request, logged(`${request.kind} job ${request.id} for ${label}`, handler));
+      // A job for a task: this machine keeps no copy of it (ADR 0042), so the job comes with its project instead.
+      throw new AppError("VALIDATION", "This machine runs work only with its project; update the board");
     },
 
     async read(id, after, wait) {

@@ -6,15 +6,9 @@ import {
   type CleanedTask,
   CONNECTION_PATH,
   ChangesQuery,
-  HandOverRequest,
-  HeldEditRequest,
   FLEET_CHANGES_PATH,
   FLEET_DESCRIPTOR_PATH,
-  FLEET_EDITS_PATH,
   FLEET_REPLIES_PATH,
-  FLEET_REFERENCES_PATH,
-  ReferencesUpdate,
-  ReleaseQuery,
   FLEET_TASKS_PATH,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
@@ -49,14 +43,12 @@ import {
   SetMachineCheckoutRequest,
   type MachineCheckout,
   type MachineProjectsResponse,
-  type Project,
   MachineJobQuery,
   MachineSettingsInput,
   MachineTranscriptRequest,
   UpdateMachineRequest,
   serverPlatformOf,
   localTimeZone,
-  taskLabel,
   type ChangesResponse,
   type CopiedProject,
   type GaveUp,
@@ -274,107 +266,27 @@ export function registerFleetApiRoutes(
     handle(async (c) => c.json(updater.request(await parseBody(c, UpdateMachineRequest)))),
   );
 
-  // Held tasks (docs/features/fleet.md#held-tasks): the board hands a task over, reads what changed, sends
-  // its own edits and takes the task back.
+  // A task of the board's that runs here (docs/features/fleet.md#held-tasks): the board stops and takes back work on it,
+  // each call carrying the task, and reads this runner's log of what its own Sail did.
   const { bridge } = integrations.runnerHost;
   const copies = services.workingCopies;
   copies.onAppended(() => bridge.wake());
   /** Per paired board, when it last polled, so only its first poll after a gap is said. */
   const lastPolls = new Map<string, number>();
 
-  /**
-   * The runner's project for one the board hands a task of, as the user set it up here (ADR 0019). A project with no
-   * repository needs no folder.
-   */
-  const projectForHandOver = async (request: HandOverRequest): Promise<{ project: Project; known: boolean }> => {
-    const known = copies.projectFor(request.project);
-    const machine = request.machineName || services.settings.get().machineName;
-    if (!request.checkouts) {
-      throw new AppError(
-        "CONFLICT",
-        `The board is older than ${machine}'s runner, which needs each project's folder chosen first; update the board`,
-      );
-    }
-    // No repository: nothing to set up, but a folder on this machine the board keys it by, worked on in place.
-    if (!request.project.remote) return { project: copies.folderProject(request.project), known: !!known };
-    const checkout = copies.checkoutOf(request.project);
-    if (!known || checkout === null) {
-      throw new AppError(
-        "CONFLICT",
-        `${request.project.title} isn't set up on ${machine}: choose its folder there under Settings › Fleet › ${machine} › Projects`,
-      );
-    }
-    if (!existsSync(checkout)) {
-      throw new AppError(
-        "CONFLICT",
-        `${request.project.title}'s folder on ${machine}, ${shortenHome(checkout, folders.home)}, isn't there any more: set it up again under Settings › Fleet › ${machine} › Projects`,
-      );
-    }
-    return { project: known, known: true };
-  };
-
-  app.post(
-    FLEET_TASKS_PATH,
-    handle(async (c) => {
-      const request = await parseBody(c, HandOverRequest);
-      const label = taskLabel(request.identity);
-      const startedAt = Date.now();
-      const { project, known } = await projectForHandOver(request);
-      if (!known) {
-        logInfo(
-          console,
-          "fleet",
-          `handed ${label}: ${request.project.title} is new here, at ${project.workspaceRoot ?? "no folder (it has no repository)"} (${elapsed(Date.now() - startedAt)})`,
-        );
-      }
-      const named = request.machineName || services.settings.get().machineName;
-      // Before the task is taken: a branch that can't be made leaves it where it was.
-      const branch = await integrations.runnerHost.takeOver.branch(request, project.workspaceRoot, named);
-      const position = copies.accept(request, project);
-      logInfo(
-        console,
-        "fleet",
-        `holding ${label} of ${request.project.title} (${request.state.task.status}), in ${project.workspaceRoot ?? "no folder"}; log at ${position.head}`,
-      );
-      // A project new here gets the board's Sail switches for it now, and so does an epic: its own went with its row
-      // when the last task of it left.
-      if (!known || request.epicId) services.runnerSail.reapply();
-      // Logged as what happened here since, so the board gets it with the next read. Not waited for: the board moves
-      // the hold once it has this answer, and opening a pull request takes a while.
-      if (branch) void integrations.runnerHost.takeOver.taken(request, branch);
-      return c.json(position);
-    }),
-  );
-  // The tasks held ones point at, as the board has them now (a blocker finished there), and each held one's epic.
-  app.put(
-    FLEET_REFERENCES_PATH,
-    handle(async (c) => {
-      // A task is in another epic: that epic's own Sail switches, as at a hand-over.
-      if (copies.refreshReferences(await parseBody(c, ReferencesUpdate))) services.runnerSail.reapply();
-      return noContent(c);
-    }),
-  );
-  // What a held task has that origin doesn't, read by the board before it moves the task to another machine (#234).
-  app.get(
-    `${FLEET_TASKS_PATH}/:id/code`,
-    handle(async (c) => c.json(await integrations.runnerHost.release.codeState(idParam(c)))),
-  );
-  // Ends what works on a held task here (fleet.md#stopping-a-running-task). The task stays.
+  // Ends what works on a task here (fleet.md#stopping-a-running-task). The task stays. It comes with the stop: there is
+  // no copy of it here (ADR 0042).
   app.post(
     `${FLEET_TASKS_PATH}/:id/stop`,
     handle(async (c) => {
-      const id = idParam(c);
-      // A task Cortex runs here comes with the stop (ADR 0042): there is no copy of it.
       const { carried } = await parseBody(c, CarriedTaskBody);
-      if (!carried && copies.role(id) !== "held")
-        throw new AppError("NOT_FOUND", "This machine doesn't hold that task");
       const reason = "it was stopped from the board";
       return c.json(
-        (await integrations.runnerHost.stopper.stop(id, reason, carried?.task.links)) satisfies StoppedWork,
+        (await integrations.runnerHost.stopper.stop(idParam(c), reason, carried.task.links)) satisfies StoppedWork,
       );
     }),
   );
-  // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up), and taking that back.
+  // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up).
   app.post(
     `${FLEET_TASKS_PATH}/:id/give-up`,
     handle(async (c) => {
@@ -391,34 +303,11 @@ export function registerFleetApiRoutes(
       return c.json((await integrations.runnerHost.release.clean(request)) satisfies CleanedTask);
     }),
   );
-  app.delete(
-    `${FLEET_TASKS_PATH}/:id/give-up`,
-    handle((c) => {
-      integrations.runnerHost.release.keep(idParam(c));
-      return noContent(c);
-    }),
-  );
-  app.delete(
-    `${FLEET_TASKS_PATH}/:id`,
-    handle(async (c) => {
-      const id = idParam(c);
-      let label = id;
-      try {
-        label = taskLabel(services.tasks.summary(id));
-      } catch {
-        // Not here (given back already): its id says which.
-      }
-      const position = await integrations.runnerHost.release.release(id, parseQuery(c, ReleaseQuery));
-      logInfo(console, "fleet", `gave ${label} back to the board; log at ${position.head}`);
-      return c.json(position);
-    }),
-  );
   // The board's poll: what it hasn't applied yet, and what this runner asks of it. Held open while there is neither.
   app.get(
     FLEET_CHANGES_PATH,
     handle(async (c) => {
       const query = parseQuery(c, ChangesQuery);
-      if (query.prefix !== undefined) copies.setNumbering(query.prefix, query.counter ?? 0);
       bridge.touch();
       const { tokenId, board } = machinePairingOf(c);
       const polledAt = Date.now();
@@ -446,20 +335,6 @@ export function registerFleetApiRoutes(
         bridge.touch();
       }
       return c.json(changes);
-    }),
-  );
-  app.post(
-    FLEET_EDITS_PATH,
-    handle(async (c) => {
-      // An edit this version can't read (a newer board's) still gets a verdict, with the task's state logged: an
-      // error here would leave the board showing an edit the task never took.
-      const raw = await parseBody(c, z.looseObject({ id: z.string().min(1), taskId: z.string().min(1) }));
-      const edit = HeldEditRequest.safeParse(raw);
-      return c.json(
-        edit.success
-          ? copies.applyEdit(edit.data)
-          : copies.refuseEdit(raw.id, raw.taskId, "This machine's version can't apply that edit; update it"),
-      );
     }),
   );
   // Work on a held task (docs/features/fleet.md#work-on-the-machine): the board starts a run, a command

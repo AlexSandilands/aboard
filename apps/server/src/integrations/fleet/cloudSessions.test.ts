@@ -113,7 +113,7 @@ describe("a CLI session on a cloud board's task", () => {
       expect(link.kind === "agent_session" && link.ref.tmux).toMatch(/^[\w-]+$/);
     }
     // Linked on Cortex alone: the machine keeps no copy of the task.
-    expect(runner.services.workingCopies.role(task.id)).toBeNull();
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 
   it("fills the launch dialog from the machine: its folder, branches and CLIs", async () => {

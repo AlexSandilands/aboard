@@ -89,15 +89,20 @@ describe("seed scenarios", () => {
     expect(tasks.some((t) => t.blocks.length > 0 && t.blockedBy.length > 0)).toBe(true);
   });
 
-  it("merging has a ready PR, a busy one, one waiting for a machine to let go and a stuck one", () => {
+  it("merging has a ready PR, a busy one and a stuck one", () => {
     const { tasks } = seeded("merging");
     const byTitle = new Map(tasks.map((t) => [t.title, t]));
+    expect([...byTitle.keys()].toSorted()).toEqual([
+      "Add a size guide to product pages",
+      "Cache the product images",
+      "Retry failed card payments",
+    ]);
     expect(byTitle.get("Add a size guide to product pages")?.attention).toEqual([]);
-    expect(byTitle.get("Show stock on the product page")).toMatchObject({
-      hold: null,
-      lettingGo: [{ machineName: "Engine" }],
-      attention: [expect.objectContaining({ kind: "machine_letting_go" })],
-    });
+    expect(byTitle.get("Cache the product images")?.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "t3_thread", snapshot: expect.objectContaining({ status: "working" }) }),
+      ]),
+    );
     expect(byTitle.get("Retry failed card payments")?.attention.map((a) => a.kind)).toEqual(
       expect.arrayContaining(["pr_conflict", "pr_checks_failing"]),
     );

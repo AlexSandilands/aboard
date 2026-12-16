@@ -699,10 +699,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   /** What `remove` does on this board, once the machine is unpaired and its link closed. */
   function forgetHere(machine: MachineRecord): void {
     const { id } = machine;
-    // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
-    for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
-    // What waited for those tasks (an archive, a delete, a move) is due now, not at some later, unrelated pass.
-    deps.services().heldIntents.applyDue();
+    // Its tasks come back to the board: nothing of them was ever kept there.
+    for (const hold of deps.services().holds.forMachine(id)) {
+      deps.services().holds.unplace(hold.taskId, "user", { forced: true });
+    }
     // And its runs going as the board last heard: nothing will end them now.
     deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
     fleet().remove(id);
@@ -892,8 +892,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       if (!machine.disconnectedAt) deps.onHeard?.(id);
       startLink(machine);
       logInfo(log, "fleet", `${machine.name} was replaced by the install that had joined as ${joining.name}`);
-      // What waited for a task the old install held (an archive, a delete, a move) is due now.
-      deps.services().heldIntents.applyDue();
       changed();
       return compose(machine);
     },

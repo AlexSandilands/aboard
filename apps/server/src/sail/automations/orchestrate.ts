@@ -183,16 +183,20 @@ const NOT_ACTIVITY = [ORCHESTRATE_ACTOR, SAIL_ACTOR] as const;
  * only the tasks this machine holds.
  */
 function fingerprintTasks(services: Services, projectId: string, now: Date, heldOnly = false) {
-  return services.tasks
-    .summaries({ projectId })
-    .filter((t) => orchestrateNeedsLooking(t) && (!heldOnly || services.workingCopies.role(t.id) === "held"))
-    .map((t) => ({
-      ...t,
-      quietSince: orchestrateQuietSince(t, services.tasks.lastActivityAt(t.id, NOT_ACTIVITY), now),
-      flaggedRunId: t.attention.some((a) => a.kind === "sail")
-        ? (services.sail.runsForTask(t.id, 20).find((r) => !r.dryRun && r.needsAttention && !r.dismissedAt)?.id ?? null)
-        : null,
-    }));
+  return (
+    services.tasks
+      .summaries({ projectId })
+      // A runner holds none (ADR 0042).
+      .filter((t) => orchestrateNeedsLooking(t) && !heldOnly)
+      .map((t) => ({
+        ...t,
+        quietSince: orchestrateQuietSince(t, services.tasks.lastActivityAt(t.id, NOT_ACTIVITY), now),
+        flaggedRunId: t.attention.some((a) => a.kind === "sail")
+          ? (services.sail.runsForTask(t.id, 20).find((r) => !r.dryRun && r.needsAttention && !r.dismissedAt)?.id ??
+            null)
+          : null,
+      }))
+  );
 }
 
 /** Whether this runner's standby has failed in a row in the project since the board was last seen (`sinceMs`). */

@@ -533,7 +533,7 @@ describe("a session a look asks for", () => {
         prompt: expect.stringContaining("Finish the form"),
       },
     ]);
-    expect(runner.services.workingCopies.role(task.id)).toBeNull();
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 
   it("puts a task no machine is on on its machine first, and starts there once", async () => {

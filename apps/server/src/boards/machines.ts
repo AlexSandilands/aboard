@@ -282,7 +282,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       for (const { id, ctx } of others) {
         try {
           ctx.services.replacements.followed(oldId, actor);
-          ctx.services.heldIntents.applyDue();
           ctx.integrations.fleet.machinesChanged(oldId);
         } catch (error) {
           log.warn(

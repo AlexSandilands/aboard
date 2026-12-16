@@ -48,8 +48,7 @@ describe("a machine that joined with a code", () => {
     h.services.fleet.update(before.id, { name: "Big engine", prefix: "B", note: "strong GPU" });
     const { id: projectId } = h.services.projects.create({ title: "Errands" });
     const task = h.services.tasks.create({ projectId, title: "Held", plan: PLAN });
-    const sent = h.services.holds.prepare(task.id, before.id, null);
-    h.services.holds.confirm(task.id, before.id, sent.state, 0, "user");
+    h.services.holds.place(task.id, before.id, "user");
 
     // The name it has now is no matter: the install is what counts.
     const unused = swap(engine, "renamed");

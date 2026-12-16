@@ -40,12 +40,6 @@ export function mergeBusy(
     const where = run.machine ? ` on ${run.machine.name}` : "";
     return `A Sail run is ${run.status} for ${label}${where}`;
   }
-  // Taken back by force: the board can't see that machine's agents, and the one there may still be working (ADR 0034).
-  const lost = services.holds.lettingGo(taskId);
-  if (lost.length > 0) {
-    const names = lost.map((m) => m.machineName).join(" and ");
-    return `${label} was taken back from ${names}, which hasn't let go of it yet: an agent there may still be at work on it`;
-  }
   const hold = services.holds.get(taskId);
   const machine = hold ? services.fleet.list().find((m) => m.id === hold.machineId) : undefined;
   // Only where the code is now: a session left on a machine the task moved from (#234) isn't refreshed, so its last

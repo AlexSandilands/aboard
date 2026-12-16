@@ -244,24 +244,6 @@ describe("Task sessions", () => {
     await off.pass();
     off.s.sail.setScope("board", null, SAIL_ORCHESTRATE, { mode: "off" });
     expect(() => off.s.sail.retry(off.runs()[0]!.id, "orchestrator")).toThrow(/Orchestrate is off/);
-
-    // A machine whose own Sail looks after the task has taken it since: the run is the board's, and its request
-    // stayed here, so the machine couldn't run it.
-    const held = failing();
-    await held.pass();
-    const machine = held.s.fleet.add({
-      instanceId: "engine-3",
-      name: "engine",
-      routes: [{ kind: "socket" as const, deviceId: "device-1" }],
-    });
-    createRepos(held.db).holds.insert({
-      taskId: held.task.id,
-      machineId: machine.id,
-      heldAt: new Date().toISOString(),
-      afterLogId: 0,
-    });
-    expect(() => held.s.sail.retry(held.runs()[0]!.id, "orchestrator")).toThrow(/now held by engine/);
-    expect(held.s.holds.pendingEdits(machine.id)).toEqual([]);
   });
 
   it("drops a retried request with a note when Orchestrate goes off in its project before it runs", async () => {
@@ -280,34 +262,6 @@ describe("Task sessions", () => {
     expect(s.tasks.detail(task.id).events.map((e) => e.payload.text)).toContain(
       "Sail dropped Orchestrate's request for a new session: Orchestrate is off in its project.",
     );
-  });
-
-  it("drops a waiting request once a machine whose Sail looks after the task takes it", async () => {
-    const { s, db, task, ask, pass, on, sessions } = setup();
-    on();
-    s.sail.setPaused(true);
-    const request = ask();
-    const machine = s.fleet.add({
-      instanceId: "engine-2",
-      name: "engine",
-      routes: [{ kind: "socket" as const, deviceId: "device-2" }],
-    });
-    createRepos(db).holds.insert({
-      taskId: task.id,
-      machineId: machine.id,
-      heldAt: new Date().toISOString(),
-      afterLogId: 0,
-    });
-    s.sail.setPaused(false);
-    await pass();
-    expect(sessions()).toEqual([]);
-    // Forgotten with a note, so Orchestrate's next ask goes to the machine without waiting out the hour.
-    expect(s.taskSessions.get(request.id)).toBeNull();
-    expect(s.tasks.detail(task.id).events.map((e) => e.payload.text)).toContain(
-      `Sail dropped Orchestrate's request for a new session: #${task.number} is now held by engine, whose own ` +
-        "Sail looks after it. Ask again if the task is still stalled.",
-    );
-    expect(ask()).toMatchObject({ passedTo: machine.id });
   });
 
   it("refuses to retry a skipped session, in the service and in canRetryRun (the Retry buttons and the default pick)", async () => {
@@ -360,7 +314,8 @@ describe("start_task_session's refusals", () => {
     s.links.add(busy.id, { value: "t3code://threads/env/thread-1" }, "agent");
     expect(refused(() => ask(busy.id))).toMatch(/already has a T3 thread working on it/);
 
-    // A task a connected machine holds is that machine's Sail's: the request is passed to it, not refused.
+    // A task a connected machine holds isn't refused: the request stays here, and the board's own Task sessions sends
+    // its run to the machine with the task (ADR 0042).
     const held = s.tasks.create({ projectId: project.id, title: "Held", plan });
     s.tasks.move(held.id, { status: "in_progress" }, "agent");
     const machine = s.fleet.add({
@@ -368,14 +323,10 @@ describe("start_task_session's refusals", () => {
       name: "engine",
       routes: [{ kind: "socket" as const, deviceId: "device-3" }],
     });
-    createRepos(h.db).holds.insert({
-      taskId: held.id,
-      machineId: machine.id,
-      heldAt: new Date().toISOString(),
-      afterLogId: 0,
-    });
-    expect(ask(held.id)).toMatchObject({ passedTo: machine.id });
-    expect(s.holds.pendingEdits(machine.id)).toMatchObject([{ op: "taskSessions.request" }]);
+    createRepos(h.db).holds.insert({ taskId: held.id, machineId: machine.id, heldAt: new Date().toISOString() });
+    const passed = ask(held.id);
+    expect(passed).toMatchObject({ passedTo: null });
+    expect(s.taskSessions.open().map((r) => r.id)).toContain(passed.id);
 
     expect(refused(() => ask())).toBeNull();
     expect(refused(() => ask())).toMatch(/already asked for .* one session per task per hour/);

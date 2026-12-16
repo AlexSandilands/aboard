@@ -80,16 +80,6 @@ describe("a machine that goes quiet", () => {
     }
   });
 
-  it("turns Sail off on the machine too, when it takes the edits that waited for it", () => {
-    const { services, add, held } = setup();
-    const engine = add("engine", 1);
-    const id = held(engine.id, "Flagged", { sail: true });
-    services.disconnects.disconnected(engine.id);
-    expect(services.holds.pendingEdits(engine.id)).toMatchObject([
-      { taskId: id, op: "tasks.update", args: [id, { sail: false }, "board"] },
-    ]);
-  });
-
   it("loses the flag once it is heard from again, and Sail stays off", () => {
     const { services, contact, add, pass, held, logged, events } = setup();
     const engine = add("engine", 1);

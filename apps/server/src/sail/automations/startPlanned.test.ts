@@ -152,7 +152,7 @@ describe("start planned tasks: eligibility", () => {
   it("starts a task a machine holds that is still in Planned, since its run goes to that machine", () => {
     const { s, task } = setup();
     const held = { ...s.tasks.summary(task("Held").id), sail: true };
-    const hold = { machineId: "m", machineName: "engine", since: new Date().toISOString(), waiting: 0 };
+    const hold = { machineId: "m", machineName: "engine", since: new Date().toISOString() };
     // A start that handed it over and then failed before the agent moved it: the next one goes to the machine again.
     expect(notStartable({ ...held, hold })).toBeNull();
     expect(notStartable({ ...held, hold, status: "in_progress" })).toBe("it's no longer in Planned");
@@ -710,33 +710,6 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
 });
 
 describe("start planned tasks: skipped when no longer eligible", () => {
-  it("leaves a task it would hand to a machine while its project waits for held tasks", async () => {
-    const { s, task, turnOn } = setup();
-    task("Flagged");
-    turnOn();
-    const waiting = {
-      action: "archive" as const,
-      taskIds: ["x"],
-      tasks: ["#9"],
-      machines: ["engine"],
-      requestedAt: "",
-    };
-    const check = (handsOver: boolean) =>
-      startPlanned.check({
-        services: s,
-        engine: s.sail.engine(),
-        now: new Date(),
-        projects: s.projects
-          .list()
-          .map((project) => ({ project: { ...project, waiting }, config: startPlanned.defaults, dryRun: false })),
-        board: null,
-        handsOver: () => handsOver,
-      });
-    expect(await check(true)).toEqual([]);
-    // Started here, nothing is handed over: the wait doesn't hold it back.
-    expect(await check(false)).toHaveLength(1);
-  });
-
   it("leaves a project with a repository and no folder alone, but on a cloud server", async () => {
     const { s, task, turnOn } = setup();
     task("Flagged");

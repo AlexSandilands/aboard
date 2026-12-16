@@ -77,9 +77,6 @@ export function refuseSentTaskCall(
 /** The read tools that list tasks: answered here, they show only what this machine holds, and say so. */
 const TASK_LISTS: ReadonlySet<string> = new Set(["board_overview", "board_logbook", "list_tasks"]);
 
-/** Tools that make a task, which takes a number. */
-const CREATING_TOOLS: ReadonlySet<string> = new Set(["add_to_backlog", "create_task"]);
-
 /** Tools that act on the board itself (its threads, Sail, pull requests, prompts), which a runner has none of. */
 const BOARD_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "create_epic",
@@ -199,11 +196,11 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
   const { bridge } = tc.ctx.integrations.runnerHost;
   const machine = () => services.settings.get().machineName;
 
-  /** What a reference names here: a task this machine holds, one it only knows of, or nothing. */
+  /** What a reference names here. This machine keeps no copy of a task it runs (ADR 0042), so none is held here. */
   const known = (ref: string): { held: boolean; label: string } => {
     try {
       const task = services.tasks.summary(services.tasks.resolveId(ref));
-      return { held: services.workingCopies.role(task.id) === "held", label: taskLabel(task) };
+      return { held: false, label: taskLabel(task) };
     } catch {
       return { held: false, label: ref.startsWith("#") || ref.length > 12 ? ref : `#${ref}` };
     }
@@ -268,15 +265,6 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
           `to this machine can. Change it on the board, or ask the user to hand it over: they pick ${machine()} under ` +
           "Run on in the task's panel on the board (again, if it is set to it already).",
       );
-    }
-
-    if (CREATING_TOOLS.has(name) && bridge.reachable()) {
-      try {
-        const { number } = (await bridge.request("allocateNumber", {})) as { number: number };
-        if (Number.isSafeInteger(number)) services.workingCopies.offerNumber(number);
-      } catch {
-        // The task takes the machine's own prefixed number instead.
-      }
     }
     return null;
   };

@@ -31,10 +31,7 @@ export function pickCandidates(
   { byHand = false }: PickFor = {},
 ): PickCandidate[] {
   const project = services.projects.get(services.tasks.summary(taskId).projectId);
-  const lettingGo = new Set([
-    ...services.holds.lettingGo(taskId).map((l) => l.machineId),
-    ...services.holds.stillToTell(taskId),
-  ]);
+  const lettingGo = new Set(services.holds.stillToTell(taskId));
   return services.fleet.list().map((machine) => {
     const { id, name } = machine;
     const load = fleet.reading(id);

@@ -12,6 +12,7 @@ import {
   FLEET_DESCRIPTOR_PATH,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
+  FLEET_TASKS_PATH,
   FleetConnectInfo,
   MACHINE_PROTOCOL_VERSION,
   MachineFrame,
@@ -151,7 +152,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     const { fleet } = board.ctx.integrations;
     const session = await fleet.request(machine.id, FLEET_SESSION_PATH);
     expect(await session.json()).toMatchObject({ board: { instanceId: board.ctx.instanceId } });
-    const refused = await fleet.request(machine.id, "/fleet/tasks", { method: "POST", body: "{}" });
+    const refused = await fleet.request(machine.id, `${FLEET_TASKS_PATH}/t-1/stop`, { method: "POST", body: "{}" });
     expect(refused.status).toBe(400);
   });
 
@@ -295,7 +296,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     expect((await statusOf(runner)).state).toBe("connected");
   });
 
-  it("is handed a task over it, works on it there and gives it back, and hears of no other task", async () => {
+  it("is handed a task over it, keeps no copy of it or any other, and what it says while cut off arrives", async () => {
     const board = await start({});
     const runner = await start({ role: "runner" });
     const line = await tcpLine(board.port);
@@ -313,21 +314,28 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     await fleetSync.handOver(assigned.id, machine.id, "user");
     tasks.addNote(other.id, "still the board's", "user");
     const there = runner.ctx.services;
-    expect(there.tasks.summary(assigned.id).title).toBe("For engine");
-
-    // What the machine does while the connection is down arrives once it is back, as over any other route.
-    line.cut();
-    there.tasks.move(assigned.id, { status: "in_progress" }, "claude");
-    await until(() => expect(tasks.summary(assigned.id).status).toBe("in_progress"));
-
+    expect(tasks.detail(assigned.id).hold).toMatchObject({ machineId: machine.id });
+    // The work comes with the task (ADR 0042): nothing of either is kept there.
     const everything = await (await fetch(`${runner.url}/api/board`)).text();
-    expect(everything).toContain("For engine");
+    expect(everything).not.toContain("For engine");
     expect(everything).not.toContain("Nobody's business");
-    expect(() => there.tasks.summary(other.id)).toThrow(/not found/i);
+    for (const id of [assigned.id, other.id]) expect(() => there.tasks.summary(id)).toThrow(/not found/i);
+
+    // What the machine says while the connection is down arrives once it is back, as over any other route.
+    line.cut();
+    there.notifications.notify({
+      kind: "sail_failed",
+      taskId: null,
+      title: "A run failed on engine",
+      body: "exit 2",
+      dedupeKey: "sail_failed:while-cut",
+    });
+    await until(() =>
+      expect(board.ctx.services.notifications.list().items).toMatchObject([{ title: "A run failed on engine" }]),
+    );
 
     await fleetSync.release(assigned.id, {}, "user");
     expect(tasks.detail(assigned.id).hold).toBeNull();
-    expect(() => there.tasks.summary(assigned.id)).toThrow(/not found/i);
   });
 
   it("closes the connection when the credential is revoked, and doesn't let the machine back in", async () => {
@@ -713,7 +721,7 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
     const there = runner.ctx.services;
     // The machine's project is the folder chosen, and the task stays Cortex's alone (ADR 0042).
     expect(there.projects.list().map((p) => p.workspaceRoot)).toContain(folder);
-    expect(there.workingCopies.role(task.id)).toBeNull();
+    expect(() => there.tasks.summary(task.id)).toThrow(/not found/i);
 
     // A thread on it is the machine's T3 Code's to start, which says it isn't running here.
     await expect(cortex.ctx.integrations.t3LaunchOptions(task.id)).rejects.toThrow("On engine: T3 Code is not running");
@@ -810,7 +818,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     /** Whether a run of the task went to the machine: it keeps no copy of it (ADR 0042), only the runs it was sent. */
     const has = (name: string, id: string) => {
       const there = machines[name]!.runner.ctx.services;
-      if (there.workingCopies.role(id) !== null) throw new Error(`${name} has a copy of the task`);
+      expect(() => there.tasks.summary(id), `${name} has a copy of the task`).toThrow(/not found/i);
       return services.sail.runsForTask(id, 20).some((run) => there.sail.adopted(run.id) !== null);
     };
     return { cortex, services, integrations, project, machines, planned, passes, holder, has };
@@ -944,7 +952,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     asRequester(connector, () => services.approvals.approve(id, versionOf(id)));
     await until(() => expect(holder(id)).toBe("engine"));
     // Approved on Cortex, which starts it there: the machine keeps no copy to approve (ADR 0042).
-    expect(engine.runner.ctx.services.workingCopies.role(id)).toBeNull();
+    expect(() => engine.runner.ctx.services.tasks.summary(id)).toThrow(/not found/i);
   });
 
   it("goes to another machine on the owner's word alone, and stays approved there", async () => {
@@ -1200,7 +1208,6 @@ describe("a wiped machine of a board in the cloud", { timeout: 60_000 }, () => {
     await setUp(second, { runner: fresh.runner, id: old.id });
     await until(() => expect(second.ctx.services.tasks.summary(begun).hold?.machineId).toBe(old.id));
     expect(second.ctx.services.tasks.summary(begun)).toMatchObject({ status: "in_progress", gate: { needed: false } });
-    expect(second.ctx.services.holds.replaced(begun)).toBeNull();
     expect(() => fresh.runner.ctx.services.tasks.summary(begun)).toThrow("Task not found");
   });
 });

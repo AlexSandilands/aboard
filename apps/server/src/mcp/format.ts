@@ -1014,8 +1014,6 @@ export function renderTaskDetail(
     startsOn?: { machineName: string; source: "task" | "epic" | "project" } | null;
     /** On a cloud server, the line that says where the task runs instead (mcp/machines.ts). */
     machineLine?: string | null;
-    /** On a cloud server, whose machines keep no copy of a task they run (ADR 0042): the hold only says where it runs. */
-    copyFreeHolds?: boolean;
     /** Which board the task is on (boardWhere), under its project. */
     boardLine?: string | null;
     /** The caller is the user's connector, which may record their approval (approvalLine). */
@@ -1047,53 +1045,13 @@ export function renderTaskDetail(
   }
   const runsOn = opts.modelSettings ? runsOnText(task, opts.modelSettings) : null;
   if (runsOn) lines.push(`Runs on: ${runsOn}`);
-  if (task.hold && opts.copyFreeHolds) {
+  if (task.hold) {
     lines.push(
       `Held by: ${task.hold.machineName} (the machine this task runs on: its work goes there, and every change, yours ` +
         "included, is made on the board). Once it is finished (Done, Won't do or archived) and nothing works on it there, " +
         "the board lets it go and that machine removes its worktrees that hold nothing unpushed. The user can move it to " +
         "another machine at any time, which tells this one to stop and push",
     );
-  } else if (task.hold) {
-    const waiting =
-      task.hold.waiting > 0
-        ? `; ${task.hold.waiting} ${task.hold.waiting === 1 ? "change" : "changes"} made on the board ${task.hold.waiting === 1 ? "is" : "are"} waiting for it and may still be refused`
-        : "";
-    lines.push(
-      `Held by: ${task.hold.machineName} (a connected machine that orders this task's changes; yours go through it${waiting}). ` +
-        "It comes back to the board by itself once it is finished (Done, Won't do or archived) and nothing works on it there, or when the user pulls it back " +
-        "or starts a session that writes code on it on another machine, which moves it there once its work is pushed",
-    );
-    const intents = task.hold.intents ?? [];
-    if (intents.length > 0) {
-      const what = intents.map((intent) =>
-        intent.action === "move_project"
-          ? "move to another project"
-          : intent.action === "archive_project"
-            ? "archive its project"
-            : intent.action === "delete_project"
-              ? "delete its project"
-              : `${intent.action}${intent.targetId === task.id ? "" : " its epic"}`,
-      );
-      lines.push(
-        `Waiting for ${task.hold.machineName}: ${[...new Set(what)].join(", ")}. ` +
-          "The board takes the task back once nothing works on it there, then does it; the user can cancel it from the task",
-      );
-    }
-  } else if (task.waitingOnHeld?.length) {
-    const what = {
-      archive: "archive",
-      delete: "delete",
-      move_project: "move to another project",
-      archive_project: "archive its project",
-      delete_project: "delete its project",
-    };
-    for (const waiting of task.waitingOnHeld) {
-      lines.push(
-        `Waiting for ${waiting.tasks.join(", ")} to come back from ${waiting.machines.join(", ") || "its machine"}: ` +
-          `${what[waiting.action]}. The board takes them back once nothing works on them there, then does it; the user can cancel it from this task`,
-      );
-    }
   } else if (opts.machineLine) {
     lines.push(opts.machineLine);
   } else if (opts.startsOn) {
@@ -1302,7 +1260,6 @@ export function renderTaskShort(
     selfLink?: SelfLinkAsk;
     selfLinkHints?: boolean;
     machineLine?: string | null;
-    copyFreeHolds?: boolean;
     canApprove?: boolean;
   } = {},
 ): string {

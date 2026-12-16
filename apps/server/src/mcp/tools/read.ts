@@ -350,9 +350,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           epicBranch: epicBranchOf(services, task),
           canApprove: isConnector(),
           boardLine: boardWhere(tc),
-          ...(inCloud(ctx)
-            ? { machineLine: machineLine(ctx, task), copyFreeHolds: true }
-            : { startsOn: startsOnOf(services, task) }),
+          ...(inCloud(ctx) ? { machineLine: machineLine(ctx, task) } : { startsOn: startsOnOf(services, task) }),
           selfLinkHints: !inCloud(ctx),
           ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),
         });

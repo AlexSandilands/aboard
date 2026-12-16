@@ -1,12 +1,4 @@
-import {
-  machineWait,
-  SailLimits,
-  type HeldIntent,
-  type Machine,
-  type MoveCheck,
-  type TaskHold,
-  type TaskSummary,
-} from "@repo/contracts";
+import { machineWait, SailLimits, type Machine, type MoveCheck, type TaskHold } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   anyMachineNeed,
@@ -29,15 +21,10 @@ import {
   MACHINE_LIMIT_MAX,
   stepLimit,
   placementOf,
-  lettingGoView,
   stuckPrHandOver,
   placementTitle,
   handOverTo,
   heldSinceText,
-  intentBadge,
-  intentText,
-  waitingAfterUpdate,
-  waitingOnHeldText,
   pendingCloneOutcome,
   ranLabel,
   reassignOptions,
@@ -74,11 +61,10 @@ const task = (patch: Partial<Parameters<typeof placementOf>[0]> = {}) => ({
   hold: null,
   ...patch,
 });
-const hold = (waiting: number, machineId = "engine"): TaskHold => ({
+const hold = (machineId = "engine"): TaskHold => ({
   machineId,
   machineName: machineId,
   since: "2026-11-15T10:00:00.000Z",
-  waiting,
 });
 
 describe("where a task back from its machine ran", () => {
@@ -110,7 +96,7 @@ describe("where a task back from its machine ran", () => {
   });
 
   it("gives way to a hold, and to where a reopened task will start", () => {
-    expect(placementOf(task({ status: "in_progress", ranOn, hold: hold(0) }), project, machines).state).toBe("held");
+    expect(placementOf(task({ status: "in_progress", ranOn, hold: hold() }), project, machines).state).toBe("held");
     expect(placementOf(task({ ranOn, runOn: "engine" }), project, machines).state).toBe("will");
     // Reopened and set to run here: still shows where it ran before.
     expect(placementOf(task({ ranOn, runOn: "here" }), project, machines).state).toBe("ran");
@@ -137,14 +123,13 @@ describe("placementOf", () => {
     expect(placementOf(task({ status: "in_progress", runOn: "engine" }), project, machines)).toEqual({ state: "here" });
   });
 
-  it("says which machine holds the task, with its waiting edits and whether it can be reached", () => {
-    expect(placementOf(task({ status: "in_progress", hold: hold(2) }), project, machines)).toMatchObject({
+  it("says which machine holds the task, and whether it can be reached", () => {
+    expect(placementOf(task({ status: "in_progress", hold: hold() }), project, machines)).toMatchObject({
       state: "held",
       machineName: "engine",
-      waiting: 2,
       offline: false,
     });
-    expect(placementOf(task({ hold: hold(0, "studio") }), project, machines)).toMatchObject({ offline: true });
+    expect(placementOf(task({ hold: hold("studio") }), project, machines)).toMatchObject({ offline: true });
   });
 });
 
@@ -195,20 +180,20 @@ describe("Any machine (ADR 0039)", () => {
 
   it("says why the board picked the machine that holds it", () => {
     const held = placementOf(
-      task({ runOn: "any", hold: hold(0), machinePick: pick("engine") }),
+      task({ runOn: "any", hold: hold(), machinePick: pick("engine") }),
       project,
       machines,
       true,
     );
     expect(placementTitle(held)).toBe(
-      "engine holds this task and orders its changes; what you change here goes through it. The board picked it on " +
+      "engine runs this task: its work goes there, and every change to it is made here. The board picked it on " +
         "Any machine: the most free slots.",
     );
     // Until the machine is told it may start, a disconnect gives the task back to be picked again.
     expect(held).toMatchObject({ beforeGoAhead: true });
     const started = { ...pick("engine"), goAheadAt: "2026-01-01T00:00:00.000Z" };
     expect(
-      placementOf(task({ runOn: "any", hold: hold(0), machinePick: started }), project, machines, true),
+      placementOf(task({ runOn: "any", hold: hold(), machinePick: started }), project, machines, true),
     ).not.toHaveProperty("beforeGoAhead");
   });
 
@@ -335,27 +320,18 @@ describe("Any machine (ADR 0039)", () => {
 });
 
 describe("the chip's words", () => {
-  const held = (waiting: number, offline = false, intents: HeldIntent[] = []) =>
+  const held = (offline = false) =>
     ({
       state: "held",
       machineId: "engine",
       machineName: "engine",
       machine: engine,
-      waiting,
-      intents,
       offline,
     }) as Extract<Placement, { state: "held" }>;
-  const intent = (action: HeldIntent["action"], targetId = "t1"): HeldIntent => ({
-    id: `i-${action}`,
-    action,
-    targetId,
-    requestedAt: "2026-11-29T10:00:00.000Z",
-  });
 
-  it("says where the task is, how many edits wait, and that a machine is offline", () => {
-    expect(heldLabel(held(0))).toBe("On engine");
-    expect(heldLabel(held(2))).toBe("On engine · 2 waiting");
-    expect(heldLabel(held(2, true))).toBe("engine · offline");
+  it("says where the task is, and that a machine is offline", () => {
+    expect(heldLabel(held())).toBe("On engine");
+    expect(heldLabel(held(true))).toBe("engine · offline");
   });
 
   it("says where a task that hasn't started will run, or where it is going, with a short text for a phone", () => {
@@ -366,77 +342,11 @@ describe("the chip's words", () => {
     expect(runOnChipText(here, null)).toEqual({ full: "Run on this machine", short: "Here" });
   });
 
-  it("counts an archive, delete or move waiting for the machine with the edits", () => {
-    expect(heldLabel(held(1, false, [intent("archive")]))).toBe("On engine · 2 waiting");
-    expect(placementTitle(held(0, false, [intent("archive")]))).toContain(
-      "Archive is waiting for it: done once engine gives the task back.",
+  it("says in the hover that the work goes to the machine and every change is made here", () => {
+    expect(placementTitle(held())).toBe(
+      "engine runs this task: its work goes there, and every change to it is made here.",
     );
-    expect(placementTitle(held(0, false, [intent("archive"), intent("move_project")]))).toContain(
-      "Archive and move to another project are waiting for it",
-    );
-  });
-
-  it("names a waiting action on the card and in the panel", () => {
-    const withIntents = (intents: HeldIntent[]) => ({ id: "t1", hold: { ...hold(0), intents } });
-    expect(intentBadge(withIntents([]))).toBeNull();
-    expect(intentBadge(withIntents([intent("archive")]))).toEqual({
-      label: "Archiving",
-      title: "Archived once engine gives it back",
-    });
-    expect(intentBadge(withIntents([intent("move_project")]))?.label).toBe("Moving");
-    expect(intentBadge(withIntents([intent("archive"), intent("delete")]))?.label).toBe("Deleting");
-    expect(intentBadge(withIntents([intent("archive", "epic")]))?.title).toBe(
-      "With its epic: archived once engine gives it back",
-    );
-    expect(intentText(intent("archive"), "t1")).toBe("Archive");
-    expect(intentText(intent("archive", "epic"), "t1")).toBe("Archive its epic");
-  });
-
-  it("names its project's archive or delete waiting for the task", () => {
-    const withIntents = (intents: HeldIntent[]) => ({ id: "t1", hold: { ...hold(0), intents } });
-    expect(intentBadge(withIntents([intent("archive_project")]))).toEqual({
-      label: "Archiving",
-      title: "Its project is archived once engine gives it back",
-    });
-    expect(intentBadge(withIntents([intent("archive"), intent("delete_project")]))?.label).toBe("Deleting");
-    expect(intentText(intent("delete_project"), "t1")).toBe("Delete its project");
-  });
-
-  it("shows an epic's action waiting for held tasks of it on the epic", () => {
-    const waiting = { action: "archive" as const, tasks: ["#3"], machines: ["engine"] };
-    expect(intentBadge({ id: "epic", hold: null, waitingOnHeld: [waiting] })).toEqual({
-      label: "Archiving",
-      title: "Archived once #3 is back from engine",
-    });
-    expect(waitingOnHeldText({ action: "delete", tasks: ["#3", "#E5"], machines: ["engine", "studio"] })).toBe(
-      "Deleted once #3 and #E5 are back from engine and studio",
-    );
-    expect(intentBadge({ id: "epic", hold: null })).toBeNull();
-  });
-
-  it("tells an archive or move that waits from one that happened", () => {
-    const detail = {
-      number: 239,
-      kind: "task" as const,
-      archivedAt: null,
-      projectId: "p1",
-      hold: hold(0),
-    };
-    expect(waitingAfterUpdate({ archived: true }, detail)).toMatchObject({
-      action: "archive",
-      title: "#239 is archived once engine gives it back",
-    });
-    expect(waitingAfterUpdate({ projectId: "p2" }, detail)).toMatchObject({ action: "move_project" });
-    expect(waitingAfterUpdate({ archived: true }, { ...detail, archivedAt: "2026-11-29T10:00:00.000Z" })).toBeNull();
-    expect(waitingAfterUpdate({ projectId: "p1" }, detail)).toBeNull();
-    expect(waitingAfterUpdate({ archived: true }, { ...detail, kind: "epic", hold: null })?.title).toBe(
-      "#239 is archived once its tasks are back from their machine",
-    );
-  });
-
-  it("explains the waiting edits in the hover", () => {
-    expect(placementTitle(held(1))).toContain("1 change made here is waiting for it");
-    expect(placementTitle(held(3))).toContain("3 changes made here are waiting for it");
+    expect(placementTitle(held(true))).toContain("Its work waits for it; the task is still changed here.");
     expect(placementTitle({ state: "here" })).toBeNull();
   });
 
@@ -451,7 +361,7 @@ describe("the chip's words", () => {
   });
 
   it("says whether a held task has started there", () => {
-    const at = (status: "backlog" | "planned" | "in_progress") => heldSinceText({ status }, held(0));
+    const at = (status: "backlog" | "planned" | "in_progress") => heldSinceText({ status }, held());
     expect(at("backlog")).toBe("Handed to engine, not started yet · stays there until it's pulled back or reassigned");
     expect(at("planned")).toBe(at("backlog"));
     expect(at("in_progress")).toBe(
@@ -467,11 +377,11 @@ describe("the chip's words", () => {
   });
 
   it("names the folder the task works in where it runs, once it is known", () => {
-    expect(withFolder("Held there.", held(0), "~/Projects/aboard")).toBe(
+    expect(withFolder("Held there.", held(), "~/Projects/aboard")).toBe(
       "Held there. Its folder there: ~/Projects/aboard.",
     );
     expect(withFolder("Runs here.", { state: "here" }, "/home/me/aboard")).toBe("Runs here. Folder: /home/me/aboard.");
-    expect(withFolder("Held there.", held(0), null)).toBe("Held there.");
+    expect(withFolder("Held there.", held(), null)).toBe("Held there.");
     // Back from its machine, it runs here again: the folder is this board's.
     expect(withFolder("Runs here.", { state: "ran", machineName: "engine", prefix: "E" }, "/home/me/aboard")).toBe(
       "Runs here. Folder: /home/me/aboard.",
@@ -592,7 +502,7 @@ describe("a machine that can't open CLI sessions", () => {
 });
 
 describe("reassigning a held task", () => {
-  const held = (status: "in_progress" | "done" = "in_progress") => ({ status, hold: hold(0) });
+  const held = (status: "in_progress" | "done" = "in_progress") => ({ status, hold: hold() });
   const laptop = machine("laptop");
   const box = machine("box");
 
@@ -610,7 +520,7 @@ describe("reassigning a held task", () => {
 
   it("says what happens to the old machine's work, whether it is there or not", () => {
     const placement = (connection: Machine["connection"]) =>
-      placementOf(task({ status: "in_progress", hold: hold(0) }), project, [machine("engine", connection)]) as Extract<
+      placementOf(task({ status: "in_progress", hold: hold() }), project, [machine("engine", connection)]) as Extract<
         Placement,
         { state: "held" }
       >;
@@ -621,7 +531,7 @@ describe("reassigning a held task", () => {
   });
 
   it("knows a machine the board gave up as disconnected", () => {
-    const gone = { ...hold(0), disconnectedAt: "2026-12-14T10:00:00.000Z" };
+    const gone = { ...hold(), disconnectedAt: "2026-12-14T10:00:00.000Z" };
     expect(placementOf(task({ status: "in_progress", hold: gone }), project, [studio])).toMatchObject({
       disconnected: true,
     });
@@ -635,8 +545,6 @@ describe("machineNumberParts", () => {
       machineId,
       machineName: machineId,
       machine: machines.find((m) => m.id === machineId),
-      waiting: 0,
-      intents: [],
       offline: false,
     }) as const;
 
@@ -674,8 +582,6 @@ describe("launchElsewhere", () => {
     machineId: "engine",
     machineName: "engine",
     machine: engine,
-    waiting: 0,
-    intents: [],
     offline: false,
   } as const;
 
@@ -731,8 +637,6 @@ describe("sessionMachine", () => {
         machineId: "studio",
         machineName: "studio",
         machine: studio,
-        waiting: 0,
-        intents: [],
         offline: true,
       }),
     ).toEqual({ machineId: "studio", machineName: "studio" });
@@ -761,8 +665,6 @@ describe("stripShowsMachine", () => {
       machineId: "e",
       machineName: "engine",
       machine: undefined,
-      waiting: 0,
-      intents: [],
       offline: false,
     } as const;
     expect(stripShowsMachine(held, false)).toBe(true);
@@ -1004,7 +906,7 @@ describe("the machine a cloud board's task needs", () => {
     expect(offer(stuck("review_failed"))).toBeNull();
     expect(offer(stuck("pr_conflict"), cloudProject, false)).toBeNull();
     expect(
-      offer({ ...stuck("pr_conflict"), hold: { machineId: "bridge", machineName: "bridge", since: "", waiting: 0 } }),
+      offer({ ...stuck("pr_conflict"), hold: { machineId: "bridge", machineName: "bridge", since: "" } }),
     ).toBeNull();
     expect(stuckPrHandOver(stuck("pr_conflict"), cloudProject, [away], true)).toBeNull();
   });
@@ -1029,7 +931,7 @@ describe("the machine a cloud board's task needs", () => {
   it("needs nothing once its machine is ready, before it is planned, once it started, or on a local board", () => {
     expect(need({ runOn: "bridge" })).toBeNull();
     expect(need({ status: "backlog" })).toBeNull();
-    expect(need({ status: "in_progress", hold: hold(0) })).toBeNull();
+    expect(need({ status: "in_progress", hold: hold() })).toBeNull();
     expect(need({}, cloudProject, fleet, false)).toBeNull();
     expect(need({}, { ...cloudProject, repository: null as unknown as string })).toBeNull();
   });
@@ -1066,7 +968,7 @@ describe("the machine a cloud board's task needs", () => {
     expect(option("engine", false)).toMatchObject({ detail: "Can't be reached", disabled: true });
     expect(canChooseRunOn(task(), cloudProject, [away], true)).toBe(true);
     // A move takes the machine now, so there it must be reachable.
-    const held = { hold: hold(0, "bridge") };
+    const held = { hold: hold("bridge") };
     const moves = moveOptions(held, "#4", cloudProject, fleet, undefined, undefined, true);
     expect(moves.find((o) => o.value === "engine")?.disabled).toBe(true);
   });
@@ -1102,54 +1004,10 @@ describe("on a board in the cloud", () => {
   });
 
   it("moves a session between machines only", () => {
-    const held = { hold: hold(0) };
+    const held = { hold: hold() };
     const values = (inCloud: boolean) =>
       moveOptions(held, "#4", cloudProject, machines, undefined, undefined, inCloud).map((o) => o.value);
     expect(values(false)).toEqual(["here", "engine", "studio"]);
     expect(values(true)).toEqual(["engine", "studio"]);
-  });
-});
-
-describe("waiting for a machine to let go", () => {
-  const away = { machineId: "engine", machineName: "engine", since: "2026-11-20T00:00:00.000Z" };
-  const prLink = (canMerge: boolean): TaskSummary["links"][number] => ({
-    id: "pr1",
-    taskId: "t",
-    label: null,
-    syncedAt: null,
-    createdAt: "",
-    kind: "pr",
-    url: "https://github.com/a/b/pull/1",
-    ref: { host: "github.com", repo: "a/b", number: 1 },
-    snapshot: {
-      state: "open",
-      title: "x",
-      checks: "passing",
-      reviewDecision: "approved",
-      mergeable: "mergeable",
-      headRef: null,
-      updatedAt: "2026-11-20T00:00:00.000Z",
-      canMerge,
-      mergeMethods: ["squash"],
-    },
-  });
-
-  it("says nothing with no machine to wait for", () => {
-    expect(lettingGoView({ status: "review", links: [prLink(true)] })).toBeNull();
-  });
-
-  it("offers Merge now only when the wait is all that stops the PR", () => {
-    const ready = lettingGoView({ status: "review", links: [prLink(true)], lettingGo: [away] });
-    expect(ready).toMatchObject({ title: "Waiting for engine to let go", mergeLinkId: "pr1" });
-    expect(ready?.detail).toContain("until engine reconnects and drops its copy");
-    expect(lettingGoView({ status: "review", links: [prLink(false)], lettingGo: [away] })?.mergeLinkId).toBeNull();
-    expect(lettingGoView({ status: "in_progress", links: [prLink(true)], lettingGo: [away] })?.mergeLinkId).toBeNull();
-  });
-
-  it("names every machine it waits for", () => {
-    const attic = { ...away, machineId: "attic", machineName: "attic" };
-    expect(lettingGoView({ status: "review", links: [], lettingGo: [away, attic] })).toMatchObject({
-      title: "Waiting for engine and attic to let go",
-    });
   });
 });

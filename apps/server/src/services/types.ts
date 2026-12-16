@@ -76,7 +76,6 @@ import type { HoldsService } from "./holds.ts";
 import type { DisconnectsService } from "./disconnects.ts";
 import type { MachinePicksService } from "./machinePicks.ts";
 import type { ReplacementsService } from "./replacements.ts";
-import type { HeldIntentsService } from "./heldIntents.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerSailService } from "./runnerSail.ts";
 import type { NotificationsService } from "./notifications.ts";
@@ -147,7 +146,6 @@ export interface Services {
   /** A new install in a wiped machine's place. */
   replacements: ReplacementsService;
   /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
-  heldIntents: HeldIntentsService;
   /** A runner's side: the working copies it holds and their change log. */
   workingCopies: WorkingCopiesService;
   /** A runner's Sail, as its board sends it (fleet.md#sail-on-the-machine). */
@@ -208,11 +206,7 @@ export interface ProjectsService {
    * than the one it was read from.
    */
   fillRepository(id: string, workspaceRoot: string, address: string): void;
-  /**
-   * `actor` is who asked, for the Logbook of held tasks an archive waits for (services/heldIntents.ts); the user when
-   * not given.
-   */
-  update(id: string, input: UpdateProjectInput, actor?: string): Project;
+  update(id: string, input: UpdateProjectInput): Project;
   /**
    * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws
    * VALIDATION for a machine the board doesn't have, and CONFLICT for one known not to have the project's folder.
@@ -245,11 +239,8 @@ export interface ProjectsService {
   ensureGeneral(): void;
   /** Sets lane order to the given id order. */
   reorder(ids: string[]): void;
-  /**
-   * Hard delete, cascading to tasks. On a board, one with tasks a machine holds waits for them instead (see `update`
-   * for `actor`).
-   */
-  delete(id: string, actor?: string): void;
+  /** Hard delete, cascading to tasks. */
+  delete(id: string): void;
 }
 
 export interface TaskQuery {

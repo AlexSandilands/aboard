@@ -102,15 +102,31 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const ours = await handOver(main, "For the home board");
     const theirs = await handOver(other, "For the side board");
 
-    // Each in the store of its own board, and in no other.
-    const first = storeOf(runner, null);
-    const sides = storeOf(runner, side);
-    expect(first.services.tasks.summary(ours.id).title).toBe("For the home board");
-    expect(sides.services.tasks.summary(theirs.id).title).toBe("For the side board");
-    expect(() => first.services.tasks.summary(theirs.id)).toThrow("not found");
-    expect(() => sides.services.tasks.summary(ours.id)).toThrow("not found");
-    // Both numbered the same way there, which only the store each is in tells apart.
+    // Each runs there for its own board alone, and nothing of either is kept there (ADR 0042).
+    expect(main.services.holds.get(ours.id)?.machineId).toBe(machine.id);
+    expect(other.services.holds.get(theirs.id)?.machineId).toBe(machine.id);
+    expect(main.services.holds.get(theirs.id)).toBeNull();
+    // Both numbered the same way, which only the board each is of tells apart.
     expect(ours.number).toBe(theirs.number);
+    const sides = await until(() => {
+      const found = storeOf(runner, side);
+      expect(found).toBeDefined();
+      return found;
+    });
+    const first = storeOf(runner, null);
+    for (const store of [first, sides]) {
+      for (const task of [ours, theirs]) expect(() => store.services.tasks.summary(task.id)).toThrow("not found");
+    }
+
+    // What each store says reaches its own board, and no other.
+    const say = (store: AppContext, title: string) =>
+      store.services.notifications.notify({ kind: "sail_failed", taskId: null, title, body: "", dedupeKey: title });
+    say(first, "Home board's run failed");
+    say(sides, "Side board's run failed");
+    const inbox = (ctx: AppContext) => ctx.services.notifications.list().items.map((n) => n.title);
+    for (const ctx of [main, other]) await ctx.integrations.fleetSync.pump(machine.id);
+    await until(() => expect(inbox(main)).toEqual(["Home board's run failed"]));
+    await until(() => expect(inbox(other)).toEqual(["Side board's run failed"]));
   });
 
   it("is removed from every board when one removes it, which gives its tasks back there too", async () => {
@@ -142,7 +158,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(server.boards!.readable().every((b) => b.ctx.services.fleet.list().length === 0)).toBe(true);
   });
 
-  it("takes a new install in a wiped machine's place on every board, each giving back what the old one held for it", async () => {
+  it("takes a new install in a wiped machine's place on every board, each keeping there what the old one held for it", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
     const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
@@ -173,9 +189,11 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const { instanceId } = main.services.fleet.get(fresh.machine.id);
 
     main.integrations.fleet.replace(old.machine.id, { id: fresh.machine.id, instanceId }, "user");
-    // The side board has the old record, now of the new install, and what the old install held for it came back.
+    // The side board has the old record, now of the new install, and what the old install held for it still runs there:
+    // the new install has the machine's id, and nothing of the task was kept on the old one (ADR 0042).
     expect(other.services.fleet.list().map((m) => [m.id, m.instanceId])).toEqual([[old.machine.id, instanceId]]);
-    expect(other.services.holds.forMachine(old.machine.id)).toEqual([]);
+    expect(other.services.holds.forMachine(old.machine.id)).toMatchObject([{ taskId: task.id }]);
+    expect(other.services.tasks.detail(task.id).events.map((e) => e.type)).toContain("machine_replaced");
     // It is called as the side board's, as it joined: the home board's calls name the home board's store.
     const list = new DatabaseSync(join((server.ctx.config as Config).homeDir, SERVER_DB_FILE), { readOnly: true });
     const row = list.prepare("SELECT known_as FROM machines WHERE id = ?").get(old.machine.id) as { known_as: string };
@@ -217,15 +235,12 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await expect(other.integrations.fleetSync.handOver(next.id, machine.id, "user")).rejects.toThrow(
       "doesn't work for this board",
     );
-    // What it holds stays its own until it gives it back, and still reaches the board.
+    // What it holds stays its own until it gives it back.
     expect(other.services.holds.get(held.id)?.machineId).toBe(machine.id);
-    storeOf(runner, side).services.tasks.update(held.id, { title: "Renamed there" }, "agent");
-    await other.integrations.fleetSync.pump(machine.id);
-    await until(() => expect(other.services.tasks.summary(held.id).title).toBe("Renamed there"));
 
     other.integrations.fleet.setForBoard(machine.id, side, { on: true });
     await other.integrations.fleetSync.handOver(next.id, machine.id, "user");
-    expect(storeOf(runner, side).services.tasks.summary(next.id).title).toBe("Not for it");
+    expect(other.services.holds.get(next.id)?.machineId).toBe(machine.id);
 
     // A board made since works with it from the start.
     const third = (await server.boards!.create({ name: "Third", color: 5 }, home)).id;
@@ -296,13 +311,13 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     };
     const held = await handOver(side, "Held there");
     const storeFolder = join((runner.ctx.config as Config).homeDir, "boards", side);
-    expect(existsSync(storeFolder)).toBe(true);
+    // Opened once the board reaches it there, not by the hand-over, which sends nothing (ADR 0042).
+    await until(() => expect(existsSync(storeFolder)).toBe(true));
 
     await server.boards!.archive(side);
     // Back on the board, and nothing of it left there.
     const archived = boardCtx(server, side);
     expect(archived.services.holds.get(held.id)).toBeNull();
-    expect(storeOf(runner, side).services.workingCopies.heldIds()).toEqual([]);
 
     await server.boards!.delete(side, "Side");
     await until(() => expect(existsSync(storeFolder)).toBe(false));

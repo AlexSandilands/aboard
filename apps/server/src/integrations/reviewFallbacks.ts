@@ -90,13 +90,8 @@ export function createReviewFallbacks(deps: {
    */
   worktreeOf?: (task: TaskSummary) => string | null;
   /**
-   * On a board: whether the machine holding a task reviews it there. A runner from before review rounds travelled
-   * doesn't, so its tasks keep the board's own watchdog. Unset, every machine does.
-   */
-  reviewsThere?: (machineId: string) => boolean;
-  /**
-   * On Cortex: runs the board review of a task that runs on a machine there, in its worktree (ADR 0042). The prompt and
-   * model are this server's; the machine's own CLI runs it.
+   * Runs the board review of a task that runs on a machine, in its worktree there (ADR 0042). The prompt and model are
+   * this server's; the machine's own CLI runs it.
    */
   reviewOn?: (machineId: string, task: TaskSummary, job: MachineReviewJob) => Promise<HeadlessReview>;
   now?: () => number;
@@ -265,8 +260,6 @@ export function createReviewFallbacks(deps: {
     if (task.status !== "review" || task.archivedAt || task.manual) return;
     // No agent is started on it, or sent back to it, before the owner has approved it: the round waits for that.
     if (isUnapproved(task)) return;
-    // A task a machine holds is reviewed there, where its change is: its rounds arrive with the machine's log.
-    if (task.hold && (deps.reviewsThere?.(task.hold.machineId) ?? true)) return;
     const thread = implementingThread(task);
     if (thread?.snapshot && BUSY.has(thread.snapshot.status)) return;
     const userAsked = round.openedBy === "user" && !round.nudgedAt;
@@ -316,9 +309,6 @@ export function createReviewFallbacks(deps: {
       // A board review interrupted by a restart left its round running; let the chain pick it up again.
       const s = deps.services();
       for (const round of s.reviews.roundsWithStatus("running")) {
-        // A held task's round is running on its machine, which is the one to say otherwise.
-        const hold = s.holds.get(round.taskId);
-        if (hold && (deps.reviewsThere?.(hold.machineId) ?? true)) continue;
         s.reviews.setRoundStatus(round.id, "pending", {
           actor: BOARD_REVIEWER,
           error: "The board restarted mid-review",

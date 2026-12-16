@@ -49,15 +49,15 @@ export function ReplaceMachineCallout({
       {started.length > 0 ? (
         <div className="flex flex-col gap-1">
           <p>
-            These were started. They go on here on a new branch from what was last pushed, with Sail off and a flag for
-            you. Work that was never pushed is lost.
+            These were started. They go on here from what was last pushed, with Sail off and a flag for you. Work that
+            was never pushed is lost.
           </p>
           <TaskNames tasks={started} />
         </div>
       ) : null}
       {planned.length > 0 ? (
         <div className="flex flex-col gap-1">
-          <p>These weren&apos;t. They come back to the board, set to run on {old.name}, with Sail off:</p>
+          <p>These weren&apos;t. They stay with this machine, with Sail off:</p>
           <TaskNames tasks={planned} />
         </div>
       ) : null}

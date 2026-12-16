@@ -1,13 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FleetResponse, LogbookEntry, Machine } from "@repo/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
-import { createGitFixture, git } from "../../test/gitRepo.ts";
-import { createWorktree } from "../../sail/worktrees.ts";
+import { createGitFixture } from "../../test/gitRepo.ts";
 import { defaultRunGit } from "../backup.ts";
 
 // A wiped machine's new install in its place (docs/features/fleet.md#replacing-a-machine), with real git: "engine" was
@@ -43,7 +42,7 @@ async function setup() {
     runner: quiet,
   });
   stops.push(pair.stop);
-  const { board, runner: engine, machine, sync, link, net } = pair;
+  const { board, runner: engine, machine, link } = pair;
   const { services } = board;
   const fresh = await pair.addRunner("engine 2", {
     worktreesDir: join(repo.root, "fresh-worktrees"),
@@ -68,32 +67,12 @@ async function setup() {
 
   const add = (title: string) => services.tasks.create({ projectId: project.id, title, plan: PLAN });
   const handOver = (id: string) => board.integrations.fleetSync.handOver(id, machine.id, "user");
-  /** A task an agent on engine is at work on, with one commit pushed and one that wasn't. */
+  /** A task at work on engine: the work came with it, so nothing of it is kept there but its worktree (ADR 0042). */
   const startOnEngine = async (title: string) => {
     const task = add(title);
     await handOver(task.id);
-    const worktree = await createWorktree(defaultRunGit, {
-      repo: engineRepo,
-      root: worktrees,
-      taskNumber: task.number,
-      runId: randomUUID(),
-    });
-    const commit = (file: string) => {
-      writeFileSync(join(worktree.path, file), "work\n");
-      git(worktree.path, "add", file);
-      git(worktree.path, "commit", "--quiet", "-m", file);
-      return git(worktree.path, "rev-parse", "HEAD");
-    };
-    const pushed = commit("pushed.txt");
-    git(worktree.path, "push", "--quiet", "origin", worktree.branch);
-    commit("never-pushed.txt");
-    const session = { harness: "claude-code" as const, sessionId: randomUUID(), cwd: worktree.path };
-    const there = { id: engine.instanceId, name: "engine" };
-    engine.services.links.add(task.id, { agentSession: { ...session, machine: there } }, "claude");
-    engine.services.tasks.move(task.id, { status: "in_progress" }, "claude");
-    await sync();
-    await board.integrations.fleetSync.readBranches(machine.id);
-    return { task, worktree, pushed, commit };
+    services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    return { task };
   };
   const wipe = async () => {
     await link(false);
@@ -116,45 +95,24 @@ async function setup() {
     return (await res.json()) as Machine;
   };
   const setUpOnFresh = () => fresh.app.services.workingCopies.setCheckout(copied, freshRepo);
-  /** What the board does each time it finds the machine connected. */
-  const reachFresh = async () => {
-    await board.integrations.fleet.check(machine.id);
-    await board.integrations.fleetSync.handOverReplaced(machine.id);
-  };
   const detail = (id: string) => services.tasks.detail(id);
-  /** Reaches the machine until the task is there: a pass that is on its way already takes another's place. */
-  const goesThere = (id: string) =>
-    vi.waitFor(
-      async () => {
-        await reachFresh();
-        expect(detail(id).hold?.machineId).toBe(machine.id);
-      },
-      { timeout: 10_000 },
-    );
   const card = async (id: string) =>
     ((await (await board.request("/api/fleet")).json()) as FleetResponse).machines.find((m) => m.id === id)!;
   return {
     board,
     services,
-    engine,
     machine,
     fresh,
-    repo,
     project,
     devices,
-    net,
-    link,
     add,
     handOver,
     startOnEngine,
-    sync,
     wipe,
     replaceWith,
     replace,
     refused,
     setUpOnFresh,
-    reachFresh,
-    goesThere,
     detail,
     card,
   };
@@ -220,7 +178,7 @@ describe("replacing a machine", () => {
     await t.replace();
   });
 
-  it("brings back what wasn't started, still set to run there", async () => {
+  it("keeps what wasn't started on the machine, still set to run there, with Sail off", async () => {
     const t = await setup();
     const task = t.add("Waiting");
     await t.handOver(task.id);
@@ -229,61 +187,39 @@ describe("replacing a machine", () => {
     t.services.tasks.update(task.id, { sail: true }, "user");
     await t.replace();
     const after = t.detail(task.id);
-    expect(after).toMatchObject({ hold: null, runOn: t.machine.id, status: "planned", sail: false, attention: [] });
+    // The new install has the machine's id: the task still runs there, and nothing of it was kept on the old one.
+    expect(after).toMatchObject({
+      hold: { machineId: t.machine.id },
+      runOn: t.machine.id,
+      status: "planned",
+      sail: false,
+      attention: [],
+    });
     expect(after.number).toBe(task.number);
-    expect(typed(after.events, "machine_replaced")).toEqual([
-      { machine: "engine", started: false, branch: null, sailOff: true },
-    ]);
-    // It isn't started work: it goes there when it is started, as any other does.
-    t.setUpOnFresh();
-    await t.reachFresh();
-    expect(t.detail(task.id).hold).toBeNull();
+    expect(typed(after.events, "machine_replaced")).toEqual([{ machine: "engine", started: false, sailOff: true }]);
   });
 
-  it("hands what was started to the new install once its project is set up there, on a fresh branch", async () => {
+  it("keeps what was started on the machine, flagged for the work the old install never pushed", async () => {
     const t = await setup();
-    const { task, worktree, pushed, commit } = await t.startOnEngine("Ship it");
+    const { task } = await t.startOnEngine("Ship it");
     await t.wipe();
     // Losing contact turned it off already; the user may have turned it on again since.
     t.services.tasks.update(task.id, { sail: true }, "user");
     await t.replace();
 
-    const waiting = t.detail(task.id);
-    expect(waiting).toMatchObject({ hold: null, runOn: t.machine.id, status: "in_progress", sail: false });
-    expect(waiting.attention).toMatchObject([{ kind: "agent_request" }]);
-    expect(waiting.attentionRequest?.message).toContain("never pushed is gone");
-    expect(waiting.attentionRequest?.message).toContain(worktree.branch);
-    expect(typed(waiting.events, "machine_replaced")).toEqual([
-      { machine: "engine", started: true, branch: worktree.branch, sailOff: true },
-    ]);
-
-    // Not set up there yet: it waits on the board, and says so by staying set to run there.
-    await t.reachFresh();
-    expect(t.detail(task.id).hold).toBeNull();
-
-    t.setUpOnFresh();
-    await t.reachFresh();
-    await vi.waitFor(() => expect(t.detail(task.id).hold?.machineId).toBe(t.machine.id), { timeout: 20_000 });
-    await t.board.integrations.fleetSync.pump(t.machine.id);
     const after = t.detail(task.id);
-    const branch = after.workingBranch!;
-    expect(branch).toMatchObject({ from: worktree.branch, base: pushed, retired: [worktree.branch] });
-    expect(branch.name).not.toBe(worktree.branch);
-    expect(git(t.repo.origin, "rev-parse", `refs/heads/${branch.name}`)).toBe(pushed);
-    expect(after).toMatchObject({ sail: false, status: "in_progress" });
+    expect(after).toMatchObject({
+      hold: { machineId: t.machine.id },
+      runOn: t.machine.id,
+      status: "in_progress",
+      sail: false,
+    });
+    expect(after.attention).toMatchObject([{ kind: "agent_request" }]);
     expect(after.attentionRequest?.message).toContain("never pushed is gone");
+    expect(typed(after.events, "machine_replaced")).toEqual([{ machine: "engine", started: true, sailOff: true }]);
     // Nothing was started on it.
     expect(t.fresh.app.services.sail.runsForTask(task.id, 10)).toEqual([]);
-    expect(after.links.filter((l) => l.kind === "agent_session" || l.kind === "t3_thread")).toHaveLength(1);
-
-    // The old install, still going somewhere, can only push to its own branch, and tells the board nothing.
-    const late = commit("late.txt");
-    git(worktree.path, "push", "--quiet", "origin", worktree.branch);
-    t.engine.services.tasks.addNote(task.id, "Still here", "claude");
-    await t.link(true);
-    await t.board.integrations.fleetSync.pump(t.machine.id);
-    expect(git(t.repo.origin, "rev-parse", `refs/heads/${branch.name}`)).not.toBe(late);
-    expect(JSON.stringify(t.detail(task.id).events)).not.toContain("Still here");
+    // The old install, still going somewhere, can't reach the board any more.
     expect(t.services.devices.active(t.devices.engine)).toBe(false);
   });
 
@@ -304,11 +240,7 @@ describe("replacing a machine", () => {
     await t.replace();
     const ended = t.services.sail.runsForTask(task.id, 10).find((r) => r.machine?.id === t.machine.id);
     expect(ended).toMatchObject({ status: "failed", error: expect.stringContaining("replaced by a new install") });
-    expect(t.services.holds.position(t.machine.id)).toMatchObject({
-      epoch: position.epoch,
-      appliedLogId: position.appliedLogId,
-      prefix: t.machine.prefix,
-    });
+    expect(t.services.holds.position(t.machine.id)).toEqual(position);
   });
 
   it("changes nothing at a second click", async () => {
@@ -323,84 +255,5 @@ describe("replacing a machine", () => {
     expect(t.detail(task.id).events).toHaveLength(events);
     expect(t.detail(task.id).attentionRequest).toBeNull();
     expect(t.services.devices.active(t.devices.fresh)).toBe(true);
-  });
-
-  it("leaves a waiting task the user put back alone, and still forks whenever it is next handed over", async () => {
-    const t = await setup();
-    const { task, worktree } = await t.startOnEngine("Ship it");
-    await t.wipe();
-    await t.replace();
-    expect(t.services.holds.replaced(task.id)).toMatchObject({ branch: worktree.branch, handOver: true });
-    // Put back and chosen here instead: the new install leaves it alone, though its project is set up there now.
-    t.services.tasks.move(task.id, { status: "planned" }, "user");
-    t.services.tasks.setRunOn(task.id, null, "user");
-    t.setUpOnFresh();
-    await t.reachFresh();
-    expect(t.detail(task.id).hold).toBeNull();
-    await t.board.integrations.fleetSync.handOver(task.id, t.machine.id, "user");
-    expect(t.detail(task.id).workingBranch?.from).toBe(worktree.branch);
-    expect(t.services.holds.replaced(task.id)).toBeNull();
-  });
-
-  it("forks a task taken back from the old install by force before it was replaced, when it is next handed over", async () => {
-    const t = await setup();
-    const { task, worktree } = await t.startOnEngine("Ship it");
-    await t.wipe();
-    await t.board.integrations.fleetSync.release(task.id, { force: true }, "user");
-    await t.replace();
-    expect(t.services.holds.replaced(task.id)).toMatchObject({ branch: worktree.branch, handOver: false });
-    t.setUpOnFresh();
-    await t.reachFresh();
-    expect(t.detail(task.id).hold).toBeNull();
-    await t.board.integrations.fleetSync.handOver(task.id, t.machine.id, "user");
-    expect(t.detail(task.id).workingBranch?.from).toBe(worktree.branch);
-  });
-
-  it.each(["planned", "done"] as const)("still forks a task that was pushed and then %s there", async (status) => {
-    const t = await setup();
-    const { task, worktree } = await t.startOnEngine("Ship it");
-    t.engine.services.tasks.move(task.id, { status }, "claude");
-    await t.sync();
-    expect(t.detail(task.id)).toMatchObject({ status, hold: { machineId: t.machine.id } });
-    await t.wipe();
-    await t.replace();
-    expect(t.services.holds.replaced(task.id)).toMatchObject({ branch: worktree.branch, handOver: false });
-    if (status === "done") t.services.tasks.move(task.id, { status: "in_progress" }, "user");
-    t.setUpOnFresh();
-    await t.reachFresh();
-    expect(t.detail(task.id).hold).toBeNull();
-    await t.board.integrations.fleetSync.handOver(task.id, t.machine.id, "user");
-    expect(t.detail(task.id).workingBranch?.from).toBe(worktree.branch);
-  });
-
-  it("passes over a waiting task in the trash, which goes there once it is restored", async () => {
-    const t = await setup();
-    const { task: trashed } = await t.startOnEngine("Trashed");
-    const { task: other } = await t.startOnEngine("Ship it");
-    await t.wipe();
-    await t.replace();
-    t.services.tasks.delete([trashed.id], {}, "user");
-    t.setUpOnFresh();
-    await t.goesThere(other.id);
-    expect(t.services.holds.replaced(trashed.id)).toMatchObject({ handOver: true });
-    t.services.tasks.restore([trashed.id], "user");
-    await t.goesThere(trashed.id);
-  });
-
-  it("leaves a waiting task here while an agent on the board's computer works on it", async () => {
-    const t = await setup();
-    const { task } = await t.startOnEngine("Gone on with here");
-    const { task: other } = await t.startOnEngine("Ship it");
-    await t.wipe();
-    await t.replace();
-    const agentSession = { harness: "claude-code" as const, sessionId: randomUUID(), cwd: "/work/app" };
-    const own = t.services.links.add(task.id, { agentSession }, "claude");
-    t.services.links.setSnapshot(own.id, { status: "busy", inApp: false });
-    t.setUpOnFresh();
-    // The one after it goes, so the pass has been at both.
-    await t.goesThere(other.id);
-    expect(t.detail(task.id).hold).toBeNull();
-    t.services.links.setSnapshot(own.id, { status: "idle", inApp: false });
-    await t.goesThere(task.id);
   });
 });

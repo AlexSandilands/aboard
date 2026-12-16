@@ -159,30 +159,18 @@ export function createRunnerInteractive(deps: {
           l.ref.harness === harness &&
           l.ref.sessionId.toLowerCase() === sessionId.toLowerCase(),
       );
-  /** The task, checked to be one this machine holds: anything else is the board's to act on. */
-  const held = (taskId: string) => {
-    const s = deps.services();
-    if (s.workingCopies.role(taskId) !== "held") {
-      let label = "That task";
-      try {
-        label = taskLabel(s.tasks.summary(taskId));
-      } catch {
-        // Not a task this machine has at all.
-      }
-      throw new AppError("CONFLICT", `${label} isn't held by this machine`);
-    }
-    return s.tasks.summary(taskId);
+  /**
+   * The task a request is for, as it came with it: this machine keeps no copy of the board's tasks (ADR 0042), so a
+   * request without it is from a board too old to send it.
+   */
+  const taskFor = (carried: CarriedTask | undefined): TaskSummary => {
+    if (!carried) throw new AppError("CONFLICT", "The request came without its task; update the board");
+    return deps.services().workingCopies.carried(carried);
   };
 
-  /** The task a request is for: the one it carries, else this machine's copy, which it must hold. */
-  const taskFor = (taskId: string, carried: CarriedTask | undefined): TaskSummary =>
-    carried ? deps.services().workingCopies.carried(carried) : held(taskId);
-
-  /** One of the task's links, from what Cortex sent of it or from this machine's copy. */
-  const linkOf = (taskId: string, linkId: string, carried: CarriedTask | undefined): TaskLink | null => {
-    if (carried) return carried.task.links.find((l) => l.id === linkId) ?? null;
-    const link = deps.services().links.get(linkId);
-    return link.taskId === taskId ? link : null;
+  /** One of the task's links, from what the board sent of it. */
+  const linkOf = (linkId: string, carried: CarriedTask | undefined): TaskLink | null => {
+    return carried?.task.links.find((l) => l.id === linkId) ?? null;
   };
 
   const detachedHost = (): DetachedHost => {
@@ -223,10 +211,9 @@ export function createRunnerInteractive(deps: {
           ...(request.choice ? { choice: request.choice } : {}),
         });
       }
-      const task = taskFor(request.taskId, request.carried);
+      const task = taskFor(request.carried);
       switch (request.op) {
         case "options":
-          if (!request.carried) return deps.t3.launchOptions(request.taskId, request.choice);
           return deps.t3.projectLaunchOptions(task.projectId, {
             task: { labels: task.labels, suggestedModel: task.suggestedModel },
             ...(request.choice ? { choice: request.choice } : {}),
@@ -239,9 +226,8 @@ export function createRunnerInteractive(deps: {
             const root = deps.services().projects.get(task.projectId).workspaceRoot;
             if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
           }
-          // A Cortex's task: the thread goes back, and Cortex links it.
-          if (request.carried) return deps.t3.startCarriedThread(task, request.input);
-          return deps.t3.startThread(request.taskId, request.input, request.actor);
+          // The thread goes back, and the board links it.
+          return deps.t3.startCarriedThread(task, request.input);
         }
         case "launch": {
           const { workspace, ...input } = request.input;
@@ -250,11 +236,10 @@ export function createRunnerInteractive(deps: {
           }
           // The board built the choice from its own settings and the hand-off; this machine only carries it out.
           const launch = { ...input, ...(workspace ? { workspace } : {}) };
-          if (request.carried) return deps.t3.launchCarriedThread(task, launch);
-          return deps.t3.launchTaskThread(request.taskId, launch, request.actor);
+          return deps.t3.launchCarriedThread(task, launch);
         }
         case "message": {
-          const link = linkOf(request.taskId, request.linkId, request.carried);
+          const link = linkOf(request.linkId, request.carried);
           if (link?.kind !== "t3_thread") {
             throw new AppError("NOT_FOUND", "That thread isn't linked to this task");
           }
@@ -286,7 +271,7 @@ export function createRunnerInteractive(deps: {
 
     async session(raw) {
       const request = MachineSessionRequest.parse(raw);
-      const task = taskFor(request.taskId, request.carried);
+      const task = taskFor(request.carried);
       const s = deps.services();
       const { start } = request;
       if (start && !request.tmux) throw new AppError("VALIDATION", "A session started here needs its tmux session");
@@ -317,9 +302,8 @@ export function createRunnerInteractive(deps: {
           throw new AppError("VALIDATION", `Couldn't make the worktree on ${deps.machine().name}: ${messageOf(error)}`);
         }
       }
-      // Linked here, on this machine's copy, so the link says where the session's files are; the board gets it
-      // through the change log. A Cortex's task has no copy here: the session goes back, and Cortex links it. A CLI that
-      // picks its own id links itself, as on a board.
+      // The task has no copy here: the session goes back, and the board links it. A CLI that picks its own id links
+      // itself, as on a board.
       const session: AgentSessionRef | null = request.sessionId
         ? {
             harness: request.harness,
@@ -329,10 +313,6 @@ export function createRunnerInteractive(deps: {
             ...(request.tmux ? { tmux: request.tmux } : {}),
           }
         : null;
-      const linkId =
-        session && !request.carried
-          ? s.links.add(task.id, { agentSession: session, label: request.label }, request.actor).id
-          : null;
       if (!request.sessionId && request.tmux) {
         awaiting.set(request.tmux, {
           tmux: request.tmux,
@@ -367,14 +347,13 @@ export function createRunnerInteractive(deps: {
             }),
           });
         } catch (error) {
-          // Nothing runs, so nothing is linked: the worktree stays, for a second try to find.
-          if (linkId) s.links.remove(linkId, request.actor);
+          // Nothing runs: the worktree stays, for a second try to find.
           awaiting.delete(request.tmux);
           throw error;
         }
         logInfo(console, "sessions", `started ${request.harness} for ${taskLabel(task)} in tmux ${request.tmux}`);
       }
-      return { cwd, branch, linkId, ...(request.carried ? { session } : {}) };
+      return { cwd, branch, linkId: null, session };
     },
 
     async detached(raw) {
@@ -397,8 +376,8 @@ export function createRunnerInteractive(deps: {
           clis: cliStatuses(host, found),
         };
       }
-      taskFor(request.taskId, request.carried);
-      const link = linkOf(request.taskId, request.linkId, request.carried);
+      taskFor(request.carried);
+      const link = linkOf(request.linkId, request.carried);
       if (link?.kind !== "agent_session") {
         throw new AppError("NOT_FOUND", "That session isn't linked to this task");
       }

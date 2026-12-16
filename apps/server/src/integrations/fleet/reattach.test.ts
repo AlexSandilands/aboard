@@ -16,20 +16,25 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-/** A board with a task a machine holds, in Planned on both. */
+const REMOTE = "git@github.com:acme/app.git";
+
+/** A board with a task in Planned that a machine holds, its project set up on the machine. */
 async function setup() {
-  const pair = await createBoardAndRunner();
+  const pair = await createBoardAndRunner({ remotes: { "/work/app": REMOTE } });
   stops.push(pair.stop);
-  const { board, runner, machine, sync } = pair;
+  const { board, runner, machine, setUpFor } = pair;
   const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
+  const copied = { id: project.id, title: "App", remote: "github.com/acme/app", remoteUrl: REMOTE };
+  await setUpFor(copied);
   const task = board.services.tasks.create({
     projectId: project.id,
     title: "Ship the thing",
     plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
   });
+  board.services.tasks.move(task.id, { status: "planned" }, "user");
   await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-  runner.services.tasks.move(task.id, { status: "planned" }, "user");
-  await sync();
+  /** What the agent on the machine does with the task: the machine keeps no copy, so it is the board's (ADR 0042). */
+  const agentMoves = () => board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
 
   /** A run of the board's that was going on the machine when the board stopped. */
   const going = (automation = SAIL_START_PLANNED, key = `start:${task.id}`): SailRun => {
@@ -40,8 +45,9 @@ async function setup() {
     })!;
     return board.services.sail.start(run.id);
   };
-  /** The machine's record of a run the board sent it (`adopt`), as its job keeps it. */
-  const adopted = (run: SailRun) => runner.services.sail.adopt(run, runner.services.tasks.summary(task.id).projectId);
+  /** The machine's record of a run the board sent it (`adopt`), as its job keeps it: in its project, with no task. */
+  const adopted = (run: SailRun) =>
+    runner.services.sail.adopt({ ...run, taskId: null }, runner.services.workingCopies.projectFor(copied)!.id);
   /** A job for the run, still going in the machine's memory, that the test ends. */
   const job = async (run: SailRun) => {
     let end!: (result: unknown) => void;
@@ -72,7 +78,7 @@ async function setup() {
     return { recovered, done: board.integrations.reattach(recovered.reattach) };
   };
   const runOf = (id: string) => board.services.sail.runsForTask(task.id, 50).find((r) => r.id === id)!;
-  return { ...pair, project, task, going, adopted, job, restart, runOf };
+  return { ...pair, project, task, going, adopted, job, restart, runOf, agentMoves };
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
@@ -116,15 +122,15 @@ describe("a board restart while a machine works on a run", () => {
   });
 
   it("reads a job still going to its end, with everything it recorded, and judges it once the log is read", async () => {
-    const { board, runner, net, task, going, job, restart, runOf } = await setup();
+    const { board, net, task, agentMoves, going, job, restart, runOf } = await setup();
     const run = going();
     const work = await job(run);
     work.update({ sessionId: "11111111-1111-4111-8111-111111111111", runner: "headless" });
 
     const { done } = restart();
     await tick();
-    // The agent moves the task on the machine and ends; the board learns of the move only through the log.
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    // The agent moves the task and ends: the run is judged by what it did.
+    agentMoves();
     work.end({ runner: "headless", costUsd: 0.7, result: "Done", detail: "Model: haiku" });
     await done;
 
@@ -177,7 +183,7 @@ describe("a board restart while a machine works on a run", () => {
   });
 
   it("re-attaches again after a second restart while it was re-attaching", async () => {
-    const { runner, task, going, job, restart, runOf } = await setup();
+    const { agentMoves, going, job, restart, runOf } = await setup();
     const run = going();
     const work = await job(run);
     void restart().done;
@@ -185,7 +191,7 @@ describe("a board restart while a machine works on a run", () => {
     // The board stops again before the job ends: the run is still going, and is re-attached to again.
     const again = restart();
     expect(again.recovered.reattach.map((r) => r.run.id)).toEqual([run.id]);
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    agentMoves();
     work.end({ runner: "headless", result: "Done" });
     await again.done;
     expect(runOf(run.id)).toMatchObject({ status: "succeeded" });
@@ -194,20 +200,20 @@ describe("a board restart while a machine works on a run", () => {
 
 describe("a job the machine no longer has in memory", () => {
   it("is answered from the machine's record of a run that finished", async () => {
-    const { runner, task, going, adopted, restart, runOf } = await setup();
+    const { runner, agentMoves, going, adopted, restart, runOf } = await setup();
     const run = going();
     adopted(run);
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    agentMoves();
     runner.services.sail.settle(run.id, "succeeded", { costUsd: 0.4, runner: "headless", detail: "Model: haiku" });
     await restart().done;
     expect(runOf(run.id)).toMatchObject({ status: "succeeded", costUsd: 0.4, detail: "Model: haiku" });
   });
 
   it("keeps the flag the machine's runner raised while the run went on (a replaced push guard)", async () => {
-    const { runner, task, going, adopted, restart, runOf } = await setup();
+    const { runner, agentMoves, going, adopted, restart, runOf } = await setup();
     const run = going();
     adopted(run);
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    agentMoves();
     runner.services.sail.update(run.id, { needsAttention: true });
     runner.services.sail.settle(run.id, "succeeded", { runner: "headless" });
     await restart().done;
@@ -439,14 +445,14 @@ describe("a run failed because its machine couldn't be reached", () => {
   }
 
   it("is corrected quietly once the machine is back: real outcome, no flag, its inbox entry read", async () => {
-    const { board, runner, task, machine, net, given, reconnect, runOf } = await lost();
+    const { board, agentMoves, task, machine, net, given, reconnect, runOf } = await lost();
     const { run, work } = await given();
     expect(runOf(run.id)).toMatchObject({ status: "failed", needsAttention: true });
     const inbox = () => board.services.notifications.list().items.filter((n) => n.kind === "sail_failed");
     expect(inbox()).toMatchObject([{ readAt: null }]);
 
     // Meanwhile the agent there moved the task and finished.
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    agentMoves();
     work.end({ runner: "headless", costUsd: 0.6, result: "Done" });
     await reconnect();
 
@@ -472,9 +478,9 @@ describe("a run failed because its machine couldn't be reached", () => {
   });
 
   it("is corrected though the link never seemed to drop: every check that finds the machine looks", async () => {
-    const { board, runner, task, machine, given, runOf } = await lost();
+    const { board, agentMoves, machine, given, runOf } = await lost();
     const { run, work } = await given();
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    agentMoves();
     work.end({ runner: "headless", result: "Done" });
     await board.integrations.fleet.check(machine.id);
     await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded", needsAttention: false }));
@@ -505,9 +511,9 @@ describe("a run failed because its machine couldn't be reached", () => {
   });
 
   it("keeps the mark when the machine answers with something other than the job, and tries again", async () => {
-    const { board, runner, task, machine, net, given, reconnect, runOf } = await lost();
+    const { board, agentMoves, machine, net, given, reconnect, runOf } = await lost();
     const { run, work } = await given();
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    agentMoves();
     work.end({ runner: "headless", result: "Done" });
     let refused = 0;
     let refusing = true;
@@ -543,7 +549,7 @@ describe("a run failed because its machine couldn't be reached", () => {
 
   it("lifts the auto-pause its own failure caused", async () => {
     const ctx = await lost();
-    const { board, runner, task, project, given, reconnect, runOf } = ctx;
+    const { board, agentMoves, project, given, reconnect, runOf } = ctx;
     failHere(ctx, "one");
     failHere(ctx, "two");
     // The third failure in a row pauses Start planned in the project.
@@ -551,7 +557,7 @@ describe("a run failed because its machine couldn't be reached", () => {
     const paused = () => board.services.sail.isAutoPaused(SAIL_START_PLANNED, project.id);
     expect(paused()).toBe(true);
 
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    agentMoves();
     work.end({ runner: "headless", result: "Done" });
     await reconnect();
     await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
@@ -563,14 +569,14 @@ describe("a run failed because its machine couldn't be reached", () => {
 
   it("leaves a pause another failure caused", async () => {
     const ctx = await lost();
-    const { board, runner, task, project, given, reconnect, runOf } = ctx;
+    const { board, agentMoves, project, given, reconnect, runOf } = ctx;
     const { run, work } = await given();
     failHere(ctx, "one");
     failHere(ctx, "two");
     const paused = () => board.services.sail.isAutoPaused(SAIL_START_PLANNED, project.id);
     expect(paused()).toBe(true);
 
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    agentMoves();
     work.end({ runner: "headless", result: "Done" });
     await reconnect();
     await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));

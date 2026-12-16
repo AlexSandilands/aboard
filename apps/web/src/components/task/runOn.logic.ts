@@ -9,16 +9,11 @@ import {
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
-  lettingGoText,
-  prMergeAction,
   resolveRunOn,
   runOnLocked,
-  taskLabel,
   taskNumberText,
-  type HeldIntent,
   type Machine,
   type MachinePick,
-  type WaitingOnHeld,
   type MachineOption,
   type MachineWait,
   type ProviderId,
@@ -28,7 +23,6 @@ import {
   type SessionLaunchOptions,
   type T3LaunchOptions,
   type TaskBranch,
-  type TaskLettingGo,
   type RunOnSource,
   type TaskSummary,
 } from "@repo/contracts";
@@ -95,9 +89,6 @@ export type Placement =
       machineId: string;
       machineName: string;
       machine: MachineLike | undefined;
-      waiting: number;
-      /** Archive, delete or move asked here, done once the machine gives the task back. */
-      intents: readonly HeldIntent[];
       offline: boolean;
       /** The board gave the machine up as disconnected, and turned Sail off for the task (fleet.md#disconnected-machines). */
       disconnected?: boolean;
@@ -122,8 +113,6 @@ export function placementOf(
       machineId: task.hold.machineId,
       machineName: machine?.name ?? task.hold.machineName,
       machine,
-      waiting: task.hold.waiting,
-      intents: task.hold.intents ?? [],
       offline: machine ? machineOffline(machine) : false,
       ...(task.hold.disconnectedAt ? { disconnected: true } : {}),
       ...(task.machinePick?.machineId === task.hold.machineId
@@ -604,101 +593,7 @@ export function heldSinceText(
 
 /** The chip once a machine holds the task. */
 export function heldLabel(placement: Extract<Placement, { state: "held" }>): string {
-  if (placement.offline) return `${placement.machineName} · offline`;
-  const waiting = placement.waiting + placement.intents.length;
-  return waiting > 0 ? `On ${placement.machineName} · ${waiting} waiting` : `On ${placement.machineName}`;
-}
-
-/** What an action waiting for the machine is, as a verb: "archive", "move to another project", "delete". */
-const INTENT_TEXT: Record<HeldIntent["action"], string> = {
-  archive: "archive",
-  delete: "delete",
-  move_project: "move to another project",
-  archive_project: "archive its project",
-  delete_project: "delete its project",
-};
-
-/** "Archive", or "Archive its epic" when the epic's archive waits for this task. */
-export function intentText(intent: HeldIntent, taskId: string): string {
-  const text = INTENT_TEXT[intent.action] + (intent.targetId === taskId ? "" : " its epic");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/**
- * What an update asked of a held task (or an epic with held tasks) that waits for the machine instead of happening now:
- * the archive or move the response doesn't show yet. Null when it happened, or wasn't asked.
- */
-export function waitingAfterUpdate(
-  input: { archived?: boolean; projectId?: string },
-  detail: Pick<TaskSummary, "number" | "numberPrefix" | "kind" | "archivedAt" | "projectId" | "hold">,
-): { action: "archive" | "move_project"; title: string; description: string } | null {
-  const label = taskLabel(detail);
-  const who = detail.hold ? detail.hold.machineName : null;
-  const once = who ? `once ${who} gives it back` : "once its tasks are back from their machine";
-  if (input.archived === true && detail.archivedAt === null) {
-    return {
-      action: "archive",
-      title: `${label} is archived ${once}`,
-      description: "It stays on the board until then.",
-    };
-  }
-  if (input.projectId !== undefined && input.projectId !== detail.projectId) {
-    return {
-      action: "move_project",
-      title: `${label} moves ${once}`,
-      description: "It stays in this project until then.",
-    };
-  }
-  return null;
-}
-
-const INTENT_LABEL: Record<HeldIntent["action"], string> = {
-  delete: "Deleting",
-  archive: "Archiving",
-  move_project: "Moving",
-  delete_project: "Deleting",
-  archive_project: "Archiving",
-};
-
-/** "Archived once #3 is back from engine": an epic's action waiting for held tasks of it. */
-export function waitingOnHeldText(waiting: WaitingOnHeld): string {
-  const done = {
-    archive: "Archived",
-    delete: "Deleted",
-    move_project: "Moves to another project",
-    archive_project: "Its project is archived",
-    delete_project: "Its project is deleted",
-  }[waiting.action];
-  const which = listText(waiting.tasks);
-  const from = waiting.machines.length > 0 ? ` from ${listText(waiting.machines)}` : "";
-  return `${done} once ${which} ${waiting.tasks.length === 1 ? "is" : "are"} back${from}`;
-}
-
-/**
- * The card's badge while an action waits for the machine: "Archiving", "Moving" or "Deleting", with its hover text;
- * null with none.
- */
-export function intentBadge(
-  task: Pick<TaskSummary, "id" | "hold" | "waitingOnHeld">,
-): { label: string; title: string } | null {
-  const intents = task.hold?.intents ?? [];
-  // A delete outranks the rest: the task is going either way.
-  const intent = intents.find((i) => i.action === "delete" || i.action === "delete_project") ?? intents[0];
-  if (!intent || !task.hold) {
-    // An epic, which no machine holds, waiting for tasks of it that one does.
-    const waiting = task.waitingOnHeld?.find((w) => w.action === "delete") ?? task.waitingOnHeld?.[0];
-    return waiting ? { label: INTENT_LABEL[waiting.action], title: waitingOnHeldText(waiting) } : null;
-  }
-  const once = `once ${task.hold.machineName} gives it back`;
-  const epic = intent.targetId === task.id ? "" : "With its epic: ";
-  const what = {
-    delete: { label: "Deleting", title: `${epic}deleted ${once}` },
-    archive: { label: "Archiving", title: `${epic}archived ${once}` },
-    move_project: { label: "Moving", title: `${epic}moves to another project ${once}` },
-    delete_project: { label: "Deleting", title: `its project is deleted ${once}` },
-    archive_project: { label: "Archiving", title: `its project is archived ${once}` },
-  }[intent.action];
-  return { label: what.label, title: what.title.charAt(0).toUpperCase() + what.title.slice(1) };
+  return placement.offline ? `${placement.machineName} · offline` : `On ${placement.machineName}`;
 }
 
 /** The panel's line once the task is back from its machine. */
@@ -738,19 +633,10 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
     case "held": {
       const name = placement.machineName;
       const head = placement.offline
-        ? `${name} holds this task but ${sinceText(placement.machine?.lastSeenAt ?? null, now)}. Its agent carries on there; what you change here waits for it.`
-        : `${name} holds this task and orders its changes; what you change here goes through it.`;
-      const edits =
-        placement.waiting === 0
-          ? ""
-          : ` ${placement.waiting === 1 ? "1 change made here is" : `${placement.waiting} changes made here are`} waiting for it: shown already, applied once it can be reached.`;
-      const actions = [...new Set(placement.intents.map((i) => INTENT_TEXT[i.action]))];
-      const intents =
-        actions.length === 0
-          ? ""
-          : ` ${capitalized(listText(actions))} ${actions.length === 1 ? "is" : "are"} waiting for it: done once ${name} gives the task back.`;
+        ? `${name} runs this task but ${sinceText(placement.machine?.lastSeenAt ?? null, now)}. Its work waits for it; the task is still changed here.`
+        : `${name} runs this task: its work goes there, and every change to it is made here.`;
       const picked = placement.pickedWhy ? ` The board picked it on Any machine: ${placement.pickedWhy}.` : "";
-      return `${head}${picked}${edits}${intents}`;
+      return `${head}${picked}`;
     }
   }
 }
@@ -1102,34 +988,6 @@ export const MACHINE_LIMIT_MAX = 10;
 /** "a", "a and b", "a, b and c". */
 export const listText = (items: readonly string[]) =>
   items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-
-/**
- * A task taken back by force from a machine that was away, while the board waits for that machine to let go of its
- * copy (fleet.md#taking-a-task-back). `mergeLinkId`: the PR Merge now merges, when the wait is all that stops it.
- */
-export interface LettingGoView {
-  title: string;
-  detail: string;
-  machines: readonly TaskLettingGo[];
-  mergeLinkId: string | null;
-}
-
-export function lettingGoView(task: Pick<TaskSummary, "status" | "links" | "lettingGo">): LettingGoView | null {
-  const machines = task.lettingGo ?? [];
-  if (machines.length === 0) return null;
-  const mergeable = task.links.find((l) => l.kind === "pr" && prMergeAction(task.status, l.snapshot) === "merge");
-  const one = machines.length === 1;
-  const who = one ? machines[0]!.machineName : "they";
-  return {
-    title: lettingGoText(machines),
-    detail:
-      `The task was taken back while ${one ? `${who} was` : "they were"} away. Sail leaves it alone until ` +
-      `${who} ${one ? "reconnects and drops its" : "reconnect and drop their"} copy: an agent there may still be working on it.` +
-      (mergeable ? " That's all that stops the pull request merging." : ""),
-    machines,
-    mergeLinkId: mergeable?.id ?? null,
-  };
-}
 
 /** The PR flags a machine can fix and a cloud server can't. */
 const STUCK_PR_FLAGS: ReadonlySet<string> = new Set(["pr_conflict", "pr_checks_failing"]);

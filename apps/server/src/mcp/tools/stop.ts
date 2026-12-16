@@ -47,9 +47,7 @@ export const registerStopTools: ToolRegistrar = (server, { services, ctx, actor 
             isError: true,
           };
         }
-        const where = hold.branch
-          ? `Its work stays on ${machine}, on the branch ${hold.branch}, uncommitted changes included.`
-          : `Its work stays on ${machine}, in the worktrees made for it, uncommitted changes included.`;
+        const where = `Its work stays on ${machine}, in the worktrees made for it, uncommitted changes included.`;
         const lines = [
           stopped.length > 0
             ? `Stopped on ${machine} for ${label} ${task.title}: ${stopped.join("; ")}.`

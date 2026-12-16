@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ProviderId } from "@repo/contracts";
+import { AGENT_HARNESSES, LAUNCHABLE_HARNESSES, type ProviderId } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createReadinessDetector, loginShellEnvironment, parseSudoCheck, SUDO_CHECK_SCRIPT } from "./readiness.ts";
@@ -151,11 +151,18 @@ describe("readiness between a board and its machine", () => {
     for (const stop of stops.splice(0)) stop();
   });
 
-  /** A board and runner whose runner reports `script` from its check. */
-  async function pair(script: string) {
+  /**
+   * A board and runner whose runner reports `script` from its check, and whose login shell finds `found` (tab-separated
+   * command and path, a line each) when a session's launch options are asked for there.
+   */
+  async function pair(script: string, found = "") {
     const p = await createBoardAndRunner({
       remotes: { "/work/app": "git@github.com:acme/app.git" },
       runner: {
+        detachedSessions: {
+          platform: "linux",
+          run: (file) => Promise.resolve({ code: 0, stdout: file === "sh" ? found : "", stderr: "" }),
+        },
         runnerHost: {
           clone: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
           readiness: { platform: "linux", run: () => Promise.resolve({ code: 0, stdout: script, stderr: "" }) },
@@ -164,18 +171,23 @@ describe("readiness between a board and its machine", () => {
     });
     stops.push(p.stop);
     const machineNow = () => p.board.integrations.fleet.list().machines[0]!;
-    return { ...p, machineNow };
+    /** Sets the task's project up on the machine, as the user would, and hands the task to it. */
+    const handOver = async (taskId: string) => {
+      await p.setUpFor((await p.board.integrations.remoteWork.carried(taskId, p.machine.id)).project);
+      await p.board.integrations.fleetSync.handOver(taskId, p.machine.id, "user");
+    };
+    return { ...p, machineNow, handOver };
   }
 
-  it("reports what the machine found, and turns off a held task's CLI sessions only when it is sure", async () => {
-    const { board, machine, machineNow } = await pair("tmux=no\nos.id=ubuntu\npm=apt-get\nchecked\n");
+  it("reports what the machine found, and a held task's CLI sessions say what is missing there", async () => {
+    const { board, machine, machineNow, handOver } = await pair("tmux=no\nos.id=ubuntu\npm=apt-get\nchecked\n");
     const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
     const task = board.services.tasks.create({
       projectId: project.id,
       title: "Ship it",
       plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
     });
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    await handOver(task.id);
     await board.integrations.fleet.check(machine.id);
     expect(machineNow()).toMatchObject({
       os: { id: "ubuntu", packageManager: "apt" },
@@ -188,19 +200,22 @@ describe("readiness between a board and its machine", () => {
       harness: "claude-code",
       available: false,
       path: null,
-      reason: "tmux isn't installed on engine",
+      reason: "tmux isn't installed on engine: install it, or start a T3 Code thread there instead.",
     });
   });
 
-  it("leaves a held task's sessions offered when the machine couldn't tell", async () => {
-    const { board, machine, machineNow } = await pair("tmux=");
+  it("leaves a held task's sessions to what the machine finds when they start, when its check couldn't tell", async () => {
+    const found = ["tmux", ...LAUNCHABLE_HARNESSES.map((h) => AGENT_HARNESSES[h].cli)]
+      .map((command) => `${command}\t/usr/bin/${command}`)
+      .join("\n");
+    const { board, machine, machineNow, handOver } = await pair("tmux=", found);
     const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
     const task = board.services.tasks.create({
       projectId: project.id,
       title: "Ship it",
       plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
     });
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    await handOver(task.id);
     await board.integrations.fleet.check(machine.id);
     expect(machineNow().readiness).toEqual([expect.objectContaining({ id: "tmux", state: "unknown" })]);
     const options = (await (await board.request(`/api/tasks/${task.id}/session-launch-options`)).json()) as {

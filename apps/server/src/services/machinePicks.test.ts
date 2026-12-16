@@ -47,9 +47,8 @@ describe("a machine pick across a restart", () => {
       [second!, devbox],
     ] as const) {
       s.machinePicks.picked(task.id, machine, "the most free slots (2)");
-      const sent = s.holds.prepare(task.id, machine.id, null);
-      expect(sent.goAhead).toBe(true);
-      s.holds.confirm(task.id, machine.id, sent.state, 0, "user");
+      s.holds.place(task.id, machine.id, "user");
+      expect(s.machinePicks.mustAsk(task.id, machine.id)).toBe(true);
     }
     expect(s.machinePicks.goAhead(first!.id, engine.id)).toEqual({ given: true });
     before.db.close();
@@ -89,9 +88,8 @@ describe("a machine pick across a restart", () => {
       s.tasks.update(created.id, { sail: true }, "user");
       return created;
     });
-    // Picked and sent, and the board restarts before engine's answer comes back: no hold.
+    // Picked, and the board restarts before the hand-over records the hold.
     s.machinePicks.picked(task.id, engine, "the most free slots (2)");
-    s.holds.prepare(task.id, engine.id, null);
     expect(taskRunsOn(s, task.id).machineId).toBe(engine.id);
     before.db.close();
 
@@ -117,15 +115,12 @@ describe("a machine pick across a restart", () => {
       s.tasks.setRunOn(created.id, ANY_MACHINE, "user");
       return created;
     });
-    const handTo = (machineId: string) => {
-      const sent = s.holds.prepare(task.id, machineId, null);
-      s.holds.confirm(task.id, machineId, sent.state, 0, "user");
-    };
+    const handTo = (machineId: string) => s.holds.place(task.id, machineId, "user");
     s.machinePicks.picked(task.id, engine, "the most free slots (2)");
     handTo(engine.id);
     s.disconnects.disconnected(engine.id);
     expect(s.machinePicks.get(task.id)?.dropped).toEqual([engine.id]);
-    // Its copy is gone; the user pins the task to engine and it goes there, not picked.
+    // It has been told it lost the task; the user pins the task to engine and it goes there, not picked.
     repos.holds.deleteLost(task.id, engine.id);
     asOwner(() => s.tasks.setRunOn(task.id, engine.id, "user"));
     s.disconnects.reconnected(engine.id);

@@ -1,5 +1,5 @@
 import type { Project } from "@repo/contracts";
-import { ClockIcon, FolderIcon } from "lucide-react";
+import { FolderIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { withTrailingSeparator } from "~/components/command/palette.logic";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -16,7 +16,7 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
-import { useCancelProjectWaiting, useDeleteProject, useUpdateProject } from "~/state/mutations";
+import { useDeleteProject, useUpdateProject } from "~/state/mutations";
 import { useBoards } from "~/state/boards";
 import { useBoard, useInCloud, useSettings } from "~/state/queries";
 import { ProjectReviewerRow } from "../agents/OperationsSection";
@@ -35,7 +35,6 @@ import {
   SettingsSubsection,
 } from "../settingsLayout";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
-import { heldDeleteNote, heldInProject, projectWaitingText, projectWaitToast } from "../projectWaiting.logic";
 import { useUnarchiveProject } from "../useArchivedProjects";
 import { ProjectChecklistSection } from "~/components/settings/ProjectChecklistSection";
 import { ProjectMachineFolderRows } from "~/components/settings/ProjectMachineFolderRows";
@@ -127,10 +126,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
   const movable = onMove !== null && canMoveProject(boards, board.data?.generalProjectId === project.id);
   const settings = useSettings().data;
   const taskCount = board.data?.tasks.filter((t) => t.projectId === project.id).length ?? 0;
-  const held = heldInProject(board.data?.tasks ?? [], project.id);
-  const waiting = project.waiting;
-  // After archiving or deleting, the scope goes back to All projects; not while it waits for held tasks, since the
-  // project is still there and this page says so.
+  // After archiving or deleting, the scope goes back to All projects.
   const clearProject = () => setScope(null);
 
   function saveTitle() {
@@ -146,12 +142,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
     updateProject.mutate(
       { id: project.id, archived: true },
       {
-        onSuccess: (answer) => {
-          const waits = projectWaitToast(answer);
-          if (waits) {
-            toastManager.add({ type: "info", ...waits });
-            return;
-          }
+        onSuccess: () => {
           clearProject();
           toastManager.add({
             type: "success",
@@ -306,7 +297,6 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
       </SettingsSubsection>
       <SettingsSubsection id="project.danger-zone">
         <SettingsSection id="project.danger-zone.settings" title="Danger zone">
-          {waiting ? <ProjectWaitingNotice project={project} /> : null}
           <SettingsRow
             id="project.danger-zone.archive"
             title="Archive project"
@@ -317,7 +307,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
               </>
             }
             control={
-              <Button size="sm" variant="outline" disabled={updateProject.isPending || !!waiting} onClick={archive}>
+              <Button size="sm" variant="outline" disabled={updateProject.isPending} onClick={archive}>
                 Archive
               </Button>
             }
@@ -328,7 +318,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
               title="Move to another board"
               description="Moves the project and all of its tasks to another board of this server, or to a new one."
               control={
-                <Button size="sm" variant="outline" disabled={!!waiting} onClick={() => onMove?.()}>
+                <Button size="sm" variant="outline" onClick={() => onMove?.()}>
                   Move…
                 </Button>
               }
@@ -339,12 +329,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
             title="Delete project"
             description="Permanently deletes the project and all of its tasks."
             control={
-              <Button
-                size="sm"
-                variant="destructive-outline"
-                disabled={waiting?.action === "delete"}
-                onClick={() => setConfirmDelete(true)}
-              >
+              <Button size="sm" variant="destructive-outline" onClick={() => setConfirmDelete(true)}>
                 Delete
               </Button>
             }
@@ -371,7 +356,6 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
               {taskCount === 0
                 ? "The project will be deleted. This can't be undone."
                 : `The project and its ${taskCount === 1 ? "1 task" : `${taskCount} tasks`} will be deleted, including plans, links and Logbook. This can't be undone.`}
-              {heldDeleteNote(held) ? ` ${heldDeleteNote(held)}` : null}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -383,13 +367,8 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
               disabled={deleteProject.isPending}
               onClick={() =>
                 deleteProject.mutate(project.id, {
-                  onSuccess: (answer) => {
+                  onSuccess: () => {
                     setConfirmDelete(false);
-                    const waits = projectWaitToast(answer);
-                    if (waits) {
-                      toastManager.add({ type: "info", ...waits });
-                      return;
-                    }
                     clearProject();
                     toastManager.add({ type: "success", title: "Project deleted", description: project.title });
                   },
@@ -402,25 +381,5 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
         </DialogPopup>
       </Dialog>
     </>
-  );
-}
-
-/** The project's archive or delete waiting for its held tasks to come back, with Cancel. */
-function ProjectWaitingNotice({ project }: { project: Project }) {
-  const cancel = useCancelProjectWaiting();
-  if (!project.waiting) return null;
-  return (
-    <div
-      role="status"
-      className="mx-3 my-2 flex items-center justify-between gap-2 rounded-lg bg-warning/8 px-3 py-2 text-xs text-warning-foreground sm:mx-4 dark:bg-warning/16"
-    >
-      <span className="flex min-w-0 items-center gap-1.5">
-        <ClockIcon aria-hidden className="size-3.5 shrink-0" />
-        {projectWaitingText(project.waiting)}
-      </span>
-      <Button variant="ghost" size="xs" disabled={cancel.isPending} onClick={() => cancel.mutate(project.id)}>
-        Cancel
-      </Button>
-    </div>
   );
 }

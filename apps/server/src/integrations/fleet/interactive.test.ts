@@ -2,7 +2,7 @@ import type { StartT3ThreadInput, T3IntegrationStatus } from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import type { ThreadLink } from "../t3.ts";
 import { asOwner } from "../../test/signIn.ts";
@@ -37,7 +37,7 @@ const START: StartT3ThreadInput = {
 };
 
 describe("T3 Code threads of a task a machine holds", () => {
-  it("take the dialog's pasted images to the machine as the task's before the start", async () => {
+  it("take the dialog's pasted images to the machine before the start", async () => {
     const { board, runner, task, net } = await setup();
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
     // Pasted into the dialog: nobody's yet, until a launch claims it.
@@ -52,24 +52,29 @@ describe("T3 Code threads of a task a machine holds", () => {
     ).rejects.toThrow("On engine: T3 Code is not running");
     const sent = net.sent.map((r) => r.path);
     expect(sent.indexOf(`/fleet/attachments/${image.id}`)).toBeLessThan(sent.indexOf("/fleet/t3"));
-    expect(runner.services.attachments.forTask(task.id)).toMatchObject([{ id: image.id, filename: "bug.png" }]);
+    // The machine has no copy of the task to give it to (ADR 0042): it keeps the image unclaimed.
+    expect(runner.services.attachments.read(image.id)).toMatchObject({
+      attachment: { filename: "bug.png", taskId: null },
+      bytes: Buffer.from(png),
+    });
     // The start failed: the image stays the dialog's here, to try again with.
     expect(board.services.attachments.forTask(task.id)).toEqual([]);
   });
 
   it("are linked with the machine, polled there and messaged through it", async () => {
-    const { board, runner, task, engine, sync } = await setup();
-    // What the machine's T3 integration does once a thread has started.
-    runner.services.links.add(
+    const { board, runner, machine, task, engine } = await setup();
+    // What the board links once the machine's T3 Code has started a thread for the task it carried (ADR 0042).
+    board.services.links.add(
       task.id,
       { t3Thread: { environmentId: "env-engine", threadId: "thread-1", machine: engine } },
       "user",
     );
-    runner.services.links.setSnapshot(runner.services.links.listByKind("t3_thread")[0]!.id, {
-      title: "Ship the thing",
-      status: "working",
+    const read = vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
+      sessions: [],
+      threads: [{ threadId: "thread-1", snapshot: { title: "Ship the thing", status: "working" } }],
     });
-    await sync();
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(read).toHaveBeenCalledWith({ sessions: [], threads: ["thread-1"] });
 
     const link = board.services.tasks.detail(task.id).links.find((l) => l.kind === "t3_thread") as ThreadLink;
     expect(link.ref).toEqual({ environmentId: "env-engine", threadId: "thread-1", machine: engine });
@@ -148,8 +153,8 @@ describe("T3 Code threads of a Cortex task on a machine", () => {
 });
 
 describe("CLI sessions of a task a machine holds", () => {
-  it("get their folder and link from the machine, which the board sees with the machine named", async () => {
-    const { board, runner, task, engine, sync } = await setup();
+  it("get their folder from the machine, and are linked on the board with the machine named", async () => {
+    const { board, runner, project, task, engine } = await setup();
     const sessionId = "0b9b8f9e-2a43-4c55-9d3a-6f2c1e7d8a90";
     const prepared = await board.integrations.remoteWork.prepareSession(task.id, {
       taskId: task.id,
@@ -159,10 +164,12 @@ describe("CLI sessions of a task a machine holds", () => {
       workspace: { mode: "current" },
       actor: "user",
     });
-    const root = runner.services.projects.get(runner.services.tasks.summary(task.id).projectId).workspaceRoot;
+    const root = runner.services.workingCopies.checkouts().find((c) => c.boardId === project.id)?.checkout;
+    expect(root).toBeTruthy();
     expect(prepared).toMatchObject({ cwd: root, branch: null, machine: { name: "engine" } });
+    // The machine keeps no copy of the task (ADR 0042): the link is the board's alone.
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
 
-    await sync();
     const link = board.services.tasks.detail(task.id).links.find((l) => l.kind === "agent_session");
     expect(link).toMatchObject({ id: prepared!.linkId, label: "Implementing #1" });
     expect(link?.kind === "agent_session" && link.ref).toEqual({
@@ -173,7 +180,7 @@ describe("CLI sessions of a task a machine holds", () => {
     });
   });
 
-  it("are refused by the machine for a task it doesn't hold", async () => {
+  it("aren't sent for a task the machine no longer holds, and the machine refuses one that comes without it", async () => {
     const { board, runner, task } = await setup();
     await board.integrations.fleetSync.release(task.id, {}, "user");
     const request = {
@@ -186,7 +193,7 @@ describe("CLI sessions of a task a machine holds", () => {
     } as const;
     expect(board.integrations.remoteWork.prepareSession(task.id, request)).toBeNull();
     await expect(runner.integrations.runnerHost.interactive.session(request)).rejects.toThrow(
-      "isn't held by this machine",
+      "The request came without its task",
     );
   });
 });
@@ -208,7 +215,7 @@ describe("a CLI session of a project that is a folder on the machine", () => {
     );
     await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
     // No copy goes there (ADR 0042): the session's request carries the task.
-    expect(runner.services.workingCopies.role(task.id)).toBeNull();
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
 
     const prepared = await board.integrations.remoteWork.prepareSession(task.id, {
       taskId: task.id,

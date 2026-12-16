@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { CopiedProject, HandOverRequest, FLEET_TASKS_PATH } from "@repo/contracts";
+import { CopiedProject } from "@repo/contracts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { GitResult } from "../integrations/backup.ts";
@@ -167,13 +167,9 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     async before(path, method, body) {
       net.sent.push({ path, method });
       if (options.autoSetUp === false || body.length === 0) return;
-      if (path === FLEET_TASKS_PATH && method === "POST") {
-        await setUpFor(HandOverRequest.parse(JSON.parse(new TextDecoder().decode(body))).project);
-      } else {
-        // Cortex's work on a task carries it, with no hand-over before (ADR 0042): the project is set up as it arrives.
-        const carried = carriedProject(new TextDecoder().decode(body));
-        if (carried) await setUpFor(carried);
-      }
+      // Work on a task carries it, with no hand-over before (ADR 0042): the project is set up as it arrives.
+      const carried = carriedProject(new TextDecoder().decode(body));
+      if (carried) await setUpFor(carried);
     },
     async after(path, res) {
       await link.answering?.(path);
