@@ -64,7 +64,6 @@ import {
   type SailScopeEntry,
   type SailScopeKind,
   type SailSetting,
-  type SailWork,
   type SailStatus,
   type DeleteSailRunsInput,
   type DeleteSailRunsResult,
@@ -86,7 +85,6 @@ import type { Core, Effects } from "./core.ts";
 import { ADOPTED_PREFIX, SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { Services } from "./types.ts";
-import type { WorkPlacesService } from "./workPlaces.ts";
 
 export { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY };
 /** The tuning hints the user dismissed, by id, newest last. Machine state like pause: not in backups. */
@@ -313,8 +311,7 @@ export interface SailService {
    * custom automations (pins as the machine's instance id), Pause Sail and the auto-pauses; with the projects a
    * scheduled automation pinned to it is on in, which the caller turns into what the machine clones.
    *
-   * In the cloud a machine gets only the automations it can run: its own list of `work`, which this gives it
-   * (workPlaces.give), the ones that have a part in it and those set off by tasks.
+   * In the cloud a machine gets only the automations set off by tasks, and an empty list of `work` (ADR 0044).
    */
   machineConfig(
     machineId: string,
@@ -326,11 +323,6 @@ export interface SailService {
     history: SailRun[];
     pinnedProjects: string[];
   };
-  /**
-   * In the cloud: the projects an automation's work without a task is done in by machines, each by the one
-   * `workPlaces.placeOf` names. A schedule's, and Review PRs' over other people's pull requests.
-   */
-  machineWork(): SailWork[];
   /**
    * Records a candidate as a run: queued, or skipped with "Would …" in dry-run. Null when the dedupe key already
    * has one (another pass got there first).
@@ -453,11 +445,6 @@ export const RUN_REQUEST_TTL_MS = 60 * 60_000;
 
 /** How many of a pinned automation's runs per project go to its machine as history. */
 const PINNED_HISTORY = 200;
-/**
- * How far back a machine that takes over other people's PRs is told what was done on them. An older review is read back
- * from its marker on the git host.
- */
-const REPO_PR_HISTORY_DAYS = 30;
 /** How long a retry of a machine's task-less run keeps being sent to it, for a machine that is away a while. */
 const RETRY_SYNC_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -514,8 +501,6 @@ export function createSailService(
      * replays and sends the pause back with its settings, so there is one place the user resumes it.
      */
     autoPause?: boolean;
-    /** Which machine each automation's work without a task is on: a cloud server's. */
-    workPlaces?: Pick<WorkPlacesService, "placeOf" | "give">;
     /** The board's services, for an automation's `retryRefusal` that reads beyond the runs (Task sessions). */
     services?: () => Services;
     /**
@@ -840,7 +825,6 @@ export function createSailService(
     const config = { ...reviewPrs.defaults, ...resolved.config };
     return resolved.enabled && config.otherPrs === true ? parseLogins(config.otherAuthors) : [];
   };
-  const reviewsOthersIn = (projectId: string): boolean => othersReviewedIn(projectId).length > 0;
 
   /**
    * The Needs you list: failed runs whose flag still stands on their task (one per task, the latest), drafts waiting
@@ -1085,19 +1069,6 @@ export function createSailService(
     });
   };
 
-  const machineWork = (): SailWork[] => {
-    if (!repos.inCloud) return [];
-    const scheduled = repos.sailCustom
-      .all()
-      .filter((c) => c.trigger.kind === "schedule")
-      .flatMap((c) => enabledProjects(`${CUSTOM_AUTOMATION_PREFIX}${c.id}`).map((projectId) => ({ ...c, projectId })))
-      .map(({ id, projectId }) => ({ automation: `${CUSTOM_AUTOMATION_PREFIX}${id}`, projectId }));
-    const reviewed = enabledProjects(SAIL_REVIEW_PRS)
-      .filter(reviewsOthersIn)
-      .map((projectId) => ({ automation: SAIL_REVIEW_PRS, projectId }));
-    return [...scheduled, ...reviewed];
-  };
-
   const machineLimitsOf = (machineId: string): MachineLimits => {
     if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
     const shared = deps.sharedLimits?.ready() ? deps.sharedLimits.of(machineId) : null;
@@ -1122,29 +1093,20 @@ export function createSailService(
   });
 
   /**
-   * What a cloud server sends a machine (ADR 0032). It is given the work set to run on it that no other machine may
-   * still act on. A machine from before `work` would run a scheduled automation wherever it is on, so it is sent none.
+   * What a cloud server sends a machine (ADR 0044): no work without a task, which the server decides and sends as jobs,
+   * so no scheduled automation and no other people's pull requests. A machine that had some before goes by the empty
+   * list as by any other, and lets go of it (workPlaces.release).
    *
    * Every project's switches, auto-pauses and variables go, as from a board on a computer: a task of a project new to
    * the machine can be handed to it or made there at any time, and without them it would run what is off in that project.
    */
   const cloudMachineConfig = (machineId: string, projectWork: boolean): ReturnType<SailService["machineConfig"]> => {
     const limits = machineLimitsOf(machineId);
-    const places = deps.workPlaces;
-    const work =
-      projectWork && places
-        ? places.give(
-            machineId,
-            machineWork().filter((w) => places.placeOf(w.automation, w.projectId).machineId === machineId),
-          )
-        : [];
-    const worked = new Set(work.map((w) => w.automation));
     const custom = repos.sailCustom
       .all()
-      .filter((c) => c.trigger.kind !== "schedule" || worked.has(`${CUSTOM_AUTOMATION_PREFIX}${c.id}`))
+      .filter((c) => c.trigger.kind !== "schedule")
       // Off until the owner's yes, so it is no machine's business yet.
       .filter((c) => !awaitsFirstYes(c));
-    const replacedAt = repos.fleet.get(machineId)?.replacedAt ?? "";
     return {
       paused: loadSailStatus(repos).paused,
       engine: { ...loadSailEngine(repos), ...limits.here },
@@ -1157,32 +1119,12 @@ export function createSailService(
       autoPaused: repos.sailAutoPauses.paused().map((p) => ({ automation: p.automation, projectId: p.projectId })),
       variables: automationVariables(),
       approvals: repos.gated(),
-      ...(projectWork ? { work } : {}),
-      otherPrs: work
-        .filter((w) => w.automation === SAIL_REVIEW_PRS)
-        .map(({ projectId }) => ({
-          projectId,
-          linked: repos.links.openTaskPrs(projectId),
-          reviews: repos.repoPrReviews.toldElsewhere(
-            projectId,
-            machineId,
-            replacedAt,
-            new Date(core.now().getTime() - REPO_PR_HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
-          ),
-        })),
-      pinnedProjects: [...new Set(work.map((w) => w.projectId))],
-      // What was done of its work elsewhere, or by the install it replaced, so it isn't done again.
-      history: work.flatMap(({ automation, projectId }) =>
-        repos.sailRuns
-          .forProjectAutomation(projectId, automation, PINNED_HISTORY)
-          .filter((run) => !run.dryRun && run.finishedAt !== null && run.taskId === null)
-          // Its own runs it has: sending them would change the config after every run.
-          .filter((run) => run.machine?.id !== machineId || run.createdAt < replacedAt)
-          .map(({ machine: _machine, sentTo: _sentTo, ...run }) => run),
-      ),
-      retried: repos.sailRuns
-        .retriedTaskless([...worked], new Date(core.now().getTime() - RETRY_SYNC_MS).toISOString())
-        .map((run) => run.id),
+      // An empty list, not none: a machine from before it that is sent none runs a schedule wherever it is on.
+      ...(projectWork ? { work: [] } : {}),
+      otherPrs: [],
+      pinnedProjects: [],
+      history: [],
+      retried: [],
     };
   };
 
@@ -1752,7 +1694,6 @@ export function createSailService(
         });
       return machineLimitsOf(machineId);
     },
-    machineWork,
     machineConfig(machineId, { projectWork = false } = {}) {
       if (repos.inCloud) return cloudMachineConfig(machineId, projectWork);
       const engine = loadSailEngine(repos);

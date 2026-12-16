@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  ANY_MACHINE,
   awaitsFirstYes,
   customAutomationKey,
   customBlockedReason,
@@ -132,7 +133,8 @@ export function createAutomationRequestsService(
   const machineIn = (custom: CustomAutomation, next: CustomDefinition, project: Project) => {
     const asked = custom.proposal?.machineId;
     const picked = asked === undefined ? (custom.machineId ?? null) : asked;
-    const names = new Map(repos.fleet.all().map((m) => [m.id, m.name]));
+    // Any machine reads "on any machine": each run picks its own (ADR 0044).
+    const names = new Map([...repos.fleet.all().map((m) => [m.id, m.name] as const), [ANY_MACHINE, "any machine"]]);
     if (next.trigger.kind === "schedule" && picked && names.has(picked))
       return { id: picked, name: names.get(picked)! };
     // Without a pick it is the project's, which is also where a task with no machine of its own goes.

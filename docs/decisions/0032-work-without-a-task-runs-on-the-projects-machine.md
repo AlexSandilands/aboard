@@ -1,6 +1,8 @@
 # 0032 On a cloud board, work without a task runs on the project's machine, and one server acts on each piece of it
 
-Status: Accepted
+Status: Accepted. Amended by [0044](0044-cortex-decides-every-run-of-work-without-a-task.md): Cortex decides every
+run of work without a task, schedules and other people's pull requests included, by the board's time zone; Any machine
+picks a machine for each run; the ownership lists and their hand-off go.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
 

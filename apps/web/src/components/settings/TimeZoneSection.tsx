@@ -29,8 +29,8 @@ export function TimeZoneSection({ settings }: { settings: AppSettings }) {
       <SettingsRow
         id="board.time-zone.zone"
         title="This board's time zone"
-        description="The clock for digests, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats."
-        info="Agents on your machines go by each machine's own clock. After a change, schedules carry on from that moment: nothing runs a second time, and nothing the clock skipped is caught up."
+        description="The clock for automations' schedules, Orchestrate's checks, digests, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats."
+        info="A machine's own quiet hours and caps go by its own clock. After a change, schedules carry on from that moment, and nothing runs a second time."
         status={
           elsewhere ? (
             <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">

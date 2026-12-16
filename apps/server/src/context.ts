@@ -14,7 +14,7 @@ import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
 import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
 import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
-import { machineWorkWait } from "./integrations/fleet/workWait.ts";
+import { machineWorkWait, taskWorkMachine, workMachine } from "./integrations/fleet/workWait.ts";
 import { createServices } from "./services/index.ts";
 import { applyTimeZone, storedTimeZone } from "./services/timeZone.ts";
 import type { Services } from "./services/types.ts";
@@ -174,6 +174,10 @@ function wire(
         integrations.fleet.checkouts(machineId)?.find((c) => c.projectId === projectId)?.path ?? null,
       wait: (machineId, projectId, needsAgent) =>
         machineWorkWait(services!, integrations.fleet, machineId, projectId, needsAgent),
+      runsOn: ({ automation, projectId, taskId }, needsAgent) =>
+        taskId
+          ? taskWorkMachine(services!, integrations.fleet, taskId, needsAgent, overrides.now?.())
+          : workMachine(services!, integrations.fleet, { automation, projectId }, needsAgent, overrides.now?.()),
     },
     stoppable: {
       shell: (run) => integrations.runnerHost.stopper.command("command", run),

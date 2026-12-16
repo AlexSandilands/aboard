@@ -872,9 +872,9 @@ export const OrchestrateState = z.object({
   everyMinutes: z.number().int(),
   /** The next slot (`minutesSlotsIn`): when the next check is due, not a promise of a run. */
   nextSlotAt: z.string(),
-  /** Whose clock the slots go by: the machine's it runs on from a cloud server, else the board's own. */
+  /** Whose clock the slots go by: the board's (ADR 0044). */
   timeZone: z.string().optional(),
-  /** The machine it runs on, on a cloud server; null without one, and on a board at home. */
+  /** The machine it runs on, on a cloud server (on Any machine, the one a look would pick now); null without one, and on a board at home. */
   machineName: z.string().nullish(),
   /** Why that machine can't take a look now; null when it can, and on a board at home. */
   wait: WorkWait.nullish(),
