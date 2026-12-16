@@ -143,6 +143,7 @@ files under each app.
 - [0041 Cortex is the only server, and every computer, its own included, is a runner of it](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)
 - [0042 A runner of Cortex keeps no copy of a task: its agents' calls go to Cortex, and its work comes with the task](decisions/0042-runners-pass-every-call-through-to-cortex.md)
 - [0043 A whole Cortex moves to another host by one copy, the old one goes off first and stays a week to move back to](decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)
+- [0044 Cortex decides every run of work without a task, and Any machine picks one for each run](decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)
 
 ### Reference
 

@@ -1,32 +1,40 @@
 import {
-  ANY_MACHINE,
-  ANY_MACHINE_IS_FOR_TASKS,
   CHOOSE_A_MACHINE,
   MACHINE_REMOVED,
   NO_REPOSITORY,
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
-  clockIn,
   customAutomationId,
   customAutomationKey,
-  fromClockIn,
   nextScheduleSlot,
+  pickMachine,
+  READING_STALE_AFTER_MS,
   type CustomTrigger,
+  type MachinePick,
+  type PickCandidate,
+  type RunMachine,
   type SailPlace,
   type SailWork,
   type WorkWait,
 } from "@repo/contracts";
+import { machineRoomOf } from "../../sail/automations/startPlanned.ts";
+import { machineAgentHold, type AgentHold } from "../../sail/limits.ts";
+import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
 
-// Why a cloud server's work without a task doesn't run now (ADR 0032): nobody chose a machine, the one it ran on hasn't
-// let go of it, or the machine can't take it. Asked before anything is recorded, so what waits is no run and fails
-// nothing.
+// Where a cloud server sends each run of work without a task, and why it doesn't run now (ADRs 0032, 0044): the machine
+// named for it, waited for while it can't take it; on Any machine, the one picked for this run; nothing while nobody
+// chose one. Asked before anything is recorded, so what waits is no run and fails nothing.
 
 /** What a command or a script can do without. */
 const FOR_AGENTS: ReadonlySet<WorkWait["reason"]> = new Set(["signed-out", "t3", "no-provider"]);
 
 type Reach = Pick<FleetIntegration, "waitFor" | "can">;
+export type WorkFleet = Reach & Pick<FleetIntegration, "reading">;
+
+/** The machine a run goes to now, or why none can take it. */
+export type WorkMachine = { machine: RunMachine; wait: null } | { machine: null; wait: WorkWait };
 
 /** Why `machineId` can't take work in the project now, or null when it can. */
 export function machineWorkWait(
@@ -45,63 +53,190 @@ export function machineWorkWait(
   return null;
 }
 
+/** Why a machine's limits hold an agent there now, as a reason it is passed over. */
+const HELD: Record<AgentHold, (name: string) => string> = {
+  "quiet hours": (name) => `it's quiet hours on ${name}`,
+  concurrency: (name) => `${name} has no free slot`,
+  "daily run cap": (name) => `${name} reached its daily run cap`,
+  "daily spend cap": (name) => `${name} reached its daily spend cap`,
+};
+
+/**
+ * Each machine as a candidate for one run of work in the project on Any machine, as pickCandidates sees one for a task:
+ * what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
+ * A command or script takes no agent slot, so only its readiness and load tell machines apart. Unlike a task, which the
+ * machine's own Sail starts by its limits, a run sent to a machine waits on the board for them (the engine's
+ * `machineAgentHold`), so a machine its quiet hours or daily caps hold now is passed over for one that can start it.
+ */
+export function workPickCandidates(
+  services: Services,
+  fleet: WorkFleet,
+  projectId: string,
+  needsAgent: boolean,
+  now: Date,
+): PickCandidate[] {
+  return services.fleet.list().map(({ id, name }) => {
+    const load = fleet.reading(id);
+    const said = load && load.ageMs <= READING_STALE_AFTER_MS ? load.reading.freeSlots : undefined;
+    const { room } = machineRoomOf(services, id, now);
+    const hold = needsAgent ? machineAgentHold(services, id, now) : null;
+    return {
+      id,
+      name,
+      wait: machineWorkWait(services, fleet, id, projectId, needsAgent) ?? (hold ? { detail: HELD[hold](name) } : null),
+      // The server sends the job in the same step as it picks, so there is no go-ahead to ask for (ADR 0044).
+      asksGoAhead: true,
+      freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
+      load,
+      alwaysOn: services.fleet.alwaysOn(id, now),
+    };
+  });
+}
+
+/** The machine one run of work in the project goes to on Any machine, with why; or why none can take it. */
+export function pickForWork(
+  services: Services,
+  fleet: WorkFleet,
+  projectId: string,
+  needsAgent: boolean,
+  now: Date,
+): MachinePick {
+  return pickMachine(workPickCandidates(services, fleet, projectId, needsAgent, now));
+}
+
+const named = (services: Services, machineId: string): RunMachine => ({
+  id: machineId,
+  name: services.fleet.get(machineId).name,
+});
+
+/** A named machine if it can take the work now; else Any machine's pick; else why neither. */
+function machineFor(
+  services: Services,
+  fleet: WorkFleet,
+  choice: { machineId: string | null; any: boolean },
+  projectId: string,
+  needsAgent: boolean,
+  now: Date,
+): WorkMachine {
+  if (choice.machineId) {
+    const wait = machineWorkWait(services, fleet, choice.machineId, projectId, needsAgent);
+    return wait ? { machine: null, wait } : { machine: named(services, choice.machineId), wait: null };
+  }
+  if (choice.any) {
+    const pick = pickForWork(services, fleet, projectId, needsAgent, now);
+    return pick.machineId
+      ? { machine: named(services, pick.machineId), wait: null }
+      : { machine: null, wait: { reason: "none-free", detail: pick.reason } };
+  }
+  return { machine: null, wait: { reason: "no-machine", detail: CHOOSE_A_MACHINE } };
+}
+
+/**
+ * Why no machine can work in the project at all: it has no repository to clone and no folder on a machine
+ * (cortex.md#projects-by-machine-and-folder), or its folder's machine was removed. Null when one may.
+ */
+function folderWait(services: Services, projectId: string): WorkWait | null {
+  const { repository, onMachine } = services.projects.get(projectId);
+  if (onMachine) {
+    const known = services.fleet.list().some((m) => m.id === onMachine.machineId);
+    return known ? null : { reason: "no-machine", detail: MACHINE_REMOVED };
+  }
+  return repository === null ? { reason: "no-repository", detail: NO_REPOSITORY } : null;
+}
+
+/** Where one run of an automation's work in a project goes now (ADR 0044). */
+export function workMachine(
+  services: Services,
+  fleet: WorkFleet,
+  { automation, projectId }: SailWork,
+  needsAgent: boolean,
+  now = new Date(),
+): WorkMachine {
+  const early = folderWait(services, projectId);
+  if (early) return { machine: null, wait: early };
+  // A machine that ran it by itself before ADR 0044 acts on it until it has let go, so nothing else does meanwhile.
+  const owner = services.workPlaces.ownerOf(automation, projectId);
+  const before = owner ? services.fleet.list().find((m) => m.id === owner) : undefined;
+  if (before) {
+    return { machine: null, wait: { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` } };
+  }
+  const place = services.workPlaces.placeOf(automation, projectId);
+  return machineFor(services, fleet, place, projectId, needsAgent, now);
+}
+
+/**
+ * Where a run of an automation set off by a task goes when no machine holds the task: the task's own choice, else the
+ * machine it ran on, else its epic's or project's; on Any machine, a pick for the run.
+ */
+export function taskWorkMachine(
+  services: Services,
+  fleet: WorkFleet,
+  taskId: string,
+  needsAgent: boolean,
+  now = new Date(),
+): WorkMachine {
+  const task = services.tasks.summary(taskId);
+  const early = folderWait(services, task.projectId);
+  if (early) return { machine: null, wait: early };
+  // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there.
+  const { onMachine } = services.projects.get(task.projectId);
+  if (onMachine)
+    return machineFor(services, fleet, { machineId: onMachine.machineId, any: false }, task.projectId, needsAgent, now);
+  const where = taskRunsOn(services, taskId);
+  const ranOn = task.ranOn?.machineId;
+  const known = (id: string | null | undefined): id is string => !!id && services.fleet.list().some((m) => m.id === id);
+  const choice =
+    where.source === "task" || !known(ranOn)
+      ? { machineId: where.machineId, any: where.any }
+      : { machineId: ranOn, any: false };
+  return machineFor(services, fleet, choice, task.projectId, needsAgent, now);
+}
+
 /** Where an automation's work in a project runs, and why it doesn't now. */
 export function sailPlace(
   services: Services,
-  fleet: Reach,
+  fleet: WorkFleet,
   { automation, projectId }: SailWork,
   now = new Date(),
 ): SailPlace {
-  const { machineId, machineName, source, picked } = services.workPlaces.placeOf(automation, projectId);
+  const { machineId: namedId, any, source, picked } = services.workPlaces.placeOf(automation, projectId);
   const entry = services.sail.automations().find((a) => a.key === automation);
   const needsAgent = entry?.needsAgent ?? true;
-  const owner = services.workPlaces.ownerOf(automation, projectId);
-  const before = owner && owner !== machineId ? services.fleet.list().find((m) => m.id === owner) : undefined;
-  const wait = ((): WorkWait | null => {
-    const project = services.projects.get(projectId);
-    // A folder on a machine is work there, as a repository is anywhere it is set up.
-    if (project.repository === null && !project.onMachine) return { reason: "no-repository", detail: NO_REPOSITORY };
-    if (!machineId && project.onMachine) return { reason: "no-machine", detail: MACHINE_REMOVED };
-    if (!machineId) {
-      // Any machine picks per task as it starts; work without a task stays on one machine (ADR 0032), so it isn't picked.
-      const anyProject = services.projects.get(projectId).runOn === ANY_MACHINE;
-      return { reason: "no-machine", detail: anyProject ? ANY_MACHINE_IS_FOR_TASKS : CHOOSE_A_MACHINE };
-    }
-    if (before) return { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` };
-    return machineWorkWait(services, fleet, machineId, projectId, needsAgent);
-  })();
-  const timeZone = machineId ? services.fleet.get(machineId).timeZone : null;
+  const { machine, wait } = workMachine(services, fleet, { automation, projectId }, needsAgent, now);
+  const machineId = machine?.id ?? namedId;
   const resolved = entry ? services.sail.resolve(entry, projectId) : null;
   const on =
     entry !== undefined &&
     ((resolved?.enabled ?? false) || services.sail.projectsWithEpicOn(entry).has(projectId)) &&
     // Review PRs' work without a task is other people's pull requests.
     (automation !== SAIL_REVIEW_PRS || resolved?.config?.otherPrs === true);
+  const timeZone = services.settings.get().timeZone ?? null;
   return {
     automation,
     projectId,
     on,
     machineId,
-    machineName,
+    machineName: machineId ? services.fleet.get(machineId).name : null,
+    any,
     source,
     picked,
     wait,
     timeZone,
-    nextAt: on && timeZone ? nextAt(services, automation, timeZone, now) : null,
+    nextAt: on ? nextAt(services, automation, now) : null,
   };
 }
 
-/** When a scheduled automation is next due by a machine's clock. Orchestrate says it itself (`orchestrateState`). */
-function nextAt(services: Services, automation: string, zone: string, now: Date): string | null {
+/** When a scheduled automation is next due, by the board's clock. Orchestrate says it itself (`orchestrateState`). */
+function nextAt(services: Services, automation: string, now: Date): string | null {
   const id = customAutomationId(automation);
   const trigger: CustomTrigger | null = id ? services.customAutomations.get(id).trigger : null;
   if (trigger?.kind !== "schedule") return null;
-  const slot = nextScheduleSlot(trigger.schedule, clockIn(zone, now));
-  return slot && fromClockIn(zone, slot).toISOString();
+  // The process runs in the board's time zone (services/timeZone.ts), so its local time is the board's.
+  return nextScheduleSlot(trigger.schedule, now)?.toISOString() ?? null;
 }
 
 /** Every place work without a task runs on a cloud server: each automation that has some, in each project. */
-export function sailPlaces(services: Services, fleet: Reach, now = new Date()): SailPlace[] {
+export function sailPlaces(services: Services, fleet: WorkFleet, now = new Date()): SailPlace[] {
   const automations = [
     SAIL_ORCHESTRATE,
     SAIL_REVIEW_PRS,

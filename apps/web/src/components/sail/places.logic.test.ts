@@ -1,10 +1,4 @@
-import {
-  ANY_MACHINE_IS_FOR_TASKS,
-  SAIL_FIX_PRS,
-  SAIL_ORCHESTRATE,
-  SAIL_REVIEW_PRS,
-  type SailPlace,
-} from "@repo/contracts";
+import { SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, type SailPlace } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { placeLine, placesInfo, placesOf } from "./places.logic";
 
@@ -14,6 +8,7 @@ const place = (over: Partial<SailPlace> = {}): SailPlace => ({
   on: true,
   machineId: "m",
   machineName: "engine",
+  any: false,
   source: "project",
   picked: null,
   wait: null,
@@ -51,11 +46,22 @@ describe("placeLine", () => {
     );
   });
 
-  it("says that a project's Any machine doesn't pick for work without a task", () => {
-    const wait = { reason: "no-machine" as const, detail: ANY_MACHINE_IS_FOR_TASKS };
-    expect(placeLine(place({ machineId: null, machineName: null, wait })).text).toBe(
-      "Choose a machine for it: Any machine picks one only for tasks, so nothing runs until you do.",
+  it("says on Any machine that each run picks one, and which it would now", () => {
+    expect(placeLine(place({ any: true }))).toEqual({
+      tone: "info",
+      text: "Any machine, the project's choice: each run picks one, now engine.",
+    });
+    expect(placeLine(place({ any: true, source: "automation", picked: "any" })).text).toBe(
+      "Any machine: each run picks one, now engine.",
     );
+  });
+
+  it("says on Any machine why none can take it now", () => {
+    const wait = { reason: "none-free" as const, detail: "engine has no free slot" };
+    expect(placeLine(place({ any: true, machineId: null, machineName: null, wait }))).toEqual({
+      tone: "warning",
+      text: "Any machine, the project's choice: none can take it now (engine has no free slot).",
+    });
   });
 
   it("asks for none where no machine can have the project", () => {
@@ -76,8 +82,11 @@ describe("placeLine", () => {
     ).toBe("Waiting for laptop to let go of it.");
   });
 
-  it("gives the next run in the machine's time, naming its zone when the browser is in another", () => {
+  it("gives the next run in the board's time, naming its zone when the browser is in another", () => {
     const next = place({ nextAt: "2026-06-14T23:00:00.000Z" });
+    expect(placeLine({ ...next, any: true }, undefined, "Asia/Tokyo").text).toMatch(
+      /^Any machine, the project's choice: each run picks one, now engine\. Next run Monday.* 08:00\.$/,
+    );
     expect(placeLine(next, undefined, "Europe/London").text).toMatch(/Next run Monday.* 08:00 \(Asia\/Tokyo\)\.$/);
     expect(placeLine(next, undefined, "Asia/Tokyo").text).toMatch(/Next run Monday.* 08:00\.$/);
   });
@@ -95,5 +104,6 @@ describe("placesInfo", () => {
   it("has nothing to say of work that always has a task", () => {
     expect(placesInfo(SAIL_FIX_PRS, undefined)).toBeNull();
     expect(placesInfo(SAIL_ORCHESTRATE, undefined)).toContain("unless you pick another");
+    expect(placesInfo(SAIL_ORCHESTRATE, undefined)).toContain("Any machine");
   });
 });

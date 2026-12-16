@@ -554,8 +554,8 @@ export function createProjectsService(
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
         fx.project(id);
-        // Machines are sent the folder or repository each pinned automation's project runs in (sailSync): a project
-        // re-pointed, moved to another machine or given a repository is sent again now, not at the next Sail change.
+        // Where its work without a task runs follows its folder's machine or its repository (workPlaces.placeOf): the
+        // Sail page and machines' configs are refreshed now, not at the next Sail change.
         const onMachineOf = (p: Project) => (p.onMachine ? `${p.onMachine.machineId}\n${p.onMachine.folder}` : null);
         if (onMachineOf(next) !== onMachineOf(current) || next.repository !== current.repository) fx.sail();
         // Its tasks not started yet follow the default: their cards say when they have no machine to start on, and the

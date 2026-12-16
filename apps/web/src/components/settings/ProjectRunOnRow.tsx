@@ -70,7 +70,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
       title="Runs on"
       description={
         inCloud
-          ? "Where this project's tasks run unless an epic or a task picks another. On Any machine, the board picks a ready machine with room as each task starts. Tasks that have started stay where they are."
+          ? "Where this project's tasks run unless an epic or a task picks another, and its automations unless Sail picks another for them. On Any machine, the board picks a ready machine with room as each task or run starts. Tasks that have started stay where they are."
           : "Where this project's tasks run unless a task picks another machine. Tasks that have started stay where they are."
       }
       control={

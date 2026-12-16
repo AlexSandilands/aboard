@@ -50,8 +50,9 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   `services.approvals.start` first; one of Sail's checks
   `isUnapproved(task)` (not `needsApproval`, which is what to show and follows the status). Code that changes tasks for somebody other
   than the request it runs in says who with `asRequester`.
-- Work that belongs to no task runs on the project's machine on a cloud board, and one server acts on each piece
-  ([ADR 0032](../../docs/decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)). Ask `services.workPlaces` where, never
+- Work that belongs to no task is decided on a cloud board by the server, run by run, and sent to a machine as a job
+  ([ADR 0044](../../docs/decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)). Ask `workMachine` /
+  `taskWorkMachine` (`integrations/fleet/workWait.ts`) where a run goes, `services.workPlaces` what was chosen, never
   `project.runOn`, and settle a run's machine as it is recorded (`sentTo`). An automation is switched on for anyone but the
   signed-in owner only through `services.automationRequests`.
 - A task a connected machine holds is changed on that machine. Change tasks only through the service methods (they

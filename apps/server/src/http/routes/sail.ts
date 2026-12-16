@@ -80,20 +80,19 @@ export function registerSailRoutes(app: Hono, { services, integrations, config }
     ),
   );
 
-  /** Why the machine Orchestrate runs on from a cloud server can't take it now. */
-  const waitOf = (projectId: string) =>
-    integrations.sailPlace({ automation: SAIL_ORCHESTRATE, projectId })?.wait ?? null;
+  /** Where a cloud server would send Orchestrate's look now, and why it can't; null on a board at home. */
+  const lookAt = (projectId: string) => integrations.sailPlace({ automation: SAIL_ORCHESTRATE, projectId }) ?? null;
 
   // Orchestrate in one project, and Run now. The request publishes sail.changed, which starts a pass a second
   // later; the pass started here doesn't wait for that.
   app.get(
     "/api/sail/orchestrate/:id",
-    handle((c) => c.json(orchestrateState(services, idParam(c), new Date(), waitOf(idParam(c))))),
+    handle((c) => c.json(orchestrateState(services, idParam(c), new Date(), lookAt(idParam(c))))),
   );
   app.post(
     "/api/sail/orchestrate/:id/run",
     handle((c) => {
-      const state = requestOrchestrateRun(services, idParam(c), new Date(), waitOf(idParam(c)));
+      const state = requestOrchestrateRun(services, idParam(c), new Date(), lookAt(idParam(c)));
       integrations.sailPass();
       return c.json(state, 202);
     }),
