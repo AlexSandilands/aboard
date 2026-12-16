@@ -128,7 +128,9 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "and get_automation reads them. A task's images that get_task lists are fetched to this " +
   "machine and named by their path here. Starting or messaging T3 Code threads and reading session transcripts are " +
   "for the user on the board, not for you here. start_review works for a task that runs on this machine, where its " +
-  "reviewer reads the code.\n" +
+  "reviewer reads the code. Once a task is finished (Done, Won't do or archived) and nothing works on it here, this " +
+  "machine removes its worktrees that hold nothing unpushed, and if the user moves a task to another machine, this one " +
+  "is told to stop and push: push your work as you go.\n" +
   "- When Cortex can't be reached, every call answers UNAVAILABLE with its address and since " +
   "when, and nothing is queued: keep working on the code, try the call again later, and tell the user if it keeps " +
   "failing. Don't make a note of it elsewhere or file the work somewhere else. An UNAVAILABLE that says the answer was " +

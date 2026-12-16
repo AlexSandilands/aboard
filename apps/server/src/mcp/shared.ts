@@ -603,7 +603,7 @@ export function taskResult(
     opts.deliveryHint || opts.planningHints
       ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
-  const machine = { machineLine: machineLine(ctx, task), canApprove: isConnector() };
+  const machine = { machineLine: machineLine(ctx, task), copyFreeHolds: inCloud(ctx), canApprove: isConnector() };
   const selfLink = inCloud(ctx) ? { selfLinkHints: false } : opts.selfLink ? { selfLink: opts.selfLink } : {};
   const body = opts.planningHints
     ? renderTaskShort(task, project, {

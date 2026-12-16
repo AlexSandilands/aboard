@@ -341,7 +341,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       } else if (request.method === "callTool") {
         if (!callTool) throw new Error("This board can't run tools for a machine yet");
         reply = { id: request.id, ok: true, result: await callTool(CallToolParams.parse(request.params), machineId) };
-      } else if (request.method === "attachment" && deps.fleet.can(machineId, "passThrough") === true) {
+      } else if (request.method === "attachment" && deps.copies === false) {
         // An image of a task, for an agent on a machine that keeps no copies (ADR 0042) to open as a file there.
         const { id } = AttachmentParams.parse(request.params);
         const { attachment, bytes } = services().attachments.read(id);
@@ -351,7 +351,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           data: bytes.toString("base64"),
         };
         reply = { id: request.id, ok: true, result };
-      } else if (request.method === "findTask" && deps.fleet.can(machineId, "passThrough") === true) {
+      } else if (request.method === "findTask" && deps.copies === false) {
         const { ref } = FindTaskParams.parse(request.params);
         let found: FoundTaskReply = null;
         try {

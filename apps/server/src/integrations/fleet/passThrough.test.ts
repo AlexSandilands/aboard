@@ -230,6 +230,10 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
       machineId: machine.id,
     });
     expect(here.workingCopies.role(task.id)).toBeNull();
+    // get_task says where it runs, not that the machine orders its changes.
+    const read = (await agent.call("get_task", { task: task.id })).text;
+    expect(read).toContain(`Held by: ${machine.name} (the machine this task runs on`);
+    expect(read).not.toContain("orders this task's changes");
 
     expect(await agent.call("update_step", { task: task.id, step: "1.1", status: "in_progress" })).toMatchObject({
       isError: false,

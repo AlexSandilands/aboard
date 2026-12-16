@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
 import { HAND_BACK_RETRY_MS } from "./sync.ts";
 
@@ -310,6 +311,53 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
     expect(existsSync(beyond)).toBe(true);
     const released = board.services.tasks.detail(task.id).events.find((e) => e.type === "released");
     expect(released?.payload).toMatchObject({ handedBack: "done", kept: [{ path: beyond, why: "unpushed" }] });
+  });
+});
+
+describe("a finished Cortex task on a machine", () => {
+  it("leaves the machine at once, which removes its worktrees with nothing to lose and keeps the rest", async () => {
+    const repo = repoWithWorktrees();
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: repo.worktrees });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    runner.services.workingCopies.setCheckout(
+      { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` },
+      repo.repo,
+    );
+    await board.integrations.fleet.check(machine.id);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const empty = repo.worktree("1-aaaaaaaa", "sail/1-aaaaaaaa");
+    const unpushed = repo.worktree("1-bbbbbbbb", `${SESSION_BRANCH_PREFIX}1-bbbbbbbb`);
+    writeFileSync(join(unpushed, "work.txt"), "work\n");
+    repo.git(unpushed, "add", ".");
+    repo.git(unpushed, "commit", "-m", "not pushed");
+    // The sessions ran on the machine and are linked on Cortex, which the machine has no copy of the task for.
+    const engine = { id: runner.instanceId, name: "engine" };
+    [empty, unpushed].forEach((cwd, i) => {
+      const sessionId = SESSION.replace(/.$/, String(i));
+      const { id } = board.services.links.add(
+        task.id,
+        { agentSession: { harness: "claude-code", sessionId, cwd, machine: engine } },
+        "claude",
+      );
+      board.services.links.setSnapshot(id, { status: "not_running", inApp: false });
+    });
+    board.services.tasks.move(task.id, { status: "done" }, "claude");
+
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    expect(pair.net.sent).toContainEqual({ path: `/fleet/tasks/${task.id}/clean`, method: "POST" });
+    expect(existsSync(empty)).toBe(false);
+    expect(existsSync(unpushed)).toBe(true);
+    expect(existsSync(join(repo.repo, "README.md"))).toBe(true);
+    const released = board.services.tasks.detail(task.id).events.find((e) => e.type === "released");
+    expect(released?.payload).toMatchObject({ handedBack: "done", kept: [{ path: unpushed, why: "unpushed" }] });
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 });
 

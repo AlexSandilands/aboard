@@ -562,8 +562,9 @@ The server reads and merges pull requests through a GitHub App of its own, not `
 
 #### Merging on the server
 
-The Merge button, `merge_task_pr` and the server's Sail merge through the app, a task a machine holds too: the machine sees
-the merge at its next look and finishes its copy. Nothing is sent to the machine.
+The Merge button, `merge_task_pr` and the server's Sail merge through the app, a task that runs on a machine too: the
+machine keeps no copy to finish ([tasks on a machine of Cortex](fleet.md#tasks-on-a-machine-of-cortex)), and once
+nothing works on the task there Cortex has the machine clean its worktrees.
 
 - **One merge per task at a time.** Each takes a claim on the task first (`services/mergeClaims.ts`, in memory), and a
   second is refused, naming the first. A hand-over is refused while a merge is claimed, when it starts and again when it is
@@ -655,8 +656,8 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
   no agents, folders or logins of the user's.
 
 Agents on this computer reach Cortex's MCP over loopback with no token, by [local sign-in](#local-sign-in). An agent that
-calls the runner instead reaches the same board: the runner asks Cortex over its connection for every call but those
-about the tasks it holds ([tools on a machine](fleet.md#tools-on-a-machine), ADR 0042), as every runner of a Cortex does.
+calls the runner instead reaches the same board: the runner asks Cortex over its connection for every call
+([tools on a machine](fleet.md#tools-on-a-machine), ADR 0042), as every runner of a Cortex does.
 
 ### Moving a board here or away
 
@@ -687,9 +688,9 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Where | What it refuses |
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts, plan limits, agent apps and their models, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
-| Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, saving a custom automation that brings a skill |
+| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, saving a custom automation that brings a skill |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, the local review prompt |
-| MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript` and `start_review`, before their own checks, which would blame T3 Code or the task |
+| MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread` and `get_session_transcript`, before their own checks, which would blame T3 Code or the task |
 
 Some of it is allowed in part (`PARTLY`). A task's CLI session starts, and opens again, on the machine that holds the
 task or that it is set to run on ([Agent sessions](agent-sessions.md#started-by-a-cloud-board)). A task's T3 Code thread, also by a custom hand-off, starts on the connected machine

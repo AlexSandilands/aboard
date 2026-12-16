@@ -91,7 +91,7 @@ board may run for a machine goes in `RUNNER_READ_TOOLS`, one that only makes sen
 guarded fallback without one ([agent sessions](agent-sessions.md#on-a-machine)). The token appears only in a prompt
 the board writes (`selfLinkLine`), so the shipped skills don't mention it.
 
-A runner of a Cortex passes every call to Cortex instead, but one about the tasks it holds
+A runner of a Cortex passes every call to Cortex instead, as it keeps no copy of any task
 ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md), `passEveryCallOn`), and Cortex runs it as
 any call. A tool added here needs nothing there, unless it takes a path on the machine (as `update_step`'s `images`
 does: the runner reads the file and sends it along) or answers with one (as `get_task`'s images:
