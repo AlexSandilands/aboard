@@ -203,13 +203,16 @@ export function cloudPlacement(
    * looks after it), null when no machine can take it now.
    */
   const resolve = (candidate: Candidate, automation: Automation): RunMachine | null | undefined => {
-    // Recorded only, a failed check say, or a variable missing: nothing runs for it anywhere.
-    if (candidate.startsNoAgent) return undefined;
     const s = deps.services();
     const custom = customOf(s, automation.key) !== null;
+    // A task's own PR isn't reviewed from here, nor are its reviews handed over (a hand-off starts no agent, but is the
+    // reviews' own end): Review PRs runs on Cortex only for other people's PRs.
+    if (candidate.taskId && !custom && automation.key === SAIL_REVIEW_PRS) return null;
+    // Recorded only, a failed check say, or a variable missing: nothing runs for it anywhere.
+    if (candidate.startsNoAgent) return undefined;
     if (candidate.taskId) {
-      // Task automations of a held task are its machine's own Sail's; a review of a task's own PR isn't sent from here.
-      if (!custom) return automation.key === SAIL_REVIEW_PRS ? null : undefined;
+      // Task automations of a held task are its machine's own Sail's.
+      if (!custom) return undefined;
       // Held by a machine whose version runs no Sail: the run follows the hold, as a board's does.
       if (s.holds.get(candidate.taskId)) return undefined;
       return deps.taskWorkMachine(candidate.taskId, automation.needsAgent).machine;

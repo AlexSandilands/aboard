@@ -935,6 +935,9 @@ server posts what Sail decided, and does what needs the board: the row under **N
 approval, and the manual task for one handed to the owner. Without the app on the repository reading them fails, as any failed read
 does: the run says why, once a day. Nothing reads them from a machine instead.
 
+That is all Review PRs does on the server: a task's own pull request isn't reviewed from here, and nor are its reviews handed over
+(`cloudPlacement` in `sail/placement.ts` keeps both off before anything else, though a hand-off starts no agent).
+
 A `repo_pr` entry in a machine's [change log](fleet.md#the-change-log), from a machine that reviewed them by itself before ADR 0044, is
 still kept by `services/repoPrReviews.ts`, with the machine.
 
