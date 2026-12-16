@@ -55,10 +55,14 @@ export async function taskCodeState(input: {
   const names = new Set(found.map((b) => b.name));
   // By the real path, keeping the first spelling: a session's cwd and a run's recorded worktree may name one folder two
   // ways (Windows' short 8.3 names, slashes), and it would be counted twice.
+  // The project's own checkout only below, while it is on one of the task's branches: a thread or session that once
+  // worked there doesn't make whatever it holds now the task's.
   const byReal = new Map<string, string>();
+  const ownCheckout = canonicalPath(root);
   const paths = {
-    add(path: string) {
+    add(path: string, checkout = false) {
       const real = canonicalPath(path);
+      if (real === ownCheckout && !checkout) return;
       if (!byReal.has(real)) byReal.set(real, path);
     },
     [Symbol.iterator]: () => byReal.values(),
@@ -67,7 +71,7 @@ export async function taskCodeState(input: {
   for (const path of input.worktrees ?? []) paths.add(path);
   // The project's own checkout, while it has one of the task's branches checked out (a session in This checkout).
   const rootHead = await git(["rev-parse", "--abbrev-ref", "HEAD"], root);
-  if (rootHead.code === 0 && names.has(rootHead.stdout.trim())) paths.add(root);
+  if (rootHead.code === 0 && names.has(rootHead.stdout.trim())) paths.add(root, true);
 
   const dirty: TaskCodeState["dirty"] = [];
   for (const path of paths) {

@@ -302,7 +302,8 @@ export function createRunnerRelease(deps: {
         for (const link of task.links) {
           if (!root || link.kind !== "t3_thread") continue;
           const path = await deps.threadWorktree(link).catch(() => null);
-          if (path) worktrees.add(path);
+          // A thread in the project's own checkout: taskCodeState reads it only while it is on the task's branch.
+          if (path && canonicalPath(path) !== canonicalPath(root)) worktrees.add(path);
         }
         return taskCodeState({
           task,

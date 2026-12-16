@@ -87,6 +87,23 @@ describe("taskCodeState", () => {
     });
   });
 
+  it("reads the project's own checkout only while it is on one of the task's branches", async () => {
+    const { root } = repo();
+    // A thread that once worked in the checkout, which is on main now with changes of its own.
+    writeFileSync(join(root, "unrelated.txt"), "not the task's\n");
+    const state = await taskCodeState({
+      task,
+      root,
+      defaultBranch: "main",
+      runGit: defaultRunGit,
+      worktrees: [root, `${root}${sep}`],
+      lastCommits: true,
+    });
+    expect(state).toEqual({ branch: null, unpushed: [], dirty: [], lastCommits: [] });
+
+    // On one of the task's branches, it is the task's: the next test.
+  });
+
   it("counts a worktree named two ways once", async () => {
     const { root, worktree } = repo();
     writeFileSync(join(worktree, "a.txt"), "a\n");
