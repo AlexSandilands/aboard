@@ -214,9 +214,7 @@ function registerRepoPrReviewTools(server: McpServer, grant: RunGrant, target: P
         "Read one issue of this pull request's repository by number: its title, state, labels and description. Use " +
         "it for the issues the PR closes (the spec it implements) and the open issues that mention it (often a bug " +
         "report against it). It reads no other repository.",
-      inputSchema: {
-        number: z.number().int().min(1).describe("The issue's number in this repository."),
-      },
+      inputSchema: { number: z.number().int().min(1).describe("The issue's number in this repository.") },
       annotations: readOnly,
     },
     ({ number }) =>
@@ -274,12 +272,7 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
               "told the note is yours, not the user's.",
           ),
       },
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: false,
-      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     ({ task, note }) =>
       run(() => {
@@ -338,6 +331,12 @@ export function machineStatusText(ref: string, status: MachineCodeState, now: nu
     return `${ref} runs on ${name}, which is online but didn't answer: ${status.error}. Nothing was read.`;
   }
   const { state } = status;
+  if (state.noCheckout) {
+    return (
+      `${ref} runs on ${name} (online), which has no folder for this project, so nothing of the task's code was read ` +
+      "there: what it has, if anything, is unknown. Its folder is chosen on that machine (Settings › Fleet)."
+    );
+  }
   const lines = [
     `${ref} runs on ${name} (online). Read from its git just now; "pushed" is as its checkout last fetched origin.`,
   ];
@@ -481,12 +480,7 @@ function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void
 function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext): void {
   const slice = grant.board!;
   const allowed = new Set(slice.tools);
-  const tc: ToolContext = {
-    ctx: app,
-    services: app.services,
-    actor: () => slice.actor,
-    client: () => undefined,
-  };
+  const tc: ToolContext = { ctx: app, services: app.services, actor: () => slice.actor, client: () => undefined };
   if (slice.onServer) {
     askingServer(server, grant, app);
     onlyNamed(server, allowed);
@@ -554,17 +548,10 @@ function createRunServer(grant: RunGrant, app: AppContext, prHost: RunHost | nul
 }
 
 const rpcError = (status: number, message: string) =>
-  new Response(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      error: { code: -32001, message },
-      id: null,
-    }),
-    {
-      status,
-      headers: { "content-type": "application/json" },
-    },
-  );
+  new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
 
 /** The bearer token of a request, or null. */
 const bearer = (header: string | undefined): string | null => {

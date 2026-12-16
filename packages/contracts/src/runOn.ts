@@ -171,5 +171,10 @@ export const TaskCodeState = z.object({
    * when asked for (a `CodeStateRequest`, Orchestrate's machine_status); a move check leaves it out.
    */
   lastCommits: z.array(z.object({ branch: z.string(), at: z.string(), subject: z.string() })).optional(),
+  /**
+   * With `lastCommits`: the machine has no folder for the project, so it read nothing, and `branch` is only the one the
+   * task's links name, not checked on origin.
+   */
+  noCheckout: z.literal(true).optional(),
 });
 export type TaskCodeState = z.infer<typeof TaskCodeState>;

@@ -33,7 +33,7 @@ export async function taskCodeState(input: {
       branch: candidates[0] ?? null,
       unpushed: [],
       dirty: [],
-      ...(input.lastCommits ? { lastCommits: [] } : {}),
+      ...(input.lastCommits ? { lastCommits: [], noCheckout: true as const } : {}),
     };
   }
 

@@ -1421,7 +1421,7 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   the task's runs sent there), within 30 seconds. The machine answers `taskCodeState` with `lastCommits`, whether it
   holds a copy or not (`runnerRelease.codeState`): the task's branches, the commits on each that origin lacks (as its
   checkout last fetched), each branch's newest commit (`git log -1 --format=%cI%x00%s`) and worktrees with uncommitted
-  files. No machine, offline and no answer are results, not errors (`machineStatusText`). It is read only and starts no
+  files. No machine, offline, no answer and a machine with no folder for the project (`noCheckout`: it read nothing, and says so) are results, not errors (`machineStatusText`). It is read only and starts no
   agent, so there is no cap on it; the prompt has the run call it on a task In Progress or in Review whose PR is missing
   or behind what its thread says, and, for work there but not pushed with nothing at work on the task, ask for a session
   with `start_task_session` naming the branch. A runner's standby isn't served it: it sees only its own tasks.

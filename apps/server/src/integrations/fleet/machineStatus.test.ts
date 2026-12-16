@@ -102,7 +102,10 @@ describe("asking a Cortex task's machine what it has of the task's code", () => 
       throw new AppError("CONFLICT", "App isn't set up on engine");
     });
     const status = await board.integrations.remoteWork.codeState(task.id);
-    expect(status).toMatchObject({ kind: "answered", state: { unpushed: [], dirty: [], lastCommits: [] } });
+    expect(status).toMatchObject({
+      kind: "answered",
+      state: { unpushed: [], dirty: [], lastCommits: [], noCheckout: true },
+    });
   });
 
   it("says a machine is offline without asking it", async () => {

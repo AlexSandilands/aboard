@@ -499,6 +499,10 @@ describe("Orchestrate's machine_status", () => {
     expect(machineStatusText("#4", { kind: "unanswered", machine, error: "timed out" }, 0)).toBe(
       "#4 runs on engine, which is online but didn't answer: timed out. Nothing was read.",
     );
+    const unread = { branch: "aboard/4-x", unpushed: [], dirty: [], lastCommits: [], noCheckout: true as const };
+    expect(machineStatusText("#4", { kind: "answered", machine, state: unread }, 0)).toBe(
+      "#4 runs on engine (online), which has no folder for this project, so nothing of the task's code was read there: what it has, if anything, is unknown. Its folder is chosen on that machine (Settings › Fleet).",
+    );
     const now = Date.parse("2026-12-16T12:00:00.000Z");
     const state = {
       branch: "aboard/4-x",

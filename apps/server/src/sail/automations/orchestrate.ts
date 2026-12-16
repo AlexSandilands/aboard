@@ -119,11 +119,7 @@ export interface LookAt {
 
 function lookPlace(services: Services, projectId: string, at: LookAt | null = null): LookPlace {
   // A cloud server's process runs on the board's clock (services/timeZone.ts), which its slots go by too (ADR 0044).
-  const here = {
-    zone: localTimeZone(),
-    limitsZone: localTimeZone(),
-    limits: services.sail.engine(),
-  };
+  const here = { zone: localTimeZone(), limitsZone: localTimeZone(), limits: services.sail.engine() };
   if (services.sail.runsAgents()) return { machineId: undefined, machineName: null, any: false, ...here };
   const named = services.workPlaces.placeOf(SAIL_ORCHESTRATE, projectId);
   const machineId = named.machineId ?? at?.machineId ?? null;
@@ -224,11 +220,7 @@ function standbyHandovers(services: Services, projectId: string): StandbyHandove
     const answer = ScheduledAgentRunOutput.safeParse(run.output);
     if (!answer.success || !answer.data.handover?.trim()) continue;
     seen.add(run.machine.id);
-    found.push({
-      machineName: run.machine.name,
-      at: run.finishedAt ?? run.createdAt,
-      handover: answer.data.handover,
-    });
+    found.push({ machineName: run.machine.name, at: run.finishedAt ?? run.createdAt, handover: answer.data.handover });
   }
   return found;
 }
@@ -291,7 +283,8 @@ function escalateStuck(
 /**
  * The board tools an Orchestrate run is served (its board slice, mcp/runTools.ts): reading the board, notes, asking
  * the user, and the unstick tools, among them start_task_session, the run-only tool that asks Sail for a new
- * session (ADR 0018), and machine_status, the run-only read of a task's code on the machine it runs on (#411). It reads text anyone can write (PR comments, CI logs), so no other board tool is served: none
+ * session (ADR 0018), and machine_status, the run-only read of a task's code on the machine it runs on (#411). It
+ * reads text anyone can write (PR comments, CI logs), so no other board tool is served: none
  * may hand it a way past the merge gate, such as creating a task flagged for auto-merge, linking a PR of its choosing,
  * or marking review findings away, nor merge (that is Merge ready PRs'), close, archive or delete tasks, nor start a
  * T3 thread outside Sail's limits. A runner's standby gets the same set: message_task_thread and
@@ -317,11 +310,7 @@ export const ORCHESTRATE_BOARD_TOOLS = [
 
 /** What an Orchestrate run in the project may call: its board tools, and the project's pull requests and their CI. */
 export const orchestrateRunTools = (projectId: string): Pick<RunToolScope, "board" | "host"> => ({
-  board: {
-    tools: ORCHESTRATE_BOARD_TOOLS,
-    projectId,
-    actor: ORCHESTRATE_ACTOR,
-  },
+  board: { tools: ORCHESTRATE_BOARD_TOOLS, projectId, actor: ORCHESTRATE_ACTOR },
   host: { projectId },
 });
 
@@ -381,7 +370,7 @@ export function orchestratePrompt(input: {
       `   - **In Progress or Review with no live thread:** start_task_session(task, note) starts a new agent session on it, on whichever runner and provider the user set for task runs, T3 Code or not. The note says what is left and why it stalled. It is a Sail run under the user's limits, so it may start a few minutes later: say in your handover that you asked, and don't ask again or start another way while it waits (a request Sail dropped says so in a note on the task, and may be asked for again). Use it only when the task has nothing working on it, and not for what a retry_sail_run covers. Never start a second session on a task; if it is refused because one is working, message that one.`,
       standby
         ? null
-        : "   - **Work you can't see:** a task's agent may work on another machine, whose branches and commits you can't reach until they are pushed. When a task In Progress or in Review has no PR, or its PR is stale or behind what its thread or notes say, call machine_status(task) before you act: it reads, from the machine the task runs on, its branches there, the commits on each not yet pushed, each branch's newest commit (time and subject), and uncommitted changes. Work there but not pushed, with nothing working on the task, is a stall: start_task_session(task, note) naming the branch and asking to commit, push and open or update the PR. Nothing there and nothing working on it is a stall too. A machine that is offline or didn't answer is no stall of the task's: say so in your handover and look again next run.",
+        : "   - **Work you can't see:** a task's agent may work on another machine, whose branches and commits you can't reach until they are pushed. When a task In Progress or in Review has no PR, or its PR is stale or behind what its thread or notes say, call machine_status(task) before you act: it reads, from the machine the task runs on, its branches there, the commits on each not yet pushed, each branch's newest commit (time and subject), and uncommitted changes. Work there but not pushed, with nothing working on the task, is a stall: start_task_session(task, note) naming the branch and asking to commit, push and open or update the PR. Nothing there and nothing working on it is a stall too. A machine that is offline, didn't answer or has no folder for the project read nothing: that is no stall of the task's: say so in your handover and look again next run.",
       "   - **Failed or interrupted Sail run** (a PR review, a fix, a start): retry_sail_run(task) once its cause is gone. Never push an empty commit to re-trigger anything.",
       "   - **Planned tasks are Start planned's to start**, under the user's limits and the tasks' blockers: never start one yourself. When its start failed, retry_sail_run(task, \"start_planned\") hands it back.",
       "   - **Failing checks or conflicts:** tell the task's thread to fix them and push (merge the default branch, never rebase). A check that failed on an infrastructure hiccup (a flaky runner, a network timeout) can be rerun once with ci_rerun(pr, runId) before you treat it as real: pr_checks gives the run, ci_run and ci_log show what failed. The board reruns a CI run once at most, whoever asked, and only on the PR's current head.",
@@ -467,10 +456,7 @@ export const orchestrate = defineAutomation({
       .filter((f) => ["modelChoice", "budgetUsd", "timeoutMinutes"].includes(f.key))
       .map((f) =>
         f.key === "modelChoice"
-          ? {
-              ...f,
-              help: "Inherit: the board's model for Orchestrate, by default the Standard tier.",
-            }
+          ? { ...f, help: "Inherit: the board's model for Orchestrate, by default the Standard tier." }
           : f,
       ),
     ...RUNNER_FIELDS.filter((f) => f.key === "runner").map((f) => ({
@@ -564,10 +550,7 @@ export const orchestrate = defineAutomation({
   async act(candidate, { services, runner, run, config, standby }): Promise<ActionResult> {
     const project = services.projects.get(candidate.projectId!);
     // Skipped, not failed: standing down is no failure, and must not count toward pausing Orchestrate here.
-    const stoodDown: ActionResult = {
-      status: "skipped",
-      summary: `Stood down in ${project.title}: the board is back`,
-    };
+    const stoodDown: ActionResult = { status: "skipped", summary: `Stood down in ${project.title}: the board is back` };
     if (standby?.signal.aborted) return stoodDown;
     let result;
     try {
@@ -637,9 +620,7 @@ function promptFor(
   return orchestratePrompt({
     project,
     instructions: config.instructions,
-    handover: services.sail.lastHandover(SAIL_ORCHESTRATE, project.id, {
-      own: true,
-    }),
+    handover: services.sail.lastHandover(SAIL_ORCHESTRATE, project.id, { own: true }),
     ...(standby
       ? { standby: { machineName: services.settings.get().machineName } }
       : { standbyHandovers: standbyHandovers(services, project.id) }),
