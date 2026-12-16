@@ -1351,6 +1351,12 @@ computer only, until #401 removes that role. On Cortex, `holds`, `fleetSync` and
   a Cortex stands in for no orchestration (`runnerPlacement` with `ofCortex`); see [Choosing a machine on
   Cortex](#choosing-a-machine-on-cortex) for which automations go where. Scheduled automations pinned to a machine stay
   there.
+- **The machine's limits hold them.** An agent run of a task on a machine, or set to run on one, starts only when the
+  machine's limits (**Limits per machine**, below), quiet hours and daily caps let it, by the machine's clock: the engine asks
+  `machineAgentHold` for the machine `cloudPlacement.countsOn` names, starts included, though they hand the task over.
+  The run counts toward that machine, not Cortex's own limits: while it goes, toward its concurrency by where the task
+  is; for the caps, by `sail_runs.ran_on_id`, set as the run is recorded or sent (`sail.ranOn`, for a machine picked on
+  Any machine) and kept when the task leaves the machine.
 - **Review.** Cortex keeps a task's [review rounds](local-review.md#a-task-a-machine-holds): its watchdog nudges the
   task's T3 thread on the machine (`withMachineThreads` sends the message as a job), then runs the board reviewer there
   through the task-less operation `review.task` (`contracts/reviewJobs.ts`, `integrations/fleet/reviewOperation.ts`).

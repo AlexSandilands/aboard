@@ -910,7 +910,7 @@ then that work waits, so a slot never runs twice. Removing a machine frees what 
 which the run's row on the Sail page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),
 behind the `projectWork` capability: a runner without it is asked to update. A shell command or script goes as a command with the
 run's id. The machine's limits, quiet hours and caps apply, by its clock, and both servers find a run that outlived a restart of
-either.
+either. They apply to the runs of a task on a machine too, which count toward it ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
 
 **Orchestrate's tools** that read or change the board are called back through the runner's bridge
 ([Fleet](fleet.md#asking-the-board)). The machine sends the run's id, a tool and its arguments. `mcp/sentRunTools.ts` works out the rest

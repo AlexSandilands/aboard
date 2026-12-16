@@ -983,6 +983,8 @@ export function createRemoteWork(deps: {
     const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
     if (!run.projectId) throw new Error("A run sent to a machine needs a project");
     const task = run.taskId ? s.tasks.summary(run.taskId) : null;
+    // Its agent runs there, so the run counts toward that machine's caps, wherever the task goes later.
+    if (task && !run.sentTo) s.sail.ranOn(run.id, machine.id);
     // The server's own defaults resolved here, as for a held task's run. A run with its task picks T3 Code or headless
     // as the task does, its agent reading the task from here (ADR 0042); one without has no thread to show it on.
     const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults);

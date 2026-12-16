@@ -52,6 +52,13 @@ export interface Placement {
    * is recorded, so a change of machine meanwhile never has it run twice. Null runs where everything else does.
    */
   sendsTo?(candidate: Candidate, automation: Automation): RunMachine | null;
+  /**
+   * In the cloud: the machine an agent run of a task's work goes to with its task (ADR 0042), the one holding it or the
+   * one it is set to run on, whose limits, quiet hours and caps hold it and which its run counts toward. A start counts,
+   * though it says it starts no agent here: it carries its agent there. Null when there is no machine yet (one picked on
+   * Any machine is noted as the run is sent, `sail.ranOn`) or the run starts no agent.
+   */
+  countsOn?(candidate: Candidate, automation: Automation): string | null;
   /** On a runner while its board is away, for Orchestrate: it runs as the board's stand-in. Null otherwise. */
   standby?(automation: Automation): Standby | null;
   /**
@@ -260,6 +267,12 @@ export function cloudPlacement(
       return to !== null;
     },
     sendsTo: (candidate, automation) => destination(candidate, automation) ?? null,
+    countsOn: (candidate, automation) => {
+      if (!candidate.taskId || !automation.needsAgent) return null;
+      if (candidate.startsNoAgent && !HANDS_OVER.has(automation.key)) return null;
+      const s = deps.services();
+      return s.holds.get(candidate.taskId)?.machineId ?? taskRunsOn(s, candidate.taskId).machineId;
+    },
   };
 }
 

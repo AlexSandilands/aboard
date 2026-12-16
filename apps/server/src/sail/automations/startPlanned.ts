@@ -379,7 +379,8 @@ export const startPlanned = defineAutomation({
               summary: `start ${taskLabel(task)} "${task.title}"`,
               taskId: task.id,
               // Only handed to a machine that starts it itself: no agent here, so the board's quiet hours and caps
-              // don't hold it back, and the machine's own apply there.
+              // don't hold it back, and the machine's own apply there (on Cortex, which starts it there itself, the
+              // engine applies them: placement.countsOn).
               ...(handsOver?.(task.id) ? { startsNoAgent: true } : {}),
             } satisfies Candidate,
             preview: engine.dryRun || (resolved?.preview ?? false),

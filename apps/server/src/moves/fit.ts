@@ -298,7 +298,8 @@ export function fitMigration(
   }
 
   for (const row of more.tables.sail_runs ?? []) {
-    for (const column of ["machine_id", "unreachable_machine_id", "sent_to_id"]) if (column in row) row[column] = null;
+    for (const column of ["machine_id", "unreachable_machine_id", "sent_to_id", "ran_on_id"])
+      if (column in row) row[column] = null;
   }
   for (const row of more.tables.repo_pr_reviews ?? []) if ("machine_id" in row) row.machine_id = null;
   for (const row of next.sail_custom) if ("machine_id" in row) row.machine_id = null;
