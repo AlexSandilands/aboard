@@ -557,6 +557,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           machine_id: _mi,
           machine_folder: _mf,
           machine_folder_key: _mk,
+          machine_folder_remote: _mr,
           ...project
         }) => project,
       ),

@@ -1,14 +1,28 @@
-import type { Machine, Project, ProjectOnMachine } from "@repo/contracts";
+import {
+  REPOSITORY_ELSEWHERE_PATH,
+  type Machine,
+  type Project,
+  type ProjectOnMachine,
+  type RepositoryElsewhere,
+} from "@repo/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { GitBranchIcon } from "lucide-react";
 import { useState } from "react";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { api } from "~/lib/api";
 import { useFleet } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
+import { useBoard } from "~/state/queries";
+import { noticedRemote, remoteNotice } from "./folderRemote.logic";
 import { SettingsRow } from "./settingsLayout";
 
 const NO_MACHINES: Machine[] = [];
+const NO_PROJECTS: Project[] = [];
+const NOWHERE: RepositoryElsewhere[] = [];
 
 /** The name of the machine a project's folder is on; null once that machine is removed from the board. */
 export const onMachineName = (onMachine: ProjectOnMachine, machines: readonly Pick<Machine, "id" | "name">[]) =>
@@ -18,10 +32,30 @@ export const onMachineName = (onMachine: ProjectOnMachine, machines: readonly Pi
  * On a board in the cloud, a project with no repository is keyed by a folder on one machine
  * (docs/features/cortex.md#projects-by-machine-and-folder): which, and where its tasks run. Change points it at a
  * folder on that machine or another, as when the machine was removed; a project with neither key (moved from a computer
- * none of whose runners was one of the board's machines) chooses one.
+ * none of whose runners was one of the board's machines) chooses one. Once the folder has a git remote, it offers to key
+ * the project by that repository, or to move it to the board that has the repository's project. `onMove` opens the
+ * project move with a board chosen; null when the viewer can't move projects.
  */
-export function ProjectOnMachineRow({ project, onMachine }: { project: Project; onMachine: ProjectOnMachine | null }) {
+export function ProjectOnMachineRow({
+  project,
+  onMachine,
+  onMove,
+}: {
+  project: Project;
+  onMachine: ProjectOnMachine | null;
+  onMove: ((board: string) => void) | null;
+}) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
+  const projects = useBoard().data?.projects ?? NO_PROJECTS;
+  const remote = noticedRemote(project);
+  // Only someone who can move projects is offered another board, and only then is the server asked which has it.
+  const elsewhere = useQuery({
+    queryKey: ["repositoryElsewhere", remote],
+    queryFn: ({ signal }) =>
+      api<RepositoryElsewhere[]>(`${REPOSITORY_ELSEWHERE_PATH}?address=${encodeURIComponent(remote!)}`, { signal }),
+    enabled: remote !== null && onMove !== null,
+  });
+  const notice = remoteNotice(project, projects, elsewhere.data ?? NOWHERE);
   const updateProject = useUpdateProject();
   const [editing, setEditing] = useState(false);
   const name = onMachine ? onMachineName(onMachine, machines) : null;
@@ -70,6 +104,55 @@ export function ProjectOnMachineRow({ project, onMachine }: { project: Project; 
         )
       }
     >
+      {notice && !editing ? (
+        <Alert variant="info" controlAlignment="first-line">
+          <GitBranchIcon />
+          {/* Its own layout rather than AlertAction: beside the text, the button leaves a phone's text a word wide. */}
+          <AlertDescription className="flex-col gap-2 break-words sm:flex-row sm:items-center sm:gap-3">
+            <span className="min-w-0 flex-1">
+              {notice.kind === "key" ? (
+                <>
+                  This folder now has a git remote: key the project by{" "}
+                  <span className="font-mono">{notice.remote}</span>. Agents then name it by the repository, on any
+                  machine.
+                </>
+              ) : notice.kind === "here" ? (
+                <>
+                  This folder now has a git remote, <span className="font-mono">{notice.remote}</span>, and{" "}
+                  {notice.project.title} on this board is that repository&apos;s project: agents&apos; calls naming the
+                  repository go there.
+                </>
+              ) : (
+                <>
+                  This folder now has a git remote, <span className="font-mono">{notice.remote}</span>, whose project is{" "}
+                  {notice.found.project.title} on {notice.found.board.name}: move this project there to put its tasks
+                  into it.
+                </>
+              )}
+            </span>
+            {notice.kind === "key" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0 self-start sm:self-center"
+                disabled={updateProject.isPending}
+                onClick={() => updateProject.mutate({ id: project.id, repository: notice.remote })}
+              >
+                Key by repository
+              </Button>
+            ) : notice.kind === "elsewhere" && onMove ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0 self-start sm:self-center"
+                onClick={() => onMove(notice.found.board.id)}
+              >
+                Move to {notice.found.board.name}
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {editing ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Select

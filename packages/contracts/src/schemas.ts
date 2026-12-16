@@ -175,6 +175,12 @@ export const ProjectOnMachine = z.object({
   machineId: z.string().min(1),
   /** The folder's absolute path on that machine, as its runner read it. */
   folder: z.string().min(1).max(1024),
+  /**
+   * The address of a git remote the folder has gained since (`github.com/owner/repo`), as a call its machine passed on
+   * named it: the board offers to key the project by it. Null (or absent) while none has been seen. Set by the board
+   * only; one given on create or update is ignored.
+   */
+  remote: z.string().nullable().optional(),
 });
 export type ProjectOnMachine = z.infer<typeof ProjectOnMachine>;
 

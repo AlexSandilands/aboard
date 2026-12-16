@@ -331,6 +331,7 @@ export function createProjectsService(
           "A folder with no git remote is named by the machine it is on: call through the board's server on that machine.",
       );
     }
+    if (hooks.byRepository && path && repository && ref.machineId) noticeRemote(ref.machineId, path, repository);
     // A path says more than a repository, which several folders can share. One the board doesn't know may still be a
     // checkout of a repository it does.
     // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until the owner gives
@@ -346,6 +347,22 @@ export function createProjectsService(
     }
     if (!writing) throw notFound(path ? "Project for workspace" : "Project for repository", (path || repository)!);
     return null;
+  }
+
+  /**
+   * In the cloud: a call `machineId` passed on names a repository for a folder that is a project's key there, so that
+   * folder has gained a git remote. It is kept on the project, for the owner to key it by
+   * (cortex.md#projects-by-machine-and-folder). A project being moved is left alone: nothing changes it meanwhile.
+   */
+  function noticeRemote(machineId: string, path: string, repository: string) {
+    const address = repositoryAddressOf(repository);
+    const project = address ? matchOnMachine(machineId, path, true) : undefined;
+    if (!address || !project?.onMachine || project.onMachine.remote === address || locked.has(project.id)) return;
+    const onMachine = { ...project.onMachine, remote: address };
+    core.write((fx) => {
+      repos.projects.update({ ...project, onMachine, updatedAt: nowIso() });
+      fx.project(project.id);
+    });
   }
 
   function matchPath(path: string): Project | undefined {
@@ -467,7 +484,7 @@ export function createProjectsService(
           workspaceRoot,
           workspaceKey,
           repository,
-          onMachine,
+          onMachine: onMachine && { ...onMachine, remote: null },
           icon: input.icon ?? null,
           t3ProjectId: input.t3ProjectId ?? null,
           reviewSkill: null,
@@ -526,7 +543,11 @@ export function createProjectsService(
             throw new AppError("VALIDATION", "The General project belongs to no folder");
           }
           assertOnMachineFree(input.onMachine, id);
-          next.onMachine = input.onMachine;
+          // A remote seen in the folder it had is the old folder's, unless the folder stays.
+          const same =
+            current.onMachine?.machineId === input.onMachine.machineId &&
+            normalizeWorkspaceKey(current.onMachine.folder) === normalizeWorkspaceKey(input.onMachine.folder);
+          next.onMachine = { ...input.onMachine, remote: same ? (current.onMachine?.remote ?? null) : null };
           // Its machine is where it runs, as for a new one.
           next.runOn = input.onMachine.machineId;
         }

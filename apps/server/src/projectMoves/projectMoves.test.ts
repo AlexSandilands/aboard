@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   MOVED_TASKS_PATH,
   PROJECT_MOVES_PATH,
+  REPOSITORY_ELSEWHERE_PATH,
   SAIL_START_PLANNED,
   type MovedAwayNow,
   type ProjectMovePreview,
@@ -18,6 +19,7 @@ import { dumpBoard } from "../services/backup/dump.ts";
 import { readDumpDir, writeDumpDir } from "../services/backup/files.ts";
 import { loadDump } from "../services/backup/restore.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { TEST_SIGN_IN } from "../test/harness.ts";
 import { MOVED_TABLES } from "./collect.ts";
 import { SimulatedCrash, type MovePoint } from "./index.ts";
 import { pointerOf } from "./pointers.ts";
@@ -394,6 +396,54 @@ describe("moving a project to another board", () => {
       expect(ctxOf(s, personal).db.prepare("SELECT approval_json FROM tasks WHERE id = ?").get(task.id)).toEqual({
         approval_json: approval,
       });
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "finds a repository's project on the other boards, for a folder that gained its remote",
+    async () => {
+      const s = await boardsServer({}, quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const there = ctxOf(s, personal).services.projects.create({ title: "Site", repository: "github.com/acme/site" });
+      ctxOf(s, main).services.projects.create({ title: "Site here", repository: "github.com/acme/site" });
+      const elsewhere = (address: string) =>
+        s.json<unknown[]>(`${REPOSITORY_ELSEWHERE_PATH}?address=${encodeURIComponent(address)}`);
+      // The board asked from is left out: it has its own projects.
+      expect(await elsewhere("git@github.com:acme/site.git")).toEqual([
+        { board: { id: personal, name: "Personal" }, project: { id: there.id, title: "Site" } },
+      ]);
+      expect(await elsewhere("github.com/acme/other")).toEqual([]);
+      expect(await elsewhere("not an address")).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "puts a Cortex folder project's tasks into the project of the remote its folder gained, on the other board",
+    async () => {
+      const s = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN }, quiet);
+      const main = s.host.defaultId();
+      const { id: personal } = await s.host.create({ name: "Personal", color: 1 }, main);
+      const A = ctxOf(s, main);
+      const engine = A.services.fleet.add({
+        instanceId: randomUUID(),
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "engine" }],
+      }).id;
+      const site = A.services.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      A.services.projects.resolve({
+        workspacePath: "/srv/site",
+        machineId: engine,
+        repository: "github.com/acme/site",
+      });
+      const there = ctxOf(s, personal).services.projects.create({ repository: "github.com/acme/site" });
+      expect(s.host.projectMoves.repositoryElsewhere(main, "github.com/acme/site")).toEqual([
+        { board: { id: personal, name: "Personal" }, project: { id: there.id, title: "site" } },
+      ]);
+      const shown = s.host.projectMoves.preview(main, { projectId: site.id, board: personal, into: null });
+      expect(shown.existing).toEqual({ id: there.id, title: "site", why: "repository", required: true });
     },
     TIMEOUT.timeout,
   );

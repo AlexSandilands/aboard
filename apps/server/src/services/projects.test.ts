@@ -219,6 +219,55 @@ describe("projects", () => {
       );
     });
 
+    it("keeps the git remote a folder gained, as its machine names it, until it is keyed again", () => {
+      const h = createTestHarness({ role: "cortex" });
+      const s = h.services;
+      const add = (name: string) =>
+        s.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] }).id;
+      const [engine, bridge] = [add("engine"), add("bridge")];
+      const site = s.projects.create({
+        onMachine: { machineId: engine, folder: "/srv/site", remote: "github.com/given/ignored" },
+      });
+      expect(site.onMachine?.remote).toBeNull();
+      const upserts = () => h.events.filter((e) => e.type === "project.upserted" && e.project.id === site.id).length;
+      const before = upserts();
+      // Another machine's folder of the same path, and a folder inside it, say nothing of this one.
+      s.projects.resolveOrCreate({ workspacePath: "/srv/site", machineId: bridge, repository: "github.com/acme/x" });
+      s.projects.resolveOrCreate({
+        workspacePath: "/srv/site/sub",
+        machineId: engine,
+        repository: "github.com/acme/x",
+      });
+      expect(s.projects.get(site.id).onMachine?.remote).toBeNull();
+      // Its own machine's call files into it, as before, and its remote is kept: once, however often it is named.
+      const call = { workspacePath: "/srv/site/", machineId: engine, repository: "git@github.com:acme/site.git" };
+      expect(s.projects.resolveOrCreate(call).project.id).toBe(site.id);
+      expect(s.projects.resolve(call).id).toBe(site.id);
+      expect(s.projects.get(site.id).onMachine).toEqual({
+        machineId: engine,
+        folder: "/srv/site",
+        remote: "github.com/acme/site",
+      });
+      expect(upserts()).toBe(before + 1);
+      // Re-saving the same folder keeps it; another folder forgets it.
+      s.projects.update(site.id, { onMachine: { machineId: engine, folder: "/srv/site" } });
+      expect(s.projects.get(site.id).onMachine?.remote).toBe("github.com/acme/site");
+      s.projects.update(site.id, { onMachine: { machineId: bridge, folder: "/srv/site" } });
+      expect(s.projects.get(site.id).onMachine?.remote).toBeNull();
+      // A project of that repository already here: the call goes to it, and the folder's project still learns the remote.
+      const app = s.projects.create({ repository: "github.com/acme/app" });
+      const named = { workspacePath: "/srv/site", machineId: bridge, repository: "https://github.com/acme/app" };
+      expect(s.projects.resolveOrCreate(named).project.id).toBe(app.id);
+      expect(s.projects.get(site.id).onMachine?.remote).toBe("github.com/acme/app");
+      // While it moves to another board, nothing changes it.
+      s.projects.lockForMove(site.id, "moving");
+      s.projects.resolve({ ...named, repository: "github.com/acme/other" });
+      s.projects.lockForMove(site.id, null);
+      expect(s.projects.get(site.id).onMachine?.remote).toBe("github.com/acme/app");
+      // Keyed by a repository, the folder and its remote go.
+      expect(s.projects.update(site.id, { repository: "github.com/acme/site" }).onMachine).toBeNull();
+    });
+
     it("has machines sent Sail's settings again when a project's folder or key changes, not when its title does", () => {
       const h = createTestHarness({ role: "cortex" });
       const s = h.services;
@@ -249,7 +298,7 @@ describe("projects", () => {
       expect(s.projects.create({ repository: "github.com/acme/app" }).onMachine).toBeNull();
       const notes = s.projects.create({ onMachine: { machineId: engine, folder: "/home/me/notes" } });
       s.fleet.remove(engine);
-      expect(s.projects.get(notes.id).onMachine).toEqual({ machineId: engine, folder: "/home/me/notes" });
+      expect(s.projects.get(notes.id).onMachine).toEqual({ machineId: engine, folder: "/home/me/notes", remote: null });
     });
 
     it("is keyed by a folder only in the cloud", () => {
