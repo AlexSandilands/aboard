@@ -1,17 +1,14 @@
 import {
-  FLEET_JOIN_SERVER_PATH,
   FLEET_SERVER_MOVE_PATH,
   FLEET_SERVER_MOVE_RELAY_PATH,
   FLEET_SERVER_MOVED_PATH,
   ServerMoveHostRequest,
   ServerMovedNotice,
-  JoinServerNotice,
 } from "@repo/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
-import { joinServer } from "../../serverMoves/joinServer.ts";
 import { handle, noContent, parseBody } from "../respond.ts";
 
 // A runner's side of a server move (ADR 0043), which only the server it is connected to calls, over that connection:
@@ -63,16 +60,6 @@ export function registerServerMoveHostingRoutes(app: Hono, ctx: AppContext): voi
     handle(async (c) => {
       const { url } = await parseBody(c, ServerMovedNotice);
       return c.json(await hosting().followServer(url));
-    }),
-  );
-
-  // The old local board this runner worked for migrated into a Cortex (#399): it joins that Cortex with the code it was
-  // given, as `connect` would, and works for it from then on.
-  app.post(
-    FLEET_JOIN_SERVER_PATH,
-    handle(async (c) => {
-      const { url, code } = await parseBody(c, JoinServerNotice);
-      return c.json(await joinServer(ctx, hosting().runnerHome, url, code));
     }),
   );
 }

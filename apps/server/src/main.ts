@@ -21,7 +21,8 @@ const USAGE = `Usage:
   ${BRAND.id}-server pair list             the board this machine is paired with
   ${BRAND.id}-server pair revoke <id>      unpair a board (--all: every board)
   ${BRAND.id}-server sign-in setup         print a one-time link that adds a passkey to this computer's Cortex
-  ${BRAND.id}-server migrate <cortex-url>  move every board of this computer's board server into Cortex (status, cancel, …)
+  ${BRAND.id}-server old-boards            what this computer's board server from before Cortex has
+  ${BRAND.id}-server old-boards export [file]  write its boards to a file, to import on a Cortex elsewhere
   ${BRAND.id}-server --version`;
 
 const args = process.argv.slice(2);
@@ -37,9 +38,9 @@ if (args[0] === "service") {
 } else if (args[0] === "sign-in") {
   const { runSignInCommand } = await import("./signInCli.ts");
   process.exitCode = runSignInCommand(args.slice(1));
-} else if (args[0] === "migrate") {
-  const { runMigrateCommand } = await import("./migrateCli.ts");
-  process.exitCode = await runMigrateCommand(args.slice(1));
+} else if (args[0] === "old-boards") {
+  const { runOldBoardsCommand } = await import("./oldBoards/cli.ts");
+  process.exitCode = await runOldBoardsCommand(args.slice(1));
 } else if (args[0] === "connect") {
   const { runConnectCommand } = await import("./connectCli.ts");
   process.exitCode = await runConnectCommand(args.slice(1));

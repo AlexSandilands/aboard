@@ -72,7 +72,7 @@ files under each app.
 - [Appearance](features/appearance.md): themes (T3 Code's palettes, custom themes, the editor, import), contrast, glass, panel animations, fonts, the boot paint
 - [Boards](features/boards.md): several boards on one server, their addresses, archiving and deleting, what they share
 - [Moving a project](features/project-moves.md): a project with all of its tasks to another board of the same server, the pointers it leaves, old numbers
-- [Moving a board](features/board-moves.md): copying a board between a computer and Cortex, either way, and turning the old copy off
+- [Moving a board](features/board-moves.md): copying a board between a computer and Cortex, either way, and turning the old copy off; bringing old boards into Cortex; board files
 - [Moving the server](features/server-moves.md): the whole Cortex to another machine or an installed Cortex, re-pointing runners, rolling back and moving back
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
 - [Board filters and saved views](features/saved-views.md): filters as URL params, matching, named views kept on the server
@@ -144,6 +144,7 @@ files under each app.
 - [0042 A runner of Cortex keeps no copy of a task: its agents' calls go to Cortex, and its work comes with the task](decisions/0042-runners-pass-every-call-through-to-cortex.md)
 - [0043 A whole Cortex moves to another host by one copy, the old one goes off first and stays a week to move back to](decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)
 - [0044 Cortex decides every run of work without a task, and Any machine picks one for each run](decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)
+- [0045 Cortex brings old boards in by reading their folder, and boards go between servers as files](decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)
 
 ### Reference
 

@@ -52,6 +52,9 @@ afterEach(async () => {
 
 const quiet = { warn: () => {}, info: () => {} };
 
+/** On Windows a closed server's files can stay open a moment longer, and removing its folder then fails with EPERM. */
+const removeDir = (dir: string) => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+
 async function start(config: Partial<Config>, overrides: IntegrationOverrides = {}): Promise<RunningServer> {
   const full = serverConfig(config);
   const server = await startServer(
@@ -64,7 +67,7 @@ async function start(config: Partial<Config>, overrides: IntegrationOverrides = 
   );
   cleanups.push(async () => {
     await server.close();
-    if (!config.homeDir) rmSync(full.homeDir, { recursive: true, force: true });
+    if (!config.homeDir) removeDir(full.homeDir);
   });
   return server;
 }
@@ -217,7 +220,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
 
   it("doesn't count as disconnected when its board was the one away", async () => {
     const config = serverConfig();
-    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    cleanups.push(() => removeDir(config.homeDir));
     const first = await startServer(config, withoutProcesses({ log: quiet }));
     const machine = first.ctx.services.fleet.add({
       instanceId: randomUUID(),
@@ -265,7 +268,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
 
   it("connects again by itself after the board was away, and the board uses it at once", async () => {
     const config = serverConfig();
-    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    cleanups.push(() => removeDir(config.homeDir));
     const first = await startServer(config, withoutProcesses({ log: quiet }));
     const runner = await start({ role: "runner" });
     connectTo(runner, first, (await credential(first)).token);
@@ -769,7 +772,7 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
 
   it("works on a project the board knows by its repository's address alone, in the machine's own clone", async () => {
     const home = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-machine-")));
-    cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+    cleanups.push(() => removeDir(home));
     const folder = join(home, "app");
     mkdirSync(folder);
     git(folder, "init", "--quiet");
@@ -826,7 +829,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     const machines: Record<string, { id: string; runner: RunningServer; leave: () => Promise<void> }> = {};
     for (const name of names) {
       const home = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-machine-")));
-      cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+      cleanups.push(() => removeDir(home));
       const folder = join(home, "app");
       mkdirSync(folder);
       git(folder, "init", "--quiet");
@@ -1266,7 +1269,7 @@ describe("a wiped machine of a board in the cloud", { timeout: 60_000 }, () => {
         cookieSecret: "a cookie secret that only tests use",
       },
     });
-    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    cleanups.push(() => removeDir(config.homeDir));
     const first = await startServer(config, withoutProcesses({ log: quiet }));
     const { services, integrations } = first.ctx;
     const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
