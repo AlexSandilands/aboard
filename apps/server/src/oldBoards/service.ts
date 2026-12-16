@@ -1,0 +1,401 @@
+import { randomInt } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
+import { resolve, sep, join } from "node:path";
+import type { Readable } from "node:stream";
+import {
+  BroughtBoards,
+  MOVE_PART_BYTES,
+  boardFileName,
+  rejoinCommand,
+  type BoardUpload,
+  type OldBoardsView,
+  type OldMachine,
+  type Requester,
+  type StartBoardUpload,
+} from "@repo/contracts";
+import { z } from "zod";
+import type { BoardHost } from "../boards/host.ts";
+import { AppError } from "../errors.ts";
+import { joinAddressOf } from "../http/addresses.ts";
+import type { RunGit } from "../integrations/backup.ts";
+import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
+import { dumpMigrationExtras } from "../services/backup/dump.ts";
+import { bringBoards, folderMachineOf, placeFolders, type WaitingFolder } from "./bring.ts";
+import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
+import { hasOldData, oldFolderRefusal, readOldFolder } from "./folder.ts";
+import { boardImages } from "../moves/parts.ts";
+import { isConnected } from "../serverMoves/runners.ts";
+
+// Cortex's side of bringing boards in and of board files (#410, docs/features/board-moves.md#migrating-into-cortex): the
+// old board server's folder on this computer, read and built here; a board file exported, or uploaded in parts and built
+// here. One of these runs at a time.
+
+/** Where the last bring from the old folder is kept, in `server.sqlite`'s settings. */
+const BROUGHT_KEY = "oldBoardsBrought";
+/** The board files imported here, by their id: one isn't imported again while its boards are here. */
+const IMPORTED_KEY = "boardFilesImported";
+/** Folders that wait for a runner of their computer (`WaitingFolder`). */
+const WAITING_KEY = "broughtFolders";
+/** How long an upload that isn't imported is kept. */
+const UPLOAD_MS = 24 * 60 * 60_000;
+
+const Brought = BroughtBoards.extend({ dataDir: z.string(), removed: z.boolean().default(false) });
+type Brought = z.infer<typeof Brought>;
+const Imported = z.record(z.string(), z.object({ at: z.string(), boardIds: z.array(z.string()) }));
+
+const UploadMeta = z.object({ bytes: z.number().int(), parts: z.number().int(), name: z.string(), at: z.string() });
+
+const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
+const newId = (): string => Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
+
+export interface BoardBringing {
+  /** The old folder on this computer, and what bringing it last did. */
+  old(): Promise<OldBoardsView>;
+  /** Reads the old folder and builds its boards here. */
+  bringOld(by: Requester): Promise<BroughtBoards>;
+  /** Deletes the old folder for good, once its boards are here: `typed` is its path. */
+  removeOld(typed: string): void;
+  /** A file of one board here, or of every one. */
+  export(boardId: string | null): { fileName: string; bytes: number; stream: Readable };
+  startUpload(input: StartBoardUpload): BoardUpload;
+  part(id: string, index: number, bytes: Uint8Array): BoardUpload;
+  /** Reads an uploaded file and builds its boards here. */
+  importUpload(id: string, by: Requester): Promise<BroughtBoards>;
+  /** Sets folders that waited for their runner, and forgets old uploads. */
+  sweep(): Promise<void>;
+}
+
+export function createBoardBringing(
+  host: BoardHost,
+  deps: { log: Logger; now: () => Date; runGit: RunGit; ownRunner: () => string | null },
+): BoardBringing {
+  const { store, config } = host;
+  const { log, now } = deps;
+  let working: Promise<unknown> = Promise.resolve();
+  /** One bring or import at a time: two at once would race for the same names and records. */
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const turn = working.then(work);
+    working = turn.catch(() => {});
+    return turn;
+  };
+
+  /** The old folder, unless there is none or it is this Cortex's own. */
+  const oldDir = (): string | null => {
+    const dir = config.oldBoardHome ? resolve(config.oldBoardHome) : null;
+    const own = resolve(config.homeDir);
+    if (!dir || dir === own || own.startsWith(dir + sep)) return null;
+    return dir;
+  };
+  /** Where another machine reaches this Cortex, for the commands machines rejoin with. */
+  const machineUrl = (): string | null => {
+    const address = joinAddressOf(config);
+    return address.listens ? address.url : null;
+  };
+  const machinesWith = (machines: readonly OldMachine[]): OldMachine[] =>
+    machines.map((m) => ({ name: m.name, command: rejoinCommand(machineUrl()) }));
+
+  const readBrought = (): Brought | null => Brought.safeParse(store.settings.get(BROUGHT_KEY)).data ?? null;
+  const readWaiting = (): WaitingFolder[] => (store.settings.get(WAITING_KEY) as WaitingFolder[] | undefined) ?? [];
+  const addWaiting = (more: readonly WaitingFolder[]) => {
+    if (more.length > 0) store.write(() => store.settings.set(WAITING_KEY, [...readWaiting(), ...more]));
+  };
+  /** Of `ids`, the boards still here. */
+  const stillHere = (ids: readonly string[]) => ids.filter((id) => store.boards.get(id));
+
+  const uploadsRoot = join(config.homeDir, "board-files");
+  const uploadDir = (id: string) => {
+    if (!/^[a-z0-9]{16}$/.test(id)) throw new AppError("NOT_FOUND", "No such upload");
+    return join(uploadsRoot, id);
+  };
+  const metaOf = (id: string) => {
+    const dir = uploadDir(id);
+    const meta = existsSync(join(dir, "meta.json"))
+      ? UploadMeta.safeParse(JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"))).data
+      : undefined;
+    if (!meta) throw new AppError("NOT_FOUND", "The upload is gone: start the import again");
+    return { dir, meta };
+  };
+  const missingOf = (dir: string, parts: number): number[] =>
+    Array.from({ length: parts }, (_, i) => i).filter((i) => !existsSync(join(dir, "got", String(i))));
+
+  return {
+    async old() {
+      const dir = oldDir();
+      if (!dir || !hasOldData(dir)) {
+        const brought = readBrought();
+        // Removed since: what it brought still shows.
+        if (brought) {
+          return {
+            found: true,
+            report: {
+              dataDir: brought.dataDir,
+              refusal: null,
+              boards: [],
+              movedAlready: [],
+              unreadable: [],
+              machines: [],
+              worktrees: [],
+            },
+            brought,
+          };
+        }
+        return { found: false, dataDir: dir };
+      }
+      const read = await readOldFolder(dir, {
+        runGit: deps.runGit,
+        cortexUrl: machineUrl(),
+        ownRunners: [deps.ownRunner()].filter((id): id is string => Boolean(id)),
+      });
+      return { found: true, report: read.report, brought: readBrought() };
+    },
+
+    bringOld: (by) =>
+      inTurn(async () => {
+        const dir = oldDir();
+        if (!dir || !hasOldData(dir))
+          throw new AppError("NOT_FOUND", "There is no old board server's data on this computer");
+        const before = readBrought();
+        const here = before ? stillHere(before.boards.map((b) => b.id)) : [];
+        if (before && !before.removed && here.length > 0) {
+          throw new AppError(
+            "CONFLICT",
+            `Its boards were brought here on ${before.at.slice(0, 10)}, and ${here.length} of them still are. Delete those to bring them again.`,
+          );
+        }
+        const ownRunner = deps.ownRunner();
+        const read = await readOldFolder(dir, {
+          runGit: deps.runGit,
+          cortexUrl: machineUrl(),
+          ownRunners: ownRunner ? [ownRunner] : [],
+        });
+        if (read.report.refusal) throw new AppError("CONFLICT", read.report.refusal);
+        if (read.boards.length === 0) throw new AppError("CONFLICT", "There are no boards there to bring");
+        const built = await bringBoards(
+          host,
+          read.boards.map((b) => ({
+            name: b.preview.name,
+            color: b.preview.color,
+            archived: b.preview.archived,
+            dump: b.dump,
+            extras: b.extras,
+            images: b.images,
+            imagesFrom: b.attachmentsDir,
+            folders: b.folders,
+            held: b.preview.held,
+          })),
+          // The folders are this computer's, and so on this Cortex's own runner.
+          { by, now, log, runners: ownRunner ? [ownRunner] : [] },
+        );
+        addWaiting(built.waiting);
+        const result: Brought = {
+          boards: built.boards,
+          machines: read.report.machines,
+          worktrees: read.report.worktrees,
+          at: now().toISOString(),
+          dataDir: dir,
+          removed: false,
+        };
+        store.write(() => store.settings.set(BROUGHT_KEY, result));
+        logInfo(log, "boards", `brought ${built.boards.length} board(s) from ${dir}`);
+        return BroughtBoards.parse(result);
+      }),
+
+    removeOld(typed) {
+      const brought = readBrought();
+      const dir = oldDir();
+      if (!brought || !dir || brought.dataDir !== dir) {
+        throw new AppError("CONFLICT", "Bring its boards here first: the old folder is removed only once they are");
+      }
+      if (typed.trim() !== dir) throw new AppError("VALIDATION", `Type ${dir} to remove it`);
+      const refusal = oldFolderRefusal(dir);
+      if (refusal) throw new AppError("CONFLICT", refusal);
+      rmSync(dir, { recursive: true, force: true });
+      store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, removed: true }));
+      logInfo(log, "boards", `removed the old board server's folder ${dir}`);
+    },
+
+    export(boardId) {
+      const listed = host.list().filter((b) => (boardId ? b.id === boardId : true));
+      if (boardId && listed.length === 0) throw new AppError("NOT_FOUND", "There is no such board");
+      const boards: FileBoard[] = [];
+      for (const board of listed) {
+        const ctx = host.moving.contextOf(board.id);
+        if (!ctx) {
+          if (boardId) throw new AppError("CONFLICT", `${board.name} can't be read, so it can't be exported`);
+          continue;
+        }
+        const dump = ctx.services.backup.dump();
+        const attachmentsDir = host.moving.attachmentsDirOf(board.id);
+        boards.push({
+          name: board.name,
+          color: board.color,
+          archived: board.state !== "open",
+          dump,
+          // Its history; this server's own settings stay here.
+          extras: dumpMigrationExtras(ctx.db, []),
+          images: boardImages(dump, attachmentsDir).images,
+          attachmentsDir,
+          folders: [],
+          held: [],
+        });
+      }
+      if (boards.length === 0) throw new AppError("CONFLICT", "There is no board here that can be read");
+      const at = now();
+      const file = boardFileStream(boards, {
+        from: "cortex",
+        computer: null,
+        runners: [],
+        machines: [],
+        worktrees: [],
+        now: at,
+      });
+      logInfo(log, "boards", `exported ${boards.length} board(s) to a file`);
+      return {
+        fileName: boardFileName(
+          boards.map((b) => b.name),
+          at,
+        ),
+        bytes: file.bytes,
+        stream: file.stream,
+      };
+    },
+
+    startUpload(input) {
+      const id = newId();
+      const dir = uploadDir(id);
+      mkdirSync(join(dir, "got"), { recursive: true });
+      const parts = Math.ceil(input.bytes / MOVE_PART_BYTES);
+      writeFileSync(
+        join(dir, "meta.json"),
+        JSON.stringify({ bytes: input.bytes, parts, name: input.name, at: now().toISOString() }),
+      );
+      // Its full size at once: each part is written where it goes.
+      const fd = openSync(join(dir, "file"), "w");
+      try {
+        writeSync(fd, Buffer.alloc(1), 0, 1, input.bytes - 1);
+      } finally {
+        closeSync(fd);
+      }
+      return { id, parts, missing: Array.from({ length: parts }, (_, i) => i) };
+    },
+
+    part(id, index, bytes) {
+      const { dir, meta } = metaOf(id);
+      if (!Number.isInteger(index) || index < 0 || index >= meta.parts) {
+        throw new AppError("VALIDATION", `There is no part ${index} of ${meta.parts}`);
+      }
+      const wanted = index === meta.parts - 1 ? meta.bytes - index * MOVE_PART_BYTES : MOVE_PART_BYTES;
+      if (bytes.length !== wanted) throw new AppError("VALIDATION", `Part ${index} is the wrong size: send it again`);
+      const fd = openSync(join(dir, "file"), "r+");
+      try {
+        writeSync(fd, bytes, 0, bytes.length, index * MOVE_PART_BYTES);
+      } finally {
+        closeSync(fd);
+      }
+      writeFileSync(join(dir, "got", String(index)), "");
+      return { id, parts: meta.parts, missing: missingOf(dir, meta.parts) };
+    },
+
+    importUpload: (id, by) =>
+      inTurn(async () => {
+        const { dir, meta } = metaOf(id);
+        const missing = missingOf(dir, meta.parts);
+        if (missing.length > 0) throw new AppError("CONFLICT", `${missing.length} part(s) of the file haven't arrived`);
+        if (statSync(join(dir, "file")).size !== meta.bytes) throw new AppError("VALIDATION", "The upload is damaged");
+        try {
+          const read = await readBoardFile(join(dir, "file"), join(dir, "read"));
+          const imported = Imported.safeParse(store.settings.get(IMPORTED_KEY) ?? {}).data ?? {};
+          const before = imported[read.header.id];
+          const here = before ? stillHere(before.boardIds) : [];
+          if (before && here.length > 0) {
+            throw new AppError(
+              "CONFLICT",
+              `This file was imported here on ${before.at.slice(0, 10)}, and ${here.length} of its boards still are. Delete those to import it again.`,
+            );
+          }
+          const built = await bringBoards(
+            host,
+            read.boards.map((b) => ({
+              name: b.entry.name,
+              color: b.entry.color,
+              archived: b.entry.archived,
+              dump: b.dump,
+              extras: b.extras,
+              images: b.entry.images,
+              imagesFrom: b.imagesDir,
+              folders: b.entry.folders,
+              held: b.entry.held,
+            })),
+            { by, now, log, runners: read.header.runners },
+          );
+          addWaiting(built.waiting);
+          const at = now().toISOString();
+          store.write(() =>
+            store.settings.set(IMPORTED_KEY, {
+              ...imported,
+              [read.header.id]: { at, boardIds: built.boards.map((b) => b.id) },
+            }),
+          );
+          logInfo(log, "boards", `imported ${built.boards.length} board(s) from a file`);
+          return {
+            boards: built.boards,
+            machines: machinesWith(read.header.machines),
+            worktrees: read.header.worktrees,
+            at,
+          };
+        } finally {
+          // Imported or refused, the upload is done with: a damaged one is sent again from the start.
+          rmSync(dir, { recursive: true, force: true });
+        }
+      }),
+
+    async sweep() {
+      if (existsSync(uploadsRoot)) {
+        for (const id of readdirSync(uploadsRoot)) {
+          const at = (() => {
+            try {
+              return Date.parse(metaOf(id).meta.at);
+            } catch {
+              return 0;
+            }
+          })();
+          if (at + UPLOAD_MS <= now().getTime()) rmSync(join(uploadsRoot, id), { recursive: true, force: true });
+        }
+      }
+      const waiting = readWaiting();
+      if (waiting.length === 0) return;
+      const left: WaitingFolder[] = [];
+      for (const entry of waiting) {
+        if (!store.boards.get(entry.boardId)) continue;
+        const machineId = folderMachineOf(host, entry.runners);
+        const machine = machineId ? store.machines.get(machineId) : null;
+        // A checkout is set through the runner, so it waits until it is connected.
+        if (!machineId || !machine || !isConnected(host, machine)) {
+          left.push(entry);
+          continue;
+        }
+        try {
+          const placed = await placeFolders(host, entry.boardId, machineId, [entry], log);
+          for (const w of placed.waiting) left.push({ ...entry, ...w });
+          for (const note of placed.notes) log.warn(`[boards] a brought folder couldn't be set: ${note}`);
+        } catch (error) {
+          log.warn(`[boards] a brought folder couldn't be set: ${messageOf(error)}`);
+          left.push(entry);
+        }
+      }
+      // Written again only if it changed: a sweep that sets nothing changes nothing.
+      if (left.length !== waiting.length) store.write(() => store.settings.set(WAITING_KEY, left));
+    },
+  };
+}

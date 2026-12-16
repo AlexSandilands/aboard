@@ -60,6 +60,7 @@ import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
 import type { ComputerMoves } from "../moves/computerSide.ts";
 import { createMigration, type Migration } from "../moves/migration.ts";
+import { createBoardBringing, type BoardBringing } from "../oldBoards/service.ts";
 import type { CortexMoves } from "../moves/cortexSide.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
 import { followZone } from "./zone.ts";
@@ -122,6 +123,8 @@ export interface BoardHost extends Boards {
   projectMoves: ProjectMoves;
   /** A Cortex's: moves of the whole server to or from another host (ADR 0043). */
   serverMoves: ServerMoves | null;
+  /** A Cortex's: boards brought from the old board server's folder, and board files (#410). */
+  bringing: BoardBringing | null;
 }
 
 export interface BoardMoves {
@@ -357,6 +360,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     moves: () => host.moves,
     projectMoves: () => host.projectMoves,
     serverMoves: () => host.serverMoves,
+    bringing: () => host.bringing,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -610,6 +614,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     moving,
     moves: { computer: null, cortex: null, migration: null },
     serverMoves: null,
+    bringing: null,
     projectMoves: null as unknown as ProjectMoves,
     store,
     config,
@@ -847,8 +852,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       host.serverMoves?.start();
       const { cortex } = host.moves;
       if (cortex) {
-        void cortex.sweep();
-        sweepTimer = setInterval(() => void cortex.sweep(), MOVE_SWEEP_MS).unref();
+        const sweep = () => {
+          void cortex.sweep();
+          void host.bringing?.sweep().catch((error: unknown) => log.warn(`[boards] ${messageOf(error)}`));
+        };
+        sweep();
+        sweepTimer = setInterval(sweep, MOVE_SWEEP_MS).unref();
       }
     },
     close() {
@@ -932,6 +941,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           now,
           ...(overrides?.moveFetch ? { fetch: overrides.moveFetch } : {}),
           ownRunner: () => deps.ownRunner?.() ?? null,
+        })
+      : null;
+  host.bringing =
+    config.role === "cortex"
+      ? createBoardBringing(host, {
+          log,
+          now,
+          runGit: overrides?.runGit ?? defaultRunGit,
+          ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
         })
       : null;
   host.projectMoves = createProjectMoves(host, {

@@ -1,0 +1,463 @@
+import { createHash, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
+  BOARD_FILES_PATH,
+  BOARD_FILE_MAX_BYTES,
+  BRAND,
+  MOVE_PART_BYTES,
+  OLD_BOARDS_PATH,
+  type BoardUpload,
+  type BroughtBoards,
+  type OldBoardsView,
+} from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDatabase, migrationNames } from "../db/database.ts";
+import { defaultRunGit } from "../integrations/backup.ts";
+import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { TEST_SIGN_IN } from "../test/harness.ts";
+import { computer, fill, freePort, ownerBrowser, PNG, seed, type MovingContext } from "../test/moves.ts";
+import { exportOldFolder } from "./cli.ts";
+import { readBoardFile } from "./file.ts";
+import { readOldFolder } from "./folder.ts";
+
+// Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
+// written by a real board server, then read with that server stopped.
+
+beforeEach(() => {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+afterEach(async () => {
+  await stopServers();
+  vi.restoreAllMocks();
+});
+
+const AT = "2026-11-01T10:00:00.000Z";
+const gitIn = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "ignore" });
+
+const count = (ctx: MovingContext, table: string): number =>
+  (ctx.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+/** Every file under `dir` with its hash: the old folder must be the same after it was read. */
+function snapshot(dir: string): Map<string, string> {
+  const files = new Map<string, string>();
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    files.set(path, createHash("sha256").update(readFileSync(path)).digest("hex"));
+  }
+  return files;
+}
+
+/** History a board keeps beside its tasks: Sail's runs, the inbox, an approval the owner gave. */
+function history(ctx: MovingContext, taskId: string, projectId: string) {
+  ctx.db
+    .prepare(
+      `INSERT INTO sail_runs (id, automation, task_id, project_id, dedupe_key, status, summary, created_at, updated_at)
+       VALUES (?, 'start-planned', ?, ?, ?, 'succeeded', 'started it', ?, ?)`,
+    )
+    .run(randomUUID(), taskId, projectId, `start:${taskId}`, AT, AT);
+  ctx.db
+    .prepare(
+      `INSERT INTO notifications (id, kind, task_id, title, body, dedupe_key, created_at)
+       VALUES (?, 'review', ?, 'Ready for review', 'It is', ?, ?)`,
+    )
+    .run(randomUUID(), taskId, `review:${taskId}`, AT);
+  ctx.db
+    .prepare("UPDATE tasks SET approval_json = ? WHERE id = ?")
+    .run(
+      JSON.stringify({ how: "spoken", by: null, at: AT, content: null, place: null, drifted: false, begun: false }),
+      taskId,
+    );
+}
+
+/**
+ * An old board server's data folder, written by a real board server that is then stopped: two boards, history, an
+ * image, a task a machine numbered, a task a machine holds, two projects of one repository, a folder whose repository
+ * only its `origin` names, and a worktree with work not committed.
+ */
+async function oldFolder() {
+  const home = await computer();
+  const { project, task, image, folder } = await seed(home);
+  const first = home.host.moving.contextOf(home.host.defaultId())!;
+  fill(first, project.id, task.id);
+  history(first, task.id, project.id);
+  const numbered = first.services.tasks.create({ projectId: project.id, title: "From the engine" });
+  first.db.prepare("UPDATE tasks SET number_prefix = 'E', number = 7 WHERE id = ?").run(numbered.id);
+  const engine = first.services.fleet.add({
+    instanceId: "i-engine",
+    name: "engine",
+    routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+  });
+  const heldTask = first.services.tasks.create({ projectId: project.id, title: "On the engine" });
+  first.db
+    .prepare("INSERT INTO task_holds (task_id, machine_id, held_at) VALUES (?, ?, ?)")
+    .run(heldTask.id, engine.id, AT);
+  const toolFolder = mkdtempSync(join(tmpdir(), "tool-"));
+  gitIn(toolFolder, "init", "-q");
+  gitIn(toolFolder, "remote", "add", "origin", "https://github.com/acme/tool.git");
+  const tool = first.services.projects.create({ title: "Tool", workspaceRoot: toolFolder });
+
+  const side = await home.add("Side");
+  const second = home.host.moving.contextOf(side.id)!;
+  const one = second.services.projects.create({
+    title: "One",
+    workspaceRoot: mkdtempSync(join(tmpdir(), "one-")),
+    repository: "github.com/acme/x",
+  });
+  const two = second.services.projects.create({
+    title: "Two",
+    workspaceRoot: mkdtempSync(join(tmpdir(), "two-")),
+    repository: "github.com/acme/x",
+  });
+  second.services.tasks.create({ projectId: one.id, title: "In one" });
+  second.services.tasks.create({ projectId: one.id, title: "Also in one" });
+  const inTwo = second.services.tasks.create({ projectId: two.id, title: "In two" });
+
+  const dir = home.config.homeDir;
+  const name = (await home.list())[0]!.name;
+  await home.stop();
+  // Sail's worktree of a task, with a file not committed.
+  const tree = join(dir, "worktrees", "app", "task-1");
+  mkdirSync(tree, { recursive: true });
+  gitIn(tree, "init", "-q");
+  writeFileSync(join(tree, "draft.txt"), "not committed\n");
+  return { dir, name, project, task, image, folder, numbered, heldTask, tool, one, two, inTwo };
+}
+
+async function cortexOn(oldBoardHome: string): Promise<BoardsServer> {
+  return boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port: await freePort(), oldBoardHome });
+}
+
+/** The boards Cortex has besides its own first one, by name. */
+function arrived(cloud: BoardsServer): Map<string, { id: string; ctx: MovingContext }> {
+  const boards = cloud.host.list().filter((b) => b.id !== cloud.host.defaultId());
+  return new Map(boards.map((b) => [b.name, { id: b.id, ctx: cloud.host.moving.contextOf(b.id)! }]));
+}
+
+describe("reading an old board server's folder", () => {
+  it("lists every board with what it brings, the machines to rejoin and worktrees left in place", async () => {
+    const old = await oldFolder();
+    const before = snapshot(old.dir);
+    const read = await readOldFolder(old.dir, {
+      runGit: defaultRunGit,
+      cortexUrl: "http://100.64.0.9:4319",
+      ownRunners: [],
+    });
+    expect(read.report.refusal).toBeNull();
+    expect(read.report.boards.map((b) => [b.name, b.archived])).toEqual([
+      [old.name, false],
+      ["Side", false],
+    ]);
+    const main = read.report.boards[0]!;
+    expect(main.counts).toMatchObject({ machineNumbered: 1, sailRuns: 1, notifications: 1, images: 1 });
+    expect(main.held).toEqual([expect.stringContaining("held by engine")]);
+    expect(main.held[0]).toContain(`changes made on engine since ${AT} aren't brought`);
+    // The folder's origin names the repository its project didn't store.
+    expect(main.projects.find((p) => p.title === "Tool")).toMatchObject({
+      fate: "repository",
+      repository: "github.com/acme/tool",
+    });
+    expect(read.report.boards[1]!.projects.map((p) => [p.title, p.fate, p.into?.title ?? null])).toEqual([
+      ["General", "as-is", null],
+      ["One", "repository", null],
+      ["Two", "combined", "One"],
+    ]);
+    expect(read.report.machines).toEqual([
+      { name: "engine", command: expect.stringContaining("connect http://100.64.0.9:4319 <code>") },
+    ]);
+    expect(read.report.worktrees).toEqual([{ path: join(old.dir, "worktrees", "app", "task-1"), changes: 1 }]);
+    // Nothing of the old folder changed, and nothing was added to it.
+    expect(snapshot(old.dir)).toEqual(before);
+  });
+
+  it("refuses while its server runs, and when a newer version wrote it", async () => {
+    const old = await oldFolder();
+    const options = { runGit: defaultRunGit, cortexUrl: null, ownRunners: [] };
+    writeFileSync(join(old.dir, "server.json"), JSON.stringify({ pid: 424242, url: "http://127.0.0.1:4317" }));
+    const running = await readOldFolder(old.dir, { ...options, alive: () => true });
+    expect(running.report.refusal).toMatch(/old board server is running on it \(process 424242/);
+    expect(running.boards).toEqual([]);
+    // A file its last run left behind, whose process is gone, doesn't count.
+    expect((await readOldFolder(old.dir, { ...options, alive: () => false })).report.refusal).toBeNull();
+    rmSync(join(old.dir, "server.json"));
+
+    const db = new DatabaseSync(join(old.dir, "data.sqlite"));
+    db.prepare("INSERT INTO migrations (name, applied_at) VALUES ('999_from_the_future.sql', ?)").run(AT);
+    db.close();
+    const newer = await readOldFolder(old.dir, options);
+    expect(newer.report.refusal).toMatch(/newer version .* used the boards/);
+  });
+
+  it("reads a board of a version before the list of boards, at an older schema", async () => {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`));
+    try {
+      const names = migrationNames();
+      const db = openDatabase(join(dir, "data.sqlite"), { migrateTo: names[Math.floor(names.length / 2)]! });
+      db.close();
+      const read = await readOldFolder(dir, { runGit: defaultRunGit, cortexUrl: null, ownRunners: [] });
+      expect(read.report.refusal).toBeNull();
+      expect(read.report.boards.map((b) => b.name)).toEqual(["Main"]);
+      // Upgraded on the copy: the dump is at this version's schema, and the file in the old folder isn't.
+      expect(read.boards[0]!.dump.manifest.schemaVersion).toBe(names.at(-1));
+      const still = new DatabaseSync(join(dir, "data.sqlite"), { readOnly: true });
+      const { name } = still.prepare("SELECT max(name) AS name FROM migrations").get() as { name: string };
+      still.close();
+      expect(name).toBe(names[Math.floor(names.length / 2)]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("bringing the old folder's boards into a Cortex on this computer", () => {
+  it("builds every board with its history, once, and the old folder stays as it was until removed", async () => {
+    const old = await oldFolder();
+    const before = snapshot(old.dir);
+    const cloud = await cortexOn(old.dir);
+    const browser = await ownerBrowser(cloud);
+
+    const view = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    expect(view.found && view.report.boards.length).toBe(2);
+    // Only the owner at a browser: an agent on the computer, or curl, is refused.
+    expect((await fetch(`${cloud.server.url}${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(401);
+
+    const res = await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
+    expect(res.status).toBe(200);
+    const brought = (await res.json()) as BroughtBoards;
+    expect(brought.boards.map((b) => b.name)).toEqual([`${old.name} 2`, "Side"]);
+    expect(brought.machines.map((m) => m.name)).toEqual(["engine"]);
+    expect(brought.worktrees).toHaveLength(1);
+
+    const boards = arrived(cloud);
+    const { id: mainId, ctx: main } = boards.get(`${old.name} 2`)!;
+    expect(count(main, "sail_runs")).toBe(1);
+    expect(count(main, "notifications")).toBe(1);
+    expect(count(main, "session_usage")).toBe(1);
+    expect(main.services.tasks.detail(old.task.id).gate?.approval?.how).toBe("spoken");
+    expect(main.services.templates.list().map((t) => t.name)).toContain("Weekly review");
+    const file = join(cloud.host.moving.attachmentsDirOf(mainId), old.task.id, `${old.image.id}.png`);
+    expect(readFileSync(file).equals(PNG)).toBe(true);
+    // The held task came as the board knew it, and is held by nothing here.
+    expect(main.services.tasks.detail(old.heldTask.id).title).toBe("On the engine");
+    expect(count(main, "task_holds")).toBe(0);
+    // #E7 has one of the board's numbers, and the old one still finds it.
+    expect(main.services.tasks.detail(old.numbered.id).numberPrefix).toBe("");
+    expect(main.services.tasks.resolveId("#E7")).toBe(old.numbered.id);
+    // The project whose folder named its repository is found by it.
+    expect(main.services.projects.list().find((p) => p.id === old.tool.id)?.repository).toBe("github.com/acme/tool");
+    // Sail starts paused on every board brought.
+    expect(main.services.sail.status().paused).toBe(true);
+
+    const side = boards.get("Side")!.ctx;
+    expect(
+      side.services.projects
+        .list()
+        .filter((p) => p.repository === "github.com/acme/x")
+        .map((p) => p.id),
+    ).toEqual([old.one.id]);
+    expect(side.services.tasks.summary(old.inTwo.id).projectId).toBe(old.one.id);
+
+    // The old folder wasn't touched.
+    expect(snapshot(old.dir)).toEqual(before);
+
+    // Brought already: asked again while its boards are here, it refuses.
+    const again = await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
+    expect(again.status).toBe(409);
+    expect(await again.text()).toMatch(/were brought here on/);
+
+    // Removing the old folder wants its path typed, then it is gone; what was brought still shows.
+    const wrong = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ typed: "yes" }),
+    });
+    expect(wrong.status).toBe(400);
+    expect(existsSync(old.dir)).toBe(true);
+    const removed = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ typed: old.dir }),
+    });
+    expect(removed.status).toBe(204);
+    expect(existsSync(old.dir)).toBe(false);
+    const after = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    expect(after.found && after.brought?.boards.length).toBe(2);
+  });
+});
+
+/** Uploads a file to Cortex in parts, as the page does, and imports it. */
+async function importFile(browser: Awaited<ReturnType<typeof ownerBrowser>>, path: string): Promise<Response> {
+  const bytes = readFileSync(path);
+  const started = await browser.request(BOARD_FILES_PATH, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ bytes: bytes.length, name: "boards" }),
+  });
+  expect(started.status).toBe(201);
+  const upload = (await started.json()) as BoardUpload;
+  for (let index = 0; index < upload.parts; index += 1) {
+    const part = await browser.request(`${BOARD_FILES_PATH}/${upload.id}/parts/${index}`, {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream" },
+      body: bytes.subarray(index * MOVE_PART_BYTES, (index + 1) * MOVE_PART_BYTES),
+    });
+    expect(part.status).toBe(200);
+  }
+  return browser.request(`${BOARD_FILES_PATH}/${upload.id}/import`, { method: "POST" });
+}
+
+describe("board files", () => {
+  it("an old folder's file imports on a Cortex elsewhere, once, with its folders waiting for this computer's runner", async () => {
+    const old = await oldFolder();
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const path = join(work, "old.boards");
+      const { header } = await exportOldFolder(old.dir, path, { runners: ["runner-of-home"] });
+      expect(header.boards.map((b) => b.name)).toEqual([old.name, "Side"]);
+      expect(header.runners).toEqual(["runner-of-home"]);
+
+      // A Cortex with no old folder of its own.
+      const cloud = await cortexOn(join(work, "none"));
+      const browser = await ownerBrowser(cloud);
+      const res = await importFile(browser, path);
+      expect(res.status).toBe(200);
+      const brought = (await res.json()) as BroughtBoards;
+      expect(brought.boards.map((b) => b.name)).toEqual([`${old.name} 2`, "Side"]);
+      expect(brought.boards[0]!.held).toEqual([expect.stringContaining("held by engine")]);
+      // This computer's runner isn't one of Cortex's machines: its folders wait for it.
+      expect(brought.boards[0]!.folders).toEqual(expect.arrayContaining([expect.stringContaining(old.folder)]));
+      const main = arrived(cloud).get(`${old.name} 2`)!.ctx;
+      expect(count(main, "sail_runs")).toBe(1);
+      expect(main.services.tasks.resolveId("#E7")).toBe(old.numbered.id);
+
+      // Kept until that runner is one of Cortex's machines and connected: the sweep tries them again each minute.
+      const waiting = () =>
+        (cloud.host.store.settings.get("broughtFolders") as Array<{ folder: string; runners: string[] }>) ?? [];
+      expect(waiting()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ folder: old.folder, runners: ["runner-of-home"] })]),
+      );
+      cloud.server.ctx.services.fleet.add({
+        instanceId: "runner-of-home",
+        name: "home",
+        routes: [{ kind: "socket", deviceId: "home" }],
+      });
+      await cloud.host.bringing!.sweep();
+      expect(waiting().map((w) => w.folder)).toContain(old.folder);
+
+      // The same file again is refused while its boards are here.
+      const again = await importFile(browser, path);
+      expect(again.status).toBe(409);
+      expect(await again.text()).toMatch(/was imported here on/);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it("exports from one Cortex and imports into another", async () => {
+    const old = await oldFolder();
+    const first = await cortexOn(old.dir);
+    const owner = await ownerBrowser(first);
+    expect((await owner.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
+    const side = first.host.list().find((b) => b.name === "Side")!;
+
+    const download = await owner.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-disposition")).toMatch(/filename="[a-z0-9-]+-side-\d{4}-\d{2}-\d{2}\.boards"/);
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const path = join(work, "side.boards");
+      writeFileSync(path, Buffer.from(await download.arrayBuffer()));
+      const read = await readBoardFile(path, join(work, "read"));
+      expect(read.header.from).toBe("cortex");
+      expect(read.boards.map((b) => b.entry.name)).toEqual(["Side"]);
+
+      const second = await cortexOn(join(work, "none"));
+      const res = await importFile(await ownerBrowser(second), path);
+      expect(res.status).toBe(200);
+      const ctx = arrived(second).get("Side")!.ctx;
+      expect(
+        ctx.services.tasks
+          .summaries()
+          .map((t) => t.title)
+          .sort(),
+      ).toEqual(["Also in one", "In one", "In two"]);
+
+      // Every board at once.
+      const all = await owner.request(`${BOARD_FILES_PATH}/export`);
+      writeFileSync(path, Buffer.from(await all.arrayBuffer()));
+      expect((await readBoardFile(path, join(work, "all"))).boards).toHaveLength(3);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a file that is damaged, cut short, too long, of a newer version, or no board file", async () => {
+    const old = await oldFolder();
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const good = join(work, "good.boards");
+      await exportOldFolder(old.dir, good, { runners: [] });
+      const bytes = readFileSync(good);
+      const copy = (name: string, content: Buffer) => {
+        const path = join(work, name);
+        writeFileSync(path, content);
+        return path;
+      };
+      const read = (path: string) => readBoardFile(path, join(work, `read-${randomUUID()}`));
+
+      const flipped = Buffer.from(bytes);
+      flipped[flipped.length - 10] = flipped[flipped.length - 10]! ^ 0xff;
+      await expect(read(copy("flipped.boards", flipped))).rejects.toThrow(/damaged: .* doesn't match its hash/);
+
+      const short = copy("short.boards", bytes);
+      truncateSync(short, statSync(short).size - 100);
+      await expect(read(short)).rejects.toThrow(/cut short/);
+      await expect(read(copy("header.boards", bytes.subarray(0, 50)))).rejects.toThrow(/cut short/);
+
+      await expect(read(copy("long.boards", Buffer.concat([bytes, Buffer.from("x")])))).rejects.toThrow(
+        /more in it than its header says/,
+      );
+
+      const line = bytes.indexOf(10);
+      const header = JSON.parse(bytes.subarray(0, line).toString("utf8")) as { version: number };
+      const newer = Buffer.concat([Buffer.from(JSON.stringify({ ...header, version: 2 })), bytes.subarray(line)]);
+      await expect(read(copy("newer.boards", newer))).rejects.toThrow(/newer version .* wrote this file/);
+
+      await expect(read(copy("other.boards", Buffer.from("PK\u0003\u0004 a zip")))).rejects.toThrow(
+        /isn't a board file/,
+      );
+
+      // Too big for an import: refused before a byte is sent.
+      const cloud = await cortexOn(join(work, "none"));
+      const browser = await ownerBrowser(cloud);
+      const big = await browser.request(BOARD_FILES_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ bytes: BOARD_FILE_MAX_BYTES + 1 }),
+      });
+      expect(big.status).toBe(400);
+      // A damaged upload builds nothing.
+      const res = await importFile(browser, join(work, "flipped.boards"));
+      expect(res.status).toBe(400);
+      expect(arrived(cloud).size).toBe(0);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+});
