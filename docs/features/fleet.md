@@ -1765,7 +1765,10 @@ the task ([cortex.md](cortex.md#what-the-app-is-offered)); no button does yet.
 ### Projects on a machine
 
 Each of the board's projects has one folder on each machine, which the user chooses there
-([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)); a runner never clones on its own. The runner
+([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)); a runner never clones on its own. A Cortex project
+with no repository is a folder on one machine instead ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)):
+the board sends that folder with the project to its machine only (`CopiedProject.folder`), which adopts it
+(`workingCopies.folderProject`), and no other machine is set up for it. The runner
 records it with its copy of the project (`copied_projects.checkout`, as resolved when chosen) and that record is the
 truth; the board keeps what the runner last reported in memory, from `checkouts` in `/fleet/status`, beside
 `pushes`, so it is in no backup.
