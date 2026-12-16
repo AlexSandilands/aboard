@@ -4,6 +4,8 @@ import type { T3ThreadUsage } from "./t3Usage.ts";
 import type {
   AgentHarness,
   AgentModels,
+  LinkStatusReply,
+  LinkStatusRequest,
   ProviderLimits,
   ProviderLimitsResponse,
   AskSettingsInput,
@@ -194,6 +196,11 @@ export interface Integrations {
   reattach(runs: SailRecovery["reattach"]): Promise<void>;
   /** A page of the transcript of a session on this machine, for the board a runner serves. */
   readSessionTranscript(ref: { sessionId: string; cwd: string }, offset: number): Promise<TranscriptRead>;
+  /**
+   * On a runner of a Cortex: how the sessions and T3 Code threads it started for Cortex's tasks are doing, read as its
+   * own pollers read them. Cortex keeps their links (ADR 0042), so nothing else brings their status back.
+   */
+  linkStatus(request: LinkStatusRequest): Promise<LinkStatusReply>;
   /** Starts background discovery/pollers. */
   start(): void;
   stop(): void;

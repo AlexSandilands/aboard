@@ -20,6 +20,11 @@ export const MachineProjectJobRequest = z.object({
   kind: MachineProjectJobKind,
   /** The board's project, as a hand-over names it: one with no repository is made there when it has none yet. */
   project: CopiedProject,
+  /**
+   * The task a run carries (ADR 0042), which the machine has no copy of: a stop, give-up or clean of the task finds the
+   * job by it.
+   */
+  taskId: z.string().optional(),
   params: z.unknown(),
 });
 export type MachineProjectJobRequest = z.infer<typeof MachineProjectJobRequest>;

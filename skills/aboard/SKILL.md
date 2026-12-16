@@ -20,8 +20,8 @@ pass `repository` (the output of `git remote get-url origin`) wherever this says
 git remote is a project of its own there, known by its machine and folder, whose tasks run on that machine only:
 `workspacePath` names it when you call through the board's server on that machine, which passes your calls on, and
 `projectId` names it anywhere. What needs the
-user's computer (threads, session transcripts, local review rounds, `update_step`'s `images`) answers `NEEDS_RUNNER`
-there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
+user's computer (threads, session transcripts, local review rounds of a task that runs on no machine, `update_step`'s
+`images`) answers `NEEDS_RUNNER` there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 
 The user may have connected two board servers: the boards on their computer (`aboard-local`, or `aboard` in older
 setups) and their boards in the cloud (`cortex`). Each task is on one of them, and `get_task`'s **Board** line says
@@ -45,8 +45,8 @@ instead of opening the link. A task
 can be set to run on one of those machines: `get_task` says `Machine: <name>` before it goes there and `Held by:
 <name>` once it has (when the user picks the machine under Run on in the task's panel, when Sail starts it, or
 for a Backlog task with the first session the user starts on it). An agent on a machine of a board in the cloud reads
-and changes any task, as its calls go to the board, and gets `UNAVAILABLE` while the board can't be reached: keep
-working on the code and try again later. On a machine of a board on a computer, a task the machine doesn't hold can be
+and changes any task, as its calls go to the board (the machine keeps no copy of the task it runs), and gets
+`UNAVAILABLE` while the board can't be reached: keep working on the code and try again later. On a machine of a board on a computer, a task the machine doesn't hold can be
 read but not changed; if that stops you, ask the user to pick the machine there.
 The choice is the user's: set or change it with `machine` on `create_task` / `add_to_backlog` / `update_task` (`null`
 there follows the epic's choice, then the project's default) only when they name the machine, and never pick one
@@ -55,11 +55,13 @@ room as the task starts, and `get_task` says which one and why, or why it waits;
 where the task will run, and only until it starts. `list_machines` shows each machine with whether it is online and
 ready, for when they ask or you ask them. A board in the cloud runs nothing itself, so there a task needs a machine:
 when a result says it has none, ask the user which one, or whether the board should pick. Only the user pulls a task back or moves a started one to
-another machine (by starting a session that writes code on it there, once its work is pushed); no tool does. A finished task (Done, Won't
-do or archived) comes back to the board by itself once nothing works on it there, and `get_task` then says
-`Ran on: <name>`. The user can also give a task to another machine when its own is lost. `get_task` then has a
-`Branch:` line: go on on the branch it names and never push to the old ones it lists. What the lost machine did after
-that isn't applied to the task; the Logbook has it, so read it and pick up what is missing.
+another machine (by starting a session that writes code on it there); no tool does. On a board on a computer it moves
+once its work is pushed; in the cloud it moves at once, and the old machine is told to stop and push. A finished task
+(Done, Won't do or archived) comes back to the board by itself once nothing works on it there, and `get_task` then says
+`Ran on: <name>`; in the cloud that machine also removes the task's worktrees that hold nothing unpushed, so push
+before you finish. The user can also give a task to another machine when its own is lost. `get_task` then has a
+`Branch:` line: go on on the branch it names and never push to the old ones it lists. On a board on a computer, what
+the lost machine did after that isn't applied to the task; the Logbook has it, so read it and pick up what is missing.
 
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
 them when you connect. You still have one connection, and each call goes to the board that has the task, folder,

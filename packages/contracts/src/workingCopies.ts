@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { CarriedTask } from "./carriedTask.ts";
+import { CopiedProject } from "./copiedProject.ts";
 import { ApprovingVersion } from "./approvals.ts";
-import { AgentHarness } from "./agentSessions.ts";
+import { AgentHarness, AgentSessionRef, AgentSessionSnapshot } from "./agentSessions.ts";
 import { renamedChangeLogPayload } from "./legacyNames.ts";
 import { RepoPrReviewed } from "./repoPrReview.ts";
 import { SailRun } from "./sail.ts";
@@ -19,6 +21,7 @@ import {
   StepStatus,
   TaskKind,
   TaskResolution,
+  T3ThreadSnapshot,
   TaskStatus,
   WorkingBranch,
 } from "./schemas.ts";
@@ -230,21 +233,8 @@ export const TaskReference = z.object({
 });
 export type TaskReference = z.infer<typeof TaskReference>;
 
-/** A project as a runner needs it: the board's id for it, and the repository it is, by its remote. */
-export const CopiedProject = z.object({
-  id: z.string(),
-  title: z.string(),
-  /** The URL to clone from, as the board's checkout has it; null for a project with no repository. */
-  remoteUrl: z.string().nullable(),
-  /** `host/owner/repo`, lower case: what makes two checkouts the same project, whatever their paths. */
-  remote: z.string().nullable(),
-  /**
-   * For a project with no repository, keyed by a machine and a folder there (cortex.md#projects-by-machine-and-folder):
-   * that folder, sent only to its machine, which works in it. Absent otherwise.
-   */
-  folder: z.string().nullable().optional(),
-});
-export type CopiedProject = z.infer<typeof CopiedProject>;
+// CopiedProject lives apart (copiedProject.ts), so that jobs that carry a task can name it (carriedTask.ts).
+export { CopiedProject } from "./copiedProject.ts";
 
 export const ChangeLogKind = z.enum(["state", "created", "released", "run", "notice", "repo_pr"]);
 export type ChangeLogKind = z.infer<typeof ChangeLogKind>;
@@ -776,3 +766,49 @@ export const ReleaseInput = z.object({
   force: z.boolean().optional(),
 });
 export type ReleaseInput = z.infer<typeof ReleaseInput>;
+
+/**
+ * The body of Cortex's stop and give-up of a task on a machine (`/fleet/tasks/:id/stop`, `/give-up`): the task, which
+ * the machine has no copy of. A board on a computer sends none, for a task the machine holds.
+ */
+export const CarriedTaskBody = z.object({ carried: CarriedTask.optional() });
+export type CarriedTaskBody = z.infer<typeof CarriedTaskBody>;
+
+/**
+ * Cortex telling a machine a task it ran there is finished, or runs elsewhere now (`/fleet/tasks/:id/clean`): it removes
+ * the worktrees it made for the task that hold nothing to lose, and answers the ones it kept.
+ */
+export const CleanTaskRequest = z.object({
+  carried: CarriedTask,
+  /** What the task's merged pull requests ended at: a worktree whose work is in one is removed too. */
+  mergedHeads: z.array(z.string()).default([]),
+  /** The worktrees of the task's runs there, as Cortex recorded them: the machine's runs for it carry no task. */
+  worktrees: z.array(z.string()).default([]),
+});
+export type CleanTaskRequest = z.infer<typeof CleanTaskRequest>;
+
+/** `POST` a `CleanTaskRequest`; answers a `CleanedTask`. */
+export const fleetTaskCleanPath = (taskId: string): string => `${fleetTaskPath(taskId)}/clean`;
+
+export const CleanedTask = z.object({ kept: z.array(KeptWorktree) });
+export type CleanedTask = z.infer<typeof CleanedTask>;
+
+/**
+ * Cortex asking a machine how the sessions and T3 Code threads it started for Cortex's tasks are doing
+ * (`POST /fleet/links/status`, ADR 0042): with no copy there, nothing else brings their status back. Each is read there
+ * as the machine's own pollers would; one it can't read is left out of the answer.
+ */
+export const LinkStatusRequest = z.object({
+  sessions: z.array(AgentSessionRef).max(500),
+  /** T3 Code thread ids in the machine's own T3 Code. */
+  threads: z.array(z.string().min(1).max(200)).max(500),
+});
+export type LinkStatusRequest = z.infer<typeof LinkStatusRequest>;
+
+export const fleetLinkStatusPath = "/fleet/links/status";
+
+export const LinkStatusReply = z.object({
+  sessions: z.array(z.object({ sessionId: z.string(), snapshot: AgentSessionSnapshot })),
+  threads: z.array(z.object({ threadId: z.string(), snapshot: T3ThreadSnapshot })),
+});
+export type LinkStatusReply = z.infer<typeof LinkStatusReply>;

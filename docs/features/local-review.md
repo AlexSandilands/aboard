@@ -224,6 +224,16 @@ skips the task.
 Run review, a finding resolved in the panel and `submit_review` on the board are passed on to the machine like any
 edit. A T3 thread is never nudged from the machine, which has none.
 
+**On Cortex** the machine keeps no copy, so the rounds are Cortex's ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)).
+`reviews` treats a task with a hold as local there (`local` is per task), so moving it to Review opens round 1 by the
+board's settings, and the agent's `start_review`, `submit_review` and `resolve_finding`, passed on from the machine,
+reach it like any call. A task on no machine answers `NEEDS_RUNNER`. Cortex's watchdog runs the fallbacks: it nudges
+the task's T3 thread on the machine (the message goes as a job), then sends the board reviewer there as the task-less
+operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOn` in `integrations/index.ts`), with Cortex's prompt, model
+and budget and no images. The machine runs its own headless reviewer, with its own CLI, in the worktree of the task's
+T3 thread there or its run's worktree (`integrations/fleet/reviewOperation.ts`), and answers `MachineReview`. A machine
+that can't be reached, or has no worktree for the task, fails the round with the reason.
+
 ## Decisions
 
 ### The agent runs the loop, not the board

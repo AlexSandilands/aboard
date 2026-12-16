@@ -4,11 +4,15 @@ import {
   agentAtWorkOn,
   isRunningSession,
   taskLabel,
+  type CarriedTask,
+  type CleanTaskRequest,
+  type CleanedTask,
   type GaveUp,
   type KeptWorktree,
   type LogPosition,
   type ReleaseQuery,
   type TaskCodeState,
+  type TaskSummary,
 } from "@repo/contracts";
 import {
   canonicalPath,
@@ -46,9 +50,15 @@ export interface RunnerRelease {
   /**
    * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
    * what wasn't, each to the branch it was on. The copy stays until the release that follows; asked again before that,
-   * it answers the same. Throws NOT_FOUND for a task not held here.
+   * it answers the same. Throws NOT_FOUND for a task not held here, unless Cortex sent it (`carried`, ADR 0042): there
+   * is no copy of it then, and nothing to keep.
    */
-  giveUp(taskId: string): Promise<GaveUp>;
+  giveUp(taskId: string, carried?: CarriedTask): Promise<GaveUp>;
+  /**
+   * Cortex is done with the task here (ADR 0042): removes the worktrees this machine made for it that hold nothing to
+   * lose, and answers the ones it kept. Refused while something works on the task here.
+   */
+  clean(request: CleanTaskRequest): Promise<CleanedTask>;
   /** The board keeps the task here after all: work on it may start again. */
   keep(taskId: string): void;
 }
@@ -96,13 +106,18 @@ export function createRunnerRelease(deps: {
   };
 
   /** The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. */
-  const worktreesOf = (s: Services, taskId: string, includeRunning = false): string[] => {
+  const worktreesOf = (
+    s: Services,
+    task: TaskSummary,
+    includeRunning = false,
+    more: readonly string[] = [],
+  ): string[] => {
     const root = canonicalPath(deps.worktreesDir);
-    const paths = new Set<string>();
-    for (const run of s.sail.runsForTask(taskId, RUNS_LOOKED_AT)) {
+    const paths = new Set<string>(more);
+    for (const run of s.sail.runsForTask(task.id, RUNS_LOOKED_AT)) {
       if (run.worktreePath) paths.add(run.worktreePath);
     }
-    for (const link of s.tasks.summary(taskId).links) {
+    for (const link of task.links) {
       // A session whose process is still alive (idle at its prompt, waiting for the user) keeps its folder, and so
       // does one linked too recently for its status to have been read.
       if (
@@ -141,22 +156,40 @@ export function createRunnerRelease(deps: {
     return kept;
   };
 
-  const giveUpNow = async (taskId: string): Promise<GaveUp> => {
+  /**
+   * Cortex's task in this machine's own project, or null when the project has no folder here (unchosen, or a replaced
+   * install): there is nothing of it here to push then, though what runs for it is still stopped.
+   */
+  const carriedHere = (s: Services, carried: CarriedTask): TaskSummary | null => {
+    try {
+      return s.workingCopies.carried(carried);
+    } catch (error) {
+      if (error instanceof AppError && error.code === "CONFLICT") return null;
+      throw error;
+    }
+  };
+
+  const giveUpNow = async (taskId: string, carried?: TaskSummary, noFolder = false): Promise<GaveUp> => {
     const s = deps.services();
     const copies = s.workingCopies;
     const machine = s.settings.get().machineName;
-    const task = s.tasks.summary(taskId);
+    const task = carried ?? s.tasks.summary(taskId);
     const label = taskLabel(task);
-    copies.setLeaving(taskId, true);
-    const stopped = await deps.stopper.stop(taskId, `${label} is on another machine now`);
-    const root = s.projects.get(task.projectId).workspaceRoot;
+    if (!carried) copies.setLeaving(taskId, true);
+    const stopped = await deps.stopper.stop(taskId, `${label} is on another machine now`, carried?.links);
+    const root = noFolder ? null : s.projects.get(task.projectId).workspaceRoot;
     const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [], branches: [] };
     if (!root) return nothing;
-    // Read again: the stop may have linked or ended something.
-    const now = s.tasks.summary(taskId);
+    // Read again: the stop may have linked or ended something. Cortex's task is as it sent it.
+    const now = carried ?? s.tasks.summary(taskId);
     const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
-    const found = await taskBranches({ task: now, root, defaultBranch, runGit: deps.runGit });
-    const worktrees = new Set(worktreesOf(s, taskId, true));
+    const found = await taskBranches({
+      task: now,
+      root,
+      defaultBranch,
+      runGit: deps.runGit,
+    });
+    const worktrees = new Set(worktreesOf(s, now, true));
     for (const link of now.links) {
       if (link.kind !== "t3_thread") continue;
       const path = await deps.threadWorktree(link).catch(() => null);
@@ -190,9 +223,16 @@ export function createRunnerRelease(deps: {
   };
 
   return {
-    async giveUp(taskId) {
+    async giveUp(taskId, carried) {
       const s = deps.services();
       const copies = s.workingCopies;
+      // Cortex moved the task already: there is no copy to keep, nor a give-up to remember for it.
+      if (carried && copies.role(taskId) !== "held") {
+        const here = carriedHere(s, carried);
+        const going = givingUp.get(taskId) ?? giveUpNow(taskId, here ?? carried.task, here === null);
+        givingUp.set(taskId, going);
+        return going.finally(() => givingUp.delete(taskId));
+      }
       if (copies.role(taskId) !== "held") {
         throw new AppError("NOT_FOUND", `${s.settings.get().machineName} doesn't hold this task`);
       }
@@ -235,7 +275,7 @@ export function createRunnerRelease(deps: {
         throw new AppError("CONFLICT", `${taskLabel(task)} isn't finished on ${s.settings.get().machineName}`);
       }
       // Read before the release, which may drop the task's rows here (and its runs and links with them).
-      const kept = await cleanUp(worktreesOf(s, taskId), query.mergedHeads?.split(",") ?? []);
+      const kept = await cleanUp(worktreesOf(s, task), query.mergedHeads?.split(",") ?? []);
       // Something may have started while git worked: the task stays, and the board tries again later.
       notMerging(s, taskId);
       if (query.ifIdle) {
@@ -253,7 +293,27 @@ export function createRunnerRelease(deps: {
       const task = s.tasks.summary(taskId);
       const root = s.projects.get(task.projectId).workspaceRoot;
       const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
-      return taskCodeState({ task, root, defaultBranch, runGit: deps.runGit, worktrees: worktreesOf(s, taskId, true) });
+      return taskCodeState({
+        task,
+        root,
+        defaultBranch,
+        runGit: deps.runGit,
+        worktrees: worktreesOf(s, task, true),
+      });
+    },
+
+    async clean({ carried, mergedHeads, worktrees }) {
+      const s = deps.services();
+      // Only its id and links are read, so a project with no folder here is cleaned all the same: refusing would keep
+      // a finished task on this machine for good.
+      const { task } = carried;
+      const machine = s.settings.get().machineName;
+      if (deps.jobs.runningFor(task.id)) {
+        throw new AppError("CONFLICT", `${machine} is still running a job for ${taskLabel(task)}`);
+      }
+      return {
+        kept: await cleanUp(worktreesOf(s, task, false, worktrees), mergedHeads),
+      };
     },
   };
 }

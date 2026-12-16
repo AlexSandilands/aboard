@@ -33,6 +33,7 @@ import {
   type OperationSettings,
   type ResolvedModel,
   type TaskSummary,
+  type T3ThreadRef,
 } from "@repo/contracts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { notInstalled } from "../integrations/userMcp.ts";
@@ -56,6 +57,7 @@ import {
   type T3Integration,
   type ThreadLink,
   type ThreadWorkspace,
+  type TaskThreadInput,
 } from "../integrations/t3.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { Services } from "../services/types.ts";
@@ -251,7 +253,9 @@ export function createSailRunner(deps: {
   t3: Pick<
     T3Integration,
     "status" | "test" | "launchTaskThread" | "sendToThread" | "threadWorkspace" | "retryPreparation"
-  >;
+  > &
+    // A runner's: what starts a thread for a task a Cortex sent with the run.
+    Partial<Pick<T3Integration, "launchCarriedThread">>;
   /** Where headless runs' worktrees go, under the board's data dir. */
   worktreesDir: string;
   /** How long a run waits for an unreachable T3 Code before failing, and how often it looks again. */
@@ -309,8 +313,8 @@ export function createSailRunner(deps: {
       log,
     });
   const probeHooks = deps.probeHooks ?? probeHooksWithGit;
-  /** Tasks of runs sent here that this machine doesn't hold (`unheldTask`): there is no card here to note on. */
-  const unheld = new WeakSet<TaskSummary>();
+  /** Tasks a Cortex sent with their run (`carriedTask`): this machine has no card of theirs to note on. */
+  const carried = new WeakSet<TaskSummary>();
   /** The folders with no git repository a run is working in now (normalizeWorkspaceKey). */
   const inPlainFolders = new Set<string>();
 
@@ -332,8 +336,11 @@ export function createSailRunner(deps: {
    */
   const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, note: string, detail?: string) => {
     log.warn(`[sail] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
-    if (!task || unheld.has(task)) {
-      update({ needsAttention: true, detail: [detail, note].filter(Boolean).join("\n") });
+    if (!task || carried.has(task)) {
+      update({
+        needsAttention: true,
+        detail: [detail, note].filter(Boolean).join("\n"),
+      });
       return;
     }
     update({ needsAttention: true });
@@ -389,7 +396,7 @@ export function createSailRunner(deps: {
    * was last seen (null when T3 couldn't say) when the wait ran out. After a retry, `before` is the failure that was
    * retried: T3's shell may still show it for a moment, so a failure counts only once the thread has changed since.
    */
-  const prepared = async (link: ThreadLink, before?: ThreadWorkspace): Promise<ThreadWorkspace | null> => {
+  const prepared = async (link: Pick<ThreadLink, "ref">, before?: ThreadWorkspace): Promise<ThreadWorkspace | null> => {
     const deadline = Date.now() + prepareMs;
     let moved = false;
     let last: ThreadWorkspace | null = null;
@@ -414,7 +421,7 @@ export function createSailRunner(deps: {
    * Waits for T3 to prepare the thread's workspace. One that failed (a fetch that lost the race with a fetch the gate
    * doesn't see, say) is prepared again once, in the same thread; a second failure fails the run.
    */
-  const settle = async (link: ThreadLink, runId: string): Promise<void> => {
+  const settle = async (link: Pick<ThreadLink, "ref">, runId: string): Promise<void> => {
     const first = await prepared(link);
     if (first?.runStatus !== "failed") return;
     const why = (workspace: ThreadWorkspace) => workspace.lastError ?? "its thread failed";
@@ -531,44 +538,67 @@ export function createSailRunner(deps: {
     const choice = taskOperationChoice(task, request.operation);
     const model = t3Model(request, task, options, choice && "t3" in choice ? choice.t3 : null);
     if (model.before) update({ detail: model.before });
-    const launchThread = () =>
-      deps.t3.launchTaskThread(
-        task.id,
-        {
-          prompt: `${request.prompt}\n\n${t3WorkspaceNote(branch, defaultBranch, prBase)}`,
-          commandId: runCommandId(request.run.id),
-          ...(request.label ? { title: sailSessionName(request.label, task) } : {}),
-          work: true,
-          ...model.launch,
-          // A pull request's branch is on origin, and origin's copy is the one to build on. On a machine
-          // (`fromOrigin`) every base is origin's, since only what was pushed is there.
-          ...(branch
-            ? { baseRef: branch, startFromOrigin: true }
-            : prBase
-              ? { baseRef: prBase, startFromOrigin: true }
-              : request.workspace?.baseRef
-                ? {
-                    baseRef: request.workspace.baseRef,
-                    ...(request.workspace.fromOrigin ? { startFromOrigin: true } : {}),
-                  }
-                : request.workspace?.fromOrigin
-                  ? { startFromOrigin: true }
-                  : {}),
-          ...(options.t3Access !== "default" ? { maxRuntimeMode: options.t3Access } : {}),
-        },
-        SAIL_ACTOR,
-      );
+    const launchInput = (): TaskThreadInput => ({
+      prompt: `${request.prompt}\n\n${t3WorkspaceNote(branch, defaultBranch, prBase)}`,
+      commandId: runCommandId(request.run.id),
+      ...(request.label ? { title: sailSessionName(request.label, task) } : {}),
+      work: true,
+      ...model.launch,
+      // A pull request's branch is on origin, and origin's copy is the one to build on. On a machine
+      // (`fromOrigin`) every base is origin's, since only what was pushed is there.
+      ...(branch
+        ? { baseRef: branch, startFromOrigin: true }
+        : prBase
+          ? { baseRef: prBase, startFromOrigin: true }
+          : request.workspace?.baseRef
+            ? {
+                baseRef: request.workspace.baseRef,
+                ...(request.workspace.fromOrigin ? { startFromOrigin: true } : {}),
+              }
+            : request.workspace?.fromOrigin
+              ? { startFromOrigin: true }
+              : {}),
+      ...(options.t3Access !== "default" ? { maxRuntimeMode: options.t3Access } : {}),
+    });
+    // A Cortex's task is linked there, not on a copy here: the thread goes back with the run (ADR 0042).
+    const launchThread = async (): Promise<{
+      url: string;
+      ref: T3ThreadRef | null;
+      suggestionUnavailable: string | null;
+    }> => {
+      if (request.carriedTask) {
+        if (!deps.t3.launchCarriedThread)
+          throw new Error("This server can't start a thread for a task it has no copy of");
+        const launched = await deps.t3.launchCarriedThread(request.carriedTask, launchInput());
+        request.onThread?.(launched.thread);
+        return {
+          url: launched.url,
+          ref: launched.thread,
+          suggestionUnavailable: launched.suggestionUnavailable,
+        };
+      }
+      const launched = await deps.t3.launchTaskThread(task.id, launchInput(), SAIL_ACTOR);
+      return {
+        url: launched.link.url,
+        ref: launched.link.kind === "t3_thread" ? launched.link.ref : null,
+        suggestionUnavailable: launched.suggestionUnavailable,
+      };
+    };
     // T3 answers the launch at once and makes the worktree afterwards, starting with a `git fetch` in the project's
     // checkout. Launches in one pass would fetch side by side and all but one fail, so each holds the repository's gate
     // until T3 is past preparing its workspace.
     const launchAndSettle = async () => {
       const launch = await launchThread();
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
-      update({ runner: "t3", threadUrl: launch.link.url, model: model.record(!launch.suggestionUnavailable) });
+      update({
+        runner: "t3",
+        threadUrl: launch.url,
+        model: model.record(!launch.suggestionUnavailable),
+      });
       if (launch.suggestionUnavailable && model.unavailable) {
         update({ detail: model.unavailable(launch.suggestionUnavailable) });
       }
-      if (launch.link.kind === "t3_thread") await settle(launch.link, request.run.id);
+      if (launch.ref) await settle({ ref: launch.ref }, request.run.id);
       return launch;
     };
     const repo = project.workspaceRoot;
@@ -577,7 +607,7 @@ export function createSailRunner(deps: {
       hold,
       request.stillWanted,
     );
-    return { runner: "t3", threadUrl: launch.link.url, result: null };
+    return { runner: "t3", threadUrl: launch.url, result: null };
   };
 
   /** A ref to start a worktree from: origin's copy when there is one and `fromOrigin`, else the local ref. */
@@ -918,8 +948,13 @@ export function createSailRunner(deps: {
       { runner: "headless", ...(worktreePath ? { worktreePath } : {}) },
       update,
       (harness, id) => {
-        if (request.unheldTask) {
-          request.onSession?.({ harness, sessionId: id, cwd: where.cwd, ...(machine ? { machine } : {}) });
+        if (request.carriedTask) {
+          request.onSession?.({
+            harness,
+            sessionId: id,
+            cwd: where.cwd,
+            ...(machine ? { machine } : {}),
+          });
           return;
         }
         try {
@@ -1042,13 +1077,10 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
 
   return {
     async start(request, update = () => {}) {
-      if (request.unheldTask) {
-        unheld.add(request.unheldTask);
-        const options = readRunnerOptions(request.options, deps.services().sail.engine().agentDefaults);
-        return startHeadless(request, request.unheldTask, options, update);
-      }
-      if (!request.run.taskId) return startDetached(request, update);
-      const task = taskOf(request.run.taskId);
+      // A Cortex's task comes with its run; this machine keeps no copy of it (ADR 0042).
+      if (request.carriedTask) carried.add(request.carriedTask);
+      else if (!request.run.taskId) return startDetached(request, update);
+      const task = request.carriedTask ?? taskOf(request.run.taskId!);
       if (request.kind === "nudge") return nudge(request, task, update);
       const configured = readRunnerOptions(request.options, deps.services().sail.engine().agentDefaults);
       if (needsHeadless(request)) {

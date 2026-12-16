@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { PROCESS_WAIT } from "../../test/timeouts.ts";
-import { fakeSocket, success } from "../../test/fakeT3Socket.ts";
+import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
 import type { Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
@@ -398,34 +398,9 @@ describe("choosing a machine for a project's tasks", () => {
   });
 });
 
-/** T3 Code running on the runner, with the projects it has and what `projects.mutate` made. */
-function fakeT3() {
-  const t3Home = mkdtempSync(join(tmpdir(), "machine-t3-"));
-  mkdirSync(join(t3Home, "userdata"));
-  const origin = "http://127.0.0.1:3773";
-  writeFileSync(join(t3Home, "userdata", "server-runtime.json"), JSON.stringify({ version: 1, pid: 1, origin }));
-  const projects: Array<{ id: string; title: string; workspaceRoot: string }> = [];
-  const fetch = (url: string) => {
-    if (url.endsWith("/.well-known/t3/environment"))
-      return Promise.resolve(Response.json({ environmentId: "env-engine" }));
-    if (url.endsWith("/api/auth/websocket-ticket"))
-      return Promise.resolve(Response.json({ ticket: "t", expiresAt: "x" }));
-    if (url.endsWith("/api/orchestration/shell")) return Promise.resolve(Response.json({ threads: [], projects }));
-    return Promise.resolve(Response.json({}, { status: 404 }));
-  };
-  const socket = fakeSocket((frame) => {
-    if (frame.tag !== "projects.mutate") return undefined;
-    const { projectId, title, workspaceRoot } = frame.payload as Record<string, string>;
-    const made = { id: projectId!, title: title!, workspaceRoot: workspaceRoot! };
-    projects.push(made);
-    return success(frame.id, made);
-  });
-  return { t3Home, projects, socket, overrides: { fetch, openSocket: socket.open } };
-}
-
 describe("a project's folder on a machine, in that machine's T3 Code", () => {
   const withT3 = async () => {
-    const t3 = fakeT3();
+    const t3 = fakeMachineT3();
     stops.push(() => rmSync(t3.t3Home, { recursive: true, force: true }));
     const pair = await setup({
       runnerT3Home: t3.t3Home,

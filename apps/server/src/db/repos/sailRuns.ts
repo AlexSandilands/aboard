@@ -332,6 +332,13 @@ export function createSailRunsRepo(sql: Sql) {
     update(run: SailRun): void {
       sql.update("sail_runs", toRow(run));
     },
+    /**
+     * On a cloud server: the machine a run's agent went to (migration 086), whose caps it counts toward. Not part of
+     * SailRun, so a save of the run leaves it as it is.
+     */
+    setRanOn(id: string, machineId: string): void {
+      sql.run("UPDATE sail_runs SET ran_on_id = ? WHERE id = ?", machineId, id);
+    },
     /** Marks a run as given up on because `machineId` couldn't be reached (migration 060). */
     markUnreachable(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET unreachable_machine_id = ? WHERE id = ?", machineId, id);
@@ -523,7 +530,8 @@ export function createSailRunsRepo(sql: Sql) {
      * Real runs of these automations that started at or after `since`, leaving out the ones that start no agent: Fix
      * PRs give-ups, thread resolving and no-action records, failed check scripts and Start planned's hand-overs to a
      * machine, retried or not. Only the runs made where
-     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it or sent to it.
+     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it, sent to it or, on a
+     * cloud server, that ran there (`ran_on_id`).
      */
     startedSince(automations: readonly string[], since: string, machineId: string | null = null): number {
       // A retried run's key is `retried:<id>:<key>`, and an id has no colon.
@@ -537,7 +545,7 @@ export function createSailRunsRepo(sql: Sql) {
       return (
         sql.get<{ n: number }>(
           `SELECT COUNT(*) AS n FROM sail_runs WHERE dry_run = 0 AND started_at >= ?
-           AND COALESCE(machine_id, sent_to_id) IS ?
+           AND COALESCE(machine_id, sent_to_id, ran_on_id) IS ?
            AND automation IN (SELECT value FROM json_each(?))
            ${noAgent.map(() => "AND dedupe_key NOT LIKE ?").join(" ")}`,
           since,
@@ -554,7 +562,7 @@ export function createSailRunsRepo(sql: Sql) {
     spendSince(since: string, machineId: string | null = null): number {
       return (
         sql.get<{ total: number | null }>(
-          "SELECT SUM(cost_usd) AS total FROM sail_runs WHERE dry_run = 0 AND created_at >= ? AND COALESCE(machine_id, sent_to_id) IS ?",
+          "SELECT SUM(cost_usd) AS total FROM sail_runs WHERE dry_run = 0 AND created_at >= ? AND COALESCE(machine_id, sent_to_id, ran_on_id) IS ?",
           since,
           machineId,
         )?.total ?? 0

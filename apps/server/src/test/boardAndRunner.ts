@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { HandOverRequest, FLEET_TASKS_PATH, type CopiedProject } from "@repo/contracts";
+import { CopiedProject, HandOverRequest, FLEET_TASKS_PATH } from "@repo/contracts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { GitResult } from "../integrations/backup.ts";
@@ -35,6 +35,24 @@ export interface PairOptions {
   runnerHostedBy?: string;
   /** Where the runner makes its worktrees, for tests that check what it removes. */
   runnerWorktreesDir?: string;
+}
+
+/** The project of a task a request carries (a session, a thread, a run's job), if it carries one. */
+function carriedProject(body: string): CopiedProject | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const sent = parsed as {
+    carried?: { project?: unknown };
+    taskId?: unknown;
+    project?: unknown;
+  } | null;
+  const project = sent?.carried?.project ?? (typeof sent?.taskId === "string" ? sent.project : undefined);
+  const read = CopiedProject.safeParse(project);
+  return read.success ? read.data : null;
 }
 
 /** The link to a machine added beside the first: `answering` runs before an answer of its reaches the board. */
@@ -117,6 +135,11 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     if (options.autoSetUp !== false && url.pathname === FLEET_TASKS_PATH && init?.method === "POST") {
       // The board's own requests carry their body as a string.
       await setUpFor(HandOverRequest.parse(JSON.parse(init.body as string)).project);
+    } else if (options.autoSetUp !== false && !options.runnerHostedBy && typeof init?.body === "string") {
+      // Cortex's work on a task carries it, with no hand-over before (ADR 0042): the project is set up as it arrives.
+      // A board's own runner clones it by itself.
+      const carried = carriedProject(init.body);
+      if (carried) await setUpFor(carried);
     }
     const res = await runner.request(`${url.pathname}${url.search}`, {
       ...rest,

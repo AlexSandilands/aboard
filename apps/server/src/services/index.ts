@@ -297,7 +297,12 @@ export function createServices(deps: ServiceDeps): Services {
     notifications,
     polls: deps.prHostHoldsTasks ?? ((host) => host === "github.com"),
   });
-  reviews = createReviewsService(core, { task: tasks.record, notifications, local: !inCloud });
+  reviews = createReviewsService(core, {
+    task: tasks.record,
+    notifications,
+    // On Cortex a task's working tree is on the machine it runs on, where its reviewer runs too (ADR 0042).
+    ...(inCloud ? { local: (taskId: string) => core.repos.holds.get(taskId) !== null } : {}),
+  });
   const attention = createAttentionService(core, {
     task: tasks.record,
     summary: (id) => tasks.service.summary(id),
@@ -500,6 +505,7 @@ export function createServices(deps: ServiceDeps): Services {
       endMachineRuns: (machineId, error, taskId) => void all!.sail.endMachineRuns(machineId, error, taskId),
       automationTitle: (key) => automationTitleOf(automations(), key),
       takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
+      copies: !inCloud,
     }),
     approvals,
     disconnects: createDisconnectsService(core, {
@@ -568,12 +574,14 @@ export function createServices(deps: ServiceDeps): Services {
       automationTitle: (key) => automationTitleOf(automations(), key),
     }),
   };
-  // Last, so every wrapper above is inside it: an edit to a held task is queued for its machine whoever makes it.
-  routeHeldEdits(core, all, {
-    role: role === "runner" ? "runner" : "board",
-    onQueued: (machineId) => deps.onHeldEdit?.(machineId),
-    ...(deps.machineRunsSail ? { runsSail: deps.machineRunsSail } : {}),
-    ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
-  });
+  // Last, so every wrapper above is inside it: an edit to a held task is queued for its machine whoever makes it. Not
+  // on Cortex, whose machines keep no copies: every edit is Cortex's own (ADR 0042).
+  if (!inCloud)
+    routeHeldEdits(core, all, {
+      role: role === "runner" ? "runner" : "board",
+      onQueued: (machineId) => deps.onHeldEdit?.(machineId),
+      ...(deps.machineRunsSail ? { runsSail: deps.machineRunsSail } : {}),
+      ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
+    });
   return all;
 }

@@ -182,6 +182,8 @@ export function machineTaken(
   const planned = tasks.summaries({ status: "planned" });
   // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
   const waiting = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
+  // Cortex's own start of a task set to run on the machine is one too, until the hand-over that comes with it. Once the
+  // machine holds the task, the start counts as its active run (`sail.usage`, ADR 0042), in Planned or out of it.
   const onTheWay = planned.filter(
     (task) =>
       !holds.get(task.id) &&
@@ -377,7 +379,8 @@ export const startPlanned = defineAutomation({
               summary: `start ${taskLabel(task)} "${task.title}"`,
               taskId: task.id,
               // Only handed to a machine that starts it itself: no agent here, so the board's quiet hours and caps
-              // don't hold it back, and the machine's own apply there.
+              // don't hold it back, and the machine's own apply there (on Cortex, which starts it there itself, the
+              // engine applies them: placement.countsOn).
               ...(handsOver?.(task.id) ? { startsNoAgent: true } : {}),
             } satisfies Candidate,
             preview: engine.dryRun || (resolved?.preview ?? false),

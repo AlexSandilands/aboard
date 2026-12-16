@@ -14,6 +14,7 @@ import {
   taskLabel,
   type AppSettings,
   type AgentSessionRef,
+  type T3ThreadRef,
   type Project,
   type MachineJobState,
   type MachineT3Status,
@@ -189,7 +190,8 @@ export function createMachineRunner(deps: {
     async start(request, update = () => {}) {
       const s = deps.services();
       const name = s.settings.get().machineName;
-      const task = request.run.taskId ? s.tasks.summary(request.run.taskId) : null;
+      // A Cortex's task comes with the run (ADR 0042); a held one is read here.
+      const task = request.carriedTask ?? (request.run.taskId ? s.tasks.summary(request.run.taskId) : null);
       const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults).runner;
       // The task's own pick for the run's operation over the board's runner, as the runner here applies it.
       const runner = effectiveRunner(configured, task, request.operation);
@@ -247,6 +249,8 @@ const ScriptParams = z.object({
 
 /** The update of a `project-run` job that carries its agent's session, for the server to link on the run's task. */
 export const SESSION_UPDATE = "agentSession";
+/** The same for the T3 Code thread a run of a carried task started here. */
+export const THREAD_UPDATE = "t3Thread";
 
 /**
  * The tools of a run a cloud server sent, as this machine serves them: what reads or changes the board is asked of the
@@ -289,6 +293,8 @@ export function createRunnerWork(deps: {
   home?: () => string;
   /** A board's own runner, which clones projects itself; left out where the user chooses each folder (ADR 0019). */
   clones?: Checkouts;
+  /** Makes a carried task's epic integration branch on origin when it isn't there yet, before its run starts. */
+  ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -500,7 +506,8 @@ export function createRunnerWork(deps: {
       "project-run": async (job, update) => {
         const s = deps.services();
         const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
-        const task = sent.unheldTask ? { ...sent.unheldTask, projectId: project.id } : null;
+        // The task Cortex sent with the run, in this machine's project for it: there is no copy of it here.
+        const task = sent.carriedTask ? { ...sent.carriedTask, projectId: project.id } : null;
         const checkoutPath = project.workspaceRoot;
         // The server's run, kept here so this machine counts it, can tell how it ended and cleans up its worktree.
         const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id);
@@ -514,16 +521,25 @@ export function createRunnerWork(deps: {
         };
         update({ checkoutPath });
         try {
-          const request = asRunnerRequest({
-            ...sent,
-            run: adopted,
-            // The folder is this machine's, for a run that is told of one; the server has none.
-            ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
-            ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),
-            ...(task
-              ? { unheldTask: task, onSession: (session: AgentSessionRef) => update({ [SESSION_UPDATE]: session }) }
-              : {}),
-          });
+          if (task) await deps.ensureEpicBranch?.(task);
+          const request = asRunnerRequest(
+            {
+              ...sent,
+              run: adopted,
+              // The folder is this machine's, for a run that is told of one; the server has none.
+              ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
+              ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),
+              ...(task
+                ? {
+                    carriedTask: task,
+                    onSession: (session: AgentSessionRef) => update({ [SESSION_UPDATE]: session }),
+                    onThread: (thread: T3ThreadRef) => update({ [THREAD_UPDATE]: thread }),
+                  }
+                : {}),
+              // With its task, the machine's runner picks T3 Code or headless as for any task (createMachineRunner).
+            },
+            task !== null,
+          );
           const result = await deps.runner.start(request, record);
           const { result: _text, output: _output, ...patch } = result;
           s.sail.settle(adopted.id, "succeeded", patch);
