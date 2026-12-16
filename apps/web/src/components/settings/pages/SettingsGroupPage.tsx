@@ -18,7 +18,7 @@ import { GitHostsSection, GithubAppSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { BoardsSection } from "../boards/BoardsSection";
-import { MigrateSection } from "../boards/MigrateSection";
+import { BoardFilesSection } from "../boards/BoardFilesSection";
 import { MoveBoardSection } from "../boards/MoveBoardSection";
 import { DevicesSection } from "../devices/DevicesSection";
 import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
@@ -199,7 +199,7 @@ function IntegrationsContent() {
         ) : null}
         <SettingsSubsection id="integrations.boards">
           <BoardsSection />
-          <MigrateSection />
+          <BoardFilesSection />
           <MoveBoardSection />
         </SettingsSubsection>
         {inCloud ? (

@@ -97,6 +97,11 @@ export interface Config {
    * server runs in a process of its own (ADR 0038).
    */
   boardHome?: string;
+  /**
+   * A Cortex's: where this computer's old board server kept its data (`brandEnv("BOARD_HOME")`, else `~/.<id>`), which
+   * it reads to bring those boards in (#410). Never written to until the owner removes it.
+   */
+  oldBoardHome?: string;
   /** A cloud server's, which doesn't start without it: who may sign in, and through what (ADR 0026). */
   signIn?: SignInConfig;
   /** A cloud server's: the proxy whose headers it believes; none unless set. */
@@ -218,7 +223,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
         }
       : role === "runner"
         ? { boardHome: env[brandEnv("BOARD_HOME")] || defaultHomeDir("board") }
-        : {}),
+        : { oldBoardHome: env[brandEnv("BOARD_HOME")] || defaultHomeDir("board") }),
   };
 }
 

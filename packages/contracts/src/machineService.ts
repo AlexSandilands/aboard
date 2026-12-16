@@ -53,7 +53,8 @@ type Env = Record<string, string | undefined>;
  * The environment this computer's Cortex starts with, from the one given: the cortex role, `local` sign-in, its own
  * `CORTEX_*` data dir, port and bind, and this computer's runner on `runner`'s data dir and port. Whatever starts the
  * local Cortex uses it (the service, `<id>-server --cortex`, the desktop app), so none of them leaves sign-in to a
- * default, which is WorkOS (ADR 0041). A proxy or a token set in it still refuses to start: `local` can't see past one.
+ * default, which is WorkOS (ADR 0041). The data dir `HOME` named, the board server's before Cortex, becomes `BOARD_HOME`,
+ * where the Cortex looks for boards to bring in. A proxy or a token set in it still refuses to start: `local` can't see past one.
  */
 export function localCortexEnv(env: Env, runner: { home: string; port: number }): Env {
   const named = (name: string) => env[brandEnv(`CORTEX_${name}`)];
@@ -67,6 +68,8 @@ export function localCortexEnv(env: Env, runner: { home: string; port: number })
     [brandEnv("BIND")]: named("BIND"),
     [brandEnv("RUNNER_HOME")]: runner.home,
     [brandEnv("RUNNER_PORT")]: String(runner.port),
+    // The old board server's data dir, which the Cortex reads to bring its boards in (#410): where `HOME` put it.
+    [brandEnv("BOARD_HOME")]: env[brandEnv("BOARD_HOME")] || env[brandEnv("HOME")],
   };
 }
 

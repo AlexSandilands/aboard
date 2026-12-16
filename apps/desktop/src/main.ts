@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +6,7 @@ import {
   BRAND,
   BRAND_REPOSITORY,
   HOSTING_GUIDE_URL,
+  boardFileName,
   JOIN_CODES_PATH,
   NewJoinCode,
   brandEnv,
@@ -575,7 +576,8 @@ async function loadShown(): Promise<void> {
   publishBoards();
   // The first run until a choice is made, staying on its address step if that is on screen.
   if (chosenSetup() === null) {
-    if (shellPage?.kind !== "first-run" && shellPage?.kind !== "cortex-address") showShellPage(firstRunPage());
+    const onFirstRun = ["first-run", "cortex-address", "old-boards-export"].includes(shellPage?.kind ?? "");
+    if (!onFirstRun) showShellPage(firstRunPage());
     return;
   }
   // This computer's Cortex shows once it answers; until then, that it is starting or why it didn't.
@@ -695,6 +697,11 @@ async function runShellAction(action: ShellAction, url: string): Promise<void> {
       return showShellPage(firstRunPage());
     case "keep-board":
       return oneChoice(keepBoard);
+    case "export-old-boards":
+      return oneChoice(exportOldBoards);
+    case "show-old-boards-file":
+      if (shellPage?.kind === "old-boards-export") shell.showItemInFolder(shellPage.file);
+      return;
     case "open-hosting-guide":
       if (HOSTING_GUIDE_URL) void shell.openExternal(HOSTING_GUIDE_URL);
       return;
@@ -929,7 +936,42 @@ async function chooseElsewhere(address: string): Promise<void> {
   await loadShown();
 }
 
-/** Keeps the old board for now, as before the first run: its Settings migrate it into a Cortex (#399). */
+/** An export of the old boards can take a while: every board's history and images, read and written once. */
+const EXPORT_TIMEOUT_MS = 60 * 60_000;
+
+/**
+ * Writes the old board server's boards to a board file for a Cortex elsewhere (#410), with the server's own
+ * `old-boards export`, which reads the folder and never changes it. The app's old board server stops while it reads, as
+ * the reader refuses a folder whose server runs, and starts again after.
+ */
+async function exportOldBoards(): Promise<void> {
+  if (!oldBoard || !window) return;
+  const picked = await dialog.showSaveDialog(window, {
+    title: "Export the old boards",
+    defaultPath: join(app.getPath("downloads"), boardFileName([], new Date())),
+    filters: [{ name: "Board file", extensions: ["boards"] }],
+  });
+  if (picked.canceled || !picked.filePath) return;
+  const file = picked.filePath;
+  showShellPage({ kind: "old-boards-export", status: "writing", file, lines: "" });
+  const stopped = serverSetup === "board" && server !== null;
+  if (stopped) await leaveServer("this-computer");
+  // A file of that name is refused, and the dialog has asked whether to replace it.
+  if (existsSync(file)) rmSync(file);
+  try {
+    const { code, output } = await runBundleCommand(
+      bundle,
+      ["old-boards", "export", file],
+      { [brandEnv("BOARD_HOME")]: oldBoard, [brandEnv("RUNNER_HOME")]: runner.home },
+      EXPORT_TIMEOUT_MS,
+    );
+    showShellPage({ kind: "old-boards-export", status: code === 0 ? "written" : "failed", file, lines: output });
+  } finally {
+    if (stopped) void startLocal();
+  }
+}
+
+/** Keeps the old board for now, as before the first run: Cortex brings its boards in once it is chosen (#410). */
 async function keepBoard(): Promise<void> {
   await leaveServer("board");
   await handOverService("board");
