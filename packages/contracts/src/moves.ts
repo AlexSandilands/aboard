@@ -285,28 +285,7 @@ export const NOT_MOVED = [
   "This server's own settings: the backup setup, the T3 Code token, folders on this computer",
 ] as const;
 
-// --- Migrating an old local board server into a Cortex (#399, docs/features/board-moves.md#migrating-into-cortex) ---
-
-/** The computer: its migration, for a page of its own. `GET …/preview`, `POST` to start, `GET …/current`. */
-export const LOCAL_MIGRATION_PATH = "/api/migration";
-/** Cortex, under a migration's move once it is committed: `POST` makes a join code for one of the old server's machines. */
-export const MOVE_JOIN_CODE_PATH = "/join-code";
-/**
- * A migration's move asks Cortex to set the folders it couldn't yet, once this computer's runner joined it: Cortex waits
- * a little for the runner to connect.
- */
-export const MOVE_CHECKOUTS_PATH = "/checkouts";
-
-/** A runner, over its connection: the server it works for migrated into a Cortex, so it joins that one with a code. */
-export const FLEET_JOIN_SERVER_PATH = "/fleet/join-server";
-export const JoinServerNotice = z.object({
-  url: z.string().trim().min(1).max(300),
-  code: z.string().trim().min(1).max(40),
-});
-export type JoinServerNotice = z.infer<typeof JoinServerNotice>;
-/** What the runner did: joined, or found it works for that Cortex already (`already`). */
-export const JoinServerResult = z.object({ already: z.boolean() });
-export type JoinServerResult = z.infer<typeof JoinServerResult>;
+// --- A board's history beside its dump, and what its projects become on Cortex (board-moves.md) ---
 
 /**
  * Tables a board's dump leaves out as the server's own, which a migration carries as its owner's history: Sail's runs
@@ -362,118 +341,7 @@ export const MigrationProject = z.object({
 });
 export type MigrationProject = z.infer<typeof MigrationProject>;
 
-/** One board of the old server, as a migration would move it. */
-export const MigrationBoard = z.object({
-  board: MovedBoard,
-  counts: z.object({
-    tasks: z.number().int(),
-    projects: z.number().int(),
-    images: z.number().int(),
-    /** Tasks a machine numbered (`#E7`), which get board numbers on Cortex. */
-    machineNumbered: z.number().int(),
-    sailRuns: z.number().int(),
-    notifications: z.number().int(),
-  }),
-  missingImages: z.number().int(),
-  projects: z.array(MigrationProject),
-  /** Tasks machines hold, which the migration takes back first. */
-  held: z.array(z.string()),
-  refusals: z.array(BoardMoveRefusal),
-});
-export type MigrationBoard = z.infer<typeof MigrationBoard>;
-
-/** A machine of the old server, and whether the migration can point it at Cortex. */
-export const MigrationMachine = z.object({
-  id: z.string(),
-  name: z.string(),
-  /**
-   * - `connected`: it is told Cortex's address and a join code over its connection, and joins.
-   * - `unreachable`: it isn't connected now, or connects only through a pairing: it joins by hand.
-   * - `own`: this board server's own runner, which goes with it: nothing to do.
-   */
-  reach: z.enum(["connected", "unreachable", "own"]),
-});
-export type MigrationMachine = z.infer<typeof MigrationMachine>;
-
-/** `GET LOCAL_MIGRATION_PATH/preview`. */
-export const MigrationPreview = z.object({
-  /** The boards that run here, in the order they move. */
-  boards: z.array(MigrationBoard),
-  /** Boards archived here or that can't be opened, which stay behind: one turned back on moves with the rest. */
-  archived: z.array(z.string()),
-  machines: z.array(MigrationMachine),
-  /** The Cortex address this computer knows of, to offer. */
-  cortexUrl: z.string().nullable(),
-  /** The old data's folder, which stays as it is, read-only, until the owner removes it. */
-  dataDir: z.string(),
-});
-export type MigrationPreview = z.infer<typeof MigrationPreview>;
-
-export const StartMigrationInput = z.object({ cortexUrl: z.string().trim().min(1).max(300) });
-export type StartMigrationInput = z.infer<typeof StartMigrationInput>;
-
-/** What became of pointing one machine at Cortex. */
-export const MigratedMachine = z.object({
-  id: z.string(),
-  name: z.string(),
-  state: z.enum(["joined", "already", "unreached", "refused", "own"]),
-  why: z.string().nullable(),
-  /** Unreached or refused: the command to run on it, with a code from Cortex's Add machine. */
-  command: z.string().nullable(),
-});
-export type MigratedMachine = z.infer<typeof MigratedMachine>;
-
-/**
- * - `allowing`: waiting for the owner's yes in the browser.
- * - `moving`: the boards move, one at a time (`boards`).
- * - `machines`: every board is on Cortex; its machines are pointed at it.
- * - `done`, `failed`, `cancelled`: over. One that failed part way leaves the boards that moved on Cortex.
- */
-export const MigrationStage = z.enum(["allowing", "moving", "machines", "done", "failed", "cancelled"]);
-export type MigrationStage = z.infer<typeof MigrationStage>;
-
-export const isMigrationOver = (stage: MigrationStage): boolean =>
-  stage === "done" || stage === "failed" || stage === "cancelled";
-
-export const MigrationView = z.object({
-  id: MoveId,
-  cortexUrl: z.string(),
-  stage: MigrationStage,
-  /** The boards it was started for, by name, in order. */
-  boardNames: z.array(z.string()),
-  /** Each board's move, in order; empty until the owner said yes. */
-  boards: z.array(MoveView),
-  machines: z.array(MigratedMachine),
-  error: z.string().nullable(),
-  /** The owner removed the old copies of the boards that moved. */
-  oldRemoved: z.boolean(),
-  /** The archived copies here of boards on Cortex, this migration's and earlier ones': Remove old data deletes them. */
-  oldBoards: z.array(z.string()),
-  startedAt: z.string(),
-  updatedAt: z.string(),
-});
-export type MigrationView = z.infer<typeof MigrationView>;
-
-/** `POST LOCAL_MIGRATION_PATH`: the migration, and the address the owner opens to allow it. */
-export const StartedMigration = z.object({ migration: MigrationView, allowUrl: z.string() });
-export type StartedMigration = z.infer<typeof StartedMigration>;
-
-/** What a migration carries that a move leaves behind. */
-export const MIGRATION_KEEPS = [
-  "Sail's run history and digests",
-  "Notifications in the inbox",
-  "Approvals, as they were",
-  "This computer's settings: the T3 Code token, the terminal, the social feed",
-] as const;
-
-/** What a migration leaves behind. */
-export const NOT_MIGRATED = [
-  "Devices and sign-ins of this server",
-  "The backup to git: Cortex backs up with a key of its own, set up in its Settings under Backup",
-  "Archived boards, which stay here",
-] as const;
-
-// The migration's words, the same in the app's screen and at the terminal (`<id>-server migrate`).
+// The words of what a project becomes, the same on Cortex's page and at the terminal (`<id>-server old-boards`).
 
 /** What one project becomes on Cortex, in a line. */
 export function migrationProjectLine(project: MigrationProject): string {
@@ -489,41 +357,5 @@ export function migrationProjectLine(project: MigrationProject): string {
       return `${project.title}${archived}: combined into ${project.into?.title ?? "another project"}, which has the same repository`;
     case "as-is":
       return `${project.title}${archived}: as it is`;
-  }
-}
-
-/** Where the migration stands, in a line. */
-export function migrationStageLine(migration: Pick<MigrationView, "stage" | "boards" | "boardNames">): string {
-  const total = migration.boardNames.length;
-  switch (migration.stage) {
-    case "allowing":
-      return "Waiting for you to allow it on Cortex";
-    case "moving": {
-      const done = migration.boards.filter((b) => b.stage === "done").length;
-      return `Moving the boards: ${done} of ${total} on Cortex`;
-    }
-    case "machines":
-      return "Every board is on Cortex. Pointing the machines at it";
-    case "done":
-      return total === 1 ? "The board is on Cortex" : `All ${total} boards are on Cortex`;
-    case "failed":
-      return "The migration didn't finish";
-    case "cancelled":
-      return "Cancelled";
-  }
-}
-
-/** What became of one machine, in a line. */
-export function migratedMachineLine(machine: MigratedMachine): string {
-  switch (machine.state) {
-    case "joined":
-      return `${machine.name}: joined Cortex`;
-    case "already":
-      return `${machine.name}: was on Cortex already`;
-    case "own":
-      return `${machine.name}: this computer's own machine, with nothing to do`;
-    case "unreached":
-    case "refused":
-      return `${machine.name}: ${machine.why ?? "not reached"}. Run there, with a code from Cortex's Add machine: ${machine.command}`;
   }
 }

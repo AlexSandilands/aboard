@@ -59,7 +59,6 @@ import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
 import type { ComputerMoves } from "../moves/computerSide.ts";
-import { createMigration, type Migration } from "../moves/migration.ts";
 import { createBoardBringing, type BoardBringing } from "../oldBoards/service.ts";
 import type { CortexMoves } from "../moves/cortexSide.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
@@ -130,8 +129,6 @@ export interface BoardHost extends Boards {
 export interface BoardMoves {
   computer: ComputerMoves | null;
   cortex: CortexMoves | null;
-  /** A board server's migration of all its boards into a Cortex (#399), built on `computer`. */
-  migration: Migration | null;
 }
 
 /** The boards' side of a move (ADR 0037): a board built apart until it is whole, and one archived to leave. */
@@ -244,8 +241,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const defaultId = (): string => {
     const all = records();
-    // A board that couldn't be opened answers nothing, not even the migration screen: once a migration has archived
-    // every other board, the one it left read-only serves the server's own pages instead.
+    // A board that couldn't be opened answers nothing: once every other board was moved away, the one left read-only
+    // serves the server's own pages instead.
     const opens = (b: BoardRecord) => !runtimes.get(b.id)?.error;
     return (
       all.find((b) => b.archivedAt === null && opens(b)) ??
@@ -276,10 +273,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     boardFolders: () => records().map((record) => dirname(boardConfig(config, record).dbPath)),
     running: machineBoards,
     // While the whole server moves away (ADR 0043) its boards are archived, and its machines stay connected through
-    // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way. A migration into
-    // Cortex (#399) archives them too, and points the machines at Cortex over those connections.
+    // them: the move reaches a machine that hosts the new Cortex, or runs the old one again, that way.
     leaving: () =>
-      host.serverMoves?.leaving() || host.moves.migration?.keepsMachines()
+      host.serverMoves?.leaving()
         ? records().flatMap((record) => {
             const ctx = runtimes.get(record.id)?.ctx;
             return ctx ? [{ id: record.id, ctx }] : [];
@@ -614,7 +610,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const host: BoardHost = {
     moving,
-    moves: { computer: null, cortex: null, migration: null },
+    moves: { computer: null, cortex: null },
     serverMoves: null,
     bringing: null,
     projectMoves: null as unknown as ProjectMoves,
@@ -850,7 +846,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (config.pollers) copies?.start();
       tidyMoves();
       host.moves.computer?.resume();
-      host.moves.migration?.resume();
       host.serverMoves?.start();
       const { cortex } = host.moves;
       if (cortex) {
@@ -912,10 +907,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             now,
             ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
           }),
-          migration: null,
         }
       : {
-          migration: null,
           cortex: null,
           computer: createComputerMoves(host, {
             fetch: overrides?.moveFetch ?? fetch,
@@ -926,16 +919,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             port: () => config.port,
           }),
         };
-  if (host.moves.computer) {
-    host.moves.migration = createMigration(host, host.moves.computer, {
-      fetch: overrides?.moveFetch ?? fetch,
-      log,
-      now,
-      port: () => config.port,
-      ownRunner: () => (inMemory ? null : readInstanceId(hostedRunnerHome(config))),
-      runners,
-    });
-  }
   host.serverMoves =
     config.role === "cortex"
       ? createServerMoves(host, {
@@ -1012,8 +995,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     const zone = config.role === "cortex" ? storedTimeZone(store) : null;
     if (zone) applyTimeZone(zone);
     for (const record of records()) runtimes.set(record.id, open(record));
-    // No board left running happens only by moves (ADR 0037): the server starts, to show where they went. A migration
-    // moves every board that opens and leaves one that doesn't where it was.
+    // No board left running happens only by moves (ADR 0037): the server starts, to show where they went, and with every
+    // board that opens moved away, one that doesn't stays where it was.
     const broken = (b: BoardRecord) => b.archivedAt === null && Boolean(runtimes.get(b.id)?.error);
     const allMoved =
       records().every((b) => b.archivedAt !== null || broken(b)) &&

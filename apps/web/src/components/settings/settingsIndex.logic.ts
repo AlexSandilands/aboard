@@ -939,24 +939,6 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["import", "upload", "file", "boards file", "migrate", "restore", "transfer"],
   ),
   draft(
-    "integrations.boards.migrate",
-    "Migrate into Cortex",
-    "Move every board of this computer's server into Cortex once, with all its history, and point its machines there.",
-    ["cortex", "migrate", "migration", "upgrade", "move", "history", "local board", "old board"],
-  ),
-  draft(
-    "integrations.boards.migrate-start",
-    "Move every board here into Cortex",
-    "Once, with all their history: Sail runs, notifications and approvals too. The boards here stay, read-only, until you remove them.",
-    ["cortex", "migrate", "upgrade", "all boards", "history", "sail runs", "notifications"],
-  ),
-  draft(
-    "integrations.boards.migrate-progress",
-    "Migration into Cortex",
-    "Where the migration stands, each board's move, the machines pointed at Cortex, and Remove old data once it is done.",
-    ["cortex", "migrating", "progress", "cancel", "machines", "remove old data", "delete"],
-  ),
-  draft(
     "integrations.boards.move",
     "Move board",
     "Move a board between this computer and Cortex: copied whole, then the copy it leaves is turned off.",
