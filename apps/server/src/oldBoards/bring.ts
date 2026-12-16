@@ -49,6 +49,21 @@ interface BringDeps {
   from: BoardFileSource;
 }
 
+/**
+ * A board from another Cortex: each project's folder there was on one of that server's machines, which this one doesn't
+ * know, so it comes with none. Each in a sentence, to choose it again.
+ */
+const elsewhere = (dump: BoardDump, from: BoardFileSource): string[] =>
+  from === "cortex"
+    ? dump.projects.flatMap((p) =>
+        p.machine_folder
+          ? [
+              `${String(p.title)}: its folder ${String(p.machine_folder)} was on a machine of the Cortex it came from; choose it again in Projects`,
+            ]
+          : [],
+      )
+    : [];
+
 /** The id of a dump's General project, from its settings. */
 const generalOf = (dump: BoardDump): string | null => {
   const row = dump.settings.find((r) => r.key === GENERAL_PROJECT_KEY);
@@ -199,6 +214,7 @@ export async function bringBoards(
         projects: fates,
         held: [...board.held],
         folders: [
+          ...elsewhere(upgraded.dump, deps.from),
           ...placed.notes,
           ...placed.waiting.map((w) => waitingLine(titles.get(w.projectId) ?? w.projectId, w.folder)),
         ],

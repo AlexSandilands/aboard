@@ -55,7 +55,8 @@ The outline was decided on #410.
   in the header (`BoardFileHeader`). Cortex exports one board, or every board, as a download; the owner imports one in
   the same section. It is uploaded in parts, so a file of gigabytes survives a dropped connection, and built as a
   brought folder is, except that every task keeps its approval as it was: a file from a Cortex may hold tasks waiting
-  for the owner, and importing it doesn't approve them. One file is imported once while its boards are here.
+  for the owner, and importing it doesn't approve them. Its projects' folders were on that server's machines, so they
+  come with none, and the result names each to choose again. One file is imported once while its boards are here.
 - **The old folder can be written to a file** by the desktop app's first run or `<id>-server old-boards export`, for a
   Cortex in the cloud or on another computer. That file also names the computer's runners, so the folders are set on
   this computer once it is one of Cortex's machines.

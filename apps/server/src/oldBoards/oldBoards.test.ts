@@ -394,11 +394,24 @@ describe("board files", () => {
     const owner = await ownerBrowser(first);
     expect((await owner.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
     const side = first.host.list().find((b) => b.name === "Side")!;
-    // A task waiting for the owner's approval, as one an agent or a connector added on Cortex does.
-    first.host.moving
-      .contextOf(side.id)!
-      .db.prepare("UPDATE tasks SET approval_json = NULL WHERE id = ?")
-      .run(old.inTwo.id);
+    // A task waiting for the owner's approval, as one an agent or a connector added on Cortex does; and one approved
+    // there, sealed against a machine of that Cortex.
+    const sideDb = first.host.moving.contextOf(side.id)!.db;
+    sideDb.prepare("UPDATE tasks SET approval_json = NULL WHERE id = ?").run(old.inTwo.id);
+    const approvedThere = {
+      how: "spoken",
+      by: null,
+      at: AT,
+      content: "0123456789abcdef.abcdef",
+      place: `${old.one.id}\nmachine-of-the-first`,
+      drifted: false,
+      begun: false,
+    };
+    sideDb.prepare("UPDATE tasks SET approval_json = ? WHERE title = 'In one'").run(JSON.stringify(approvedThere));
+    // A project whose folder is on a machine of that Cortex: this one doesn't know the machine.
+    sideDb
+      .prepare("UPDATE projects SET machine_folder = '/home/me/x', machine_folder_key = '/home/me/x' WHERE id = ?")
+      .run(old.one.id);
 
     const download = await owner.request(`${BOARD_FILES_PATH}/export?board=${side.id}`);
     expect(download.status).toBe(200);
@@ -414,6 +427,9 @@ describe("board files", () => {
       const second = await cortexOn(join(work, "none"));
       const res = await importFile(await ownerBrowser(second), path);
       expect(res.status).toBe(200);
+      expect(((await res.json()) as BroughtBoards).boards[0]!.folders).toEqual([
+        "One: its folder /home/me/x was on a machine of the Cortex it came from; choose it again in Projects",
+      ]);
       const ctx = arrived(second).get("Side")!.ctx;
       expect(
         ctx.services.tasks
@@ -426,7 +442,19 @@ describe("board files", () => {
       expect(waiting.gate?.approval ?? null).toBeNull();
       expect(isUnapproved(waiting)).toBe(true);
       const approved = ctx.services.tasks.summaries().find((t) => t.title === "In one")!;
-      expect(ctx.services.tasks.detail(approved.id).gate?.approval?.how).toBe("moved");
+      const detail = ctx.services.tasks.detail(approved.id);
+      expect(detail.gate?.approval?.how).toBe("spoken");
+      expect(isUnapproved(detail)).toBe(false);
+      // Sealed again here, against this server's machines: the other one's isn't what it was approved for.
+      const stored = JSON.parse(
+        (ctx.db.prepare("SELECT approval_json FROM tasks WHERE id = ?").get(approved.id) as { approval_json: string })
+          .approval_json,
+      ) as { content: string | null; place: string | null };
+      expect(stored.content).not.toBeNull();
+      expect(stored.content).not.toBe(approvedThere.content);
+      expect(stored.place).toBe(`${old.one.id}\n`);
+      const moved = ctx.services.tasks.summaries().find((t) => t.title === "Also in one")!;
+      expect(ctx.services.tasks.detail(moved.id).gate?.approval?.how).toBe("moved");
 
       // Every board at once.
       const all = await owner.request(`${BOARD_FILES_PATH}/export`);

@@ -41,6 +41,22 @@ const originOf = (row: BackupRow): TaskOrigin | null => {
  * `folderMachine`, the computer's machine on Cortex, becomes that folder on it (cortex.md#projects-by-machine-and-folder);
  * with no such machine it is left with neither key.
  */
+/**
+ * An approval kept as it was, but sealed again when the board opens: what it was sealed against names the other server's
+ * machines, which aren't here, so the next write would take it for a task moved since. One marked as changed since it
+ * was approved keeps that mark, and what it was sealed against, as it no longer covers the task.
+ */
+function keptApproval(json: unknown): string | null {
+  if (typeof json !== "string") return null;
+  try {
+    const approval = JSON.parse(json) as Record<string, unknown>;
+    if (approval.drifted === true) return json;
+    return JSON.stringify({ ...approval, content: null, place: null });
+  } catch {
+    return json;
+  }
+}
+
 export function fitForCortex(
   dump: BoardDump,
   {
@@ -81,7 +97,7 @@ export function fitForCortex(
   const tasks = dump.tasks.map((bundle) => {
     const origin = originOf(bundle.task);
     const fromEmail = origin?.cameFrom === "email";
-    const kept = keepApprovals && typeof bundle.task.approval_json === "string" ? bundle.task.approval_json : null;
+    const kept = keepApprovals ? keptApproval(bundle.task.approval_json) : null;
     const task: BackupRow = {
       ...bundle.task,
       run_on: null,
