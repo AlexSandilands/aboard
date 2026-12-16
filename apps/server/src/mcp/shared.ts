@@ -65,7 +65,12 @@ export interface PassedOnCall {
   files: ReadonlyArray<{ path: string; filename: string; mime: string; bytes: Uint8Array }>;
   /** For `link`: the terminal the machine found for the session, which the agent's arguments can't say. */
   tmux?: string;
+  /** The git remote the machine read for each folder the arguments name, by folder; not the agent's `repository`. */
+  origins?: Readonly<Record<string, string>>;
 }
+
+/** The machine a call was passed on from, and what it read of the folders it names. */
+export type CallerMachine = Pick<PassedOnCall, "machineId" | "origins">;
 
 /**
  * "Board: …" for a reply about a task: which board it is on, seen from the agent reading it
@@ -408,20 +413,22 @@ export function hasProjectRef(args: ProjectRefArgs): boolean {
 }
 
 /**
- * The project the arguments name. `machineId` is the machine a passed-on call came from (ToolContext's `passedOn`): on a
+ * The project the arguments name. `caller` is the machine a passed-on call came from (ToolContext's `passedOn`): on a
  * board in the cloud it and the folder name a project with no repository (cortex.md#projects-by-machine-and-folder).
  */
-export function projectRef(args: ProjectRefArgs, machineId?: string): ProjectRef {
+export function projectRef(args: ProjectRefArgs, caller?: CallerMachine): ProjectRef {
+  const origin = args.workspacePath ? caller?.origins?.[args.workspacePath] : undefined;
   return {
     ...(args.projectId ? { projectId: args.projectId } : {}),
     ...(args.workspacePath ? { workspacePath: args.workspacePath } : {}),
     ...(args.repository ? { repository: args.repository } : {}),
-    ...(args.workspacePath && machineId ? { machineId } : {}),
+    ...(args.workspacePath && caller ? { machineId: caller.machineId } : {}),
+    ...(args.workspacePath && caller && origin ? { origin } : {}),
   };
 }
 
 /** The machine a call was passed on from, which says where its folders are. */
-export const callerMachine = (tc: Pick<ToolContext, "passedOn">): string | undefined => tc.passedOn?.machineId;
+export const callerMachine = (tc: Pick<ToolContext, "passedOn">): CallerMachine | undefined => tc.passedOn;
 
 /** What the caller named the project by, for a result that says there is none. */
 export const projectRefText = (args: ProjectRefArgs): string =>
@@ -461,11 +468,11 @@ export function requireWritingProject(args: WritingProjectArgs): void {
 export function writingProject(
   services: Services,
   args: WritingProjectArgs,
-  machineId?: string,
+  caller?: CallerMachine,
 ): { project: Project; created: boolean } {
   return args.general
     ? { project: services.projects.general(), created: false }
-    : services.projects.resolveOrCreate(projectRef(args, machineId));
+    : services.projects.resolveOrCreate(projectRef(args, caller));
 }
 
 /** Where a project is, as a result names it: its folder, its repository, or its folder on a machine. */
@@ -488,9 +495,9 @@ export function newProjectNotice(project: Project, created: boolean, what: strin
 }
 
 /** Read-only lookup: an unknown project is "no tasks yet", not an error. */
-export function findProject(services: Services, args: ProjectRefArgs, machineId?: string) {
+export function findProject(services: Services, args: ProjectRefArgs, caller?: CallerMachine) {
   try {
-    return services.projects.resolve(projectRef(args, machineId), { autoCreate: false });
+    return services.projects.resolve(projectRef(args, caller), { autoCreate: false });
   } catch (error) {
     if (error instanceof AppError && error.code === "NOT_FOUND") return null;
     throw error;

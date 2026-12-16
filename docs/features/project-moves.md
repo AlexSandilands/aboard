@@ -30,7 +30,8 @@ settings index.
      and the models it doesn't have.
 3. **A project there that may be this one** (the same id, the same folder, or the same repository) is asked as a switch:
    **Put its tasks into "…"**. When the tasks can only go into it (the same id or folder, or the same repository on
-   Cortex), the switch is on and can't be turned off, and the preview is asked again with it.
+   Cortex, where a folder project's [noticed remote](cortex.md#projects-by-machine-and-folder) counts as its
+   repository), the switch is on and can't be turned off, and the preview is asked again with it.
 4. **Move project** runs `POST /api/project-moves`. The dialog then says how many tasks moved and how many were
    renumbered, and how each machine's folder for the project went, with **Open <board>** and **Stay here**.
 
