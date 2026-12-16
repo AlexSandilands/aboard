@@ -55,14 +55,17 @@ const NEW = "new";
  */
 export function MoveProjectDialog({
   project,
+  board: chosenBoard,
   list,
   onClose,
 }: {
   project: Project;
+  /** The board to offer first, when the move was asked for with one (a folder's remote whose project is there). */
+  board?: string;
   list: BoardList;
   onClose: () => void;
 }) {
-  const [target, setTarget] = useState<MoveTarget>(() => firstTarget(list));
+  const [target, setTarget] = useState<MoveTarget>(() => firstTarget(list, chosenBoard));
   const [name, setName] = useState("");
   const [color, setColor] = useState(() => newBoardColor(list));
   // The owner's answer to "put its tasks into the project there?"; null until they choose to.

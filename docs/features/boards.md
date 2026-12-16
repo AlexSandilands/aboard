@@ -48,8 +48,8 @@ read-only, and the agents at work for the other boards. A runner, and a test of 
 
 `boards/front.ts` takes `/b/<id>` off a request's path and hands it to that board's app, which has the guard. Without it,
 a request is the default board's: the first board, or the oldest active one once the first is archived. A board that
-couldn't be opened is never the default while another opens, even archived: once a migration into Cortex has archived
-every board that opens, one of those answers, so its pages say where the boards went.
+couldn't be opened is never the default while another opens, even archived: once moves to Cortex have archived every
+board that opens, one of those answers, so its pages say where the boards went.
 
 - The first board's pages stay at `/`; `/b/<first>/…` redirects there. The others are always at `/b/<id>/`.
 - `/?task=<uuid>` goes to the board that has the task. `/?task=12` goes to the first board, whose links look like that.

@@ -176,6 +176,8 @@ interface Prepared {
   files: CarriedFile[];
   /** For a link: the terminal found for the session, taken once Cortex has the link. */
   terminal: { tmux: string; take: () => void } | null;
+  /** The `origin` read for each folder the arguments now name, which Cortex records as the folder's remote. */
+  origins: Record<string, string>;
 }
 
 /** The arguments that name a folder on this machine, and what each becomes on Cortex. */
@@ -317,7 +319,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
    * Cortex's project for a folder here: the one the user chose it for, else the repository its `origin` names, else the
    * folder on this machine.
    */
-  const projectOf = async (path: string, ids: FolderArgument): Promise<Args> => {
+  const projectOf = async (path: string, ids: FolderArgument, origins: Record<string, string>): Promise<Args> => {
     const project = findProject(services, { workspacePath: path });
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
     if (boardId) return { [ids.projectId]: boardId };
@@ -327,7 +329,9 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     // it still names the project it was keyed as before it had one. Cortex adds which machine from the connection,
     // never from the call. A checkout's root, as a board on a computer makes one: a worktree's main checkout, or the
     // folder itself when it isn't in a repository.
-    const folder = { [ids.folder]: mainCheckoutOf(path)?.main ?? repositoryRootOf(path) };
+    const root = mainCheckoutOf(path)?.main ?? repositoryRootOf(path);
+    if (repository) origins[root] = repository;
+    const folder = { [ids.folder]: root };
     return repository ? { [ids.repository]: repository, ...folder } : folder;
   };
 
@@ -365,11 +369,12 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
   /** The call as Cortex runs it, with the files it names on this machine and, for a link, the session's terminal. */
   const prepare = async (name: string, args: Args): Promise<Prepared> => {
     let out: Args = { ...args };
+    const origins: Record<string, string> = {};
     for (const ids of FOLDER_ARGUMENTS) {
       const path = out[ids.folder];
       if (typeof path !== "string") continue;
       const { [ids.folder]: _folder, ...rest } = out;
-      out = { ...rest, ...(await projectOf(path, ids)) };
+      out = { ...rest, ...(await projectOf(path, ids, origins)) };
     }
     const files: CarriedFile[] = [];
     if (Array.isArray(out.images)) {
@@ -418,7 +423,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
       terminal = await terminalOf(out.task, session as Args);
       out = { ...out, agentSession: ref };
     }
-    return { args: out, files, terminal };
+    return { args: out, files, terminal, origins };
   };
 
   /** The reply with each image Cortex named fetched and saved here, by the path the agent can open. */
@@ -457,6 +462,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
             actor,
             ...(prepared.files.length ? { files: prepared.files } : {}),
             ...(prepared.terminal ? { tmux: prepared.terminal.tmux } : {}),
+            ...(Object.keys(prepared.origins).length ? { origins: prepared.origins } : {}),
           },
           LONG_TOOLS.has(name) ? LONG_ASK_WITHIN_MS : ASK_WITHIN_MS,
         ),

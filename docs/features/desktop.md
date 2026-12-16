@@ -35,12 +35,15 @@ the user's side is the [install guide](../guide/install.md)). Each answer is one
   runs `connect stop` first; working for another remote Cortex, it leaves it alone and logs why, as a machine works for
   one board. Use this computer on that Cortex's page goes through the same code, so its dialog says to stop by removing
   the machine on Cortex.
-- **An old board.** When the old board's data is there (`data.sqlite` in `brandEnv("HOME")` or `~/.<id>`), the first
-  run says it stays as it is, and the app keeps running that board until a choice is made, so agents' MCP keeps
-  working. **Keep using this computer's board for now** saves `board`, and forgets this computer's own Cortex as the
-  Cortex address if it was that. Nothing here touches its data: its own Settings migrate it into a Cortex
-  ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). The app doesn't yet run the old board and this
-  computer's Cortex together for that (#409): `<id>-server --cortex` beside it does.
+- **An old board.** When the old board's data is there (`data.sqlite` or `server.sqlite` in `brandEnv("HOME")` or
+  `~/.<id>`), the first run says it stays as it is, and the app keeps running that board until a choice is made, so
+  agents' MCP keeps working. Nothing here touches its data. **This computer** starts this computer's Cortex with the
+  old board's folder as its `BOARD_HOME` (`localCortexEnv`), and Cortex's Settings › Integrations › Boards brings the
+  boards in ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). **Export the old boards to a file…** is
+  for a Cortex in the cloud or elsewhere: it asks where to save, stops the app's old board server while it writes (the
+  folder is refused while its server runs), runs `old-boards export` from the bundle (`runBundleCommand`), shows the
+  file on a page of its own with **Show the file**, and starts the board again. **Keep using this computer's board for
+  now** saves `board`, and forgets this computer's own Cortex as the Cortex address if it was that.
 - **Windows** has no background service, so the first run says this computer's Cortex runs while the app is open, and to
   put Cortex on an always-on machine for work overnight.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as

@@ -23,7 +23,7 @@ overnight, put Cortex on a machine that is always on: one in the cloud, or anoth
 
 **Already have a board on this computer?** The first run says so, and the app keeps running that board until you
 choose, so your agents keep working. **Keep using this computer's board for now** leaves everything as it was. Choosing
-Cortex doesn't touch the old board's data in `~/.aboard`: it stays there until you move it, as below.
+Cortex doesn't touch the old board's data in `~/.aboard`: it stays there until you bring its boards in, as below.
 
 ### Choosing again
 
@@ -69,43 +69,50 @@ A Cortex on this machine is listed by `aboard-server service status`, and switch
 
 On Windows, run `aboard-server --cortex` in a terminal for Cortex on this machine. It runs until you close it.
 
-## Moving your old board into Cortex
+## Bringing your old boards into Cortex
 
-If this computer had a board before Cortex, move it in once, keeping everything: tasks, plans, the Logbook, epics,
-images, templates, saved views, automations, Sail's run history, notifications and usage. Every board that runs on it
-moves, one after the other. An archived board stays behind: restore it first (Settings › Integrations › Boards) to
-bring it too, or migrate again for it afterwards.
+If this computer had a board before Cortex, bring its boards in once, keeping everything: tasks, plans, the Logbook,
+epics, images, templates, saved views, automations, Sail's run history, notifications and usage. Every board in the old
+folder comes, archived ones too, archived. The old folder is only read: nothing in it changes.
 
-1. Have Cortex running: on this computer (`aboard-server --cortex` beside the old board), or elsewhere.
-2. On the old board, open **Settings › Integrations › Boards › Migrate into Cortex** and click **Migrate…**. Enter
-   Cortex's address and look over what each project becomes:
-   - a project with a repository is found by it, and its folder becomes this computer's checkout;
-   - one with no repository becomes its folder on this computer's machine;
-   - two projects of one repository become one.
-   Tasks a machine numbered, such as `#E7`, get numbers of the board; `#E7` still finds them.
-3. Click **Continue on Cortex** and say yes there. Each board is turned off here before it is copied, so it is never in
-   use in both places.
-4. Your other machines are told to join Cortex. One that isn't connected shows the command to run on it. Machines are
-   given the address Cortex's **Add machine** shows: its public address, or its tailnet address for a Cortex on this
-   computer started with `ABOARD_BIND=private`. A Cortex with neither (one that answers on this computer only, or on
-   your network without Tailscale) points none: each is listed with the command to run on it, with Cortex's address on
-   your network.
-5. Look the boards over on Cortex, then **Remove old data…** deletes the copies left here. Until then they stay,
-   read-only. A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so
-   rename yours and archive the empty one in Cortex's Settings › Integrations › Boards. Folders are set on this computer's runner once it
-   has joined Cortex. A folder Cortex couldn't set is listed with the result: choose it again on Cortex, on this
-   computer's machine.
+**Cortex on this computer.** Stop the old board server first (quit the app's board, or
+`aboard-server service server off`). Then, in Cortex, open **Settings › Integrations › Boards › Boards from before
+Cortex**. It shows each board and what each project becomes:
 
-On a machine without the desktop app, with the old board server running:
+- a project with a repository is found by it, and its folder becomes this computer's checkout;
+- one with no repository keeps its folder on this computer's machine;
+- two projects of one repository become one.
 
-```sh
-aboard-server migrate https://cortex.example.com
-```
+Tasks a machine numbered, such as `#E7`, get numbers of the board; `#E7` still finds them. Click **Bring them in**.
+Sail is paused on each board: turn it on in Automations once you have looked the boards over.
 
-It shows the same plan, asks before it starts and prints an address to allow it at. If you allow it in a browser on
-another device, that browser ends on an address it can't open: paste that address at the prompt.
-`aboard-server migrate status`, `cancel`, `machines` and `remove-old` do the rest. `remove-old` asks first, or
-takes `--yes` where there is no terminal to ask at.
+**Cortex in the cloud or on another computer.** Write the old boards to a file, then import it there:
+
+- the desktop app's first run has **Export the old boards to a file…**, and `aboard-server setup cloud` or `elsewhere`
+  offers to write one;
+- or, with the old board server stopped:
+
+  ```sh
+  aboard-server old-boards              # what the old folder has
+  aboard-server old-boards export       # writes a .boards file in your home folder
+  ```
+
+On Cortex, open **Settings › Integrations › Boards › Board files**, click **Import…** and choose the file. Delete the
+file once it is imported: it holds every task and this computer's T3 Code token. Folders are set on this computer once
+it has joined that Cortex as a machine.
+
+Either way:
+
+- Your other machines aren't told: the section lists each with the command to run on it, with a code from Cortex's
+  **Add machine**.
+- A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so rename yours and
+  archive the empty one in Settings › Integrations › Boards.
+- A task a machine held comes as the board last knew it; the result says which, and what stays on the machine.
+- Work not committed or not pushed in Sail's worktrees and clones stays where it is, and is listed.
+- Once you have looked the boards over, **Remove the old folder…** deletes it for good. It first lists what only the
+  folder still has, such as worktrees with work not committed or not pushed.
+
+The same section exports any board of a Cortex to a file, to import on another Cortex.
 
 ## Good to know
 

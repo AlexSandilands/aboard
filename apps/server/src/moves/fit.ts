@@ -35,6 +35,22 @@ const originOf = (row: BackupRow): TaskOrigin | null => {
 };
 
 /**
+ * An approval kept as it was, but sealed again when the board opens: what it was sealed against names the other server's
+ * machines, which aren't here, so the next write would take it for a task moved since. One marked as changed since it
+ * was approved keeps that mark, and what it was sealed against, as it no longer covers the task.
+ */
+function keptApproval(json: unknown): string | null {
+  if (typeof json !== "string") return null;
+  try {
+    const approval = JSON.parse(json) as Record<string, unknown>;
+    if (approval.drifted === true) return json;
+    return JSON.stringify({ ...approval, content: null, place: null });
+  } catch {
+    return json;
+  }
+}
+
+/**
  * A computer's board as a cloud board: each project keeps its repository (or the one its folder's `origin` names, from
  * `origins`) and loses its folder and its machine, and every task counts as approved by the owner's move, except one
  * known to have come from an email, which waits as it did. A project with no repository whose folder is on
@@ -54,8 +70,12 @@ export function fitForCortex(
     folderMachine?: string | null;
     by: Requester;
     at: string;
-    /** A migration: a task approved already keeps its approval as it was (#399). */
-    keepApprovals?: boolean;
+    /**
+     * `approved`: from a board with no gate (an old board server's, #399), a task approved already keeps its approval and
+     * the rest are approved by the move. `exactly`: from another Cortex (#410), every task keeps its approval or its
+     * lack of one, so a task waiting for the owner still waits.
+     */
+    keepApprovals?: false | "approved" | "exactly";
   },
 ): BoardDump {
   const projects = dump.projects.map((project) => {
@@ -72,12 +92,13 @@ export function fitForCortex(
       machine_id: folder ? folderMachine : null,
       machine_folder: folder,
       machine_folder_key: folder ? normalizeWorkspaceKey(folder) : null,
+      machine_folder_remote: null,
     };
   });
   const tasks = dump.tasks.map((bundle) => {
     const origin = originOf(bundle.task);
     const fromEmail = origin?.cameFrom === "email";
-    const kept = keepApprovals && typeof bundle.task.approval_json === "string" ? bundle.task.approval_json : null;
+    const kept = keepApprovals ? keptApproval(bundle.task.approval_json) : null;
     const task: BackupRow = {
       ...bundle.task,
       run_on: null,
@@ -85,7 +106,7 @@ export function fitForCortex(
       // Sealed when the board opens: what was approved is the task as it arrived.
       approval_json:
         kept ??
-        (fromEmail
+        (fromEmail || keepApprovals === "exactly"
           ? null
           : JSON.stringify({ how: "moved", by, at, content: null, place: null, drifted: false, begun: false })),
     };
@@ -123,6 +144,7 @@ export function fitForComputer(
       machine_id: null,
       machine_folder: null,
       machine_folder_key: null,
+      machine_folder_remote: null,
     };
   });
   const tasks = dump.tasks.map((bundle) => ({ ...bundle, task: { ...bundle.task, run_on: null } }));

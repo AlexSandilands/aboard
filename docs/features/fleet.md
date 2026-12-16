@@ -2592,7 +2592,9 @@ way:
 
 - `workspacePath` and `moveToWorkspacePath` become Cortex's project (`projectId`/`repository`, `moveToProjectId`/
   `moveToRepository`): the project whose folder the user chose here, else the repository `origin` names, else the call
-  is refused.
+  is refused. The `origin` read for each folder goes beside the arguments too (`origins` on `CallToolParams`), so
+  Cortex can tell the folder's own remote from a `repository` the agent named
+  ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)).
 - `images` on `update_step` are read here and carried along (`files`); Cortex stores them from what came, and refuses a
   path that didn't. `get_task` names a task's images `cortex-image:<id>` for a passed-on call, and the runner fetches
   each (`attachment`) into `attachments/_fetched` in its own data dir (`keepFetched`, swept after a day) and puts its

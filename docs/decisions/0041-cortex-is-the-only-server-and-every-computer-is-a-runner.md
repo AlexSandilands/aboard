@@ -120,6 +120,11 @@ With #399: every board of an old board server migrates into a Cortex with its hi
 ([Migrating into Cortex](../features/board-moves.md#migrating-into-cortex)). Projects of one repository are combined
 then, and machine numbers (`#E7`) become board numbers that the old ones still find.
 
+With #410 ([0045](0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)), that migration is replaced:
+Cortex reads the old board server's folder on its computer, or imports a board file written from it, from Cortex's
+Settings › Integrations › Boards, keeping the same history; machines join again by hand
+([Migrating into Cortex](../features/board-moves.md#migrating-into-cortex)).
+
 ## Consequences
 
 - One way to connect a machine and one server to reason about. A machine's card, its credential and its joining are

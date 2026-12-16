@@ -1,0 +1,499 @@
+import {
+  BOARD_FILE_EXTENSION,
+  broughtBoardLine,
+  migrationProjectLine,
+  oldFolderSummary,
+  oldWorktreeWork,
+  type BroughtBoards,
+  type OldBoard,
+  type OldFolderReport,
+  typedPathMatches,
+} from "@repo/contracts";
+import { DownloadIcon, FolderInputIcon, UploadIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { BoardDot } from "~/components/boards/BoardDot";
+import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Input } from "~/components/ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Spinner } from "~/components/ui/spinner";
+import { useBoards } from "~/state/boards";
+import {
+  exportHref,
+  useBringOldBoards,
+  useImportBoardFile,
+  useOldBoards,
+  useRemoveOldFolder,
+} from "~/state/boardFiles";
+import { useInCloud } from "~/state/queries";
+import { Callout, Hint } from "../fleet/parts";
+import { CommandSnippet, SettingsRow, SettingsSection } from "../settingsLayout";
+import { fileProblem, sizeLine } from "./boardFiles.logic";
+
+// Settings › Integrations › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
+// board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
+// that folder and imported into another.
+
+function BoardPlan({ board }: { board: OldBoard }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border p-3">
+      <p className="flex items-center gap-2 break-words">
+        <BoardDot color={board.color} />
+        <span>{broughtBoardLine(board)}</span>
+      </p>
+      <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+        {board.projects.map((project) => (
+          <li key={project.id} className={project.fate === "combined" ? "text-foreground" : "break-words"}>
+            {migrationProjectLine(project)}
+          </li>
+        ))}
+      </ul>
+      {board.counts.machineNumbered > 0 ? (
+        <Hint>
+          {board.counts.machineNumbered === 1 ? "One task" : `${board.counts.machineNumbered} tasks`} numbered on a
+          machine (such as #E7) get numbers of the board. Their old numbers still find them.
+        </Hint>
+      ) : null}
+      {board.held.length > 0 ? (
+        <ul className="list-disc ps-5 text-xs text-muted-foreground">
+          {board.held.map((line) => (
+            <li key={line} className="break-words">
+              {line}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {board.missingImages > 0 ? (
+        <Callout tone="warning">
+          <p>
+            {board.missingImages === 1 ? "One image has" : `${board.missingImages} images have`} no file in the folder.
+            Its task keeps the link, which won&apos;t open.
+          </p>
+        </Callout>
+      ) : null}
+    </div>
+  );
+}
+
+function Leftovers({ machines, worktrees }: Pick<OldFolderReport, "machines" | "worktrees">) {
+  return (
+    <>
+      {machines.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <p className="font-medium">Machines</p>
+          <p className="text-xs text-muted-foreground">
+            They were connected to the old board server. Connect each to Cortex: run this on it, with a code from Add
+            machine in Machines above.
+          </p>
+          {machines.map((machine) => (
+            <div key={machine.name} className="flex flex-col gap-1">
+              <span className="text-xs break-words">{machine.name}</span>
+              <CommandSnippet command={machine.command} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {worktrees.length > 0 ? (
+        <Callout tone="warning">
+          <p>
+            {worktrees.length === 1 ? "A worktree has" : `${worktrees.length} worktrees have`} work nobody committed or
+            pushed. They stay where they are; commit and push them, or copy them, before you remove the old folder.
+          </p>
+          <ul className="list-disc ps-5 text-xs">
+            {worktrees.map((tree) => (
+              <li key={tree.path} className="break-all">
+                {tree.path}: {oldWorktreeWork(tree)}
+              </li>
+            ))}
+          </ul>
+        </Callout>
+      ) : null}
+    </>
+  );
+}
+
+/** What was built, board by board, with what is left to do by hand. */
+function Brought({ brought }: { brought: BroughtBoards }) {
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <ul className="flex flex-col gap-2">
+        {brought.boards.map((board) => (
+          <li key={board.id} className="flex flex-col gap-1 rounded-lg border border-border p-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="font-medium break-words">{broughtBoardLine(board)}</span>
+              <a className="text-xs underline" href={board.path}>
+                Open {board.name}
+              </a>
+            </div>
+            {board.projects.some((p) => p.fate === "combined") ? (
+              <ul className="text-xs text-muted-foreground">
+                {board.projects
+                  .filter((p) => p.fate === "combined")
+                  .map((project) => (
+                    <li key={project.id} className="break-words">
+                      {migrationProjectLine(project)}
+                    </li>
+                  ))}
+              </ul>
+            ) : null}
+            {board.held.length > 0 ? (
+              <ul className="list-disc ps-5 text-xs text-muted-foreground">
+                {board.held.map((line) => (
+                  <li key={line} className="break-words">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {board.folders.length > 0 ? (
+              <ul className="list-disc ps-5 text-xs text-muted-foreground">
+                {board.folders.map((line) => (
+                  <li key={line} className="break-words">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <Hint>Sail is paused on each: turn it on in Automations once you have looked the board over.</Hint>
+      <Leftovers machines={brought.machines} worktrees={brought.worktrees} />
+    </div>
+  );
+}
+
+function RemoveFolderDialog({
+  dir,
+  warnings,
+  onClose,
+}: {
+  dir: string;
+  /** What removing it would lose, as the server said: shown, then sent with the removal. */
+  warnings: readonly string[];
+  onClose: () => void;
+}) {
+  const remove = useRemoveOldFolder();
+  const [typed, setTyped] = useState("");
+  const inputId = useId();
+  const ready = typedPathMatches(typed, dir) && !remove.isPending;
+  const submit = () => {
+    if (ready) remove.mutate({ typed, warned: [...warnings] }, { onSuccess: onClose });
+  };
+  return (
+    <Dialog open onOpenChange={(next) => !next && !remove.isPending && onClose()}>
+      <DialogPopup className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Remove the old folder?</DialogTitle>
+          <DialogDescription>
+            Deletes the old board server&apos;s folder with everything in it: its boards, images, worktrees and
+            settings. The boards here stay as they are. This can&apos;t be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-2 text-sm">
+          {warnings.length > 0 ? (
+            <Callout tone="warning">
+              <p>It still has what isn&apos;t here:</p>
+              <ul className="list-disc ps-5 text-xs">
+                {warnings.map((line) => (
+                  <li key={line} className="break-words">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </Callout>
+          ) : null}
+          <label htmlFor={inputId} className="text-xs font-medium text-foreground/80">
+            Type <span className="font-mono break-all select-all">{dir}</span> to remove it
+          </label>
+          <Input
+            id={inputId}
+            size="sm"
+            autoComplete="off"
+            spellCheck={false}
+            value={typed}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              remove.reset();
+            }}
+            onKeyDown={(e) => e.key === "Enter" && submit()}
+          />
+          {remove.error ? (
+            <p role="alert" className="text-xs font-medium text-destructive-foreground">
+              {remove.error.message}
+            </p>
+          ) : null}
+        </DialogPanel>
+        <DialogFooter>
+          <Button size="sm" variant="outline" disabled={remove.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button size="sm" variant="destructive" disabled={!ready} onClick={submit}>
+            {remove.isPending ? "Removing…" : "Remove"}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** The old board server's folder on this computer: what it holds, Bring them in, then what came and Remove. */
+function OldBoardsSection() {
+  const view = useOldBoards();
+  const bring = useBringOldBoards();
+  const [removing, setRemoving] = useState(false);
+  const data = view.data;
+  if (!data?.found) return null;
+  const { report, brought, removed } = data;
+  const canBring = report.refusal === null && report.boards.length > 0 && !bring.isPending;
+  return (
+    <SettingsSection id="integrations.boards.old" title="Boards from before Cortex">
+      {brought ? (
+        <SettingsRow
+          id="integrations.boards.old-brought"
+          title="Brought in"
+          description={`From ${report.dataDir} on ${new Date(brought.at).toLocaleString()}. ${
+            removed ? "The old folder is gone." : "The old folder stays as it was until you remove it."
+          }`}
+          control={
+            removed ? null : (
+              <Button size="sm" variant="destructive-outline" onClick={() => setRemoving(true)}>
+                Remove the old folder…
+              </Button>
+            )
+          }
+        >
+          <div className="mt-3 flex flex-col gap-3 text-sm">
+            <Brought brought={brought} />
+            {report.unreadable.length > 0 ? (
+              <Callout tone="warning">
+                <p>Couldn&apos;t be read, so they weren&apos;t brought:</p>
+                <ul className="list-disc ps-5 text-xs">
+                  {report.unreadable.map((line) => (
+                    <li key={line} className="break-words">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </Callout>
+            ) : null}
+          </div>
+        </SettingsRow>
+      ) : null}
+      {/* Brought once, its boards are here: bringing them again is refused while they are. */}
+      {brought ? null : (
+        <SettingsRow
+          id="integrations.boards.old-bring"
+          title={<span className="break-all">The boards in {report.dataDir}</span>}
+          // A refusal has a box of its own below.
+          description={`${report.refusal ? "" : `${oldFolderSummary(report)} `}The folder is only read, and each board comes with Sail paused.`}
+          control={
+            <Button size="sm" disabled={!canBring} onClick={() => bring.mutate()}>
+              {bring.isPending ? <Spinner className="size-3.5" /> : <FolderInputIcon />}
+              {bring.isPending ? "Bringing them in…" : "Bring them in"}
+            </Button>
+          }
+        >
+          <div className="mt-3 flex flex-col gap-3 text-sm">
+            {report.refusal ? (
+              <Callout tone="error">
+                <p className="break-words">{report.refusal}</p>
+              </Callout>
+            ) : null}
+            {report.boards.map((board) => (
+              <BoardPlan key={board.id} board={board} />
+            ))}
+            {report.movedAlready.length > 0 ? (
+              <Hint>Already on a Cortex, so they stay out: {report.movedAlready.join(", ")}.</Hint>
+            ) : null}
+            {report.unreadable.length > 0 ? (
+              <Callout tone="warning">
+                <p>Couldn&apos;t be read, so they stay out:</p>
+                <ul className="list-disc ps-5 text-xs">
+                  {report.unreadable.map((line) => (
+                    <li key={line} className="break-words">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </Callout>
+            ) : null}
+            <Leftovers machines={report.machines} worktrees={report.worktrees} />
+            {bring.error ? (
+              <p role="alert" className="font-medium break-words text-destructive-foreground">
+                {bring.error.message}
+              </p>
+            ) : null}
+          </div>
+        </SettingsRow>
+      )}
+      {removing ? (
+        <RemoveFolderDialog dir={report.dataDir} warnings={data.warnings} onClose={() => setRemoving(false)} />
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+const EVERY_BOARD = "*";
+
+function ExportRow() {
+  const boards = useBoards().data?.boards ?? [];
+  const [chosen, setChosen] = useState(EVERY_BOARD);
+  const items = [
+    { value: EVERY_BOARD, label: "Every board", color: null },
+    ...boards.map((b) => ({ value: b.id, label: b.archivedAt ? `${b.name} (archived)` : b.name, color: b.color })),
+  ];
+  const value = items.some((item) => item.value === chosen) ? chosen : EVERY_BOARD;
+  return (
+    <SettingsRow
+      id="integrations.boards.export"
+      title="Export"
+      description={`A ${BOARD_FILE_EXTENSION} file with the boards and all their history and images, to import into another Cortex. Anyone with the file can read every task on them: keep it private.`}
+      control={
+        <>
+          <Select items={items} value={value} onValueChange={(next) => next && setChosen(next)}>
+            <SelectTrigger size="sm" aria-label="Boards to export" className="min-w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {items.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  <span className="flex items-center gap-2">
+                    {item.color === null ? null : <BoardDot color={item.color} />}
+                    {item.label}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            render={
+              <a
+                href={exportHref(value === EVERY_BOARD ? null : value)}
+                download
+                aria-label="Download the board file"
+              />
+            }
+          >
+            <DownloadIcon /> Download
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
+function ImportRow() {
+  const importing = useImportBoardFile();
+  const input = useRef<HTMLInputElement>(null);
+  const abort = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [file, setFile] = useState<{ name: string; size: number } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const start = (chosen: File) => {
+    setFile({ name: chosen.name, size: chosen.size });
+    importing.reset();
+    const refused = fileProblem(chosen);
+    setProblem(refused);
+    if (refused) return;
+    const controller = new AbortController();
+    abort.current = controller;
+    importing.mutate(
+      { file: chosen, onProgress: setProgress, signal: controller.signal },
+      { onSettled: () => setProgress(null) },
+    );
+  };
+  const uploading = importing.isPending && progress !== null && progress < 1;
+  return (
+    <SettingsRow
+      id="integrations.boards.import"
+      title="Import a board file"
+      description={`Builds the boards of a ${BOARD_FILE_EXTENSION} file here, exported from another Cortex or from the board server you ran before. Sail is paused on each until you turn it on.`}
+      control={
+        <>
+          <input
+            ref={input}
+            type="file"
+            accept={BOARD_FILE_EXTENSION}
+            className="hidden"
+            onChange={(e) => {
+              const chosen = e.target.files?.[0];
+              e.target.value = "";
+              if (chosen) start(chosen);
+            }}
+          />
+          {importing.isPending ? (
+            <Button size="sm" variant="outline" disabled={!uploading} onClick={() => abort.current?.abort()}>
+              Cancel
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => input.current?.click()}>
+              <UploadIcon /> Import…
+            </Button>
+          )}
+        </>
+      }
+    >
+      {file && (importing.isPending || importing.error || importing.data || problem) ? (
+        <div className="mt-3 flex flex-col gap-3 text-sm">
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            {importing.isPending ? <Spinner className="size-3" /> : null}
+            <span className="break-all">
+              {file.name} ({sizeLine(file.size)})
+              {importing.isPending ? (uploading ? ": uploading" : ": building the boards") : ""}
+            </span>
+          </p>
+          {uploading ? (
+            <div
+              role="progressbar"
+              aria-label="Uploaded"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round((progress ?? 0) * 100)}
+              className="h-1.5 overflow-hidden rounded-full bg-muted"
+            >
+              <div
+                className="h-full rounded-full bg-primary transition-[width]"
+                style={{ width: `${(progress ?? 0) * 100}%` }}
+              />
+            </div>
+          ) : null}
+          {(problem ?? importing.error) ? (
+            <Callout tone="error">
+              <p className="break-words">
+                {problem ?? (importing.error?.name === "AbortError" ? "Cancelled." : importing.error?.message)}
+              </p>
+            </Callout>
+          ) : null}
+          {importing.data ? <Brought brought={importing.data} /> : null}
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+/** On Cortex, for its owner: the old folder's boards, when this computer has one, and board files out and in. */
+export function BoardFilesSection() {
+  const inCloud = useInCloud();
+  const manages = useBoards().data?.canManage === true;
+  if (!inCloud || !manages) return null;
+  return (
+    <>
+      <OldBoardsSection />
+      <SettingsSection id="integrations.boards.files" title="Board files">
+        <ExportRow />
+        <ImportRow />
+      </SettingsSection>
+    </>
+  );
+}

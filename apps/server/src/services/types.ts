@@ -169,6 +169,11 @@ export interface ProjectRef {
    * which names a project with no repository by the machine and the folder (cortex.md#projects-by-machine-and-folder).
    */
   machineId?: string;
+  /**
+   * The git remote that machine's runner read from the folder's `origin`, never one the agent named: Cortex keeps it on
+   * the folder's project, to offer keying it by the repository.
+   */
+  origin?: string;
 }
 
 export interface ProjectsService {

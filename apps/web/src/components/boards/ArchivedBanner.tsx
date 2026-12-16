@@ -6,7 +6,6 @@ import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { useBoards, useRestoreBoard } from "~/state/boards";
 import { useConnection, useOffline } from "~/state/connection";
-import { useCurrentMigration } from "~/state/migration";
 import { movedHref, movedLine, movedRestoreWarning } from "./boards.logic";
 
 /** Says that the open board is archived, or where it moved, over the board and in the Settings window. */
@@ -17,8 +16,6 @@ export function ArchivedBanner() {
   const restore = useRestoreBoard();
   const openSettings = useOpenSettings();
   const [confirming, setConfirming] = useState(false);
-  // A board moving as part of a migration is followed on the migration's screen.
-  const migration = useCurrentMigration(archived && list?.canManage === true).data;
   if (!archived || !list) return null;
   const moved = list.boards.find(({ id }) => id === list.current)?.moved ?? null;
   const href = moved ? movedHref(moved.to) : null;
@@ -52,10 +49,7 @@ export function ArchivedBanner() {
         </Button>
       ) : null}
       {list.canManage && moved?.state === "moving" ? (
-        <Button
-          size="xs"
-          onClick={() => openSettings(migration ? "integrations.boards.migrate" : "integrations.boards.move")}
-        >
+        <Button size="xs" onClick={() => openSettings("integrations.boards.move")}>
           Follow the move
         </Button>
       ) : null}
