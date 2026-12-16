@@ -449,6 +449,27 @@ describe("moving a project to another board", () => {
   );
 
   it(
+    "still answers a read on an archived Cortex board when the folder names a remote it hasn't kept",
+    async () => {
+      const s = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN }, quiet);
+      const { id: personal } = await s.host.create({ name: "Personal", color: 1 }, s.host.defaultId());
+      const B = ctxOf(s, personal);
+      const engine = B.services.fleet.add({
+        instanceId: randomUUID(),
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "engine" }],
+      }).id;
+      const site = B.services.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      await s.host.archive(personal);
+      const archived = s.host.readable().find((b) => b.id === personal)!.ctx;
+      const call = { workspacePath: "/srv/site", machineId: engine, repository: "github.com/acme/site" };
+      expect(archived.services.projects.resolve(call).id).toBe(site.id);
+      expect(archived.services.projects.get(site.id).onMachine?.remote).toBeNull();
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
     "makes a new board for it",
     async () => {
       const s = await boardsServer({}, quiet);

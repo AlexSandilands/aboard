@@ -202,7 +202,7 @@ function FolderRemoteBadge({ project }: { project: Project }) {
         <GitBranchIcon className="size-3" />
         <span className="max-sm:hidden">Git remote</span>
       </TooltipTrigger>
-      <TooltipPopup>This folder now has a git remote, {remote}: key the project by it in its settings</TooltipPopup>
+      <TooltipPopup>This folder now has a git remote, {remote}: its settings say what can be done with it</TooltipPopup>
     </Tooltip>
   );
 }

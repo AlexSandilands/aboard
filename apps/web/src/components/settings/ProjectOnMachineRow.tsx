@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { api } from "~/lib/api";
+import { useBoards } from "~/state/boards";
 import { useFleet } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
@@ -55,7 +56,13 @@ export function ProjectOnMachineRow({
       api<RepositoryElsewhere[]>(`${REPOSITORY_ELSEWHERE_PATH}?address=${encodeURIComponent(remote!)}`, { signal }),
     enabled: remote !== null && onMove !== null,
   });
-  const notice = remoteNotice(project, projects, elsewhere.data ?? NOWHERE);
+  // Until the boards are known, whether this viewer is offered the other boards isn't either.
+  const boardsKnown = useBoards().data !== undefined;
+  const notice = remoteNotice(
+    project,
+    projects,
+    !boardsKnown ? null : onMove === null ? NOWHERE : (elsewhere.data ?? null),
+  );
   const updateProject = useUpdateProject();
   const [editing, setEditing] = useState(false);
   const name = onMachine ? onMachineName(onMachine, machines) : null;

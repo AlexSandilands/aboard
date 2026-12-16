@@ -59,4 +59,11 @@ describe("remoteNotice", () => {
       found: elsewhere,
     });
   });
+
+  it("offers no re-key while the other boards are unknown, but still names this board's project", () => {
+    expect(remoteNotice(folder("github.com/acme/notes"), [], null)).toBeNull();
+    expect(
+      remoteNotice(folder("github.com/acme/notes"), [project("live", "github.com/acme/notes")], null),
+    ).toMatchObject({ kind: "here", project: { id: "live" } });
+  });
 });

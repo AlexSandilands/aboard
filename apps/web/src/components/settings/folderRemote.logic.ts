@@ -19,18 +19,21 @@ export type RemoteNotice =
 
 /**
  * What to offer for `project`'s noticed remote, given this board's projects and those of the repository on the other
- * boards (empty while unknown, or for someone who can't see the other boards); null when there's nothing to say.
+ * boards (empty for someone who can't see the other boards); null when there's nothing to say. While the other boards
+ * are still unknown (`elsewhere` null) nothing is offered but this board's project, so a quick click can't key the
+ * project here when the answer would have been a move.
  */
 export function remoteNotice(
   project: Pick<Project, "id" | "repository" | "onMachine">,
   projects: readonly Pick<Project, "id" | "title" | "repository" | "archivedAt">[],
-  elsewhere: readonly RepositoryElsewhere[],
+  elsewhere: readonly RepositoryElsewhere[] | null,
 ): RemoteNotice | null {
   const remote = noticedRemote(project);
   if (!remote) return null;
   const ofRemote = projects.filter((p) => p.id !== project.id && p.repository === remote);
   const here = ofRemote.find((p) => !p.archivedAt) ?? ofRemote[0];
   if (here) return { kind: "here", remote, project: { id: here.id, title: here.title } };
+  if (!elsewhere) return null;
   const [found] = elsewhere;
   return found ? { kind: "elsewhere", remote, found } : { kind: "key", remote };
 }

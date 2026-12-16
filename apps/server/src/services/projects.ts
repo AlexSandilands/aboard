@@ -359,10 +359,15 @@ export function createProjectsService(
     const project = address ? matchOnMachine(machineId, path, true) : undefined;
     if (!address || !project?.onMachine || project.onMachine.remote === address || locked.has(project.id)) return;
     const onMachine = { ...project.onMachine, remote: address };
-    core.write((fx) => {
-      repos.projects.update({ ...project, onMachine, updatedAt: nowIso() });
-      fx.project(project.id);
-    });
+    try {
+      core.write((fx) => {
+        repos.projects.update({ ...project, onMachine, updatedAt: nowIso() });
+        fx.project(project.id);
+      });
+    } catch (error) {
+      // Only a note for the owner: a board that can't be changed (archived, moved away) still answers the call.
+      if (!(error instanceof AppError && error.code === "CONFLICT")) throw error;
+    }
   }
 
   function matchPath(path: string): Project | undefined {
