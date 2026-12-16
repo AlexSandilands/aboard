@@ -880,12 +880,14 @@ choose, as no machine can clone it.
 
 **Any machine picks per run**, as the run is recorded, with the [same pick](fleet.md#any-machine) as a task's (`pickForWork`,
 `pickMachine`): a machine that can do project work there now, with room by its limit, not nearly full; then always on first, the most
-free slots, the most spare processor and memory, the name. A command or a script takes no slot. The engine records a run before the
+free slots, the most spare processor and memory, the name. For an agent, a machine its own quiet hours or daily caps hold now is passed
+over too: unlike a task, which the machine's Sail starts by them, a sent run waits on the server for them, so it would sit there while
+another machine is free. A command or a script takes no slot. The engine records a run before the
 next candidate is placed, so the runs of one pass spread over the machines. There is no go-ahead: the server sends the job in the same
 step as it picks. A task-triggered run of a task on Any machine with no machine yet picks one the same way.
 
 **Schedules go by the board's clock** (Settings → Board → Time zone), whichever machine runs them. A slot is keyed by its instant
-(`schedule:<project>:<ISO>`), and a slot at or before the last scheduled run of the automation in the project never runs
+(`schedule:<project>:<ISO>`), and a slot at or before the slot of the last scheduled run of the automation in the project never runs
 (`lastSlotRunAt` in `sail/custom.ts`), so a change of time zone, or a schedule a machine ran by itself before this version, never
 repeats one. A check script runs on the machine its slot picks (`checkOn`), and each item it prints is a run that picks its own.
 Orchestrate's slots go by the board's clock too; a machine's quiet hours and caps go by the machine's.

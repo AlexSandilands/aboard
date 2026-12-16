@@ -247,12 +247,19 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   const handoverIn = (services: Services, projectId: string) =>
     services.sail.lastHandover(customAutomationKey(custom.id), projectId);
 
-  /** When the latest run for one of its schedule's slots in the project was made, in ms; 0 for none. Retried ones aside. */
+  /**
+   * The slot of the latest run for one of its schedule's slots in the project, in ms; 0 for none. Retried ones aside.
+   * Its slot, not when it was recorded: a run held past the next slot's start (by quiet hours, say) doesn't take that
+   * slot too. A key from before, by local time, gives no instant, so when it was recorded stands in.
+   */
   const lastSlotRunAt = (services: Services, projectId: string, dryRun: boolean): number => {
+    const prefix = `${SCHEDULE_KEY_PREFIX}${projectId}:`;
     const last = services.sail
       .automationRunsForProject(customAutomationKey(custom.id), projectId, 20)
-      .find((run) => run.dryRun === dryRun && run.dedupeKey.startsWith(SCHEDULE_KEY_PREFIX));
-    return last ? Date.parse(last.createdAt) : 0;
+      .find((run) => run.dryRun === dryRun && run.dedupeKey.startsWith(prefix));
+    if (!last) return 0;
+    const slot = last.dedupeKey.slice(prefix.length);
+    return slot.endsWith("Z") ? Date.parse(slot) : Date.parse(last.createdAt);
   };
 
   // A required tool slot nobody filled: the agent would start without what it needs.

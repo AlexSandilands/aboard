@@ -36,9 +36,9 @@ The outline was decided on #403 (Alex, 2026-12-15).
 - **A schedule goes by the board's time zone** (the board's setting), not by the machine's clock. Its slots are the same
   whichever machine runs them. A slot that is due while no machine can take it waits, and however many were missed, the
   latest runs once.
-- **A slot at or before the last run of the automation in the project never runs**, whatever its local time says. So a
-  change of the board's time zone, or a schedule that a machine ran until this version, carries on from its last run and
-  never repeats one.
+- **A slot at or before the last run's slot of the automation in the project never runs**, whatever its local time
+  says. So a change of the board's time zone, or a schedule that a machine ran until this version, carries on from its
+  last run and never repeats one; a run of an older key, by local time, counts by when it was recorded.
 - **A check script runs on a machine as well**: the one this slot picks. Each item it prints is a run of its own, which
   picks its own machine.
 
@@ -49,7 +49,9 @@ The outline was decided on #403 (Alex, 2026-12-15).
 - **A named machine runs it, and is waited for** (0032): the run isn't recorded until it can take it.
 - **Any machine picks per run**, as the run is recorded, with 0039's pick: only a machine that can do project work there
   now, with room by its limit across every board, not nearly full; then always on first, the most free slots, the most
-  spare processor and memory, the name. The run is fixed to that machine (`sent_to`), and the next run picks again.
+  spare processor and memory, the name. For an agent, a machine whose own quiet hours or daily caps hold it now is
+  passed over, since the run would wait for them. The run is fixed to that machine (`sent_to`), and the next run picks
+  again.
 - **An automation set off by a task runs where the task does**: its Run on, else the machine it ran on, else its
   project's. A task on Any machine that has no machine yet picks one for the run.
 - **No go-ahead.** Cortex sends the job itself in the same step as it picks, so nothing else may start it: that step is

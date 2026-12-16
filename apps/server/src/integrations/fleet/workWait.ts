@@ -17,6 +17,7 @@ import {
   type WorkWait,
 } from "@repo/contracts";
 import { machineRoomOf } from "../../sail/automations/startPlanned.ts";
+import { machineAgentHold, type AgentHold } from "../../sail/limits.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
@@ -51,10 +52,20 @@ export function machineWorkWait(
   return null;
 }
 
+/** Why a machine's limits hold an agent there now, as a reason it is passed over. */
+const HELD: Record<AgentHold, (name: string) => string> = {
+  "quiet hours": (name) => `it's quiet hours on ${name}`,
+  concurrency: (name) => `${name} has no free slot`,
+  "daily run cap": (name) => `${name} reached its daily run cap`,
+  "daily spend cap": (name) => `${name} reached its daily spend cap`,
+};
+
 /**
  * Each machine as a candidate for one run of work in the project on Any machine, as pickCandidates sees one for a task:
  * what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
- * A command or script takes no agent slot, so only its readiness and load tell machines apart.
+ * A command or script takes no agent slot, so only its readiness and load tell machines apart. Unlike a task, which the
+ * machine's own Sail starts by its limits, a run sent to a machine waits on the board for them (the engine's
+ * `machineAgentHold`), so a machine its quiet hours or daily caps hold now is passed over for one that can start it.
  */
 export function workPickCandidates(
   services: Services,
@@ -67,10 +78,11 @@ export function workPickCandidates(
     const load = fleet.reading(id);
     const said = load && load.ageMs <= READING_STALE_AFTER_MS ? load.reading.freeSlots : undefined;
     const { room } = machineRoomOf(services, id, now);
+    const hold = needsAgent ? machineAgentHold(services, id, now) : null;
     return {
       id,
       name,
-      wait: machineWorkWait(services, fleet, id, projectId, needsAgent),
+      wait: machineWorkWait(services, fleet, id, projectId, needsAgent) ?? (hold ? { detail: HELD[hold](name) } : null),
       // The server sends the job in the same step as it picks, so there is no go-ahead to ask for (ADR 0044).
       asksGoAhead: true,
       freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
