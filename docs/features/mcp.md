@@ -418,8 +418,13 @@ Orchestrate's pull request and CI reads (`pr_status`, `pr_checks`, `ci_run`, `ci
 a `pr` argument). An Orchestrate run's board slice also has `start_task_session(task, note)`, which asks the board for a new agent
 session on a stalled task In Progress or in Review and is refused, with the reason, for manual, Planned, blocked or
 busy tasks, tasks in other projects, and a second ask within the hour; the board's Task sessions automation runs it,
-or, on a task a connected machine holds, that machine's ([sail.md](sail.md#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)). The run
-tools of the PR and host slices and `start_task_session` are not in the board's `/mcp` server, so no other agent sees
+or, on a task a connected machine holds, that machine's ([sail.md](sail.md#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)). It also has
+`machine_status(task)`, a read of what the machine a task in its project runs on has of the task's code: the board asks
+that machine (`remoteWork.codeState`, `POST /fleet/tasks/:id/code` carrying the task), which answers the task's branches,
+the commits on each not pushed, each branch's newest commit and worktrees with uncommitted changes; a task on no
+machine, an offline machine and one that doesn't answer in 30 seconds are said plainly ([sail.md](sail.md#work-on-another-machine)).
+A runner's standby isn't served it. The run tools of the PR and host slices, `start_task_session` and
+`machine_status` are not in the board's `/mcp` server, so no other agent sees
 them, and a run gets no board tool its board slice doesn't name. Two slices the executor adds for a driver whose CLI
 refuses the shell or takes no output schema (Antigravity over ACP): the workspace slice (`list_files`, `search_files`,
 `git_status`, `git_log`, `git_diff`, `git_show`, `git_merge_base`, confined to the run's folders;
