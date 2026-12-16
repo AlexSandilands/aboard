@@ -6,6 +6,7 @@
     "./bucket": "./src/bucketConfig.ts",
     "./on-disk": "./src/boards/onDisk.ts",
     "./run": "./src/run.ts",
+    "./server-move-switch": "./src/serverMoves/staged.ts",
     "./sign-in": "./src/signInCli.ts"
   },
   "scripts": {

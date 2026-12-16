@@ -129,7 +129,7 @@ describe("providers in the list", () => {
     const ids = (inCloud: boolean) =>
       visibleSections(settingsGroup("integrations"), undefined, false, inCloud).map((s) => s.id);
     expect(ids(true)[ids(true).indexOf("integrations.fleet") + 1]).toBe("integrations.devices");
-    expect(ids(false)).toEqual(ids(true).filter((id) => id !== "integrations.devices"));
+    expect(ids(false)).toEqual(ids(true).filter((id) => id !== "integrations.devices" && id !== "integrations.server"));
     const entries = (inCloud: boolean) => settingsPaletteEntries(inCloud).map((e) => e.target);
     expect(entries(true)).toContain("integrations.devices");
     expect(entries(false).filter((target) => target.startsWith("integrations.devices"))).toEqual([]);
@@ -142,6 +142,14 @@ describe("providers in the list", () => {
     expect(ids(false)).toContain("integrations.boards");
     expect(ids(true)[ids(true).indexOf("integrations.devices") + 1]).toBe("integrations.boards");
     expect([true, false].map((inCloud) => rowIsShown("integrations.boards.new", inCloud))).toEqual([true, true]);
+  });
+
+  it("shows Move server after Boards, only in the cloud: a board at home moves by board", () => {
+    const ids = (inCloud: boolean) =>
+      visibleSections(settingsGroup("integrations"), undefined, false, inCloud).map((s) => s.id);
+    expect(ids(true)[ids(true).indexOf("integrations.boards") + 1]).toBe("integrations.server");
+    expect(ids(false)).not.toContain("integrations.server");
+    expect([true, false].map((inCloud) => rowIsShown("integrations.server.move", inCloud))).toEqual([true, false]);
   });
 
   it("leaves a project's checks out in the cloud, where it has no folder to check", () => {

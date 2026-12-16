@@ -24,7 +24,8 @@ import type { BoardFetch, BoardHost } from "./host.ts";
 
 /** Paths a program calls. Anything else is a page of the web app, or one of its files. */
 const isProgramPath = (path: string): boolean =>
-  /^\/(?:api|mcp|events|fleet|machine|auth|oauth|moves|\.well-known)(?:\/|$)/.test(path) || /\.[a-z0-9]+$/i.test(path);
+  /^\/(?:api|mcp|events|fleet|machine|auth|oauth|moves|server-moves|\.well-known)(?:\/|$)/.test(path) ||
+  /\.[a-z0-9]+$/i.test(path);
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -128,6 +129,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     appSignIns: host.appSignIns,
     connectorAccess,
     passkeys,
+    devicesRefusal: () => host.serverMoves?.devicesRefusal() ?? null,
   };
   const app = guardedApp(by);
   registerSignIn(app, by);
@@ -153,6 +155,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     credentialRevoked: host.credentialRevoked,
     redirectOf: (deviceId) => connectorAccess.redirectOf(deviceId),
     passkeys,
+    refusal: () => host.serverMoves?.devicesRefusal() ?? null,
   });
   for (const path of ["/api/*", "/mcp", "/mcp/*", "/events", "/fleet/*"]) {
     app.all(path, (c) => errorResponse(c, new AppError(id ? "CONFLICT" : "NOT_FOUND", why)));

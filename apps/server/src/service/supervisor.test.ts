@@ -1,12 +1,20 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BRAND, SERVICE_SWITCHES_FILE, ServiceSwitches, type HostedRunnerStatus } from "@repo/contracts";
+import {
+  BRAND,
+  SERVER_MOVED_FILE,
+  SERVICE_SWITCHES_FILE,
+  ServiceMovedNotice,
+  ServiceSwitches,
+  type HostedRunnerStatus,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { startServer, type RunningServer } from "../server.ts";
+import type { ServerMoveHooks } from "../serverMoves/index.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { createSupervisor, type SupervisorDeps } from "./supervisor.ts";
@@ -113,6 +121,35 @@ describe("the background service", { timeout: 30_000 }, () => {
     expect(createConnectionFile(runner.homeDir).read()?.url).toContain(supervisor.cortex()!.url.replace(/\/$/, ""));
 
     set({ runner: true, cortex: false });
+    await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), 10_000);
+    expect(supervisor.cortex()).toBeNull();
+  });
+
+  it("leaves the desktop app a notice of where the server went when a move stops its Cortex", async () => {
+    let hooks: Partial<ServerMoveHooks> = {};
+    const { supervisor, set, runner } = service(null, {
+      start: async (given, parts) => {
+        const started = await startServer(
+          given,
+          withoutProcesses({ log: { info() {}, warn() {} }, runnerHost: { outward: { fileCheckMs: 20 } } }),
+          parts,
+        );
+        const own = started.onServerMove.bind(started);
+        started.onServerMove = (moveHooks) => {
+          hooks = moveHooks;
+          own(moveHooks);
+        };
+        return started;
+      },
+    });
+    await supervisor.start();
+    set({ runner: true, cortex: true });
+    await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), 10_000);
+
+    hooks.stopHere!("https://board.example.com");
+    expect(
+      ServiceMovedNotice.parse(JSON.parse(readFileSync(join(runner.homeDir, SERVER_MOVED_FILE), "utf8"))),
+    ).toMatchObject({ url: "https://board.example.com" });
     await vi.waitFor(async () => expect(await healthOf(supervisor.runner())).toBe("runner"), 10_000);
     expect(supervisor.cortex()).toBeNull();
   });

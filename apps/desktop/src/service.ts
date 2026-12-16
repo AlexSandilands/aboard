@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   BRAND,
+  SERVER_MOVED_FILE,
   SERVICE_FLAG,
+  ServiceMovedNotice,
   SERVICE_SWITCHES_FILE,
   SYSTEMD_UNIT,
   ServiceSwitches,
@@ -25,6 +27,10 @@ export interface ServiceFiles {
 
 const here = (): ServiceFiles => ({ env: process.env, home: homedir(), platform: process.platform });
 
+/** The runner's data dir, where the service keeps its switches. */
+const runnerHome = ({ env, home }: ServiceFiles): string =>
+  env[brandEnv("RUNNER_HOME")] || join(home, `.${BRAND.id}-runner`);
+
 const read = (path: string): string | null => {
   try {
     return readFileSync(path, "utf8");
@@ -42,13 +48,31 @@ export function serviceRuns(part: ServicePart, { env, home, platform }: ServiceF
   const unit = read(join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", SYSTEMD_UNIT));
   // One from before the service held both runs the runner alone, whatever the switches say.
   if (!unit?.includes(SERVICE_FLAG)) return false;
-  const text = read(join(env[brandEnv("RUNNER_HOME")] || join(home, `.${BRAND.id}-runner`), SERVICE_SWITCHES_FILE));
+  const text = read(join(runnerHome({ env, home, platform }), SERVICE_SWITCHES_FILE));
   try {
     const switches = ServiceSwitches.parse(JSON.parse(text ?? "{}"));
     return part === "runner" ? standaloneRunner(switches) : switches[part];
   } catch {
     return false;
   }
+}
+
+/**
+ * Where the server went, when the service's Cortex stopped because the whole server moved (ADR 0043): the app follows it
+ * there, then `forgetMovedServer`. Null when it didn't, or the notice can't be read.
+ */
+export function movedServer(files: ServiceFiles = here()): string | null {
+  const text = read(join(runnerHome(files), SERVER_MOVED_FILE));
+  if (text === null) return null;
+  try {
+    return ServiceMovedNotice.parse(JSON.parse(text)).url;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetMovedServer(files: ServiceFiles = here()): void {
+  rmSync(join(runnerHome(files), SERVER_MOVED_FILE), { force: true });
 }
 
 /** Starts the service, which does nothing when it runs. Resolves to what went wrong, or null. */

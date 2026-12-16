@@ -222,6 +222,17 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "folder",
         "other machines",
       ]),
+      section("integrations.server", "Move server", [
+        "move server",
+        "migrate",
+        "another machine",
+        "always on",
+        "move back",
+        "rollback",
+        "roll back",
+        "new host",
+        "cortex",
+      ]),
       section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
     ],
   },
@@ -401,11 +412,16 @@ export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.deskto
  * Sections only a board in the cloud has, with every row in them: one on a computer goes by that computer's clock, and
  * nobody signs in to it.
  */
-const CLOUD_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.time-zone", "integrations.devices"]);
+const CLOUD_ONLY_SECTIONS: ReadonlySet<string> = new Set([
+  "board.time-zone",
+  "integrations.devices",
+  "integrations.server",
+]);
 
 /** Rows only a board in the cloud has, some in place of those that set up the user's computer. */
 const CLOUD_ONLY_ROWS: ReadonlySet<string> = new Set([
   "project.general.repository",
+  "integrations.fleet.always-on",
   "board.data.backup-none",
   "board.data.backup-bucket",
   "board.data.backup-github",
