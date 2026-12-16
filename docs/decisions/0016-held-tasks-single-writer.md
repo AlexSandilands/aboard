@@ -1,7 +1,7 @@
 # 0016 A machine that holds a task orders its changes, and its log holds states
 
 Status: Accepted. What a machine logs for a task it no longer holds is amended by
-[0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md). To be retired by [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md): runners pass every call through to Cortex and hold no copies (#395)
+[0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md). To be superseded by [0042](0042-runners-pass-every-call-through-to-cortex.md) for a machine connected to a Cortex once #405 lands: it then holds no copies. Until then such a machine still holds a copy of a task started on it, and its agents' other calls already go to Cortex. Stands for a board on a computer until #401 removes that role
 
 Builds on [0001](0001-service-layer.md) and [0005](0005-sse-without-replay.md), which stay as they are.
 

@@ -38,7 +38,16 @@ const FrameHeaders = z.record(z.string(), z.string());
  * reason the machine's user should read.
  */
 export const BoardFrame = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("welcome"), board: PairedBoard, protocolVersion: z.number().int().positive() }),
+  z.object({
+    type: z.literal("welcome"),
+    board: PairedBoard,
+    protocolVersion: z.number().int().positive(),
+    /**
+     * A Cortex answers the machine's asks over the connection, and keeps every task itself: the machine keeps no copies
+     * and passes its agents' calls on (ADR 0042). Missing from a board, and from a server before it.
+     */
+    asks: z.boolean().optional(),
+  }),
   z.object({ type: z.literal("refused"), message: z.string() }),
   z.object({
     type: z.literal("request"),
@@ -47,6 +56,8 @@ export const BoardFrame = z.discriminatedUnion("type", [
     path: z.string().startsWith("/"),
     headers: FrameHeaders,
   }),
+  // The answer to a machine's ask, by its id. The body is the result as JSON when `ok`; `error` says why not otherwise.
+  z.object({ type: z.literal("answer"), id: FrameId, ok: z.boolean(), error: z.string().optional() }),
 ]);
 export type BoardFrame = z.infer<typeof BoardFrame>;
 
@@ -57,8 +68,9 @@ export const HEARTBEAT_EVERY_MS = 60_000;
 export const DISCONNECT_AFTER_MS = 5 * 60_000;
 
 /**
- * What the machine sends: its answer to a call, by the call's id, and every minute that it is online and ready for work. It
- * never asks anything.
+ * What the machine sends: its answer to a call, by the call's id, and every minute that it is online and ready for work.
+ * To a server that said it takes them (`asks` in its welcome), also its own asks, each with an id of the machine's and
+ * its params as JSON in the body (ADR 0042).
  */
 export const MachineFrame = z.discriminatedUnion("type", [
   // `load`: how busy the machine is, for the board's pick on Any machine (ADR 0039). A machine before it sends none, and a
@@ -74,6 +86,8 @@ export const MachineFrame = z.discriminatedUnion("type", [
     status: z.number().int().min(200).max(599),
     headers: FrameHeaders,
   }),
+  // `board`: the server's id for the board the ask is for; null for the board the machine knows the server by.
+  z.object({ type: z.literal("ask"), id: FrameId, board: z.string().nullable(), method: z.string().min(1).max(64) }),
 ]);
 export type MachineFrame = z.infer<typeof MachineFrame>;
 

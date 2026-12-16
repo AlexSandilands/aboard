@@ -642,7 +642,9 @@ describe("a restart while a machine works for a task nobody holds", () => {
   });
 });
 
-describe("what an agent sent to a machine may do to the task it is about", () => {
+// A runner from before ADR 0042, which holds copies: one that passes every call on may do anything any agent may
+// (passThrough.test.ts).
+describe("what an agent sent to a machine that holds copies may do to the task it is about", () => {
   const call = async (pair: Pair, name: string, args: Record<string, unknown>) => {
     const state = { settled: false };
     const answered = Promise.resolve(
@@ -669,6 +671,8 @@ describe("what an agent sent to a machine may do to the task it is about", () =>
   it("notes and links it on the server while its run goes, and changes nothing else", async () => {
     const all = await setup();
     const { board, machine, hold, runOn, automation, task, finish, later, did, sync } = all;
+    const can = board.integrations.fleet.can.bind(board.integrations.fleet);
+    vi.spyOn(board.integrations.fleet, "can").mockImplementation((id, what) => what !== "passThrough" && can(id, what));
     runOn(machine.id);
     automation("Write it up", ON_DONE, AGENT);
     const [done, other] = [task("One"), task("Two")];

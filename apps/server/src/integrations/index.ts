@@ -744,7 +744,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   // it as it starts (fleet.md#choosing-the-machine); a runner does its work as a runner does (from origin,
   // in its own T3 Code or headless), whether its board sent it or its own Sail started it.
   // How this runner asks its board something, and whether the board is away (its standby Orchestrate's cue).
-  const bridge = createBridgeChannel(overrides.now ? { now: overrides.now } : {});
+  const bridge = createBridgeChannel({
+    ...(overrides.now ? { now: overrides.now } : {}),
+    cortex: () => deps.runner?.cortex() ?? null,
+  });
   // A task the board picked this machine for starts only once the board says so (fleet.md#any-machine).
   const machineStarts = askGoAheadFirst(
     { services: deps.services, ask: (taskId) => bridge.request("goAhead", { taskId }) },
@@ -865,6 +868,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       admit: (device, descriptor) => fleet.admit(device, descriptor),
       joined: (device, descriptor) => fleet.joined(device, descriptor),
       heartbeat: (deviceId, load) => fleet.heartbeat(deviceId, load),
+      ...(isCortex
+        ? {
+            ask: async ({ device, instanceId }, boardId, method, params) => {
+              if (boardId !== null) throw new Error(`There is no board ${boardId} on this server`);
+              const machine = deps.services().fleet.byInstance(instanceId);
+              if (!machine) throw new Error(`This board doesn't have ${device.name} as a machine`);
+              return fleetSync.ask(machine.id, method, params);
+            },
+          }
+        : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   const contact = createMachineContact({

@@ -45,8 +45,10 @@ to the board names a task in \`?task=\`, by number or uuid: for \`http://127.0.0
 instead of opening the link. A task
 can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\` before it goes there and \`Held by:
 <name>\` once it has (when the user picks the machine under Run on in the task's panel, when Sail starts it, or
-for a Backlog task with the first session the user starts on it). Until then the board holds it, so an agent on that
-machine can read it but not change it; if that stops you, ask the user to pick the machine there.
+for a Backlog task with the first session the user starts on it). An agent on a machine of a board in the cloud reads
+and changes any task, as its calls go to the board, and gets \`UNAVAILABLE\` while the board can't be reached: keep
+working on the code and try again later. On a machine of a board on a computer, a task the machine doesn't hold can be
+read but not changed; if that stops you, ask the user to pick the machine there.
 The choice is the user's: set or change it with \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` (\`null\`
 there follows the epic's choice, then the project's default) only when they name the machine, and never pick one
 yourself. On a board in the cloud the user can also choose \`"any"\` (Any machine): the board picks a ready machine with

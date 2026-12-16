@@ -256,9 +256,10 @@ export interface Integrations {
   t3ModelCatalog(): Promise<T3ModelCatalog>;
   /**
    * Prepares link input for `links.add`: a bare T3 thread id (or browser URL of this T3) becomes a `t3Thread` ref in
-   * the detected environment, after checking the thread exists. Anything else is returned as is.
+   * the detected environment, after checking the thread exists. Anything else is returned as is. `fromMachine` says
+   * the call was passed on by a connected machine (ADR 0042), which alone may say a session is on it.
    */
-  resolveLinkInput(input: LinkInput): Promise<{ input: LinkInput; warning?: string }>;
+  resolveLinkInput(input: LinkInput, opts?: { fromMachine?: boolean }): Promise<{ input: LinkInput; warning?: string }>;
   /** Starts a T3 Code thread for a task and links it to the task. */
   startT3Thread(taskId: string, input: StartT3ThreadInput, actor: string): Promise<TaskLink>;
   /** Starts a T3 Code thread about a whole project; nothing is linked, so it returns the thread. */

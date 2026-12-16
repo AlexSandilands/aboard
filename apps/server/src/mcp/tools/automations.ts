@@ -18,9 +18,9 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { machineRef } from "../machines.ts";
 import {
+  boardInCloud,
   boardUrl,
   findProject,
-  inCloud,
   isConnector,
   run,
   textResult,
@@ -143,7 +143,8 @@ const listLine = (services: Services, custom: CustomAutomation): string => {
 };
 
 export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }) => {
-  if (!inCloud(ctx)) return;
+  // Also on a runner of a Cortex, which passes these calls on to it.
+  if (!boardInCloud(ctx)) return;
   const automationRef = z
     .string()
     .trim()
