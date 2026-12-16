@@ -73,6 +73,13 @@ describe("where a project can go", () => {
     });
   });
 
+  it("offers first the board a move was asked for with, when the project can go there", () => {
+    const two = { ...list, boards: [...list.boards, board("work")] };
+    expect(firstTarget(two, "work")).toEqual({ kind: "board", id: "work" });
+    expect(firstTarget(two, "old")).toEqual({ kind: "board", id: "personal" });
+    expect(firstTarget(two, "main")).toEqual({ kind: "board", id: "personal" });
+  });
+
   it("is for whoever manages boards, and never for General", () => {
     expect(canMoveProject({ canManage: true }, false)).toBe(true);
     expect(canMoveProject({ canManage: true }, true)).toBe(false);

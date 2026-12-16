@@ -13,6 +13,7 @@ import {
   type ProjectMovePreviewInput,
   type ProjectMoveRefusal,
   type ProjectMoveResult,
+  type RepositoryElsewhere,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import { copySettings } from "../boards/copySettings.ts";
@@ -49,6 +50,8 @@ export interface ProjectMoves {
   whereIs(board: string, ref: string): MovedAwayNow | null;
   /** Every task that moved away from `board`, and where each is now. */
   movedAway(board: string): MovedAwayNow[];
+  /** The project of the repository at `address` on each other board that runs, an active one first. */
+  repositoryElsewhere(board: string, address: string): RepositoryElsewhere[];
 }
 
 const IN = "IN (SELECT value FROM json_each(?))";
@@ -677,9 +680,21 @@ export function createProjectMoves(
       });
   };
 
+  const repositoryElsewhere: ProjectMoves["repositoryElsewhere"] = (board, address) =>
+    host.store.boards.all().flatMap((record) => {
+      const ctx = record.id === board || record.archivedAt !== null ? null : host.moving.contextOf(record.id);
+      const row = ctx?.db
+        .prepare("SELECT id, title FROM projects WHERE repository = ? ORDER BY archived_at IS NOT NULL, created_at")
+        .get(address) as Row | undefined;
+      return row
+        ? [{ board: { id: record.id, name: record.name }, project: { id: String(row.id), title: String(row.title) } }]
+        : [];
+    });
+
   return {
     preview,
     movedAway,
+    repositoryElsewhere,
     move: (fromBoard, input, opts = {}) => inTurn(() => finishMove(fromBoard, input, opts.actor ?? ACTOR)),
     recover,
     whereIs,

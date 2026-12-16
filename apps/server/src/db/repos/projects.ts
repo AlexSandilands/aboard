@@ -23,6 +23,7 @@ interface ProjectRow {
   machine_id: string | null;
   machine_folder: string | null;
   machine_folder_key: string | null;
+  machine_folder_remote: string | null;
   icon_json: string | null;
   t3_project_id: string | null;
   review_skill_json: string | null;
@@ -44,7 +45,10 @@ const toProject = (r: ProjectRow): Project => ({
   workspaceRoot: r.workspace_root,
   workspaceKey: r.workspace_key,
   repository: r.repository,
-  onMachine: r.machine_id && r.machine_folder ? { machineId: r.machine_id, folder: r.machine_folder } : null,
+  onMachine:
+    r.machine_id && r.machine_folder
+      ? { machineId: r.machine_id, folder: r.machine_folder, remote: r.machine_folder_remote }
+      : null,
   icon: parseJson<ProjectIcon>(r.icon_json),
   t3ProjectId: r.t3_project_id,
   reviewSkill: parseJson<ReviewSkillRef>(r.review_skill_json),
@@ -71,6 +75,7 @@ const toRow = (p: Project): ProjectRow => ({
   machine_id: p.onMachine?.machineId ?? null,
   machine_folder: p.onMachine?.folder ?? null,
   machine_folder_key: p.onMachine ? normalizeWorkspaceKey(p.onMachine.folder) : null,
+  machine_folder_remote: p.onMachine?.remote ?? null,
   icon_json: p.icon ? JSON.stringify(p.icon) : null,
   t3_project_id: p.t3ProjectId,
   review_skill_json: p.reviewSkill ? JSON.stringify(p.reviewSkill) : null,

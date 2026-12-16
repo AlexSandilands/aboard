@@ -24,9 +24,10 @@ export const moveTargets = ({ boards, current }: Pick<BoardList, "boards" | "cur
 export const canMoveProject = (list: Pick<BoardList, "canManage"> | undefined, isGeneral: boolean): boolean =>
   !!list?.canManage && !isGeneral;
 
-/** The first board to offer: another board when there is one, else a new one. */
-export const firstTarget = (list: Pick<BoardList, "boards" | "current">): MoveTarget => {
-  const [board] = moveTargets(list);
+/** The first board to offer: `chosen` when it can take the project, else another board when there is one, else a new one. */
+export const firstTarget = (list: Pick<BoardList, "boards" | "current">, chosen?: string): MoveTarget => {
+  const targets = moveTargets(list);
+  const board = targets.find((b) => b.id === chosen) ?? targets[0];
   return board ? { kind: "board", id: board.id } : { kind: "new" };
 };
 
