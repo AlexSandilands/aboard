@@ -289,6 +289,11 @@ export interface SailService {
     machineId?: string | null,
   ): { started: number; spendUsd: number; active: number };
   /**
+   * The machine a run works on: the one it was replayed from or sent to, and on Cortex, for a run of a task on a machine,
+   * that machine, where it went with the task (ADR 0042). Null for this server's own.
+   */
+  workedOn(run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null;
+  /**
    * On a board: keeps a run a machine's own Sail made, as the machine's log says it stands, under its id and
    * tagged with the machine. A run that newly failed counts toward pausing its automation in the project, as one
    * made here would. Its task's Logbook and notifications travel on their own.
@@ -798,6 +803,11 @@ export function createSailService(
     return automation.needs(on);
   };
 
+  const workedOn = (run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null =>
+    run.machine?.id ??
+    run.sentTo?.id ??
+    (repos.inCloud && run.taskId ? (repos.holds.get(run.taskId)?.machineId ?? null) : null);
+
   const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => {
     const agents = new Set(agentAutomations);
     return {
@@ -805,8 +815,9 @@ export function createSailService(
       spendUsd: repos.sailRuns.spendSince(since, machineId),
       active: repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter(
         (r) =>
-          // Each machine's limits count its own runs: one replayed from a machine, or sent to it, is that machine's.
-          (r.machine?.id ?? r.sentTo?.id ?? null) === machineId &&
+          // Each machine's limits count its own runs: one replayed from a machine, or sent to it, is that machine's. On
+          // Cortex one of a task on a machine is that machine's too, and still counts toward Cortex's own limits.
+          (machineId === null ? (r.machine?.id ?? r.sentTo?.id ?? null) === null : workedOn(r) === machineId) &&
           !r.dryRun &&
           agents.has(r.automation) &&
           !r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX) &&
@@ -1403,6 +1414,7 @@ export function createSailService(
     settingChangedAt,
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
     usage,
+    workedOn,
     record({ automation, candidate, dryRun, sentTo = null }) {
       const at = nowIso();
       const run: SailRun = {

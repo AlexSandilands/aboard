@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
+import { AppError } from "../../errors.ts";
 import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
 import { HAND_BACK_RETRY_MS } from "./sync.ts";
 
@@ -409,6 +410,17 @@ describe("what a Cortex task's sessions on its machine are doing", () => {
       threads: [],
     });
     clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+  });
+
+  it("lets a finished task go when its project has no folder on the machine any more", async () => {
+    const { board, runner, machine, task } = await cortexTask();
+    vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({ sessions: [], threads: [] });
+    vi.spyOn(runner.services.workingCopies, "carried").mockImplementation(() => {
+      throw new AppError("CONFLICT", "App isn't set up on engine");
+    });
+
     await board.integrations.fleetSync.handBackFinished(machine.id);
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
   });

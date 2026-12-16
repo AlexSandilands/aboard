@@ -122,13 +122,28 @@ describe("T3 Code threads of a Cortex task on a machine", () => {
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
     expect(net.sent.map((r) => r.path)).not.toContain("/fleet/tasks");
 
-    const link = await asOwner(() => board.integrations.startT3Thread(task.id, START, "user"));
+    // Pasted into the dialog: nobody's yet. The machine has no copy to give it to, so it goes there unclaimed.
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const image = board.services.attachments.upload({
+      taskId: null,
+      filename: "bug.png",
+      mime: "image/png",
+      bytes: png,
+    });
+
+    const link = await asOwner(() =>
+      board.integrations.startT3Thread(task.id, { ...START, attachmentIds: [image.id] }, "user"),
+    );
+    expect(net.sent).toContainEqual({ path: `/fleet/attachments/${image.id}`, method: "PUT" });
+    // Started: the image is the task's on Cortex, as on a board.
+    expect(board.services.attachments.forTask(task.id)).toMatchObject([{ id: image.id, filename: "bug.png" }]);
     expect(link).toMatchObject({
       kind: "t3_thread",
       ref: { environmentId: "env-engine", machine: { name: "engine" } },
     });
     expect(board.services.tasks.detail(task.id).links.filter((l) => l.kind === "t3_thread")).toHaveLength(1);
-    expect(t3.socket.sent.map((f) => f.tag)).toEqual(["orchestration.launchThread"]);
+    expect(t3.socket.sent.map((f) => f.tag)).toEqual(["attachments.createUploadUrl", "orchestration.launchThread"]);
+    expect(t3.uploads).toHaveLength(1);
     // Nothing of the task stays on the machine: no copy, so no link there either.
     expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
     expect(runner.services.links.listByKind("t3_thread")).toEqual([]);

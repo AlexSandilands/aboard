@@ -815,6 +815,8 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
   starts on a machine: it moves the task to In Progress or Review there, or a session or thread is linked to it there while
   it is in one. A link Sail makes doesn't count, as its reviewers get one too, and neither does an edit the board sent. A
   task rewritten before that shows as needing approval again, beside the approval it keeps, and no agent starts on it.
+  On Cortex, whose machines keep no copy, "there" is a call the machine holding the task passes on for its agent;
+  one from another machine or a credential of its own vouches for nothing.
   That includes one waiting on the machine it was handed to. Back in Backlog or Planned, a task hasn't begun.
 - When the owner gives a project another default machine, what they approved for the old one counts for the new one,
   started and finished tasks included (`approveDefaultMachine`). A held task is where it was sent, so another default

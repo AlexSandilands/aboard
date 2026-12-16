@@ -251,9 +251,14 @@ export function createApprovalsService(
     for (const task of repos.tasks.getMany(tasks)) {
       if (!task.approval) continue;
       const started = !notStartedYet(task.status);
-      // Agents start on machines only, and only there can one be told from a task somebody moved. One that was rewritten
-      // first has nothing approved to start on.
-      const begins = !inCloud && !task.approval.drifted && workedOn.includes(task.id) && !sentHere.has(task.id);
+      // Agents start on machines only, and only there can one be told from a task somebody moved. On Cortex the machine
+      // keeps no copy and passes its agents' calls on as itself (ADR 0042): the one the task runs on vouches for its own
+      // agent, nobody else's credential does. One that was rewritten first has nothing approved to start on.
+      const by = currentRequester();
+      const fromItsMachine = inCloud
+        ? by?.kind === "runner" && by.id !== null && by.id === repos.holds.get(task.id)?.machineId
+        : !sentHere.has(task.id);
+      const begins = fromItsMachine && !task.approval.drifted && workedOn.includes(task.id);
       const approval = { ...task.approval, begun: started && (task.approval.begun || begins) };
       // A plan written on its machine is a change however far behind the rest of the machine's copy is.
       if (task.kind === "epic" || (behind.has(task.id) && !rewritten.has(task.id))) continue;

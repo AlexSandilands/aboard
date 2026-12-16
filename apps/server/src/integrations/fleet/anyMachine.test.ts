@@ -203,6 +203,30 @@ describe("Any machine on a cloud board", () => {
     expect(s.holds.get(waiting.id)).not.toBeNull();
   });
 
+  it("counts Cortex's start of a task toward its machine after the task leaves Planned", async () => {
+    const { board, machine, task, pick } = await setup();
+    const s = board.services;
+    s.sail.setMachineLimits(machine.id, { maxConcurrent: 2 });
+    const now = new Date();
+    expect(machineRoom(s, machine.id, now)).toBe(2);
+    // Cortex runs the task's start itself (ADR 0042): the run names no machine, the hold says where it went.
+    const recorded = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: `start:${task.id}:on`, summary: "start", taskId: task.id },
+      dryRun: false,
+    })!;
+    const run = s.sail.start(recorded.id);
+    await handOverAtStart(s, board.integrations.fleetSync, { run }, () => false, pick);
+    expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+    expect(machineRoom(s, machine.id, now)).toBe(1);
+    // The agent moves it along while the run goes on: it still takes its slot.
+    asOwner(() => s.tasks.move(task.id, { status: "in_progress" }, "user"));
+    expect(s.tasks.summaries({ status: "planned" })).toEqual([]);
+    expect(machineRoom(s, machine.id, now)).toBe(1);
+    s.sail.finish(run.id, { status: "succeeded" });
+    expect(machineRoom(s, machine.id, now)).toBe(2);
+  });
+
   it("leaves a task no machine can take in Planned, spending no attempt, and starts it once one can", async () => {
     const { board, machine, project, task, link } = await setup();
     const s = board.services;

@@ -689,14 +689,15 @@ export function createRemoteWork(deps: {
    * Sends one image to the machine as the task's. The machine stores it under the task, claimed or not here. False
    * for a machine from before images travelled (a 404).
    */
+  /** `taskId` null: sent unclaimed, for a machine of Cortex, which has no copy of the task to give it to (ADR 0042). */
   const putImage = async (
     machineId: string,
-    taskId: string,
+    taskId: string | null,
     image: { id: string; filename: string; mime: string },
   ): Promise<boolean> => {
     await deps.bringImage?.(image.id);
     const { bytes } = services().attachments.read(image.id);
-    const query = new URLSearchParams({ taskId, filename: image.filename });
+    const query = new URLSearchParams({ ...(taskId ? { taskId } : {}), filename: image.filename });
     const res = await deps.fleet.request(machineId, `${fleetAttachmentPath(image.id)}?${query.toString()}`, {
       method: "PUT",
       headers: { "content-type": image.mime },
@@ -867,7 +868,7 @@ export function createRemoteWork(deps: {
     for (const image of images) {
       let sent: boolean;
       try {
-        sent = await putImage(machine.id, taskId, image);
+        sent = await putImage(machine.id, deps.copies === false ? null : taskId, image);
       } catch (error) {
         throw new AppError("CONFLICT", `Couldn't send ${image.filename} to ${machine.name}: ${messageOf(error)}`);
       }
@@ -1090,9 +1091,22 @@ export function createRemoteWork(deps: {
           return askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, request);
         }
         // Cortex's machines keep no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
+        const images = request.op === "start" ? (request.input.attachmentIds ?? []) : [];
+        await sendLaunchImages(machine, taskId, images);
         const carried = await carriedOf(machine, taskId);
         const answer = await askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, { ...request, carried });
-        if (request.op === "start") return linkCarried(taskId, answer, request.actor);
+        if (request.op === "start") {
+          const link = linkCarried(taskId, answer, request.actor);
+          // The images now belong to the task, as `startThread` gives them. After the link: T3 has its own copy.
+          if (images.length) {
+            try {
+              services().attachments.claimIds(taskId, images);
+            } catch (error) {
+              log.warn(`[fleet] couldn't give the launch's images to the task: ${messageOf(error)}`);
+            }
+          }
+          return link;
+        }
         if (request.op === "launch") {
           const { thread: _thread, followUp: _followUp, url: _url, ...launched } = answer as CarriedThreadLaunch;
           return {

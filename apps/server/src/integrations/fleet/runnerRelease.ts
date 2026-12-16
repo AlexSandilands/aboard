@@ -156,7 +156,20 @@ export function createRunnerRelease(deps: {
     return kept;
   };
 
-  const giveUpNow = async (taskId: string, carried?: TaskSummary): Promise<GaveUp> => {
+  /**
+   * Cortex's task in this machine's own project, or null when the project has no folder here (unchosen, or a replaced
+   * install): there is nothing of it here to push then, though what runs for it is still stopped.
+   */
+  const carriedHere = (s: Services, carried: CarriedTask): TaskSummary | null => {
+    try {
+      return s.workingCopies.carried(carried);
+    } catch (error) {
+      if (error instanceof AppError && error.code === "CONFLICT") return null;
+      throw error;
+    }
+  };
+
+  const giveUpNow = async (taskId: string, carried?: TaskSummary, noFolder = false): Promise<GaveUp> => {
     const s = deps.services();
     const copies = s.workingCopies;
     const machine = s.settings.get().machineName;
@@ -164,7 +177,7 @@ export function createRunnerRelease(deps: {
     const label = taskLabel(task);
     if (!carried) copies.setLeaving(taskId, true);
     const stopped = await deps.stopper.stop(taskId, `${label} is on another machine now`, carried?.links);
-    const root = s.projects.get(task.projectId).workspaceRoot;
+    const root = noFolder ? null : s.projects.get(task.projectId).workspaceRoot;
     const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [], branches: [] };
     if (!root) return nothing;
     // Read again: the stop may have linked or ended something. Cortex's task is as it sent it.
@@ -215,7 +228,8 @@ export function createRunnerRelease(deps: {
       const copies = s.workingCopies;
       // Cortex moved the task already: there is no copy to keep, nor a give-up to remember for it.
       if (carried && copies.role(taskId) !== "held") {
-        const going = givingUp.get(taskId) ?? giveUpNow(taskId, copies.carried(carried));
+        const here = carriedHere(s, carried);
+        const going = givingUp.get(taskId) ?? giveUpNow(taskId, here ?? carried.task, here === null);
         givingUp.set(taskId, going);
         return going.finally(() => givingUp.delete(taskId));
       }
@@ -290,7 +304,9 @@ export function createRunnerRelease(deps: {
 
     async clean({ carried, mergedHeads, worktrees }) {
       const s = deps.services();
-      const task = s.workingCopies.carried(carried);
+      // Only its id and links are read, so a project with no folder here is cleaned all the same: refusing would keep
+      // a finished task on this machine for good.
+      const { task } = carried;
       const machine = s.settings.get().machineName;
       if (deps.jobs.runningFor(task.id)) {
         throw new AppError("CONFLICT", `${machine} is still running a job for ${taskLabel(task)}`);

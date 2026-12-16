@@ -66,16 +66,26 @@ export function fakeMachineT3() {
   const origin = "http://127.0.0.1:3773";
   writeFileSync(join(t3Home, "userdata", "server-runtime.json"), JSON.stringify({ version: 1, pid: 1, origin }));
   const projects: Array<{ id: string; title: string; workspaceRoot: string }> = [];
+  /** The images uploaded to it, by the URL each went to. */
+  const uploads: string[] = [];
   const fetch = (url: string) => {
     if (url.endsWith("/.well-known/t3/environment"))
       return Promise.resolve(Response.json({ environmentId: "env-engine" }));
     if (url.endsWith("/api/auth/websocket-ticket"))
       return Promise.resolve(Response.json({ ticket: "t", expiresAt: "x" }));
     if (url.endsWith("/api/orchestration/shell")) return Promise.resolve(Response.json({ threads: [], projects }));
+    if (url.includes("/uploads/")) {
+      uploads.push(url);
+      return Promise.resolve(Response.json({}));
+    }
     return Promise.resolve(Response.json({}, { status: 404 }));
   };
   const socket = fakeSocket((frame) => {
     if (frame.tag === "orchestration.dispatchCommand") return success(frame.id, { sequence: 1 });
+    if (frame.tag === "attachments.createUploadUrl") {
+      const attachmentId = `t3-image-${uploads.length + 1}`;
+      return success(frame.id, { attachmentId, relativeUrl: `/uploads/${attachmentId}` });
+    }
     if (frame.tag === "orchestration.launchThread") {
       return success(frame.id, { threadId: `thread-${socket.sent.length}`, resumed: false });
     }
@@ -85,5 +95,5 @@ export function fakeMachineT3() {
     projects.push(made);
     return success(frame.id, made);
   });
-  return { t3Home, projects, socket, overrides: { fetch, openSocket: socket.open } };
+  return { t3Home, projects, uploads, socket, overrides: { fetch, openSocket: socket.open } };
 }

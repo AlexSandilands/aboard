@@ -688,7 +688,8 @@ export function registerFleetApiRoutes(
     FLEET_DETACHED_SESSIONS_PATH,
     handle(async (c) => c.json(await integrations.runnerHost.interactive.detached(await c.req.json()))),
   );
-  // One of a held task's pasted images, so the paths in the board's prompts resolve here.
+  // One of a held task's pasted images, so the paths in the board's prompts resolve here. With no task, one pasted into a
+  // launch for a Cortex task, which has no copy here (ADR 0042).
   app.put(
     `${FLEET_ATTACHMENTS_PATH}/:id`,
     bodyLimit({
@@ -698,11 +699,11 @@ export function registerFleetApiRoutes(
     handle(async (c) => {
       const { taskId, filename } = parseQuery(
         c,
-        z.object({ taskId: z.string().min(1), filename: z.string().max(200) }),
+        z.object({ taskId: z.string().min(1).optional(), filename: z.string().max(200) }),
       );
       services.attachments.adopt({
         id: idParam(c),
-        taskId,
+        taskId: taskId ?? null,
         filename,
         mime: (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase(),
         bytes: new Uint8Array(await c.req.arrayBuffer()),

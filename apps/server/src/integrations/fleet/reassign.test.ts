@@ -877,7 +877,11 @@ describe("moving a Cortex task to another machine", () => {
 });
 
 describe("taking a Cortex task back from its machine", () => {
-  it.each([false, true])("has the machine stop and push (forced: %s)", async (force) => {
+  it.each([
+    [false, true],
+    [true, true],
+    [false, false],
+  ])("has the machine stop and push (forced: %s, folder there: %s)", async (force, hasFolder) => {
     const pair = await createBoardAndRunner({ boardRole: "cortex", autoSetUp: false });
     stops.push(pair.stop);
     const { board, runner, machine, net } = pair;
@@ -895,6 +899,12 @@ describe("taking a Cortex task back from its machine", () => {
     const giveUps = () =>
       net.sent.filter((r) => r.path === `${FLEET_TASKS_PATH}/${task.id}/give-up` && r.method === "POST");
 
+    if (!hasFolder) {
+      // Unchosen since, or a replaced install: nothing there to push, and the give-up still answers.
+      vi.spyOn(runner.services.workingCopies, "carried").mockImplementation(() => {
+        throw new AppError("CONFLICT", "App isn't set up on engine");
+      });
+    }
     await asOwner(() => board.integrations.fleetSync.release(task.id, { force }, "user"));
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
     await vi.waitFor(() => expect(giveUps()).toHaveLength(1));
