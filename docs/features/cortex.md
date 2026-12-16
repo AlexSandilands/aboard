@@ -1071,15 +1071,19 @@ a machine, never both; General has neither.
   Until then a folder that gains an `origin` still files into its project: when no project has that repository, the
   exact folder on the calling machine is tried before a new project is made. Merging into a project that has the
   repository already is a [project move](project-moves.md).
-- **Noticing the new `origin`** (#406). When a call the folder's machine passes on names a repository and its folder is
-  exactly a folder project's folder there, Cortex records the address on the project (`noticeRemote` in
-  `services/projects.ts`; `Project.onMachine.remote`, `projects.machine_folder_remote`, migration `086`), also when the
-  repository already matched another project. Only passed-on calls feed it, and not while the project is being moved.
+- **Noticing the new `origin`** (#406). When the folder's machine passes on a call and says it read a remote from the
+  folder's `origin` (`origins` on `CallToolParams`, by folder, beside the arguments: a `repository` the agent named
+  from a folder with no remote is another project's, not the folder's), and the folder is exactly a folder project's
+  folder there, Cortex records the address on the project (`noticeRemote` in `services/projects.ts`;
+  `Project.onMachine.remote`, `projects.machine_folder_remote`, migration `086`), also when the repository already
+  matched another project. Only passed-on calls feed it; not while the project is being moved, nor on a board that
+  can't be changed (archived, moved away), which still answers the call.
   Changing the folder or machine clears it, and giving the project a repository drops it with the folder. The project's
   lane header then shows a **Git remote** badge that opens its settings at the Folder row, where a notice says what to do
   (`remoteNotice` in `folderRemote.logic.ts`):
   - no project has the repository: **Key by repository**, which sets it as in the Repository row;
-  - a project on this board has it: the notice names it and offers nothing, as one board can't merge two projects;
+  - a project on this board has it, archived ones too: the notice names it and offers nothing, as one board can't
+    merge two projects;
   - a project on another board of this server has it (`GET /api/project-moves/repository?address=`, owner-only):
     **Move to <board>** opens the project move with that board chosen. On Cortex a move counts the noticed remote as the
     project's repository (`sameProject` in `projectMoves/plan.ts`), so its tasks must go into that project.

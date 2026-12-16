@@ -331,7 +331,7 @@ export function createProjectsService(
           "A folder with no git remote is named by the machine it is on: call through the board's server on that machine.",
       );
     }
-    if (hooks.byRepository && path && repository && ref.machineId) noticeRemote(ref.machineId, path, repository);
+    if (hooks.byRepository && path && ref.origin && ref.machineId) noticeRemote(ref.machineId, path, ref.origin);
     // A path says more than a repository, which several folders can share. One the board doesn't know may still be a
     // checkout of a repository it does.
     // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until the owner gives

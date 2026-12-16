@@ -437,6 +437,7 @@ describe("moving a project to another board", () => {
         workspacePath: "/srv/site",
         machineId: engine,
         repository: "github.com/acme/site",
+        origin: "github.com/acme/site",
       });
       const there = ctxOf(s, personal).services.projects.create({ repository: "github.com/acme/site" });
       expect(s.host.projectMoves.repositoryElsewhere(main, "github.com/acme/site")).toEqual([
@@ -462,7 +463,7 @@ describe("moving a project to another board", () => {
       const site = B.services.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
       await s.host.archive(personal);
       const archived = s.host.readable().find((b) => b.id === personal)!.ctx;
-      const call = { workspacePath: "/srv/site", machineId: engine, repository: "github.com/acme/site" };
+      const call = { workspacePath: "/srv/site", machineId: engine, origin: "github.com/acme/site" };
       expect(archived.services.projects.resolve(call).id).toBe(site.id);
       expect(archived.services.projects.get(site.id).onMachine?.remote).toBeNull();
     },

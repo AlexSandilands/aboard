@@ -232,15 +232,15 @@ describe("projects", () => {
       const upserts = () => h.events.filter((e) => e.type === "project.upserted" && e.project.id === site.id).length;
       const before = upserts();
       // Another machine's folder of the same path, and a folder inside it, say nothing of this one.
-      s.projects.resolveOrCreate({ workspacePath: "/srv/site", machineId: bridge, repository: "github.com/acme/x" });
-      s.projects.resolveOrCreate({
-        workspacePath: "/srv/site/sub",
-        machineId: engine,
-        repository: "github.com/acme/x",
-      });
+      const x = { repository: "github.com/acme/x", origin: "github.com/acme/x" };
+      s.projects.resolveOrCreate({ workspacePath: "/srv/site", machineId: bridge, ...x });
+      s.projects.resolveOrCreate({ workspacePath: "/srv/site/sub", machineId: engine, ...x });
+      // A repository the agent named, beside a folder whose own remote the machine didn't read, isn't the folder's.
+      s.projects.resolveOrCreate({ workspacePath: "/srv/site", machineId: engine, repository: "github.com/acme/x" });
       expect(s.projects.get(site.id).onMachine?.remote).toBeNull();
       // Its own machine's call files into it, as before, and its remote is kept: once, however often it is named.
-      const call = { workspacePath: "/srv/site/", machineId: engine, repository: "git@github.com:acme/site.git" };
+      const origin = "git@github.com:acme/site.git";
+      const call = { workspacePath: "/srv/site/", machineId: engine, repository: origin, origin };
       expect(s.projects.resolveOrCreate(call).project.id).toBe(site.id);
       expect(s.projects.resolve(call).id).toBe(site.id);
       expect(s.projects.get(site.id).onMachine).toEqual({
@@ -256,12 +256,13 @@ describe("projects", () => {
       expect(s.projects.get(site.id).onMachine?.remote).toBeNull();
       // A project of that repository already here: the call goes to it, and the folder's project still learns the remote.
       const app = s.projects.create({ repository: "github.com/acme/app" });
-      const named = { workspacePath: "/srv/site", machineId: bridge, repository: "https://github.com/acme/app" };
+      const appRemote = "https://github.com/acme/app";
+      const named = { workspacePath: "/srv/site", machineId: bridge, repository: appRemote, origin: appRemote };
       expect(s.projects.resolveOrCreate(named).project.id).toBe(app.id);
       expect(s.projects.get(site.id).onMachine?.remote).toBe("github.com/acme/app");
       // While it moves to another board, nothing changes it.
       s.projects.lockForMove(site.id, "moving");
-      s.projects.resolve({ ...named, repository: "github.com/acme/other" });
+      s.projects.resolve({ ...named, repository: "github.com/acme/other", origin: "github.com/acme/other" });
       s.projects.lockForMove(site.id, null);
       expect(s.projects.get(site.id).onMachine?.remote).toBe("github.com/acme/app");
       // Keyed by a repository, the folder and its remote go.

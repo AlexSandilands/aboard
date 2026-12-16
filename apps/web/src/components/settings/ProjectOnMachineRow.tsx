@@ -7,7 +7,7 @@ import {
 } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { GitBranchIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -19,6 +19,7 @@ import { useFleet } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { noticedRemote, remoteNotice } from "./folderRemote.logic";
+import { useArchivedProjects } from "./useArchivedProjects";
 import { SettingsRow } from "./settingsLayout";
 
 const NO_MACHINES: Machine[] = [];
@@ -56,12 +57,16 @@ export function ProjectOnMachineRow({
       api<RepositoryElsewhere[]>(`${REPOSITORY_ELSEWHERE_PATH}?address=${encodeURIComponent(remote!)}`, { signal }),
     enabled: remote !== null && onMove !== null,
   });
+  // The board's snapshot leaves archived projects out, though one of the repository still takes its calls (and the
+  // repository), so it is this board's project of it too.
+  const archived = useArchivedProjects(remote !== null).data;
+  const thisBoard = useMemo(() => (archived ? [...projects, ...archived] : projects), [projects, archived]);
   // Until the boards are known, whether this viewer is offered the other boards isn't either.
   const boardsKnown = useBoards().data !== undefined;
   const notice = remoteNotice(
     project,
-    projects,
-    !boardsKnown ? null : onMove === null ? NOWHERE : (elsewhere.data ?? null),
+    thisBoard,
+    !boardsKnown || !archived ? null : onMove === null ? NOWHERE : (elsewhere.data ?? null),
   );
   const updateProject = useUpdateProject();
   const [editing, setEditing] = useState(false);

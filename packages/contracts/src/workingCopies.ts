@@ -618,6 +618,11 @@ export const CallToolParams = z.object({
     .string()
     .regex(/^[A-Za-z0-9_-]{1,64}$/)
     .optional(),
+  /**
+   * The git remote `origin` the machine read for each folder it named in the arguments, by that folder. Beside the
+   * arguments, as an agent may name another project's repository from a folder with none of its own.
+   */
+  origins: z.record(z.string(), z.string()).optional(),
 });
 export type CallToolParams = z.infer<typeof CallToolParams>;
 
