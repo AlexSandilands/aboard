@@ -90,7 +90,8 @@ function printPreview(preview: MigrationPreview, out: MigrateDeps["out"]): void 
       for (const item of refusal.items) out(`    ${item}`);
     }
   }
-  if (preview.archived.length > 0) out(`Archived, staying here: ${preview.archived.join(", ")}`);
+  if (preview.archived.length > 0)
+    out(`Staying here: ${preview.archived.join(", ")}. Restore an archived board first to bring it too.`);
   const machines = preview.machines.filter((m) => m.reach !== "own");
   if (machines.length > 0) {
     out(
@@ -121,6 +122,8 @@ function printResult(migration: View, deps: MigrateDeps): void {
   if (migration.error) deps.out(migration.error);
   for (const board of migration.boards) {
     if (board.newBoard) deps.out(`${board.newBoard.name}: ${board.newBoard.url}`);
+    for (const line of board.checkouts)
+      deps.out(`  Choose this folder again on Cortex, on this computer's machine under Projects: ${line}`);
   }
   for (const machine of migration.machines) deps.out(migratedMachineLine(machine));
   if (migration.stage === "done" && !migration.oldRemoved) {

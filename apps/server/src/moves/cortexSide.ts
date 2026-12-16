@@ -61,7 +61,12 @@ interface CortexData {
   projects?: Record<string, string>;
   /** A migration's: the checkouts on this computer's runner that couldn't be set, each in a sentence. */
   checkouts?: string[];
+  /** A migration's: until when its key may ask for join codes for the computer's machines. */
+  pointUntil?: string;
 }
+
+/** How long a migrated board's key can ask for its machines' join codes: the owner points them the same day. */
+const POINT_MS = 24 * 60 * 60_000;
 
 interface PendingCode {
   challenge: string;
@@ -223,7 +228,9 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
             computer: request.computer,
             deleteOld: request.deleteOld === "1",
             by,
-            copyUntil: new Date(at.getTime() + MOVE_COPY_MS).toISOString(),
+            // A migration's boards wait their turn: each has its hour once it starts (`expect`), and the last can
+            // only start once those before it had theirs.
+            copyUntil: new Date(at.getTime() + MOVE_COPY_MS * (migration ? request.boards : 1)).toISOString(),
             finishBy: new Date(at.getTime() + MOVE_FINISH_MS).toISOString(),
             kind: migration ? "migration" : "move",
           } satisfies CortexData,
@@ -271,6 +278,7 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
         state: move.state as CortexMoveState,
         board: record && listed ? { id: record.id, name: record.name, color: record.color, path: listed.path } : null,
         why: data.why ?? null,
+        checkouts: data.checkouts ?? [],
       };
     },
 
@@ -279,10 +287,13 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
       requireState(move, "allowed");
       copying(move);
       const parsed = MoveManifest.parse(manifest);
-      const before = dataOf(move).manifest;
+      const data = dataOf(move);
+      const before = data.manifest;
       // Another board than the one parts came for: what came is of no use.
       if (before && before.dumpSha256 !== parsed.dumpSha256) removeParts(parts(move));
-      const next = save(move, { data: { ...dataOf(move), manifest: parsed, board: parsed.board } });
+      const copyUntil =
+        data.kind === "migration" && !before ? new Date(now().getTime() + MOVE_COPY_MS).toISOString() : data.copyUntil;
+      const next = save(move, { data: { ...data, manifest: parsed, board: parsed.board, copyUntil } });
       return stillMissing(parts(next), parsed);
     },
 
@@ -445,10 +456,14 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
           move.newBoardId!,
           data.board ?? { name: "Moved board", color: 210 },
         );
-        const done = save(fresh(move), { state: "committed" });
+        const pointUntil = new Date(now().getTime() + POINT_MS).toISOString();
+        const done = save(fresh(move), {
+          state: "committed",
+          ...(data.kind === "migration" ? { data: { ...dataOf(fresh(move)), pointUntil } } : {}),
+        });
         logInfo(log, "moves", `the board from ${data.computer} is on the list`);
-        if (data.kind === "migration") void setCheckouts(fresh(done), listed.id);
-        return service.status(done);
+        if (data.kind === "migration") await setCheckouts(fresh(done), listed.id);
+        return service.status(fresh(done));
       }
       requireState(move, "exported");
       const done = save(fresh(move), { state: "committed" });
@@ -497,6 +512,14 @@ export function createCortexMoves(host: BoardHost, { log, now }: { log: Logger; 
     joinCode(move) {
       if (dataOf(move).kind !== "migration") throw new AppError("CONFLICT", "Only a migration points machines here");
       requireState(move, "committed");
+      // The key outlives the migration for days; it makes join codes, each cancelling the owner's, only that day.
+      const until = dataOf(move).pointUntil;
+      if (!until || Date.parse(until) <= now().getTime()) {
+        throw new AppError(
+          "CONFLICT",
+          "The migration's day to point machines is over. Add them in Machines with a code.",
+        );
+      }
       const ctx = move.newBoardId ? host.moving.contextOf(move.newBoardId) : null;
       if (!ctx) throw new AppError("NOT_FOUND", "The migrated board isn't here any more");
       logInfo(log, "moves", `a join code for a machine of ${dataOf(move).computer}`);

@@ -73,7 +73,8 @@ On Windows, run `aboard-server --cortex` in a terminal for Cortex on this machin
 
 If this computer had a board before Cortex, move it in once, keeping everything: tasks, plans, the Logbook, epics,
 images, templates, saved views, automations, Sail's run history, notifications and usage. Every board that runs on it
-moves, one after the other.
+moves, one after the other. An archived board stays behind: restore it first (Settings › Integrations › Boards) to
+bring it too, or migrate again for it afterwards.
 
 1. Have Cortex running: on this computer (`aboard-server --cortex` beside the old board), or elsewhere.
 2. On the old board, open **Settings › Integrations › Boards › Migrate into Cortex** and click **Migrate…**. Enter
@@ -86,7 +87,9 @@ moves, one after the other.
    use in both places.
 4. Your other machines are told to join Cortex. One that isn't connected shows the command to run on it.
 5. Look the boards over on Cortex, then **Remove old data…** deletes the copies left here. Until then they stay,
-   read-only.
+   read-only. A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so
+   rename yours and archive the empty one in Cortex's Settings › Integrations › Boards. A folder Cortex couldn't make
+   this computer's checkout is listed with the result: choose it again on Cortex, on this computer's machine.
 
 On a machine without the desktop app, with the old board server running:
 

@@ -165,6 +165,8 @@ export const CortexMoveStatus = z.object({
   board: MovedBoard.extend({ path: z.string() }).nullable(),
   /** Why it was cancelled. */
   why: z.string().nullable(),
+  /** A migration's checkouts on this computer's runner that Cortex couldn't set, each in a sentence. */
+  checkouts: z.array(z.string()).default([]),
 });
 export type CortexMoveStatus = z.infer<typeof CortexMoveStatus>;
 
@@ -251,6 +253,8 @@ export const MoveView = z.object({
   oldNote: z.string().nullable(),
   /** A board made here because the server had none left that runs. */
   madeBoard: z.object({ name: z.string(), path: z.string() }).nullable(),
+  /** A migration's checkouts Cortex couldn't set, each in a sentence: the owner sets them there. */
+  checkouts: z.array(z.string()),
   startedAt: z.string(),
   updatedAt: z.string(),
 });
@@ -378,7 +382,7 @@ export type MigrationMachine = z.infer<typeof MigrationMachine>;
 export const MigrationPreview = z.object({
   /** The boards that run here, in the order they move. */
   boards: z.array(MigrationBoard),
-  /** Boards archived here, which stay behind. */
+  /** Boards archived here or that can't be opened, which stay behind: one turned back on moves with the rest. */
   archived: z.array(z.string()),
   machines: z.array(MigrationMachine),
   /** The Cortex address this computer knows of, to offer. */

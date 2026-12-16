@@ -140,7 +140,9 @@ under one yes, and amends [ADR 0037](../decisions/0037-a-board-moves-by-copy-and
 1. On the old board, **Settings › Integrations › Boards › Migrate into Cortex**, then **Migrate…** (or
    `<id>-server migrate <cortex-url>` at a terminal, below). The dialog takes Cortex's address and shows, for each board
    that runs here, what moves: its counts, what each project becomes, tasks a machine numbered, tasks taken back from
-   their machines, and anything in the way. Archived boards, and any that can't be opened, stay here. It also lists the machines and whether they can
+   their machines, and anything in the way. Archived boards, and any that can't be opened, stay here; one restored
+   moves with the rest, or in a migration of its own afterwards, whose **Remove old data…** removes the earlier ones'
+   old boards too (`earlierMoveIds`). It also lists the machines and whether they can
    be told to join.
 2. **Continue on Cortex** opens Cortex's question, which names every board. One yes moves them all.
 3. The screen follows the migration: each board's move, **Try again now** while Cortex can't be reached, **Cancel**
@@ -178,7 +180,12 @@ While a migration is under way or done and not dismissed, its archived boards st
 
 A board that fails or is cancelled ends the migration: the boards after it are cancelled with Cortex and run here again,
 as a failed move's board does. The boards before it stay on Cortex, and the error says how many. A restart picks the
-migration up where it was (`resume`).
+migration up where it was (`resume`): the board under way carries on, and the boards after it, which have changed nothing
+yet, wait their turn rather than starting with the restart.
+
+Each board has its hour to copy from when it starts (its first manifest), not from the yes; until then Cortex keeps its
+move for as many hours as there are boards. A checkout Cortex couldn't set comes back with the board's result
+(`checkouts`) and is listed on the screen and at the terminal, to choose again on Cortex.
 
 ### At the terminal
 

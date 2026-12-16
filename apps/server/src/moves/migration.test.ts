@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  BOARDS_PATH,
   FLEET_JOIN_SERVER_PATH,
   LOCAL_MIGRATION_PATH,
   type MigrationPreview,
@@ -172,6 +173,16 @@ describe("migrating a computer's boards into Cortex", () => {
     const cortexMove = cloud.host.store.moves.all("cortex").find((m) => m.newBoardId === mainId)!;
     expect(cortexMove.data.checkouts).toEqual([expect.stringContaining(folder)]);
     expect(machine.id).toBeTruthy();
+    // Its key asks for machines' join codes that day only.
+    const cortexMoves = cloud.host.moves.cortex!;
+    expect(cortexMoves.joinCode(cortexMove).code).toBeTruthy();
+    const dayAfter = {
+      ...cortexMove,
+      data: { ...cortexMove.data, pointUntil: new Date(Date.now() - 1).toISOString() },
+    };
+    expect(() => cortexMoves.joinCode(dayAfter)).toThrow(/day to point machines is over/);
+    // And the owner is told, with the board it is for, to choose it there.
+    expect(migration.boards.find((b) => b.boardName === "Main")?.checkouts).toEqual([expect.stringContaining(folder)]);
 
     // Two projects of one repository are one now, with every task.
     const other = boards.get("Side")!.ctx;
@@ -256,6 +267,105 @@ describe("migrating a computer's boards into Cortex", () => {
     expect(told).toEqual([{ url: cloud.server.url, code: expect.any(String) }]);
   });
 
+  it("moves the boards one after the other when the server starts again mid-way", async () => {
+    const cloud = await cortex();
+    // The first board's copy waits at its first part while the moves resume, as after a restart.
+    let reached!: () => void;
+    const atPart = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let held = false;
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+      if (!held && /\/moves\/[a-z0-9]+\/(parts|images)\//.test(url)) {
+        held = true;
+        reached();
+        await gate;
+      }
+      return fetch(input, init);
+    };
+    const home = await computer({ moveFetch });
+    await seed(home);
+    await home.add("Side");
+    const started = await home.json<StartedMigration>(LOCAL_MIGRATION_PATH, {
+      method: "POST",
+      json: { cortexUrl: cloud.server.url },
+    });
+    await allow(await ownerBrowser(cloud), started.allowUrl);
+    await atPart;
+    home.host.moves.computer!.resume();
+    home.host.moves.migration!.resume();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The second board waits its turn: nothing of it has changed.
+    expect((await current(home)).boards.map((b) => b.stage)).toEqual(["copying", "checking"]);
+    expect((await home.list()).map((b) => b.state)).toEqual(["archived", "open"]);
+    // On Cortex each board has its own hour once it starts; the one waiting has the time of those before it too.
+    const hours = cloud.host.store.moves
+      .all("cortex")
+      .map((m) => (Date.parse(String(m.data.copyUntil)) - Date.now()) / 3_600_000)
+      .sort((a, b) => a - b);
+    expect(hours[0]).toBeCloseTo(1, 1);
+    expect(hours[1]).toBeCloseTo(2, 1);
+    release();
+    await home.host.moves.migration!.idle();
+    const done = await current(home);
+    expect([done.stage, done.boards.map((b) => b.stage)]).toEqual(["done", ["done", "done"]]);
+  });
+
+  it("takes a held task back from its machine before moving its board", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    const { task } = await seed(home);
+    const ctx = home.host.moving.contextOf(home.host.defaultId())!;
+    const machine = ctx.services.fleet.add({
+      instanceId: "i-held",
+      name: "engine",
+      routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+    });
+    const hold = ctx.db.prepare(
+      "INSERT INTO task_holds (task_id, machine_id, held_at, after_log_id) VALUES (?, ?, ?, 0)",
+    );
+    hold.run(task.id, machine.id, AT);
+    // The machine gives it back when asked.
+    const pullBack = vi.spyOn(ctx.integrations.fleetSync, "pullBack").mockImplementation(async (taskId) => {
+      ctx.db.prepare("DELETE FROM task_holds WHERE task_id = ?").run(taskId);
+      return undefined as never;
+    });
+    const migration = await migrate(home, cloud);
+    expect(pullBack).toHaveBeenCalledWith(task.id, {}, "migration");
+    expect(migration.stage).toBe("done");
+    const main = arrived(cloud).get(`${home.host.list()[0]!.name} 2`) ?? [...arrived(cloud).values()][0]!;
+    expect(main.ctx.services.tasks.resolveId(`#${task.number}`)).toBe(task.id);
+  });
+
+  it("stops at a board whose held task stays on its machine, keeping the boards before it on Cortex", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    await seed(home);
+    const side = await home.add("Side");
+    const ctx = home.host.moving.contextOf(side.id)!;
+    const project = ctx.services.projects.create({ title: "Side work" });
+    const task = ctx.services.tasks.create({ projectId: project.id, title: "Still running there" });
+    const machine = ctx.services.fleet.add({
+      instanceId: "i-busy",
+      name: "engine",
+      routes: [{ kind: "direct", url: "http://100.64.0.1:4318" }],
+    });
+    ctx.db
+      .prepare("INSERT INTO task_holds (task_id, machine_id, held_at, after_log_id) VALUES (?, ?, ?, 0)")
+      .run(task.id, machine.id, AT);
+    vi.spyOn(ctx.integrations.fleetSync, "pullBack").mockRejectedValue(new Error("an agent is at work on it"));
+    const migration = await migrate(home, cloud);
+    expect(migration.stage).toBe("failed");
+    expect(migration.boards.map((b) => b.stage)).toEqual(["done", "failed"]);
+    expect(migration.error).toContain("1 board(s) before it are on Cortex already");
+    expect(migration.error).toContain(`#${task.number} Still running there: held by engine`);
+    // Side runs here again; Main is on Cortex.
+    expect((await home.list()).map((b) => [b.name, b.state])).toEqual([
+      ["Main", "archived"],
+      ["Side", "open"],
+    ]);
+    expect(arrived(cloud).size).toBe(1);
+  });
+
   it("turns every board here back on when the owner cancels, and Cortex keeps none of them", async () => {
     const cloud = await cortex();
     // The owner cancels as the first board's first part is copied; the second board never starts.
@@ -309,6 +419,22 @@ describe("migrating a computer's boards into Cortex", () => {
     // The moved board is gone; an empty board takes its place, as deleting a moved board leaves.
     expect((await home.list()).map((b) => [b.state, b.moved ?? null])).toEqual([["open", null]]);
     expect(arrived(cloud).size).toBe(1);
+  });
+
+  it("brings a board restored after it in a migration of its own, and removes both old boards together", async () => {
+    const [home, cloud] = await Promise.all([computer(), cortex()]);
+    await seed(home);
+    const later = await home.add("Later");
+    expect((await home.request(`${BOARDS_PATH}/${later.id}/archive`, { method: "POST" })).status).toBe(200);
+    const first = await migrate(home, cloud);
+    expect(first.boards.map((b) => b.boardName)).toEqual(["Main"]);
+    expect((await home.request(`${BOARDS_PATH}/${later.id}/restore`, { method: "POST" })).status).toBe(200);
+    const second = await migrate(home, cloud);
+    expect([second.stage, second.boards.map((b) => b.boardName)]).toEqual(["done", ["Later"]]);
+    expect(arrived(cloud).size).toBe(2);
+    await home.json<MigrationView>(`${LOCAL_MIGRATION_PATH}/remove-old`, { method: "POST" });
+    // Both old boards are gone, the first migration's too.
+    expect((await home.list()).filter((b) => b.name === "Main" || b.name === "Later")).toEqual([]);
   });
 
   it("is refused by an agent's request, which sends no Origin", async () => {

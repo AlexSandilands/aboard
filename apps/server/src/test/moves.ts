@@ -25,12 +25,23 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
+/** A server on a free port: another test running beside this one may take the port first, and then it tries another. */
+async function onFreePort(start: (port: number) => Promise<BoardsServer>): Promise<BoardsServer> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await start(await freePort());
+    } catch (error) {
+      if (attempt >= 5 || (error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    }
+  }
+}
+
 export async function computer(overrides: IntegrationOverrides = {}): Promise<BoardsServer> {
-  return boardsServer({ port: await freePort() }, overrides);
+  return onFreePort((port) => boardsServer({ port }, overrides));
 }
 
 export async function cortex(): Promise<BoardsServer> {
-  return boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port: await freePort() });
+  return onFreePort((port) => boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port }));
 }
 
 /** The owner's browser on Cortex: it keeps its cookie and follows nothing by itself. */

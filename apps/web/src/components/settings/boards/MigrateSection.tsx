@@ -206,7 +206,10 @@ function MigrateDialog({ onClose, onStarted }: { onClose: () => void; onStarted:
                 <BoardPlan key={board.board.id} board={board} />
               ))}
               {preview.data.archived.length > 0 ? (
-                <Hint>Archived here, and staying: {preview.data.archived.join(", ")}.</Hint>
+                <Hint>
+                  Staying here: {preview.data.archived.join(", ")}. To bring an archived board too, restore it first, in
+                  Boards above.
+                </Hint>
               ) : null}
               <Machines preview={preview.data} />
             </>
@@ -349,6 +352,18 @@ function MigrationProgress({ migration, allowUrl }: { migration: MigrationView; 
                 )}
                 {board.error && board.stage !== "done" ? (
                   <p className="w-full text-xs break-words text-destructive-foreground">{board.error}</p>
+                ) : null}
+                {board.checkouts.length > 0 ? (
+                  <div className="w-full text-xs text-muted-foreground">
+                    <p>Folders to choose again on Cortex, on this computer&apos;s machine under Projects:</p>
+                    <ul className="list-disc pl-4">
+                      {board.checkouts.map((line) => (
+                        <li key={line} className="break-words">
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ) : null}
               </li>
             ))}

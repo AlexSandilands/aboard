@@ -61,6 +61,8 @@ interface MigrationRecord {
   state?: string;
   /** The moves of the boards, in order, once the owner said yes. */
   moveIds: string[];
+  /** Earlier migrations' moves whose old boards are still here: Remove old data removes theirs too. */
+  earlierMoveIds?: string[];
   machines: MigratedMachine[];
   error: string | null;
   oldRemoved: boolean;
@@ -365,9 +367,11 @@ export function createMigration(
           error:
             failed.state === "cancelled" && !view.error
               ? null
-              : `${view.boardName ?? "A board"} didn't move: ${view.error ?? "it was cancelled"}.${
-                  moved > 0 ? ` ${moved} board(s) before it are on Cortex already.` : ""
-                }`,
+              : `${view.boardName ?? "A board"} didn't move: ${
+                  view.refusals.length > 0
+                    ? refusalText(view.refusals)
+                    : `${(view.error ?? "it was cancelled").replace(/\.$/, "")}.`
+                }${moved > 0 ? ` ${moved} board(s) before it are on Cortex already.` : ""}`,
         });
         return;
       }
@@ -430,6 +434,10 @@ export function createMigration(
         });
         if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
         await computer.checkCortex(parsed.url, "to-cortex");
+        // Another migration, for boards turned back on since: the last one's old boards stay its to remove.
+        if (record) forgetKeys(record);
+        const earlierMoveIds =
+          record && !record.oldRemoved ? [...(record.earlierMoveIds ?? []), ...record.moveIds] : [];
         const secret = randomBytes(32).toString("base64url");
         const state = randomBytes(32).toString("base64url");
         const at = now().toISOString();
@@ -442,6 +450,7 @@ export function createMigration(
           secret,
           state,
           moveIds: [],
+          earlierMoveIds,
           machines: [],
           error: null,
           oldRemoved: false,
@@ -581,7 +590,7 @@ export function createMigration(
         if (!record || record.stage !== "done") {
           throw new AppError("CONFLICT", "Only a migration that is done leaves old boards to remove");
         }
-        const moved = record.moveIds
+        const moved = [...(record.earlierMoveIds ?? []), ...record.moveIds]
           .map((id) => store.moves.get(id))
           .flatMap((m) => (m?.state === "done" && m.boardId ? [m.boardId] : []));
         for (const boardId of moved) {

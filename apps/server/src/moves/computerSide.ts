@@ -81,6 +81,8 @@ interface ComputerData {
   old?: "archived" | "deleted" | null;
   oldNote?: string | null;
   madeBoard?: { name: string; path: string } | null;
+  /** A migration's checkouts Cortex couldn't set, as it said. */
+  checkouts?: string[];
   dismissed?: boolean;
   /** Absent before migrations: a `move`. */
   kind?: MoveKind;
@@ -217,6 +219,7 @@ export function createComputerMoves(
       old: data.old ?? null,
       oldNote: data.oldNote ?? null,
       madeBoard: data.madeBoard ?? null,
+      checkouts: data.checkouts ?? [],
       startedAt: move.createdAt,
       updatedAt: move.updatedAt,
     };
@@ -485,6 +488,7 @@ export function createComputerMoves(
           old,
           oldNote,
           madeBoard,
+          checkouts: status.checkouts,
           progress: null,
           error: null,
           // A migration still asks Cortex for the machines' join codes with it; the migration clears it once they joined.
@@ -882,6 +886,9 @@ export function createComputerMoves(
           if (Date.parse(move.createdAt) + ALLOW_MS <= now().getTime()) save(move.id, { stage: "cancelled" });
           continue;
         }
+        // A migration's boards move one after the other: one not past its checks has changed nothing yet, and the
+        // migration starts it in its turn.
+        if (move.state === "checking" && dataOf(move).kind === "migration") continue;
         void drive(move.id);
       }
     },
