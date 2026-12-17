@@ -421,8 +421,8 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         "How every task in an epic is getting on, in one call: each task's status, progress and current step, " +
         "anything needing attention (blocked steps, failing PRs, open review findings), its review round, its live " +
         "T3 thread, its latest note and its newest activity. Use it to monitor an epic's tasks, however they were " +
-        "started (T3 threads, subagents or sessions the user opened), and whether T3 Code can start them " +
-        "(start_task_thread). get_task on the epic shows the same list.",
+        "started (T3 threads, subagents or sessions the user opened), and which of them start_task_thread can start " +
+        "now, on which machine, as a T3 Code thread or only a CLI session. get_task on the epic shows the same list.",
       inputSchema: { task: taskField.describe('The epic: "#12", "12" or its uuid.') },
       annotations: { readOnlyHint: true },
     },

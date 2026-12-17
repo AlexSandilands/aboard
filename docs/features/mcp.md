@@ -70,7 +70,7 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 | `tools/merge.ts`   | `merge_task_pr`: merges a task flagged for auto-merge's PR into the default branch (see [github-prs.md](github-prs.md#merge_task_pr)) |
 | `tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` (see [local-review.md](local-review.md))             |
 | `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts)) |
-| `tools/threads.ts` | `start_task_thread`, `message_task_thread`: T3 Code threads for a task, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
+| `tools/threads.ts` | `start_task_thread`, `message_task_thread`: a T3 Code thread or CLI session for a task on its machine, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
 | `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)) |
 | `tools/approvals.ts` | `approve_task`: records the user's spoken yes on a task, offered to the connector only (see [Approval](#approval)) |
 | `tools/stop.ts` | `stop_task`: turns Sail off for a task and stops what works on it on its machine, for the connector only (see [The connector](#the-connector)) |
@@ -93,7 +93,8 @@ added here needs nothing there, unless it takes a path on the machine (as `updat
 reads the file and sends it along), names a folder there (`workspacePath`, `moveToWorkspacePath`: turned into Cortex's
 project) or answers with a path (as `get_task`'s images: `cortex-image:<id>`, which the runner fetches); then
 `prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on Cortex's side, say how. `start_task_thread` and
-`message_task_thread` are refused there in words of the machine's own (`THREAD_TOOLS`).
+`message_task_thread` are passed on like the rest: Cortex starts the thread or session on the machine the task runs
+on, which may not be the caller's ([epics.md](epics.md#t3-code-threads)).
 `link` with an `agentSession` also records the tmux session the board opened the session in, found by its `launch`
 token, or by a guarded fallback without one ([agent sessions](agent-sessions.md#on-a-machine)). The token appears only
 in a prompt the board writes (`selfLinkLine`), so the shipped skills don't mention it.

@@ -1238,7 +1238,7 @@ export const AppSettings = z
     /** Whether a T3 orchestration:read token is stored (the token itself is never returned). */
     t3TokenSet: z.boolean(),
     /**
-     * Let agents start T3 threads (start_task_thread) and message them (message_task_thread) over MCP. Off by
+     * Let agents start T3 threads or CLI sessions (start_task_thread) and message threads (message_task_thread) over MCP. Off by
      * default: unlike the launch dialog, nobody sees the model or access before the agent starts.
      */
     agentT3Threads: z.boolean(),

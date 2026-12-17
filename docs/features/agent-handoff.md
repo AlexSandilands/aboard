@@ -578,8 +578,8 @@ For starting T3 threads:
 The chosen option means the board writes to T3 Code, which it originally never did. It still never touches
 T3's database or files; it only acts through T3's own API, with a token you issue. [Local review](local-review.md) uses the same channel for one more write: when nobody runs a review
 round, it posts a message into the task's linked thread (`orchestration.dispatchCommand`, `message.dispatch`).
-Epics add the only write an agent can trigger, `message_task_thread`; `start_task_thread` is refused on Cortex
-([epics.md](epics.md#t3-code-threads)).
+Epics add the writes an agent can trigger, `start_task_thread` and `message_task_thread`, both behind the
+**Let agents start threads** setting ([epics.md](epics.md#t3-code-threads)).
 
 ## Code map
 

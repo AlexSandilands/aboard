@@ -159,7 +159,8 @@ Below the switches, **Menus and links** holds what is the same on every machine:
 - **Show in hand-off menus**, per provider: whether its "New … session" (or "New T3 Code thread") is offered on tasks
   and lanes.
 - **Open thread links in** and **Let agents start threads**, for T3 Code: whether "Open in T3 Code" goes to the
-  desktop app or the browser, and whether an agent orchestrating an epic may start its tasks in new T3 threads.
+  desktop app or the browser, and whether an agent orchestrating an epic may start its tasks in new T3 threads or CLI sessions on your machines, and
+  message those threads.
 - **Your own MCP servers**: the provider that runs work needing an MCP server you set up yourself. Without it, such
   work (a custom automation whose tools name your own server) runs on the only provider switched on, and with several
   on it refuses and says so.
