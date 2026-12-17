@@ -365,6 +365,11 @@ export const CleanTaskRequest = z.object({
   mergedHeads: z.array(z.string()).default([]),
   /** The worktrees of the task's runs there, as Cortex recorded them: the machine's runs for it carry no task. */
   worktrees: z.array(z.string()).default([]),
+  /**
+   * Only the worktrees whose work is in `mergedHeads` go, for a task still open there: its other worktrees may be for a
+   * PR still open, which an idle thread will come back to.
+   */
+  onlyMerged: z.boolean().default(false),
 });
 export type CleanTaskRequest = z.infer<typeof CleanTaskRequest>;
 

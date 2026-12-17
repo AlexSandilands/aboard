@@ -23,7 +23,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   let server = await startServer(config);
   console.log(`[${BRAND.id}] listening on ${server.url} in the ${config.role} role  (data: ${config.homeDir})`);
   // A cloud server answers to the address it is signed in at and no other.
-  const address = config.signIn ? boardUrlOf({ ...config, port: server.port }) : server.url;
+  const address = config.signIn?.origin ? boardUrlOf({ ...config, port: server.port }) : server.url;
   if (config.signIn?.provider.kind === "local") {
     // Loopback trust can't see a reverse proxy that adds none of the headers it looks for (nginx's plain `proxy_pass`
     // doesn't), and behind one every caller would be the owner (ADR 0041).

@@ -1,6 +1,6 @@
 import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { SelfUpdater } from "../integrations/fleet/selfUpdate.ts";
-import type { Services } from "../services/types.ts";
+import type { StoreAtWork } from "./share.ts";
 
 // What a store on a runner knows of the others (ADR 0038): the runner works for every board of one server, with a store
 // for each. A store needs none of it to do its board's work; what is the machine's, or counted across the boards, goes
@@ -15,7 +15,7 @@ export interface RunnerScope {
   /** What the first store does for the whole machine; null in the first store itself. */
   machine: { updater: SelfUpdater } | null;
   /** Every store that is open, this one too, for what is counted across them. */
-  stores(): Array<{ boardId: string | null; services: Services }>;
+  stores(): StoreAtWork[];
   /**
    * Removes the store of a board the server deleted, with its folder; nothing for one there is none of, or the first.
    * The reason it can't while it still holds a task of that board or works for it.

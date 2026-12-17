@@ -1,7 +1,7 @@
-import { FIRST_STORE } from "@repo/contracts";
+import { FIRST_STORE, SAIL_START_PLANNED, UNSEEN_MS } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
-import { freeSlotsOnMachine } from "./share.ts";
+import { createSeenAgents, freeSlotsOnMachine } from "./share.ts";
 
 // The free slots a runner sends with its heartbeat (ADR 0039), each board's store by its own limits and clock.
 
@@ -13,15 +13,15 @@ describe("a machine's free slots", () => {
     const two = createTestHarness({ role: "runner" }).services;
     one.sail.updateEngine({ maxConcurrent: 2 });
     two.sail.updateEngine({ maxConcurrent: 4 });
-    expect(freeSlotsOnMachine([{ boardId: null, services: one }], noon)).toEqual({
+    expect(freeSlotsOnMachine([{ boardId: null, services: one, seen: createSeenAgents() }], noon)).toEqual({
       freeSlots: 2,
       byBoard: { [FIRST_STORE]: 2 },
     });
     expect(
       freeSlotsOnMachine(
         [
-          { boardId: null, services: one },
-          { boardId: "k3f9x2ab", services: two },
+          { boardId: null, services: one, seen: createSeenAgents() },
+          { boardId: "k3f9x2ab", services: two, seen: createSeenAgents() },
         ],
         noon,
       ),
@@ -35,12 +35,61 @@ describe("a machine's free slots", () => {
     other.sail.updateEngine({ maxConcurrent: 3 });
     services.sail.updateEngine({ maxConcurrent: 3, quietHours: { enabled: true, start: "11:00", end: "13:00" } });
     const stores = [
-      { boardId: null, services: other },
-      { boardId: "k3f9x2ab", services },
+      { boardId: null, services: other, seen: createSeenAgents() },
+      { boardId: "k3f9x2ab", services, seen: createSeenAgents() },
     ];
     expect(freeSlotsOnMachine(stores, noon)?.byBoard).toEqual({ [FIRST_STORE]: 3, k3f9x2ab: 0 });
     expect(freeSlotsOnMachine(stores, new Date(2026, 11, 15, 14, 0))?.byBoard?.k3f9x2ab).toBe(3);
     services.sail.setPaused(true);
     expect(freeSlotsOnMachine(stores, new Date(2026, 11, 15, 14, 0))?.byBoard?.k3f9x2ab).toBe(0);
+  });
+
+  it("leave room for a thread a run started here that is still working, though the store has none of Cortex's tasks", () => {
+    const at = new Date();
+    const services = createTestHarness({ role: "runner" }).services;
+    services.sail.updateEngine({ maxConcurrent: 3 });
+    const seen = createSeenAgents();
+    const stores = [{ boardId: null, services, seen }];
+    expect(freeSlotsOnMachine(stores, at)?.freeSlots).toBe(3);
+    // Start planned's run for a Cortex task, adopted here as runnerWork adopts it (no task: there is no copy here), which
+    // ended once its thread was up.
+    const sent = services.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: "start:cortex-task", summary: "start" },
+      dryRun: false,
+    })!;
+    const run = services.sail.adopt({ ...sent, taskId: null }, services.projects.general().id);
+    services.sail.settle(run.id, "succeeded", { runner: "t3", threadUrl: "t3code://threads/env-1/thread-1" });
+    expect(services.tasks.summaries({})).toEqual([]);
+    // Cortex asked how the thread is doing (linkStatus) after the run ended: it is working.
+    const later = new Date(Date.now() + 1000);
+    seen.record(
+      { sessions: [], threads: [{ threadId: "thread-1", snapshot: { title: "T", status: "working" } }] },
+      later,
+    );
+    expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(2);
+    seen.record({ sessions: [], threads: [{ threadId: "thread-1", snapshot: { title: "T", status: "idle" } }] }, later);
+    expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(3);
+  });
+
+  it("stop counting a terminal session ten minutes after its last reading, once Cortex no longer asks about it", () => {
+    const at = new Date();
+    const services = createTestHarness({ role: "runner" }).services;
+    services.sail.updateEngine({ maxConcurrent: 3 });
+    const seen = createSeenAgents();
+    const stores = [{ boardId: null, services, seen }];
+    const sent = services.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: "start:cortex-task", summary: "start" },
+      dryRun: false,
+    })!;
+    const run = services.sail.adopt({ ...sent, taskId: null }, services.projects.general().id);
+    const sessionId = "0b3c2a8e-6f1d-4c55-9a7e-2d1f0e9c8b7a";
+    services.sail.settle(run.id, "succeeded", { runner: "terminal", sessionId });
+    // Last read busy; then the task was handed back and Cortex stopped asking.
+    const later = new Date(at.getTime() + 1000);
+    seen.record({ threads: [], sessions: [{ sessionId, snapshot: { status: "busy", inApp: false } as never }] }, later);
+    expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(2);
+    expect(freeSlotsOnMachine(stores, new Date(later.getTime() + UNSEEN_MS))?.freeSlots).toBe(3);
   });
 });

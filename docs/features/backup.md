@@ -73,8 +73,9 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   to be told to give a task up (`lost_holds`) and Any machine's picks (`machine_picks`), like the `fleet` table itself,
   belong to this board and that machine. The dump lists its tables by name, so none of them is in it. A machine keeps no
   copy of a task, so there is nothing of it to back up there. Restored, a task runs on no machine: restoring the whole
-  board from Settings drops every hold, lost hold and pick, and nothing tells a machine that was working on one of the
-  tasks. The counters are in the dump, so the highest number each machine's prefix reached
+  board from Settings drops every hold, lost hold and pick (`restoreBoardLive`). A machine that held one of the backup's
+  tasks, or was still to be told to give one up, gets a lost hold for it, so the next hand-back pass tells it to stop
+  and push, as when a task is taken back. A task the backup lacks is gone, as if deleted, and nothing is sent for it. The counters are in the dump, so the highest number each machine's prefix reached
   (`machine_task_number:<prefix>`, from older data: machines no longer number tasks) survives a restore.
 - **Which machine does the board's work without a task** ([Cortex](cortex.md#work-without-a-task)): the machine
   picked for Orchestrate in a project (`sail_machines`) and the machine each piece of work is with now (`sail_work`).
@@ -198,7 +199,6 @@ The status (last run, last commit, last push, last error) is held in memory and 
 `GET /api/backup/status`; "Back up now" calls `POST /api/backup/run`. `GET /api/backup/machines` lists the
 repo's machine folders (folder, owner, whether it is this board's, when a commit last touched it, as of the
 clone's last pull).
-
 
 ### The setup for a folder of the user's own
 
@@ -356,7 +356,6 @@ from; running tasks on another machine is #12.
   that another transfer already moved away (two boards took it from backups made before either move was applied, so
   it is open on both), is still archived, with a `backup_notice` on it ([notifications](notifications.md)).
 
-
 - **JSON in git, not a copy of the `.db`.** The database runs in WAL mode; sync tools copy the `.db`,
   `-wal` and `-shm` files independently and can capture an inconsistent set, and a binary file in git stores
   a near-full blob per commit. Text dumps diff cleanly and give a readable per-task history.
@@ -403,32 +402,32 @@ together: rows without their cursors would be read again and counted twice. See 
 
 ## Alternatives considered
 
-| Option                                      | Why not chosen                                                                         |
-| ------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Sync the data dir with OneDrive             | Copies WAL files independently, locks files, makes conflict copies                     |
-| `VACUUM INTO` a backup `.db` and commit it  | Consistent, but binary: no diffs, a large blob per commit, no single-task restore      |
-| One big JSON file                           | Every change rewrites one huge file; diffs are noisy and restoring one task is harder |
-| Store a GitHub token and push over the API  | A token opens more than the one repository; a deploy key opens only it                 |
+| Option                                     | Why not chosen                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Sync the data dir with OneDrive            | Copies WAL files independently, locks files, makes conflict copies                    |
+| `VACUUM INTO` a backup `.db` and commit it | Consistent, but binary: no diffs, a large blob per commit, no single-task restore     |
+| One big JSON file                          | Every change rewrites one huge file; diffs are noisy and restoring one task is harder |
+| Store a GitHub token and push over the API | A token opens more than the one repository; a deploy key opens only it                |
 
 ## Code map
 
-| File                                              | What it does                                                         |
-| ------------------------------------------------- | -------------------------------------------------------------------- |
-| `packages/contracts/src/backup.ts`                | Dump, manifest, backup settings and status schemas; format version   |
-| `apps/server/src/services/backup/dump.ts`         | `dumpBoard`: the board as a `BoardDump`, minus the link cache        |
-| `apps/server/src/services/backup/files.ts`        | Folder layout, deterministic formatting, writing and reading dumps   |
-| `apps/server/src/services/backup/repo.ts`         | The backup repo: `backup.json`, machine folders, picking a dump to read |
-| `apps/server/src/instance.ts`                     | `instanceIdOf`: this board's id in the data dir                      |
-| `apps/server/src/services/backup/restore.ts`      | `restoreBoard`, `restoreBoardLive`, `upgradeDump`, manifest checks   |
-| `apps/server/src/services/backup/index.ts`        | The backup service: `dump`, `restoreTask`, `diff`, `restoreBoard`    |
-| `apps/server/src/services/backup/transfers.ts`    | Moving tasks: `matchProjects`, `offer`, `importTasks`, `applyTransfer`, `busyTaskIds` |
-| `apps/server/src/integrations/backup.ts`          | Scheduled git backup: prepare the repo, migrate, claim the folder, commit, push, status, machines; reading commits for restore |
-| `apps/server/src/backupCli.ts`                    | `pnpm backup export / import / restore-task`                         |
-| `apps/server/src/serverFile.ts`                   | `server.json` in the data dir, so the CLI can tell a server is up    |
-| `apps/server/src/db/database.ts`                  | `migrate(db, upTo)` and `schemaVersion`                              |
-| `apps/server/src/integrations/backupSetup.ts`     | Setup info, making the repo on the git host, checking a remote (the last two refused on Cortex) |
-| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts` | Signing in with a deploy key ([Cortex](cortex.md#backup-to-a-github-repository)) |
-| `apps/web/src/components/settings/CloudBackupSection.tsx`, `backupRows.tsx` | The Settings → Board → Data → Backup section: the repository, interval, Back up now, Restore and Move tasks |
-| `apps/web/src/components/settings/RestoreDialog.tsx` | The Restore dialog: machine and commit, tasks or the whole board        |
-| `apps/web/src/components/settings/MoveTasksDialog.tsx` | Moving or copying tasks from another machine; its rules in `moveTasks.logic.ts` |
-| `apps/web/src/components/settings/CloudBackupDialog.tsx` | Connecting a repository with a deploy key; `cloudBackup.logic.ts` |
+| File                                                                        | What it does                                                                                                                   |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/contracts/src/backup.ts`                                          | Dump, manifest, backup settings and status schemas; format version                                                             |
+| `apps/server/src/services/backup/dump.ts`                                   | `dumpBoard`: the board as a `BoardDump`, minus the link cache                                                                  |
+| `apps/server/src/services/backup/files.ts`                                  | Folder layout, deterministic formatting, writing and reading dumps                                                             |
+| `apps/server/src/services/backup/repo.ts`                                   | The backup repo: `backup.json`, machine folders, picking a dump to read                                                        |
+| `apps/server/src/instance.ts`                                               | `instanceIdOf`: this board's id in the data dir                                                                                |
+| `apps/server/src/services/backup/restore.ts`                                | `restoreBoard`, `restoreBoardLive`, `upgradeDump`, manifest checks                                                             |
+| `apps/server/src/services/backup/index.ts`                                  | The backup service: `dump`, `restoreTask`, `diff`, `restoreBoard`                                                              |
+| `apps/server/src/services/backup/transfers.ts`                              | Moving tasks: `matchProjects`, `offer`, `importTasks`, `applyTransfer`, `busyTaskIds`                                          |
+| `apps/server/src/integrations/backup.ts`                                    | Scheduled git backup: prepare the repo, migrate, claim the folder, commit, push, status, machines; reading commits for restore |
+| `apps/server/src/backupCli.ts`                                              | `pnpm backup export / import / restore-task`                                                                                   |
+| `apps/server/src/serverFile.ts`                                             | `server.json` in the data dir, so the CLI can tell a server is up                                                              |
+| `apps/server/src/db/database.ts`                                            | `migrate(db, upTo)` and `schemaVersion`                                                                                        |
+| `apps/server/src/integrations/backupSetup.ts`                               | Setup info, making the repo on the git host, checking a remote (the last two refused on Cortex)                                |
+| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts`               | Signing in with a deploy key ([Cortex](cortex.md#backup-to-a-github-repository))                                               |
+| `apps/web/src/components/settings/CloudBackupSection.tsx`, `backupRows.tsx` | The Settings → Board → Data → Backup section: the repository, interval, Back up now, Restore and Move tasks                    |
+| `apps/web/src/components/settings/RestoreDialog.tsx`                        | The Restore dialog: machine and commit, tasks or the whole board                                                               |
+| `apps/web/src/components/settings/MoveTasksDialog.tsx`                      | Moving or copying tasks from another machine; its rules in `moveTasks.logic.ts`                                                |
+| `apps/web/src/components/settings/CloudBackupDialog.tsx`                    | Connecting a repository with a deploy key; `cloudBackup.logic.ts`                                                              |

@@ -1081,6 +1081,40 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
+  it("tells a machine to stop and push the tasks it held, since the restored tasks are the board's own", () => {
+    const { dump, db, a, idea } = fileBoard();
+    try {
+      const repos = createRepos(db);
+      repos.fleet.insert({
+        id: "m1",
+        instanceId: "instance-m1",
+        name: "studio",
+        prefix: "S",
+        prefixFixed: false,
+        routes: [],
+        version: null,
+        protocolVersion: null,
+        platform: null,
+        logins: null,
+        lastSeenAt: null,
+        disconnectedAt: null,
+        note: null,
+        timeZone: null,
+        replacedAt: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      repos.holds.insert({ taskId: a.id, machineId: "m1", heldAt: "2026-01-02T00:00:00.000Z" });
+      repos.holds.setLost({ taskId: idea.id, machineId: "m1", lostAt: "2026-01-02T00:00:00.000Z" });
+
+      restoreBoardLive(db, dump, new Date("2026-11-03T10:00:00Z"));
+      expect(repos.holds.get(a.id)).toBeNull();
+      expect(repos.holds.lostBy("m1").sort()).toEqual([a.id, idea.id].sort());
+      expect(repos.holds.lost(a.id, "m1")?.lostAt).toBe("2026-11-03T10:00:00.000Z");
+    } finally {
+      db.close();
+    }
+  });
+
   it("rolls back on a failed check and leaves the board as it was", () => {
     const { dump, db } = fileBoard();
     try {
