@@ -311,9 +311,9 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
       return core.write(() => {
         get(id);
         const stored = repo.cliPaths(id);
-        const paths: Record<string, string> = { ...MachineCliPaths.safeParse(stored).data };
-        if (path) paths[provider] = path;
-        else delete paths[provider];
+        // A cleared path stays as null, so the machine stops using a path of its own for it too; a provider never set
+        // from here is left out, and keeps what the machine has.
+        const paths: MachineCliPaths = { ...MachineCliPaths.safeParse(stored).data, [provider]: path || null };
         repo.setCliPaths(id, paths);
         return paths;
       });

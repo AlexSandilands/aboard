@@ -99,9 +99,9 @@ export const MachineSettingsInput = z.object({
     .optional()
     .transform((list) => list?.flatMap((id) => ProviderId.safeParse(id).data ?? [])),
   /**
-   * Where each provider's CLI is on this machine, as set from the board (`providerReports`): each provider runs its
-   * entry, or its name on PATH without one. Absent while the board has set none, and from an older board: the machine
-   * then keeps the paths it has.
+   * Where each provider's CLI is on this machine, as set from the board (`providerReports`): a path, or null where the
+   * board cleared it (its name on PATH). A provider not listed, or all of them when this is absent, keeps the path the
+   * machine has.
    */
   cliPaths: z
     .record(z.string(), z.unknown())
@@ -110,8 +110,14 @@ export const MachineSettingsInput = z.object({
       paths === undefined
         ? undefined
         : Object.fromEntries(
-            Object.entries(paths).flatMap(([id, path]) =>
-              ProviderId.safeParse(id).success && typeof path === "string" && path.trim() ? [[id, path.trim()]] : [],
+            Object.entries(paths).flatMap(([id, path]): [string, string | null][] =>
+              !ProviderId.safeParse(id).success
+                ? []
+                : path === null || (typeof path === "string" && !path.trim())
+                  ? [[id, null]]
+                  : typeof path === "string"
+                    ? [[id, path.trim()]]
+                    : [],
             ),
           ),
     ),

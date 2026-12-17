@@ -81,8 +81,11 @@ export type StoredReportPart = NonNullable<MachineProviderReport[ProviderReportP
 export const MachineReportState = z.enum(["live", "offline", "unanswered", "needsUpdate"]);
 export type MachineReportState = z.infer<typeof MachineReportState>;
 
-/** CLI paths set for a machine, by provider. A provider without one runs whatever its name finds on PATH there. */
-export const MachineCliPaths = z.partialRecord(ProviderId, z.string());
+/**
+ * CLI paths set for a machine from the board, by provider: a path, or null where the board cleared it, so that one runs
+ * its name on PATH there. A provider not listed keeps whatever the machine itself has.
+ */
+export const MachineCliPaths = z.partialRecord(ProviderId, z.string().nullable());
 export type MachineCliPaths = z.infer<typeof MachineCliPaths>;
 
 /** One machine in `GET /api/fleet/providers`. */
@@ -100,7 +103,7 @@ export const MachineProviders = z.object({
 });
 export type MachineProviders = z.infer<typeof MachineProviders>;
 
-/** `GET /api/fleet/providers?parts=…&refresh=1&machine=…`: every machine (or the one asked), in the Fleet's order. */
+/** `GET /api/fleet/providers?parts=…&machine=…`: every machine (or the one asked), in the Fleet's order. */
 export const MachineProvidersResponse = z.object({ machines: z.array(MachineProviders) });
 export type MachineProvidersResponse = z.infer<typeof MachineProvidersResponse>;
 
@@ -116,7 +119,6 @@ export const MachineProvidersQuery = z.object({
       ctx.addIssue({ code: "custom", message: `parts is a list of ${ProviderReportPart.options.join(", ")}` });
       return z.NEVER;
     }),
-  refresh: z.enum(["0", "1"]).optional(),
   machine: z.string().optional(),
 });
 

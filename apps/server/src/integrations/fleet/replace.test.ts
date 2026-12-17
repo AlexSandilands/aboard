@@ -125,11 +125,12 @@ async function setup() {
 }
 
 describe("replacing a machine", () => {
-  it("gives the new install the old one's name, prefix, note, limits, projects and settings", async () => {
+  it("gives the new install the old one's name, prefix, note, limits, CLI paths, projects and settings", async () => {
     const t = await setup();
     const { services, machine, fresh } = t;
     services.fleet.update(machine.id, { name: "Big engine", prefix: "B", note: "strong GPU" });
     services.sail.setMachineLimits(machine.id, { maxConcurrent: 1 });
+    services.fleet.setCliPath(machine.id, "codex", "/opt/codex");
     services.projects.update(t.project.id, { runOn: machine.id });
     const chosen = t.add("Chosen");
     services.tasks.setRunOn(chosen.id, machine.id, "user");
@@ -151,6 +152,7 @@ describe("replacing a machine", () => {
     expect(services.fleet.list()).toHaveLength(1);
     expect(services.fleet.get(machine.id).disconnectedAt).toBeNull();
     expect(services.sail.machineLimits(machine.id)).toEqual(limits);
+    expect(services.fleet.cliPaths(machine.id)).toEqual({ codex: "/opt/codex" });
     expect(services.projects.get(t.project.id).runOn).toBe(machine.id);
     expect(t.detail(chosen.id)).toMatchObject({ runOn: machine.id, number: chosen.number, status: "planned" });
     expect(t.detail(forFresh.id).runOn).toBe(machine.id);

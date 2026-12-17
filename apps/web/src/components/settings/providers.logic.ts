@@ -195,12 +195,18 @@ export interface AskStatus {
 const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
 const OPEN_FLEET = { entryId: "integrations.fleet", label: "Open Fleet" };
 
+/** The machines the settings Ask can run on: connected and new enough to say what they have, in the order given. */
+export function askMachines(machines: readonly MachineProviders[]): MachineProviders[] {
+  return machines.filter((m) => m.state === "live" || m.state === "unanswered");
+}
+
 /**
  * The machine the settings Ask runs on, of the machines in the order Providers shows them (this computer first): the
- * first one connected and new enough to say what it has. Null when none is.
+ * one picked (`chosen`) while it can, else the first that can. Null when none can.
  */
-export function askMachine(machines: readonly MachineProviders[]): MachineProviders | null {
-  return machines.find((m) => m.state === "live" || m.state === "unanswered") ?? null;
+export function askMachine(machines: readonly MachineProviders[], chosen?: string | null): MachineProviders | null {
+  const can = askMachines(machines);
+  return can.find((m) => m.machine.id === chosen) ?? can[0] ?? null;
 }
 
 /**

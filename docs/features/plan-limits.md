@@ -83,11 +83,13 @@ caught on its own:
   `machine_reports` table (migration 089), a row per machine and part, the error too: a limits read that failed shows
   its error, not the limits before it. It is a board table, not the server's, because a machine answers each board
   from that board's own store, whose settings say which providers are on and where each CLI is.
-- **Read when asked.** `GET /api/fleet/providers?parts=…` (`&refresh=1`, `&machine=`) answers every machine of the
+- **Read when asked.** `GET /api/fleet/providers?parts=…` (`&machine=`) answers every machine of the
   board, not replaced, as `MachineProviders`: its state, the parts asked for and the CLI paths set for it. A part kept
   for less than the machine's own cache of it (`PROVIDER_REPORT_FRESH_MS`) is served as kept; an older one is asked of
   each connected machine in parallel, and a read already under way for the same machine and parts is joined.
-  `POST /api/fleet/providers/rescan` (`machineId`, `parts`) asks again past every cache, the machine's too.
+  `POST /api/fleet/providers/rescan` (`machineId`, `parts`) asks again past every cache, the machine's too. Only it
+  does, and it is the owner's (`OWNERS_WRITES`): a read past the caches starts each machine's CLIs, so any device that
+  can read the board mustn't be able to set that off.
 - **On connect.** A machine that connects has its `providers`, `models` and `userMcp` read in the background
   (`PARTS_ON_CONNECT`), at most once in half an hour; not its limits, which start each CLI, so they wait until Stats
   opens.
@@ -103,8 +105,10 @@ lists, with `machines` on one only some of them list; the MCP servers set up on 
 
 **A CLI's path is per machine.** `PUT /api/fleet/:id/cli-path` (`{provider, path}`, owner-only) keeps it in
 `fleet.cli_paths_json`, sends it to that machine with the board's settings (`cliPaths` beside them; the settings'
-`providers` go as `{id, enabled}` only) and reads its `providers` part again. A machine no path was set for from here
-keeps its own.
+`providers` go as `{id, enabled}` only) and reads its `providers` part again. The map holds only what was set from
+here: a path, or null for one cleared (its name on PATH), so a CLI never set from here keeps the machine's own path,
+and setting one CLI's path leaves the others alone. A machine that is offline or needs an update can't be given a path
+(its card's field is off) until it can take it.
 
 ### The section
 

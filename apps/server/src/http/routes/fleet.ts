@@ -43,8 +43,9 @@ export function registerFleetRoutes(app: Hono, { integrations }: AppContext): vo
   app.get(
     "/api/fleet/providers",
     handle(async (c) => {
-      const { parts, refresh, machine } = parseQuery(c, MachineProvidersQuery);
-      const read = await machineProviders.read({ parts, refresh: refresh === "1", machineId: machine });
+      // No refresh here: reading again past the caches starts each machine's CLIs, which only the owner's Rescan does.
+      const { parts, machine } = parseQuery(c, MachineProvidersQuery);
+      const read = await machineProviders.read({ parts, machineId: machine });
       return c.json(read satisfies MachineProvidersResponse);
     }),
   );

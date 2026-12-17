@@ -175,7 +175,7 @@ export function createFleetRepo(sql: Sql) {
       const row = sql.get<{ v: string | null }>("SELECT cli_paths_json AS v FROM fleet WHERE id = ?", id);
       return row?.v ? parseJson(row.v) : null;
     },
-    setCliPaths(id: string, paths: Record<string, string>): void {
+    setCliPaths(id: string, paths: Record<string, string | null>): void {
       sql.run("UPDATE fleet SET cli_paths_json = ? WHERE id = ?", JSON.stringify(paths), id);
     },
     /**

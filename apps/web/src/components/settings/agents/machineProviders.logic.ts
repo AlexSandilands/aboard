@@ -82,8 +82,10 @@ export interface MachineProviderRow {
   /** What the machine found: null when its report has no providers part, or that part failed. */
   status: ProviderStatus | null;
   dot: { tone: StatusTone; label: string };
-  /** The CLI path set for this machine from here; empty when it looks the name up on PATH there. */
+  /** The CLI path set for this machine from here; empty when it runs the name from PATH there, or wasn't set. */
   cliPath: string;
+  /** A path was set (or cleared) for it from here; until then the machine keeps the one it has. */
+  cliPathSet: boolean;
   /** The MCP servers the user set up in the CLI there; undefined when it wasn't read, null when it can't say. */
   ownMcp: string[] | null | undefined;
 }
@@ -112,6 +114,7 @@ export function machineProviderRows(
           ? providerDot(id, status, { enabled: true })
           : { tone: "muted", label: part && !part.ok ? "Couldn't read" : "Not read yet" },
         cliPath: entry.cliPaths[id] ?? "",
+        cliPathSet: entry.cliPaths[id] !== undefined,
         ownMcp: harness && ownMcp ? ownMcp[harness] : undefined,
       };
     });

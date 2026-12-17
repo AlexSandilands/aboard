@@ -46,7 +46,8 @@ type ThreadLinkOf = Extract<TaskLink, { kind: "t3_thread" }>;
 /**
  * The board's settings a machine works by, since its own were never set by anyone: whether a move to Review opens a
  * round, how many rounds, the board's reviewer and its budget, and which model each operation runs on. Everything
- * about the machine itself (where its CLIs are, its name, its terminal) stays its own.
+ * about the machine itself (its name, its terminal) stays its own; where its CLIs are is set for it alone (`cliPaths`),
+ * and a CLI the board never set a path for keeps the one it has.
  */
 export const MACHINE_SETTING_KEYS = [
   "autoReview",
@@ -274,12 +275,11 @@ export interface RunnerWork {
    * it never came (`started: false`).
    */
   read(id: string, after: number, wait: number): Promise<MachineJobState>;
-  /** Takes the board's settings as this machine's own, keeping where its own CLIs are. */
   /**
-   * Takes the board's settings. `cliPaths`, when the board set any for this machine, says where each CLI is here;
-   * without, the machine keeps the paths it has.
+   * Takes the board's settings as this machine's own. `cliPaths` says where each CLI the board set a path for is here
+   * (null: its name on PATH); every other CLI keeps the path the machine has.
    */
-  applySettings(settings: Record<string, unknown>, cliPaths?: Partial<Record<ProviderId, string>>): void;
+  applySettings(settings: Record<string, unknown>, cliPaths?: Partial<Record<ProviderId, string | null>>): void;
 }
 
 export function createRunnerWork(deps: {
@@ -556,12 +556,15 @@ export function createRunnerWork(deps: {
       }
       const input = patch as UpdateSettingsInput;
       if (input.providers) {
-        // Which providers are on is the board's; where each CLI is on this machine is this machine's, as the board set it
-        // for this machine or, until it has, as it was here.
-        input.providers = input.providers.map((p) => ({
-          ...p,
-          cliPath: cliPaths ? (cliPaths[p.id] ?? null) : (own.providers.find((o) => o.id === p.id)?.cliPath ?? null),
-        }));
+        // Which providers are on is the board's; where each CLI is on this machine is as the board set it for this
+        // machine (a path, or null where it cleared one) or, for a provider it never set, as it was here.
+        input.providers = input.providers.map((p) => {
+          const set = cliPaths?.[p.id];
+          return {
+            ...p,
+            cliPath: set !== undefined ? set : (own.providers.find((o) => o.id === p.id)?.cliPath ?? null),
+          };
+        });
       }
       const changed = Object.entries(input).some(
         ([key, value]) => JSON.stringify(value) !== JSON.stringify(own[key as keyof AppSettings]),

@@ -187,6 +187,7 @@ function MachineCard({
             machineName={name}
             primary={primary}
             mcpUrl={mcpUrl}
+            editBlocked={state.rescanBlocked}
           />
         ))
       )}
@@ -201,12 +202,15 @@ function ProviderOnMachine({
   machineName,
   primary,
   mcpUrl,
+  editBlocked,
 }: {
   row: MachineProviderRow;
   machineId: string;
   machineName: string;
   primary: boolean;
   mcpUrl: string | null;
+  /** Why its path can't be set now (the machine isn't connected, or needs an update); null when it can. */
+  editBlocked: string | null;
 }) {
   const setPath = useSetMachineCliPath();
   const info = PROVIDERS[row.id];
@@ -232,12 +236,17 @@ function ProviderOnMachine({
       ? info.mcpCommand?.(LOCAL_MCP_NAME, mcpUrl)
       : undefined;
   const label = `${info.label} CLI path on ${machineName}`;
+  const description = row.cliPathSet
+    ? `Empty runs ${info.cli} from the PATH there.`
+    : `${machineName} keeps its own path until one is set here.`;
   const control = (
     <BlurInput
       aria-label={label}
       size="sm"
       className={SETTINGS_TEXT_WIDTH}
       placeholder={info.cli}
+      disabled={editBlocked !== null}
+      title={editBlocked ?? undefined}
       value={row.cliPath}
       onSave={(next) => setPath.mutate({ machineId, provider: row.id, path: next.trim() || null })}
     />
@@ -252,19 +261,14 @@ function ProviderOnMachine({
     <SettingsRow
       id={`agents.providers.${row.id}.cli-path`}
       title={title}
-      description={`Empty runs ${info.cli} from the PATH there.`}
+      description={description}
       status={status}
       control={control}
     >
       {children}
     </SettingsRow>
   ) : (
-    <SettingsRow
-      title={title}
-      description={`Empty runs ${info.cli} from the PATH there.`}
-      status={status}
-      control={control}
-    >
+    <SettingsRow title={title} description={description} status={status} control={control}>
       {children}
     </SettingsRow>
   );
@@ -310,9 +314,10 @@ function Found({
         )
       ) : null}
       {ownMcp !== undefined ? (
-        <StatusLine>
+        // Not a StatusLine: that breaks anywhere, for paths, and this list should wrap between names.
+        <span className="min-w-0 break-words">
           Your MCP servers there: {ownMcp === null ? "it can't say" : ownMcp.length > 0 ? ownMcp.join(", ") : "none"}
-        </StatusLine>
+        </span>
       ) : null}
     </>
   );

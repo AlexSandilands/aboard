@@ -13,7 +13,7 @@ import { useOperationSettings } from "~/state/queries";
 import { usePalette } from "~/state/ui";
 import { settingsIndex, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
 import { SettingsAskRow, type AskState } from "./SettingsAskRow";
-import { askMachine, askStatus } from "./providers.logic";
+import { askMachine, askMachines, askStatus } from "./providers.logic";
 import { orderMachines } from "./agents/machineProviders.logic";
 import { useThisComputerInstanceId } from "./fleet/ThisComputerRow";
 import { DESKTOP_ONLY_SECTIONS, rowIsShown } from "./settingsNav.logic";
@@ -64,10 +64,20 @@ export function SettingsSearch({
         : { kind: "idle" };
   const answered = askMutation.data?.ok ? askMutation.data : null;
   const askTarget = answered?.settingId ? (ENTRIES.find((entry) => entry.id === answered.settingId) ?? null) : null;
-  // The Ask runs on one of the machines: this computer when it is one, else the first connected.
+  // The Ask runs on one of the machines: the one picked in its row, else this computer when it is one, else the first
+  // connected.
   const machines = useMachineProviders(PARTS_ON_CONNECT).data?.machines;
   const thisComputer = useThisComputerInstanceId();
-  const machine = machines ? askMachine(orderMachines(machines, thisComputer)) : undefined;
+  const [askOn, setAskOn] = useState<string | null>(null);
+  const ordered = useMemo(
+    () => (machines ? orderMachines(machines, thisComputer) : undefined),
+    [machines, thisComputer],
+  );
+  const machine = ordered ? askMachine(ordered, askOn) : undefined;
+  const askChoices = useMemo(
+    () => (ordered ? askMachines(ordered).map((m) => ({ id: m.machine.id, name: m.machine.name })) : []),
+    [ordered],
+  );
   const ask = askStatus(useOperationSettings("ask"), machine);
   const askSetUp = ENTRIES.find((entry) => entry.id === ask.setUp?.entryId);
 
@@ -222,6 +232,12 @@ export function SettingsSearch({
               onActivate={activateAsk}
               onHover={() => setActive(0)}
               onSetUp={() => askSetUp && choose(askSetUp)}
+              machines={askChoices}
+              machineId={machine?.machine.id ?? null}
+              onPickMachine={(id) => {
+                setAskOn(id);
+                askMutation.reset();
+              }}
             />
             {results.length === 0 ? (
               <p role="status" className="px-2 py-3 text-sm text-sidebar-muted-foreground">

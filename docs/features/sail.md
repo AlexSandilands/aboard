@@ -3047,7 +3047,8 @@ said: each switched-on provider's CLI (found, version, path), the board's MCP se
 models and the user's own MCP servers there ([Plan limits](plan-limits.md#each-machines-report) says how the reports are
 read and kept). A CLI's path is set per machine: `PUT /api/fleet/:id/cli-path` keeps it in `fleet.cli_paths_json`, and
 each machine is sent its own `cliPaths` beside the board's other settings (`MACHINE_SETTING_KEYS`), whose `providers`
-go as `{id, enabled}` only, so one machine's path never lands on another.
+go as `{id, enabled}` only, so one machine's path never lands on another. A CLI the board never set a path for on a
+machine keeps the machine's own.
 
 **Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only offered providers the
 user added and switched on (Settings → Agents → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run

@@ -129,16 +129,19 @@ describe("asking a machine for its agents", () => {
     expect(runner.services.settings.get().providers).toEqual([
       { id: "claude-code", enabled: true, cliPath: "/usr/bin/claude" },
     ]);
-    // Another machine keeps its own.
+    // Another machine keeps its own, and setting a path for one of its CLIs leaves its path for another as it was.
     const forge = await made.addRunner("forge");
     forge.app.services.settings.update({
       providers: [{ id: "claude-code", enabled: true, cliPath: "/home/forge/claude" }],
     });
     await board.integrations.machineProviders.setCliPath(forge.machine.id, "codex", "/srv/codex");
-    expect(forge.app.services.settings.get().providers).toEqual([{ id: "claude-code", enabled: true, cliPath: null }]);
+    expect(forge.app.services.settings.get().providers).toEqual([
+      { id: "claude-code", enabled: true, cliPath: "/home/forge/claude" },
+    ]);
     expect(runner.services.settings.get().providers[0]!.cliPath).toBe("/usr/bin/claude");
+    // Clearing one from here clears it there too, and it is kept as cleared.
     await board.integrations.machineProviders.setCliPath(machine.id, "claude-code", null);
-    expect(board.services.fleet.cliPaths(machine.id)).toEqual({});
+    expect(board.services.fleet.cliPaths(machine.id)).toEqual({ "claude-code": null });
     expect(runner.services.settings.get().providers[0]!.cliPath).toBeNull();
   });
 });

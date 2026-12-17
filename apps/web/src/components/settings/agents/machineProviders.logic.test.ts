@@ -90,8 +90,13 @@ describe("machineProviderRows", () => {
     };
     const rows = machineProviderRows(machine("a", { cliPaths: { codex: "/opt/codex" }, report }), providers);
     expect(rows.map((r) => r.id).sort()).toEqual(["claude-code", "codex"]);
+    // Cleared from here: empty, but set, so it runs from PATH rather than the machine's own path.
+    expect(
+      machineProviderRows(machine("a", { cliPaths: { codex: null } }), providers).find((r) => r.id === "codex"),
+    ).toMatchObject({ cliPath: "", cliPathSet: true });
     expect(rows.find((r) => r.id === "codex")).toMatchObject({
       cliPath: "/opt/codex",
+      cliPathSet: true,
       ownMcp: ["jira"],
       dot: { tone: "success" },
     });
@@ -99,6 +104,7 @@ describe("machineProviderRows", () => {
     expect(rows.find((r) => r.id === "claude-code")).toMatchObject({
       status: null,
       cliPath: "",
+      cliPathSet: false,
       ownMcp: null,
       dot: { label: "Not read yet" },
     });

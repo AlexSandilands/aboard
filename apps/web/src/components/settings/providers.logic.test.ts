@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   activeHarnesses,
   askMachine,
+  askMachines,
   askStatus,
   addableProviders,
   mcpProviderItems,
@@ -302,5 +303,13 @@ describe("askMachine", () => {
   it("takes the first machine that is connected and new enough", () => {
     expect(askMachine([entry("a", "offline"), entry("b", "needsUpdate"), entry("c", "live")])?.machine.name).toBe("c");
     expect(askMachine([entry("a", "offline")])).toBeNull();
+  });
+
+  it("takes the machine picked while it can answer, and the first that can once it can't", () => {
+    const machines = [entry("a", "live"), entry("b", "unanswered"), entry("c", "offline")];
+    expect(askMachines(machines).map((m) => m.machine.name)).toEqual(["a", "b"]);
+    expect(askMachine(machines, "b")?.machine.name).toBe("b");
+    expect(askMachine(machines, "c")?.machine.name).toBe("a");
+    expect(askMachine(machines, "gone")?.machine.name).toBe("a");
   });
 });

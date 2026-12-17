@@ -28,6 +28,7 @@ Models section before a provider is switched on) lands on the part of the page t
 The first row of the results is **Ask: your question**, which puts your question about the settings to one of your
 agents and shows its answer with links to the settings it names. Cortex runs no agent itself, so the question goes to
 a connected machine, this computer first when it is one, and the row says which machine and model will answer. With
+more than one connected, **Change machine** in the row picks another. With
 no machine connected, or none with the CLI the Ask runs on, the row says so; search by the words above instead.
 
 ## The pages
@@ -165,8 +166,9 @@ Below the switches, **Menus and links** holds what is the same on every machine:
 **On each machine** then has a card per machine, this computer first, saying what that machine last reported and
 when: for each provider you switched on, whether its CLI was found and its version, whether the board's MCP server is
 added to it (with the command to add it when it isn't), how many models it lists and the MCP servers you set up in it.
-**CLI path** is set for that machine only; leave it empty to run the CLI from the PATH there. A machine that is offline
-is greyed out and shows its last report with how old it is; one that didn't answer says why, and one that runs an
+**CLI path** is set for that machine only; until you set one there, the machine keeps the path it has, and once you
+have, leaving it empty runs the CLI from the PATH there. A machine that is offline is greyed out, read-only, and shows
+its last report with how old it is; one that didn't answer says why, and one that runs an
 older version offers **Update**. **Rescan** on a card asks that machine again; **Rescan all** asks every connected
 one. Board skills aren't here yet: [connecting agents](connect-agents.md) says what to do instead.
 
