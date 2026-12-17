@@ -184,9 +184,10 @@ export function TaskPanelHeader({
         </Badge>
       ) : null}
       {fetching ? (
-        <span className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <Spinner size="xs" />
-          {fetching}
+        // It names the machine, so on a phone it gives way first: the callout below says it in full.
+        <span className="flex min-w-0 shrink-[100] items-center gap-1.5 text-xs text-muted-foreground" title={fetching}>
+          <Spinner size="xs" className="shrink-0" />
+          <span className="truncate">{fetching}</span>
         </span>
       ) : null}
       <div className="ms-auto flex shrink-0 items-center gap-1.5">
