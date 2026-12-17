@@ -336,8 +336,7 @@ describe("moving a started task between a board and a runner", () => {
     });
     expect(res.status).toBe(201);
     expect((await res.json()) as StartSessionResult).toMatchObject({
-      launched: true,
-      error: null,
+      detached: { machine: machine.name },
     });
     expect(board.services.holds.get(task.id)).toMatchObject({
       machineId: machine.id,

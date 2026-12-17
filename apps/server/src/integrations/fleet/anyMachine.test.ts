@@ -364,7 +364,7 @@ describe("Any machine when the user starts a session", () => {
     });
     expect(board.services.machinePicks.standing(task.id)).toBeNull();
     const result = await startSession();
-    expect(result).toMatchObject({ launched: true, detached: { machine: machine.name } });
+    expect(result).toMatchObject({ detached: { machine: machine.name } });
     expect(processes.started.length).toBe(1);
     expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
     expect(board.services.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();

@@ -2,7 +2,8 @@
 
 Status: Accepted; amended for sessions on a connected machine (below). That amendment is retired by #401: no server
 reaches a machine over SSH, so a new session on a machine starts detached in tmux there, asked for over the machine's
-connection
+connection. The board no longer puts a prompt on a local command line: #E19 removed the local start, and #E20 its short
+prompt, `textArgument` and the window name it gave a new session; every new session starts detached on a machine
 
 ## Context
 

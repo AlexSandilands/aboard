@@ -148,13 +148,9 @@ export function createSessionLaunch(deps: {
       },
     })!;
     return {
-      launched: true,
       command: tmuxAttachCommand(tmuxName),
-      error: null,
       cwd: prepared.cwd,
       branch: prepared.branch,
-      shortPrompt: null,
-      shortReason: null,
       linkId: prepared.linkId,
       detached: { machine: machine.name, tmux: tmuxName },
     };

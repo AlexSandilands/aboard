@@ -371,7 +371,6 @@ function Composer({
         effort: levels.length > 0 ? ready.effort : null,
         workspace,
         permissions,
-        ...SESSION_MCP.launch,
         ...(move.moveTo ? { moveTo: move.moveTo } : {}),
         ...(approving ? { approving } : {}),
       },
@@ -379,12 +378,9 @@ function Composer({
         onSuccess: (result) => {
           announceSession(result, {
             harness,
-            prompt,
             taskNumbers: [task.number],
             existingWorktree: workspace.mode === "existing_worktree",
           });
-          // Closed even when the terminal didn't open, so starting again doesn't quietly make a second worktree
-          // beside the one the command uses.
           onDone();
         },
         // Starting a T3 Code thread instead, or connecting the machine's first, closes this dialog.
