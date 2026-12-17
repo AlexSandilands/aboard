@@ -78,6 +78,23 @@ describe("a cloud server's integrations", () => {
     expect(await codeOf(() => integrations.refreshLink(thread.id))).toBe("NEEDS_RUNNER");
   });
 
+  it("reads a session's transcript only on the connected machine it ran on", async () => {
+    const { integrations, services } = cloud();
+    const { id } = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = services.tasks.create({ title: "Task", projectId: id });
+    const sessionId = "291830e0-c85c-4b9b-be22-95f586487e55";
+    const ref = { harness: "claude-code" as const, sessionId, cwd: "/work/app" };
+    // One that names no machine has its files nowhere Cortex can reach.
+    expect(await codeOf(() => integrations.readSessionTranscript(ref, 0))).toBe("NEEDS_RUNNER");
+    services.links.add(task.id, { agentSession: ref }, "user");
+    expect(await codeOf(() => integrations.sessionTranscript(task.id, {}))).toBe("NEEDS_RUNNER");
+    // One on a machine the board doesn't have can't be asked.
+    const elsewhere = { ...ref, machine: { id: crypto.randomUUID(), name: "Laptop" } };
+    await expect(integrations.readSessionTranscript(elsewhere, 0)).rejects.toThrow(
+      "ran on Laptop, which this board is no longer connected to",
+    );
+  });
+
   it("starts no thread without a machine, and gives a session's command to paste where it ran", async () => {
     const { integrations, services } = cloud();
     const { id } = services.projects.create({ title: "App", repository: "github.com/acme/app" });

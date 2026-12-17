@@ -91,8 +91,8 @@ call, as the runner keeps no copy of any task
 added here needs nothing there, unless it takes a path on the machine (as `update_step`'s `images` does: the runner
 reads the file and sends it along), names a folder there (`workspacePath`, `moveToWorkspacePath`: turned into Cortex's
 project) or answers with a path (as `get_task`'s images: `cortex-image:<id>`, which the runner fetches); then
-`prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on Cortex's side, say how. `start_task_thread`,
-`message_task_thread` and `get_session_transcript` are refused there in words of the machine's own (`THREAD_TOOLS`).
+`prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on Cortex's side, say how. `start_task_thread` and
+`message_task_thread` are refused there in words of the machine's own (`THREAD_TOOLS`).
 `link` with an `agentSession` also records the tmux session the board opened the session in, found by its `launch`
 token, or by a guarded fallback without one ([agent sessions](agent-sessions.md#on-a-machine)). The token appears only
 in a prompt the board writes (`selfLinkLine`), so the shipped skills don't mention it.
@@ -333,8 +333,9 @@ text when both are present.
   ([attachments.md](attachments.md#how-it-works)). The result says how many were attached.
 - `get_session_transcript` returns a header with the session's totals, then one page of up to 20,000 characters of
   one-line entries and the `offset` to call again with when more follows (`renderTranscript`). Credential-shaped text
-  is redacted first ([agent-sessions.md](agent-sessions.md#transcripts)). Cortex refuses it with `NEEDS_RUNNER` for
-  now, and a runner refuses it in its own words.
+  is redacted first ([agent-sessions.md](agent-sessions.md#transcripts)). Cortex reads the session on the machine it
+  ran on, so an agent on any machine reads a session of another; that machine must be connected and share its session
+  history ([Fleet](fleet.md#sessions-usage-and-transcripts)), or the call is refused saying so.
 - `resolve_finding` is where the loop moves on: resolving the last open blocking or major finding of a round makes
   the board open the next round (under the limit), and the result says so and points to `start_review` for its
   brief. `move_task` to Review with a PR already linked adds that the loop must finish first and fixes go to that PR;

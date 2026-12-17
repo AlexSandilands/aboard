@@ -81,6 +81,10 @@ export interface SharedMachines {
   setOverride(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
   /** The board was deleted: every machine is told to remove its store of it, now if it can be reached. */
   boardDeleted(boardId: string): void;
+  /** Share session history: whether the machine's sessions may be read from elsewhere, for every board. */
+  sharesSessions(machineId: string): boolean;
+  /** Switches it for every board, which each send the machine with their settings. */
+  setSharesSessions(machineId: string, on: boolean): void;
 }
 
 export interface SharedMachinesDeps {
@@ -359,6 +363,13 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
           .dropStore(machine.id, boardId)
           .catch((error: unknown) => log.warn(`[fleet] ${machine.name}: ${messageOf(error)}`));
       }
+    },
+
+    sharesSessions: (machineId) => repo.sharesSessions(machineId),
+    setSharesSessions(machineId, on) {
+      if (!repo.get(machineId) || repo.sharesSessions(machineId) === on) return;
+      store.write(() => repo.setSharesSessions(machineId, on));
+      for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
     },
 
     setWorksFor(machineId, boardId, on) {

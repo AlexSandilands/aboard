@@ -26,7 +26,7 @@ You may instead be connected to Cortex itself; its server instructions say so wh
 your folders, so pass \`repository\` (the output of \`git remote get-url origin\`) wherever this says \`workspacePath\`. A
 folder with no git remote is a project of its own, known by its machine and folder, whose tasks run on that machine
 only: \`workspacePath\` names it when you call through the runner on that machine, and \`projectId\` names it anywhere.
-What needs a computer (threads, session transcripts, local review rounds of a task that runs on no machine,
+What needs a computer (threads, local review rounds of a task that runs on no machine,
 \`update_step\`'s \`images\`) answers \`NEEDS_RUNNER\` there: don't retry it, and don't link your own session or thread. Put
 a UI change's screenshots in the PR instead.
 

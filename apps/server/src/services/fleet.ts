@@ -81,6 +81,26 @@ export interface FleetService {
   cliPaths(id: string): MachineCliPaths | null;
   /** Sets where one provider's CLI is on the machine; null runs it from PATH there. Throws NOT_FOUND. */
   setCliPath(id: string, provider: ProviderId, path: string | null): MachineCliPaths;
+  /** Share session history: whether the transcripts of the sessions that ran on the machine may be read from here. */
+  sharesSessions(id: string): boolean;
+}
+
+/** Where Share session history is kept: the server's list of machines, as it is the machine's for every board. */
+export interface SessionSharing {
+  of(machineId: string): boolean;
+  set(machineId: string, on: boolean): void;
+}
+
+/** A board with no server around it (a test of one board) keeps it in memory. */
+function sharingInMemory(): SessionSharing {
+  const off = new Set<string>();
+  return {
+    of: (machineId) => !off.has(machineId),
+    set(machineId, on) {
+      if (on) off.delete(machineId);
+      else off.add(machineId);
+    },
+  };
 }
 
 /**
@@ -125,7 +145,10 @@ const parseStored = (json: string): unknown => {
   }
 };
 
-export function createFleetService(core: Pick<Core, "repos" | "now" | "write">): FleetService {
+export function createFleetService(
+  core: Pick<Core, "repos" | "now" | "write">,
+  sharing: SessionSharing = sharingInMemory(),
+): FleetService {
   const repo = core.repos.fleet;
 
   const get = (id: string): MachineRecord => {
@@ -184,7 +207,7 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
     },
 
     update(id, input) {
-      return core.write(() => {
+      const updated = core.write(() => {
         const machine = get(id);
         if (input.prefix !== undefined && input.prefix !== machine.prefix) {
           if (machine.prefixFixed) {
@@ -205,7 +228,12 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
         repo.update(next);
         return next;
       });
+      // After the row's write, which puts a machine new to the server's list on it.
+      if (input.shareSessions !== undefined) sharing.set(id, input.shareSessions);
+      return updated;
     },
+
+    sharesSessions: (id) => sharing.of(id),
 
     remove(id) {
       core.write((fx) => {

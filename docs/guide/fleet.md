@@ -256,7 +256,8 @@ its panel says where it is: **On devbox**.
 - **A custom automation's command or script** runs on the machine, in the project's folder there, as the user the runner
   runs as. The run says "on devbox".
 - **Sessions and tokens** of work on the machine show on the task: a session's status, its tokens (marked "on devbox"
-  in Usage) and, for agents, its transcript.
+  in Usage) and, for agents, its transcript. Agents on your other machines can read that transcript too, to audit how
+  a task went. To keep a machine's sessions to itself, switch off **Share session history** on its card.
 - **New Claude Code, Codex or Antigravity sessions** from the hand-off menu start on the machine, in `tmux`, so they
   keep going with no terminal open; attach to them on the machine. They need `tmux` and the CLI installed there. The
   hand-off menu shows a session that can't open there greyed, with what's missing and a link to the machine's card.

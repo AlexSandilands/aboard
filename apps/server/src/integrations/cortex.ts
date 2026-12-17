@@ -69,7 +69,8 @@ export const CLOUD_STANDS = {
   machineFixes: HERE,
   activity: HERE,
   reattach: HERE,
-  readSessionTranscript: { rejects: "Reading a session's transcript" },
+  // On the connected machine the session ran on, while its owner shares its session history (remoteWork.transcript).
+  readSessionTranscript: PARTLY,
   linkStatus: { rejects: "Reading a session's status" },
   start: HERE,
   stop: HERE,
@@ -117,7 +118,7 @@ export const CLOUD_STANDS = {
   startPlanningSession: { rejects: "Starting a planning session" },
   modelPrices: HERE,
   t3ThreadUsage: PARTLY,
-  sessionTranscript: { rejects: "Reading a session's transcript" },
+  sessionTranscript: PARTLY,
   // Answered by a connected machine (machineProviders.ts).
   askSettings: PARTLY,
   sailPass: HERE,
@@ -288,6 +289,13 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     checkBackupRemote: usesDeployKey,
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.
     t3ThreadUsage: () => Promise.resolve(null),
+    // A session's transcript is read on the machine it ran on, which must be connected and share its session history.
+    // One that names no machine has its files nowhere this server can reach.
+    readSessionTranscript: (ref, offset) =>
+      ref.machine
+        ? all.readSessionTranscript(ref, offset)
+        : Promise.reject(needsRunner(`Reading session ${ref.sessionId}, which names no machine it ran on,`)),
+    sessionTranscript: (taskId, input) => all.sessionTranscript(taskId, input),
   };
   const refusals = Object.entries(CLOUD_STANDS).flatMap(([name, stands]: [string, Stands[keyof Integrations]]) => {
     if (typeof stands === "string") return [];

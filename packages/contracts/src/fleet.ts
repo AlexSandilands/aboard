@@ -613,6 +613,11 @@ export const Machine = z.object({
   replaces: z.object({ id: z.string(), name: z.string(), refusal: z.string().nullable() }).nullable(),
   /** Whether it takes new work from this board (ADR 0038). Switched off, it finishes what it holds for it. */
   worksHere: z.boolean(),
+  /**
+   * Whether other machines' agents and the board may read the transcripts of the agent sessions that ran on it (Share
+   * session history). The machine's, for every board; on unless the owner switched it off.
+   */
+  shareSessions: z.boolean(),
   /** The boards of the server it may work for, this one among them; null on a server with one board. */
   boards: z.array(MachineBoardState).nullable(),
 });
@@ -621,6 +626,14 @@ export type Machine = z.infer<typeof Machine>;
 const MachineDisplayName = z.string().trim().min(1).max(100);
 
 export const MACHINE_NOTE_MAX = 120;
+
+/** Why a session's transcript isn't read: its machine's Share session history is off. Cortex and the machine both say it. */
+export const notSharingSessions = (machine: string): string =>
+  `${machine} doesn't share its session history: Share session history is off for it under Fleet in Settings.`;
+
+/** The `details` of a machine's refusal to serve a transcript for that reason, so Cortex says it with its own name for it. */
+export const SessionsNotShared = z.object({ sessions: z.literal("not-shared") });
+export type SessionsNotShared = z.infer<typeof SessionsNotShared>;
 
 /** `PATCH /api/fleet/:id`. `routes` replaces the list, in the order to try them. */
 export const UpdateMachineInput = z.object({
@@ -634,6 +647,8 @@ export const UpdateMachineInput = z.object({
     .nullable()
     .transform((note) => note || null)
     .optional(),
+  /** Share session history: whether its sessions' transcripts may be read from elsewhere. */
+  shareSessions: z.boolean().optional(),
 });
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
 

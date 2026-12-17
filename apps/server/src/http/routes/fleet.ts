@@ -66,7 +66,15 @@ export function registerFleetRoutes(app: Hono, { integrations }: AppContext): vo
   );
   app.patch(
     "/api/fleet/:id",
-    handle(async (c) => c.json(fleet.update(idParam(c), await parseBody(c, UpdateMachineInput)))),
+    handle(async (c) => {
+      const id = idParam(c);
+      const input = await parseBody(c, UpdateMachineInput);
+      const machine = fleet.update(id, input);
+      // The machine keeps its own copy of Share session history, which goes with the settings: sent now rather than at
+      // the next round. One that can't be reached gets it when it is.
+      if (input.shareSessions !== undefined) void integrations.remoteWork.syncSettings(id).catch(() => {});
+      return c.json(machine);
+    }),
   );
   // Which boards of the server the machine works for (ADR 0038).
   app.put(

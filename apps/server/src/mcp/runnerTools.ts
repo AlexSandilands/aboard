@@ -35,7 +35,7 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "read on this machine and sent along. Link your own session or T3 Code thread with link as usual, or a thread with " +
   "the task you create: the link records that it is on this machine, so the board opens it here. A task's images that get_task lists are fetched to this " +
   "machine and named by their path here. Starting or messaging T3 Code threads is for the user on the board, not " +
-  "for you here, and session transcripts can't be read from any server yet. start_review works for a task that runs on this machine, where its " +
+  "for you here. start_review works for a task that runs on this machine, where its " +
   "reviewer reads the code. Once a task is finished (Done, Won't do or archived) and nothing works on it here, this " +
   "machine removes its worktrees that hold nothing unpushed, and if the user moves a task to another machine, this one " +
   "is told to stop and push: push your work as you go.\n" +
@@ -54,13 +54,9 @@ const LONG_TOOLS: ReadonlySet<string> = new Set(["merge_task_pr", "create_task",
 
 /**
  * What Cortex's MCP refuses to every agent (cortexTools.ts): it starts and messages threads only for its own page and
- * Sail's runs, and reads no transcripts. Refused on the machine in words that fit it.
+ * Sail's runs. Refused on the machine in words that fit it.
  */
-const THREAD_TOOLS: ReadonlySet<string> = new Set([
-  "start_task_thread",
-  "message_task_thread",
-  "get_session_transcript",
-]);
+const THREAD_TOOLS: ReadonlySet<string> = new Set(["start_task_thread", "message_task_thread"]);
 
 /** A call as Cortex runs it (`CallToolParams`), before the agent's name is added. */
 interface Prepared {
@@ -275,14 +271,11 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
   };
 
   /**
-   * The refusal for a call Cortex answers only for its own page and Sail's runs, or not at all; null for any other.
+   * The refusal for a call Cortex answers only for its own page and Sail's runs; null for any other.
    * Cortex's own refusal would say a runner is needed, to an agent on one.
    */
   const refusedHere = (name: string): string | null => {
     if (!THREAD_TOOLS.has(name)) return null;
-    if (name === "get_session_transcript") {
-      return `CONFLICT: ${name} isn't available: ${cortex.board.name} can't read session transcripts yet.`;
-    }
     return (
       `CONFLICT: ${name} isn't available to an agent on ${machine()}: ${cortex.board.name} starts and messages T3 Code ` +
       "threads from the task's panel and in Sail's runs. Ask the user to do it there."

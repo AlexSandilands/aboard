@@ -378,7 +378,8 @@ polls.
   waiting, running or failed) and its version. It opens to a callout for a machine that isn't connected (or, the first
   day, what it can do so far), then the machine it may replace, Note, Tasks at once (or, with several boards, the
   boards table), Version, Projects (each project's folder there, with Set up: [projects on a
-  machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, and Name and prefix with Remove.
+  machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, **Share session history**
+  ([transcripts](#sessions-usage-and-transcripts)), and Name and prefix with Remove.
   Settings › Projects › General has the same row per machine, **Folder on <machine>**.
 - **A row opens by itself** when the machine needs the user: unreachable, needs updating, a login missing or an update
   that failed. Once the user opens or closes a row, that choice holds until the page is left.
@@ -1814,6 +1815,17 @@ the same: `ref.machine` on the thread, its status read the same way. Usage rows 
 `session_usage.machine_id` ([token usage](token-usage.md#on-a-connected-machine)). A transcript can still be read after
 the task is taken back, for as long as the machine is connected.
 
+`get_session_transcript` goes to Cortex from whichever machine the agent is on, so an agent on one machine reads a
+session that ran on another; Cortex asks the machine the session ran on (`sessionTranscript` and
+`readSessionTranscript` are `PARTLY` in `CLOUD_STANDS`, `remoteWork.transcript`). A link that names no machine can't
+be read: Cortex has no sessions of its own. **Share session history**, a switch on each machine's row under Fleet, on
+by default, lets the owner keep a machine's sessions to itself. It is the machine's for every board
+(`machines.share_sessions` in the server's database, `Machine.shareSessions`, set with `PATCH /api/fleet/:id`), and
+Cortex sends it to the machine with its settings (`shareSessions` in `PUT /fleet/settings`), which keeps its own copy
+(`runner_state`, so it holds across a restart). Off, both refuse, with "<machine> doesn't share its session history":
+Cortex before it asks, and the machine when asked, as whoever runs Cortex may not be the machine's owner. The
+machine's refusal carries `details: { sessions: "not-shared" }`, so Cortex says it with its own name for the machine.
+
 #### Images
 
 A task's pasted images are Cortex's. An agent on the machine gets them by asking: `get_task` names each
@@ -2046,8 +2058,9 @@ way:
   thread goes as the new task's `t3Thread`, and Cortex records it as on the calling machine, as on `link`.
 - The tools and fields Cortex offers are offered here too: `draft_automation` and `get_automation`, and `cameFrom` on
   the creating tools.
-- Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`,
-  `get_session_transcript`), which Cortex's MCP refuses to every agent (`refusedHere`). `start_review` goes on: Cortex
+- Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`), which Cortex's
+  MCP refuses to every agent (`refusedHere`). `get_session_transcript` goes on: Cortex reads the session on the machine
+  it ran on ([sessions, usage and transcripts](#sessions-usage-and-transcripts)). `start_review` goes on: Cortex
   opens rounds for a task that runs on a machine.
 - A task the agent creates is Cortex's from the start, with Cortex's number.
 - While the machine works for no Cortex, or Cortex can't be reached, the call answers `UNAVAILABLE` with Cortex's

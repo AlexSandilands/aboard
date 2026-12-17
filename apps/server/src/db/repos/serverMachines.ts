@@ -111,6 +111,15 @@ export function createServerMachinesRepo(sql: Sql) {
       );
     },
 
+    /** Share session history; on for a machine that isn't on the list. */
+    sharesSessions(machineId: string): boolean {
+      const row = sql.get<{ v: number }>("SELECT share_sessions AS v FROM machines WHERE id = ?", machineId);
+      return row ? row.v === 1 : true;
+    },
+    setSharesSessions(machineId: string, on: boolean): void {
+      sql.run("UPDATE machines SET share_sessions = ? WHERE id = ?", on ? 1 : 0, machineId);
+    },
+
     /** The limits of the machine for all boards together; null while it has none. */
     sailLimits(machineId: string): SailLimits | null {
       const row = sql.get<{ v: string | null }>("SELECT sail_limits_json AS v FROM machines WHERE id = ?", machineId);

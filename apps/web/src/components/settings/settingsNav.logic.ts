@@ -206,6 +206,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "server",
         "another computer",
         "join code",
+        "session history",
+        "transcripts",
       ]),
       section("integrations.devices", "Devices", [
         "browsers",
