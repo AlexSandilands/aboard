@@ -112,15 +112,17 @@ how it runs as an automation: [sail.md](sail.md#automations).
   `improveMachineOf` and `namedWorkMachine`), where it waits, unrecorded, while that machine can't take it; it never
   goes to another. Its prompt names the machine and the opted-in automations it ran there, and its handover is that
   machine's (`lastHandover(…, sentTo)`).
-- **It reads that machine's runs only.** The run's tools are served by Cortex (`mcp/sentRunTools.ts`,
+- **It reads that machine's Sail runs and sessions only.** The run's tools are served by Cortex (`mcp/sentRunTools.ts`,
   `improveRunTools`), with the board slice's `machineId` set (`ToolContext.onlyMachine`): `board_logbook` lists only
   the Sail runs that worked on that machine, its PR review rounds and the usage it reported, and none of the inbox's
   stalls, which don't say where they happened (`logbook.between(…, machineId)`). `get_task`, `list_tasks`,
   `board_overview` and `epic_overview` leave other machines' Sail runs out of the Logbook (a `sail_run` entry names
   its run by `runId`) and out of the needs-attention flags, which fall back to the latest flagged run on its own
   machine (`machineScoped` in `mcp/shared.ts`). `get_session_transcript` reads only the task's sessions that ran
-  there, refusing the others with NOT_FOUND. Each machine reviews its own, so one machine's run never sees what
-  another did.
+  there, refusing the others with NOT_FOUND. That is the whole limit: what isn't a Sail run, its flag, the usage in
+  the logbook, a stall or a transcript, it reads as any reader of the board does. Notes and finished tasks in
+  `board_logbook`, local review rounds, a task's usage line across every machine in `get_task`, its last note, its
+  `request_attention` flags and other machines' session links all still show.
 - **The skill is in the prompt.** The built-in skill text (`BUILTIN_IMPROVE_SKILL_BODY`, `contracts/improveSkill.ts`)
   goes into `improvePrompt`, so there is no file to install and no way to run without it. This replaced the shipped
   "Improve prompts and skills" example (#134), which an agent could only follow if the user had imported it with its

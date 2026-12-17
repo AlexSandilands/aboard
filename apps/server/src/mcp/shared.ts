@@ -53,10 +53,11 @@ export interface ToolContext {
    */
   passedOn?: PassedOnCall;
   /**
-   * A run that may read only one machine's runs and sessions (by its id on the board): board_logbook lists only the
-   * Sail runs on it and its usage, get_task, list_tasks, board_overview and epic_overview leave other machines' Sail
-   * runs out of Logbooks and needs-attention flags (`machineScoped`), and get_session_transcript reads only sessions
-   * that ran there (`BoardSlice.machineId`).
+   * A run held to one machine's Sail runs and sessions (by its id on the board): board_logbook lists only the Sail runs
+   * on it, its PR review rounds and its usage, and no stalls; get_task, list_tasks, board_overview and epic_overview
+   * leave other machines' Sail runs out of Logbooks and needs-attention flags (`machineScoped`); and
+   * get_session_transcript reads only sessions that ran there (`BoardSlice.machineId`). Nothing else is limited: notes,
+   * finished tasks, local review rounds, a task's usage line, attention requests and session links still show.
    */
   onlyMachine?: string;
 }
