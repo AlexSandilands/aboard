@@ -85,13 +85,14 @@ export function createActivityReports(deps: {
   const readOne = async (machineId: string, projectId: string): Promise<void> => {
     const s = deps.services();
     try {
+      const asked = s.activity.readArgs(machineId, projectId);
       const raw = await deps.work.taskless(
         machineId,
         { scope: "project", projectId, ...folderTarget(s.projects.get(projectId), machineId) },
         ACTIVITY_READ_OPERATION,
-        s.activity.readArgs(machineId, projectId),
+        asked,
       );
-      s.activity.store(machineId, projectId, ActivityReport.parse(raw));
+      s.activity.store(machineId, projectId, ActivityReport.parse(raw), asked);
       failedAt.delete(key(machineId, projectId));
     } catch (error) {
       failedAt.set(key(machineId, projectId), now());

@@ -206,7 +206,9 @@ whose runner reads them into its own `session_usage`. Two paths bring those rows
 - **Sail runs and reviews** bring their usage back with the job's result: each model's tokens
   (`MachineRunUsage.usage`, `RunnerResult.usage`) beside the reported cost. Cortex stores them as the run's
   `run_output` rows with `recordRun` (`keepUsage` in `fleet/remoteWork.ts`; reviews in `reviewFallbacks.ts`), so the
-  figures show as soon as the run ends.
+  figures show as soon as the run ends. A run's result marks it `fromMachine`: no files on Cortex are looked for, and
+  nothing is stored when that machine's activity report has brought the session already
+  (`sessionUsage.reportedByMachine`), as it can when the result lands late (a re-attach after a restart).
 - **Activity reports** (`activity.read`, [stats.md](stats.md#commits) has the schedule) list the sessions and T3
   threads the machine's own links name (a link whose `ref.machine` is that machine) for each project. The machine reads
   them with the readers above and sends back the whole rows of each one that changed since the last report, never a

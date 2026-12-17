@@ -139,6 +139,48 @@ describe("activity.read: commits", () => {
     expect(hashes(await madeInTest(checkout))).toEqual([one, two, three].sort());
   });
 
+  it("drops a squash merged here of a branch that renamed a file", async () => {
+    const { checkout } = fixture;
+    // Renames followed, as git does by default, and a diff algorithm of the user's own: the guard pins its own.
+    git(checkout, "config", "diff.renames", "copies");
+    git(checkout, "config", "diff.algorithm", "histogram");
+    writeFileSync(join(checkout, "notes.txt"), Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n") + "\n");
+    git(checkout, "add", "notes.txt");
+    git(checkout, "commit", "--quiet", "-m", "Notes");
+    git(checkout, "checkout", "--quiet", "-b", "tidy");
+    git(checkout, "mv", "notes.txt", "NOTES.md");
+    git(checkout, "commit", "--quiet", "-m", "Rename the notes");
+    const one = git(checkout, "rev-parse", "HEAD");
+    const two = commit(checkout, "extra.txt", "x\n", "Add extra");
+    git(checkout, "checkout", "--quiet", "main");
+    git(checkout, "merge", "--quiet", "--squash", "tidy");
+    git(checkout, "commit", "--quiet", "-m", "Tidy up");
+    const counted = hashes(await madeInTest(checkout));
+    expect(counted).toEqual(expect.arrayContaining([one, two]));
+    expect(counted).toHaveLength(3);
+  });
+
+  it("names no replaced commit for an amend after a pull or on a new branch", async () => {
+    const { checkout } = fixture;
+    const other = otherClone();
+    const theirs = commit(other, "o.txt", "o\n", "Theirs");
+    git(other, "push", "--quiet", "origin", "main");
+    git(checkout, "pull", "--quiet", "--ff-only", "origin", "main");
+    // An amend of the commit pulled in: not one made here.
+    writeFileSync(join(checkout, "o.txt"), "o, mine\n");
+    git(checkout, "commit", "--quiet", "-a", "--amend", "-m", "Theirs, amended");
+    const afterPull = git(checkout, "rev-parse", "HEAD");
+    // An amend on a branch just made from main: main's commit isn't this branch's to replace.
+    git(checkout, "checkout", "--quiet", "-b", "side");
+    writeFileSync(join(checkout, "o.txt"), "o, side\n");
+    git(checkout, "commit", "--quiet", "-a", "--amend", "-m", "Side");
+    const afterBranch = git(checkout, "rev-parse", "HEAD");
+    const commits = await madeInTest(checkout);
+    expect(theirs).not.toBe(afterPull);
+    expect(commits.find((c) => c.hash === afterPull)?.replaces).toBeNull();
+    expect(commits.find((c) => c.hash === afterBranch)?.replaces).toBeNull();
+  });
+
   it("works in a repository with no remote", async () => {
     const dir = mkdtempSync(join(fixture.root, "plain-"));
     git(dir, "init", "--quiet", "-b", "main");

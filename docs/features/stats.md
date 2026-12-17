@@ -114,10 +114,15 @@ project with no repository (a folder on a machine) has commits too. Each commit 
 - **A rebase or a pick** has a new hash but the same `git patch-id --stable`, and the series counts each patch once per
   project, at the earliest author time among its commits; a patch first written before the period isn't counted
   again in it. A rebase isn't a commit entry anyway, so its new hashes are never reported.
-- **An amend** reports the commit it replaced (`replaces`: the reflog's entry before it), whose row goes.
+- **An amend** reports the commit it replaced (`replaces`: the reflog's entry before it, only when that entry was
+  itself made there on that branch), whose row goes, and only if the same machine stored it. After a pull, a new
+  branch or a rebase the entry before is a commit made elsewhere or never reported, so the amend replaces nothing; an
+  amend straight after a rebase counts beside the original.
 - **A local `git merge --squash`** is dropped on the machine: a commit on the default branch whose subject starts
   "Squashed commit of the following", or whose patch id equals the combined diff (`git diff-tree -p first^ last`) of
-  the commits made on another local branch (the 300 most recently committed on).
+  the commits made on another local branch (the 300 most recently committed on). Both diffs are made with the same
+  pinned options (`--no-renames --diff-algorithm=myers`, default prefixes), since porcelain `git log -p` follows the
+  user's `diff.*` config and plumbing doesn't: a branch that renamed a file would otherwise never match its squash.
 
 **Reading it.** The task-less operation `activity.read` (`ACTIVITY_READ_OPERATION` in
 `packages/contracts/src/activity.ts`, scope `project`, behind the `activityReports` capability;
@@ -129,7 +134,16 @@ project with no repository (a folder on a machine) has commits too. Each commit 
   (`linkBranches`), the branch a task carried on with, and each Sail run's `sail/<number>-<run>` branch. A commit on
   one of them carries its `taskId`.
 - `sessions` and `threads`: the sessions and T3 Code threads linked to the project's tasks that ran on that machine,
-  whose usage comes back with it ([token usage](token-usage.md#on-a-connected-machine)).
+  whose usage comes back with it ([token usage](token-usage.md#on-a-connected-machine)), newest links first, at most
+  5,000 of each. A branch name longer than the operation takes (250 characters) is left out, so one odd name never
+  stops the project being read.
+
+**Storing it.** A machine may not be the owner's, so Cortex holds the answer to what it asked (`activity.store` with
+the arguments it sent): a commit's task is the one `branches` names for its branch, never the machine's; usage counts
+only for a session or thread it asked about, under the task it asked for, and only that session's rows (a thread's,
+its own and the sessions behind it that the board doesn't place on another machine: linked there or with no machine,
+or another machine's Sail run's, `sessionsElsewhere`). The report's arrays are bounded (`ACTIVITY_COMMITS_MAX`,
+`ACTIVITY_LINKS_MAX`, `ACTIVITY_ROWS_MAX`).
 
 **When.** Cortex reads (`integrations/fleet/activityReports.ts`) each connected machine that says `tasklessJobs` and
 `activityReports`, for each project it reported a ready checkout of or that is keyed by its folder:

@@ -165,7 +165,7 @@ describe("the board running a project's checks", () => {
     const { project, generator, checks } = setup();
     project.checklist = withLastVerify(null, {
       at: "2026-01-05T12:00:00.000Z",
-      machine: { id: "m", name: "engine" },
+      machine: { machineId: "m", name: "engine" },
       branch: "feat/x",
       pr: 7,
       run: { declared: false },

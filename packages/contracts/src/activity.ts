@@ -12,6 +12,13 @@ export const ACTIVITY_READ_INTERVAL_MS = 60 * 60_000;
 /** Opening Stats reads again a machine and project whose last read is older than this. */
 export const ACTIVITY_STALE_MS = 15 * 60_000;
 
+/** The most sessions, and the most threads, one read asks about (and a thread's sessions it answers). */
+export const ACTIVITY_LINKS_MAX = 5000;
+/** The most commits one read answers: a first read goes back as far as the reflogs do. */
+export const ACTIVITY_COMMITS_MAX = 50_000;
+/** The most rows one session's usage has: a file, a local day and a model each. */
+export const ACTIVITY_ROWS_MAX = 20_000;
+
 /** A session Cortex knows ran on the machine, by the link a task has to it. */
 export const ActivitySession = z.object({
   harness: AgentHarness,
@@ -40,8 +47,8 @@ export const ACTIVITY_READ_OPERATION = defineMachineOperation({
     since: z.iso.datetime().nullable(),
     /** The board's branch names in the project, each with the task it is for. */
     branches: z.record(z.string().min(1).max(250), z.string().min(1)).default({}),
-    sessions: z.array(ActivitySession).max(5000).default([]),
-    threads: z.array(ActivityThread).max(5000).default([]),
+    sessions: z.array(ActivitySession).max(ACTIVITY_LINKS_MAX).default([]),
+    threads: z.array(ActivityThread).max(ACTIVITY_LINKS_MAX).default([]),
   }),
   timeoutMs: 5 * 60_000,
 });
@@ -88,15 +95,19 @@ export const ActivityUsage = z.object({
   /** A session, or a thread's own turns and the sessions behind it. */
   harness: UsageHarness,
   sessionId: z.string().min(1),
-  rows: z.array(ActivityUsageRow),
+  rows: z.array(ActivityUsageRow).max(ACTIVITY_ROWS_MAX),
   /** A thread's: the provider sessions behind it, as the machine found them. */
-  behind: z.array(z.object({ harness: UsageHarness, sessionId: z.string().min(1) })).default([]),
+  behind: z
+    .array(z.object({ harness: UsageHarness, sessionId: z.string().min(1) }))
+    .max(ACTIVITY_LINKS_MAX)
+    .default([]),
 });
 export type ActivityUsage = z.infer<typeof ActivityUsage>;
 
 export const ActivityReport = z.object({
-  commits: z.array(ActivityCommit),
-  usage: z.array(ActivityUsage),
+  commits: z.array(ActivityCommit).max(ACTIVITY_COMMITS_MAX),
+  /** At most one per session and thread asked about. */
+  usage: z.array(ActivityUsage).max(2 * ACTIVITY_LINKS_MAX),
   /** The machine's time the read started at: the next read's `since`. */
   readTo: z.iso.datetime(),
 });

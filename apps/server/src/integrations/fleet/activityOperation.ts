@@ -21,6 +21,21 @@ import { defineOperation, type MachineOperation } from "./operations.ts";
 /** Reflog entries that mean a commit was made here; anything else (a pull, a merge, a rebase, a reset) isn't one. */
 const MADE_HERE = /^(commit|commit \(amend\)|commit \(initial\)|cherry-pick): /;
 
+/**
+ * The diff options both sides of the squash guard pin, so a commit's patch and a branch's combined diff are made the
+ * same way whatever the user's config says: porcelain `git log -p` follows `diff.renames`, `diff.algorithm` and
+ * `diff.noprefix`, and plumbing `git diff-tree` doesn't.
+ */
+const SAME_DIFF = [
+  "--no-color",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-renames",
+  "--diff-algorithm=myers",
+  "--src-prefix=a/",
+  "--dst-prefix=b/",
+];
+
 /** The most branches a squash is compared with: the ones most recently committed on. */
 const SQUASH_BRANCHES_MAX = 300;
 
@@ -103,16 +118,7 @@ async function patchIds(cwd: string, hashes: readonly string[], signal: AbortSig
   const result = await gitPipe(
     cwd,
     {
-      args: [
-        "log",
-        "--stdin",
-        "--no-walk=unsorted",
-        "-p",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--format=commit %H",
-      ],
+      args: ["log", "--stdin", "--no-walk=unsorted", "-p", ...SAME_DIFF, "--format=commit %H"],
       stdin: `${hashes.join("\n")}\n`,
     },
     ["patch-id", "--stable"],
@@ -131,7 +137,7 @@ async function patchIds(cwd: string, hashes: readonly string[], signal: AbortSig
 async function combinedPatchId(cwd: string, from: string, to: string, signal: AbortSignal): Promise<string | null> {
   const result = await gitPipe(
     cwd,
-    { args: ["diff-tree", "-p", "--no-color", "--no-ext-diff", "--no-textconv", `${from}^`, to] },
+    { args: ["diff-tree", "-p", ...SAME_DIFF, `${from}^`, to] },
     ["patch-id", "--stable"],
     signal,
   );
@@ -166,8 +172,12 @@ export async function readCommits(input: {
     const made: Made[] = [];
     entries.forEach((entry, i) => {
       if (!MADE_HERE.test(entry.action)) return;
-      // The entry before an amend (the next one here, newest first) is the commit it took the place of.
-      const replaces = entry.action.startsWith("commit (amend)") ? (entries[i + 1]?.hash ?? null) : null;
+      // The entry before an amend (the next one here, newest first) is the commit it took the place of, when that was
+      // made here on this branch too. After a pull, a new branch or a rebase it is a commit this read never counted
+      // here (another machine's, another branch's, a rebased copy), which isn't the amend's to take away.
+      const before = entries[i + 1];
+      const replaces =
+        entry.action.startsWith("commit (amend)") && before && MADE_HERE.test(before.action) ? before.hash : null;
       made.push({ entry, branch, replaces });
     });
     if (made.length > 0) madeOf.set(branch, made.reverse());
