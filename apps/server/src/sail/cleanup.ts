@@ -6,7 +6,7 @@ import { track } from "../integrations/loopMonitor.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { SailRun } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
-import { SAIL_BRANCH_PREFIXES, deleteRunBranch, mergedHeadsOf, removeWorktree, tipInMerged } from "./worktrees.ts";
+import { SAIL_BRANCH_PREFIXES, deleteRunBranch, removeWorktree } from "./worktrees.ts";
 
 export const WORKTREE_CLEANUP_INTERVAL_MS = 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
@@ -19,15 +19,15 @@ export interface WorktreeCleanup {
 }
 
 /**
- * Removes the worktrees of finished headless runs once the task's PR has merged, or once the run is older than the
- * engine's retention. A worktree with uncommitted changes is kept and logged once; removing it is the user's call.
+ * Removes the worktrees of finished headless runs once the run is older than the engine's retention. A worktree with
+ * uncommitted changes is kept and logged once; removing it is the user's call. One whose work is in a merged PR goes
+ * sooner, when Cortex tells the machine (runnerRelease's clean): a runner keeps no tasks, so it can't see the merge.
  * A run that did nothing there (skipped, or a second run of its automation on the task while another was going)
  * loses a worktree with no changes and no commits at once, with its branch: nobody will carry on from it. Any other
  * run's keeps it until then, so its session can still be resumed in it.
  *
- * A branch goes with its worktree: by force when its tip is in what the task's PR merged (squashed, so git can't see
- * it), else only when nothing unpushed would be lost (deleteRunBranch). A due run whose worktree is already gone has
- * its leftover branch deleted the same way, found through the run record, never by name alone.
+ * A branch goes with its worktree only when nothing unpushed would be lost (deleteRunBranch). A due run whose worktree
+ * is already gone has its leftover branch deleted the same way, found through the run record, never by name alone.
  */
 export function createWorktreeCleanup(deps: {
   services: () => Services;
@@ -42,16 +42,6 @@ export function createWorktreeCleanup(deps: {
   const reported = new Set<string>();
   let sweeping: Promise<void> | null = null;
   let timer: NodeJS.Timeout | null = null;
-
-  const mergedHeads = (s: Services, taskId: string | null): string[] | null => {
-    if (!taskId) return null;
-    try {
-      const links = s.tasks.summary(taskId).links;
-      return links.some((l) => l.kind === "pr" && l.snapshot?.state === "merged") ? mergedHeadsOf(links) : null;
-    } catch {
-      return null;
-    }
-  };
 
   /** The checkout the run worked from: kept on the run, else its project's folder for runs from before that was. */
   const checkoutOf = (s: Services, run: SailRun): string | null => {
@@ -103,13 +93,10 @@ export function createWorktreeCleanup(deps: {
         if (checkout) leftovers.set(checkout, [...(leftovers.get(checkout) ?? []), run]);
         continue;
       }
-      const heads = mergedHeads(s, run.taskId);
-      const due = isOld(run, retentionMs) || heads !== null;
+      const due = isOld(run, retentionMs);
       if (!due && run.status !== "skipped" && !overlapped(s, run)) continue;
       try {
-        // Force only for a tip that is in what merged: a task reopened after its merge keeps later unpushed commits.
-        const mergedBranch = heads !== null && (await tipInMerged(runGit, path, "HEAD", heads));
-        const outcome = await removeWorktree(runGit, path, { onlyEmpty: !due, mergedBranch });
+        const outcome = await removeWorktree(runGit, path, { onlyEmpty: !due });
         if (outcome === "dirty" && !reported.has(path)) {
           reported.add(path);
           log.warn(`[sail] kept the worktree ${path}: it has uncommitted changes`);
@@ -153,12 +140,8 @@ export function createWorktreeCleanup(deps: {
       const name = basename(run.worktreePath!);
       const branch = SAIL_BRANCH_PREFIXES.map((prefix) => `${prefix}${name}`).find((b) => existing.has(b));
       if (!name.endsWith(`-${run.id.slice(0, 8)}`) || !branch) continue;
-      const heads = mergedHeads(s, run.taskId);
-      if (heads === null && !isOld(run, retentionMs)) continue;
-      const deleted =
-        heads !== null && (await tipInMerged(runGit, checkout, `refs/heads/${branch}`, heads))
-          ? (await runGit(["branch", "-D", branch], checkout)).code === 0
-          : await deleteRunBranch(runGit, checkout, branch);
+      if (!isOld(run, retentionMs)) continue;
+      const deleted = await deleteRunBranch(runGit, checkout, branch);
       if (deleted) logInfo(log, "sail", `deleted the branch ${branch}: its run's worktree is gone`);
     }
   };

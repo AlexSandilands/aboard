@@ -242,7 +242,11 @@ function serveRunner(
         // How busy it is and the tasks it can start, for a board's pick on Any machine (ADR 0039).
         load: createLoadMeter(() =>
           freeSlotsOnMachine(
-            stores.contexts().map((store) => ({ boardId: store.runner?.boardId ?? null, services: store.services })),
+            stores.contexts().map((store) => ({
+              boardId: store.runner?.boardId ?? null,
+              services: store.services,
+              seen: store.integrations.runnerHost.seenAgents,
+            })),
             new Date(),
           ),
         ),

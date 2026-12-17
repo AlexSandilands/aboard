@@ -107,11 +107,17 @@ export function createRunnerRelease(deps: {
   };
 
   /** Removes the task's worktrees that hold nothing to lose; returns the ones kept. */
-  const cleanUp = async (paths: readonly string[], mergedHeads: readonly string[]): Promise<KeptWorktree[]> => {
+  const cleanUp = async (
+    paths: readonly string[],
+    mergedHeads: readonly string[],
+    onlyMerged: boolean,
+  ): Promise<KeptWorktree[]> => {
     const kept: KeptWorktree[] = [];
     for (const path of paths) {
       try {
         const merged = await tipInMerged(deps.runGit, path, "HEAD", mergedHeads);
+        // Not what a merged PR ended at, on a task still open: it may be another PR's, so it stays, and isn't news.
+        if (onlyMerged && !merged) continue;
         const outcome = await removeWorktree(deps.runGit, path, {
           // Commits on no branch of `origin` are kept, unless they are what a merged PR ended at.
           onlyEmpty: !merged,
@@ -215,7 +221,7 @@ export function createRunnerRelease(deps: {
       });
     },
 
-    async clean({ carried, mergedHeads, worktrees }) {
+    async clean({ carried, mergedHeads, worktrees, onlyMerged }) {
       const s = deps.services();
       // Only its id and links are read, so a project with no folder here is cleaned all the same: refusing would keep
       // a finished task on this machine for good.
@@ -225,7 +231,7 @@ export function createRunnerRelease(deps: {
         throw new AppError("CONFLICT", `${machine} is still running a job for ${taskLabel(task)}`);
       }
       return {
-        kept: await cleanUp(worktreesOf(s, task, false, worktrees), mergedHeads),
+        kept: await cleanUp(worktreesOf(s, task, false, worktrees), mergedHeads, onlyMerged),
       };
     },
   };

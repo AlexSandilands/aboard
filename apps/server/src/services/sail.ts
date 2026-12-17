@@ -434,8 +434,11 @@ const RUN_LIMIT = 50;
 /** Why a hand delete leaves this run alone, if it does (see `SailService.deleteRuns`). */
 function keptReason(run: RunDeleteFacts, now: number): SailKeptReason | null {
   if (SAIL_ACTIVE_STATUSES.includes(run.status)) return "active";
-  // The worktree cleanup finds a run's worktree through its row, so the row stays while the folder does.
-  if (run.worktreePath && existsSync(run.worktreePath)) return "worktree";
+  // The worktree cleanup finds a run's worktree through its row, so the row stays while the folder does. A machine's
+  // worktree is on that machine, not here: the row is what Cortex sends it to clean up once it lets the task go.
+  if (run.worktreePath && run.machineId) {
+    if (run.heldTask) return "machine_worktree";
+  } else if (run.worktreePath && existsSync(run.worktreePath)) return "worktree";
   if (run.openTask) return "open_task";
   // These key their runs by the task's own state, so a deleted run lets them act on it again: Auto-archive on a task
   // someone unarchived, a custom trigger that still holds. (Other automations' keys follow a PR head, a slot or a

@@ -53,8 +53,8 @@ describe("orchestrating an epic over MCP", () => {
     expect(epic.isError).toBe(false);
     expect(epic.text).toContain("Orchestrate prompt for #1. Pass it on as it is:");
     expect(epic.text).toContain(`epic_overview("${epicId}")`);
-    // A Cortex serves its web app itself, so the link points at the server's own port.
-    expect(epic.text).toContain(`Board: http://127.0.0.1:4317/?task=${epicId}`);
+    // The harness has no built web app, as under `pnpm dev`, so the link points at Vite's port.
+    expect(epic.text).toContain(`Board: http://127.0.0.1:5317/?task=${epicId}`);
 
     expect((await call(agent, "get_handoff_prompt", { task: "#2" })).text).toContain(`Let's work on #2 "Address form"`);
     expect((await call(agent, "get_handoff_prompt", { task: "#3" })).text).toContain(`Let's plan #3 "Payment form"`);

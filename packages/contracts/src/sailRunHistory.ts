@@ -56,12 +56,22 @@ export const SailRunPage = z.object({
 export type SailRunPage = z.infer<typeof SailRunPage>;
 
 /** Why a run survived a delete, the first that applies in this order. */
-export const SailKeptReason = z.enum(["active", "worktree", "open_task", "task_key", "latest_answer", "recent"]);
+export const SailKeptReason = z.enum([
+  "active",
+  "worktree",
+  "machine_worktree",
+  "open_task",
+  "task_key",
+  "latest_answer",
+  "recent",
+]);
 export type SailKeptReason = z.infer<typeof SailKeptReason>;
 
 export const KEPT_REASON_TEXT: Record<SailKeptReason, string> = {
   active: "still queued or running",
   worktree: "its worktree is still on disk",
+  machine_worktree:
+    "its worktree is on a machine that still holds its task or hasn't yet been told to let it go, which cleans it up then",
   open_task: "on a task that isn't done (its counts and dedupe keys are still read)",
   task_key: "a custom or Auto-archive run on a task, whose dedupe key stops it acting on the task again",
   latest_answer: "the latest answer of a scheduled agent, which its next run is handed",

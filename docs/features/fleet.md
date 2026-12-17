@@ -295,7 +295,15 @@ project as the machine finds its folder), since the machine keeps no copy
   "version": "1.4.2",
   "protocolVersion": 2,
   "role": "runner",
-  "capabilities": ["status", "update", "runs", "t3", "sessions", "checkouts", "…"],
+  "capabilities": [
+    "status",
+    "update",
+    "runs",
+    "t3",
+    "sessions",
+    "checkouts",
+    "…"
+  ],
   "paired": true,
   "updatesWithApp": false
 }
@@ -601,7 +609,11 @@ While a machine is connected Cortex reads `GET /fleet/status` on every check and
   "runsInFlight": 0,
   "logins": [
     { "name": "claude", "state": "ok", "detail": null },
-    { "name": "codex", "state": "missing", "detail": "`codex` isn't on the runner's PATH." },
+    {
+      "name": "codex",
+      "state": "missing",
+      "detail": "`codex` isn't on the runner's PATH."
+    },
     { "name": "gh", "state": "ok", "detail": null },
     {
       "name": "git",
@@ -632,11 +644,24 @@ While a machine is connected Cortex reads `GET /fleet/status` on every check and
       "detail": "CLI sessions run in tmux there, so they keep going when the terminal closes.",
       "fix": { "command": "sudo pacman -S tmux", "where": "machine" }
     },
-    { "id": "cli:claude-code", "group": "cli", "state": "ok", "detail": null, "fix": null }
+    {
+      "id": "cli:claude-code",
+      "group": "cli",
+      "state": "ok",
+      "detail": null,
+      "fix": null
+    }
   ],
   "sudo": "asks",
   "timeZone": "Europe/London",
-  "checkouts": [{ "projectId": "<the board's id>", "title": "aboard", "path": "~/Projects/aboard", "state": "ready" }]
+  "checkouts": [
+    {
+      "projectId": "<the board's id>",
+      "title": "aboard",
+      "path": "~/Projects/aboard",
+      "state": "ready"
+    }
+  ]
 }
 ```
 
@@ -1148,8 +1173,11 @@ task goes, instead of the user naming one
 - **What a machine reports.** Its heartbeat carries `load` (`MachineLoad`): processor busy and count, free and total
   memory, read by `runner/load.ts`, and each board's store's free slots (`byBoard`): how many more agents that store
   could start now by its own limits, quiet hours, caps and pause, less its agents at work, T3 threads and terminal
-  sessions whose run ended included (`workingAgents`), within its turn of the machine's limit (`freeSlotsOnMachine` in
-  `runner/share.ts`). They are keyed by board id, and `FIRST_STORE` for the store at the machine's own address. Each
+  sessions whose run ended included (`runnerWorkingAgents`, from its own runs and what it last read of their threads and
+  sessions, a reading counting for ten minutes: Cortex asks again on every pass while it holds the task), within its turn of the machine's limit (`freeSlotsOnMachine` in `runner/share.ts`). Having no tasks, it
+  can't tell a Done task's thread that still works from an open one's, so it counts both: that thread still uses the
+  machine. Cortex's own room (`machineWorkingAgents`) frees a Done task's slot, so the two can differ by such threads
+  until they stop. They are keyed by board id, and `FIRST_STORE` for the store at the machine's own address. Each
   board keeps only its own store's (`ownReading`, by `addressOn`); with no store of the board there yet, it has none,
   and Cortex's room decides. Cortex keeps the last reading in memory with when it arrived, by its own clock
   (`integrations.fleet.reading`).
@@ -1227,6 +1255,17 @@ A finished task a machine holds is let go by itself, so it doesn't sit held for 
 - **What it says.** The Logbook says "devbox handed this back: done", with ". Kept 1 worktree there with work not
   pushed: <path>" when it kept any. Where the task runs next is left alone: a reopened task starts where it, or its
   project, is set to.
+
+### A merged PR on a task still on its machine
+
+A Review task goes to Done once its PRs are finished, and is handed back then. One that stays open with a merged PR (In
+Progress, or with another PR still open) would keep its merged worktree until the retention: the machine's own sweep
+can't see the merge, having no copy of the task. So the same pass, for each held task that isn't finished, has merged
+PRs and nothing still working on it, sends the machine the same `POST /fleet/tasks/:id/clean` (`cleanMerged`), without
+dropping the hold, and with `onlyMerged`: the machine removes only the worktrees whose tip is in what merged, and leaves
+every other one alone, even one with nothing to lose, since it may be another open PR's that an idle agent comes back
+to. It is
+sent once per machine and set of merged heads; a refusal is asked again by a later pass. Only the server log says so.
 
 ### Archiving, deleting and moving a held task
 
@@ -1613,7 +1652,7 @@ checks (#228), the board reviewer's run for a task's review round. It goes as a 
   the scopes it runs in, a zod schema of its arguments, its longest run) is shared: Cortex checks the arguments before
   sending, the runner again before running. A feature that needs one adds its spec and what it does.
 - **Where it runs.** `{scope: "machine"}` runs in the home folder of the user the runner runs as. `{scope:
-  "project", projectId}` (the board's id) runs in the project's folder on the machine
+"project", projectId}` (the board's id) runs in the project's folder on the machine
   ([projects on a machine](#projects-on-a-machine)); a project it has no folder for is refused with a CONFLICT saying
   so.
 - **Timeout and cancel.** Each job runs for at most the shorter of what Cortex asks and its spec's time (an hour
@@ -1758,8 +1797,9 @@ have reached the machine (`GET /api/sail/fleet`). Cortex holds its runs to them 
 state (null until it has answered since Cortex started); the Sail page's status line and the header's Resume button
 name such machines.
 
-**Worktrees** of the runs on a machine are cleaned up as on any server (`sail/cleanup.ts`), and those of a finished
-task when it is [handed back](#handing-a-finished-task-back). A run's Sail branch goes with its worktree: by force
+**Worktrees** of the runs on a machine are cleaned up after the retention (`sail/cleanup.ts`), those of a finished
+task when it is [handed back](#handing-a-finished-task-back), and those in a merged PR of a task still there
+[when it merges](#a-merged-pr-on-a-task-still-on-its-machine). A run's Sail branch goes with its worktree: by force
 (`git branch -D`) when it has no commits of its own, none on any branch of origin (`hasOwnCommits`, `deleteRunBranch`
 in `sail/worktrees.ts`), else only once git sees it merged.
 

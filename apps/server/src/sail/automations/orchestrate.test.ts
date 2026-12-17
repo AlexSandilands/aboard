@@ -417,6 +417,18 @@ describe("Orchestrate skipping slots with nothing new", () => {
     expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
   });
 
+  it("asks about a stuck task a machine holds too, since no machine runs Orchestrate of its own", async () => {
+    const { s, machine, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    asOwner(() => s.holds.place(task.id, machine.id, "user"));
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    await pass(24 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
+  });
+
   it("looks first at a task it finds already a day quiet, and asks only after that look", async () => {
     const { s, busyTask, pass, on, agentRuns } = setup();
     const task = busyTask();

@@ -15,7 +15,7 @@ import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
-import { PROXIES, loadProxy, loadSignIn, publicOrigin, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
+import { PROXIES, loadProxy, loadSignIn, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
 
 export type ServerBind = "loopback" | "private" | "public";
 
@@ -107,20 +107,20 @@ export function configWith<C extends Pick<Config, "port">, O extends object>(con
 }
 
 /**
- * Where the user opens the board, without a slash at the end: this server when it serves the built web app, else the Vite dev server. A cloud server
- * is opened at the address its owner signs in at.
+ * Where the user opens the board, without a slash at the end: the address its owner signs in at, when the sign-in has
+ * one (a cloud server); else this server when it serves the built web app, or the Vite dev server when it doesn't
+ * (`pnpm dev`, the sandbox), which is where a local Cortex's pages are then.
  */
 export function boardUrlOf({
   webDist,
   port,
   webPort,
-  role,
   signIn,
   pagePath,
-}: Pick<Config, "port" | "webPort"> & Partial<Pick<Config, "webDist" | "role" | "signIn" | "pagePath">>): string {
+}: Pick<Config, "port" | "webPort"> & Partial<Pick<Config, "webDist" | "signIn" | "pagePath">>): string {
   const basePath = pagePath?.() ?? "";
-  if (signIn) return publicOrigin(signIn, port) + basePath;
-  return `http://127.0.0.1:${role === "cortex" || (webDist && existsSync(webDist)) ? port : webPort}${basePath}`;
+  if (signIn?.origin) return signIn.origin + basePath;
+  return `http://127.0.0.1:${webDist && existsSync(webDist) ? port : webPort}${basePath}`;
 }
 
 /**

@@ -85,21 +85,7 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       if (!opts.running) s.sail.finish(run.id, opts.status ? { status: opts.status } : {});
       return { task, path: wt.path };
     };
-    /** Marks the task's PR merged at `headOid`, as the poller would after a squash merge. */
-    const mergePr = (taskId: string, headOid: string) => {
-      const pr = s.tasks.summary(taskId).links.find((l) => l.kind === "pr")!;
-      s.links.setSnapshot(pr.id, {
-        state: "merged",
-        title: "Change",
-        checks: "passing",
-        reviewDecision: null,
-        mergeable: "mergeable",
-        headRef: "sail/x",
-        headOid,
-        updatedAt: "2026-10-01T10:00:00Z",
-      });
-    };
-    return { s, cleanup, warnings, finishedRun, mergePr, advance: (ms: number) => (clock += ms) };
+    return { s, project, cleanup, warnings, finishedRun, advance: (ms: number) => (clock += ms) };
   }
 
   it("removes at once the empty worktree of a run that went alongside another on its task, or was skipped", async () => {
@@ -139,30 +125,6 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(warnings).toEqual([`[sail] kept the worktree ${dirty.path}: it has uncommitted changes`]);
   });
 
-  it("removes a merged task's worktree and deletes its branch, squash-merged included", async () => {
-    const { s, cleanup, finishedRun, mergePr } = await setup();
-    const open = await finishedRun("open-pr", { pr: true });
-    const merged = await finishedRun("merged-pr", { pr: true });
-    const pr = s.tasks.summary(merged.task.id).links.find((l) => l.kind === "pr")!;
-    s.links.setSnapshot(pr.id, {
-      state: "merged",
-      title: "Change",
-      checks: "passing",
-      reviewDecision: null,
-      mergeable: "mergeable",
-      headRef: "sail/x",
-      updatedAt: "2026-10-01T10:00:00Z",
-    });
-    const squashed = await finishedRun("squashed", { pr: true });
-    mergePr(squashed.task.id, commit(squashed.path, "work.txt"));
-
-    await cleanup.sweep();
-    expect(existsSync(merged.path)).toBe(false);
-    expect(existsSync(open.path)).toBe(true);
-    expect(existsSync(squashed.path)).toBe(false);
-    expect(hasBranch(branchOf(squashed.path))).toBe(false);
-  });
-
   it("leaves worktrees it didn't make alone", async () => {
     const { cleanup, finishedRun, advance } = await setup();
     const t3 = await finishedRun("t3", { runner: "t3" });
@@ -181,59 +143,57 @@ describe("Sail worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   const branchOf = (path: string) => `sail/${basename(path)}`;
   const hasBranch = (branch: string) => git(repo.checkout, "branch", "--list", branch).trim() !== "";
 
-  it("keeps the branch of a merged task that has a later unpushed commit", async () => {
-    const { cleanup, finishedRun, mergePr } = await setup();
-    const run = await finishedRun("reopened", { pr: true });
-    mergePr(run.task.id, commit(run.path, "work.txt"));
-    // The task was reopened after its merge, and the agent went on.
-    commit(run.path, "more.txt");
-
-    await cleanup.sweep();
-    await cleanup.sweep();
-    expect(existsSync(run.path)).toBe(false);
-    expect(hasBranch(branchOf(run.path))).toBe(true);
-  });
-
-  it("deletes a merged run's branch after its worktree folder was deleted by hand", async () => {
-    const { cleanup, finishedRun, mergePr } = await setup();
-    const run = await finishedRun("gone", { pr: true });
-    mergePr(run.task.id, commit(run.path, "work.txt"));
-    rmSync(run.path, { recursive: true, force: true });
-
-    await cleanup.sweep();
-    expect(hasBranch(branchOf(run.path))).toBe(false);
-    // Its stale worktree entry is pruned with it.
-    expect(git(repo.checkout, "worktree", "list", "--porcelain")).not.toContain(basename(run.path));
-  });
-
   it("removes a worktree and a leftover branch from before Sail had its name", async () => {
-    const { cleanup, finishedRun, mergePr } = await setup();
-    const [whole, gone] = [await finishedRun("whole", { pr: true }), await finishedRun("gone", { pr: true })];
+    const { cleanup, finishedRun, advance } = await setup();
+    const [whole, gone] = [await finishedRun("whole"), await finishedRun("gone")];
     const oldBranch = (path: string) => `autopilot/${basename(path)}`;
-    for (const run of [whole, gone]) {
-      git(run.path, "branch", "--quiet", "-m", branchOf(run.path), oldBranch(run.path));
-      mergePr(run.task.id, commit(run.path, "work.txt"));
-    }
+    for (const run of [whole, gone]) git(run.path, "branch", "--quiet", "-m", branchOf(run.path), oldBranch(run.path));
     rmSync(gone.path, { recursive: true, force: true });
 
+    advance(8 * DAY);
     await cleanup.sweep();
     expect(existsSync(whole.path)).toBe(false);
     expect(hasBranch(oldBranch(whole.path))).toBe(false);
     expect(hasBranch(oldBranch(gone.path))).toBe(false);
   });
 
+  it("leaves a merged PR's worktree to Cortex until the retention: a runner keeps no tasks to see the merge in", async () => {
+    const { s, project, cleanup, advance } = await setup();
+    // As runnerWork adopts the run Cortex sent with its task: no task here (ADR 0042).
+    const sent = s.sail.record({
+      automation: "test",
+      candidate: { dedupeKey: "sent", summary: "sent" },
+      dryRun: false,
+    })!;
+    const run = s.sail.adopt({ ...sent, taskId: null }, project.id);
+    const wt = await createWorktree(defaultRunGit, {
+      repo: repo.checkout,
+      root: repo.worktrees,
+      taskNumber: 1,
+      runId: run.id,
+    });
+    s.sail.update(run.id, { runner: "headless", worktreePath: wt.path });
+    s.sail.settle(run.id, "succeeded", {});
+    commit(wt.path, "work.txt");
+
+    await cleanup.sweep();
+    expect(existsSync(wt.path)).toBe(true);
+    advance(8 * DAY);
+    await cleanup.sweep();
+    expect(existsSync(wt.path)).toBe(false);
+  });
+
   it("leaves other branches and the branches of runs that aren't due alone", async () => {
-    const { cleanup, finishedRun, mergePr } = await setup();
+    const { cleanup, finishedRun } = await setup();
     // Finished, but its PR is open and it is within the retention.
     const open = await finishedRun("open", { pr: true });
     commit(open.path, "work.txt");
     rmSync(open.path, { recursive: true, force: true });
-    // Its PR merged, but the run is still going.
+    // Still going.
     const going = await finishedRun("going", { pr: true, running: true });
     const tip = commit(going.path, "work.txt");
-    mergePr(going.task.id, tip);
     rmSync(going.path, { recursive: true, force: true });
-    // Not Sail's branch, though its tip is what merged.
+    // Not Sail's branch.
     git(repo.checkout, "branch", "mine", tip);
 
     await cleanup.sweep();
