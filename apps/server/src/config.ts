@@ -328,5 +328,7 @@ export function localRunnerConfig(cortex: Config, runner: LocalRunnerConfig): Co
     modelPricesPath: join(runner.homeDir, "model-prices.json"),
     releaseUrl: cortex.releaseUrl ?? null,
     insideCortex: true,
+    // The sandbox's /api/demo, on its runner too: what Stats shows of plan limits is the runners' answer.
+    ...(cortex.demo ? { demo: true } : {}),
   };
 }

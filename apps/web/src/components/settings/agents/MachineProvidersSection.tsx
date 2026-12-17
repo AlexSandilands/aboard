@@ -319,9 +319,8 @@ function Found({
 }
 
 function McpLine({ mcp }: { mcp: NonNullable<ProviderStatus["mcp"]> }) {
-  if (!mcp.registered) {
-    return <StatusLine badge={<Badge variant="warning">MCP not registered</Badge>}>{mcp.detail}</StatusLine>;
-  }
+  // The provider's dot already says it isn't registered, and the command to register it follows: only why is left.
+  if (!mcp.registered) return mcp.detail ? <StatusLine>{mcp.detail}</StatusLine> : null;
   const where = [mcp.name, mcp.scope && `${mcp.scope} scope`].filter(Boolean).join(", ");
   return (
     <StatusLine

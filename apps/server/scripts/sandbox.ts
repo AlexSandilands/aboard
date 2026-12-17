@@ -649,6 +649,8 @@ async function start(argv: string[]): Promise<void> {
         [brandEnv("PORT")]: String(runnerPort),
         [brandEnv("HOME")]: join(runnerHome, "data"),
         [brandEnv("USER_HOME")]: join(runnerHome, "user"),
+        // Its /api/demo too, for the plan limits it answers.
+        [brandEnv("DEMO")]: "1",
       };
       delete runnerEnv[brandEnv("WEB_PORT")];
       children.push(
