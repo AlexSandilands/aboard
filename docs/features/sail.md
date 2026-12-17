@@ -1992,7 +1992,7 @@ the git backup keep the whole `action_json`, so a script comes back as written.
 
 | Route                             | Does                                                                                                                                                                                             |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/sail/custom/:id/export` | The bundle (`automationBundle`): inputs' current values as defaults, slots empty, and the action's skill from the board's skills when it fits `BUNDLE_SKILL_BODY_MAX`; with `?machineId=` one the board doesn't hold is read from that machine (`skill.read`) |
+| `GET /api/sail/custom/:id/export` | The bundle (`automationBundle`): inputs' current values as defaults, slots empty, and the action's skill from the board's skills when it fits `BUNDLE_SKILL_BODY_MAX`; with `?machineId=` one the board doesn't hold is read from that machine (`skill.read`), for the owner at a browser only (`ownerAtBrowser`, as a machine's folders are) |
 | `POST /api/sail/custom/import`    | Body `{bundle, inputs, slots, projectIds, installSkill, confirmScript}`; 201 `{automation, skill}`                                                                                               |
 
 `customAutomations.importBundle` parses the file again (a body that isn't one is `VALIDATION`), fills the inputs and

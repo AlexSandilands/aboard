@@ -132,11 +132,30 @@ describe("exporting a custom automation", () => {
     const s = setup();
     const custom = s.services.customAutomations.create(triage());
     const read = vi.spyOn(s.integrations.skillSyncs, "read").mockResolvedValue({ name: "triage", body: SKILL });
+    const owner = await signInBrowser(s);
     const bundle = await s.json<AutomationBundle>(
-      await s.request(`/api/sail/custom/${custom.id}/export?machineId=m-1`),
+      await owner.request(`/api/sail/custom/${custom.id}/export?machineId=m-1`),
     );
     expect(read).toHaveBeenCalledWith("m-1", "triage");
     expect(bundle.skill).toEqual({ name: "triage", body: SKILL });
+  });
+
+  it("reads a skill from a machine only for the owner at a browser, as what is on its disk is the user's", async () => {
+    const s = setup();
+    const custom = s.services.customAutomations.create(triage());
+    const read = vi.spyOn(s.integrations.skillSyncs, "read").mockResolvedValue({ name: "triage", body: SKILL });
+    const path = `/api/sail/custom/${custom.id}/export?machineId=m-1`;
+    const bearer = (kind: "client" | "runner") => ({
+      headers: { authorization: `Bearer ${s.services.devices.add({ kind, name: kind }).token}` },
+    });
+    // An agent or a script on this computer, another app's device, a machine's credential.
+    for (const init of [undefined, bearer("client"), bearer("runner")]) {
+      const res = await s.request(path, init);
+      expect(res.status).toBe(403);
+    }
+    expect(read).not.toHaveBeenCalled();
+    // Without a machine to read, the file goes as before, to anyone who may read the automation.
+    expect((await s.request(`/api/sail/custom/${custom.id}/export`)).status).toBe(200);
   });
 });
 

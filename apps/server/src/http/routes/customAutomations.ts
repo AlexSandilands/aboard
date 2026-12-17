@@ -16,6 +16,8 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
+import { ownerAtBrowser } from "../caller.ts";
+import { forbidden } from "../guard.ts";
 import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
@@ -77,7 +79,8 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     }),
   );
   // The skill comes from the board's skills; one the board doesn't hold (the user's own, on a machine) is read from the
-  // machine `machineId` names, which the share dialog asks for. Without one, the file goes without it.
+  // machine `machineId` names, which the share dialog asks for. Without one, the file goes without it. Reading a machine
+  // is the owner's, at a browser, as browsing its folders is: what is on its disk is the user's.
   app.get(
     "/api/sail/custom/:id/export",
     handle(async (c) => {
@@ -87,6 +90,9 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
       const held = name ? services.skills.find(name) : null;
       let body = held?.body ?? null;
       if (name && !held && machineId) {
+        if (!ownerAtBrowser(c)) {
+          return forbidden(c, "Only the owner can read a skill from a machine, signed in with a browser");
+        }
         const read = await integrations.skillSyncs.read(machineId, name);
         if (!read) throw new AppError("NOT_FOUND", `${services.fleet.get(machineId).name} has no skill called ${name}`);
         body = read.body;
