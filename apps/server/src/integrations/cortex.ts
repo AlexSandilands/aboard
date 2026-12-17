@@ -246,7 +246,7 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       look.approveStart(taskId, approving);
       return all.startCustomHandoff(taskId, handoffId, input, actor);
     },
-    // In a machine's T3 Code. An agent asks for it only in a run of Sail's: `/mcp` refuses the tool (cortexTools.ts).
+    // In a machine's T3 Code, which the connection reaches like any Fleet call (message_task_thread).
     async messageT3Thread(link, text) {
       if (!link.ref.machine) throw needsRunner("Messaging a T3 Code thread that is on no connected machine");
       return all.messageT3Thread(link, text);

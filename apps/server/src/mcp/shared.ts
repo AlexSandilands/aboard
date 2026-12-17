@@ -60,6 +60,11 @@ export interface ToolContext {
    * finished tasks, local review rounds, a task's usage line, attention requests and session links still show.
    */
   onlyMachine?: string;
+  /**
+   * A Sail run's board slice (runTools.ts): its agent works for an automation the user turned on, so it needs no opt-in
+   * of its own to start or message threads (agentT3Threads).
+   */
+  fromRun?: boolean;
 }
 
 /** A call a runner of a Cortex passed on from one of its agents. */

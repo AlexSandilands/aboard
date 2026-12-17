@@ -17,7 +17,7 @@ import type { CallTool } from "../integrations/fleet/sync.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { PASS_THROUGH_INSTRUCTIONS, guardRunnerTools } from "./runnerTools.ts";
 import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
-import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
+import { CORTEX_INSTRUCTIONS } from "./cortexTools.ts";
 import { currentRequester } from "../services/requester.ts";
 import {
   CONNECTOR_INSTRUCTIONS,
@@ -131,7 +131,6 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   guardArchivedBoard(server, ctx);
   // Before the tools: each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
-  else guardCortexTools(server);
   // Last, so a tool the assistant the owner talks to isn't offered is never registered (ADR 0035).
   if (connector) offerConnectorTools(server);
   registerBoardTools(server, tc);

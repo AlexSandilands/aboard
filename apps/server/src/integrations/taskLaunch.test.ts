@@ -24,7 +24,7 @@ const options: SessionLaunchOptions = {
   branches: ["main", "epic/1-x", "origin/main", "origin/epic/1-x"],
   defaultBaseRef: "main",
   models: { "claude-code": "opus", codex: null, "copilot-cli": null, antigravity: null },
-  efforts: { "claude-code": "high" },
+  efforts: { "claude-code": "high", codex: null, "copilot-cli": null, antigravity: null },
   tier: "deep",
   model: { name: "deep", source: "tier", label: null },
   namedWindow: false,

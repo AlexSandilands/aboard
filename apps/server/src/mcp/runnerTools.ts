@@ -35,8 +35,8 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "read on this machine and sent along, and moving a ui task to review with no screenshot attached to a step warns. " +
   "Link your own session or T3 Code thread with link as usual, or a thread with the task you create: the link records " +
   "that it is on this machine, so the board opens it here; set_plan and move_task to in_progress remind you how. A task's images that get_task lists are fetched to this " +
-  "machine and named by their path here. Starting or messaging T3 Code threads is for the user on the board, not " +
-  "for you here. start_review works for a task that runs on this machine, where its " +
+  "machine and named by their path here. start_task_thread starts a task's agent on the machine the task runs on, " +
+  "which may be another one. start_review works for a task that runs on this machine, where its " +
   "reviewer reads the code. Once a task is finished (Done, Won't do or archived) and nothing works on it here, this " +
   "machine removes its worktrees that hold nothing unpushed, and if the user moves a task to another machine, this one " +
   "is told to stop and push: push your work as you go.\n" +
@@ -52,12 +52,6 @@ type Args = Record<string, unknown>;
 
 /** Tools that may take a while on Cortex itself: a merge, or a task made from a ticket or an issue it reads first. */
 const LONG_TOOLS: ReadonlySet<string> = new Set(["merge_task_pr", "create_task", "add_to_backlog"]);
-
-/**
- * What Cortex's MCP refuses to every agent (cortexTools.ts): it starts and messages threads only for its own page and
- * Sail's runs. Refused on the machine in words that fit it.
- */
-const THREAD_TOOLS: ReadonlySet<string> = new Set(["start_task_thread", "message_task_thread"]);
 
 /** A call as Cortex runs it (`CallToolParams`), before the agent's name and its client's are added. */
 interface Prepared {
@@ -273,26 +267,12 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     }
   };
 
-  /**
-   * The refusal for a call Cortex answers only for its own page and Sail's runs; null for any other.
-   * Cortex's own refusal would say a runner is needed, to an agent on one.
-   */
-  const refusedHere = (name: string): string | null => {
-    if (!THREAD_TOOLS.has(name)) return null;
-    return (
-      `CONFLICT: ${name} isn't available to an agent on ${machine()}: ${cortex.board.name} starts and messages T3 Code ` +
-      "threads from the task's panel and in Sail's runs. Ask the user to do it there."
-    );
-  };
-
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
   // Every call goes to Cortex: this machine keeps no copy of a task to answer one on (ADR 0042).
   server.registerTool = ((name: string, config: { inputSchema?: unknown }) =>
     register(name, config, (args: Args) => {
       // A tool with no input is called with only the request's extras, and names no task.
       if (!config.inputSchema) return passOn(name, {});
-      const refused = refusedHere(name);
-      if (refused) return errorResult(refused);
       return passOn(name, args ?? {});
     })) as typeof server.registerTool;
 }
