@@ -55,3 +55,13 @@ export function ticketSystemsDot(systems: readonly TicketSystem[]): IntegrationD
   if (systems.length === 0) return { tone: "muted", label: "None set up" };
   return { tone: "success", label: systems.length === 1 ? "1 system" : `${systems.length} systems` };
 }
+
+/** Where this system's imports run, as the end of a sentence: "on engine", "on any connected machine". */
+export function importMachineText(
+  machineId: string | null,
+  machines: ReadonlyArray<{ id: string; name: string }> | undefined,
+): string {
+  if (machineId === null) return "on any connected machine";
+  const machine = machines?.find((m) => m.id === machineId);
+  return machine ? `on ${machine.name}` : machines ? "on a machine that was removed" : "on the machine chosen below";
+}

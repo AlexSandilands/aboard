@@ -35,9 +35,12 @@ describe("searchSettings", () => {
 
   it("ranks a title that starts with the word above one that only contains it", () => {
     const found = ids("budget");
-    expect(found[0]).toBe("sail.limits.budget");
-    // "Daily spend cap" mentions no budget in its title: it is found by keyword, after the titled one.
-    expect(found.indexOf("sail.limits.daily-spend-cap")).toBeGreaterThan(found.indexOf("sail.limits.budget"));
+    const titled = ["sail.limits.budget", "tasks.new-tasks.import-budget"];
+    expect(found.slice(0, titled.length).sort()).toEqual(titled.sort());
+    // "Daily spend cap" mentions no budget in its title: it is found by keyword, after the titled ones.
+    for (const id of titled) {
+      expect(found.indexOf("sail.limits.daily-spend-cap")).toBeGreaterThan(found.indexOf(id));
+    }
   });
 
   it("finds a setting by an alternative name", () => {

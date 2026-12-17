@@ -117,6 +117,11 @@ export const MachineCapability = z.enum([
    * (`ACTIVITY_READ_OPERATION`, docs/features/stats.md#commits).
    */
   "activityReports",
+  /**
+   * The `import.ticket` and `import.summarise` operations: an agent there reads a ticket through its own MCP servers,
+   * or summarises a GitHub issue Cortex read (docs/features/issue-import.md#on-a-machine).
+   */
+  "imports",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

@@ -15,10 +15,9 @@ import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { RunnerScope } from "../runner/types.ts";
 
 /** In-memory server context + app for tests. `events` collects everything published on the bus. */
-/** Nothing in a test may reach `gh`, GitHub or Claude Code; an import started by a route fails at once instead. */
+/** Nothing in a test may reach `gh`, GitHub or Claude Code; a GitHub import started by a route fails at once instead. */
 const NO_PROCESSES: IntegrationOverrides = {
   runGh: () => Promise.reject(new GhError("gh is not available in tests", false)),
-  runImport: () => Promise.reject(new Error("Claude Code is not available in tests")),
   runAgent: () => Promise.reject(new Error("Claude Code is not available in tests")),
   runShell: () => Promise.reject(new Error("Shell commands don't run in tests")),
   runScript: () => Promise.reject(new Error("Scripts don't run in tests")),

@@ -24,11 +24,19 @@ its tickets. Ticket keys and URLs become `ticket` links, and a ticket can be pas
 | `importTools`        | The MCP tools an import may call (`CustomToolRule`s, as custom automations take them)     |
 | `importInstructions` | What an import is told about reading this system's tickets and finding an epic's children |
 | `mcpProvider`        | Optional: the provider whose MCP servers read its tickets, over the board-wide choice     |
+| `importMachine`      | Optional: the id of the machine whose agent reads its tickets; absent, any connected one  |
 
 `mcpProvider` is the system's own pick of which provider runs its imports, for a tracker whose server the user set up
 in a different CLI from the rest ([Your own MCP servers](sail.md#your-own-mcp-servers)). The editor shows it as
 **Provider**, with "Board's choice" for absent, and warns when the provider that would run the import doesn't list a
 server the import tools name.
+
+`importMachine` is where its imports run: Cortex has no CLI, so a ticket is read by an agent on one of the user's
+machines, through the MCP servers set up there ([On a machine](issue-import.md#on-a-machine)). The editor shows it as
+**Import machine**, a `MachinePicker` with "Any connected machine" for absent; **Import tools** and **Import
+instructions** end by naming it ("on engine", "on any connected machine"). On Any, a machine whose CLI has the servers
+the import tools name goes first. A ticket of a system whose machine is offline waits for it; one whose machine was
+removed fails, saying to pick another.
 
 The schema refuses a pattern that doesn't compile, a URL pattern without a group, a template without `{key}` or not
 on `http(s)`, and two systems with one id. The settings service stores blank optional fields as absent (an empty

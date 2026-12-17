@@ -340,6 +340,19 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and an agent fills it in.",
     ["ticket", "github issue", "milestone", "import", "claude"],
   ),
+  draft(
+    "tasks.new-tasks.import-enabled",
+    "Fill in imported tasks",
+    "An agent on one of your machines fills in a pasted ticket's or GitHub issue's title, description and labels.",
+    ["issue import", "ticket", "github issue", "machine", "autofill"],
+  ),
+  draft("tasks.new-tasks.import-budget", "Budget per import", "The most one import may spend, in US dollars.", [
+    "issue import",
+    "cost",
+    "spend",
+    "dollars",
+    "limit",
+  ]),
   // Tasks › Planning
   draft(
     "tasks.planning.skill",

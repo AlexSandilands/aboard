@@ -279,7 +279,7 @@ export function createServices(deps: ServiceDeps): Services {
     approvals: () => approvals,
   });
   relations = createRelations(core, { resolveId: (ref) => tasks.service.resolveId(ref), record: tasks.record });
-  imports = createImportsService(core, { tasks: () => tasks.service, settings, tickets: !inCloud });
+  imports = createImportsService(core, { tasks: () => tasks.service, settings });
   plans = createPlans(core, { task: tasks.record, detail: (id) => tasks.service.detail(id) });
   links = createLinksService(core, {
     task: tasks.record,

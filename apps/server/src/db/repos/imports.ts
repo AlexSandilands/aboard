@@ -13,6 +13,10 @@ export interface ImportRecord {
   status: ImportStatus;
   error: string | null;
   attempts: number;
+  /** The machine it was last sent to; null before it is, and once it has finished. */
+  machineName: string | null;
+  /** Why it waits for a machine, while none can run it; null otherwise. */
+  waiting: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -25,6 +29,8 @@ interface ImportRow {
   status: ImportStatus;
   error: string | null;
   attempts: number;
+  machine_name: string | null;
+  waiting: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -37,6 +43,8 @@ const toImport = (r: ImportRow): ImportRecord => ({
   status: r.status,
   error: r.error,
   attempts: r.attempts,
+  machineName: r.machine_name,
+  waiting: r.waiting,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -74,16 +82,20 @@ export function createImportsRepo(sql: Sql) {
         status: r.status,
         error: r.error,
         attempts: r.attempts,
+        machine_name: r.machineName,
+        waiting: r.waiting,
         created_at: r.createdAt,
         updated_at: r.updatedAt,
       });
     },
     update(r: ImportRecord): void {
       sql.run(
-        "UPDATE task_imports SET status = ?, error = ?, attempts = ?, updated_at = ? WHERE task_id = ?",
+        "UPDATE task_imports SET status = ?, error = ?, attempts = ?, machine_name = ?, waiting = ?, updated_at = ? WHERE task_id = ?",
         r.status,
         r.error,
         r.attempts,
+        r.machineName,
+        r.waiting,
         r.updatedAt,
         r.taskId,
       );

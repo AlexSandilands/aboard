@@ -148,7 +148,6 @@ describe("a cloud server's integrations", () => {
     const given = {
       runGit: ran,
       runAgent: ran,
-      runImport: ran,
       sailGit: ran,
       runShell: ran,
       runScript: ran,
@@ -178,14 +177,12 @@ describe("a cloud server's services", () => {
     );
   });
 
-  it("imports a GitHub issue, not a ticket", async () => {
+  it("imports a GitHub issue and a ticket, whose agent runs on a machine", async () => {
     const { services, project } = withTask();
     services.settings.update({ ticketSystems: [TEST_JIRA] });
     const from = (sourceUrl: string) => services.tasks.create({ projectId: project.id, sourceUrl });
-    expect(await codeOf(() => from("ABC-12"))).toBe("NEEDS_RUNNER");
-    expect(await codeOf(() => from("https://github.com/acme/app/issues/4"))).toBeUndefined();
-    // Refused as a whole: no task is left behind without its details.
-    expect(services.tasks.summaries({}).map((t) => t.title)).not.toContain("ABC-12");
+    expect(from("ABC-12").import).toMatchObject({ status: "pending" });
+    expect(from("https://github.com/acme/app/issues/4").import).toMatchObject({ status: "pending" });
   });
 
   it("takes the switches of what its machines run, and blocks what nothing would run", async () => {

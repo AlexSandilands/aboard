@@ -702,8 +702,8 @@ route's `beforeLoad`): `integrations.<provider>…` and `providers.…` go to `a
 `models.custom…` and `models.operations…` to their place on Agents (`MOVED_TO_AGENTS`).
 
 The reviewer and issue-import models live only under Operations. Tasks has no rows of its own for them: its Issue
-import and Review sections are each a note that the feature needs a runner (`NeedsRunnerSection`), as the board's
-settings rows for them were removed in #401. Targets from before the page (`models.tiers.custom*`, `tasks.review.model`, `tasks.new-tasks.import-model`) redirect to where they
+import section has the switch and the budget (`IssueImportSection`), and its Review section is a note that the
+feature needs a runner (`NeedsRunnerSection`), as the board's settings rows for it were removed in #401. Targets from before the page (`models.tiers.custom*`, `tasks.review.model`, `tasks.new-tasks.import-model`) redirect to where they
 are now (`MOVED_TARGETS`). The editors are sub-routes: `tasks/templates/<id>`, `sail/custom/<id>` and
 `project/recurring/<id>`, with `new` for one not saved yet. The rule editor's path stays under `project/` for old
 links, but its crumbs and the rail say Sail and leaving it returns to the Recurring tasks automation

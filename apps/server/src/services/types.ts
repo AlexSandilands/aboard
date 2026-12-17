@@ -579,6 +579,13 @@ export interface ImportsService {
   pending(): ImportRecord[];
   /** Counts a run against the import. Null when it is no longer pending (finished, or its task is gone). */
   claim(taskId: string): ImportRecord | null;
+  /** Records the machine a pending import was sent to, which the task shows. */
+  sentTo(taskId: string, machineName: string): void;
+  /**
+   * Records why a pending import waits, while no machine can run it; it starts again when one can. Nothing changes when
+   * it already waits for that reason.
+   */
+  wait(taskId: string, reason: string): void;
   /**
    * Applies the result and marks the import done. The title is replaced only while it is still the placeholder and
    * the description only while empty, so edits made during the fetch stand; labels are added to the task's. An

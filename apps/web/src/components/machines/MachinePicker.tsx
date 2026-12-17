@@ -8,6 +8,9 @@ import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
 import { machineOptions, noMachineText, shownMachine, type MachineFilter } from "./machinePicker.logic";
 
+/** The select's value for "any machine", which the picker hands back as null; no machine id starts with a colon. */
+const ANY = ":any";
+
 export interface MachinePickerProps {
   /** The machine chosen; null until one is. The picker sets it to its default, and to null when none can be chosen. */
   value: string | null;
@@ -18,6 +21,11 @@ export interface MachinePickerProps {
   machines?: readonly Machine[];
   /** What the select is for, read out to a screen reader. */
   label?: string;
+  /**
+   * Offers "any machine" first, as null, under this label: for a setting that names a machine or leaves it to the
+   * server. Then a machine that is offline still can be chosen, and stays chosen: what the setting is for waits for it.
+   */
+  anyLabel?: string;
   size?: "sm" | "default";
   disabled?: boolean;
   className?: string;
@@ -34,6 +42,7 @@ export function MachinePicker({
   unavailable,
   machines: given,
   label = "Machine",
+  anyLabel,
   size = "sm",
   disabled,
   className,
@@ -47,12 +56,14 @@ export function MachinePicker({
     () => (machines ? machineOptions(machines, { thisComputer, unavailable, now }) : null),
     [machines, thisComputer, unavailable, now],
   );
-  const shown = options ? shownMachine(value, options) : value;
+  const setting = anyLabel !== undefined;
+  const shown = options && !setting ? shownMachine(value, options) : value;
 
-  // The parent holds the choice: hand it the default, or the fallback once its machine can't be chosen any more.
+  // The parent holds the choice: hand it the default, or the fallback once its machine can't be chosen any more. A
+  // setting's choice is the user's alone.
   useEffect(() => {
-    if (options && shown !== value) onChange(shown);
-  }, [options, shown, value, onChange]);
+    if (options && !setting && shown !== value) onChange(shown);
+  }, [options, setting, shown, value, onChange]);
 
   if (!options) {
     if (fleet.error) {
@@ -69,22 +80,34 @@ export function MachinePicker({
     );
   }
 
-  const none = noMachineText(options);
+  const none = setting ? null : noMachineText(options);
   if (none) return <p className={cn("text-muted-foreground text-xs", className)}>{none}</p>;
 
+  const items = [
+    ...(setting ? [{ value: ANY, label: anyLabel }] : []),
+    ...options.map((option) => ({ value: option.id, label: option.name })),
+    // A machine removed since it was chosen, which the setting still names.
+    ...(setting && value !== null && !options.some((option) => option.id === value)
+      ? [{ value, label: "A removed machine" }]
+      : []),
+  ];
   return (
     <Select<string>
-      items={options.map((option) => ({ value: option.id, label: option.name }))}
-      value={shown}
-      onValueChange={(next) => onChange(next ?? null)}
+      items={items}
+      value={setting ? (shown ?? ANY) : shown}
+      onValueChange={(next) => onChange(next === ANY ? null : (next ?? null))}
       disabled={disabled}
     >
       <SelectTrigger size={size} aria-label={label} className={cn("sm:w-64", className)}>
         <SelectValue placeholder="Choose a machine" />
       </SelectTrigger>
       <SelectPopup>
+        {setting ? <SelectItem value={ANY}>{anyLabel}</SelectItem> : null}
+        {setting && value !== null && !options.some((option) => option.id === value) ? (
+          <SelectItem value={value}>A removed machine</SelectItem>
+        ) : null}
         {options.map((option) => (
-          <SelectItem key={option.id} value={option.id} disabled={option.reason !== null}>
+          <SelectItem key={option.id} value={option.id} disabled={!setting && option.reason !== null}>
             <span className="flex min-w-0 items-baseline justify-between gap-3">
               <span className="truncate">
                 {option.name}

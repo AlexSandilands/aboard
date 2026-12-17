@@ -1722,6 +1722,11 @@ commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the 
   differs; and `skill.read` (15 seconds), one of the machine's own skills by name, for an export
   ([MCP](mcp.md#the-boards-skills)). A run of an automation that names a skill carries it in the run's request
   (`carriedSkills`), installed before the agent starts.
+- **Imports** are two, behind the capability `imports`: `import.ticket` (6 minutes), a ticket read through the
+  machine's own MCP servers, and `import.summarise` (3 minutes), a GitHub issue's summary with no tools, both on the
+  machine's own CLI with Cortex's prompt ([issue-import.md](issue-import.md#on-a-machine)). A ticket system can name
+  the machine; the `MachinePicker` takes it with `anyLabel` ("Any connected machine" as null), which keeps a choice
+  whose machine is offline.
 - **Refusals.** Cortex refuses a machine without `tasklessJobs` (an older runner: "update it first") and one that
   hasn't answered yet, before sending anything. What the runner refuses (an operation its version doesn't know,
   arguments it can't take, a project it hasn't got) comes back as an AppError with the runner's code and sentence.

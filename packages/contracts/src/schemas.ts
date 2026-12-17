@@ -607,6 +607,10 @@ export const TaskImport = z.object({
   sourceUrl: z.string(),
   /** When the import last changed (its last attempt), so a dismissed failure returns when a retry fails again. */
   updatedAt: IsoDate.optional(),
+  /** While it is pending: the machine whose agent reads it, once it was sent to one. */
+  machine: z.string().nullable().optional(),
+  /** While it is pending: why it waits, when no machine can run it now. */
+  waiting: z.string().nullable().optional(),
 });
 export type TaskImport = z.infer<typeof TaskImport>;
 

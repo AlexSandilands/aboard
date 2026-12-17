@@ -31,7 +31,7 @@ import {
 import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
 import { codexDriver } from "./headlessDrivers.ts";
 import { createHeadlessExecutor } from "./headlessExecutor.ts";
-import { createIssueImporter as createHeadlessImporter, type IssueSource } from "./headlessImport.ts";
+import { runImportAgent, type ImportRun } from "./headlessImport.ts";
 import { createHeadlessReviewer } from "./headlessReview.ts";
 import { runStructured } from "./structuredRun.ts";
 
@@ -677,47 +677,21 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
           });
         }),
     });
-    const runImport = createHeadlessImporter(executor);
-    const ghIssue: IssueSource = {
-      kind: "issue",
-      repo: "acme/app",
-      number: 9,
-      url: "https://github.com/acme/app/issues/9",
-      title: "Bug",
-      body: "Body",
-      labels: ["bug"],
-    };
-    const ticket: IssueSource = {
-      kind: "ticket",
-      key: "ENG-9",
-      url: "https://tracker.example.com/ENG-9",
-      system: { name: "Jira", importInstructions: "Read it" },
-    };
-    const base = {
-      cli: null,
-      cwd: tmpdir(),
-      model: "haiku",
-      budgetUsd: 0.2,
-      boardLabels: [],
-      importTools: [],
-      denyTools: [],
-    };
+    const runImport = async (run: ImportRun) =>
+      (await runImportAgent({ agent: executor, cliFor: () => null }, run)).output.title;
+    const base = { model: "haiku", budgetUsd: 0.2, prompt: "Turn it into a task.", importTools: [], denyTools: [] };
 
-    expect((await runImport({ ...base, provider: "claude-code", source: ghIssue })).title).toBe(
-      "Imported via claude-code",
-    );
+    expect(await runImport({ ...base, kind: "summary", provider: "claude-code" })).toBe("Imported via claude-code");
     expect(
-      (
-        await runImport({
-          ...base,
-          provider: "claude-code",
-          source: ticket,
-          importTools: ["mcp__jira__get_issue"],
-          denyTools: ["mcp__jira__create*"],
-        })
-      ).title,
+      await runImport({
+        ...base,
+        kind: "ticket",
+        provider: "claude-code",
+        importTools: ["mcp__jira__get_issue"],
+        denyTools: ["mcp__jira__create*"],
+      }),
     ).toBe("Imported via claude-code");
-    expect((await runImport({ ...base, provider: "codex", source: ghIssue })).title).toBe("Imported via codex");
+    expect(await runImport({ ...base, kind: "summary", provider: "codex" })).toBe("Imported via codex");
 
     expect(seen).toEqual([
       { harness: "claude-code", env: {}, access: "none", tools: undefined },

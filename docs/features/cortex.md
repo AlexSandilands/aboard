@@ -689,7 +689,7 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Where | What it refuses |
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts but of a session on a connected machine, plan limits, agent apps and their models, and T3 Code but for a task's thread on a connected machine |
-| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill |
+| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, the local review prompt |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread` and `message_task_thread`, before their own checks, which would blame T3 Code or the task |
 
@@ -751,7 +751,7 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
 - **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
-- **Settings** replaces what sets up the user's computer (issue import's agent, local review, the terminal) with a note, shows a
+- **Settings** replaces what sets up the user's computer (local review, the terminal) with a note, shows a
   project's repository or its folder on a machine, and **Add machine** gives a join code and the command a machine
   joins with.
   The settings search leaves the same rows out (`rowIsShown`).
