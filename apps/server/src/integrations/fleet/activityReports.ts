@@ -9,6 +9,7 @@ import type { Services } from "../../services/types.ts";
 import { messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
+import { folderTarget } from "./repositoryOf.ts";
 
 // The board's schedule of activity reports (docs/features/stats.md#commits): Cortex reads, with the task-less
 // `activity.read`, what each connected machine made in each project it has a checkout of and what its agents used:
@@ -86,7 +87,7 @@ export function createActivityReports(deps: {
     try {
       const raw = await deps.work.taskless(
         machineId,
-        { scope: "project", projectId },
+        { scope: "project", projectId, ...folderTarget(s.projects.get(projectId), machineId) },
         ACTIVITY_READ_OPERATION,
         s.activity.readArgs(machineId, projectId),
       );

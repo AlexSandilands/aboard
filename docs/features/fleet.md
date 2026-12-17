@@ -1409,7 +1409,9 @@ Each of the board's projects has one folder on each machine, which the user choo
 ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)); a runner never clones on its own. A project
 with no repository is a folder on one machine instead ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)):
 Cortex sends that folder with the project to its machine only (`CopiedProject.folder`), which adopts it
-(`workingCopies.folderProject`), and no other machine is set up for it. The runner records each folder in its mapping
+(`workingCopies.folderProject`), and no other machine is set up for it. A job without a task for it (its checks, a checklist proposal, an
+activity read, its icons, a review) carries that folder too (`folderTarget` in `fleet/repositoryOf.ts`), so a machine that
+has run none of its tasks adopts it first rather than refusing it as not set up. The runner records each folder in its mapping
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
 
@@ -1600,7 +1602,8 @@ version and the regular expression are looked for in stdout first, then in the e
 included, since some tools report there (`java -version`).
 
 **The schedule** (`integrations/fleet/projectChecks.ts`) looks every minute, with background work on, for a
-project with accepted checks and a machine where its folder is `ready` and connected, last tried over 10 minutes ago.
+project with accepted checks and a machine where its folder is `ready` (or, for a project with no repository, the
+machine its folder is on) and connected, last tried over 10 minutes ago.
 `POST /api/projects/:id/checklist/run` runs them now, and so do every save, a folder just set and the card's Check now
 (`POST /api/fleet/:id/project-checks`, every project on that machine). Asked again while a run is going there, Cortex
 runs once more when it ends, with the checklist as it is then. Results are kept in memory, like the checkouts, and

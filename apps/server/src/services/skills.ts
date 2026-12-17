@@ -4,6 +4,7 @@ import {
   SaveSkillInput,
   SetMachineSkillInput,
   SkillName,
+  skillInstructions,
   withFrontmatterName,
   type BoardSkill,
   type BundleSkill,
@@ -59,6 +60,12 @@ export interface SkillsService {
    * that name (one of the machine's own) or the machine has it off.
    */
   forRun(machineId: string, name: string): SyncedSkill | null;
+  /**
+   * A skill's instructions, without its frontmatter, for a prompt that carries the skill: the run's machine's text for
+   * it when that machine is known and has one, else the board's. Null when the board holds no skill of that name (one
+   * of a machine's own, which is installed there).
+   */
+  instructions(name: string, machineId?: string | null): string | null;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -227,6 +234,14 @@ export function createSkillsService(core: Core): SkillsService {
     forRun(machineId, name) {
       const skill = find(name);
       return skill ? effective(skill, choicesOf(machineId).get(skill.name)) : null;
+    },
+
+    instructions(name, machineId) {
+      const skill = find(name);
+      if (!skill) return null;
+      // A machine that has it off gets the board's text: the run was told to use it.
+      const copy = (machineId ? effective(skill, choicesOf(machineId).get(skill.name)) : null) ?? skill;
+      return skillInstructions(copy.body);
     },
   };
 }

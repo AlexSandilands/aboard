@@ -63,7 +63,11 @@ export const MACHINE_SETTING_KEYS = [
   "ticketSystems",
 ] as const satisfies ReadonlyArray<keyof AppSettings & keyof UpdateSettingsInput>;
 
-/** What a board sends a machine of its settings. A review skill kept in a file here isn't on the machine: it keeps its own. */
+/**
+ * What a board sends a machine of its settings. Only a built-in review skill goes: every review prompt is written on
+ * Cortex with the chosen skill's text in it (`briefSkillFor` in services/reviews.ts, `heldSkillText` in Sail), so a
+ * machine reads none of its own by that setting.
+ */
 export function machineSettingsOf(settings: AppSettings): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of MACHINE_SETTING_KEYS) {

@@ -688,8 +688,8 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 
 | Where | What it refuses |
 | ----- | --------------- |
-| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts but of a session on a connected machine, plan limits, agent apps and their models, and T3 Code but for a task's thread on a connected machine |
-| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill |
+| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, planning sessions, terminals, a session's or a thread's live state, transcripts but of a session on a connected machine, and T3 Code (its projects, models and connection) but for a task's thread on a connected machine |
+| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), attaching images by path (`update_step`), giving a project a folder of the server's own (`workspaceRoot`; a folder is a machine's, [below](#projects-by-machine-and-folder)), finding a project by a folder that names no machine |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread` and `message_task_thread`, before their own checks, which would blame T3 Code or the task |
 
 Some of it is allowed in part (`PARTLY`). A task's CLI session starts, and opens again, on the machine that holds the
@@ -698,7 +698,8 @@ that holds the task or that it is set to run on, and is refused when there is no
 paste on the computer it ran on, though the session can't be opened from here. A link's state is refreshed for a pull
 request or an issue, not for a session or a thread. [Orchestrate](#work-without-a-task) may message a task's thread on the
 machine that holds the task, which no other agent may. A script's **Test** button runs on the machine the automation
-would run on, and there is no test without one.
+would run on, and there is no test without one. The agent apps, their models, plan limits and MCP servers are the
+connected machines', as they last said ([Fleet](fleet.md)).
 
 `CLOUD_STANDS` lists every method of `Integrations`, so a new one doesn't compile until it says whether it works in the
 cloud. Below it, `withoutComputer` replaces everything that starts a process for a project (agents, shells, scripts,
@@ -714,8 +715,9 @@ moves to Review, and results don't ask an agent to link its own session or to at
 say to put them in the PR), and ask it to have the user choose an epic's delivery only once GitHub is connected, since
 the integration branch is made with the [GitHub App](#github).
 
-The review and planning skills aren't offered for [suggested changes](suggestions.md) either, since accepting one saves
-a skill file. The prompts of custom automations are, as they are stored on the board.
+[Suggested changes](suggestions.md) to skills are accepted into the skills Cortex holds
+([The board's skills](mcp.md#the-boards-skills)), which reach the machines at their next sync, as the prompts of custom
+automations are stored on the board.
 
 `get_task` lists a task's images by URL (`/api/attachments/<id>`) rather than by a path the agent can't open.
 
@@ -742,8 +744,7 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
   board ([Desktop](desktop.md#use-this-computer)).
 - **Local review** shows only the rounds a task already has, with no way to start another.
 - **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
-  (`/api/integrations/status`, which any device may read). A suggested change to a skill can be rejected but not
-  accepted.
+  (`/api/integrations/status`, which any device may read).
 - **Run on** offers the machines and **No machine**. A task with no machine says **Choose a machine**, one whose
   machine can't take it now **Waiting for <machine>**. The picker offers machines that are offline too, and shows each
   one's note and how many tasks it runs at once ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
@@ -1178,7 +1179,6 @@ so its Folder row and placement read it as they read any project's folder there.
 | `packages/contracts/src/approvals.ts` | Origins, approvals and how both are worded |
 | `apps/web/src/components/sail/gate.logic.ts` | What the Sail section says of them |
 | `apps/server/src/integrations/cortex.ts` | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer` |
-| `apps/server/src/http/cortex.ts` | The routes that refuse by themselves |
 | `apps/server/src/mcp/cortexTools.ts` | `CORTEX_INSTRUCTIONS` and the tools that refuse |
 | `packages/contracts/src/workPlace.ts`, `apps/server/src/services/workPlaces.ts` | Where work without a task runs, and which machine has it |
 | `apps/server/src/integrations/fleet/workWait.ts` | Why it doesn't run now, and `GET /api/sail/places` |

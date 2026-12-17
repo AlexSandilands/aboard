@@ -17,6 +17,7 @@ import type { ChecklistGenerator } from "../projectChecklist.ts";
 import { messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
+import { folderTarget } from "./repositoryOf.ts";
 
 // The board's side of each project's checklist (docs/features/fleet.md#a-projects-checklist): it runs the
 // accepted checks on every machine the project is set up on (every 10 minutes, and on demand), as the task-less
@@ -101,19 +102,21 @@ export function createProjectChecks(deps: {
     return entry;
   };
 
+  /**
+   * Whether the project has a folder on the machine: a checkout it reported ready, or the folder a project with no
+   * repository is keyed by there, which the machine adopts with the first job that carries it (`folderTarget`).
+   */
+  const hasFolderOn = (machineId: string, project: Project) =>
+    project.onMachine?.machineId === machineId ||
+    deps.fleet.checkouts(machineId)?.some((c) => c.projectId === project.id && c.state === "ready") === true;
+
   /** Machines the project's folder is set up on, as each last reported; a board's own runner has none to check. */
-  const setUpOn = (projectId: string) =>
-    deps.fleet
-      .list()
-      .machines.filter(
-        (m) =>
-          !deps.fleet.clonesProjects(m.id) &&
-          deps.fleet.checkouts(m.id)?.some((c) => c.projectId === projectId && c.state === "ready"),
-      );
+  const setUpOn = (project: Project) =>
+    deps.fleet.list().machines.filter((m) => !deps.fleet.clonesProjects(m.id) && hasFolderOn(m.id, project));
 
   /** Of those, the ones a run can reach now. */
-  const reachable = (projectId: string) =>
-    setUpOn(projectId).filter((m) => m.connection === "connected" && deps.fleet.can(m.id, "tasklessJobs") !== false);
+  const reachable = (project: Project) =>
+    setUpOn(project).filter((m) => m.connection === "connected" && deps.fleet.can(m.id, "tasklessJobs") !== false);
 
   const run = (machineId: string, project: Project): Promise<void> => {
     const entry = entryOf(machineId, project.id);
@@ -130,7 +133,7 @@ export function createProjectChecks(deps: {
       try {
         const raw = await deps.work.taskless(
           machineId,
-          { scope: "project", projectId: project.id },
+          { scope: "project", projectId: project.id, ...folderTarget(project, machineId) },
           PROJECT_CHECKS_OPERATION,
           { checks: sent },
         );
@@ -205,7 +208,7 @@ export function createProjectChecks(deps: {
     const list = project.checklist;
     if (!list?.fingerprint) return false;
     const since = list.generatedAt ? Date.parse(list.generatedAt) : 0;
-    const seen = setUpOn(project.id).flatMap((m) => {
+    const seen = setUpOn(project).flatMap((m) => {
       const entry = entries.get(key(m.id, project.id));
       return entry?.fingerprint && entry.checkedAt && Date.parse(entry.checkedAt) >= since
         ? [{ machineId: m.id, fingerprint: entry.fingerprint }]
@@ -219,7 +222,7 @@ export function createProjectChecks(deps: {
     const at = now();
     for (const project of deps.services().projects.list()) {
       if (runnableChecks(project.checklist).length === 0) continue;
-      for (const machine of reachable(project.id)) {
+      for (const machine of reachable(project)) {
         const entry = entries.get(key(machine.id, project.id));
         if (entry?.running || (entry && at - entry.triedAt < PROJECT_CHECKS_INTERVAL_MS)) continue;
         void run(machine.id, project);
@@ -237,7 +240,7 @@ export function createProjectChecks(deps: {
         generation: deps.generator.state(projectId),
         stale: staleOf(project),
         machines: runs
-          ? setUpOn(projectId).map((m) => ({ machineId: m.id, name: m.name, checks: checksOn(project, m.id, m.name) }))
+          ? setUpOn(project).map((m) => ({ machineId: m.id, name: m.name, checks: checksOn(project, m.id, m.name) }))
           : [],
       };
     },
@@ -245,7 +248,7 @@ export function createProjectChecks(deps: {
     forMachine(machineId, projectId) {
       const project = deps.services().projects.get(projectId);
       if (runnableChecks(project.checklist).length === 0) return null;
-      if (!deps.fleet.checkouts(machineId)?.some((c) => c.projectId === projectId && c.state === "ready")) return null;
+      if (!hasFolderOn(machineId, project)) return null;
       return checksOn(project, machineId, deps.services().fleet.get(machineId).name);
     },
 
@@ -255,7 +258,7 @@ export function createProjectChecks(deps: {
 
     runNow(projectId, machineId) {
       const project = deps.services().projects.get(projectId);
-      for (const machine of reachable(projectId)) {
+      for (const machine of reachable(project)) {
         if (!machineId || machine.id === machineId) void run(machine.id, project);
       }
     },
@@ -263,7 +266,7 @@ export function createProjectChecks(deps: {
     runOn(machineId) {
       for (const project of deps.services().projects.list()) {
         if (runnableChecks(project.checklist).length === 0) continue;
-        if (reachable(project.id).some((m) => m.id === machineId)) void run(machineId, project);
+        if (reachable(project).some((m) => m.id === machineId)) void run(machineId, project);
       }
     },
 
@@ -277,7 +280,7 @@ export function createProjectChecks(deps: {
           log.warn(`[checklist] ${project.title}: ${messageOf(error)}`);
         }
       }
-      if (reachable(projectId).some((m) => m.id === machineId)) void run(machineId, project);
+      if (reachable(project).some((m) => m.id === machineId)) void run(machineId, project);
     },
 
     start() {

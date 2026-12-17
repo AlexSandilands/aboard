@@ -42,7 +42,7 @@ export const automationField = z
  * start, at most FRESH_BUDGETS_PER_PR times). It doesn't switch Sail on or change what it may do; draft_automation is in
  * tools/automations.ts.
  */
-export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor }) => {
+export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
   server.registerTool(
     "retry_sail_run",
     {
@@ -133,6 +133,7 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
           taskId,
           `Asked ${title} to try again (${target.summary}). Its next pass acts if there is still work; ` +
             "follow it in the task's Logbook.",
+          { passedOn },
         );
       }),
   );

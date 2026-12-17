@@ -141,6 +141,26 @@ describe("MCP on a cloud server", () => {
       expect(read.text).not.toContain("T3 thread:");
     });
 
+    it("asks an agent on a machine to link itself from the other tools' task results too", async () => {
+      await call("add_to_backlog", { repository, title: "First" });
+      await call("set_plan", { task: "#1", phases });
+      await call("move_task", { task: "#1", status: "in_progress" });
+      const taskId = h.services.tasks.resolveId("#1");
+      const failedRun = () => {
+        const candidate = { dedupeKey: `start:${randomUUID()}`, summary: "start it", taskId, projectId: null };
+        const run = h.services.sail.record({ automation: "custom:x", candidate, dryRun: false })!;
+        h.services.sail.start(run.id);
+        h.services.sail.finish(run.id, { status: "failed", output: {}, error: "the board restarted" });
+      };
+      failedRun();
+      const retried = await passedOn("retry_sail_run", { task: "#1" });
+      expect(retried.text).toContain("try again");
+      expect(retried.text).toContain("Missing links:");
+      expect(retried.text).toContain("T3 thread: only if");
+      failedRun();
+      expect((await call("retry_sail_run", { task: "#1" })).text).not.toContain("T3 thread:");
+    });
+
     it("asks an agent on a machine for a ui task's screen capture step, and warns at Review without one", async () => {
       await call("add_to_backlog", { repository, title: "Menu", labels: ["ui"] });
       await call("add_to_backlog", { repository, title: "Index", labels: ["backend"] });

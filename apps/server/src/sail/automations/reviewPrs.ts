@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   taskLabel,
   RunnerChoice,
@@ -98,6 +97,7 @@ import {
   isRepoPrData,
   otherPrCandidates,
 } from "./repoPrs.ts";
+import { heldSkillText, readSkillLine } from "./skillText.ts";
 
 export { SAIL_REVIEW_PRS };
 
@@ -171,22 +171,10 @@ const shortSha = (sha: string) => sha.slice(0, 7);
 /** The PR's canonical URL, which the host's CLI takes for any repository and host, so it needs no `-R` and no guess at the cwd. */
 export const prUrl = (pr: PrTarget): string => `https://${pr.host}/${pr.repo}/pull/${pr.number}`;
 
-/** The skill's text without its frontmatter, or null when the file can't be read. */
-function readSkillBody(path: string): string | null {
-  try {
-    return readFileSync(path, "utf8")
-      .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "")
-      .trim();
-  } catch {
-    return null;
-  }
-}
-
 /** The review skill as the prompt gives it: its text, so the agent needs no file outside the worktree. */
-function skillSection(skill: ReviewSkillRef): string[] {
+function skillSection(skill: ReviewSkillRef, text: string | null | undefined): string[] {
   if (skill.source === "builtin") return [BUILTIN_REVIEW_SKILL_BODY.trim()];
-  const body = readSkillBody(skill.path);
-  return body ? [body] : [`Read the skill "${skill.name}" at ${skill.path} and follow it.`];
+  return [text ?? readSkillLine(skill)];
 }
 
 /** What the task says the change should do: the spec a task PR is judged against. */
@@ -206,6 +194,8 @@ export interface ReviewPromptInput {
   threshold: FindingSeverity;
   earlier: readonly EarlierReview[];
   skill: ReviewSkillRef;
+  /** The skill's text, when the board holds it (`heldSkillText`); a skill it doesn't is read where it is installed. */
+  skillText?: string | null;
   /** The git host the PR is on, for what the agent is told it can't use; GitHub when left out. */
   host?: GitHostDefinition;
   /** Set when the last verdict, at an older head, wasn't kept for this one: why, so the reviewer knows where to look. */
@@ -332,6 +322,7 @@ export function reviewPrompt({
   threshold,
   earlier,
   skill,
+  skillText,
   host = GITHUB_HOST,
   fresh,
   otherReviewers = 0,
@@ -354,7 +345,7 @@ export function reviewPrompt({
     "",
     `The skill below was written for reviewing a branch before its pull request exists. Here the change is the pull request, and you read it through the \`${RUN_SERVER_NAME}\` MCP server's tools, which are bound to this pull request and read nothing else: \`pr_overview\` (title, description, branches, head commit), \`pr_files\` (every changed file, and how many diff pages each takes), \`pr_diff\` (the diff in pages: call it with no path for the whole diff in order, or with a \`path\` for one file, and follow each result's "Next" call until the last page) and \`pr_comments\`. Read the whole diff, whatever its size: it is never cut off, only paged. Read the code around it with your file tools in the checkout (\`git log --oneline -20\` shows its history; no other git command is available, so ignore the skill's git diff steps). The skill's first thing to read, the task, is the section "The task" above: you can't call get_task. The task's screenshots aren't available here (the local review looked at them), so raise no point about them. There is no \`${host.cli.name}\` and no network. Follow the skill for what to look for and how to rate it. Where it says to record findings anywhere, ignore that: return them as your answer, as described below.`,
     "",
-    ...skillSection(skill),
+    ...skillSection(skill, skillText),
     "",
     ...(fresh ? freshSection(fresh) : []),
   ];
@@ -1387,6 +1378,7 @@ async function postReview(
         threshold,
         earlier: data.earlier,
         skill: config.skill,
+        skillText: heldSkillText(services, config.skill, services.holds.get(task.id)?.machineId),
         host: gitHosts.definitionFor(data.host),
         otherReviewers: data.reviewers - 1,
         ...(fresh ? { fresh } : {}),

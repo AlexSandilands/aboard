@@ -101,7 +101,12 @@ export const reviewOnMachine =
     const carried = await remote.carried(task.id, machineId);
     const answer = await remote.taskless(
       machineId,
-      { scope: "project", projectId: task.projectId },
+      // A folder project's folder, so a machine that has no copy of it yet makes one there (folderTarget).
+      {
+        scope: "project",
+        projectId: task.projectId,
+        ...(carried.project.remote === null && carried.project.folder ? { project: carried.project } : {}),
+      },
       REVIEW_TASK_OPERATION,
       { carried, ...job, images: round.images },
       // Sent again after a restart of Cortex, it joins the review the machine is running.

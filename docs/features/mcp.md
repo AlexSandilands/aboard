@@ -555,7 +555,10 @@ card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 
 **Runs.** A Sail run of an automation whose agent names a skill carries that machine's copy of it
 (`carriedSkills` in `remoteWork.ts`), and the machine installs it before the agent starts, never over a changed copy.
-A skill the board doesn't hold is the machine's own, and nothing is carried. **Export** puts the board's copy in the
+A skill the board doesn't hold is the machine's own, and nothing is carried. The prompts Sail writes on Cortex for Review PRs, Fix
+PRs, other people's PRs and Start planned carry the chosen skill's text instead (`heldSkillText` in
+`sail/automations/skillText.ts`, `services.skills.instructions`), as the run's machine has it, and a local review's
+brief does the same (`briefSkillFor`); only a skill the board doesn't hold is named with its path on the machine. **Export** puts the board's copy in the
 file; for a skill it doesn't hold, the share dialog asks which machine to read it from (`skill.read`), or exports
 without it. `GET /api/skills`, which the skill pickers read, lists the board's skills and each machine's own as it
 last said.

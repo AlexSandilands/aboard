@@ -1465,6 +1465,9 @@ describe("manualFix: Fix in → on a PR", () => {
     expect(manualFix(s, linkId(), githubAgentHints).prompt).toContain(
       'Read the skill "fixer" at /nowhere/fixer/SKILL.md and follow it.',
     );
+    // One the board holds goes in as its text.
+    s.skills.add({ name: "fixer", body: "---\nname: fixer\n---\nFix the cause." });
+    expect(manualFix(s, linkId(), githubAgentHints).prompt).toContain("## Skill\n\nFix the cause.");
   });
 
   it("quotes the branch name wherever the agent is told to run it", () => {

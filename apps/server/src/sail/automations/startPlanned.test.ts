@@ -809,6 +809,16 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     expect(requests[0]?.prompt).toContain('read the skill "implement" at /home/u/.claude/skills/implement/SKILL.md');
   });
 
+  it("gives the agent the text of a skill the board holds, rather than a path on the server", async () => {
+    const { s, task, pass, requests, turnOn } = setup();
+    task("Flagged");
+    s.skills.add({ name: "implement", body: "---\nname: implement\n---\nWrite the test first." });
+    turnOn({ skill: { source: "global", name: "implement", path: "~/.claude/skills/implement/SKILL.md" } });
+    await pass();
+    expect(requests[0]?.prompt).toContain('follow the skill "implement":\n\nWrite the test first.');
+    expect(requests[0]?.prompt).not.toContain("SKILL.md");
+  });
+
   it("starts a task of an integration epic from the epic's branch, whatever Start from says", async () => {
     const { s, task, pass, requests, turnOn } = setup();
     const t = task("Flagged");

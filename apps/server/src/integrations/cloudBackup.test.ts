@@ -10,7 +10,7 @@ import {
   type CloudBackups,
   type DeployKey,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { testEnv } from "../test/gitEnv.ts";
 import { createTestHarness, TEST_SIGN_IN } from "../test/harness.ts";
@@ -252,8 +252,15 @@ describe("a cloud server's GitHub backup", { timeout: PROCESS_TEST_TIMEOUT }, ()
   it("never gives the private key away", async () => {
     const { github, db, request, connect, warnings, services, dataDir, ...h } = setup();
     github.createRepository(REPO);
-    const before = new Set(readdirSync(tmpdir()).filter((name) => name.startsWith(`${BRAND.id}-key-`)));
-    await connect();
+    // A temp folder of this test's own: the system's is shared with every other test run on the machine, whose keys
+    // come and go in it while this one looks.
+    const temp = tempDir();
+    for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, temp);
+    try {
+      await connect();
+    } finally {
+      vi.unstubAllEnvs();
+    }
     const { sealed } = db.prepare("SELECT sealed FROM secrets").get() as { sealed: string };
     const answers = await Promise.all(
       [CLOUD_BACKUPS_PATH, "/api/settings", "/api/backup/status", "/api/board"].map(async (path) =>
@@ -265,8 +272,7 @@ describe("a cloud server's GitHub backup", { timeout: PROCESS_TEST_TIMEOUT }, ()
     expect(seen).not.toContain(sealed);
     expect(sealed).not.toContain("PRIVATE KEY");
     // Nor left on disk: in the temp folder, or the clone's git config.
-    const left = readdirSync(tmpdir()).filter((name) => name.startsWith(`${BRAND.id}-key-`) && !before.has(name));
-    expect(left).toEqual([]);
+    expect(readdirSync(temp).filter((name) => name.startsWith(`${BRAND.id}-key-`))).toEqual([]);
     expect(git(join(dataDir, "backup"), "config", "--list", "--local")).not.toContain("ssh");
     expect(h.integrations.backupStatus().lastError).toBeNull();
   });

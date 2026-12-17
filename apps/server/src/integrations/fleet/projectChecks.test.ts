@@ -212,6 +212,19 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
     expect(checks.view(project.id).stale).toBe(false);
   });
 
+  it("runs in a folder project's folder on its machine before any of its tasks ran there", async () => {
+    const { board, machine, checks } = await setup();
+    const folder = join(home, "Projects", "app");
+    const notes = board.services.projects.create({ onMachine: { machineId: machine.id, folder } });
+    board.services.projects.setChecklist(notes.id, { enabled: true, checks: [check()] });
+    checks.runNow(notes.id);
+    await checks.idle();
+    expect(checks.forMachine(machine.id, notes.id)).toMatchObject({
+      error: null,
+      rows: [{ label: "pnpm 11", state: "failing" }],
+    });
+  });
+
   it("says why it couldn't run on a machine whose version doesn't know the checks", async () => {
     const pair = await createBoardAndRunner({
       autoSetUp: false,

@@ -7,7 +7,6 @@ import {
   reviewerModelLine,
   reviewSkillName,
   reviewWantsAnotherRound,
-  skillInstructions,
   type ReviewBriefSkill,
   type ReviewFinding,
   type ReviewRoundStatus,
@@ -47,7 +46,7 @@ export function createReviewsService(
      */
     local?: (taskId: string) => boolean;
     /** The board's skills, which a chosen review skill is looked up in by name. */
-    skills: Pick<SkillsService, "find" | "forRun">;
+    skills: Pick<SkillsService, "find" | "instructions">;
   },
 ): ReviewsService {
   const { repos } = core;
@@ -115,12 +114,10 @@ export function createReviewsService(
   const briefSkillFor = (taskId: string): ReviewBriefSkill => {
     const ref = skillFor(taskId);
     if (ref.source === "builtin") return ref;
-    const held = deps.skills.find(ref.name);
-    if (!held) return { source: "machine", name: ref.name };
     // The machine's own text for it, when it was given one; the board's when it has the skill off, as it was chosen.
-    const machineId = repos.holds.get(taskId)?.machineId;
-    const copy = (machineId ? deps.skills.forRun(machineId, held.name) : null) ?? held;
-    return { source: "board", name: held.name, body: skillInstructions(copy.body) };
+    const body = deps.skills.instructions(ref.name, repos.holds.get(taskId)?.machineId);
+    if (body === null) return { source: "machine", name: ref.name };
+    return { source: "board", name: deps.skills.find(ref.name)?.name ?? ref.name, body };
   };
 
   /** What the reviewer operations resolve against: the task's model and the task's and project's overrides. */

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import {
   taskNumberValue,
   taskLabel,
@@ -63,6 +62,7 @@ import {
   type RunnerResult,
 } from "../types.ts";
 import { handoffLeftToFixPrs, prUrl } from "./reviewPrs.ts";
+import { heldSkillText, readSkillLine } from "./skillText.ts";
 
 export { SAIL_FIX_PRS };
 
@@ -561,17 +561,6 @@ const TRIGGER_NAMES: Record<FixTriggerKind, string> = {
 
 const describeTriggers = (kinds: readonly FixTriggerKind[]) => kinds.map((k) => TRIGGER_NAMES[k]).join(", ");
 
-/** The skill's text without its frontmatter, or null when the file can't be read. */
-function readSkillBody(path: string): string | null {
-  try {
-    return readFileSync(path, "utf8")
-      .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "")
-      .trim();
-  } catch {
-    return null;
-  }
-}
-
 export interface FixPromptInput {
   task: { number: number; title: string };
   pr: Pick<FixData, "url" | "host" | "repo" | "number" | "title" | "headRef" | "headOid">;
@@ -593,6 +582,8 @@ export interface FixPromptInput {
   triggers: readonly FixTrigger[];
   stillOpen: readonly FixTriggerKind[];
   skill: ReviewSkillRef;
+  /** The skill's text, when the board holds it (`heldSkillText`); a skill it doesn't is read where it is installed. */
+  skillText?: string | null;
   /** The commands for reading and replying on the PR, in its host's CLI (GitHost.agentHints). */
   hints: PrAgentHints;
   /**
@@ -630,6 +621,7 @@ export function fixPrompt({
   triggers,
   stillOpen,
   skill,
+  skillText,
   manual = false,
   harness,
   hints,
@@ -761,8 +753,7 @@ export function fixPrompt({
       : `- Nobody is watching this session: ${people ? "you can only ask on the PR, as above" : "you can't ask anything"}. If you can't fix something, say why in your reply or a note on task ${taskLabel(task)}, and stop.`,
   );
   if (skill.source !== "builtin") {
-    const body = readSkillBody(skill.path);
-    lines.push("", "## Skill", "", body ?? `Read the skill "${skill.name}" at ${skill.path} and follow it.`);
+    lines.push("", "## Skill", "", skillText ?? readSkillLine(skill));
   }
   return lines.join("\n");
 }
@@ -1294,6 +1285,7 @@ export const fixPrs = defineAutomation({
       triggers: data.triggers,
       stillOpen: data.stillOpen,
       skill: config.skill,
+      skillText: heldSkillText(services, config.skill, services.holds.get(task.id)?.machineId),
       hints: gitHosts.agentHints(data),
     });
     const what = describeTriggers(data.triggers.map((t) => t.kind));
@@ -1539,13 +1531,15 @@ export function manualFix(
         ? { kind: "conflict", key: `conflict@${headOid}` }
         : { kind: "changes", key: "changes@manual", reviewId: review?.id ?? null, author: review?.author ?? null },
   );
-  const skill = config ? ReviewSkillRef.safeParse(config.skill) : null;
+  const parsed = config ? ReviewSkillRef.safeParse(config.skill) : null;
+  const skill: ReviewSkillRef = parsed?.success ? parsed.data : { source: "builtin" };
   const prompt = fixPrompt({
     task,
     pr: { url: link.url, host: ref.host, repo: ref.repo, number: ref.number, title: snapshot.title, headRef, headOid },
     triggers,
     stillOpen: [],
-    skill: skill?.success ? skill.data : { source: "builtin" },
+    skill,
+    skillText: heldSkillText(services, skill, services.holds.get(task.id)?.machineId),
     summaries: config?.onSummaries !== false,
     manual: true,
     hints: hintsFor(ref),

@@ -79,7 +79,10 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
 
   it("reads the verify file at the merged head, not on the checkout's branch, and runs it there", async () => {
     const reviewed = git(repo.checkout, "rev-parse", "feature");
-    commit("main", verifyFilePath(), verifyFile([node, "-e", "console.log('verified in ' + process.cwd())"]));
+    // It says where it ran rather than printing the path, whose random parts the output's redaction may take for a key.
+    const where =
+      "console.log(process.cwd().startsWith(process.argv[1]) ? 'verified in scratch' : 'verified elsewhere')";
+    commit("main", verifyFilePath(), verifyFile([node, "-e", where, scratch]));
     const merged = mergeMain();
     // The machine's checkout sits on a branch of its own whose verify file would fail.
     git(reader, "checkout", "--quiet", "-b", "local");
@@ -89,7 +92,7 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     expect(result.headMove).toMatchObject({ kind: "base_merge_clean", merges: [merged] });
     expect(result.verify).toMatchObject({ declared: true, ok: true, exitCode: 0, timedOut: false });
     const tail = result.verify?.declared ? result.verify.tail : "";
-    expect(tail).toContain(`verified in ${scratch}`);
+    expect(tail).toContain("verified in scratch");
     leftNothing();
   });
 

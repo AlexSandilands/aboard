@@ -809,6 +809,16 @@ describe("review PRs: the agent", () => {
     custom.setPr();
     await custom.pass();
     expect(custom.requests[0]!.prompt).toContain('"strict-review" at /nowhere/strict-review/SKILL.md');
+    // One the board holds goes in as its text: the path names nothing on the machine that runs the review.
+    const held = setup();
+    held.s.skills.add({ name: "strict-review", body: "---\nname: strict-review\n---\nBe strict." });
+    held.turnOn({
+      skill: { source: "global", name: "strict-review", path: "~/.claude/skills/strict-review/SKILL.md" },
+    });
+    held.setPr();
+    await held.pass();
+    expect(held.requests[0]!.prompt).toContain("Be strict.");
+    expect(held.requests[0]!.prompt).not.toContain("strict-review/SKILL.md");
     const builtin = setup();
     builtin.turnOn();
     builtin.setPr();

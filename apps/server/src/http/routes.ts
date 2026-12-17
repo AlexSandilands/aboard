@@ -1,6 +1,5 @@
 import type { Hono } from "hono";
 import type { AppContext } from "../app.ts";
-import { registerCortexRefusals } from "./cortex.ts";
 import { registerAttachmentRoutes } from "./routes/attachments.ts";
 import { registerSailRoutes } from "./routes/sail.ts";
 import { registerGithubAppRoutes } from "./routes/githubApp.ts";
@@ -23,7 +22,6 @@ import { registerTaskRoutes } from "./routes/tasks.ts";
 
 /** Registers all /api routes. Handlers are thin: parse → one service call → JSON. */
 export function registerApiRoutes(app: Hono, ctx: AppContext): void {
-  if (ctx.config.role === "cortex") registerCortexRefusals(app);
   registerSystemRoutes(app, ctx);
   registerProjectRoutes(app, ctx);
   registerTaskRoutes(app, ctx);

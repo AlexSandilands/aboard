@@ -720,7 +720,7 @@ approves, asks for changes or hands them to the user.
   A review has to be held to read-only, which a T3 thread can't be, so the runner setting is Auto or Headless and
   both run headless. Its budget and timeout are the board's [agent defaults](#agent-defaults) unless it overrides
   them, and it follows the **Review skill**
-  chosen (the built-in `aboard-review` by default; a skill on disk is inlined into the prompt). The prompt calls the
+  chosen (the built-in `aboard-review` by default; another is inlined into the prompt as the board holds it, [the board's skills](mcp.md#the-boards-skills)). The prompt calls the
   PR's text untrusted, and says nothing is recorded on the board. The reviewer has no board tools, so the prompt's
   **The task** section (`taskSection`) carries the spec it judges against: the task's description, plan context and
   plan (a checklist with each step's status and notes), each fenced and cut at 16k, 8k and 12k characters. It also

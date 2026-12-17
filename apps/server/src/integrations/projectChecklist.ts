@@ -15,6 +15,7 @@ import type { EventBus } from "../bus.ts";
 import type { Services } from "../services/types.ts";
 import { operationMachine, type OperationFleet } from "./fleet/operationMachine.ts";
 import type { RemoteWork } from "./fleet/remoteWork.ts";
+import { folderTarget } from "./fleet/repositoryOf.ts";
 import { messageOf, type Logger } from "./util.ts";
 
 // An agent reads a project's repository once and proposes the checks it needs on a machine
@@ -137,7 +138,7 @@ export function createChecklistGenerator(deps: {
     if (resolved.warning) log.warn(`[checklist] ${project.title}: ${resolved.warning}`);
     const answer = await deps.work.taskless(
       machine.machineId,
-      { scope: "project", projectId },
+      { scope: "project", projectId, ...folderTarget(project, machine.machineId) },
       PROJECT_CHECKLIST_OPERATION,
       {
         provider: resolved.provider,
