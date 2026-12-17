@@ -22,8 +22,10 @@ import {
   GaveUp,
   AttachmentParams,
   FindTaskParams,
+  TaskLinksParams,
   type AttachmentReply,
   type FoundTaskReply,
+  type TaskLinksReply,
   StoppedWork,
   taskLabel,
   type CallToolReply,
@@ -222,6 +224,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         // Names no task on this board.
       }
       return found;
+    }
+    if (method === "taskLinks") {
+      // A machine stopping what works on a task it was carried: the threads linked since the task was sent too.
+      const { taskId } = TaskLinksParams.parse(params);
+      return { links: services().tasks.summary(taskId).links } satisfies TaskLinksReply;
     }
     if (callRun && (method === "callRunTool" || method === "findRunPr")) return callRun(method, params, machineId);
     // A newer runner asking for something this board doesn't know.

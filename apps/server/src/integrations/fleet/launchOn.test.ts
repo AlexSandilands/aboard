@@ -1,5 +1,5 @@
 import { type StartSessionResult, type StartT3ThreadInput } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
@@ -336,11 +336,26 @@ describe("picking a machine in the task's panel (ADR 0023)", () => {
 
   it("is refused, and saves nothing, while a session is starting on the task", async () => {
     const s = await setup();
+    // Held at the hand-over, so the pick comes while the launch is starting, whichever request the server reads first.
+    const sync = s.board.integrations.fleetSync;
+    const handOver = sync.handOver.bind(sync);
+    let reached!: () => void;
+    const atHandOver = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const spy = vi.spyOn(sync, "handOver").mockImplementation(async (...args) => {
+      reached();
+      await released;
+      return handOver(...args);
+    });
     const launch = s.owner(`/api/tasks/${s.backlog.id}/sessions`, {
       method: "POST",
       json: planSession,
     });
+    await atHandOver;
     const during = await pick(s, s.backlog.id, "here");
+    release();
+    spy.mockRestore();
     expect(during.status).toBe(409);
     expect(await errorOf(during)).toContain("A session is already starting");
     expect((await launch).status).toBe(201);

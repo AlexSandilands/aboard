@@ -1,4 +1,12 @@
-import { AGENT_HARNESSES, isRunningSession, taskLabel, type StoppedWork, type TaskLink } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  isRunningSession,
+  taskLabel,
+  type AgentSessionRef,
+  type StoppedWork,
+  type T3ThreadRef,
+  type TaskLink,
+} from "@repo/contracts";
 import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import { RunAbandonedError, type Runner } from "../sail/types.ts";
 import type { Services } from "../services/types.ts";
@@ -39,6 +47,11 @@ export function createTaskStopper(deps: {
   /** Whether a thread is in this computer's T3 Code, which alone can stop it. */
   ownThread: (link: ThreadLink) => boolean;
   sessions: () => Pick<AgentSessionsIntegration, "end">;
+  /**
+   * The task's links as the Cortex this machine works for has them now (ADR 0042), or null where there is none or it
+   * can't be reached: a thread started here during a run is linked there only after the task was sent.
+   */
+  currentLinks?: (taskId: string) => Promise<readonly TaskLink[] | null>;
   /** This server's instance id: a session that names another machine ran there. */
   instanceId: string;
   /** Where this computer makes worktrees for agents. A session anywhere else may be the user's own. */
@@ -51,6 +64,11 @@ export function createTaskStopper(deps: {
     name: string;
     controller: AbortController;
     done: Promise<void>;
+    /**
+     * The sessions and threads a carried run said it started, as links: Cortex links them only once it reads the run's
+     * update or the machine's link call, which may come after a stop asks it.
+     */
+    reported: TaskLink[];
   }
   const going = new Map<string, Set<Going>>();
 
@@ -60,6 +78,50 @@ export function createTaskStopper(deps: {
     } catch {
       return [];
     }
+  };
+
+  /** One session or thread, however it came: Cortex's link of it and a run's report of it are the same one. */
+  const keyOf = (link: TaskLink): string =>
+    link.kind === "t3_thread"
+      ? `thread:${link.ref.threadId}`
+      : link.kind === "agent_session"
+        ? `session:${link.ref.sessionId}`
+        : `link:${link.id}`;
+
+  /**
+   * The links to stop: `given`, which Cortex sent with the stop, else this machine's copy's; with those Cortex has now
+   * when nothing was given or runs were going (one may have linked a thread since), and those the runs reported here.
+   */
+  const linksNow = async (
+    taskId: string,
+    given: readonly TaskLink[] | undefined,
+    reported: readonly TaskLink[],
+    runsWent: boolean,
+  ): Promise<TaskLink[]> => {
+    const base = given ? [...given] : linksOf(taskId);
+    const ask = deps.currentLinks && (!given || runsWent);
+    const current = ask ? ((await deps.currentLinks!(taskId).catch(() => null)) ?? []) : [];
+    const out: TaskLink[] = [];
+    const seen = new Set<string>();
+    // Cortex's own links first: they carry the status a reported one has yet to get.
+    for (const link of [...base, ...current, ...reported]) {
+      if (seen.has(keyOf(link))) continue;
+      seen.add(keyOf(link));
+      out.push(link);
+    }
+    return out;
+  };
+
+  const reportedLink = (
+    taskId: string,
+    of: { kind: "t3_thread"; ref: T3ThreadRef } | { kind: "agent_session"; ref: AgentSessionRef },
+  ): TaskLink => {
+    const id = `reported:${of.kind === "t3_thread" ? of.ref.threadId : of.ref.sessionId}`;
+    const base = { id, taskId, url: "", label: null, syncedAt: null };
+    const createdAt = new Date().toISOString();
+    return of.kind === "t3_thread"
+      ? { ...base, createdAt, kind: "t3_thread", ref: of.ref, snapshot: null }
+      : { ...base, createdAt, kind: "agent_session", ref: of.ref, snapshot: null };
   };
 
   const stopThreads = async (links: readonly TaskLink[], reason: string, out: StoppedWork): Promise<void> => {
@@ -100,15 +162,19 @@ export function createTaskStopper(deps: {
   };
 
   /** Does something for a task so that `stop` can end it, through the signal it is given. */
-  const stoppable = async <T>(taskId: string, name: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+  const stoppable = async <T>(
+    taskId: string,
+    name: string,
+    work: (signal: AbortSignal, mine: Going) => Promise<T>,
+  ): Promise<T> => {
     const controller = new AbortController();
     const { signal } = controller;
     let finished!: () => void;
-    const mine: Going = { name, controller, done: new Promise<void>((resolve) => (finished = resolve)) };
+    const mine: Going = { name, controller, done: new Promise<void>((resolve) => (finished = resolve)), reported: [] };
     const all = going.get(taskId) ?? new Set();
     going.set(taskId, all.add(mine));
     try {
-      const result = await work(signal);
+      const result = await work(signal, mine);
       if (signal.aborted) throw signal.reason;
       return result;
     } catch (error) {
@@ -129,22 +195,38 @@ export function createTaskStopper(deps: {
         // A task Cortex sent with the run has no copy here, and the run none of its own (ADR 0042).
         const taskId = request.carriedTask?.id ?? request.run.taskId;
         if (!taskId) return inner.start(request, update);
-        return stoppable(taskId, request.label ?? request.run.automation, async (signal) => {
-          const result = await inner.start(
-            {
-              ...request,
-              signal: withSignal(request.signal, signal),
-              stillWanted: () => !signal.aborted && (request.stillWanted?.() ?? true),
-            },
-            update,
-          );
-          // Its thread started while it was being stopped.
-          if (signal.aborted)
-            await stopThreads(linksOf(taskId), messageOf(signal.reason), {
-              stopped: [],
-              left: [],
-            });
-          return result;
+        return stoppable(taskId, request.label ?? request.run.automation, async (signal, mine) => {
+          const { onSession, onThread } = request;
+          try {
+            return await inner.start(
+              {
+                ...request,
+                signal: withSignal(request.signal, signal),
+                stillWanted: () => !signal.aborted && (request.stillWanted?.() ?? true),
+                ...(onSession && {
+                  onSession: (ref: AgentSessionRef) => {
+                    mine.reported.push(reportedLink(taskId, { kind: "agent_session", ref }));
+                    onSession(ref);
+                  },
+                }),
+                ...(onThread && {
+                  onThread: (ref: T3ThreadRef) => {
+                    mine.reported.push(reportedLink(taskId, { kind: "t3_thread", ref }));
+                    onThread(ref);
+                  },
+                }),
+              },
+              update,
+            );
+          } finally {
+            // What it started while it was being stopped, after the stop looked: however the run ended.
+            if (signal.aborted) {
+              const links = await linksNow(taskId, undefined, mine.reported, true);
+              const out: StoppedWork = { stopped: [], left: [] };
+              await stopThreads(links, messageOf(signal.reason), out);
+              await stopSessions(links, out);
+            }
+          }
         });
       },
     }),
@@ -172,9 +254,15 @@ export function createTaskStopper(deps: {
           (late ? out.left : out.stopped).push(late ? `${run.name} (it is still ending)` : run.name);
         }),
       );
-      // After the runs: a thread one of them was starting is linked by now.
-      await stopThreads(links ?? linksOf(taskId), reason, out);
-      await stopSessions(links ?? linksOf(taskId), out);
+      // After the runs: what they started is reported here, and may be linked on Cortex by now.
+      const all = await linksNow(
+        taskId,
+        links,
+        runs.flatMap((run) => run.reported),
+        runs.length > 0,
+      );
+      await stopThreads(all, reason, out);
+      await stopSessions(all, out);
       const { tasks } = deps.services();
       let label = taskId;
       try {
