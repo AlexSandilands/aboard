@@ -1228,6 +1228,15 @@ A finished task a machine holds is let go by itself, so it doesn't sit held for 
   pushed: <path>" when it kept any. Where the task runs next is left alone: a reopened task starts where it, or its
   project, is set to.
 
+### A merged PR on a task still on its machine
+
+A Review task goes to Done once its PRs are finished, and is handed back then. One that stays open with a merged PR (In
+Progress, or with another PR still open) would keep its merged worktree until the retention: the machine's own sweep
+can't see the merge, having no copy of the task. So the same pass, for each held task that isn't finished, has merged
+PRs and nothing still working on it, sends the machine the same `POST /fleet/tasks/:id/clean` (`cleanMerged`), without
+dropping the hold. The machine removes the worktrees whose tip is in what merged and keeps the rest as above. It is
+sent once per machine and set of merged heads; a refusal is asked again by a later pass. Only the server log says so.
+
 ### Archiving, deleting and moving a held task
 
 These are done at once, as on any task: the machine keeps no copy, so nothing waits for it. An archived task is let go
@@ -1758,8 +1767,9 @@ have reached the machine (`GET /api/sail/fleet`). Cortex holds its runs to them 
 state (null until it has answered since Cortex started); the Sail page's status line and the header's Resume button
 name such machines.
 
-**Worktrees** of the runs on a machine are cleaned up as on any server (`sail/cleanup.ts`), and those of a finished
-task when it is [handed back](#handing-a-finished-task-back). A run's Sail branch goes with its worktree: by force
+**Worktrees** of the runs on a machine are cleaned up after the retention (`sail/cleanup.ts`), those of a finished
+task when it is [handed back](#handing-a-finished-task-back), and those in a merged PR of a task still there
+[when it merges](#a-merged-pr-on-a-task-still-on-its-machine). A run's Sail branch goes with its worktree: by force
 (`git branch -D`) when it has no commits of its own, none on any branch of origin (`hasOwnCommits`, `deleteRunBranch`
 in `sail/worktrees.ts`), else only once git sees it merged.
 

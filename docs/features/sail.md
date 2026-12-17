@@ -138,7 +138,7 @@ Engine-wide settings are one `sailEngine` key in the `settings` table, and Pause
 | `dailySpendCapUsd`     | none            | What agent runs created today may cost before no more start          |
 | `quietHours`           | off, 22:00–07:00 | No agent runs start in the window (local time; may wrap midnight; equal ends are no window) |
 | `dryRun`               | off             | Preview everything: every automation records what would run, and does nothing |
-| `worktreeRetentionDays` | 7              | Days a finished headless run's worktree is kept when its PR hasn't merged |
+| `worktreeRetentionDays` | 7              | Days a finished headless run's worktree is kept when Cortex hasn't had it cleaned sooner (its PR merged) |
 | `agentDefaults`        | auto, $5, 60 min, T3's default | What agent automations run with unless they override it ([below](#agent-defaults)) |
 
 **On a server with several boards** a machine's limits are for all its boards together, and a board may set lower numbers
@@ -2929,8 +2929,10 @@ variables, the git fixtures (`src/test/gitRepo.ts`, `gitEnv.ts`) take git redire
 the self-updater tests inject an empty environment. `pnpm --filter @repo/server test:hostile-env` runs the suite with
 a runner service's variables and a refusing push guard exported and the setup file's cleanup off, to prove it.
 
-**Cleanup** (`sail/cleanup.ts`) runs hourly with the pollers. It removes a finished headless run's worktree
-once the task has a merged PR, or `worktreeRetentionDays` after the run finished. It uses `git worktree remove`
+**Cleanup** (`sail/cleanup.ts`) runs hourly with the pollers, on a runner (Cortex has no worktrees). It removes a
+finished headless run's worktree `worktreeRetentionDays` after the run finished. One whose work is in a merged PR goes
+sooner, when Cortex tells the machine ([Fleet](fleet.md#a-merged-pr-on-a-task-still-on-its-machine)): a runner keeps no
+tasks, so its sweep can't see the merge. It uses `git worktree remove`
 without `--force`, so a worktree with uncommitted changes is kept and logged once. The branch is deleted with
 `git branch -d`, which keeps a branch that has unmerged commits, or with `-D` when it has no commits of its own (none
 that aren't on a branch of origin: `hasOwnCommits`, `deleteRunBranch`), which `-d` would keep when the checkout is
@@ -2939,9 +2941,7 @@ was still going),
 loses a worktree with no changes and no commits on the next sweep; every other run keeps its worktree until then, so
 its session can still be resumed in it.
 
-A branch whose tip is one of the task's merged PRs' heads, or behind one (`tipInMerged`, the rule a machine's hand-back
-uses too), goes by force (`git branch -D`): a squash merge leaves nothing `-d` can recognise. A task reopened after its
-merge keeps a branch with later unpushed commits. Each sweep also runs `git worktree prune` in the checkout of every
+Each sweep also runs `git worktree prune` in the checkout of every
 run whose worktree folder is gone (`run.checkoutPath`, else the project's folder), and then deletes the branches of
 those runs that are due, the same way: one `for-each-ref refs/heads/sail/` finds the ones still there, and a
 branch counts only as `sail/` + the run's worktree folder name, which ends in the run's id. Branches are never

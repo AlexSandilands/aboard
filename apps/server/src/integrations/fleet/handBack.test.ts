@@ -294,6 +294,64 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
   });
 });
 
+describe("a task on a machine whose PR merged", () => {
+  it("has its machine remove the worktree that is in the PR while the task is still open there, once only", async () => {
+    const repo = repoWithWorktrees();
+    const pair = await setup({ runnerWorktreesDir: repo.worktrees });
+    const { board, task } = pair;
+    const merged = repo.worktree("1-aaaaaaaa", "sail/1-aaaaaaaa");
+    writeFileSync(join(merged, "feature.txt"), "feature\n");
+    repo.git(merged, "add", ".");
+    repo.git(merged, "commit", "-m", "feature");
+    const head = repo.git(merged, "rev-parse", "HEAD");
+    // Its agent's session ran there and has ended.
+    const sessionId = SESSION;
+    board.services.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId,
+          cwd: merged,
+          machine: { id: pair.runner.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    vi.spyOn(pair.runner.integrations, "linkStatus").mockResolvedValue({
+      sessions: [{ sessionId, snapshot: { status: "not_running", inApp: false } as never }],
+      threads: [],
+    });
+    // Still In Progress (a Review task goes to Done once its PRs are finished, and is handed back then).
+    board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    const pr = board.services.links.add(task.id, { value: "https://github.com/acme/app/pull/7" }, "claude");
+    const snapshot = {
+      title: "Ship the thing",
+      checks: "passing" as const,
+      reviewDecision: null,
+      mergeable: "mergeable" as const,
+      headRef: "sail/1-aaaaaaaa",
+      updatedAt: new Date().toISOString(),
+      headOid: head,
+    };
+    board.services.links.setSnapshot(pr.id, { ...snapshot, state: "open" });
+    await pair.handBack();
+    expect(pair.cleans()).toEqual([]);
+    expect(existsSync(merged)).toBe(true);
+
+    board.services.links.setSnapshot(pr.id, { ...snapshot, state: "merged" });
+    await pair.handBack();
+
+    // Still open and still on the machine: only its worktree went.
+    expect(board.services.tasks.summary(task.id).status).toBe("in_progress");
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+    expect(pair.cleans()).toHaveLength(1);
+    expect(existsSync(merged)).toBe(false);
+    await pair.handBack();
+    expect(pair.cleans()).toHaveLength(1);
+  });
+});
+
 describe("a finished Cortex task on a machine", () => {
   it("leaves the machine at once, which removes its worktrees with nothing to lose and keeps the rest", async () => {
     const repo = repoWithWorktrees();

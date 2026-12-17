@@ -597,6 +597,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   const handingBack = new Set<string>();
   /** Per task, when the machine last refused to give it back, so a busy task isn't asked after every read. */
   const refusedAt = new Map<string, number>();
+  /** The merged heads each open held task's machine has been told to clean for, so a merge is sent once. */
+  const cleanedFor = new Map<string, string>();
 
   /** Whether something on the board's side still works on the task there, so it isn't asked for yet. */
   const stillWorking = (task: TaskSummary, machineId: string): boolean => {
@@ -609,6 +611,27 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       return true;
     return s.sail.unreachableOn(machineId).some((run) => run.taskId === task.id);
   };
+
+  /**
+   * A task still open on its machine whose PR merged: the machine removes the worktrees whose work is in what merged, as
+   * a hand-back would, while the task stays there. Its own sweep can't, having no copy of the task (ADR 0042). Once per
+   * set of merged heads; a machine busy with the task is asked again with a later pass.
+   */
+  async function cleanMerged(task: TaskSummary, machineId: string): Promise<void> {
+    const heads = mergedHeadsOf(task.links);
+    if (heads.length === 0) return;
+    const key = `${machineId}:${[...heads].sort().join(",")}`;
+    if (cleanedFor.get(task.id) === key || stillWorking(task, machineId)) return;
+    try {
+      const kept = await cleanThere(task, machineId);
+      cleanedFor.set(task.id, key);
+      logInfo(log, "fleet", `cleaned up ${taskLabel(task)}'s merged work there; kept ${kept.length} worktree(s)`);
+    } catch (error) {
+      if (!(error instanceof HandBackRefused)) {
+        log.warn(`[fleet] couldn't clean up ${taskLabel(task)}'s merged work there: ${messageOf(error)}`);
+      }
+    }
+  }
 
   /** Takes a finished task back by itself, with its worktrees there cleaned up. */
   async function handBackOne(task: TaskSummary, machineId: string, reason: HandBackReason): Promise<void> {
@@ -650,7 +673,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           continue;
         }
         const reason = handBackReason(task);
-        if (!reason) continue;
+        if (!reason) {
+          await cleanMerged(task, machineId);
+          continue;
+        }
         const refused = refusedAt.get(task.id);
         if (refused !== undefined && at - refused < HAND_BACK_RETRY_MS) continue;
         if (stillWorking(task, machineId)) continue;
