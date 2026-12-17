@@ -2,7 +2,6 @@
 // the picked one's detail on the right (the Providers page's split card). Built-ins switched off stay in the list,
 // dimmed; custom automations are listed once, under Yours.
 import {
-  SAIL_DIGEST,
   SAIL_FIX_PRS,
   SAIL_MERGE_EPIC_PRS,
   SAIL_IMPROVE,
@@ -38,7 +37,6 @@ import {
   EyeIcon,
   GitMergeIcon,
   type LucideIcon,
-  NewspaperIcon,
   PlayIcon,
   PlusIcon,
   RepeatIcon,
@@ -145,7 +143,6 @@ const BUILTIN_ICONS: Record<string, LucideIcon> = {
   [SAIL_MERGE_EPIC_PRS]: GitMergeIcon,
   [SAIL_RECURRING]: RepeatIcon,
   auto_archive: ArchiveIcon,
-  [SAIL_DIGEST]: NewspaperIcon,
 };
 
 function AutomationIcon({ automation, className }: { automation: SailAutomation; className?: string }) {

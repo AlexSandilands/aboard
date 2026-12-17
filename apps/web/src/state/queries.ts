@@ -110,7 +110,6 @@ export const queryKeys = {
   customAutomations: ["customAutomations"] as const,
   /** Every draft agents wrote, and each one (`["automationDrafts", id]`). */
   automationDrafts: ["automationDrafts"] as const,
-  digests: ["digests"] as const,
   suggestions: ["suggestions"] as const,
   fleet: ["fleet"] as const,
   /** Every machine's provider report, by the parts read (`["machineProviders", "providers,models"]`). */
@@ -814,7 +813,6 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
         void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
         void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
         // The board's time zone may have changed, and with it every time shown.
         void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
         void queryClient.invalidateQueries({ queryKey: ["stats"] });
@@ -862,8 +860,6 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.customAutomations });
         // An agent drafted an automation, or one was imported or dismissed.
         void queryClient.invalidateQueries({ queryKey: queryKeys.automationDrafts });
-        // A digest is made, read or dropped.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
       }
       if (event.type === "notification.created") {
         if (queryClient.getQueryData(queryKeys.notifications)) {

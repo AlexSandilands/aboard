@@ -142,7 +142,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "pr review",
         "fix prs",
         "orchestrate",
-        "digest",
         "issue import",
         "ask",
         "headless",

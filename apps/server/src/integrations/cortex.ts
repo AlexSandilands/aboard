@@ -120,8 +120,6 @@ export const CLOUD_STANDS = {
   sailSettled: HERE,
   sailPlaces: HERE,
   sailPlace: HERE,
-  generateDigest: HERE,
-  digestsIdle: HERE,
   bringImage: HERE,
   backupStatus: HERE,
   runBackup: HERE,

@@ -528,9 +528,9 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
     it("no tools: answers with nothing to read", async () => {
       const outcome = await executor.run(
         driver,
-        job({ turns: [[{ say: "digest" }]] }, { access: "none", isolated: false }),
+        job({ turns: [[{ say: "summary" }]] }, { access: "none", isolated: false }),
       );
-      expect(outcome).toMatchObject({ ok: true, result: "digest" });
+      expect(outcome).toMatchObject({ ok: true, result: "summary" });
     });
 
     it("edit: structured output", async () => {

@@ -1,11 +1,4 @@
-import {
-  SAIL_DIGEST,
-  SAIL_FIX_PRS,
-  SAIL_IMPROVE,
-  SAIL_ORCHESTRATE,
-  SAIL_REVIEW_PRS,
-  SAIL_START_PLANNED,
-} from "@repo/contracts";
+import { SAIL_FIX_PRS, SAIL_IMPROVE, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
@@ -182,7 +175,7 @@ describe("a cloud server's services", () => {
   it("takes the switches of what its machines run, and blocks what nothing would run", async () => {
     const { services, project } = withTask();
     const on = (key: string) => services.sail.setScope("board", null, key, { mode: "on" });
-    for (const key of [SAIL_DIGEST, SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE]) {
+    for (const key of [SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE]) {
       expect(await codeOf(() => on(key))).toBeUndefined();
     }
     expect(await codeOf(() => on(SAIL_IMPROVE))).toBe("NEEDS_RUNNER");
@@ -216,22 +209,6 @@ describe("a cloud server without an agent or skill folders", () => {
     expect(services.suggestions.get(suggestion.id).status).toBe("open");
     expect(services.settings.get().planSkill).toEqual({ source: "builtin" });
     expect(services.suggestions.reject(suggestion.id, "user").status).toBe("rejected");
-  });
-
-  it("makes a digest plain, without trying an agent", async () => {
-    const { services, integrations } = cloud();
-    services.sail.setScope("board", null, SAIL_DIGEST, { mode: "on", config: { mode: "summarised" } });
-    const { id } = services.projects.create({ repository: "github.com/acme/app" });
-    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
-    const task = services.tasks.create({ title: "Task", projectId: id, plan: { phases } });
-    // A digest covers what changed before it, and an empty one never asks for an agent.
-    services.tasks.move(task.id, { status: "in_progress" }, "agent");
-    const moved = Date.now();
-    await vi.waitUntil(() => Date.now() > moved);
-    await integrations.generateDigest();
-    await integrations.digestsIdle();
-    const [digest] = services.digests.list().items;
-    expect(digest).toMatchObject({ mode: "plain", note: "Plain, because running an agent needs a runner" });
   });
 });
 

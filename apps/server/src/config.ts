@@ -47,8 +47,8 @@ export interface Config {
   /** Disable background pollers (tests). */
   pollers: boolean;
   /**
-   * Registers /api/demo, which sets PR checks and pretend Sail runs so the README demo can be recorded with
-   * the pollers off. Only the isolated sandbox sets it.
+   * Registers /api/demo, which sets what a machine and the providers' plan limits report, so the sandbox can show
+   * their states without a machine or a login for each. Only the isolated sandbox sets it.
    */
   demo?: boolean;
   /** The user's home folder, where harnesses install skills (`~/.claude/skills`). */

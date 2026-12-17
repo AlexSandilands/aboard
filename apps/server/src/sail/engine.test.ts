@@ -773,7 +773,7 @@ describe("failures and attention", () => {
     expect(recordAndStart("agent:a", task.projectId, task.id).checkoutPath).toBe("/work/alpha");
     expect(recordAndStart("agent:b", undefined, task.id).checkoutPath).toBe("/work/alpha");
     expect(s.sail.runsForTask(task.id).map((r) => r.checkoutPath)).toEqual(["/work/alpha", "/work/alpha"]);
-    // A project with no folder (a General task, a task-less digest) has none to name.
+    // A project with no folder (a General task, a task-less run) has none to name.
     const general = s.projects.create({ title: "Notes" });
     expect(recordAndStart("agent:c", general.id, undefined).checkoutPath).toBeNull();
     expect(recordAndStart("agent:d", undefined, undefined).checkoutPath).toBeNull();

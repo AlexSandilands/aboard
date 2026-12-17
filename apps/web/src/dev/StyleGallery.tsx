@@ -595,7 +595,7 @@ export function StyleGallery() {
                 [
                   ["Review PRs", true, "On everywhere", null],
                   ["Fix PRs", false, "Off everywhere", null],
-                  ["Digest", true, "On everywhere except docs", null],
+                  ["Orchestrate", true, "On everywhere except docs", null],
                   ["Start planned tasks", false, "On only in storefront", null],
                   ["Scheduled agent", false, "Off everywhere", "Pick a tool for the agent."],
                 ] as const

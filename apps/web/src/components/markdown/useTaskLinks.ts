@@ -1,5 +1,5 @@
+import { taskNumberValue } from "@repo/contracts";
 import { useMemo } from "react";
-import { taskIdsByNumber } from "~/components/digest/digest.logic";
 import { useOpenTask } from "~/components/board/boardNavigation";
 import { useBoard } from "~/state/queries";
 import type { TaskLinks } from "./Markdown";
@@ -13,7 +13,8 @@ export function useTaskLinks(beforeOpen?: () => void): TaskLinks {
   const tasks = useBoard().data?.tasks;
   const openTask = useOpenTask();
   return useMemo<TaskLinks>(() => {
-    const ids = taskIdsByNumber(tasks ?? []);
+    // A task a machine numbered is keyed by its text ("E7"), so it never shares a key with the board's #7.
+    const ids = new Map<number | string, string>((tasks ?? []).map((t) => [taskNumberValue(t), t.id]));
     return {
       isKnown: (number) => ids.has(number),
       onOpen: (number) => {

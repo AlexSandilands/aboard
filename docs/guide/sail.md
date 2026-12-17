@@ -13,9 +13,9 @@ auto-merge on for that task.
 automation → Quick setup**). Pick a level and read the list, which says exactly what it would switch on for the whole
 board:
 
-- **Notify**: the digest, stuck-task reminders, a note when a blocker finishes, and archiving old Done tasks. No agent
+- **Notify**: stuck-task reminders, a note when a blocker finishes, and archiving old Done tasks. No agent
   starts and nothing is merged.
-- **Assist**: agents review and fix the PRs your tasks open, plus the digest, reminders and archiving. They never start
+- **Assist**: agents review and fix the PRs your tasks open, plus reminders and archiving. They never start
   work or merge.
 - **Hands-off**: agents also start the tasks you flag, keep epics moving and merge ready PRs into epic branches.
   Merging into the default branch is its own setting, which Quick setup leaves as it is.
@@ -38,7 +38,7 @@ covers only the tasks in that epic, and its switches follow the project until yo
 switch an automation on for one epic in a project that has it off, or off for one epic in a project that has it
 on. The button looks like the pill: dim, a ring, or animated while one of the epic's tasks is being worked on (hover
 over it to see what is going on).
-An epic only lists the automations that work on tasks in an epic (not the Digest, for instance). An archived epic has no button and no say.
+An epic only lists the automations that work on tasks in an epic (not Recurring tasks, for instance). An archived epic has no button and no say.
 
 Auto-archive Done on an epic works on the epic as a whole: once the epic is finished (every task Done) and has been in
 Done for the set days, it is archived together with its tasks. A task in an epic is never archived on its own, and
@@ -52,7 +52,7 @@ about one. Notifications still tell you when finishing one unblocks a task.
 **Automations** opens on a strip saying whether Sail is running or paused, how many agent runs it started today
 and what they cost, and your limits in one line, with **Pause Sail** beside it. Under it, **Needs you** lists what only
 you can sort out, and is hidden when there's nothing: a run that failed on a task (**Retry** or **Dismiss**; a
-run with no task, such as the digest's, shows as a red dot on its automation instead), someone else's pull request
+run with no task, such as a scheduled custom agent's, shows as a red dot on its automation instead), someone else's pull request
 Review PRs found clean but left for you to approve (**Open PR**), an automation an agent wrote or changed for you, waiting for
 your yes (**Review**), and an automation that can't run until you fill in a tool, a variable or a setting (**Fix**).
 
@@ -283,7 +283,7 @@ its Advanced settings. The **runner**:
   or a command; the agent is told you may answer there or be away. Nobody answering still counts against the
   **Start grace period**. Its session is linked on the card, and the run ends once the terminal is open; Sail reads whether the agent is still at work
   from the session. A CLI that can't say when it's idle (Codex, Copilot) counts as at work until its session
-  ends, and until then it takes one of Sail's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
+  ends, and until then it takes one of Sail's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, a custom
   agent with tools) still run headless.
 
 A task can pick its own model and place for each run Sail starts on it, in its panel's Sail section:
@@ -298,8 +298,7 @@ Each agent automation also has a **Model**: **Inherit** (the default), a tier, o
 Settings → Agents → Models, or a provider's model with its effort, picked in the same model picker as everywhere else (a
 provider that can't do what the automation needs is greyed out, with the reason). Inherit takes the board's model for that kind of run, and for a run on a task by default the
 task's own: a custom model one of its labels picks (say a `codex61` label on a model set to T3 Code's Codex), else its
-suggested tier, else the Light tier. Orchestrate, PR reviews and the digest default to a tier of their own (Standard,
-Standard and Light). The board's model for each kind of run is set under **Settings → Agents → Operations**, where
+suggested tier, else the Light tier. Orchestrate and PR reviews default to a tier of their own (Standard). The board's model for each kind of run is set under **Settings → Agents → Operations**, where
 each row says what it resolves to now.
 
 A headless run runs on a provider you switched on in Settings → Agents → Providers: the model's preferred one (the
@@ -312,7 +311,7 @@ itself, else the only provider switched on, on the model's model for that provid
 none), and the run says why; with several providers on and none chosen, it fails and says so, rather than running
 somewhere else. Cortex has no board-wide choice for this yet. The board never installs the server: set it up in that
 provider's CLI on the machine yourself. Codex runs every kind of run: a scheduled
-custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, the digest, and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
+custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
 untrusted check items (the board serves those their tools) and PR review. For those the model
 picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
@@ -526,8 +525,7 @@ model tier (change it under **Settings → Agents → Models**) and counts again
 doesn't catch up on weeks before: the first run is the first slot after you switch it on. Several runs at the same
 moment can both suggest for one skill; the later one replaces the earlier, which stays in the history.
 
-Other automations have their own guides: [Recurring tasks](recurring-tasks.md) and the
-[Digest of what changed](digest.md).
+Recurring tasks has a guide of its own: [Recurring tasks](recurring-tasks.md).
 
 ## Run history
 

@@ -64,7 +64,6 @@ import type {
   MoveCheck,
   StoppedWork,
 } from "@repo/contracts";
-import type { DigestStart } from "../sail/digest.ts";
 import type { SailRecovery } from "../services/sail.ts";
 import type { RunToolsContext } from "../mcp/runTools.ts";
 import type { PrAgentHints } from "./gitHost.ts";
@@ -316,10 +315,6 @@ export interface Integrations {
   sailPlaces(): SailPlace[];
   /** The same for one of them; null but on a cloud server. */
   sailPlace(work: SailWork): SailPlace | null;
-  /** Makes a digest of what changed now; a summarised one is written in the background (see DigestGenerator). */
-  generateDigest(): Promise<DigestStart>;
-  /** Resolves when no digest is being written. */
-  digestsIdle(): Promise<void>;
   /**
    * Fetches an image's file from a cloud server's bucket when it isn't on disk; does nothing anywhere else. Before
    * anything that reads the file, such as the page that shows it.

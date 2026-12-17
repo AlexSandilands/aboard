@@ -10,7 +10,7 @@ const baseSettings = (): AppSettings =>
     githubPolling: true,
     providers: [{ id: "claude-code", enabled: true, cliPath: null }],
     handoffMenus: { "claude-code": true, codex: true },
-    operationModels: { digest: { tier: "light" }, orchestrate: { tier: "deep" } },
+    operationModels: { improve: { tier: "light" }, orchestrate: { tier: "deep" } },
     modelTiers: {
       light: { description: null, t3: null },
       standard: { description: "Everyday", t3: null },
@@ -42,7 +42,7 @@ describe("applySettingsPatch", () => {
 
   it("merges operation models, and null puts one back to its default", () => {
     const next = applySettingsPatch(baseSettings(), {
-      operationModels: { digest: null, ask: { tier: "standard" } },
+      operationModels: { improve: null, ask: { tier: "standard" } },
     });
     expect(next.operationModels).toEqual({ orchestrate: { tier: "deep" }, ask: { tier: "standard" } });
   });
@@ -77,7 +77,7 @@ describe("applySettingsPatch", () => {
   });
 
   it("can be applied twice to the same effect", () => {
-    const input = { operationModels: { digest: null }, handoffMenus: { codex: false } } as const;
+    const input = { operationModels: { improve: null }, handoffMenus: { codex: false } } as const;
     const once = applySettingsPatch(baseSettings(), input);
     expect(applySettingsPatch(once, input)).toEqual(once);
   });
@@ -116,26 +116,26 @@ function setup() {
 describe("settings writes", () => {
   it("show in the cache before the server answers", () => {
     const { write, cached } = setup();
-    void write({ operationModels: { digest: { tier: "deep" } } });
-    expect(cached().operationModels.digest).toEqual({ tier: "deep" });
+    void write({ operationModels: { improve: { tier: "deep" } } });
+    expect(cached().operationModels.improve).toEqual({ tier: "deep" });
   });
 
   it("reach the server one at a time, in order, and an early reply doesn't undo a later edit", async () => {
     const { write, cached, replies, save, flush } = setup();
     const first = write({ handoffMenus: { codex: false } });
-    const second = write({ operationModels: { digest: null } });
+    const second = write({ operationModels: { improve: null } });
     await flush();
     expect(save).toHaveBeenCalledTimes(1);
     replies.shift()!();
     await first;
     // The first reply knows nothing of the second edit, which is still on screen.
     expect(cached().handoffMenus.codex).toBe(false);
-    expect(cached().operationModels).not.toHaveProperty("digest");
+    expect(cached().operationModels).not.toHaveProperty("improve");
     await flush();
     expect(save).toHaveBeenCalledTimes(2);
     replies.shift()!();
     await second;
-    expect(cached().operationModels).not.toHaveProperty("digest");
+    expect(cached().operationModels).not.toHaveProperty("improve");
   });
 
   it("drop a failed edit and keep the others when the settings are read again", async () => {

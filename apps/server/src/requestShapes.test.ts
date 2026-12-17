@@ -55,7 +55,9 @@ const RELAYS = new Set([
 describe("every request the board makes names its request shape", () => {
   it("finds the places requests are made", () => {
     const found = files.filter((f) => /runner\.start\(\{|resolveOperationModel\(/.test(f.text)).map((f) => f.path);
-    expect(found).toEqual(expect.arrayContaining(["sail/digest.ts", "integrations/settingsAsk.ts"]));
+    expect(found).toEqual(
+      expect.arrayContaining(["sail/automations/improveAutomations.ts", "integrations/settingsAsk.ts"]),
+    );
   });
 
   it("names it when it starts a Sail run", () => {

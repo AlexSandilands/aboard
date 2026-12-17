@@ -136,7 +136,7 @@ models it runs; pick one to edit it on the right.
 - **Custom models**: **Add model** adds one: a name, the task labels that pick it whatever the task's tier, and the
   same per-provider rows.
 - **Operations**: the model for each kind of run, in three groups: Review (the reviewer subagent, the board reviewer,
-  PR review and fixes), Sail (task runs, Orchestrate, the digest, custom automations) and Board tools (new
+  PR review and fixes), Sail (task runs, Orchestrate, Improve automations, custom automations) and Board tools (new
   sessions, issue import, Ask). **Default** keeps the built-in choice. Under each row is what it resolves to right now,
   on which provider and why, or why nothing can run it. Until a Claude Code, Codex or Antigravity provider is switched
   on, nothing here can run, so the rows are greyed out under one note saying so. A project (under **Projects**)

@@ -1,5 +1,4 @@
 import { ImagePreviewDialog } from "~/components/attachments/ImagePreviewDialog";
-import { DigestDialog } from "~/components/digest/DigestDialog";
 import { PlanSessionDialog, PlanTasksDialog } from "~/components/handoff/PlanTasksDialog";
 import { SessionLaunchDialog } from "~/components/handoff/SessionLaunchDialog";
 import { T3LaunchDialog } from "~/components/handoff/T3LaunchDialog";
@@ -13,7 +12,6 @@ import { ViewDialog } from "~/components/views/ViewDialog";
 export function AppDialogs() {
   return (
     <>
-      <DigestDialog />
       <T3LaunchDialog />
       <SessionLaunchDialog />
       <PlanTasksDialog />

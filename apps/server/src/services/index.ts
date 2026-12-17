@@ -49,7 +49,6 @@ import { createMergeClaims } from "./mergeClaims.ts";
 import { createWorkingCopiesService } from "./workingCopies.ts";
 import { createCustomAutomationsService } from "./customAutomations.ts";
 import { createAutomationRequestsService } from "./automationRequests.ts";
-import { createDigestsService } from "./digests.ts";
 import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
@@ -546,10 +545,6 @@ export function createServices(deps: ServiceDeps): Services {
     }),
     stats: createStatsService(core, { runGit: deps.runGit ?? defaultRunGit, usage }),
     usage,
-    digests: createDigestsService(core, {
-      notifications,
-      automationTitle: (key) => automationTitleOf(automations(), key),
-    }),
   };
   return all;
 }

@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * Counts white frames while the task panel opens and closes on a running sandbox, in dark mode. Chromium's screencast
  * sends every composited frame; each is checked for light pixels in the board, sidebar and panel areas, where a

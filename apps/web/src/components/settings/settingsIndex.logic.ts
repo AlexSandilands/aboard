@@ -4,7 +4,6 @@
 // tiers) from their contracts; the rest are listed here by hand, which `settingsIndex.logic.test.ts` checks against
 // the ids the components render, so a row added without an entry fails a test.
 import {
-  SAIL_DIGEST,
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
@@ -92,11 +91,6 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
     key: "auto_archive",
     title: "Auto-archive Done",
     description: "Archives tasks that have been in Done for more than the set number of days, and finished epics.",
-  },
-  {
-    key: SAIL_DIGEST,
-    title: "Digest of what changed",
-    description: "Writes a daily digest of what changed on the board, as a plain list or written by an agent.",
   },
 ];
 
@@ -211,7 +205,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "board.time-zone.zone",
     "This board's time zone",
-    "The clock for automations' schedules, Orchestrate's checks, digests, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
+    "The clock for automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
     ["timezone", "time zone", "clock", "utc", "gmt", "local time", "schedule", "hour", "travel", "summer time"],
   ),
   // Board › Desktop app (only in the desktop shell)

@@ -416,8 +416,6 @@ export interface ImagePreview {
 
 /** App-level dialogs opened from anywhere (header buttons, palette, panel menus). */
 interface DialogsState {
-  /** The Sail digest panel, from the header button or the palette. */
-  digestOpen: boolean;
   /**
    * What the open "Start in T3 Code" dialog starts a thread for: a task (with `fixLinkId`, to fix that PR link: "Fix in →";
    * with `preset`, a custom hand-off whose prompt, model and workspace it opens on), or a project's Suggest epics.
@@ -452,7 +450,6 @@ interface DialogsState {
   releaseNotes: { mode: "update"; since: string } | { mode: "history" } | null;
   openReleaseNotes: (dialog: NonNullable<DialogsState["releaseNotes"]>) => void;
   closeReleaseNotes: () => void;
-  setDigestOpen: (open: boolean) => void;
   openViewDialog: (dialog: NonNullable<DialogsState["viewDialog"]>) => void;
   closeViewDialog: () => void;
   openT3Launch: (taskId: string, fixLinkId?: string, preset?: CustomHandoff) => void;
@@ -507,7 +504,6 @@ export type DeletableTask = Pick<TaskSummary, "id" | "number" | "title" | "kind"
 /** True while any of the app's dialogs is open (what the `dialogOpen` shortcut condition means). */
 export function anyDialogOpen(state: DialogsState): boolean {
   return (
-    state.digestOpen ||
     state.viewDialog !== null ||
     state.releaseNotes !== null ||
     state.t3Launch !== null ||
@@ -524,7 +520,6 @@ export function anyDialogOpen(state: DialogsState): boolean {
 }
 
 export const useDialogs = create<DialogsState>()((set) => ({
-  digestOpen: false,
   viewDialog: null,
   releaseNotes: null,
   t3Launch: null,
@@ -538,7 +533,6 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeEpic: null,
   deleteTask: null,
   imagePreview: null,
-  setDigestOpen: (digestOpen) => set({ digestOpen }),
   openViewDialog: (viewDialog) => set({ viewDialog }),
   closeViewDialog: () => set({ viewDialog: null }),
   openReleaseNotes: (releaseNotes) => set({ releaseNotes }),

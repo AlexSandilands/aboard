@@ -801,6 +801,49 @@ describe("migrations", () => {
     db.close();
   });
 
+  it("drops the digest, its switches, runs, usage, inbox items and model choice, and keeps the rest (090)", () => {
+    dir = mkdtempSync(join(tmpdir(), "board-db-"));
+    const path = join(dir, "board.db");
+    const old = openDatabase(path, { migrateTo: "089_machine_reports.sql" });
+    const at = "2026-12-01T09:00:00.000Z";
+    old.exec(`
+      INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p1', 'P', 0, '${at}', '${at}');
+      INSERT INTO sail_digests (id, created_at, period_from, period_to, mode, trigger, body_md)
+        VALUES ('d1', '${at}', '${at}', '${at}', 'plain', 'schedule', 'All quiet');
+      INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES
+        ('board', '', 'digest', 'on', '{"time":"09:00"}', '${at}'),
+        ('project', 'p1', 'digest', 'off', '{}', '${at}'),
+        ('board', '', 'auto_archive', 'on', '{}', '${at}');
+      INSERT INTO sail_runs (id, automation, dedupe_key, status, summary, created_at, updated_at) VALUES
+        ('r1', 'digest', 'digest:2026-12-01T09:00', 'succeeded', 'Digest', '${at}', '${at}'),
+        ('r2', 'auto_archive', 'archive:t1', 'succeeded', 'Archived', '${at}', '${at}');
+      INSERT INTO sail_auto_pauses (automation, project_id, paused_at) VALUES
+        ('digest', 'p1', '${at}'), ('fix_prs', 'p1', '${at}');
+      INSERT INTO session_usage (harness, session_id, source_file, day, model, source, purpose) VALUES
+        ('claude-code', 'r1', '', '2026-12-01', 'haiku', 'run_output', 'digest'),
+        ('claude-code', 'r2', '', '2026-12-01', 'haiku', 'run_output', 'review');
+      INSERT INTO notifications (id, kind, title, body, dedupe_key, created_at) VALUES
+        ('n1', 'sail_notice', 'Digest of what changed', '', 'digest:d1', '${at}'),
+        ('n2', 'sail_notice', 'Other', '', 'other:1', '${at}');
+      INSERT OR REPLACE INTO settings (key, value_json)
+        VALUES ('operationModels', '{"digest":{"tier":"deep"},"ask":{"tier":"light"}}');
+    `);
+    old.close();
+
+    const db = openDatabase(path);
+    const column = (sql: string) => (db.prepare(sql).all() as Array<Record<string, unknown>>).map((r) => r.v);
+    expect(column("SELECT name AS v FROM sqlite_master WHERE name = 'sail_digests'")).toEqual([]);
+    expect(column("SELECT automation AS v FROM sail_settings")).toEqual(["auto_archive"]);
+    expect(column("SELECT id AS v FROM sail_runs")).toEqual(["r2"]);
+    expect(column("SELECT automation AS v FROM sail_auto_pauses")).toEqual(["fix_prs"]);
+    expect(column("SELECT id AS v FROM notifications")).toEqual(["n2"]);
+    expect(column("SELECT purpose AS v FROM session_usage")).toEqual(["review"]);
+    expect(column("SELECT value_json AS v FROM settings WHERE key = 'operationModels'")).toEqual([
+      '{"ask":{"tier":"light"}}',
+    ]);
+    db.close();
+  });
+
   describe("the provider for the user's own MCP servers (067)", () => {
     const after = (providers: string | null): DatabaseSync => {
       dir = mkdtempSync(join(tmpdir(), "board-db-"));

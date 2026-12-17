@@ -707,7 +707,7 @@ terminals, git) with the same refusal, so a path the table misses finds nothing 
 for its clone in the data dir.
 
 What only changes the board or asks a git host keeps working: PR state and merging, GitHub issue and milestone
-imports, recurring tasks, auto-archive, digests, notifications and backups. Those reach GitHub through the server's
+imports, recurring tasks, auto-archive, notifications and backups. Those reach GitHub through the server's
 [GitHub App](#github), so they need it connected and installed on the repository.
 
 Some things are quietly off rather than refused, since nobody asked for them: auto-review opens no round when a task
@@ -848,8 +848,8 @@ from the signed-in browser's console works the same way, over `/mcp` alone, with
 
 The server starts no agent and runs no command itself. `sail/placement.ts` sorts the automations in three:
 
-- **Run here** (`runsWithoutComputer`): those that only change the board or ask a git host. The digest is one; set to be
-  written by an agent, it comes out plain and its note says why.
+- **Run here** (`runsWithoutComputer`): those that only change the board or ask a git host, such as Recurring tasks
+  and Auto-archive.
 - **Run on the machines** (`CLOUD_MACHINE_AUTOMATIONS`, and every custom automation). Start planned tasks, Review PRs, Fix
   PRs, Merge ready PRs and Task sessions work over tasks, and each machine runs them for the tasks it holds
   ([Fleet](fleet.md#sail-on-the-machine)). Start planned here only hands an [approved](#approval) task to the machine it is set to run on, or
@@ -971,7 +971,7 @@ no tool switches an automation off. An automation that starts an agent on a task
 ### Time zone
 
 A cloud host's clock is usually UTC, so a board here has a time zone of its own (`AppSettings.timeZone`, Settings →
-Board → Time zone). It covers everything the server does by a local time: digests, recurring tasks, muted pop-ups, its
+Board → Time zone). It covers everything the server does by a local time: automations' schedules, recurring tasks, muted pop-ups, its
 own daily limits and where a day starts in Stats. Each machine goes by its own clock too, its quiet hours and daily caps included.
 
 - **The whole process switches** (`applyTimeZone` in `services/timeZone.ts` sets `process.env.TZ`): at the start, before
@@ -985,8 +985,7 @@ own daily limits and where a day starts in Stats. Each machine goes by its own c
   browsers can't overwrite each other, and only the browser that filled it in shows the notice.
 - **It doesn't follow a traveller.** Only the setting's own row says that the browser is elsewhere, with **Use it**.
 - **After a change, schedules carry on from that moment.** Nothing repeats and nothing is caught up. `recurring.clockMoved`
-  moves each rule's cursor to now on the new clock, backwards too, except past a slot that was already handled; the digest
-  counts `settings.timeZoneChangedAt()` as it counts a change to its settings. Another name for the same zone restarts
+  moves each rule's cursor to now on the new clock, backwards too, except past a slot that was already handled. Another name for the same zone restarts
   nothing.
 - **Times show in the board's zone** wherever the browser is, and the zone is named only when the browser is in another
   one (`useBoardClock`, `lib/boardClock.logic.ts`). A change reaches every open window as `time_zone.changed`. When something happened (a run, a logbook entry) stays in the

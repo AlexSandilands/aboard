@@ -17,7 +17,6 @@ import {
   LayoutTemplateIcon,
   LightbulbIcon,
   ListTodoIcon,
-  NewspaperIcon,
   SearchIcon,
   SettingsIcon,
   SunMoonIcon,
@@ -37,7 +36,6 @@ import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useTheme } from "~/hooks/useTheme";
 import { ApiError } from "~/lib/api";
-import { useGenerateDigest } from "~/state/digests";
 import { useCreateTask } from "~/state/mutations";
 import { useArchivedTasks, useBoard, useMovedTasks, useSettings, useTemplates } from "~/state/queries";
 import { type PaletteIntent, useDialogs, usePalette, usePanel } from "~/state/ui";
@@ -228,8 +226,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const newTaskShortcut = useShortcutLabel("idea.new");
   const settingsShortcut = useShortcutLabel("settings.open");
   const ticketSystems = useSettings().data?.ticketSystems;
-  const setDigestOpen = useDialogs((s) => s.setDigestOpen);
-  const { mutate: generateDigest } = useGenerateDigest();
   const { resolvedTheme, setTheme } = useTheme();
   const savedViews = useSavedViews();
   const filterParams = useBoardFilterParams();
@@ -548,17 +544,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             icon: <LayersIcon className={ITEM_ICON_CLASS} />,
             submenu: true,
             run: () => pushView({ kind: "go-to-project" }),
-          },
-          {
-            value: "action:digest-now",
-            title: "Sail: digest now",
-            searchTerms: ["digest", "summary", "changes", "report", "generate", "what changed"],
-            icon: <NewspaperIcon className={ITEM_ICON_CLASS} />,
-            run: () => {
-              closePalette();
-              setDigestOpen(true);
-              generateDigest();
-            },
           },
           ...(activeFilterCount(readFilters(filterParams)) > 0
             ? [

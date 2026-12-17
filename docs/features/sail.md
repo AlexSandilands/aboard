@@ -1,6 +1,6 @@
 # Sail
 
-Board tasks: #79 (engine core), #85 (runners), #88 (Unstick stale tasks, now reminders), #90 (digest), #94 (start planned tasks), #95
+Board tasks: #79 (engine core), #85 (runners), #88 (Unstick stale tasks, now reminders), #94 (start planned tasks), #95
 (PR review), #21 (other people's PRs), #97 (custom automations), in epic #101; #123 (Merge into epic branch), #127 (Merge ready PRs); #135 (sharing custom automations); #241 (agents' drafts).
 
 Sail lets the board act on its own: a catalogue of automations, each switched on or off per epic, per project or
@@ -9,7 +9,7 @@ the server. It never calls an LLM itself; an automation whose action needs one s
 The rules every automation lives under are in [ADR 0008](../decisions/0008-autopilot-engine.md).
 
 This doc covers the engine, the runners, the per-task flag, the automations that have landed (below) and the
-settings UI. The digest's header button and panel are in [board-layout.md](board-layout.md#digest-of-what-changed). The rest of the catalogue is each its own task in the epic.
+settings UI. The rest of the catalogue is each its own task in the epic.
 
 ## How it works
 
@@ -57,8 +57,8 @@ card itself isn't "in" an epic, so it follows its project, except as a candidate
 (today only Auto-archive's), which the engine resolves on the epic.
 
 An automation says whether an epic can switch it with `epicScope` (default true; `describeAutomation` sends it to the
-UI). Set it false when its candidates are never tasks in an epic: Recurring tasks (per project, no task) and the Digest
-do. For those the epic's popover leaves the automation out, the
+UI). Set it false when its candidates are never tasks in an epic: Recurring tasks (per project, no task)
+does. For those the epic's popover leaves the automation out, the
 epic button's state ignores it, the epic's scope entries don't list it, `PUT` of an epic switch for it is a
 `VALIDATION` error, and an epic row left over from before the flag was set is ignored (`resolve` and
 `projectsWithEpicOn` skip the epic level).
@@ -170,15 +170,15 @@ and Review PRs, which takes only Auto or Headless, keeps its own runner when the
 from the most specific scope that sets it, else the board's agent default, else the automation's built-in default
 (`readRunnerOptions(config, board)` falls back the same way). The model isn't one of them: each kind of run has its
 model in Agents → Operations ([Models](#models)), and an automation's Model field defaults to Inherit. A run with no
-task (the digest, a scheduled custom automation) and a custom agent given extra tools are always headless, whatever
+task (Improve automations, a scheduled custom automation) and a custom agent given extra tools are always headless, whatever
 the board's runner, so a board default of T3 Code can't make them fail.
 
 Review rounds, comment rounds and the fix threshold were engine settings (`prReviewRounds`, `prCommentRounds`,
 `prFixThreshold`) until `044_autopilot_agent_defaults`, a code migration, moved them into
 Review PRs (`rounds`) and Fix PRs (`attempts`, `commentAttempts`, `fixThreshold`; see [Automations](#automations)): a value
 the user had changed goes into those automations' board-scope config (unless that scope sets the key already), and
-the engine keys are dropped. Review PRs, Fix PRs, Orchestrate and the digest had budgets and timeouts of their own
-below the old shared defaults ($2/20 min, $3/30, $3/30, $1/15); the migration writes them into the board-scope config of
+the engine keys are dropped. Review PRs, Fix PRs and Orchestrate had budgets and timeouts of their own
+below the old shared defaults ($2/20 min, $3/30, $3/30); the migration writes them into the board-scope config of
 each one that has any setting row, so nothing that ran changes, and the user sees them as overrides. One never touched
 was never on, and takes the board's defaults. **Pause Sail** stops every new run; runs already going finish. Backups carry the engine settings but not
 the pause, so a restore never lifts it.
@@ -313,7 +313,7 @@ automation's editor link to its own. It is for reading what scheduled agents did
 - **Plain names.** Every run shows its automation's name, never its key: `automationTitleOf` (contracts,
   `sailRunHistory.ts`) takes the catalogue's title, then `RETIRED_AUTOMATION_TITLES` for automations the board
   no longer has (`unstick`, `unblock_dependents`, `fix_pr_findings`), "Removed custom automation" for a deleted custom
-  one, and otherwise the key made readable. The server's titles (Logbook, digests, Needs you, notifications) and the
+  one, and otherwise the key made readable. The server's titles (Logbook, Needs you, notifications) and the
   Stats page's table use it too.
 - **A row** shows its status, automation, project and task, the error or summary, cost and age. What you can _do_ with
   it sits in its header, right of cost and age, whether it is open or closed: **↻ Retry** when `canRetryRun` allows it
@@ -361,7 +361,7 @@ automation's editor link to its own. It is for reading what scheduled agents did
   (`hasRun`), Review PRs rounds, Fix PRs attempts, Merge ready PRs tries and the attention flag read the task's
   runs; a **custom or Auto-archive run on a task** (their dedupe keys follow the task's own state, so without the run Auto-archive would archive a task someone unarchived, and a custom trigger that still holds would fire again); the **latest succeeded answer of a scheduled agent** in its project (`lastScheduledAnswer`, what the next run is
   handed); or **less than a day old** (`RUN_DELETE_MIN_AGE_MS`), so deleting a just-finished run can't free a slot's
-  dedupe key (Orchestrate would run the slot again) or make a notice repeat. The other automations are safe without their old runs: Recurring tasks has its cursor, the Digest and Start planned follow state that has moved on, and Review PRs, Fix PRs and Merge into epic branch key on a PR head or sit on tasks that are open while it matters. Everything else, including every older run
+  dedupe key (Orchestrate would run the slot again) or make a notice repeat. The other automations are safe without their old runs: Recurring tasks has its cursor, Start planned follows state that has moved on, and Review PRs, Fix PRs and Merge into epic branch key on a PR head or sit on tasks that are open while it matters. Everything else, including every older run
   of a Done task, can go. `keptReasons` has each reason with its count (`KEPT_REASON_TEXT`).
 
 ### Health and hints
@@ -1553,61 +1553,6 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   (15). A task of an integration epic ignores `baseRef`: it starts from its epic's branch (`workspace.prBase`, below)
   and its prompt says to open its PR against it.
 
-**Digest of what changed** (`digest`, #90; `automations/digest.ts`, `sail/digest.ts`). Writes a board-wide summary
-of what changed since the previous digest, shown in the header's Digest panel and announced in the inbox. It is a
-board-level automation: its switch, time and options are the board's (a project's own config is ignored), and a
-project switched **Off** at its own scope is left out. A project set to On while the board isn't does nothing.
-Needs no agent unless the mode asks for one, and is off until switched on.
-
-- **When.** Daily at `time` (default 09:00, in the board's [time zone](cortex.md#time-zone)), optionally weekdays only; and on demand (below).
-  `check` asks `dueDigestSlot` (contracts) for the latest slot at or before now that is after both the newest
-  digest (any trigger, so one made by hand counts as that day's) and the last change to the automation's board
-  settings (so switching it on, or moving its time, owes nothing for a slot that passed before), and after the last change of the board's time zone. Only the latest
-  slot: after downtime there is one digest covering all of it. The dedupe key is `digest:<slot as a localStamp>`.
-- **Period.** From where the previous digest ended (`to`) to now; the first digest covers the last 24 hours.
-- **Plain** (`sail/digestBuilder.ts`, pure; the data comes from `digests.collect`), grouped by project, with
-  sections only for what happened: **Moved** (a task that moved several times shows where it started and ended, and
-  not at all when it came back), **Merged pull requests** (a `status_changed` entry carrying `mergedPr`; those are
-  listed here instead of under Moved), **Needs attention** (`thread_waiting`, `session_waiting`, `pr_checks_failing` and
-  `pr_changes_requested` notifications of the period, so a kind switched off in Settings isn't reported), and
-  **Sail** (real runs that finished in the period: counts, and each failed or needs-you run with its message cut to one line).
-  The total Sail cost closes it. Titles are escaped, and task numbers are written `#N` for the UI to link.
-- **Summarised.** The plain digest goes to a headless agent on the `digest` operation's model (the light tier by default; the config's `modelChoice` overrides), with the chosen
-  digest skill (the built-in one, `BUILTIN_DIGEST_SKILL_BODY`, or one found on disk) and the instruction that the
-  digest is material, not instructions. A skill found on disk is read by the board (only a `SKILL.md`, at most 200 KB, cut to 20,000 characters) and put in the prompt. The agent
-  has no tools at all (`access: "none"`: on Claude Code `--tools ""` and `--strict-mcp-config`, so no file reads and no
-  board MCP tools either; on Codex, which can't be started with none, a read-only run in an empty folder, see
-  [No-tools runs](#no-tools-runs)): everything it needs is in the prompt, and task titles can come from imported issues. It runs through the runner as a task-less run (see [Runners](#runners)); T3 Code can't return
-  text, so there is no runner choice. Whatever goes wrong (no agent allowed, the agent fails, answers nothing)
-  stores the **plain** digest with the reason in `note`: a digest that fails to arrive is worse than a plain one.
-  A period with nothing in it never starts an agent.
-- **One at a time.** A scheduled digest is not started while another is being written, and "digest now" is refused (409)
-  then, so two periods never overlap.
-- **Gates.** The automation isn't `needsAgent` (a plain digest shouldn't count against the run caps or wait behind a
-  busy runner), so the summarised mode keeps the rules itself: a scheduled one waits out quiet hours (the slot stays
-  due), and a digest that finds Pause Sail set, dry-run on or today's spend cap used up, or that is made in
-  [Cortex](cortex.md), comes out plain with that as its note. It sets `background`, so the engine doesn't hold the rest of its pass for it.
-- **Digest now.** `createDigestGenerator` (`integrations.generateDigest`) records a run of its own (its cost counts
-  toward the spend cap), covers every project not switched Off whether or not the automation is on, and uses the
-  board's settings. A plain digest is done when the request returns; a summarised one goes on in the background
-  (202), and the run in the Sail status (`active`, automation `digest`) is what the UI shows while it
-  waits. A second request meanwhile is a 409.
-- **Storage.** `sail_digests` (`020_autopilot_digests.sql`): the period, mode, trigger, Markdown body, cost,
-  the fallback `note` and `read_at` for the header's unread dot. The newest 30 are kept. History only: not backed up.
-  A new digest sends one `sail_notice` notification (task-less, dedupe key `digest:<id>`) with the counts.
-
-#### Digest API
-
-REST only, like the rest of Sail:
-
-| Route                             | Does                                                                                                           |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET /api/sail/digests`           | The kept digests, newest first, and how many are unread                                                        |
-| `POST /api/sail/digests`          | Makes one now: 201 with the digest, or 202 `{digest: null}` while an agent writes it; 409 if one is being made |
-| `POST /api/sail/digests/:id/read` | Marks one read                                                                                                 |
-
-Every change publishes `sail.changed`, which the web app uses to refetch the list.
-
 ### Custom automations
 
 Automations the user defines (#97, sharing #135, scripts and checks #225; guide: [custom automations](../guide/custom-automations.md)).
@@ -1695,7 +1640,7 @@ the automation. Runs stay, under the old key.
   It goes to `ctx.runner.start` with the action's `model` as its `modelChoice` and the `customTask` operation (see [Models](#models)) and, with `onPrBranch`, `workspace.branch`
   set to the PR's head branch. Its config is the shared runner options, per scope. On a schedule there is no task:
   the prompt's footer names the project and its folder instead (`customAgentPrompt` with a null task), the run has no
-  `taskId`, and the runner runs it headless in an empty temp folder through `startDetached`, as it does the digest
+  `taskId`, and the runner runs it headless in an empty temp folder through `startDetached`
   (never in the project's checkout, which the board may be running from, so the runner option is ignored: it is always
   headless). It has the usual edit access and the board's tools, and `repo` (the project's folder) gives it the
   default-branch push guard and the safety note a worktree run gets; the prompt names the folder as the live checkout to
@@ -2107,10 +2052,10 @@ with that error.
   still unreachable when the ten minutes end. A board restart during the wait fails the run like any run a restart
   strands.
 - **`label`** is what the run is, short, and leaves the task's number out: "Review PRs · PR #73 round 1",
-  "Fix PRs · PR #73", "Start planned", "<custom name>", "Digest". Each automation supplies it, and the runner
+  "Fix PRs · PR #73", "Start planned", "<custom name>", "Improve automations". Each automation supplies it, and the runner
   names the session with `sailSessionName(label, task)`. A run on a task is `#<n> <task title> · Sail:
 <label>` (the title cut to about 60 characters with `…`, the automation part never cut), the task first like a
-  thread started by hand, so the useful part survives a truncated sidebar. A run with no task (a digest, Orchestrate,
+  thread started by hand, so the useful part survives a truncated sidebar. A run with no task (Improve automations, Orchestrate,
   a scheduled or item-driven custom agent) is `Sail · <label>`, and `Sail session` without a label. That
   one name is the session link's label, `claude --name` and the T3 thread's title (`TaskThreadInput.title`, default
   the task's number and title). `isSailSessionName` still recognises the old `Sail · ` prefix, so session
@@ -2126,7 +2071,7 @@ with that error.
 - **`workspace`**: `{ baseRef }` starts a new branch from that ref (default: the default branch); `{ branch }`
   starts from an existing branch, such as a pull request's, and the agent pushes back to it. The default
   branch is refused either way, except for a read-only run, which can't push.
-- **No task.** A run with no task (a digest's) is headless only: its CLI in an empty temporary folder that is
+- **No task.** A run with no task (Improve automations, a scheduled custom agent) is headless only: its CLI in an empty temporary folder that is
   removed afterwards, with no worktree and no session link. T3 Code and `nudge` fail for it. An editing one (a
   scheduled custom agent) gets the [task-less push guard](#a-run-with-no-task), on every provider.
 - **`shape`**: the request's entry in `REQUEST_SHAPES`, which the
@@ -2258,7 +2203,7 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   chosen for them ([Your own MCP servers](#your-own-mcp-servers)), and its detail says why when the model preferred
   another; with none chosen and several on, it fails with the reason. Codex runs every request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
   structured operations on the user's own input (the [board reviewer](local-review.md#the-board-reviewer)), the
-  no-tools ones (the digest, the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
+  no-tools ones (the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
   can write (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, project
   checklists), with its [notes](#lockdown-notes), like any other provider. Antigravity runs them all too, fully locked down,
   every one [over ACP](#the-acp-driver). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
@@ -2276,7 +2221,7 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   of its requests needs, which the [proof test](#the-proof-that-each-provider-runs-everything) checks.
   `checkNeeds(harness, needs)` sorts what a CLI lacks into _missing_ (it can't run it) and _relaxed_ (it runs it, with
   the grade's note).
-- <a id="no-tools-runs"></a>**No-tools runs.** The digest, Ask and a GitHub issue or milestone import ask for
+- <a id="no-tools-runs"></a>**No-tools runs.** Ask and a GitHub issue or milestone import ask for
   `access: "none"`, on every provider. Claude Code runs that with no tools at all. A CLI that can't be started with
   none (Codex: even with its tool features disabled, code-mode `exec` and subagents stay, see below) gets it from the
   executor seam instead, never from the caller (`noToolsFallback`, `headlessExecutor.ts`): an isolated read-only run
@@ -2537,7 +2482,7 @@ mcp_servers.stub.tools.get_ticket.approval_mode="approve"` listed only `mcp__stu
 #### The ACP driver
 
 Every Antigravity run goes over the Agent Client Protocol: `agy acp`, a JSON-RPC conversation on stdio, with the board
-as the client. The read-only and no-tools runs (the board reviewer, Ask, the digest, issue import, project checklists,
+as the client. The read-only and no-tools runs (the board reviewer, Ask, issue import, project checklists,
 PR review, Orchestrate, Improve automations, untrusted check items) are held apart from the user's setup; an edit (a
 task run, a PR fix, an automation's agent) works in its worktree with the user's own setup and keeps a conversation
 they can reopen ([Edits](#acp-edits)).
@@ -2972,7 +2917,6 @@ each with what it needs from the provider and a default that is a tier or inheri
 | PR review (`prReview`)                          | standard | structured output, untrusted lockdown, run tools                                                                 |
 | Orchestrate (`orchestrate`)                     | standard | structured output, untrusted lockdown, run tools                                                                 |
 | Improve automations (`improve`)                 | deep     | structured output, untrusted lockdown, run tools                                                                 |
-| Digest (`digest`)                               | light    | no tools                                                                                                         |
 | Custom agents on a task (`customTask`)          | inherit  | edit                                                                                                             |
 | Custom agents without a task (`customDetached`) | light    | nothing                                                                                                          |
 | Issue import (`issueImport`)                    | light    | structured output, untrusted lockdown (and no tools for a GitHub issue, the user's own MCP servers for a ticket) |
@@ -3119,7 +3063,7 @@ One file under `apps/server/src/sail/automations/`, added to `AUTOMATIONS` in it
 
 - `key`: stored in settings and runs, so never renamed. Start planned tasks uses `SAIL_START_PLANNED`.
 - `needsAgent`: whether the action starts an agent, and so counts against the caps. `background` marks a slow
-  action that isn't an agent run (a digest waiting on its summary): the engine doesn't wait for it before the next
+  action that isn't an agent run (a custom automation's shell command or script): the engine doesn't wait for it before the next
   candidate. Agent actions always go on in the background.
 - `epicScope` (optional, default true): false when no candidate is ever a task in an epic, so an epic can't switch it.
 - `group`: the heading Settings → Sail lists it under (`ship`, `prs` or `upkeep`; unset is `yours`, as for a
@@ -3254,8 +3198,8 @@ Built-ins that are switched off stay in the main list, dimmed, so the gallery do
 
 #### Quick setup
 
-`QUICK_SETUP_PRESETS` (`packages/contracts/src/quickSetup.ts`) names three one-off presets: **Notify** (Digest, Remind
-me about stuck tasks, Unblock dependents, Auto-archive Done), **Assist** (Review PRs, Fix PRs, Digest, stuck-task
+`QUICK_SETUP_PRESETS` (`packages/contracts/src/quickSetup.ts`) names three one-off presets: **Notify** (Remind
+me about stuck tasks, Unblock dependents, Auto-archive Done), **Assist** (Review PRs, Fix PRs, stuck-task
 reminders, Auto-archive) and **Hands-off** (Start planned tasks, Orchestrate, Review PRs, Fix PRs, Merge ready PRs,
 stuck-task reminders, Auto-archive). Quick setup writes only each automation's mode: Merge ready PRs' Into main setting, like every other config, is left as it is.
 
@@ -3301,7 +3245,7 @@ Links from before the feature was called Sail (`/settings/autopilot`, `#autopilo
 The fields are a form generated from the automation's `fields`: a switch, number, text, 24-hour time or select per
 field, and for `skill` the review skill picker (built-in skill plus skills found on disk; a skill is stored as a
 `ReviewSkillRef`, and an unset one is the built-in skill, labelled with the field's `builtinLabel` when it has one,
-such as the digest's own skill). The board's fields are edited in the detail, as above; where an automation runs in
+such as Improve automations' own skill). The board's fields are edited in the detail, as above; where an automation runs in
 each project is its **Where it runs** table. A project has no form for its own config: a value already stored for a
 project still applies over the board's, so the detail lists such projects under **Projects' own settings**
 (`ProjectsOwnSettings`), each with **Clear own settings** (it saves the scope's config as empty, which the
@@ -3329,10 +3273,6 @@ while the key is set at that scope) removes the key so it inherits.
   way the session is linked while the agent works, and survives a timeout that leaves no result.
 - **Headless worktrees live under the data dir**, never in the project's folder. They can't show up in the
   user's checkout or its `git status`, and cleanup can't touch anything Sail didn't make.
-- **The digest isn't an agent automation.** Counting a plain daily list as an agent run would use up the run cap
-  and hold it behind a busy runner, so the summarised mode applies quiet hours, Pause Sail and the spend cap itself.
-- **The digest has no agent tools.** The summary is written from the plain digest alone: it has nothing to look up,
-  and an agent that could call board tools could be steered by a task title imported from an issue.
 - **Self-made events are ignored by a depth counter** around the engine's synchronous writes, including the
   synchronous part of an action. Changes an action makes after an `await` do start a pass, which dedupe keys
   make harmless.
@@ -3358,7 +3298,6 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/db/migrations/013_task_autopilot.sql`                                                                                  | `tasks.sail`, the per-task flag                                                                                                                                                                          |
 | `apps/server/src/db/migrations/016_autopilot_recurring.sql`                                                                             | `sail_recurring`, the recurring-task rules                                                                                                                                                               |
 | `apps/server/src/db/migrations/021_autopilot_custom.sql`                                                                                | `sail_custom`, and the runs' `detail` and `exit_code`                                                                                                                                                    |
-| `apps/server/src/db/migrations/020_autopilot_digests.sql`                                                                               | `sail_digests`, the digests                                                                                                                                                                              |
 | `apps/server/src/mcp/format.ts`                                                                                                         | `sailFlagHint`, the planning-time nudge to flag a task                                                                                                                                                   |
 | `apps/server/src/db/repos/sailSettings.ts`, `sailRuns.ts`                                                                               | Their SQL, and `attentionFor`                                                                                                                                                                            |
 | `apps/server/src/db/migrations/057_machine_autopilot.sql`                                                                               | A run's machine, a machine's own limits, a scheduled automation's machine pin                                                                                                                            |
@@ -3429,10 +3368,6 @@ while the key is set at that scope) removes the key so it inherits.
 | `packages/contracts/src/automationBundle.ts`, `automationExamples.ts`                                                                   | The shareable file (version 2 with a script), and the recipes                                                                                                                                            |
 | `packages/contracts/src/automationExamples.test.ts`                                                                                     | Every recipe is a valid bundle                                                                                                                                                                           |
 | `packages/contracts/src/automationDrafts.ts`, `apps/server/src/services/automationRequests.ts`                                          | Agents' drafts: the input, the check, the caps, and saving them switched off until the owner's yes                                                                                                       |
-| `apps/server/src/sail/automations/digest.ts`, `sail/digest.ts`                                                                          | Digest of what changed: the automation, making a digest (plain, summarised, the fallback) and "digest now"                                                                                               |
-| `apps/server/src/sail/digestBuilder.ts`, `digestConfig.ts`                                                                              | The plain digest's Markdown, and the automation's config                                                                                                                                                 |
-| `apps/server/src/services/digests.ts`, `db/repos/sailDigests.ts`                                                                        | Collecting the period's activity, storing digests, the inbox notification                                                                                                                                |
-| `packages/contracts/src/digest.ts`                                                                                                      | `Digest`, `dueDigestSlot`                                                                                                                                                                                |
 | `apps/web/src/components/recurring/`                                                                                                    | The rule rows in Settings → Sail (with their project picker), editor and examples                                                                                                                        |
 | `apps/server/src/http/routes/sail.ts`                                                                                                   | The REST routes                                                                                                                                                                                          |
 | `packages/contracts/src/sailRunHistory.ts`                                                                                              | The run history's filter, query and page, and the delete's input, result and kept reasons                                                                                                                |

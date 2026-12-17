@@ -137,7 +137,7 @@ describe("operation models", () => {
     createRepos(h.db).settings.set("operationModels", {
       issueImport: { provider: "claude-code", model: "claude-sonnet-5-5" },
       ask: { tier: "huge" },
-      digest: { model: "haiku" },
+      retired: { model: "haiku" },
     });
     expect(h.services.settings.get().operationModels).toEqual({
       issueImport: { provider: "claude-code", model: "claude-sonnet-5-5" },

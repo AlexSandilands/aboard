@@ -76,7 +76,7 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
           id="sail.limits.runner"
           title="Where agents run"
           description="Where its runs start."
-          info="Auto: a T3 Code thread when T3 Code is connected, else a headless CLI in a worktree. Some runs are always headless, whatever this says: Review PRs, runs with no task (the digest, scheduled automations) and custom automations that give their agent extra tools."
+          info="Auto: a T3 Code thread when T3 Code is connected, else a headless CLI in a worktree. Some runs are always headless, whatever this says: Review PRs, runs with no task (Improve automations, scheduled automations) and custom automations that give their agent extra tools."
           control={
             <OptionSelect
               label="Where agents run"
