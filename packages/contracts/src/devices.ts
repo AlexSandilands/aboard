@@ -60,6 +60,29 @@ export type DeviceKind = z.infer<typeof DeviceKind>;
 
 export const DeviceName = z.string().trim().min(1).max(80);
 
+/**
+ * How far the owner trusts a machine's agents (ADR 0046), kept on the machine's `runner` credential, so revoking it or
+ * joining again starts over at `ask`, and a new name changes nothing.
+ *
+ * - `ask`: the tasks its agents make wait for the owner's approval.
+ * - `trusted`: approved at once, in Backlog: the owner moves them to Planned, which is when Sail may start them.
+ * - `full`: approved at once, where they would go anyway. Sail starts one once it is flagged, which agents do only when
+ *   told to.
+ */
+export const MachineTrust = z.enum(["ask", "trusted", "full"]);
+export type MachineTrust = z.infer<typeof MachineTrust>;
+
+/** A machine's trust as a call it passes on carries it: `self` is this computer's runner on a `local` Cortex, the owner. */
+export const CallerTrust = z.enum(["ask", "trusted", "full", "self"]);
+export type CallerTrust = z.infer<typeof CallerTrust>;
+
+/** `PUT /api/fleet/:id/trust`. Only the owner, signed in, changes it. */
+export const SetMachineTrustInput = z.object({ trust: MachineTrust });
+export type SetMachineTrustInput = z.infer<typeof SetMachineTrustInput>;
+
+/** Whether trust `to` gives less than `from`: the approvals `from` gave and `to` wouldn't are cancelled. */
+export const trustRank = (trust: CallerTrust): number => ["ask", "trusted", "full", "self"].indexOf(trust);
+
 export const Device = z.object({
   id: z.string(),
   kind: DeviceKind,
@@ -99,6 +122,8 @@ export type ConnectedApp = z.infer<typeof ConnectedApp>;
 export const ListedDevice = Device.extend({
   machine: DeviceMachine.nullable(),
   app: ConnectedApp.nullable().default(null),
+  /** A `runner` credential's trust (ADR 0046); null for the other kinds. */
+  trust: CallerTrust.nullable().default(null),
 });
 export type ListedDevice = z.infer<typeof ListedDevice>;
 

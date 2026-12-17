@@ -538,3 +538,23 @@ export function dismissedPrefs<T extends { lastSeenVersion: string | null; showR
 export function shouldClearCache(prefs: { cacheVersion: string | null }, currentVersion: string): boolean {
   return prefs.cacheVersion !== currentVersion;
 }
+
+/**
+ * What the tray's Copy MCP URL copies (docs/features/desktop.md#window-and-tray). This computer's runner when one runs here: it
+ * is what agents on this computer register, as `cortex`, and passes every call on to Cortex with what only this computer
+ * knows (a folder, a session to link, an image's path). Else Cortex's own `/mcp`, which serves all its boards but refuses
+ * those, so the item says whose it is. Neither address carries a token.
+ */
+export function trayMcpItem(runnerUrl: string | null, cortexUrl: string | null): { label: string; url: string | null } {
+  if (runnerUrl)
+    return {
+      label: "Copy MCP URL",
+      url: `${runnerUrl.replace(/\/+$/, "")}/mcp`,
+    };
+  if (cortexUrl)
+    return {
+      label: "Copy Cortex's MCP URL",
+      url: `${cortexUrl.replace(/\/+$/, "")}/mcp`,
+    };
+  return { label: "Copy MCP URL", url: null };
+}

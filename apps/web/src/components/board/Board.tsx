@@ -118,6 +118,7 @@ import { advanceReveal, revealHiddenMessage, revealProgressFor, type RevealProgr
 import { revealCard } from "./revealCard";
 import { isAppModalPath } from "~/components/layout/appModal.logic";
 import { TaskCardOverlay } from "./TaskCard";
+import { moveUpdate } from "~/components/task/automation.logic";
 
 const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.label])) as Record<TaskStatus, string>;
 
@@ -696,7 +697,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       setSettlingFrom(board);
     }
     moveTask.mutate(
-      { id: task.id, status: result.status, beforeId: result.beforeId, afterId: result.afterId },
+      { id: task.id, ...moveUpdate(found, result.status), beforeId: result.beforeId, afterId: result.afterId },
       {
         onSuccess: () => {
           if (result.clearPriority) clearPriority();

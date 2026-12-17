@@ -11,6 +11,7 @@ import {
   parseBackgroundColor,
   parseDesktopBadge,
   parseDesktopNotification,
+  trayMcpItem,
 } from "./shell.logic.ts";
 
 describe("isOwnHealth", () => {
@@ -175,5 +176,25 @@ describe("linuxAutostartEntry", () => {
     // Quoting escapes these with a backslash, and the string value doubles every backslash again.
     expect(linuxAutostartEntry("Aboard", '/a/$b"c`d\\e', [])).toContain('Exec="/a/\\\\$b\\\\"c\\\\`d\\\\\\\\e"\n');
     expect(linuxAutostartEntry("Aboard", "/a/100%", [])).toContain("Exec=/a/100%%\n");
+  });
+});
+
+describe("the tray's Copy MCP URL", () => {
+  it("copies this computer's runner when one runs here, which agents here register as cortex", () => {
+    expect(trayMcpItem("http://127.0.0.1:4318", "http://127.0.0.1:4319")).toEqual({
+      label: "Copy MCP URL",
+      url: "http://127.0.0.1:4318/mcp",
+    });
+  });
+
+  it("copies Cortex's own /mcp, and says so, when no runner runs here", () => {
+    expect(trayMcpItem(null, "https://cortex.example.com/")).toEqual({
+      label: "Copy Cortex's MCP URL",
+      url: "https://cortex.example.com/mcp",
+    });
+    expect(trayMcpItem(null, null)).toEqual({
+      label: "Copy MCP URL",
+      url: null,
+    });
   });
 });

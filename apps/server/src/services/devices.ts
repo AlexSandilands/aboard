@@ -1,5 +1,5 @@
-import type { Device, DeviceKind } from "@repo/contracts";
-import { notFound } from "../errors.ts";
+import type { Device, DeviceKind, MachineTrust } from "@repo/contracts";
+import { AppError, notFound } from "../errors.ts";
 import type { DeviceRecord } from "../db/repos/devices.ts";
 import type { Core } from "./core.ts";
 import type { ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
@@ -40,6 +40,10 @@ export interface DevicesService {
   /** The credentials this board made for that install, oldest first. */
   ofInstance(instanceId: string): Device[];
   rename(id: string, name: string): Device;
+  /** A machine's credential's trust (ADR 0046); null for one that is gone, expired or of another kind. */
+  trustOf(id: string): MachineTrust | null;
+  /** Throws NOT_FOUND for a credential that is gone, VALIDATION for one that isn't a machine's. */
+  setTrust(id: string, trust: MachineTrust): void;
   /** Its credential stops working at once. Throws NOT_FOUND for an id there is none of. */
   revoke(id: string): void;
   /** Revokes every browser's credential but that of `keeping`. Returns the ids that went. */
@@ -101,6 +105,7 @@ export function createDevicesService(
             : new Date(now.getTime() + (kind === "browser" ? BROWSER_SESSION_MS : UNUSED_CREDENTIAL_MS)).toISOString(),
         instanceId: instanceId ?? null,
         boardId: kind === "runner" ? boardId : null,
+        trust: "ask",
       };
       write(() => {
         repo.deleteExpired(now.toISOString());
@@ -150,6 +155,18 @@ export function createDevicesService(
       if (!current(record)) throw notFound("Device", id);
       write(() => repo.rename(id, name));
       return deviceOf({ ...record, name });
+    },
+
+    trustOf(id) {
+      const record = repo.get(id);
+      return current(record) && record.kind === "runner" ? record.trust : null;
+    },
+
+    setTrust(id, trust) {
+      const record = repo.get(id);
+      if (!current(record)) throw notFound("Device", id);
+      if (record.kind !== "runner") throw new AppError("VALIDATION", "Only a machine's credential is trusted");
+      write(() => repo.setTrust(id, trust));
     },
 
     revoke(id) {

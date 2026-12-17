@@ -13,6 +13,7 @@ import {
   type SignInKind,
 } from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { trustBadge } from "../fleet/fleet.logic";
 import { countdown } from "../fleet/joinMachine.logic";
 
 /** A new credential of an agent or a machine that nothing has used yet. It stops working when its time is up. */
@@ -56,7 +57,7 @@ export function deviceView(device: ListedDevice, current: string | null, now: Da
     const heard = machine.lastSeenAt ? [`Last contact ${formatRelativeTimeLabel(machine.lastSeenAt)}`] : [];
     return {
       name: machine.name,
-      badge: null,
+      badge: trustBadge(device.trust),
       online: machine.online,
       facts: [machine.online ? "Online" : "Offline", ...heard],
     };
@@ -124,9 +125,14 @@ export function revokeQuestion(device: ListedDevice, current: string | null): Re
   }
   if (device.machine) {
     const { name } = device.machine;
+    // Trust belongs to the credential: a revoked one takes it along, and what it approved waits for the owner again.
+    const trust =
+      device.trust === "trusted" || device.trust === "full"
+        ? ` Its trust goes with the credential: if it joins again it starts at Ask, and the tasks its trust approved that haven't started wait for your approval.`
+        : "";
     return {
       title: `Revoke ${name}'s credential?`,
-      text: `Its connection ends at once, but agents at work there carry on, and ${name} and its tasks stay in the Fleet. To take it off this board, remove it there instead.`,
+      text: `Its connection ends at once, but agents at work there carry on, and ${name} and its tasks stay in the Fleet. To take it off this board, remove it there instead.${trust}`,
       confirm: "Revoke",
       inFleet: true,
     };

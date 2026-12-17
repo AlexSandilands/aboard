@@ -179,6 +179,8 @@ function wire(
     },
     readRemote: overrides.readRemote ?? readRemote,
     ...(server ? { shared: server } : {}),
+    ownRunner: overrides.cortexOwnRunner ?? server?.ownRunner ?? (() => null),
+    localSignIn: config.signIn?.provider.kind === "local",
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.automations ? { automations: overrides.automations } : {}),
     ...(overrides.runShell ? { runShell: overrides.runShell } : {}),

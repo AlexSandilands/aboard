@@ -71,6 +71,17 @@ describe("a machine that joined with a code", () => {
     expect(h.services.holds.forMachine(before.id).map((hold) => hold.taskId)).toEqual([task.id]);
   });
 
+  it("starts over at Ask when it joins again: trust is on the credential, not the machine (ADR 0046)", () => {
+    const { h, swap, connect } = setup();
+    const engine = randomUUID();
+    const first = connect(swap(engine).device, engine);
+    h.services.machineTrust.set(first.id, "full");
+    expect(h.services.machineTrust.of(h.services.fleet.get(first.id)).level).toBe("full");
+    const again = connect(swap(engine).device, engine);
+    expect(again.id).toBe(first.id);
+    expect(h.services.machineTrust.of(again)).toMatchObject({ level: "ask", thisComputer: false });
+  });
+
   it("is another machine when only its name is the same", () => {
     const { swap, connect, devices } = setup();
     const [old, fresh] = [randomUUID(), randomUUID()];
