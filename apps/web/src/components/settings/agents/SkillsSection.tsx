@@ -47,7 +47,6 @@ import {
   SettingsSectionHeader,
   SettingsSubsection,
   StatusDot,
-  StatusLine,
 } from "../settingsLayout";
 import {
   DetailBody,
@@ -334,10 +333,14 @@ function MachineSyncRow({ sync }: { sync: MachineSkillSync }) {
       id={`agents.skills.machine-${sync.machineId}`}
       title={sync.machineName}
       status={
-        <StatusLine badge={<StatusDot tone={line.tone} label={line.label} />}>
-          {line.label}
-          {sync.syncedAt && sync.state !== "syncing" ? ` · synced ${formatRelativeTimeLabel(sync.syncedAt)}` : ""}
-        </StatusLine>
+        // Not a StatusLine: that breaks anywhere, for paths, and puts the dot on a line of its own when narrow.
+        <span className="flex items-start gap-1.5">
+          <StatusDot tone={line.tone} label={line.label} className="mt-1" />
+          <span className="min-w-0">
+            {line.label}
+            {sync.syncedAt && sync.state !== "syncing" ? ` · synced ${formatRelativeTimeLabel(sync.syncedAt)}` : ""}
+          </span>
+        </span>
       }
       control={
         <Button
