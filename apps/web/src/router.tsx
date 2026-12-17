@@ -109,9 +109,8 @@ function movedSettingsRedirect(moved: string, search: { provider?: string; proje
     replace: true,
   });
 }
-/** `draft` opens an automation an agent drafted (docs/features/sail.md#drafts). */
-// `draft`: an agent's draft to review. `recipe`: one of AUTOMATION_RECIPES, opened like a file someone shared.
-const ImportSearch = z.object({ draft: z.string().optional(), recipe: z.string().optional() });
+// `recipe`: one of AUTOMATION_RECIPES, opened like a file someone shared.
+const ImportSearch = z.object({ recipe: z.string().optional() });
 
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,

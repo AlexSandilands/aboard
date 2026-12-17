@@ -1305,8 +1305,8 @@ describe("custom automations: definitions", () => {
       labels: ["api"],
       epicTasks: false,
     });
-    // A draft that leaves epicTasks out (it reads as true) mustn't turn it back on: it is where it runs, the user's.
-    const draft = s.customAutomations.draft(
+    // A change that leaves epicTasks out (it reads as true) mustn't turn it back on: it is where it runs, the user's.
+    const { proposal } = s.customAutomations.propose(
       {
         automation: {
           name: "Loose tasks",
@@ -1315,11 +1315,11 @@ describe("custom automations: definitions", () => {
         },
         replaces: custom.id,
       },
-      "claude-code",
+      { inputs: {}, slots: {} },
+      { by: { kind: "client", id: null, name: "claude-code" } },
     );
-    const { automation } = s.customAutomations.applyDraft(draft.id, {});
-    expect(automation.action).toMatchObject({ prompt: "Go, carefully" });
-    expect(automation.filters).toEqual({ labels: [], epicTasks: false });
+    expect(proposal?.definition?.action).toMatchObject({ prompt: "Go, carefully" });
+    expect(proposal?.definition?.filters).toEqual({ labels: [], epicTasks: false });
   });
 
   it("arms again when the filters or the trigger change, not when only the name does", async () => {

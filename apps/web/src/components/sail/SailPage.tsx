@@ -36,11 +36,7 @@ import { Button } from "~/components/ui/button";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useResumeAutoPause } from "~/state/sailRunHistory";
-import {
-  useCustomAutomations,
-  useDismissAutomationDraft,
-  useDismissAutomationRequest,
-} from "~/state/customAutomations";
+import { useCustomAutomations, useDismissAutomationRequest } from "~/state/customAutomations";
 import { useSailMachines } from "~/state/sailFleet";
 import { useDismissSailRun, useRetrySailRun, useSetSailPaused } from "~/state/mutations";
 import { useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
@@ -246,7 +242,7 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
 }
 
 /**
- * What only the user can sort out: failed runs, automations that paused themselves in a project, drafts to review,
+ * What only the user can sort out: failed runs, automations that paused themselves in a project, automations agents proposed,
  * automations missing setup, and tuning hints. Hidden when empty.
  */
 function NeedsYou({
@@ -260,7 +256,6 @@ function NeedsYou({
 }) {
   const retry = useRetrySailRun();
   const dismissRun = useDismissSailRun();
-  const dismissDraft = useDismissAutomationDraft();
   const dismissRequest = useDismissAutomationRequest();
   const resume = useResumeAutoPause();
   const hint = useApplyHint();
@@ -336,49 +331,6 @@ function NeedsYou({
                         variant="ghost-muted"
                         disabled={dismissRun.isPending}
                         onClick={() => dismissRun.mutate(need.run.id)}
-                      >
-                        Dismiss
-                      </Button>
-                    </EditingControls>
-                  </>
-                }
-              />
-            );
-          case "draft":
-            return (
-              <SettingsRow
-                key={`draft:${need.draftId}`}
-                title={
-                  <NeedTitle icon={<FilePenLineIcon className="text-info" />}>
-                    {need.replaces ? `Change to ${need.replaces.name}` : `Draft · ${need.name}`}
-                  </NeedTitle>
-                }
-                description={
-                  need.replaces
-                    ? `From ${need.createdBy} · ${formatRelativeTimeLabel(need.createdAt)}. Review the difference before it applies.`
-                    : `From ${need.createdBy} · ${formatRelativeTimeLabel(need.createdAt)}. It saves in Preview when you import it.`
-                }
-                control={
-                  <>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        void navigate({
-                          to: "/settings/sail/custom/import",
-                          search: { draft: need.draftId },
-                          state: FROM_SETTINGS_LIST,
-                        })
-                      }
-                    >
-                      Review
-                    </Button>
-                    <EditingControls>
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        disabled={dismissDraft.isPending}
-                        onClick={() => dismissDraft.mutate(need.draftId)}
                       >
                         Dismiss
                       </Button>

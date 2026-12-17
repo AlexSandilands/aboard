@@ -402,8 +402,8 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "sail.automations.needs-you",
     "Needs you",
-    "Failed runs to retry or dismiss, drafts agents wrote for you to review, and automations missing a tool or variable.",
-    ["failed", "retry", "dismiss", "drafts", "review", "attention"],
+    "Failed runs to retry or dismiss, automations and changes agents proposed, and automations missing a tool or variable.",
+    ["failed", "retry", "dismiss", "proposals", "review", "attention"],
   ),
   // Sail › limits & safety
   draft(

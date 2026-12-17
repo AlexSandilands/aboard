@@ -66,8 +66,8 @@ export const NOTIFICATION_KINDS: ReadonlyArray<{ kind: NotificationKind; label: 
   { kind: "agent_request", label: "Agent requests", description: "An agent asked you to look at a task" },
   {
     kind: "automation_draft",
-    label: "Automation drafts",
-    description: "An agent drafted an automation for you to review and import",
+    label: "Automations agents write",
+    description: "An agent wrote an automation, or a change to one, for you to say yes to",
   },
   { kind: "backup_notice", label: "Backup changes", description: "A change the git backup made to the backup repo" },
 ];

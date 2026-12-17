@@ -184,23 +184,18 @@ export function SailRunsPage() {
   );
 }
 
-/** Route component for `/settings/sail/custom/import`, `?draft=` for an agent's draft. */
+/** Route component for `/settings/sail/custom/import`, `?recipe=` for one of the recipes. */
 export function CustomAutomationImportPage() {
   const leaveEditor = useLeaveEditor();
   const navigate = useNavigate();
-  const draftId = useSearch({ from: "/_app/settings/sail/custom/import", select: (search) => search.draft });
   const recipeId = useSearch({ from: "/_app/settings/sail/custom/import", select: (search) => search.recipe });
   const recipe = AUTOMATION_RECIPES.find((r) => r.id === recipeId);
   return (
-    <EditorShell
-      group="sail"
-      label={draftId ? "Review a draft" : recipe ? `Recipe: ${recipe.title}` : "Import automation"}
-    >
+    <EditorShell group="sail" label={recipe ? `Recipe: ${recipe.title}` : "Import automation"}>
       <EditingControls className="space-y-8">
         <CustomAutomationImportForm
           examples={AUTOMATION_EXAMPLES}
           initial={recipe?.bundle}
-          draftId={draftId}
           onCancel={() => leaveEditor("sail")}
           // Straight to the new automation: it comes in off, with its tools still to check.
           onDone={(customId) =>
