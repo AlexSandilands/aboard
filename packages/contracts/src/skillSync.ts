@@ -12,12 +12,22 @@ export type SkillSyncHarness = z.infer<typeof SkillSyncHarness>;
 /** The longest name a skill may have. */
 export const SKILL_NAME_MAX = 64;
 
+/** Names Windows keeps for devices: no file or folder can have one, with any extension after it. */
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/** Whether Windows refuses a file or folder of this name (`nul`, `con.md`): skills are written on every machine. */
+export const windowsReservedName = (segment: string): boolean => WINDOWS_DEVICE.test(segment.split(".")[0]!.trim());
+
+/** What a name Windows keeps for a device is told. */
+export const WINDOWS_RESERVED_MESSAGE = "Windows keeps that name for a device (CON, NUL, COM1…); pick another";
+
 /** A skill's name, which is also its folder's: no path characters. */
 export const SkillName = z
   .string()
   .trim()
   .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, "Use letters, digits, - and _ in a skill's name")
-  .max(SKILL_NAME_MAX, `A skill's name has at most ${SKILL_NAME_MAX} characters`);
+  .max(SKILL_NAME_MAX, `A skill's name has at most ${SKILL_NAME_MAX} characters`)
+  .refine((name) => !windowsReservedName(name), WINDOWS_RESERVED_MESSAGE);
 export type SkillName = z.infer<typeof SkillName>;
 
 /** `base` with `-n` on the end, cut so the whole stays a name the board can keep (`SKILL_NAME_MAX`). */
@@ -46,7 +56,8 @@ export const SkillFiles = z
       .string()
       .regex(/^[A-Za-z0-9_][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/, "Not a path inside the skill's folder")
       .max(200)
-      .refine((path) => !SKILL_FILE.test(path), "SKILL.md is the skill's own text"),
+      .refine((path) => !SKILL_FILE.test(path), "SKILL.md is the skill's own text")
+      .refine((path) => !path.split("/").some(windowsReservedName), WINDOWS_RESERVED_MESSAGE),
     z.string().max(SKILL_BODY_MAX),
   )
   .refine((files) => Object.keys(files).length <= 20, "At most 20 files beside a skill");

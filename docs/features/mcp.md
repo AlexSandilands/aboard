@@ -542,8 +542,9 @@ Skills lists them.
 
 Those two live in the board's `skills` table (migration 091; a project move copies the skills its automations
 brought). Each machine can have a skill **off** or give it **its own text** (`machine_skills`; the board's text,
-the default, is no row). The service checks a name and the text once its frontmatter names it (64 characters, 100,000)
-and holds at most `SKILLS_SYNC_MAX` (200) skills, built-ins included, what one sync sends. A stored row a machine
+the default, is no row). The service checks a name and the text once its frontmatter names it (64 characters, 100,000;
+no name Windows keeps for a device, such as `con` or `nul`, for the skill or a file beside it, as every machine writes
+them: `windowsReservedName`) and holds at most `SKILLS_SYNC_MAX` (200) skills, built-ins included, what one sync sends. A stored row a machine
 couldn't take anyway (from a restore, say) is left out of what is sent, and logged, so it never fails every machine's
 sync.
 

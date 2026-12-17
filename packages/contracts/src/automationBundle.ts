@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BRAND } from "./brand.ts";
 import { INHERIT, readLegacyModelChoice } from "./modelProfiles.ts";
+import { WINDOWS_RESERVED_MESSAGE, windowsReservedName } from "./skillSync.ts";
 import {
   AutomationInputDecl,
   AutomationSlotDecl,
@@ -40,7 +41,8 @@ export const BundleSkill = z.object({
   name: z
     .string()
     .trim()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, "Use letters, digits, - and _ in a skill's name"),
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, "Use letters, digits, - and _ in a skill's name")
+    .refine((name) => !windowsReservedName(name), WINDOWS_RESERVED_MESSAGE),
   /** The whole `SKILL.md`. */
   body: z.string().min(1).max(BUNDLE_SKILL_BODY_MAX),
 });
