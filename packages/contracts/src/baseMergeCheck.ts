@@ -44,14 +44,19 @@ export const PR_BASE_MERGE_CHECK_OPERATION = defineMachineOperation({
   joinsRunningOnly: true,
 });
 
+/** The longest reason a machine gives for a move that isn't a base merge. */
+export const HEAD_MOVE_REASON_MAX = 1_000;
+/** The merge commits of one move: a PR merges its base in a few times, never thousands. */
+const Merges = z.array(Oid).max(1_000);
+
 /** How a PR's head moved since its last verdict (sail/headMove.ts), as the machine read it. */
 export const HeadMoveResult = z.discriminatedUnion("kind", [
   /** Only merges of the base branch, each exactly what git merges on its own. */
-  z.object({ kind: z.literal("base_merge_clean"), merges: z.array(z.string()) }),
+  z.object({ kind: z.literal("base_merge_clean"), merges: Merges }),
   /** Only merges of the base branch, at least one not what git merges on its own: conflicts resolved, or edits. */
-  z.object({ kind: z.literal("base_merge_resolved"), merges: z.array(z.string()), resolved: z.array(z.string()) }),
+  z.object({ kind: z.literal("base_merge_resolved"), merges: Merges, resolved: Merges }),
   /** Anything else: commits of the PR's own, a rewrite, a merge of some other branch. */
-  z.object({ kind: z.literal("changed"), reason: z.string() }),
+  z.object({ kind: z.literal("changed"), reason: z.string().max(HEAD_MOVE_REASON_MAX) }),
 ]);
 export type HeadMoveResult = z.infer<typeof HeadMoveResult>;
 

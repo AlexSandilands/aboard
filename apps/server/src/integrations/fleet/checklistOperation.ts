@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   PROJECT_CHECKS_MAX,
@@ -81,10 +81,17 @@ const AgentAnswer = z.object({ checks: z.array(z.unknown()), verify: z.unknown()
 /** The repository's verify file in `folder`: its step or why it isn't one; null when there is no file. */
 export function readRepoVerifyFile(folder: string): FoundVerifyFile | null {
   const path = verifyFilePath();
-  const file = join(folder, ...path.split("/"));
+  const parts = path.split("/");
+  const file = join(folder, ...parts);
   let size: number;
   try {
-    const stat = statSync(file);
+    // Never through a link: one could point anywhere on the machine, and what was read there goes to Cortex.
+    for (let i = 1; i <= parts.length; i += 1) {
+      if (lstatSync(join(folder, ...parts.slice(0, i))).isSymbolicLink()) {
+        return { path, step: null, error: `${path} is a symbolic link; commit the file itself` };
+      }
+    }
+    const stat = lstatSync(file);
     if (!stat.isFile()) return null;
     size = stat.size;
   } catch {
@@ -97,7 +104,8 @@ export function readRepoVerifyFile(folder: string): FoundVerifyFile | null {
   try {
     text = readFileSync(file, "utf8");
   } catch (error) {
-    return { path, step: null, error: `${path} couldn't be read: ${(error as Error).message}` };
+    const why = (error as NodeJS.ErrnoException).code ?? "an error";
+    return { path, step: null, error: `${path} couldn't be read (${why})` };
   }
   const read = readVerifyFile(text);
   return read.ok ? { path, step: read.step, error: null } : { path, step: null, error: read.error };

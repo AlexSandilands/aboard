@@ -45,18 +45,23 @@ export function readVerifyFile(text: string): { ok: true; step: RepoVerifyStep }
   let json: unknown;
   try {
     json = JSON.parse(text);
-  } catch (error) {
-    return { ok: false, error: `${verifyFilePath()} isn't JSON: ${(error as Error).message}` };
+  } catch {
+    // Not the parser's message, which quotes the text: the file may be anything, and the reason goes to Cortex.
+    return { ok: false, error: `${verifyFilePath()} isn't JSON` };
   }
   const parsed = RepoVerifyStep.safeParse(json);
   if (parsed.success) return { ok: true, step: parsed.data };
   const issue = parsed.error.issues[0]!;
   const where = issue.path.length ? issue.path.join(".") : "the file";
-  return { ok: false, error: `${verifyFilePath()}: ${where} ${issue.message}` };
+  return { ok: false, error: `${verifyFilePath()}: ${where} ${issue.message}`.slice(0, VERIFY_ERROR_MAX) };
 }
 
 /** How much of a verify step's output a machine sends back: the end, where a failure says why. */
 export const VERIFY_TAIL_MAX = 4_096;
+/** The longest reason a verify file isn't a verify step. */
+export const VERIFY_ERROR_MAX = 1_000;
+/** The longest path a machine reports a verify file at: `verifyFilePath()` is far shorter. */
+export const VERIFY_PATH_MAX = 200;
 
 /**
  * A verify step's run on a machine, at the commit it checked: whether the repository declares one there and, when it
@@ -66,16 +71,16 @@ export const VerifyRun = z.discriminatedUnion("declared", [
   z.object({ declared: z.literal(false) }),
   z.object({
     declared: z.literal(true),
-    /** Null when the file isn't a verify step (`tail` says why). */
-    command: z.array(z.string()).nullable(),
+    /** Null when the file isn't a verify step (`tail` says why). Bounded as the file's own command is. */
+    command: z.array(VerifyArg).min(1).max(64).nullable(),
     ok: z.boolean(),
     /** Null when it didn't end by itself (a timeout), or never started. */
     exitCode: z.number().int().nullable(),
     timedOut: z.boolean(),
     /** How long it ran. */
     durationMs: z.number().int().nonnegative(),
-    /** The end of what it printed, stdout and stderr interleaved, with secrets taken out; at most VERIFY_TAIL_MAX. */
-    tail: z.string(),
+    /** The end of what it printed, stdout and stderr interleaved, with secrets taken out. */
+    tail: z.string().max(VERIFY_TAIL_MAX),
   }),
 ]);
 export type VerifyRun = z.infer<typeof VerifyRun>;

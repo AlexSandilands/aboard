@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AgentHarness } from "./agentSessions.ts";
 import { defineMachineOperation } from "./machineOperations.ts";
 import { CliEffort } from "./modelTiers.ts";
-import { RepoVerifyStep, VerifyRun } from "./repoVerify.ts";
+import { RepoVerifyStep, VERIFY_ERROR_MAX, VERIFY_PATH_MAX, VerifyRun } from "./repoVerify.ts";
 import { TokenUsage } from "./usage.ts";
 
 // Each project's checklist on a machine (docs/features/fleet.md#a-projects-checklist, ADR 0021): checks of
@@ -136,11 +136,11 @@ export type SuggestedVerify = z.infer<typeof SuggestedVerify>;
 /** The verify file the repository already has, as a machine read it from its checkout. */
 export const FoundVerifyFile = z.object({
   /** `verifyFilePath()`, as it was when it was read. */
-  path: z.string(),
+  path: z.string().max(VERIFY_PATH_MAX),
   /** Null when the file isn't a verify step, which then fails as one. */
   step: RepoVerifyStep.nullable(),
   /** Why it isn't one; null when it is. */
-  error: z.string().nullable(),
+  error: z.string().max(VERIFY_ERROR_MAX).nullable(),
 });
 export type FoundVerifyFile = z.infer<typeof FoundVerifyFile>;
 

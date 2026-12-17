@@ -1569,7 +1569,10 @@ A version-only checklist proves the tools are there, not that a branch builds. T
 holding `RepoVerifyStep` (`packages/contracts/src/repoVerify.ts`): `command`, the program and its arguments, run in
 the repository's root with no shell, and `timeoutMinutes` (20 unless it says, 60 at most). The schema is strict, so a
 misspelt key makes the file invalid rather than quietly the default, and an invalid file is never read as "no verify
-step". Cortex never sends a command line: a machine reads the file from the commit it works on
+step". A machine never reads it through a symbolic link (the file or its folder: one is an invalid file), and an
+invalid file's reason never quotes it, as that reason goes to Cortex; Cortex holds what a machine reports of it to
+the contract's bounds (`VERIFY_TAIL_MAX`, `VERIFY_ERROR_MAX`, the file's own limits on the command). Cortex never sends
+a command line: a machine reads the file from the commit it works on
 ([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md) says why the command is in the repository).
 
 The checklist proposal reports it. When the checkout has the file, the machine sends what it read (`verifyFile`: the

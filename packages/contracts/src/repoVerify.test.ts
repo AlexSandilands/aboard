@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { BRAND, verifyFilePath } from "./brand.ts";
-import { readVerifyFile, RepoVerifyStep, verifyCommandLine, verifyFileText } from "./repoVerify.ts";
+import { FoundVerifyFile } from "./projectChecks.ts";
+import {
+  readVerifyFile,
+  RepoVerifyStep,
+  VERIFY_TAIL_MAX,
+  verifyCommandLine,
+  verifyFileText,
+  VerifyRun,
+} from "./repoVerify.ts";
 
 describe("the repo's verify step", () => {
   it("lives in a folder named for the product, with / on every OS", () => {
@@ -23,7 +31,8 @@ describe("the repo's verify step", () => {
       ok: true,
       step: { command: ["pnpm", "check"], timeoutMinutes: 30 },
     });
-    expect(readVerifyFile("pnpm check")).toMatchObject({ ok: false, error: expect.stringContaining("isn't JSON") });
+    // Not quoting the text: the parser's message would carry the start of whatever the file holds.
+    expect(readVerifyFile("ghp_secret")).toEqual({ ok: false, error: `${verifyFilePath()} isn't JSON` });
     // A misspelt key isn't quietly the default.
     expect(readVerifyFile('{"command":["make","test"],"timeout":5}')).toMatchObject({ ok: false });
     expect(readVerifyFile('{"command":[]}')).toMatchObject({
@@ -36,5 +45,25 @@ describe("the repo's verify step", () => {
     const step = { command: ["pnpm", "test", "--", "--grep", "a b"], timeoutMinutes: 20 };
     expect(readVerifyFile(verifyFileText(step))).toEqual({ ok: true, step });
     expect(verifyCommandLine(step.command)).toBe('pnpm test -- --grep "a b"');
+  });
+
+  it("is bounded as a machine reports it, as Cortex stores it on the project and sends it to every browser", () => {
+    const run = {
+      declared: true,
+      command: ["pnpm", "check"],
+      ok: false,
+      exitCode: 1,
+      timedOut: false,
+      durationMs: 10,
+      tail: "x".repeat(VERIFY_TAIL_MAX),
+    };
+    expect(VerifyRun.safeParse(run).success).toBe(true);
+    expect(VerifyRun.safeParse({ ...run, tail: "x".repeat(VERIFY_TAIL_MAX + 1) }).success).toBe(false);
+    expect(VerifyRun.safeParse({ ...run, command: Array.from({ length: 65 }, () => "a") }).success).toBe(false);
+    expect(VerifyRun.safeParse({ ...run, command: ["x".repeat(1_001)] }).success).toBe(false);
+    const found = { path: verifyFilePath(), step: null, error: "bad" };
+    expect(FoundVerifyFile.safeParse(found).success).toBe(true);
+    expect(FoundVerifyFile.safeParse({ ...found, error: "x".repeat(1_001) }).success).toBe(false);
+    expect(FoundVerifyFile.safeParse({ ...found, path: "x".repeat(201) }).success).toBe(false);
   });
 });

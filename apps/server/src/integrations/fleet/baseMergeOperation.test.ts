@@ -1,9 +1,10 @@
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BaseMergeCheckResult, PR_BASE_MERGE_CHECK_OPERATION, verifyFilePath } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { baseMergeCheckOperation } from "./baseMergeOperation.ts";
+import { readRepoVerifyFile } from "./checklistOperation.ts";
 import { operationExec, type CheckHost } from "./operations.ts";
 
 // `pr.baseMergeCheck` against real git: the machine's checkout (`reader`) only sees what was pushed, as a runner's does.
@@ -199,5 +200,31 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     const result = await check(reviewed, own);
     expect(result).toMatchObject({ headMove: { kind: "changed" }, checks: null, verify: null });
     expect(readdirSync(scratch)).toEqual([]);
+  });
+
+  // Windows checks a link out as a plain file unless the user has turned links on, so this is about the others.
+  it.skipIf(process.platform === "win32")("never reads a verify file through a link, nor quotes what it read", () => {
+    const tree = join(repo.root, "linked");
+    const secret = join(repo.root, "secret.txt");
+    writeFileSync(secret, "ghp_abcdefghijklmnopqrstuvwxyz\n");
+    mkdirSync(join(tree, dirname(verifyFilePath())), { recursive: true });
+    symlinkSync(secret, join(tree, verifyFilePath()));
+    const found = readRepoVerifyFile(tree);
+    expect(found).toMatchObject({ step: null, error: expect.stringContaining("is a symbolic link") });
+    expect(JSON.stringify(found)).not.toContain("ghp_");
+
+    // Nor through a linked folder.
+    const other = join(repo.root, "other");
+    mkdirSync(join(other, dirname(verifyFilePath())), { recursive: true });
+    writeFileSync(join(other, verifyFilePath()), "ghp_abcdefghijklmnopqrstuvwxyz\n");
+    const viaFolder = join(repo.root, "via-folder");
+    mkdirSync(viaFolder);
+    symlinkSync(join(other, dirname(verifyFilePath())), join(viaFolder, dirname(verifyFilePath())));
+    expect(readRepoVerifyFile(viaFolder)).toMatchObject({ error: expect.stringContaining("is a symbolic link") });
+
+    // A file that isn't JSON says so without quoting it.
+    writeFileSync(join(other, verifyFilePath()), "ghp_abcdefghijklmnopqrstuvwxyz\n");
+    const plain = readRepoVerifyFile(other);
+    expect(plain?.error).toBe(`${verifyFilePath()} isn't JSON`);
   });
 });
