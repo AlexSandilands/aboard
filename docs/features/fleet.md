@@ -1573,7 +1573,10 @@ step". Cortex never sends a command line: a machine reads the file from the comm
 The checklist proposal reports it. When the checkout has the file, the machine sends what it read (`verifyFile`: the
 step, or why it isn't one) and nothing is suggested. When it hasn't, the agent may suggest one from package.json's
 scripts, a Makefile, a justfile or the CI workflows (`suggestedVerify`: the command, its timeout and why), held to
-`RepoVerifyStep`; one that isn't is dropped. A suggestion only reaches the user as a file to copy and commit: neither
+`RepoVerifyStep`; one that isn't is dropped. The prompt tells it the command runs in a fresh worktree with nothing
+installed and no shell, so it asks for one that installs the dependencies itself (a repository script, a target that
+installs first, or a tool that fetches as it builds) and to suggest none rather than a bare `pnpm check`, which would
+fail every base merge's check and so cost a fresh review each time. A suggestion only reaches the user as a file to copy and commit: neither
 the agent nor Cortex writes it into the repository.
 
 Once committed, it is a gate on Review PRs keeping a verdict across a base merge

@@ -291,6 +291,8 @@ function VerifyStepNote({ verify, lastRun }: { verify: VerifyStepView | null; la
       <span className="text-muted-foreground">
         After a base merge, a PR keeps its review verdict only with no conflicts and every gate passing on the merged
         branch: CI when it has CI, and the verify step when the repository has one. With neither, it is reviewed again.
+        The verify step runs in a fresh checkout with nothing installed, so its command must install the project's
+        dependencies first: a script in the repository that installs and then checks.
       </span>
     </div>
   );
