@@ -73,7 +73,8 @@ describe("MCP on a cloud server", () => {
     const bytes = Buffer.from("iVBORw0KGgo=", "base64");
     const image = h.services.attachments.upload({ taskId, filename: "bug.png", mime: "image/png", bytes });
     const { text } = await call("get_task", { task: "#1" });
-    expect(text).toContain(`http://127.0.0.1:4317/api/attachments/${image.id} (bug.png`);
+    // At the board's address: with no built web app, as here, that is Vite, which passes /api on.
+    expect(text).toContain(`http://127.0.0.1:5317/api/attachments/${image.id} (bug.png`);
     expect((await h.request(`/api/attachments/${image.id}`)).status).toBe(200);
     expect((await call("move_task", { task: "#1", status: "review" })).text).not.toContain("screenshot");
   });
