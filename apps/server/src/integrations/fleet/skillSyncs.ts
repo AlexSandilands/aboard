@@ -7,6 +7,7 @@ import {
   type MachineSkillSync,
   type SkillSyncHarness,
 } from "@repo/contracts";
+import { createHash } from "node:crypto";
 import type { EventBus } from "../../bus.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
@@ -19,7 +20,10 @@ import type { RemoteWork } from "./remoteWork.ts";
 // connects, after a skill or a choice changes, when the providers switched on change, and from Sync now; and keeps what
 // each machine answered, in memory, for the Fleet card and Settings › Agents › Skills.
 
-/** A machine that connects again within this long of its last sync isn't synced again for it. */
+/**
+ * A machine that connects again within this long of its last sync isn't synced again for it, unless what it should have
+ * changed since or that sync failed.
+ */
 const ON_CONNECT_EVERY_MS = 30 * 60_000;
 /** Changes saved together (an import, a few switches) go to the machines as one sync. */
 const CHANGES_SETTLE_MS = 500;
@@ -34,7 +38,10 @@ export interface SkillSyncs {
    * isn't connected or can't take one.
    */
   sync(machineId: string, opts?: { overwrite?: readonly string[] }): Promise<MachineSkillSync>;
-  /** The machine is connected: synced unless it was in the last half hour. */
+  /**
+   * The machine is connected: synced unless it was in the last half hour, and what it should have is what that sync
+   * sent.
+   */
   connected(machineId: string): void;
   /** Every connected machine is synced again, once changes stop for a moment. */
   changed(): void;
@@ -56,7 +63,10 @@ interface Entry {
   running: Promise<void> | null;
   /** Asked for again while one ran: the list it sent may be out of date already. */
   again: boolean;
+  /** Skills to write over changes made by hand, asked for by Sync now: only ever the next sync's. */
   overwrite: Set<string>;
+  /** What the last sync that finished sent, hashed: a machine away since a change gets it on connect. */
+  sent: string | null;
 }
 
 export function createSkillSyncs(deps: {
@@ -84,6 +94,7 @@ export function createSkillSyncs(deps: {
         running: null,
         again: false,
         overwrite: new Set(),
+        sent: null,
       };
       entries.set(machineId, entry);
     }
@@ -91,6 +102,12 @@ export function createSkillSyncs(deps: {
   };
 
   const harnesses = () => skillHarnesses(deps.services().settings.get());
+
+  /** The arguments of a sync of the machine now, but Overwrite, with their hash. */
+  const listFor = (machineId: string) => {
+    const list = { skills: deps.services().skills.forMachine(machineId), harnesses: harnesses() };
+    return { list, hash: createHash("sha256").update(JSON.stringify(list)).digest("hex") };
+  };
 
   const connectedIds = () =>
     deps.fleet
@@ -133,19 +150,22 @@ export function createSkillSyncs(deps: {
     entry.running = (async () => {
       const overwrite = [...entry.overwrite];
       try {
+        const { list, hash } = listFor(machineId);
         const raw = await deps.work.taskless(machineId, { scope: "machine" }, SKILLS_SYNC_OPERATION, {
-          skills: deps.services().skills.forMachine(machineId),
-          harnesses: harnesses(),
+          ...list,
           overwrite,
         });
         entry.result = SkillsSyncResult.parse(raw);
         entry.syncedAt = new Date(now()).toISOString();
         entry.error = null;
-        for (const name of overwrite) entry.overwrite.delete(name);
+        entry.sent = hash;
       } catch (error) {
         entry.error = `Couldn't sync the skills on ${machineName}: ${messageOf(error).replace(/[.\s]+$/, "")}.`;
         log.warn(`[skills] ${entry.error}`);
       } finally {
+        // Asked of this sync alone, done or not: a later one, by itself, never writes over what the user changed there
+        // meanwhile.
+        for (const name of overwrite) entry.overwrite.delete(name);
         entry.running = null;
         changed();
       }
@@ -185,7 +205,9 @@ export function createSkillSyncs(deps: {
     connected(machineId) {
       if (!syncable(machineId)) return;
       const entry = entries.get(machineId);
-      if (entry?.running || (entry && now() - entry.triedAt < ON_CONNECT_EVERY_MS)) return;
+      if (entry?.running) return;
+      const recent = entry && now() - entry.triedAt < ON_CONNECT_EVERY_MS;
+      if (recent && !entry.error && entry.sent === listFor(machineId).hash) return;
       void run(machineId);
     },
 

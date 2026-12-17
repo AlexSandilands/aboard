@@ -29,6 +29,11 @@ interface Installed {
   hash: string;
   /** The files beside SKILL.md it wrote, by their path in the folder. */
   files: string[];
+  /**
+   * The folder was there before the board's first copy (one the user made, adopted because its text was the same, or
+   * written over with Overwrite): taking the skill away only forgets it, so a skill the board never made isn't deleted.
+   */
+  adopted?: boolean;
 }
 
 type Installs = Partial<Record<SkillSyncHarness, Record<string, Installed>>>;
@@ -123,8 +128,12 @@ export function createSkillSyncService(
     }
     // A file the board wrote before and this version no longer has.
     for (const path of before?.files ?? []) if (!(path in skill.files)) removeFile(folder, path);
-    return { hash: hashOf(skill.body, skill.files), files: Object.keys(skill.files) };
+    return { hash: hashOf(skill.body, skill.files), files: Object.keys(skill.files), ...adoptedOf(before) };
   };
+
+  /** An adopted copy stays adopted through every later write: the folder was the user's first. */
+  const adoptedOf = (before: Installed | undefined): Pick<Installed, "adopted"> =>
+    before?.adopted ? { adopted: true } : {};
 
   /** Deletes a file and the folders it leaves empty, up to the skill's own; anything else the user put there stays. */
   const removeFile = (folder: string, path: string) => {
@@ -152,24 +161,31 @@ export function createSkillSyncService(
     const before = record[skill.name];
     const now = diskHash(harness, skill.name, files);
     const ours = now === null || (before !== undefined && diskHash(harness, skill.name, before.files) === before.hash);
+    // A folder that was there before the board's first copy is the user's: the board keeps it up to date, and never
+    // deletes it.
+    const found = before === undefined && now !== null;
     // An identical copy (one the user put there, say) is adopted, so it is kept up to date from now on. Only the files
     // the board wrote and this version dropped go.
     if (now === wanted) {
       if (ours && before) {
         for (const path of before.files) if (!(path in skill.files)) removeFile(folderOf(harness, skill.name), path);
       }
-      record[skill.name] = { hash: wanted, files };
+      record[skill.name] = { hash: wanted, files, ...(found ? { adopted: true } : adoptedOf(before)) };
       return "installed";
     }
     if (!ours && !overwrite) return "differs";
-    record[skill.name] = write(harness, skill, before);
+    const written = write(harness, skill, before);
+    record[skill.name] = found ? { ...written, adopted: true } : written;
     return "installed";
   };
 
-  /** Takes the board's copy of a skill away, unless it was changed here since the board wrote it. */
+  /**
+   * Takes the board's copy of a skill away, unless it was changed here since the board wrote it, or the folder was the
+   * user's before the board adopted it (`gone`: only forgotten).
+   */
   const takeAway = (harness: SkillSyncHarness, name: string, installed: Installed): "removed" | "kept" | "gone" => {
     const now = diskHash(harness, name, installed.files);
-    if (now === null) return "gone";
+    if (now === null || installed.adopted) return "gone";
     if (now !== installed.hash) return "kept";
     const folder = folderOf(harness, name);
     removeFile(folder, "SKILL.md");

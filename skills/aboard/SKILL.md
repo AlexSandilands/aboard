@@ -191,7 +191,8 @@ number from before the move is answered with where the task is now and its uuid.
 
    Only the connector has `approve_automation`: it says in plain words what the automation does, when, where, and that
    it runs a command or script on their machine if it does, and calls the tool, with the version `get_automation` gave,
-   only once the user has said yes to that automation.
+   only once the user has said yes to that automation. One that brings a skill is said yes to on its page on the board
+   only, where the skill's text is shown.
 
 5. **Keep steps current.** `update_step` to `in_progress` when you start a step and `done` as soon as
    it's finished: one call per step, the moment it changes, never saved up for the end of a phase. The

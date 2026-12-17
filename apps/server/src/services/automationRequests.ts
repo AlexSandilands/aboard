@@ -53,6 +53,10 @@ export interface AutomationRequestsService {
 
 const notificationKey = (id: string): string => `automation_request:${id}:`;
 
+/** Why the connector can't take the yes to one that brings a skill. */
+export const skillOnPage = (skill: string): string =>
+  `It brings the skill "${skill}", which goes to every one of the user's machines, so the user says yes to it on its page on the board, where the skill's text is shown`;
+
 const definitionOf = ({ name, trigger, filters, action }: CustomDefinition): CustomDefinition => ({
   name,
   trigger,
@@ -299,6 +303,10 @@ export function createAutomationRequestsService(
           );
         }
         if (request.refusal) throw new AppError("VALIDATION", request.refusal);
+        // A skill goes into every machine's agent apps, where every later session reads it: its text is read on the
+        // review page, by the owner, not heard from an app (cortex.md#automations-agents-write).
+        if (request.skill && by?.kind === "connector")
+          throw new AppError("NEEDS_APPROVAL", skillOnPage(request.skill.name));
         const change = request.kind === "change";
         const approval: AutomationApproval = {
           how: by?.kind === "connector" ? "spoken" : "page",

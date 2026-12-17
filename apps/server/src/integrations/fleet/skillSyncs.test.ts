@@ -98,6 +98,42 @@ describe("the board's skills on its machines", () => {
     expect(asked()).toBe(2);
   });
 
+  it("syncs a machine that connects again soon when its skills changed while it was away, or its last sync failed", async () => {
+    const { board, machine, syncs, asked, read } = await pair();
+    syncs.connected(machine.id);
+    await syncs.idle();
+    expect(asked()).toBe(1);
+    // Changed while it was away: changed() reaches only the machines connected then.
+    board.services.skills.add({ body: SKILL });
+    syncs.connected(machine.id);
+    await syncs.idle();
+    expect(asked()).toBe(2);
+    expect(read("triage")).toContain("Look at each defect.");
+
+    const taskless = vi.spyOn(board.integrations.remoteWork, "taskless").mockRejectedValueOnce(new Error("gone"));
+    await syncs.sync(machine.id);
+    expect(syncs.get(machine.id).state).toBe("failed");
+    taskless.mockClear();
+    syncs.connected(machine.id);
+    await syncs.idle();
+    expect(taskless).toHaveBeenCalledTimes(1);
+    expect(syncs.get(machine.id).state).toBe("synced");
+  });
+
+  it("writes over a copy changed on the machine only in the sync Overwrite asked for, even when that one failed", async () => {
+    const { board, machine, syncs, read, put } = await pair();
+    board.services.skills.add({ body: SKILL });
+    await syncs.sync(machine.id);
+    put("triage", "---\nname: triage\n---\nMy own way.");
+    vi.spyOn(board.integrations.remoteWork, "taskless").mockRejectedValueOnce(new Error("no space left."));
+    expect((await syncs.sync(machine.id, { overwrite: ["triage"] })).state).toBe("failed");
+    // The next sync, of a change elsewhere, leaves the user's copy as it is.
+    board.services.skills.update("triage", SKILL.replace("each", "every"));
+    const later = await syncs.sync(machine.id);
+    expect(later.harnesses.find((h) => h.harness === "claude")?.differs).toEqual(["triage"]);
+    expect(read("triage")).toContain("My own way.");
+  });
+
   it("refuses Sync now for a machine that can't take one, and shows it as such", async () => {
     const { board, machine, syncs, asked } = await pair();
     vi.spyOn(board.integrations.fleet, "can").mockReturnValue(false);
@@ -164,5 +200,32 @@ describe("the skill routes", () => {
     expect((await board.request("/api/skill-library/triage", { method: "DELETE" })).status).toBe(204);
     const builtin = await board.request(`/api/skill-library/${BRAND.id}`, { method: "DELETE" });
     expect(builtin.status).toBe(400);
+  });
+
+  it("are read by any credential, changed only by the owner's browser, and closed to a machine's", async () => {
+    const { board, machine } = await pair();
+    board.services.skills.add({ body: SKILL });
+    const json = (body: unknown) => ({ json: body });
+    // `board.request` is an agent's credential on Cortex.
+    for (const [method, path, body] of [
+      ["POST", "/api/skill-library", { body: SKILL.replace("triage", "other") }],
+      ["PUT", "/api/skill-library/triage", { body: SKILL }],
+      ["DELETE", "/api/skill-library/triage", undefined],
+      ["PUT", `/api/skill-sync/${machine.id}/skills/triage`, { mode: "off" }],
+      ["POST", `/api/skill-sync/${machine.id}/sync`, { overwrite: ["triage"] }],
+    ] as const) {
+      const res = await board.request(path, { method, ...(body ? json(body) : {}) });
+      expect([method, path, res.status]).toEqual([method, path, 403]);
+    }
+    expect(board.services.skills.get("triage").body).toBe(SKILL);
+    expect(board.services.skills.choices(machine.id)).toEqual([]);
+    for (const path of ["/api/skill-library", "/api/skill-sync", "/api/skills"]) {
+      expect([path, (await board.request(path)).status]).toEqual([path, 200]);
+    }
+    const { token } = board.services.devices.add({ kind: "runner", name: "spare" });
+    const asRunner = { headers: { authorization: `Bearer ${token}` } };
+    for (const path of ["/api/skill-library", "/api/skill-sync", "/api/skills"]) {
+      expect([path, (await board.request(path, asRunner)).status]).toEqual([path, 403]);
+    }
   });
 });

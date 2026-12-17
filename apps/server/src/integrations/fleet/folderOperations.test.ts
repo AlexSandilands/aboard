@@ -73,6 +73,11 @@ describe("the images the icon picker is sent", () => {
   });
 });
 
+/** Another machine's credential, as its runner sends it. */
+const runnerCredential = (board: Awaited<ReturnType<typeof pair>>["board"]) => ({
+  headers: { authorization: `Bearer ${board.services.devices.add({ kind: "runner", name: "spare" }).token}` },
+});
+
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "init.defaultBranch=main", ...args], { cwd, env: testEnv(), stdio: "ignore" });
 
@@ -110,7 +115,9 @@ describe("a machine's folders, from the board", () => {
   it("is the owner's, at a browser, over its route", async () => {
     const { board, machine, home } = await pair();
     const path = `/api/fleet/${machine.id}/fs/browse?path=${encodeURIComponent("~")}`;
+    // `board.request` is an agent's credential on Cortex; a machine's opens no /api route at all.
     expect((await board.request(path)).status).toBe(403);
+    expect((await board.request(path, runnerCredential(board))).status).toBe(403);
     const owner = await signInBrowser(board);
     const res = await owner.request(path);
     expect(res.status).toBe(200);
@@ -168,6 +175,7 @@ describe("a project's icon candidates, from a machine", () => {
     await board.integrations.machineProjects.set(machine.id, project.id, "~/Projects/app");
     const path = `/api/projects/${project.id}/icon-candidates?machine=${machine.id}`;
     expect((await board.request(path)).status).toBe(403);
+    expect((await board.request(path, runnerCredential(board))).status).toBe(403);
     const owner = await signInBrowser(board);
     const res = await owner.request(path);
     expect(res.status).toBe(200);

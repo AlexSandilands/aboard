@@ -9,12 +9,25 @@ import { defineMachineOperation } from "./machineOperations.ts";
 export const SkillSyncHarness = z.enum(["claude", "copilot", "codex", "antigravity"]);
 export type SkillSyncHarness = z.infer<typeof SkillSyncHarness>;
 
+/** The longest name a skill may have. */
+export const SKILL_NAME_MAX = 64;
+
 /** A skill's name, which is also its folder's: no path characters. */
 export const SkillName = z
   .string()
   .trim()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, "Use letters, digits, - and _ in a skill's name");
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, "Use letters, digits, - and _ in a skill's name")
+  .max(SKILL_NAME_MAX, `A skill's name has at most ${SKILL_NAME_MAX} characters`);
 export type SkillName = z.infer<typeof SkillName>;
+
+/** `base` with `-n` on the end, cut so the whole stays a name the board can keep (`SKILL_NAME_MAX`). */
+export const numberedSkillName = (base: string, n: number): string => {
+  const suffix = `-${n}`;
+  return `${base.slice(0, SKILL_NAME_MAX - suffix.length)}${suffix}`;
+};
+
+/** The most skills one sync sends a machine: the board holds no more than this, built-ins included. */
+export const SKILLS_SYNC_MAX = 200;
 
 /** The longest `SKILL.md` the board keeps or installs. */
 export const SKILL_BODY_MAX = 100_000;
@@ -58,7 +71,7 @@ export const SKILLS_SYNC_OPERATION = defineMachineOperation({
   id: "skills.sync",
   scopes: ["machine"],
   args: z.object({
-    skills: z.array(SyncedSkill).max(200),
+    skills: z.array(SyncedSkill).max(SKILLS_SYNC_MAX),
     harnesses: z.array(SkillSyncHarness),
     /** Skills to write even where the copy there was changed by hand: Overwrite. */
     overwrite: z.array(SkillName).default([]),
