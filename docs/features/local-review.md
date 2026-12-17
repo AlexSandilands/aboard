@@ -186,8 +186,9 @@ and an isolated read-only run, not the untrusted lockdown.
 - **No MCP servers** (`--strict-mcp-config`). Your global config may register this board, and the reviewer
   must not record the round itself as well. The task's text is included in the prompt instead.
 - **Screenshots:** when the task has images attached (the screen capture of a UI change, see
-  [plans.md](plans.md#screen-captures)), the task text lists them under **Images**, `--add-dir` gives the reviewer
-  read access to their folder in the data dir, and its prompt tells it to open each one with Read and record a
+  [plans.md](plans.md#screen-captures)), the task text lists them under **Images**, they go to the machine with the
+  review ([below](#a-task-a-machine-holds)), `--add-dir` gives the reviewer read access to the folder they are written
+  to there, and its prompt tells it to open each one with Read and record a
   finding for a visual bug or for states the change introduced that are not covered. The review skill tells an
   agent's reviewer the same, including a major finding when a UI task has no screenshots at all.
 - **Structured output:** `--json-schema` makes Claude Code return the summary and findings as JSON, which
@@ -226,10 +227,12 @@ the task's T3 thread on the machine (the message goes as a job), then sends the 
 operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOnMachine` in `integrations/fleet/reviewOperation.ts`), with
 Cortex's prompt, model and budget. The machine runs its own headless reviewer, with its own CLI, in the worktree of the
 task's T3 thread there or its run's worktree, and answers `MachineReview`. A machine that can't be reached, or has no
-worktree for the task, fails the round with the reason.
+worktree for the task, fails the round with the reason. Cortex has no folder of its own to review in, so this is the
+only place a board review runs.
 
 - **Images.** The task's images go with the operation, up to 32 MB together (`REVIEW_IMAGES_MAX_BYTES`), in the order
-  they were added. The prompt names each as `cortex-image:<id>`, and the machine writes them to a folder of the review's
+  they were added: pasted into its text, or attached to a step's notes with `update_step(images)`, which a machine's
+  agent sends with the call. The prompt names each as `cortex-image:<id>`, and the machine writes them to a folder of the review's
   own in its temp folder, puts each file's path in their place, lets the reviewer read that folder (`--add-dir`) and
   removes it once the reviewer is done. The ones past the cap are left out, and the task text names them.
 - **One review per round.** The operation's job id is the round's (`reviewJobId`). A restart of Cortex mid-review puts

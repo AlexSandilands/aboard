@@ -124,7 +124,7 @@ import { createRouteOpener } from "./fleet/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
-import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
+import { createReviewFallbacks } from "./reviewFallbacks.ts";
 import { createBaseMergeChecks } from "./fleet/baseMergeChecks.ts";
 import { baseMergeCheckOperation } from "./fleet/baseMergeOperation.ts";
 import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
@@ -404,16 +404,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const reviews = createReviewFallbacks({
     services: deps.services,
     t3,
-    executor: headless,
-    // A task on a machine is reviewed by its board, in the machine's worktree for it: the machine keeps no copy of the
+    // A task on a machine is reviewed by Cortex, in the machine's worktree for it: the machine keeps no copy of the
     // task to run rounds of its own (ADR 0042).
     reviewOn: (...args) => reviewOnMachine(remoteWork)(...args),
-    ...(deps.config.role === "runner"
-      ? {
-          worktreeOf: (task) => machineWorktreeOf(task, deps.config.instanceId),
-        }
-      : {}),
-    ...(overrides.runHeadless ? { runHeadless: overrides.runHeadless } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // The user's MCP servers in each CLI, read from the CLI's own list (never written), as it lists them from a folder: a
