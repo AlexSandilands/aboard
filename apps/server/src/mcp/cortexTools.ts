@@ -1,8 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { needsRunner } from "../errors.ts";
-import { run } from "./shared.ts";
-
 // The tools of Cortex (docs/features/cortex.md), in the cloud or on this computer. They are a board's, acting on its own
 // tasks. What differs is that nothing here reads or starts anything on a computer: a runner does (ADR 0041).
 
@@ -36,32 +31,10 @@ export const CORTEX_INSTRUCTIONS =
   "show its reading, and merge_task_pr merges as the app. When a " +
   "result says the app isn't installed on a repository, tell the user to install it from Settings, under GitHub; " +
   "don't work around it. An epic's integration branch is made on GitHub with the app too, once it is connected.\n" +
-  "- What needs a computer answers NEEDS_RUNNER here: starting or messaging threads, and update_step's " +
-  "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +
-  "it; carry on without it. Don't " +
-  "link your own session or thread, even where a prompt asks you to.\n" +
+  "- What needs a computer runs on one of the user's machines: start_task_thread starts a T3 Code thread or a CLI " +
+  "session on the machine the task runs on. update_step's `images` are paths this server can't read, so they answer " +
+  "NEEDS_RUNNER: put a UI change's screenshots in the PR instead. Don't retry what answers NEEDS_RUNNER; carry on " +
+  "without it. Don't link your own session or thread, even where a prompt asks you to.\n" +
   "- Local review runs where the task runs: on one of the user's machines. Moving a task that runs on one to review " +
   "opens a round, and start_review works for it; one that runs on no machine answers NEEDS_RUNNER, " +
   "so link the PR first.";
-
-/** Tools that only ever act on a computer, with what each does. The rest refuse where they reach it. */
-const REFUSED_TOOLS: ReadonlyMap<string, string> = new Map([
-  ["start_task_thread", "Starting a T3 Code thread"],
-  ["message_task_thread", "Messaging a T3 Code thread"],
-]);
-
-/**
- * Wraps every tool registered on `server` after this call, on Cortex: the refused ones answer before their
- * own checks, which would blame T3 Code for not running or the task for having no session.
- */
-export function guardCortexTools(server: McpServer): void {
-  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
-  server.registerTool = ((name: string, config: unknown, handler: unknown) => {
-    const feature = REFUSED_TOOLS.get(name);
-    const refuse = (): Promise<CallToolResult> =>
-      run(() => {
-        throw needsRunner(feature!);
-      });
-    return register(name, config, feature ? refuse : handler);
-  }) as typeof server.registerTool;
-}

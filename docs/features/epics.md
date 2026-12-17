@@ -198,7 +198,7 @@ Board task: #123. How an epic's tasks reach the default branch (`tasks.delivery`
 - **Integration branch** (`integration`): the epic has a branch `epic/<number>-<slug>` (`epicBranchName`). Its tasks
   start from origin's copy of it and open their PRs against it; Sail's Merge ready PRs merges each one
   there once it is reviewed and green, and keeps a draft PR from the branch into the default branch, which only the
-  user merges ([Sail](sail.md); [its title](sail.md#merge-ready-prs) is a Conventional Commits
+  user merges ([Sail](sail.md); [its title](../guide/sail.md#merge-ready-prs) is a Conventional Commits
   header when the task PRs' are). It suits an epic whose tasks build on each other, which would otherwise
   stop at every merge.
 
@@ -279,18 +279,30 @@ The prompt names harnesses only as examples, so the same text reads right in any
 
 #### T3 Code threads
 
-Cortex has no T3 Code of its own: T3 runs on the user's machines. So `epic_overview` always says T3 Code is not
-available (`apps/server/src/mcp/tools/read.ts`), and `start_task_thread` refuses every task with `T3_UNAVAILABLE`
-and points at `get_handoff_prompt(task, subagent: true)` and the pasted-prompt route
-(`apps/server/src/mcp/tools/threads.ts`). An agent starting a thread on a machine, with the task's model, access and
-a new worktree, was a feature of the board server before Cortex and went with it in #401; it isn't on Cortex yet.
+Cortex has no T3 Code of its own: T3 runs on the user's machines. `start_task_thread(task)`
+(`apps/server/src/mcp/tools/threads.ts`) does what the card's code hand-off does, without the dialog, on the machine
+the task runs on: the one holding it, else its Run on (task, epic or project), else the Any-machine pick. `via: "t3"`
+(the default) starts a T3 Code thread there through `launchT3TaskThread`, the unattended launch custom hand-offs use;
+`via: "session"` starts a CLI session in tmux there (`harness`, default Claude Code), with the dialog's own defaults
+for model, effort and worktree (`initialModel`, `initialEffort`, `initialWhere` in contracts `sessionLaunch.ts`). Both
+build their input in `integrations/taskLaunch.ts`, and the thread's `commandId` is fixed per task and per thread linked
+so far, so a retry after a lost answer gets the same thread from T3 Code instead of a second one.
+
+It checks, in order: the mode; that the user turned on **Let agents start threads** (`agentT3Threads`; a Sail run's
+own board tools skip it, since the user turned that automation on); that the task is approved (`assertApproved`: an
+agent's call never approves a task); its blockers; that no agent is at work on it (`agentAtWorkOn`; a follow-up is
+exempt); then which machine takes it, with the launch's own machine check (`launchOn.startsOn`). Anything refused
+points at `get_handoff_prompt(task, subagent: true)` and the pasted-prompt route.
+
+`epic_overview` reports the same thing from the same check (`startLine` in `mcp/tools/read.ts`): for each open task
+left to start, whether T3 Code is available and on which machine, whether only a CLI session can start (the machine's
+T3 Code isn't connected), or why it can't start now.
 
 `message_task_thread(task, text)` still works: it posts into the task's
 [implementing thread](agent-handoff.md#follow-up-threads) on the machine that has it, never into a follow-up the user
 opened. With no such thread it is refused and says to leave an `add_note` instead. It uses the same
 `message.dispatch` as the [review nudge](local-review.md), prefixed "From an orchestrating agent (sent through the
-board)". Each call is a new message, so a retry can post it twice. A runner refuses both tools for its agents in words
-of its own (`THREAD_TOOLS` in `runnerTools.ts`).
+board)". Each call is a new message, so a retry can post it twice. It needs the same setting as `start_task_thread`.
 
 A Jira import run, which reads untrusted issue text, denies tools named with `message`, `dispatch`, `launch` or
 `start` among its write verbs, so an injected instruction can't drive these tools.
@@ -323,11 +335,8 @@ the loop to the subagent, so its prompt says to ignore that. Sessions the user s
 Grouping an existing backlog into epics by hand means reading every task. The lane header's **Suggest epics**
 (a sparkles icon) hands that to an agent instead:
 
-- **Suggest epics in a new T3 Code thread…** opens the launch dialog for the project
-  (`GET /api/projects/:id/t3-launch-options`, `POST /api/projects/:id/t3-thread`). The thread is named
-  `Suggest epics: <project>`, and nothing is linked, since there is no task to link it to. It shows on the same
-  conditions as a task's T3 launch (`canStartProjectT3Thread`).
-- **Copy prompt to suggest epics** works in any harness.
+- **Copy prompt to suggest epics** works in any harness. There is no thread to start from here: a thread starts in
+  a machine's T3 Code for a task that runs there, and a project's has no task.
 
 The prompt (`suggestEpicsPrompt` in `packages/contracts/src/handoff.ts`) has the agent:
 

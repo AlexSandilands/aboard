@@ -885,9 +885,9 @@ export const OrchestrateState = z.object({
   nextSlotAt: z.string(),
   /** Whose clock the slots go by: the board's (ADR 0044). */
   timeZone: z.string().optional(),
-  /** The machine it runs on, on a cloud server (on Any machine, the one a look would pick now); null without one, and on a board at home. */
+  /** The machine it runs on (on Any machine, the one a look would pick now); null without one. */
   machineName: z.string().nullish(),
-  /** Why that machine can't take a look now; null when it can, and on a board at home. */
+  /** Why that machine can't take a look now; null when it can. */
   wait: WorkWait.nullish(),
   /** When quiet hours end where it runs ("07:00"), by that clock. */
   quietUntil: z.string().optional(),
@@ -905,10 +905,9 @@ export type OrchestrateState = z.infer<typeof OrchestrateState>;
 export { RETRIED_PREFIX, isRetried, unretiredKey };
 
 /**
- * A board's Start planned run that handed its task to a machine running Sail itself takes this key
- * (`handover:<task>:<runId>`) in place of its `start:` one, so the machine's own run of the start has that key to
- * itself and nothing retires either (fleet.md#choosing-the-machine). It started no agent, and has no Retry:
- * the machine starts the task.
+ * The key (`handover:<task>:<runId>`) an old board's Start planned run took when it handed its task to a machine that
+ * ran Sail itself. Nothing makes one now; runs brought from old boards and dumps may still have it. Such a run started
+ * no agent, and has no Retry.
  */
 export const HANDOVER_KEY_PREFIX = "handover:";
 

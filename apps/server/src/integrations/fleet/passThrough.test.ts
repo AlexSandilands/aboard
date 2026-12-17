@@ -434,14 +434,14 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     expect(direct).toBe(false);
   });
 
-  it("is told here what Cortex keeps for its own page, and that a review needs the task on a machine", async () => {
-    const { services, project, agent, runner } = await working();
-    const here = runner.ctx.services.settings.get().machineName;
+  it("has start_task_thread answered by Cortex, and is told a review needs the task on a machine", async () => {
+    const { services, project, agent } = await working();
     const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Reviewed", plan: undefined }));
 
     const thread = await agent.call("start_task_thread", { task: task.id });
     expect(thread.isError).toBe(true);
-    expect(thread.text).toContain(`start_task_thread isn't available to an agent on ${here}`);
+    // Passed on like any call: Cortex answers it, here with the user's opt-in it waits for.
+    expect(thread.text).toContain("hasn't let agents start or message T3 Code threads");
     // Cortex answers it: a task that runs on no machine has no code for a reviewer to read yet.
     const review = await agent.call("start_review", { task: task.id });
     expect(review.isError).toBe(true);

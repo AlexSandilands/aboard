@@ -14,7 +14,7 @@ import {
 import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
 import type { BackupIntegration, RunGit } from "./backup.ts";
-import { readRemoteContent } from "./backupSetup.ts";
+import { readRemoteContent } from "./backupRemote.ts";
 import type { BucketIntegration } from "./bucket/index.ts";
 import { createKeyPair, gitWithKey, type KeyPair } from "./deployKey.ts";
 

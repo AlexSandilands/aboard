@@ -69,20 +69,17 @@ export function runOnLocked(task: { status: string; hold?: unknown }): boolean {
 
 /**
  * Whether a session started on the task hands it to the machine it is set to run on first (ADR 0020): a code task in
- * Backlog that no machine holds. A Planned task starts the normal way (Sail's Start planned), and a started one
- * stays where it started. On a cloud server (`inCloud`) a Planned task goes too: a session can't start anywhere else.
+ * Backlog or Planned that no machine holds, since Cortex can't start a session anywhere else. A started one stays
+ * where it started.
  */
-export function handsOverAtLaunch(
-  task: {
-    status: string;
-    hold?: unknown;
-    kind?: string;
-    manual?: boolean;
-    archivedAt?: string | null;
-  },
-  inCloud = false,
-): boolean {
-  const waits = task.status === "backlog" || (inCloud && task.status === "planned");
+export function handsOverAtLaunch(task: {
+  status: string;
+  hold?: unknown;
+  kind?: string;
+  manual?: boolean;
+  archivedAt?: string | null;
+}): boolean {
+  const waits = task.status === "backlog" || task.status === "planned";
   return waits && !task.hold && task.kind !== "epic" && !task.manual && !task.archivedAt;
 }
 

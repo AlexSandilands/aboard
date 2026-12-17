@@ -13,7 +13,7 @@ import type { OpenRoute, RouteHandle } from "./tunnel.ts";
 
 /** What answered on a route: the machine expected, and whether the board may talk to it. */
 export interface LinkProbe {
-  state: Extract<MachineConnection, "connected" | "needs-update" | "unpaired">;
+  state: Extract<MachineConnection, "connected" | "needs-update" | "revoked">;
   descriptor: MachineDescriptor;
 }
 
@@ -62,7 +62,7 @@ export const LINK_RETRY_MAX_MS = 5 * 60_000;
 export const retryDelayMs = (failures: number): number =>
   Math.min(RETRY_BASE_MS * 2 ** Math.max(0, failures - 1), LINK_RETRY_MAX_MS);
 
-const UNPAIRED = "It no longer works for this board. Connect it again with a new code from Add machine.";
+const REVOKED = "Its credential was revoked. Add it again with a new code from Add machine.";
 const NEEDS_UPDATE = "It runs a version this board can't talk to until it is updated.";
 
 export function createMachineLink(deps: LinkDeps): MachineLink {
@@ -105,7 +105,7 @@ export function createMachineLink(deps: LinkDeps): MachineLink {
       const connection = active.probe.state;
       return {
         connection,
-        error: connection === "unpaired" ? UNPAIRED : connection === "needs-update" ? NEEDS_UPDATE : null,
+        error: connection === "revoked" ? REVOKED : connection === "needs-update" ? NEEDS_UPDATE : null,
         activeRoute: active.index,
         routeStates,
       };

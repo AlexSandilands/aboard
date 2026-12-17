@@ -416,7 +416,7 @@ What a machine's `connection` says:
 | `connecting`   | Not tried yet                                                        |
 | `unreachable`  | The machine isn't connected now; it is tried again. `error` says why |
 | `needs-update` | Connected, on another protocol version ([below](#updates))           |
-| `unpaired`     | Connected, but it no longer works for this board                     |
+| `revoked`      | Connected, but its credential was revoked: add it again              |
 
 `routeStates` has the route's own state (`active`, `standby`, `connecting`, `failed` with its error and next try).
 `integrations.fleet.request(id, path)` is how the rest of the server talks to a machine: over its connection, and only
@@ -1079,9 +1079,10 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   machine the machine is picked there ([below](#any-machine)). A machine that went away during the hand-over ends the
   run skipped with its key released (`MachineWaitError`), so Sail starts the task once the machine is back.
 - **Handing over at launch** ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). A thread or session
-  started from the hand-off window, or a custom hand-off, on a task no machine holds that resolves to a machine hands
+  started from the hand-off window, a custom hand-off or `start_task_thread`, on a task no machine holds that resolves to a machine hands
   the task there first (`integrations/fleet/launchOn.ts`, around `startT3Thread`, `startSession` and the custom
-  hand-off launcher; not `start_task_thread`, which an agent calls). Before it hands over, `check` refuses with why: the
+  hand-off launcher; `start_task_thread` goes through `launchTask`, which uses the same `around`, and asks
+  `startsOn` first so it and `epic_overview` name the same machine). Before it hands over, `check` refuses with why: the
   machine isn't connected; the project's folder there is `not-set-up` or `missing`; for a CLI session, a runner without
   `detachedSessions`; for a T3 thread, a runner without `launchHandOver` or a T3 Code that can't start threads
   (`machineT3Unavailable`). One launch at a time hands a task over; a second meanwhile is refused. A launch that fails
@@ -1586,7 +1587,7 @@ fail every base merge's check and so cost a fresh review each time. A suggestion
 the agent nor Cortex writes it into the repository.
 
 Once committed, it is a gate on Review PRs keeping a verdict across a base merge
-([sail.md](sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
+([sail.md](../guide/sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
 the checkout's branch, and runs its command in a throwaway worktree of that head (`runVerifyStep` in
 `fleet/baseMergeOperation.ts`). It reads the file from git, never the worktree's disk, and also as it is on the base
 branch being merged in (`origin/<base>`, the base the check is given). Both sides list every entry at the path ignoring
@@ -1950,7 +1951,7 @@ A runner still runs the same engine ([ADR 0008](../decisions/0008-autopilot-engi
 Cortex still sends it the Sail settings (`PUT /fleet/sail`, `MachineSailConfig`, `integrations/fleet/sailSync.ts`): every
 switch and its config by the board's project ids, the engine settings with the machine's limits laid in, the custom
 automations that aren't on a schedule, Pause Sail, where automations paused themselves, and the automation variables,
-with an empty `work` list and no pinned projects (`cloudMachineConfig` in `services/sail.ts`). The machine holds no task
+with an empty `work` list (`cloudMachineConfig` in `services/sail.ts`). The machine holds no task
 and is given no work, so its engine starts nothing; what it uses of the config is its limits, which its heartbeat's free
 slots are counted by ([Any machine](#any-machine)). Each config is named by a `revision` (a hash of it), sent when it
 differs from what the machine has, which every answer to the log read says (`ChangesResponse.sail`).
@@ -2160,8 +2161,8 @@ way:
   thread goes as the new task's `t3Thread`, and Cortex records it as on the calling machine, as on `link`.
 - The tools and fields Cortex offers are offered here too: `draft_automation` and `get_automation`, and `cameFrom` on
   the creating tools.
-- Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`), which Cortex's
-  MCP refuses to every agent (`refusedHere`). `get_session_transcript` goes on: Cortex reads the session on the machine
+- The thread tools (`start_task_thread`, `message_task_thread`) go on: Cortex starts the thread or session on the
+  machine the task runs on, which may be another one. `get_session_transcript` goes on: Cortex reads the session on the machine
   it ran on ([sessions, usage and transcripts](#sessions-usage-and-transcripts)). `start_review` goes on: Cortex
   opens rounds for a task that runs on a machine.
 - A task the agent creates is Cortex's from the start, with Cortex's number.

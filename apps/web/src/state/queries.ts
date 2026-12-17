@@ -68,7 +68,6 @@ export const queryKeys = {
   settings: SETTINGS_QUERY_KEY,
   integrations: ["integrations"] as const,
   backupStatus: ["backupStatus"] as const,
-  backupSetupInfo: ["backupSetupInfo"] as const,
   cloudBackups: ["cloudBackups"] as const,
   notifications: ["notifications"] as const,
   socialFeed: ["socialFeed"] as const,
@@ -77,7 +76,6 @@ export const queryKeys = {
   iconCandidates: (projectId: string, machineId: string) => ["iconCandidates", projectId, machineId] as const,
   fsBrowse: (machineId: string, path: string) => ["fsBrowse", machineId, path] as const,
   t3LaunchOptions: (taskId: string) => ["t3LaunchOptions", taskId] as const,
-  projectT3LaunchOptions: (projectId: string) => ["projectT3LaunchOptions", projectId] as const,
   t3Models: ["t3Models"] as const,
   skills: (projectId: string | null) => ["skills", projectId] as const,
   /** The board's skills, Settings › Agents › Skills (state/skills.ts). */
@@ -613,14 +611,6 @@ const t3LaunchOptionsQuery = (taskId: string, handoffId?: string | null, on?: st
   retry: false,
 });
 
-const projectT3LaunchOptionsQuery = (projectId: string) => ({
-  queryKey: queryKeys.projectT3LaunchOptions(projectId),
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api<T3LaunchOptions>(`/api/projects/${encodeURIComponent(projectId)}/t3-launch-options`, { signal }),
-  gcTime: LAUNCH_OPTIONS_GC_MS,
-  retry: false,
-});
-
 /**
  * Models, refs and defaults for starting a T3 Code thread. Cached briefly (see prefetchT3LaunchOptions) but always
  * refreshed when the dialog opens, since T3 can change between two opens.
@@ -629,15 +619,6 @@ export function useT3LaunchOptions(taskId: string | null, handoffId?: string | n
   return useQuery({
     ...t3LaunchOptionsQuery(taskId ?? "", handoffId, on),
     enabled: !!taskId,
-    staleTime: 0,
-  });
-}
-
-/** The same for a thread about a whole project (Suggest epics). */
-export function useProjectT3LaunchOptions(projectId: string | null) {
-  return useQuery({
-    ...projectT3LaunchOptionsQuery(projectId ?? ""),
-    enabled: !!projectId,
     staleTime: 0,
   });
 }
@@ -708,10 +689,8 @@ export function useMoveCheck(
  */
 export function usePrefetchT3LaunchOptions() {
   const queryClient = useQueryClient();
-  return (target: { taskId: string } | { projectId: string }) => {
-    const staleTime = LAUNCH_OPTIONS_PREFETCH_STALE_MS;
-    if ("taskId" in target) void queryClient.prefetchQuery({ ...t3LaunchOptionsQuery(target.taskId), staleTime });
-    else void queryClient.prefetchQuery({ ...projectT3LaunchOptionsQuery(target.projectId), staleTime });
+  return (taskId: string) => {
+    void queryClient.prefetchQuery({ ...t3LaunchOptionsQuery(taskId), staleTime: LAUNCH_OPTIONS_PREFETCH_STALE_MS });
   };
 }
 

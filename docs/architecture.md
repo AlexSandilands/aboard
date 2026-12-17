@@ -89,7 +89,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | ------------------------- | --------------------------- | ------------------------------------------------------------------ |
 | `brandEnv("HOME")`        | `~/.<id>-cortex` for Cortex, `~/.<id>-runner` for a runner | Data dir. Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this data dir's id, see features/backup.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md) and `worktrees/` for headless runs. Cortex's also holds `server.sqlite` and `boards/` ([boards](features/boards.md#files)). A runner's holds `connection.json` (mode 0600: its Cortex's address and this machine's credential), for the service `service.json` (which of its parts are on; both features/fleet.md), and `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine) |
 | `brandEnv("PORT")`        | `4319` for Cortex, `4318` for a runner | Listen port. `--cortex` takes it from `brandEnv("CORTEX_PORT")` instead |
-| `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. A Cortex with `local` sign-in allows it as a Host and an Origin, and a runner as an Origin |
+| `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. A Cortex with `local` sign-in allows it as a Host and an Origin                     |
 | `brandEnv("TOKEN")`       | none                        | A runner only: an optional bearer token for `/api/*`, `/mcp` and `/events`. Cortex refuses it: each device has its own |
 | `brandEnv("WEB_DIST")`    | `apps/web/dist`             | Built web app to serve                                             |
 | `brandEnv("POLLERS")`     | on                          | `0` turns off the background pollers               |
@@ -137,13 +137,19 @@ health check, the sign-in pages, the ones an app connects through and `/fleet/jo
   ([ADR 0027](decisions/0027-runners-connect-outward.md), [Fleet](features/fleet.md#a-machine-that-connects-by-itself)).
   A machine without one swaps a short code for it at `/fleet/join`
   ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
+- **What only the owner's browser writes:** `OWNERS_WRITES` in `publicGuard.ts` covers settings, Sail, suggestions,
+  skills, templates, the Fleet routes, restoring a whole board, the cloud backup, and every path under
+  `/api/projects/:id` but `recurring`: a project's repository and
+  folder decide what its tasks run. A task's own starts are not in it: `POST /api/tasks/:id/t3-thread`, `/session` and
+  `/handoffs/:id` are open to any credential, and the task's approval decides
+  ([Approval](features/cortex.md#approval)).
 
 A runner's guard is `apps/server/src/http/guard.ts` ([ADR 0003](decisions/0003-localhost-guard.md)), which is how the
 agents on its machine reach it. For everything but its machine API:
 
 - **Host** must be `127.0.0.1`, `localhost` or `[::1]` (any port). This stops DNS rebinding.
-- **Origin**, when present, must be http(s) on a local host and on the server's port or Vite's (`WEB_PORT`, 5317).
-  Requests without an Origin (agents, curl) pass.
+- **Origin**, when present, must be http(s) on a local host and on the server's own port: a runner serves no web
+  app, so not Vite's either. Requests without an Origin (agents, curl) pass.
 - **Token**, when configured: `/api/*` (except `/api/health`), `/mcp` and `/events` need
   `Authorization: Bearer <token>` or a `token` query parameter (EventSource can't send headers).
 - **Run tools:** `/mcp/run` isn't behind the token. Its credential is a run token, minted by the Sail

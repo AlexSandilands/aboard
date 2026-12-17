@@ -545,8 +545,6 @@ export interface T3Integration {
   modelCatalog(): Promise<T3ModelCatalog>;
   /** Starts a T3 thread for a task with the prompt as its first message, then links it to the task. */
   startThread(taskId: string, input: StartT3ThreadInput, actor: string): Promise<TaskLink>;
-  /** Starts a T3 thread about a whole project. There is no task to link it to, so it returns the thread. */
-  startProjectThread(projectId: string, input: StartT3ThreadInput, title: string): Promise<T3ThreadRef>;
   /** Starts a task's thread without the dialog, on the settings autoLaunchSettings picks, then links it. */
   launchTaskThread(taskId: string, input: TaskThreadInput, actor: string): Promise<TaskThreadLaunch>;
   /**
@@ -1067,16 +1065,6 @@ export function createT3Integration(deps: {
     return link;
   };
 
-  const startProjectThread = async (
-    projectId: string,
-    input: StartT3ThreadInput,
-    title: string,
-  ): Promise<T3ThreadRef> => {
-    const ctx = await launchContext({ projectId });
-    // Not claimed: there is no one task to give them to. T3 keeps its own copy; the board's is swept after a day.
-    return { environmentId: ctx.environmentId, threadId: await launch(ctx, input, title, null) };
-  };
-
   /** A carried task's thread (`startCarriedThread`): started as `startThread` starts one, and linked nowhere here. */
   const startCarried = async (
     task: TaskSummary,
@@ -1338,7 +1326,6 @@ export function createT3Integration(deps: {
     modelCatalog,
     // The public one is the card's launch dialog; launchTaskThread (MCP, Sail) starts threads internally.
     startThread: (taskId, input, actor) => startThread(taskId, input, actor, input.title, input.followUp === true),
-    startProjectThread,
     launchTaskThread,
     startCarriedThread: (task, input) => startCarried(task, input, input.title, input.followUp === true),
     launchCarriedThread,

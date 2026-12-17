@@ -30,7 +30,10 @@ files under each app.
   name lives in the root `package.json`.
 - **Link with relative paths** and name code by path (`apps/server/src/services/tasks.ts`).
   `pnpm docs:check` (part of `pnpm check`) fails on broken relative links in Markdown files and on
-  `docs/...` paths in source comments that don't exist.
+  `docs/...` paths in source comments that don't exist. It checks their `#anchors` too, same-page ones included:
+  an anchor is a heading's GitHub slug (`-1`, `-2` for a repeated heading) or an `<a id>`, and a bare
+  `name.md#anchor` in code passes when any Markdown file of that name has it. A broken one is reported with the
+  closest anchor the file has, so renaming a heading means fixing what points at it.
 
 ## Index
 

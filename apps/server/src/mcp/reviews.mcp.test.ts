@@ -5,7 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { SAIL_REVIEW_PRS } from "@repo/contracts";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { asOwner } from "../test/signIn.ts";
+import { holdOnMachine } from "../test/tasks.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -29,21 +29,6 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { text, isError: result.isError === true };
 }
 
-/**
- * On a Cortex a local review runs on the machine that holds the task (the implementer's, whose MCP calls its runner
- * passes through): the task is approved and held by one.
- */
-function holdOnMachine(h: Harness, taskId: string) {
-  const s = h.services;
-  const machine = s.fleet.add({
-    instanceId: crypto.randomUUID(),
-    name: "engine",
-    routes: [{ kind: "socket", deviceId: "device-engine" }],
-  });
-  asOwner(() => s.approvals.approve(taskId, s.tasks.summary(taskId).gate?.version ?? ""));
-  s.holds.place(taskId, machine.id, "user");
-}
-
 describe("local review loop over MCP", () => {
   let h: Harness;
   let agent: Client;
@@ -59,7 +44,7 @@ describe("local review loop over MCP", () => {
       plan: { phases: [{ title: "Build", steps: [{ title: "Export" }] }] },
     });
     taskRef = `#${task.number}`;
-    holdOnMachine(h, task.id);
+    holdOnMachine(h.services, task.id);
     h.services.tasks.move(task.id, { status: "in_progress" }, "implementer");
   });
   afterEach(async () => {

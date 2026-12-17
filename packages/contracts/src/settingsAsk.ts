@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { defineMachineOperation } from "./machineOperations.ts";
 
-// The settings "Ask" (docs/features/board-layout.md#settings-page): a question in plain words, answered by a small
+// The settings "Ask" (docs/features/board-layout.md#the-settings-page): a question in plain words, answered by a small
 // model that is shown the settings index. The web app owns the index (it is built from the page's own nav), so the
 // request carries the entries and the server checks the model's pick against them.
 

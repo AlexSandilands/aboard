@@ -230,10 +230,6 @@ export async function otherPrsPolled(): Promise<void> {
 /** Numbers of the repository's PRs a task works on: those are the task source's (and Fix PRs'). */
 function taskPrNumbers(services: Services, projectId: string, host: string, repo: string): Set<number> {
   const numbers = new Set<number>();
-  // On a machine, the PRs of tasks it doesn't hold, as its board last said.
-  for (const pr of services.runnerSail.linkedPrs(projectId)) {
-    if (pr.host === host && pr.repo === repo) numbers.add(pr.number);
-  }
   for (const task of services.tasks.summaries({ projectId })) {
     // A manual task is the user's own (an escalation's included): its PR stays Sail's to look at.
     if (task.manual || task.archivedAt !== null) continue;

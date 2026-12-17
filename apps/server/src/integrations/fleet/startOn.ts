@@ -1,11 +1,5 @@
-import {
-  SAIL_START_PLANNED,
-  SAIL_TASK_SESSIONS,
-  HANDOVER_KEY_PREFIX,
-  type MachinePick,
-  type MachineWait,
-} from "@repo/contracts";
-import { HandedOverError, MachineWaitError, type Runner, type RunnerRequest } from "../../sail/types.ts";
+import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, type MachinePick, type MachineWait } from "@repo/contracts";
+import { MachineWaitError, type Runner, type RunnerRequest } from "../../sail/types.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { messageOf } from "../util.ts";
@@ -21,34 +15,22 @@ import type { FleetSync } from "./sync.ts";
 /** Who hands the task over, in its Logbook. */
 export const START_ACTOR = "sail";
 
-/** Where a start handed its task, and whether that machine's own Sail starts it there. */
+/** Where a start handed its task. */
 export interface HandedOver {
   machineId: string;
   machineName: string;
-  /**
-   * The machine runs Sail itself (or isn't known not to): its engine starts the task, and the board's run only
-   * handed it over. False for a runner from before Sail ran there, which the board sends the run to.
-   */
-  sail: boolean;
 }
 
 /**
  * Hands the run's task to the machine it is set to run on, before the run starts, when this run starts the task
  * and no machine holds it yet. Throws what the hand-over throws (the machine can't be reached, can't clone the
  * repository), so the run fails with that reason and nothing starts here instead. Null when nothing was handed over.
- *
- * To a machine that runs Sail itself, one engine starts the task: the machine's. The board's run gives up its
- * `start:` key for a hand-over one in the step that records the hold, so the machine's own run of the start is the only
- * one with it, and the board's run is never mistaken for an earlier try of the same work (keepFromMachine). Until then
- * the key keeps the board from starting the task again while the hand-over goes on (a clone can take minutes), and a
- * hand-over that fails leaves it where it was. A machine without Sail gets the board's run as a job, under its own
- * key, as before.
+ * The run then goes to the machine as a job, carrying the task (ADR 0042).
  */
 export async function handOverAtStart(
   services: Services,
   sync: Pick<FleetSync, "handOver">,
   request: Pick<RunnerRequest, "run">,
-  runsSail: (machineId: string) => boolean | null = () => null,
   pick?: (taskId: string) => MachinePick,
 ): Promise<HandedOver | null> {
   const { run } = request;
@@ -65,21 +47,18 @@ export async function handOverAtStart(
   const machineId = picked?.machineId ?? where.machineId;
   if (!machineId) return null;
   const machineName = picked?.name ?? where.machineName ?? services.fleet.get(machineId).name;
-  const sail = runsSail(machineId) !== false;
-  const handOverKey = `${HANDOVER_KEY_PREFIX}${run.taskId}:${run.id}`;
   // Recorded only once this start is the one handing the task over: one that lost the race leaves the winner's pick.
   let recorded = false;
   try {
     await sync.handOver(run.taskId, machineId, START_ACTOR, {
       forRun: run.id,
-      ...(sail ? { onHeld: () => void services.sail.rekey(run.id, handOverKey) } : {}),
       ...(picked
         ? {
             owned: () => {
               services.machinePicks.picked(taskId, { id: machineId, name: machineName }, picked.reason, {
                 actor: START_ACTOR,
                 // This run starts it there itself (Cortex, ADR 0042): the machine has nothing to ask first.
-                ...(sail ? {} : { goAhead: true }),
+                goAhead: true,
               });
               recorded = true;
             },
@@ -94,7 +73,7 @@ export async function handOverAtStart(
     services.machinePicks.failed(run.taskId, machineId);
     throw new MachineWaitError(`${machineName} couldn't take it (${messageOf(error)}); the board picks again`);
   }
-  return { machineId, machineName, sail };
+  return { machineId, machineName };
 }
 
 /**
@@ -127,19 +106,16 @@ export async function waitAfterFailure(
 }
 
 /**
- * A board's runner: a run that starts a task set to run on a machine hands it over first (handOverAtStart). When that
- * machine's own Sail starts it, nothing more happens here (HandedOverError, which Start planned ends as skipped);
- * sending the run as well would start it twice. Otherwise the run goes on to `next`, which sends a held task's run to
- * its machine.
+ * Cortex's runner: a run that starts a task set to run on a machine hands it over first (handOverAtStart), then goes on
+ * to `next`, which sends a held task's run to its machine.
  *
- * On a cloud server (`waitOn`), a hand-over that failed because the machine went away meanwhile isn't a failed start:
+ * With `waitOn`, a hand-over that failed because the machine went away meanwhile isn't a failed start:
  * the task waits for it (MachineWaitError).
  */
 export function handOverFirst(
   deps: {
     services: () => Services;
     sync: Pick<FleetSync, "handOver">;
-    runsSail: (machineId: string) => boolean | null;
     waitOn?: (taskId: string, machineId: string) => Promise<MachineWait | null>;
     /** A cloud server's pick for a task on Any machine (picking.ts). */
     pick?: (taskId: string) => MachinePick;
@@ -148,17 +124,14 @@ export function handOverFirst(
 ): Runner {
   return {
     async start(request, update) {
-      const handed = await handOverAtStart(deps.services(), deps.sync, request, deps.runsSail, deps.pick).catch(
-        async (error: unknown) => {
-          if (error instanceof MachineWaitError) throw error;
-          const { taskId } = request.run;
-          const machineId = deps.waitOn && taskId ? taskRunsOn(deps.services(), taskId).machineId : null;
-          // Deleted or unreadable meanwhile: the hand-over's own error says it.
-          const wait = machineId ? await deps.waitOn!(taskId!, machineId).catch(() => null) : null;
-          throw wait ? new MachineWaitError(wait.detail) : error;
-        },
-      );
-      if (handed?.sail) throw new HandedOverError(handed.machineId, handed.machineName);
+      await handOverAtStart(deps.services(), deps.sync, request, deps.pick).catch(async (error: unknown) => {
+        if (error instanceof MachineWaitError) throw error;
+        const { taskId } = request.run;
+        const machineId = deps.waitOn && taskId ? taskRunsOn(deps.services(), taskId).machineId : null;
+        // Deleted or unreadable meanwhile: the hand-over's own error says it.
+        const wait = machineId ? await deps.waitOn!(taskId!, machineId).catch(() => null) : null;
+        throw wait ? new MachineWaitError(wait.detail) : error;
+      });
       return next.start(request, update);
     },
   };

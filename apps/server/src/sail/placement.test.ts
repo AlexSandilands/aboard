@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { reviewPrs } from "./automations/reviewPrs.ts";
-import { boardPlacement, cloudPlacement } from "./placement.ts";
+import { cloudPlacement } from "./placement.ts";
 import type { Candidate } from "./types.ts";
 
 // What a cloud server runs itself and sends to a machine (ADR 0044): Review PRs only for other people's PRs.
@@ -13,18 +13,11 @@ function setup() {
   const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
   const task = s.tasks.create({ projectId: project.id, title: "Ship it" });
   const sent: string[] = [];
-  const placement = cloudPlacement(
-    boardPlacement(
-      () => s,
-      () => true,
-    ),
-    () => true,
-    {
-      services: () => s,
-      workMachine: ({ automation }) => (sent.push(automation), { machine: ENGINE, wait: null }),
-      taskWorkMachine: () => ({ machine: ENGINE, wait: null }),
-    },
-  );
+  const placement = cloudPlacement(() => true, {
+    services: () => s,
+    workMachine: ({ automation }) => (sent.push(automation), { machine: ENGINE, wait: null }),
+    taskWorkMachine: () => ({ machine: ENGINE, wait: null }),
+  });
   return { placement, project, task, sent };
 }
 

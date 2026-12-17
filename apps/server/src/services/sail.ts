@@ -357,22 +357,17 @@ export interface SailService {
   /** Sets a machine's limits, partially over what it has now; `reset` goes back to the board's. */
   setMachineLimits(machineId: string, input: UpdateSailLimitsInput): MachineLimits;
   /**
-   * What a connected machine runs Sail by: the board's switches, engine settings with the machine's limits,
-   * custom automations (pins as the machine's instance id), Pause Sail and the auto-pauses; with the projects a
-   * scheduled automation pinned to it is on in, which the caller turns into what the machine clones.
-   *
-   * In the cloud a machine gets only the automations set off by tasks, and an empty list of `work` (ADR 0044).
+   * What a connected machine runs Sail by: the board's switches, engine settings with the machine's limits, the custom
+   * automations set off by tasks, Pause Sail and the auto-pauses, and an empty list of `work`: Cortex decides every run
+   * of work without a task (ADR 0044).
    */
   machineConfig(
     machineId: string,
     options?: {
-      /** The machine goes by the list of work it is given (its `projectWork`): only asked of a cloud server. */
+      /** The machine goes by the list of work it is given (its `projectWork`). */
       projectWork?: boolean;
     },
-  ): Omit<MachineSailConfig, "revision" | "projects" | "history"> & {
-    history: SailRun[];
-    pinnedProjects: string[];
-  };
+  ): Omit<MachineSailConfig, "revision">;
   /**
    * Records a candidate as a run: queued, or skipped with "Would …" in dry-run. Null when the dedupe key already
    * has one (another pass got there first).
@@ -395,11 +390,6 @@ export interface SailService {
   start(runId: string): SailRun;
   /** Runner details on a run in flight. */
   update(runId: string, patch: RunPatch): SailRun;
-  /**
-   * Gives a run another dedupe key: Start planned's run takes a hand-over key while it hands its task to a machine
-   * that starts it itself, and its own key back when the hand-over fails. CONFLICT when another run has that key.
-   */
-  rekey(runId: string, dedupeKey: string): SailRun;
   /** Ends a run with the action's result, logging it on the task. */
   finish(runId: string, result: ActionResult): SailRun;
   /**
@@ -495,11 +485,6 @@ function keptReason(run: RunDeleteFacts, now: number): SailKeptReason | null {
 }
 /** How long a Run now request waits for the engine before it is dropped. */
 export const RUN_REQUEST_TTL_MS = 60 * 60_000;
-
-/** How many of a pinned automation's runs per project go to its machine as history. */
-const PINNED_HISTORY = 200;
-/** How long a retry of a machine's task-less run keeps being sent to it, for a machine that is away a while. */
-const RETRY_SYNC_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The automations whose run a restart cut short is retried once (see `recover`). */
 const RETRIED_AFTER_RESTART: ReadonlySet<string> = new Set([SAIL_REVIEW_PRS, SAIL_FIX_PRS]);
@@ -856,7 +841,8 @@ export function createSailService(
   const workedOn = (run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null =>
     run.machine?.id ??
     run.sentTo?.id ??
-    (repos.inCloud && run.taskId ? (repos.holds.get(run.taskId)?.machineId ?? null) : null);
+    // A runner holds no task, so this is Cortex's answer.
+    (run.taskId ? (repos.holds.get(run.taskId)?.machineId ?? null) : null);
 
   const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => {
     const agents = new Set(agentAutomations);
@@ -1164,7 +1150,7 @@ export function createSailService(
    * so no scheduled automation and no other people's pull requests. A machine that had some before goes by the empty
    * list as by any other, and lets go of it (workPlaces.release).
    *
-   * Every project's switches, auto-pauses and variables go, as from a board on a computer: a task of a project new to
+   * Every project's switches, auto-pauses and variables go: a task of a project new to
    * the machine can be handed to it or made there at any time, and without them it would run what is off in that project.
    */
   const cloudMachineConfig = (machineId: string, projectWork: boolean): ReturnType<SailService["machineConfig"]> => {
@@ -1188,10 +1174,6 @@ export function createSailService(
       approvals: repos.gated(),
       // An empty list, not none: a machine from before it that is sent none runs a schedule wherever it is on.
       ...(projectWork ? { work: [] } : {}),
-      otherPrs: [],
-      pinnedProjects: [],
-      history: [],
-      retried: [],
     };
   };
 
@@ -1232,8 +1214,9 @@ export function createSailService(
         .filter((a) => a.needsAgent)
         .map((a) => a.key);
       const { started, spendUsd } = usage(agents, startOfDay(core.now()));
-      // A cloud server starts none itself, so what it says of today is what its machines did. Each one's caps are its own.
-      const everywhere = [null, ...(repos.inCloud ? repos.fleet.all().map((m) => m.id) : [])].map((id) =>
+      // Cortex starts none itself, so what it says of today is what its machines did (a runner has none). Each one's caps
+      // are its own.
+      const everywhere = [null, ...repos.fleet.all().map((m) => m.id)].map((id) =>
         usage(agents, startOfDay(core.now()), id),
       );
       return {
@@ -1623,14 +1606,6 @@ export function createSailService(
     update(runId, patch) {
       return save({ ...runOf(runId), ...patch, updatedAt: nowIso() });
     },
-    rekey(runId, dedupeKey) {
-      const run = runOf(runId);
-      if (run.dedupeKey === dedupeKey) return run;
-      if (repos.sailRuns.exists(run.automation, dedupeKey, run.dryRun)) {
-        throw new AppError("CONFLICT", `Another ${run.automation} run already has the key ${dedupeKey}`);
-      }
-      return save({ ...run, dedupeKey, updatedAt: nowIso() });
-    },
     finish(runId, result) {
       const run = runOf(runId);
       const { status = "succeeded", summary, error, needsAttention, release, ...patch } = result;
@@ -1807,47 +1782,7 @@ export function createSailService(
         });
       return machineLimitsOf(machineId);
     },
-    machineConfig(machineId, { projectWork = false } = {}) {
-      if (repos.inCloud) return cloudMachineConfig(machineId, projectWork);
-      const engine = loadSailEngine(repos);
-      const limits = machineLimitsOf(machineId);
-      const instanceOf = new Map(repos.fleet.all().map((m) => [m.id, m.instanceId]));
-      const custom = repos.sailCustom.all();
-      const pinnedHere = custom.filter((c) => c.machineId === machineId).map((c) => `custom:${c.id}`);
-      const pinnedProjects = [...new Set(pinnedHere.flatMap((key) => enabledProjects(key)))];
-      return {
-        paused: loadSailStatus(repos).paused,
-        engine: { ...engine, ...limits.here },
-        ...(limits.shared ? { machineTotals: limits.limits } : {}),
-        settings: repos.sailSettings.all(),
-        custom: custom.map((c) => ({
-          ...c,
-          machineId: c.machineId ? (instanceOf.get(c.machineId) ?? null) : null,
-        })),
-        autoPaused: repos.sailAutoPauses.paused().map((p) => ({ automation: p.automation, projectId: p.projectId })),
-        variables: automationVariables(),
-        approvals: repos.gated(),
-        // A board on a computer reviews other people's PRs itself.
-        otherPrs: [],
-        pinnedProjects,
-        // What the pinned automations did here, so the machine doesn't do a slot or a check item again.
-        history: pinnedHere.flatMap((key) =>
-          pinnedProjects.flatMap((projectId) =>
-            repos.sailRuns
-              .forProjectAutomation(projectId, key, PINNED_HISTORY)
-              // Its own runs it has: sending them would change the config after every run.
-              .filter((run) => !run.dryRun && run.finishedAt !== null && run.taskId === null)
-              .filter((run) => run.machine?.id !== machineId)
-              .map(({ machine: _machine, ...run }) => run),
-          ),
-        ),
-        // Task-less runs of the automations pinned to it retried here lately, its own or the history it was sent: it
-        // retires them too, so its engine acts on the work again.
-        retried: repos.sailRuns
-          .retriedTaskless(pinnedHere, new Date(core.now().getTime() - RETRY_SYNC_MS).toISOString())
-          .map((run) => run.id),
-      };
-    },
+    machineConfig: (machineId, { projectWork = false } = {}) => cloudMachineConfig(machineId, projectWork),
     keepFromMachine(run, machine) {
       const kept = core.write((fx) => {
         const before = repos.sailRuns.get(run.id);

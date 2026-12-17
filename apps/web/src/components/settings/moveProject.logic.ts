@@ -70,7 +70,6 @@ export function movesLine({ counts }: Pick<ProjectMovePreview, "counts">): strin
 export const existingWhy = (why: NonNullable<ProjectMovePreview["existing"]>["why"]): string =>
   ({
     id: "is this project",
-    folder: "has the same folder",
     repository: "has the same repository",
   })[why];
 

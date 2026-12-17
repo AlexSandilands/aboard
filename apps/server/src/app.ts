@@ -184,7 +184,7 @@ export function createApp(ctx: AppContext): Hono {
   const app = guardedApp(by);
   registerSignIn(app, by);
   if (ctx.server) registerBoardRules(app, ctx.server);
-  if (ctx.config.role !== "runner") {
+  if (ctx.config.role === "cortex") {
     if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
     if (ctx.server) registerProjectMoveRoutes(app, { config: ctx.config, server: ctx.server });
     registerOldBoardRoutes(app, ctx);
@@ -220,7 +220,7 @@ export function createApp(ctx: AppContext): Hono {
   registerMcp(app, ctx);
   registerRunMcp(app, ctx);
   // A machine holding tasks for this board reads the others through it.
-  if (ctx.config.role !== "runner") ctx.integrations.fleetSync.setToolCaller(createMachineToolCaller(app, ctx));
+  if (ctx.config.role === "cortex") ctx.integrations.fleetSync.setToolCaller(createMachineToolCaller(app, ctx));
   // So does a run this server sent to one, for the tools it has here.
   if (ctx.config.role === "cortex") ctx.integrations.fleetSync.setRunCaller(createRunCaller(app, ctx));
   return app;

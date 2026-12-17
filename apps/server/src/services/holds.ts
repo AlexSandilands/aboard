@@ -26,16 +26,16 @@ import type { ApprovalsService } from "./approvals.ts";
 import { asRequester } from "./requester.ts";
 import type { ResolveMatch } from "./notifications.ts";
 
-// A board's side of tasks on its machines (docs/features/fleet.md#held-tasks): which machine each task runs on, and
+// Cortex's side of tasks on its machines (docs/features/fleet.md#held-tasks): which machine each task runs on, and
 // how far each machine's change log has been applied. A machine keeps no copy of a task: a hold says only where it
 // runs, and the work comes with the task (ADR 0042).
 
-/** Who writes what a machine reported in the Logbook: the board, on the machine's word. */
+/** Who writes what a machine reported in the Logbook: Cortex, on the machine's word. */
 const BOARD_ACTOR = "board";
 /** The kinds of entry a machine wrote of the copies it kept before; one still in its log is passed over. */
 const RETIRED_KINDS: ReadonlySet<string> = new Set(["state", "created", "released"]);
 
-/** What a machine tells the board is its own doing, or an agent's there: never the owner's. */
+/** What a machine tells Cortex is its own doing, or an agent's there: never the owner's. */
 export const machineRequester = (machine: Pick<MachineRecord, "id" | "name">): Requester => ({
   kind: "runner",
   id: machine.id,
@@ -60,7 +60,7 @@ const lostWork = (machine: string, standing: AttentionRequest | null, requestedA
     (standing ? `\n\n${standing.actor} had asked: ${standing.message}` : ""),
 });
 
-/** Where the board is in a machine's log. */
+/** Where Cortex is in a machine's log. */
 export interface MachinePosition {
   epoch: string | null;
   appliedLogId: number;
@@ -126,14 +126,12 @@ export function createHoldsService(
     keepRun?: (run: SailRun, machine: RunMachine) => void;
     /** Keeps what the machine's Sail did on another person's PR, inside the write that applies its entry. */
     keepRepoPr?: (reviewed: RepoPrReviewed, machineId: string) => void;
-    /** Raises a notification the machine raised, by this board's switches. */
+    /** Raises a notification the machine raised, by Cortex's switches. */
     notify?: (input: NotifyInput) => void;
     /** Marks read what the machine marked read. */
     resolve?: (match: ResolveMatch) => void;
-    /** Ends a machine's runs the board has going, when nothing on the machine will end them any more. */
+    /** Ends a machine's runs Cortex has going, when nothing on the machine will end them any more. */
     endMachineRuns?: (machineId: string, error: string, taskId?: string) => void;
-    /** Takes back the session requests the board passed to the machine for the task, once its hold ends. */
-    takeBackRequests?: (taskId: string, machineId: string, opts: { forced: boolean }) => void;
   },
 ): HoldsService {
   const { repos } = core;
@@ -157,8 +155,8 @@ export function createHoldsService(
   };
 
   /**
-   * The machine's sessions on the task are read there and reach the board only while it holds the task. One that still
-   * says it runs would say so for good, so it becomes unknown: the board can't tell.
+   * The machine's sessions on the task are read there and reach Cortex only while it holds the task. One that still
+   * says it runs would say so for good, so it becomes unknown: Cortex can't tell.
    */
   const forgetMachineSessions = (taskId: string, instanceId: string): void => {
     for (const row of repos.links.forTasks([taskId])) {
@@ -177,7 +175,7 @@ export function createHoldsService(
         if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
         const { lastActivityAt: _waitedSince, ...rest } = snapshot;
         repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.now().toISOString());
-        // Nor can the board tell it still waits: what it said of the wait is over (links.ts notifyOnChange).
+        // Nor can Cortex tell it still waits: what it said of the wait is over (links.ts notifyOnChange).
         if (isWaitingSession(snapshot.status)) {
           deps.resolve?.({ keyPrefix: `session:${String(ref.harness)}:${String(ref.sessionId)}:` });
           deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
@@ -200,11 +198,10 @@ export function createHoldsService(
   };
 
   /** Ends a hold inside a write. False when there was none. */
-  const endHold = (taskId: string, machine: MachineRecord, forced: boolean): boolean => {
+  const endHold = (taskId: string, machine: MachineRecord): boolean => {
     if (!holds.delete(taskId)) return false;
     forgetMachineSessions(taskId, machine.instanceId);
     pickEnded(taskId, machine.id);
-    deps.takeBackRequests?.(taskId, machine.id, { forced });
     return true;
   };
 
@@ -216,13 +213,13 @@ export function createHoldsService(
     why: Record<string, unknown>,
     fx: Effects,
   ): void => {
-    if (!endHold(taskId, machine, why.forced === true)) return;
+    if (!endHold(taskId, machine)) return;
     fx.log(taskId, actor, "released", { machine: machine.name, ...why });
   };
 
   /**
    * The machine no longer has the task and hasn't been told: it is told to stop and push (`toGiveUp`), what it says of
-   * the task meanwhile is news only, and what was going there on it is over as far as the board goes.
+   * the task meanwhile is news only, and what was going there on it is over as far as Cortex goes.
    */
   const loseHold = (task: TaskRecord, machine: MachineRecord, why: string): void => {
     holds.setLost({ taskId: task.id, machineId: machine.id, lostAt: core.now().toISOString() });
@@ -231,7 +228,7 @@ export function createHoldsService(
 
   const applyEntry = (entry: ChangeLogEntry, machine: MachineRecord): void => {
     // A machine's runs and notifications are history and news, not the task's state: whoever holds the task now,
-    // and whether or not it is still held, they are the board's to keep.
+    // and whether or not it is still held, they are Cortex's to keep.
     const lost = entry.taskId ? holds.lost(entry.taskId, machine.id) : null;
     if (entry.kind === "run") {
       const { run } = entry.payload;
@@ -264,7 +261,7 @@ export function createHoldsService(
       const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
       throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
     }
-    // A reassigned task goes on as it was, with its machine told what the board knows: approved or not.
+    // A reassigned task goes on as it was, with its machine told what Cortex knows: approved or not.
     if (!opts.from) deps.approvals.assertApproved(task.id);
   };
 
@@ -283,7 +280,7 @@ export function createHoldsService(
         if (from) {
           // Told to stop and push now when it is connected, else once it is (sync.ts, giveUpThere).
           loseHold(task, from, `${taskLabel(task)} was moved from ${from.name} to ${machine.name}`);
-          endHold(taskId, from, false);
+          endHold(taskId, from);
         }
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString() });
         // Held there now (pinned or moved there, not picked), it is no longer one that lost it before the go-ahead.

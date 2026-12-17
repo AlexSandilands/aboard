@@ -136,6 +136,62 @@ export const SessionLaunchOptions = z.object({
 });
 export type SessionLaunchOptions = z.infer<typeof SessionLaunchOptions>;
 
+/**
+ * Where a new session starts: a new worktree from a branch, a task's existing worktree, or the project's checkout. The
+ * launch dialog's choice, and the one an agent's start_task_thread makes without it.
+ */
+export type SessionWhere =
+  | { mode: "new_worktree"; baseRef: string | null }
+  | { mode: "existing_worktree"; worktreePath: string; branch: string }
+  | { mode: "current" };
+
+/**
+ * A new worktree when the folder is a repository, else the checkout itself. The worktree starts from the task's
+ * integration branch when its epic has one (origin's copy first, as the T3 dialog does), else the default branch.
+ */
+export function initialWhere(
+  options: Pick<SessionLaunchOptions, "isRepo" | "defaultBaseRef"> & Partial<Pick<SessionLaunchOptions, "branches">>,
+  integrationBranch: string | null = null,
+): SessionWhere {
+  if (!options.isRepo) return { mode: "current" };
+  const branches = options.branches ?? [];
+  const epicRef = integrationBranch
+    ? (branches.find((b) => b === `origin/${integrationBranch}`) ?? branches.find((b) => b === integrationBranch))
+    : undefined;
+  return { mode: "new_worktree", baseRef: epicRef ?? options.defaultBaseRef };
+}
+
+/** The workspace to send, or null while a worktree has no branch to start from. */
+export function toSessionWorkspace(where: SessionWhere): SessionWorkspace | null {
+  if (where.mode === "current") return { mode: "current" };
+  if (where.mode === "existing_worktree") return where;
+  return where.baseRef ? { mode: "new_worktree", baseRef: where.baseRef } : null;
+}
+
+/**
+ * The model a launch starts on: the suggested tier's model for this CLI when working; planning keeps the CLI's
+ * default, as the tier is about implementing (the same rule as the T3 dialog). "" is the CLI's default.
+ */
+export function initialModel(
+  options: Pick<SessionLaunchOptions, "models">,
+  harness: AgentHarness,
+  plan: boolean,
+): string {
+  return plan ? "" : (options.models[harness] ?? "");
+}
+
+/**
+ * The effort a launch starts with: the one set for the task's model, as the model is. Planning keeps the CLI's default
+ * model, so it keeps the default effort too.
+ */
+export function initialEffort(
+  options: { efforts?: Partial<Record<AgentHarness, CliEffort | null>> | undefined },
+  harness: AgentHarness,
+  plan: boolean,
+): CliEffort | null {
+  return plan ? null : (options.efforts?.[harness] ?? null);
+}
+
 export const StartSessionInput = z.object({
   harness: AgentHarness,
   /**
@@ -166,7 +222,7 @@ export const StartSessionInput = z.object({
    */
   approving: ApprovingVersion.optional(),
   /**
-   * What the CLI here calls the board's MCP server (userMcpName), for the short prompt used when the prompt doesn't fit
+   * What the CLI here calls the board's MCP server, for the short prompt used when the prompt doesn't fit
    * on the command line. A session on a machine has the board's own server, under RUN_MCP_NAME, and ignores it.
    */
   mcpName: McpServerName.optional(),

@@ -129,7 +129,7 @@ export function placementOf(
   if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return ran;
   const known = (id: string) => machines.some((m) => m.id === id);
   const resolved = resolveRunOn(task.runOn, project?.runOn, known, task.epicRunOn);
-  const atLaunch = handsOverAtLaunch(task, true);
+  const atLaunch = handsOverAtLaunch(task);
   if (resolved.any) {
     // Picked as it went, and on its way there: the machine it goes to, until the hold comes.
     const pick = task.machinePick;
@@ -270,7 +270,7 @@ export function anyPreviewText(pick: MachinePick | null | undefined): { label: s
 
 /** A machine a task can be set to run on: paired, and on a version that can take it (it may be away for now). */
 export function machineUsable(machine: Pick<Machine, "connection">): boolean {
-  return machine.connection !== "unpaired" && machine.connection !== "needs-update";
+  return machine.connection !== "revoked" && machine.connection !== "needs-update";
 }
 
 /**
@@ -312,7 +312,7 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
   connecting: "Connecting",
   unreachable: "Can't be reached",
   "needs-update": "Needs updating first",
-  unpaired: "Needs pairing again",
+  revoked: "Credential revoked: add it again",
 };
 
 /** The project's checkout on a machine, from that machine's Projects view; undefined while it isn't known. */
@@ -494,7 +494,7 @@ export function machineNumberParts(
  * runs: a launch hands the task over to it (ADR 0020), since a session can't start anywhere else.
  */
 export function runOnMenuLabel(task: RunOnTask): string {
-  return handsOverAtLaunch(task, true) ? "This session runs on" : "Run on";
+  return handsOverAtLaunch(task) ? "This session runs on" : "Run on";
 }
 
 /** The chip before the task starts, with a short text for a phone, where the header has no room for the sentence. */

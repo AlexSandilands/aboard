@@ -52,7 +52,6 @@ import {
   serverPlatformOf,
   localTimeZone,
   type ChangesResponse,
-  type CopiedProject,
   type GaveUp,
   type StoppedWork,
   type MachineSailAck,
@@ -84,7 +83,6 @@ const STATUS_LOGINS_WAIT_MS = 4_000;
 
 /** What a runner says it can do. Exported for tests that play an older one. */
 export const CAPABILITIES: MachineCapability[] = [
-  "pairing",
   "status",
   "update",
   "tasks",
@@ -94,7 +92,6 @@ export const CAPABILITIES: MachineCapability[] = [
   "sail",
   "t3Connect",
   "launchTokens",
-  "taskSessions",
   "tasklessJobs",
   "releaseIfIdle",
   "prerequisiteFixes",
@@ -416,38 +413,12 @@ export function registerFleetApiRoutes(
   );
 
   // The board's Sail, which this machine runs over the tasks it holds (fleet.md#sail-on-the-machine).
-  const cloning = new Set<string>();
-  /** Clones a project a pinned automation runs in, in the background, then gives it its switches. */
-  const adoptForSail = async (project: CopiedProject): Promise<void> => {
-    if (cloning.has(project.id)) return;
-    cloning.add(project.id);
-    try {
-      // A normal runner has the project once the user sets it up here; until then its automations wait for that.
-      if (!copies.projectFor(project)) {
-        // Nothing to check out: it works in a folder of its own, or in the one the board keys it by here.
-        if (project.remote !== null) return;
-        copies.folderProject(project);
-        const folder = copies.projectFor(project)?.workspaceRoot ?? null;
-        logInfo(console, "fleet", `${project.title}, pinned to an automation, is at ${folder ?? "no folder"}`);
-      }
-      services.runnerSail.reapply();
-    } catch (error) {
-      console.warn(`[fleet] couldn't clone ${project.title} for a pinned automation: ${String(error)}`);
-    } finally {
-      cloning.delete(project.id);
-    }
-  };
   app.put(
     FLEET_SAIL_PATH,
     handle(async (c) => {
       const sent = await parseBody(c, MachineSailConfig);
-      const { revision, missing } = services.runnerSail.apply(sent);
-      logInfo(
-        console,
-        "sail",
-        `took the board's Sail settings (revision ${revision}${sent.paused ? ", paused" : ""}${missing.length > 0 ? `, cloning ${missing.length} pinned project${missing.length === 1 ? "" : "s"}` : ""})`,
-      );
-      for (const project of missing) void adoptForSail(project);
+      const { revision } = services.runnerSail.apply(sent);
+      logInfo(console, "sail", `took the board's Sail settings (revision ${revision}${sent.paused ? ", paused" : ""})`);
       return c.json({ revision } satisfies MachineSailAck);
     }),
   );

@@ -107,8 +107,6 @@ export interface FleetSyncDeps {
 
 export interface HandOverOptions {
   forRun?: string;
-  /** Called once the board holds the task, before anything else is awaited. */
-  onHeld?: () => void;
   /**
    * Called once this hand-over is the only one of the task going on, before anything is awaited or sent; what it throws
    * refuses the hand-over. Any machine's pick is recorded here, so a start that loses the race to hand the task over
@@ -120,7 +118,6 @@ export interface HandOverOptions {
 export interface FleetSync {
   /**
    * Hands a task to a connected machine: it runs there from now on, and its work is sent there with the task (ADR 0042).
-   * `onHeld` runs in the same step that records the hold.
    */
   handOver(taskId: string, machineId: string, actor: string, opts?: HandOverOptions): Promise<TaskDetail>;
   /** Whether the task is being handed to a machine right now, from the call until the board holds it or it failed. */
@@ -412,11 +409,6 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       ...(from ? { from } : {}),
     });
     logInfo(log, "fleet", `${taskLabel(task)} runs on ${machine.name}${opts.forRun ? " for a run" : ""}`);
-    try {
-      opts.onHeld?.();
-    } catch (error) {
-      log.warn(`[fleet] after setting ${taskLabel(task)} to run on ${machine.name}: ${messageOf(error)}`);
-    }
     return detail;
   }
 

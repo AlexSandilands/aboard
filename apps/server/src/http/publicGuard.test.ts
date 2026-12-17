@@ -20,6 +20,7 @@ import type { RedirectSignIn } from "../integrations/signIn/types.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
 import { UNUSED_CREDENTIAL_MS } from "../services/devices.ts";
 import type { SignInConfig } from "../signInConfig.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 
 const HOST = "board.example.com";
 const ORIGIN = `https://${HOST}`;
@@ -226,8 +227,6 @@ describe("a cloud server's guard", () => {
     // A route added later shows up here: is it something a start is made of?
     expect([...open].toSorted()).toEqual([
       "POST /api/attachments",
-      "POST /api/backup/check-remote",
-      "POST /api/backup/github-repo",
       "POST /api/backup/import-tasks",
       "POST /api/backup/restore-task",
       "POST /api/backup/restore-tasks",
@@ -263,6 +262,13 @@ describe("a cloud server's guard", () => {
     expect((await h.request("/api/projects", { method: "POST", json: { title: "Notes" } })).status).not.toBe(403);
     // Past the guard: the service refuses a machine the board doesn't have.
     expect((await browser.request("/api/projects", folder)).status).not.toBe(403);
+
+    // Every path under a project is the owner's, whatever is added there later; a task's starts are the agent's, and
+    // its approval decides past the guard.
+    expect((await h.request("/api/projects/x/anything", { method: "POST", json: {} })).status).toBe(403);
+    for (const start of ["t3-thread", "session", "handoffs/x"]) {
+      expect((await h.request(`/api/tasks/x/${start}`, { method: "POST", json: {} })).status).not.toBe(403);
+    }
   });
 
   it("lets the server call itself for a machine's agent", async () => {
@@ -421,13 +427,6 @@ describe.each(["caddy", "tailscale"] as const)("a cloud server behind %s", (prox
     expect(await status(headers)).toBe(403);
   });
 });
-
-const LOCAL_SIGN_IN: SignInConfig = {
-  provider: { kind: "local" },
-  ownerEmail: "",
-  origin: null,
-  cookieSecret: "a cookie secret that only tests use",
-};
 
 /** A Cortex for this computer (ADR 0041), and requests from a peer of the test's choosing, with no credential. */
 function localCortex(bind: "loopback" | "private" = "loopback") {

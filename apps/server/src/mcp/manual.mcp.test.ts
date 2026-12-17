@@ -81,10 +81,10 @@ describe("manual tasks over MCP", () => {
 
   it("refuses the hand-off prompt, session or thread links, and a review round", async () => {
     await call("add_to_backlog", { title: "Ask for access", repository, manual: true });
-    // A cloud board starts no thread on any task: the tool answers before it looks at the task (cortexTools.ts).
+    // No agent is started on a manual task: it is for people to do.
     const thread = await raw("start_task_thread", { task: "#1" });
     expect(thread.error).toBe(true);
-    expect(thread.text).toContain("NEEDS_RUNNER");
+    expect(thread.text).toContain("is a manual task");
     // Nor does it link a session an agent names itself: only one on a machine does (below).
     const session = await raw("link", {
       task: "#1",

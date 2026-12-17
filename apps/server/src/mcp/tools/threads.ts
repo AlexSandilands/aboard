@@ -1,15 +1,29 @@
 import { z } from "zod";
 import {
+  AGENT_HARNESSES,
+  AgentHarness,
   taskLabel,
   defaultHandoffMode,
   HANDOFF_MODES,
   handoffModeError,
   implementingThread,
+  T3_RUNTIME_MODES,
   type HandoffMode,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import type { TaskLaunched } from "../../integrations/taskLaunch.ts";
 import { linkText } from "../format.ts";
-import { T3_UNAVAILABLE, actorField, run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
+import {
+  NOT_LET,
+  actorField,
+  agentsMayStart,
+  epicBranchOf,
+  run,
+  startRefusal,
+  taskField,
+  textResult,
+  type ToolRegistrar,
+} from "../shared.ts";
 
 /** A branch name as git allows it, so the value can't be read as an option or a revision expression. */
 // oxlint-disable-next-line eslint/no-control-regex -- git refuses control characters in ref names, so must we
@@ -19,25 +33,72 @@ const fallback = (ref: string) =>
   `Start it another way: a subagent with get_handoff_prompt(${ref}, subagent: true), or give the user ` +
   `get_handoff_prompt(${ref}) to paste into a new session.`;
 
+/** Failures after which T3 may have started the thread anyway (keepsCommandId on the web side). */
+const MAYBE_STARTED = new Set(["unreachable", "protocol-after-send"]);
+
+const sentence = (text: string) => text.replace(/[.\s]+$/, "");
+
+/** What the launch chose, since no dialog showed it to anyone. */
+function launchSummary(started: TaskLaunched): string {
+  if (started.via === "session") {
+    const { session, workspace } = started;
+    const where =
+      workspace.mode === "new_worktree"
+        ? `a new worktree from ${workspace.baseRef}${session.branch ? ` on branch ${session.branch}` : ""}`
+        : workspace.mode === "existing_worktree"
+          ? `the worktree of ${workspace.branch}`
+          : "the project folder itself, which isn't a git repository: start such tasks one at a time";
+    const attach = session.detached ? ` Attach to it there with \`${session.command}\`.` : "";
+    return `Model ${started.model ?? "the CLI's default"}, in ${where}.${attach}`;
+  }
+  const { launch } = started;
+  const access = T3_RUNTIME_MODES.find((m) => m.value === launch.runtimeMode)?.label ?? launch.runtimeMode;
+  const where =
+    launch.workspace.mode === "new_worktree"
+      ? `a new worktree from ${launch.workspace.baseRef}${launch.workspace.startFromOrigin ? " (origin's copy)" : ""}`
+      : "the project folder itself, which isn't a git repository: start such tasks one at a time";
+  const skipped = launch.suggestionUnavailable
+    ? ` (not the suggested model: ${sentence(launch.suggestionUnavailable)})`
+    : "";
+  return `Model ${launch.modelSelection.model}${skipped}, access ${access}, in ${where}.`;
+}
+
 /** T3 Code tools for an orchestrating agent (an epic's, or Sail's Orchestrate): start_task_thread and message_task_thread. */
-export const registerThreadTools: ToolRegistrar = (server, { services, ctx }) => {
+export const registerThreadTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx, actor } = tc;
+  /** Refuses an agent the user hasn't let start or message threads; a Sail run's agent is the user's own. */
+  const assertLet = (then: string) => {
+    if (!agentsMayStart(tc)) throw new AppError("VALIDATION", `${NOT_LET}. ${then}`);
+  };
+
   server.registerTool(
     "start_task_thread",
     {
-      title: "Start a task in a new T3 Code thread",
+      title: "Start a task in a new T3 Code thread or CLI session",
       description:
-        "Start a new T3 Code thread working on a task, with the task's hand-off prompt as its first message, and " +
-        "link it to the task. Use it when epic_overview (for an epic's tasks) says T3 Code is available. The " +
-        "thread starts on T3's default model and access (the task's suggested model for work), in a new git " +
-        "worktree branched from baseRef (default: the epic's integration branch when it has one, else the default " +
-        "branch), so tasks can run side by side. Calling it " +
-        "again after a failure returns the same thread rather than starting a second. Refused when the task already " +
-        "has a thread working on it (use message_task_thread; a thread the user opened to ask about finished work " +
-        "doesn't count), is blocked by unfinished tasks, or when T3 Code can't take it. Mode followup (a task in " +
-        "Review or Done) starts a thread to ask about finished work, from the epic's branch while the code is only " +
+        "Start an agent working on a task, as the task's code hand-off on the board does: a new T3 Code thread (via " +
+        "t3, the default) or a CLI session in tmux (via session, Claude Code unless harness says), with the task's " +
+        "hand-off prompt as its first message, linked to the task. It starts on the machine the task runs on: the " +
+        "one holding it, else the one set on it, its epic or its project, or the board's pick for Any machine. Use " +
+        "it when epic_overview (for an epic's tasks) says it can start. It starts on the model the task's settings " +
+        "pick for work (the tool's default model for planning) and T3's default access, in a new git worktree " +
+        "branched from baseRef (default: the epic's integration branch when it has one, else the default branch), so " +
+        "tasks can run side by side. Calling it again after a failure returns the same T3 thread rather than " +
+        "starting a second. Refused when the user hasn't let agents start threads, the task isn't approved, already " +
+        "has an agent at work on it (use message_task_thread; a thread the user opened to ask about finished work " +
+        "doesn't count), is blocked by unfinished tasks, or no machine can take it now. Mode followup (a task in " +
+        "Review or Done) starts an agent to ask about finished work, from the epic's branch while the code is only " +
         "there; the board never messages it.",
       inputSchema: {
         task: taskField,
+        via: z
+          .enum(["t3", "session"])
+          .optional()
+          .describe("t3 (default): a T3 Code thread. session: a CLI session in tmux on the machine."),
+        harness: AgentHarness.optional().describe(
+          "For via session: the CLI to start. Defaults to claude-code; refused, with the ones there, when the machine " +
+            "hasn't got it.",
+        ),
         mode: z
           .enum(HANDOFF_MODES)
           .optional()
@@ -57,7 +118,7 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx }) =>
           .optional()
           .describe(
             "Branch from origin's copy of baseRef instead of the local branch. Defaults to false with a baseRef, " +
-              "else to T3's setting.",
+              "else to T3's setting (true for an epic's branch).",
           ),
         actor: actorField,
       },
@@ -66,23 +127,66 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx }) =>
       run(async () => {
         const task = services.tasks.summary(services.tasks.resolveId(args.task));
         const ref = `"${taskLabel(task)}"`;
+        const via = args.via ?? "t3";
         const mode: HandoffMode = args.mode ?? defaultHandoffMode(task);
         const problem = handoffModeError(task, mode);
         if (problem) throw new AppError("VALIDATION", problem);
-        services.approvals.assertApproved(task.id);
-        // Like Start planned: a task waiting on unfinished blockers would build on work that isn't there yet.
-        if (task.blocked && mode === "work") {
-          const by = task.blockedBy
-            .filter((b) => b.status !== "done")
-            .map((b) => taskLabel(b))
-            .join(", ");
-          throw new AppError(
-            "CONFLICT",
-            `${taskLabel(task)} is blocked by ${by}, which aren't Done yet. Start it once they are.`,
+        assertLet(fallback(ref));
+        const refused = startRefusal(services, task, mode);
+        if (refused) throw new AppError(refused.code, refused.message);
+        let started: TaskLaunched;
+        try {
+          started = await ctx.integrations.launchTask(
+            task.id,
+            {
+              via,
+              mode,
+              harness: args.harness,
+              baseRef: args.baseRef,
+              startFromOrigin: args.startFromOrigin,
+              epicBranch: mode === "followup" ? epicBranchOf(services, task) : null,
+            },
+            actor(args.actor),
+          );
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          const t3 = (error.details as { t3?: string } | undefined)?.t3;
+          const next =
+            t3 && MAYBE_STARTED.has(t3)
+              ? `T3 Code may have started the thread anyway. Call start_task_thread(${ref}) again with the same ` +
+                "arguments: it returns that thread rather than starting another. Don't start the task another way."
+              : error.code === "NEEDS_APPROVAL"
+                ? "Tell the user, and don't start the task another way."
+                : fallback(ref);
+          throw new AppError(error.code, `${sentence(error.message)}. ${next}`, error.details);
+        }
+        const follow = `Follow it with ${task.parent ? "epic_overview" : "get_task"}`;
+        if (started.via === "t3") {
+          const link = started.launch.link;
+          const machine = link.kind === "t3_thread" && link.ref.machine ? ` on ${link.ref.machine.name}` : "";
+          return textResult(
+            `Started ${taskLabel(task)} in a new T3 Code thread${machine} (${mode} prompt) and linked it: ` +
+              `${linkText(link)}\n${launchSummary(started)}\n` +
+              `${follow}, or message it with message_task_thread(${ref}, ...).`,
           );
         }
-        // T3 Code runs on one of the user's machines, which Cortex isn't.
-        throw new AppError("VALIDATION", `${T3_UNAVAILABLE}. ${fallback(ref)}`);
+        const { session, harness } = started;
+        const label = AGENT_HARNESSES[harness].label;
+        const machine = session.detached ? ` on ${session.detached.machine}` : "";
+        if (!session.launched) {
+          throw new AppError(
+            "CONFLICT",
+            `The ${label} session for ${taskLabel(task)} didn't start${machine}: ${session.error ?? "no reason given"}. ` +
+              fallback(ref),
+          );
+        }
+        const linked = session.linkId
+          ? "and linked it"
+          : "; it links itself to the task once it runs, as this CLI picks its own session id";
+        return textResult(
+          `Started ${taskLabel(task)} in a new ${label} session${machine} (${mode} prompt) ${linked}.\n` +
+            `${launchSummary(started)}\n${follow}; leave it an add_note on the task to tell it something.`,
+        );
       }),
   );
 
@@ -96,7 +200,7 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx }) =>
         "nudge a stalled thread or redirect a task started with start_task_thread. Never goes to a thread the user " +
         "opened on the finished task to ask about it; with no other thread it is refused, so start_task_thread " +
         "instead. Only for T3 threads; for a session the user started, add_note on the task instead, which it reads " +
-        "on its next get_task.",
+        "on its next get_task. Refused until the user turns on Let agents start threads (Settings).",
       inputSchema: {
         task: taskField,
         text: z.string().trim().min(1).describe("The message, written to the agent working on the task."),
@@ -105,7 +209,8 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx }) =>
     (args) =>
       run(async () => {
         const task = services.tasks.summary(services.tasks.resolveId(args.task));
-        // The thread is in a machine's T3 Code there, which answers for itself.
+        assertLet("Leave the session an add_note on the task instead.");
+        // The thread is in a machine's T3 Code, which answers for itself.
         services.approvals.assertApproved(task.id);
         const thread = implementingThread(task);
         if (!thread) {

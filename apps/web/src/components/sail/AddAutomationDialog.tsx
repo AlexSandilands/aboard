@@ -77,7 +77,6 @@ export function AddAutomationDialog({
             </p>
             <AskAgentMenu
               label="Ask an agent to write an automation"
-              threadLabel="Write an automation"
               prompt={() => createAutomationPrompt({ boardUrl: boardUrl(), mcpName: pastedMcpName() })}
               variant="outline"
               triggerLabel="Ask an agent"

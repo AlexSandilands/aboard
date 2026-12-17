@@ -36,12 +36,10 @@ import type {
   ReviewFinding,
   TaskReview,
   StartPlanningSessionInput,
-  StartPlanningThreadInput,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
   StepPatch,
-  T3ThreadRef,
   TaskDetail,
   TaskLink,
   TaskSummary,
@@ -481,20 +479,6 @@ export const useStartT3Thread = (opts?: MutationOpts) =>
   useApiMutation(
     ({ taskId, ...input }: StartT3ThreadInput & { taskId: string }) =>
       api<TaskLink>(`/api/tasks/${enc(taskId)}/t3-thread`, { body: input }),
-    opts,
-  );
-/** Starts a thread about a whole project (Suggest epics); nothing is linked, so it returns the thread. */
-export const useStartProjectT3Thread = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ projectId, ...input }: StartT3ThreadInput & { projectId: string }) =>
-      api<T3ThreadRef>(`/api/projects/${enc(projectId)}/t3-thread`, { body: input }),
-    opts,
-  );
-/** Starts a T3 Code thread that plans several of a project's tasks; its links arrive over SSE. */
-export const useStartPlanningThread = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ projectId, ...input }: StartPlanningThreadInput & { projectId: string }) =>
-      api<TaskLink[]>(`/api/projects/${enc(projectId)}/plan-thread`, { body: input }),
     opts,
   );
 /** Starts a CLI session that plans several of a project's tasks, in its checkout; its links arrive over SSE. */

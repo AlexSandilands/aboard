@@ -159,7 +159,7 @@ when it changed. `headSeenAt` is in the snapshot, not in `PrChanges`, so the web
 ### A repository with no CI
 
 GitHub reports no checks for a moment after a push, so `checks: none` doesn't say whether any will come. `noCi`
-(`integrations/githubNoCi.ts`) does, and shortens the [merge gate's](sail.md#merge-ready-prs) wait from 10 minutes to 1.
+(`integrations/githubNoCi.ts`) does, and shortens the [merge gate's](../guide/sail.md#merge-ready-prs) wait from 10 minutes to 1.
 It is set when all of these hold:
 
 - there is no `.github/workflows` at the PR's head, its base branch's tip or the default branch's tip, so a first
@@ -299,7 +299,7 @@ This repo's own `main` requires green checks but no approval ([GitHub setup](git
 The MCP tool `merge_task_pr(task, method?)` lets an agent (the orchestrator of an epic, say) merge a task's PR into
 the default branch, for tasks the user allowed to be merged that way ([ADR 0008](../decisions/0008-autopilot-engine.md)).
 Sail's Merge ready PRs, with **Into main** on, merges through the same `mergeTaskPr` (with `expectedHeadOid`, so
-only at the head it checked), one PR at a time per repository ([Sail](sail.md#merge-ready-prs)). The rules
+only at the head it checked), one PR at a time per repository ([Sail](../guide/sail.md#merge-ready-prs)). The rules
 below are `autoMergeVerdict`, which both share.
 
 - **The flag.** `tasks.auto_merge`: null (Default) and 0 (Off) refuse, 1 (On) allows. Set in the REST task update
@@ -309,7 +309,7 @@ below are `autoMergeVerdict`, which both share.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`
-  ([Sail's gate](sail.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
+  ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
   clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.

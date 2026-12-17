@@ -21,12 +21,16 @@ import { forbidden } from "../guard.ts";
 import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
- * A shell command, script or check script runs whatever it says, so only the board's own page may write one: browsers
- * always send an Origin (which the guard checks is this board), while agents and scripts usually send none. A guard
- * rail on top of REST only, not a boundary: anything on this machine can set the header.
+ * Whether the request comes from the board's own page. On Cortex the guard already lets only the owner at a browser
+ * write Sail (`OWNERS_WRITES` in publicGuard.ts). A runner has no such guard, so there browsers always sending an Origin
+ * (which its guard checks is its own) while agents and scripts usually send none is the rail: not a boundary, as
+ * anything on the machine can set the header.
  */
-function assertShellFromBrowser(c: Context, action: CustomAction | undefined): void {
-  if (!action || !actionRunsCode(action) || c.req.header("origin")) return;
+const fromPage = (c: Context, onCortex: boolean): boolean => onCortex || Boolean(c.req.header("origin"));
+
+/** A shell command, script or check script runs whatever it says, so only the board's own page may write one. */
+function assertShellFromPage(c: Context, onCortex: boolean, action: CustomAction | undefined): void {
+  if (!action || !actionRunsCode(action) || fromPage(c, onCortex)) return;
   const what = action.kind === "shell" ? "Shell commands" : action.kind === "script" ? "Scripts" : "Check scripts";
   throw new AppError("VALIDATION", `${what} can only be set from the board's settings page`);
 }
@@ -36,8 +40,9 @@ function assertShellFromBrowser(c: Context, action: CustomAction | undefined): v
  * agent can only draft one (draft_automation), which the user reviews and imports here, so it can't define work for
  * itself or a command to run.
  */
-export function registerCustomAutomationRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerCustomAutomationRoutes(app: Hono, { config, services, integrations }: AppContext): void {
   const custom = services.customAutomations;
+  const onCortex = config.role === "cortex";
 
   app.get(
     "/api/sail/custom",
@@ -48,7 +53,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     "/api/sail/custom/test-script",
     handle(async (c) => {
       const input = await parseBody(c, TestScriptInput);
-      if (!c.req.header("origin")) {
+      if (!fromPage(c, onCortex)) {
         throw new AppError("VALIDATION", "Test runs can only be started from the board's settings page");
       }
       return c.json(await custom.testScript(input));
@@ -58,7 +63,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     "/api/sail/custom",
     handle(async (c) => {
       const input = await parseBody(c, CreateCustomAutomationInput);
-      assertShellFromBrowser(c, input.action);
+      assertShellFromPage(c, onCortex, input.action);
       return c.json(custom.create(input), 201);
     }),
   );
@@ -108,9 +113,9 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
       const input = await parseBody(c, ImportAutomationInput);
       // A file's shell command or script runs on this machine, so, as when writing one by hand, only the board's page may import it.
       const parsed = parseAutomationBundle(input.bundle);
-      if (parsed.ok) assertShellFromBrowser(c, parsed.bundle.action);
+      if (parsed.ok) assertShellFromPage(c, onCortex, parsed.bundle.action);
       // A skill goes to every machine and into every later session there, so it is held to the same rail.
-      if (parsed.ok && parsed.bundle.skill && input.installSkill && !c.req.header("origin")) {
+      if (parsed.ok && parsed.bundle.skill && input.installSkill && !fromPage(c, onCortex)) {
         throw new AppError("VALIDATION", "Skills can only be installed from the board's settings page");
       }
       return c.json(custom.importBundle(input), 201);
@@ -133,8 +138,8 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     handle(async (c) => {
       const input = await parseBody(c, ApplyAutomationDraftInput);
       const { bundle } = custom.getDraft(idParam(c));
-      assertShellFromBrowser(c, bundle.action);
-      if (bundle.skill && input.installSkill && !c.req.header("origin")) {
+      assertShellFromPage(c, onCortex, bundle.action);
+      if (bundle.skill && input.installSkill && !fromPage(c, onCortex)) {
         throw new AppError("VALIDATION", "Skills can only be installed from the board's settings page");
       }
       return c.json(custom.applyDraft(idParam(c), input));
@@ -156,7 +161,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     "/api/sail/custom/:id/approve",
     handle(async (c) => {
       const { version } = await parseBody(c, ApproveAutomationInput);
-      assertShellFromBrowser(c, services.automationRequests.get(idParam(c))?.next.action);
+      assertShellFromPage(c, onCortex, services.automationRequests.get(idParam(c))?.next.action);
       return c.json(services.automationRequests.approve(idParam(c), version));
     }),
   );
@@ -172,7 +177,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     handle(async (c) => {
       const input = await parseBody(c, UpdateCustomAutomationInput);
       // Any change to a shell or script automation changes what runs or when.
-      assertShellFromBrowser(c, input.action ?? custom.get(idParam(c)).action);
+      assertShellFromPage(c, onCortex, input.action ?? custom.get(idParam(c)).action);
       return c.json(custom.update(idParam(c), input));
     }),
   );

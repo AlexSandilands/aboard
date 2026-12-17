@@ -98,11 +98,11 @@ export interface TaskRecord {
   ranOn: RanOnRecord | null;
   /** The branch its work goes on since it was reassigned to another machine; null for one that never was. */
   workingBranch: WorkingBranch | null;
-  /** Which credential made it; null on a board at home, and for a task from before origins were recorded. */
+  /** Which credential made it; null for a task from before origins were recorded. */
   origin: TaskOrigin | null;
   /**
-   * The owner's yes that it may be started; null for none. Written with `setApproval` only. A board at home reads it
-   * nowhere, though its tasks from before the gate have the migration's mark.
+   * The owner's yes that it may be started; null for none. Written with `setApproval` only. Tasks from before the gate
+   * have the migration's mark.
    */
   approval: StoredApproval | null;
 }

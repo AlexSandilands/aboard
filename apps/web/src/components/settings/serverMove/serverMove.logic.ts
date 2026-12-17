@@ -11,7 +11,7 @@ import {
   type ServerMoveView,
 } from "@repo/contracts";
 
-// The server move's words and choices (docs/features/server-moves.md#the-move-screen). Pure, so they're tested.
+// The server move's words and choices (docs/features/server-moves.md#from-the-owners-side). Pure, so they're tested.
 
 /** The ways the new host can let its owner in. `local` is never offered: it only ever comes back by Move back. */
 export type NewSignInKind = Exclude<ServerMoveSignInKind, "local">;
