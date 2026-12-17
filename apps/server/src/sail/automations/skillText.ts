@@ -14,6 +14,16 @@ export function heldSkillText(
   return skill.source === "builtin" ? null : services.skills.instructions(skill.name, machineId);
 }
 
+/**
+ * The machine a run on a task carries its skill text for: the one it was sent to, whose installed copy its agent sees,
+ * else the task's holder. On Cortex a task no machine holds still runs on one (`taskWorkMachine`, recorded as `sentTo`).
+ */
+export const runSkillMachine = (
+  services: Pick<Services, "holds">,
+  run: { sentTo?: { id: string } | null },
+  taskId: string,
+): string | null => run.sentTo?.id ?? services.holds.get(taskId)?.machineId ?? null;
+
 /** The line a prompt gives for a skill the board doesn't hold: it is installed on the machine, at the path it said. */
 export const readSkillLine = (skill: { name: string; path: string }): string =>
   `Read the skill "${skill.name}" at ${skill.path} and follow it.`;

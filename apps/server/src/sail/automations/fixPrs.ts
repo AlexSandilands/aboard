@@ -62,7 +62,7 @@ import {
   type RunnerResult,
 } from "../types.ts";
 import { handoffLeftToFixPrs, prUrl } from "./reviewPrs.ts";
-import { heldSkillText, readSkillLine } from "./skillText.ts";
+import { heldSkillText, readSkillLine, runSkillMachine } from "./skillText.ts";
 
 export { SAIL_FIX_PRS };
 
@@ -1285,7 +1285,7 @@ export const fixPrs = defineAutomation({
       triggers: data.triggers,
       stillOpen: data.stillOpen,
       skill: config.skill,
-      skillText: heldSkillText(services, config.skill, services.holds.get(task.id)?.machineId),
+      skillText: heldSkillText(services, config.skill, runSkillMachine(services, run, task.id)),
       hints: gitHosts.agentHints(data),
     });
     const what = describeTriggers(data.triggers.map((t) => t.kind));

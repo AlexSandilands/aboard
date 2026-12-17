@@ -98,7 +98,7 @@ import {
   isRepoPrData,
   otherPrCandidates,
 } from "./repoPrs.ts";
-import { heldSkillText, readSkillLine } from "./skillText.ts";
+import { heldSkillText, readSkillLine, runSkillMachine } from "./skillText.ts";
 
 export { SAIL_REVIEW_PRS };
 
@@ -1386,7 +1386,7 @@ async function postReview(
         threshold,
         earlier: data.earlier,
         skill: config.skill,
-        skillText: heldSkillText(services, config.skill, services.holds.get(task.id)?.machineId),
+        skillText: heldSkillText(services, config.skill, runSkillMachine(services, run, task.id)),
         host: gitHosts.definitionFor(data.host),
         otherReviewers: data.reviewers - 1,
         ...(fresh ? { fresh } : {}),
