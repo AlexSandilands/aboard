@@ -12,6 +12,7 @@ import type { SignInConfig } from "../signInConfig.ts";
 import { TEST_SIGN_IN } from "./serverConfig.ts";
 import type { ClientMetadataReader } from "../integrations/clientMetadata.ts";
 import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
+import { createSessionSharingFile } from "../integrations/fleet/sessionSharing.ts";
 import type { RunnerScope } from "../runner/types.ts";
 
 /** In-memory server context + app for tests. `events` collects everything published on the bus. */
@@ -121,6 +122,7 @@ export function createTestHarness(
         stores: () => [{ boardId: null, services: ctx.services, seen: ctx.integrations.runnerHost.seenAgents }],
         dropStore: () => null,
         cortex,
+        sessionSharing: createSessionSharingFile(mkdtempSync(join(tmpdir(), `${BRAND.id}-test-runner-`))),
       }
     : undefined;
   const ctx = createContext(

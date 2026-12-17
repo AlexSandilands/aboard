@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CallerTrust } from "./devices.ts";
 import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
+import { SERVER_LAUNCHER_NAME } from "./runnerInstall.ts";
 import { AnyServerRole } from "./schemas.ts";
 import { SailLimitsOverride } from "./sailLimits.ts";
 import { TimeZone } from "./timeZone.ts";
@@ -395,6 +396,14 @@ export const MachineStatus = z.object({
     .unknown()
     .optional()
     .transform((value) => TimeZone.safeParse(value).data ?? null),
+  /**
+   * The machine's own Share session history switch, which only its owner sets, on the machine
+   * (`<launcher> share-sessions`); not the copy of the board's switch it keeps. Null from a runner that doesn't say.
+   */
+  sharesSessions: z
+    .unknown()
+    .optional()
+    .transform((value) => (typeof value === "boolean" ? value : null)),
 });
 export type MachineStatus = z.infer<typeof MachineStatus>;
 /** What a runner sends, before the board's tolerant parse. */
@@ -627,6 +636,11 @@ export const Machine = z.object({
    * session history). The machine's, for every board; on unless the owner switched it off.
    */
   shareSessions: z.boolean(),
+  /**
+   * The machine's own Share session history switch, as it last reported it: only its owner sets it, on the machine, and
+   * nothing the board sends changes it. A transcript is read only while both are on. Null until it has said.
+   */
+  machineSharesSessions: z.boolean().nullable(),
   /** The boards of the server it may work for, this one among them; null on a server with one board. */
   boards: z.array(MachineBoardState).nullable(),
   /** How far the owner trusts its agents, from its credential (ADR 0046); `self` for this computer's own runner. */
@@ -640,12 +654,23 @@ const MachineDisplayName = z.string().trim().min(1).max(100);
 
 export const MACHINE_NOTE_MAX = 120;
 
-/** Why a session's transcript isn't read: its machine's Share session history is off. Cortex and the machine both say it. */
+/** Why a session's transcript isn't read: the board's Share session history is off for its machine. Cortex and the machine both say it. */
 export const notSharingSessions = (machine: string): string =>
   `${machine} doesn't share its session history: Share session history is off for it under Fleet in Settings.`;
 
-/** The `details` of a machine's refusal to serve a transcript for that reason, so Cortex says it with its own name for it. */
-export const SessionsNotShared = z.object({ sessions: z.literal("not-shared") });
+/** What the machine's owner runs there to switch its own Share session history on or off. */
+export const shareSessionsCommand = (on: boolean): string =>
+  `${SERVER_LAUNCHER_NAME} share-sessions ${on ? "on" : "off"}`;
+
+/** Why a session's transcript isn't read: the machine's owner switched its own Share session history off, on the machine. */
+export const keptOnMachine = (machine: string): string =>
+  `${machine} doesn't share its session history: its owner switched Share session history off on the machine itself.`;
+
+/**
+ * The `details` of a machine's refusal to serve a transcript, so Cortex says it with its own name for the machine:
+ * `not-shared` when the board's switch is off in the machine's copy of it, `kept-on-machine` when the machine's own is.
+ */
+export const SessionsNotShared = z.object({ sessions: z.enum(["not-shared", "kept-on-machine"]) });
 export type SessionsNotShared = z.infer<typeof SessionsNotShared>;
 
 /** `PATCH /api/fleet/:id`. `routes` replaces the list, in the order to try them. */

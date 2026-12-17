@@ -1914,18 +1914,44 @@ the task is taken back, for as long as the machine is connected.
 session that ran on another; Cortex asks the machine the session ran on (`sessionTranscript` and
 `readSessionTranscript` are `PARTLY` in `CLOUD_STANDS`, `remoteWork.transcript`). A link that names no machine can't
 be read: Cortex has no sessions of its own, so it answers `NOT_FOUND` saying the link doesn't record the machine
-(`noMachineRecorded`), whichever machine asks. **Share session history**, a switch on each machine's row under Fleet, on
-by default, lets the owner keep a machine's sessions to itself. It is the machine's for every board
-(`machines.share_sessions` in the server's database, `Machine.shareSessions`, set with `PATCH /api/fleet/:id`), and
-Cortex sends it to the machine with its settings (`shareSessions` in `PUT /fleet/settings`), which keeps its own copy
-(`runner_state`, so it holds across a restart). Off, both refuse, with "<machine> doesn't share its session history":
-Cortex before it asks, and the machine when asked. The machine's check mirrors Cortex's choice: it catches a read that
-Cortex's own check missed, but whoever runs Cortex sets the switch and can turn it back on, so it doesn't keep a
-machine's sessions from them. That is enough while Cortex has one user, who owns every machine; a Cortex with users
-who don't own its machines would need a switch only the machine's owner can set, on the machine. The machine's refusal
-carries `details: { sessions: "not-shared" }`, so Cortex says it with its own name for the machine. A machine that
-isn't on the server's list of machines (a second board's row for one that works for the first) can't be switched:
-`PATCH /api/fleet/:id` answers `CONFLICT` rather than leaving it sharing.
+(`noMachineRecorded`), whichever machine asks.
+
+**Share session history** lets the owner keep a machine's sessions to itself. There are two switches, both on by
+default, and a read is refused while either is off:
+
+- **The board's**, on each machine's row under Fleet. It is the machine's for every board (`machines.share_sessions`
+  in the server's database, `Machine.shareSessions`, set with `PATCH /api/fleet/:id`). Cortex sends it to the machine
+  with its settings (`shareSessions` in `PUT /fleet/settings`), which keeps its own copy (`sessions_shared` in
+  `runner_state`, so it holds across a restart). Whoever runs Cortex sets it, so it doesn't keep a machine's sessions
+  from them. A machine that isn't on the server's list of machines (a second board's row for one that works for the
+  first) can't be switched: `PATCH /api/fleet/:id` answers `CONFLICT` rather than leaving it sharing.
+- **The machine's own**, which only its owner sets, on the machine: `<id>-server share-sessions on|off`
+  (`shareSessionsCli.ts`; with no argument it prints both switches). It is a private file in the runner's data dir,
+  `share-sessions.json` (`integrations/fleet/sessionSharing.ts`), one for the machine and not per board, as
+  `connection.json` is. No route, settings push or Fleet call writes it: the stores read it through
+  `RunnerScope.sessionSharing`, which can only read. The runner reads it at every ask, so a change applies without a
+  restart. With no file it is on; a file that can't be read counts as off and is logged.
+
+Off, both sides refuse:
+
+| Switch off        | Refused by                                                        | Says                                                                                     | `details`                         |
+| ----------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------- |
+| The board's       | Cortex before it asks; the machine's copy when asked              | `notSharingSessions`: "<machine> doesn't share its session history: … under Fleet …"     | `{ sessions: "not-shared" }`      |
+| The machine's own | Cortex, once the machine's status said so; the machine when asked | `keptOnMachine`: "<machine> doesn't share its session history: its owner switched … off" | `{ sessions: "kept-on-machine" }` |
+
+The machine checks its own switch first, then its copy of the board's. Its refusal carries `details`, so Cortex says it
+with its own name for the machine. Cortex learns the machine's own switch from its status (`sharesSessions` in
+`GET /fleet/status`), keeps it in memory with the rest of the status and shows it as `Machine.machineSharesSessions`
+(null until the machine has said); the Fleet card then says the switch is off on the machine and how its owner turns it
+on. Cortex refuses before asking while that last status says off. A status is read every half minute, so for that long
+after the owner turns it on again Cortex still refuses; the machine refuses on its own as soon as the owner turns it
+off.
+
+The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), and an Improve run sent to the
+machine reads its sessions that way too (`get_session_transcript`), so it is refused like anyone else. What they don't
+stop is what the board shows about each session on its card: the hourly activity report (`activity.read`) sends their
+token counts, and `POST /fleet/links/status` each linked session's status and title (Claude Code's name for it, which
+can be its `ai-title` from the transcript, [agent-sessions.md](agent-sessions.md)). Never more of the transcript.
 
 #### Images
 
@@ -2369,6 +2395,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/connectCli.ts`                                                             | `connect <url> [code]`, `connect status`, `connect stop`                                                                                           |
 | `apps/server/src/integrations/fleet/join.ts`                                                | `joinBoard`: the machine's side of joining, for code to call                                                                                       |
 | `apps/server/src/integrations/fleet/outward.ts`, `connectionFile.ts`                        | The runner's end of the connection, and `connection.json`                                                                                          |
+| `apps/server/src/shareSessionsCli.ts`, `integrations/fleet/sessionSharing.ts`               | `share-sessions on\|off`: the machine's own Share session history switch, and `share-sessions.json`                                                |
 | `apps/server/src/integrations/fleet/cortexLink.ts`, `bridgeChannel.ts`                      | A runner asking its Cortex, and waking Cortex's read of its log                                                                                    |
 | `apps/server/src/integrations/fleet/carriedLinks.ts`                                        | The machine linking on Cortex what it started for a carried task, in case the answer that carried it was lost                                      |
 | `apps/server/src/integrations/fleet/connections.ts`, `http/routes/fleetConnect.ts`          | Cortex's end: the machines connected now, and the path they connect at                                                                             |

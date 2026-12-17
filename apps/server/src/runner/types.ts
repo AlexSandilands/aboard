@@ -1,5 +1,6 @@
 import type { CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { SelfUpdater } from "../integrations/fleet/selfUpdate.ts";
+import type { SessionSharingFile } from "../integrations/fleet/sessionSharing.ts";
 import type { StoreAtWork } from "./share.ts";
 
 // What a store on a runner knows of the others (ADR 0038): the runner works for every board of one server, with a store
@@ -26,4 +27,9 @@ export interface RunnerScope {
    * connects to no Cortex (a board on a computer pairs with it, or it connects to one), which keeps copies as before.
    */
   cortex(): CortexLink | null;
+  /**
+   * The machine's own Share session history switch, which only its owner sets, on the machine: one file in the runner's
+   * data dir for every store, as it is the machine's choice and not a board's. Read only: `share-sessions` writes it.
+   */
+  sessionSharing: Pick<SessionSharingFile, "read">;
 }
