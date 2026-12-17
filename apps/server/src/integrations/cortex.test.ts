@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { createRepos } from "../db/repos/index.ts";
 import { CLOUD_STANDS, withoutComputer } from "./cortex.ts";
 
 // The cortex role: the server in the cloud, with none of the user's folders, terminals or agents.
@@ -188,43 +187,16 @@ describe("a cloud server's services", () => {
     expect(services.tasks.summaries({}).map((t) => t.title)).not.toContain("ABC-12");
   });
 
-  it("takes the switches of what its machines run, and blocks what nothing would run", async () => {
-    const { services, project } = withTask();
+  it("takes the switches of what its machines run, which is every built-in", async () => {
+    const { services } = withTask();
     const on = (key: string) => services.sail.setScope("board", null, key, { mode: "on" });
-    for (const key of [SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE]) {
+    // Improve automations included: each machine reviews its own runs (suggestions.md#the-improve-automation).
+    for (const key of [SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_IMPROVE]) {
       expect(await codeOf(() => on(key))).toBeUndefined();
     }
-    expect(await codeOf(() => on(SAIL_IMPROVE))).toBe("NEEDS_RUNNER");
-    expect(await codeOf(() => services.sail.requestRun(SAIL_IMPROVE, project.id))).toBe("NEEDS_RUNNER");
-    // Each says so on its own row; none of them asks the user to set something up.
     const overview = services.sail.overview();
-    expect(overview.automations.find((a) => a.key === SAIL_IMPROVE)?.blocked).toContain("needs a runner");
+    expect(overview.automations.filter((a) => a.blocked?.includes("needs a runner"))).toEqual([]);
     expect(overview.needsYou).toEqual([]);
-  });
-});
-
-describe("a cloud server without an agent or skill folders", () => {
-  it("offers automations' prompts, and no skill, which would be saved as a file on this host", async () => {
-    const { services, db } = cloud();
-    expect(services.suggestions.editable()).toEqual([]);
-
-    // One a backup brought along, made on a board that could save it: a computer's, as a runner's services are.
-    const board = createTestHarness({ role: "runner" });
-    const { hash } = board.services.suggestions.read("builtin:plan");
-    const change = {
-      target: "builtin:plan",
-      baseHash: hash,
-      proposed: "Plan well.",
-      rationale: "Shorter",
-      evidence: [],
-    };
-    const { suggestion } = board.services.suggestions.suggest(change, "agent");
-    createRepos(db).suggestions.insert(suggestion);
-
-    expect(await codeOf(() => services.suggestions.accept(suggestion.id, "user"))).toBe("NEEDS_RUNNER");
-    expect(services.suggestions.get(suggestion.id).status).toBe("open");
-    expect(services.settings.get().planSkill).toEqual({ source: "builtin" });
-    expect(services.suggestions.reject(suggestion.id, "user").status).toBe("rejected");
   });
 });
 

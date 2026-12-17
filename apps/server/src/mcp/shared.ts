@@ -52,6 +52,11 @@ export interface ToolContext {
    * it says of its own files and sessions is its, and the image files the call names by path came with it.
    */
   passedOn?: PassedOnCall;
+  /**
+   * A run that may read only one machine's runs and sessions (by its id on the board): board_logbook lists only the
+   * Sail runs on it, and get_session_transcript reads only sessions that ran there (`BoardSlice.machineId`).
+   */
+  onlyMachine?: string;
 }
 
 /** A call a runner of a Cortex passed on from one of its agents. */

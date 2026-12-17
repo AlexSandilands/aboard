@@ -414,15 +414,36 @@ export function createSailRunsRepo(sql: Sql) {
      * The newest real run of a scheduled agent in a project that succeeded and left an answer: the one whose handover
      * the next run gets. A failed or skipped run leaves no answer to pick, so the one before it still counts.
      */
-    lastScheduledAnswer(automation: string, projectId: string): SailRun | null {
+    lastScheduledAnswer(automation: string, projectId: string, sentTo: string | null = null): SailRun | null {
       const row = sql.get<RunRow>(
         `SELECT * FROM sail_runs WHERE automation = ? AND project_id = ? AND task_id IS NULL AND dry_run = 0
          AND status = 'succeeded' AND json_extract(output_json, '$.kind') = 'scheduled_agent'
+         AND (? IS NULL OR sent_to_id = ?)
          ORDER BY finished_at DESC, rowid DESC LIMIT 1`,
         automation,
         projectId,
+        sentTo,
+        sentTo,
       );
       return row ? toRun(row) : null;
+    },
+    /**
+     * The machines real runs of these automations in the project worked on since `since` (each once, by id): sent
+     * there, replayed from there, or gone there with their task.
+     */
+    machinesSince(projectId: string, automations: readonly string[], since: string): string[] {
+      return sql
+        .all<{ machine: string }>(
+          `SELECT DISTINCT COALESCE(machine_id, sent_to_id, ran_on_id) AS machine FROM sail_runs
+           WHERE dry_run = 0 AND created_at >= ? AND automation IN (SELECT value FROM json_each(?))
+           AND (project_id = ? OR task_id IN (SELECT id FROM tasks WHERE project_id = ?))
+           AND COALESCE(machine_id, sent_to_id, ran_on_id) IS NOT NULL ORDER BY machine`,
+          since,
+          jsonList(automations),
+          projectId,
+          projectId,
+        )
+        .map((r) => r.machine);
     },
     /** The run that made this headless session, if any. */
     forSession(sessionId: string): SailRun | null {
@@ -530,14 +551,17 @@ export function createSailRunsRepo(sql: Sql) {
         .map(toRun);
     },
     /** Real runs that finished at or after `from` and before `to`, oldest first, leaving out these automations. */
-    between(from: string, to: string, except: readonly string[]): SailRun[] {
+    between(from: string, to: string, except: readonly string[], machineId: string | null = null): SailRun[] {
       return sql
         .all<RunRow>(
           `SELECT * FROM sail_runs WHERE dry_run = 0 AND finished_at >= ? AND finished_at < ?
-           AND automation NOT IN (SELECT value FROM json_each(?)) ORDER BY finished_at, id`,
+           AND automation NOT IN (SELECT value FROM json_each(?))
+           AND (? IS NULL OR COALESCE(machine_id, sent_to_id, ran_on_id) = ?) ORDER BY finished_at, id`,
           from,
           to,
           jsonList(except),
+          machineId,
+          machineId,
         )
         .map(toRun);
     },

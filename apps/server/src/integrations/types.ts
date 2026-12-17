@@ -91,7 +91,7 @@ import type { HeldFreshness } from "./fleet/freshness.ts";
 import type { FleetSync } from "./fleet/sync.ts";
 import type { SelfUpdater } from "./fleet/selfUpdate.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
-import type { SessionTranscript, TranscriptRead, TranscriptRef } from "./sessionTranscript.ts";
+import type { SessionTranscript, SessionTranscriptReader, TranscriptRead, TranscriptRef } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 import type { SeenAgents } from "../runner/share.ts";
 
@@ -310,10 +310,7 @@ export interface Integrations {
   /** A T3 thread's token usage from its projection; null when T3 isn't reachable or the board has no token. */
   t3ThreadUsage(threadId: string): Promise<T3ThreadUsage | null>;
   /** The condensed transcript of a Claude Code session linked to a task (see SessionTranscriptReader). Throws AppError when there is none. */
-  sessionTranscript(
-    taskId: string,
-    input: { session?: string | undefined; offset?: number | undefined },
-  ): Promise<SessionTranscript>;
+  sessionTranscript(taskId: string, input: Parameters<SessionTranscriptReader["read"]>[1]): Promise<SessionTranscript>;
   /** Answers a settings question with Claude Code headless on a small model, naming the setting to jump to. */
   askSettings(input: AskSettingsInput): Promise<AskSettingsResult>;
   /** Starts a Sail pass now, when the engine runs (pollers on); for Run now, so it doesn't wait for the tick. */

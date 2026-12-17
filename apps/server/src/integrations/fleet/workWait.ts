@@ -109,6 +109,21 @@ const named = (services: Services, machineId: string): RunMachine => ({
   name: services.fleet.get(machineId).name,
 });
 
+/** This machine if it can take work in the project now, else why not. */
+export function namedWorkMachine(
+  services: Services,
+  fleet: WorkFleet,
+  machineId: string,
+  projectId: string,
+  needsAgent: boolean,
+): WorkMachine {
+  if (!services.fleet.list().some((m) => m.id === machineId)) {
+    return { machine: null, wait: { reason: "no-machine", detail: MACHINE_REMOVED } };
+  }
+  const wait = machineWorkWait(services, fleet, machineId, projectId, needsAgent);
+  return wait ? { machine: null, wait } : { machine: named(services, machineId), wait: null };
+}
+
 /** A named machine if it can take the work now; else Any machine's pick; else why neither. */
 function machineFor(
   services: Services,

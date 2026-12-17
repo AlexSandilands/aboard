@@ -1,15 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
 import {
-  BUILTIN_PLAN_SKILL_BODY,
-  BUILTIN_PLAN_SKILL_NAME,
-  BUILTIN_REVIEW_SKILL_BODY,
-  BUILTIN_REVIEW_SKILL_NAME,
   checkCustomDefinition,
   CUSTOM_PROMPT_MAX,
   editableTargetKey,
+  planSkillName,
+  reviewSkillName,
+  SaveSkillInput,
   SuggestChangeInput,
+  type BoardSkill,
   type EditablePrompt,
   type EditablePromptText,
   type EditableTarget,
@@ -18,43 +16,36 @@ import {
   type SuggestionList,
   type SuggestionView,
 } from "@repo/contracts";
-import { discoverSkills } from "../skills.ts";
 import { nowIso } from "../db/database.ts";
-import { AppError, needsRunner, notFound } from "../errors.ts";
+import { AppError, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
+import type { SkillsService } from "./skills.ts";
 import type { ProjectsService, SettingsService } from "./types.ts";
 
 // Suggested changes (docs/features/suggestions.md): agents propose rewrites of prompts and skills the user can edit,
-// and only the user's accept writes anything.
+// and only the user's accept writes anything. The skills are the board's own (services/skills.ts), which it holds and
+// installs on every machine, so accepting one changes it for all of them.
 
 /** How many decided suggestions the list keeps showing below the open ones. */
 const DECIDED_SHOWN = 30;
-
-/** Where a built-in skill is saved when the user accepts a change to it, under the user's home folder. */
-const FORK_ROOT = ".claude/skills";
 
 /** A short hash of a text: what an agent read, passed back so a change only lands on that text. */
 export const promptHash = (text: string): string =>
   createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 
-const BUILTINS = {
-  review: {
-    name: BUILTIN_REVIEW_SKILL_NAME,
-    body: BUILTIN_REVIEW_SKILL_BODY,
-    title: "Built-in review skill",
-    description:
-      "Independent code review of a task on the user's task board before its pull request is opened. Your own copy of the board's built-in review skill.",
-  },
-  plan: {
-    name: BUILTIN_PLAN_SKILL_NAME,
-    body: BUILTIN_PLAN_SKILL_BODY,
-    title: "Built-in planning skill",
-    description:
-      "Planning tasks on the user's task board with the user. Your own copy of the board's built-in planning skill.",
-  },
-} as const;
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * A skill setting naming one of the board's skills, as Settings' pickers give one (`GET /api/skills`): the path is
+ * where a machine installs it, and the name is what counts.
+ */
+const boardSkillRef = (name: string) => ({
+  source: "global" as const,
+  name,
+  path: `~/.claude/skills/${name}/SKILL.md`,
+});
 
 export interface SuggestionsService {
   /** What agents may propose changes to: the skills the board's settings and custom automations use, and their prompts. */
@@ -72,7 +63,7 @@ export interface SuggestionsService {
   get(id: string): Suggestion;
   /**
    * Applies an open suggestion if its target still has the text the agent read, else marks it stale (returned with
-   * that status, not thrown). A built-in skill is saved as the user's own global skill, and Settings switch to it.
+   * that status, not thrown). A built-in skill is saved as the user's own skill, and what named it switches to that.
    */
   accept(id: string, actor: string): Suggestion;
   reject(id: string, actor: string): Suggestion;
@@ -99,60 +90,42 @@ export function createSuggestionsService(
     projects: ProjectsService;
     customAutomations: CustomAutomationsService;
     notifications: NotificationsService;
-    /** The user's home folder: where global skills are found and built-in ones are saved. */
-    userHome: string;
-    /** False in the cloud, where no skill file is the user's: only automations' prompts can be changed there. */
-    skillFiles?: boolean;
+    skills: SkillsService;
   },
 ): SuggestionsService {
   const { repos } = core;
 
-  /** A change to anything but an automation's prompt is written as a skill file. */
-  const canSave = (target: EditableTarget): boolean => deps.skillFiles !== false || target.kind === "automation";
-
-  /** Every editable target, keyed, with where each is used. Read fresh each time: settings and files change. */
+  /** Every editable target, keyed, with where each is used. Read fresh each time: settings and skills change. */
   const targets = (): Map<string, EditablePrompt> => {
     const found = new Map<string, EditablePrompt>();
-    const add = (
-      target: EditableTarget,
-      title: string,
-      usedBy: string,
-      extra: { path?: string; inRepo?: boolean } = {},
-    ) => {
-      if (!canSave(target)) return;
+    const add = (target: EditableTarget, title: string, usedBy: string, builtin = false) => {
       const key = editableTargetKey(target);
       const known = found.get(key);
       if (known) {
         if (!known.usedBy.includes(usedBy)) known.usedBy.push(usedBy);
         return;
       }
-      found.set(key, {
-        key,
-        target,
-        title,
-        usedBy: [usedBy],
-        path: extra.path ?? null,
-        inRepo: extra.inRepo ?? false,
-        builtin: target.kind === "builtin",
-      });
+      found.set(key, { key, target, title, usedBy: [usedBy], builtin });
     };
-    const addSkillRef = (which: "review" | "plan", ref: PlanSkillRef, usedBy: string) => {
-      if (ref.source === "builtin") {
-        add({ kind: "builtin", skill: which }, BUILTINS[which].title, usedBy);
-        // Settings take any path over REST; only a skill file is something to rewrite.
-      } else if (basename(ref.path) === "SKILL.md") {
-        add({ kind: "skill", path: ref.path }, `Skill ${ref.name}`, usedBy, {
-          path: ref.path,
-          inRepo: ref.source === "project",
-        });
-      }
+    /** A skill the board holds, by the name a setting or an automation gives; one it doesn't hold is a machine's own. */
+    const addSkill = (name: string, usedBy: string) => {
+      const skill = deps.skills.find(name);
+      if (!skill) return;
+      const builtin = skill.source === "builtin";
+      add(
+        { kind: "skill", name: skill.name },
+        `${builtin ? "Built-in skill" : "Skill"} ${skill.name}`,
+        usedBy,
+        builtin,
+      );
     };
+    const addSkillRef = (which: "review" | "plan", ref: PlanSkillRef, usedBy: string) =>
+      addSkill(which === "review" ? reviewSkillName(ref) : planSkillName(ref), usedBy);
 
     const settings = deps.settings.get();
     addSkillRef("review", settings.reviewSkill, "Review skill (board)");
     addSkillRef("plan", settings.planSkill, "Planning skill (board)");
-    const projects = deps.projects.list();
-    for (const project of projects) {
+    for (const project of deps.projects.list()) {
       if (project.reviewSkill) addSkillRef("review", project.reviewSkill, `Review skill of project ${project.title}`);
       if (project.planSkill) addSkillRef("plan", project.planSkill, `Planning skill of project ${project.title}`);
     }
@@ -160,19 +133,7 @@ export function createSuggestionsService(
       if (custom.action.kind !== "agent") continue;
       const usedBy = `Custom automation ${custom.name}`;
       add({ kind: "automation", automationId: custom.id }, `Prompt of custom automation ${custom.name}`, usedBy);
-      const skillName = custom.action.skill;
-      if (!skillName) continue;
-      // The skill is named, not located: look where the agent would find it, in the projects the automation covers.
-      const roots = projects.map((p) => p.workspaceRoot);
-      const skills = [null, ...roots].flatMap((workspaceRoot) =>
-        discoverSkills({ homeDir: deps.userHome, workspaceRoot }),
-      );
-      for (const skill of skills.filter((s) => s.name === skillName)) {
-        add({ kind: "skill", path: skill.path }, `Skill ${skill.name}`, `Skill of custom automation ${custom.name}`, {
-          path: skill.path,
-          inRepo: skill.source === "project",
-        });
-      }
+      if (custom.action.skill) addSkill(custom.action.skill, `Skill of custom automation ${custom.name}`);
     }
     return found;
   };
@@ -183,22 +144,22 @@ export function createSuggestionsService(
     return target;
   };
 
+  const skillOf = (name: string): BoardSkill => {
+    const skill = deps.skills.find(name);
+    if (!skill) throw new AppError("NOT_FOUND", `The board no longer has the skill ${name}`);
+    return skill;
+  };
+
   const textOf = (prompt: EditablePrompt): string => {
     const { target } = prompt;
     switch (target.kind) {
-      case "builtin":
-        return BUILTINS[target.skill].body;
       case "automation": {
         const custom = deps.customAutomations.get(target.automationId);
         if (custom.action.kind !== "agent") throw notFound("Editable prompt", prompt.key);
         return custom.action.prompt;
       }
       case "skill":
-        try {
-          return readFileSync(target.path, "utf8");
-        } catch {
-          throw new AppError("NOT_FOUND", `Can't read ${target.path}`);
-        }
+        return skillOf(target.name).body;
     }
   };
 
@@ -234,61 +195,64 @@ export function createSuggestionsService(
     return suggestion;
   };
 
-  /** Keeps the target's line endings, so a file with CRLF doesn't change on every line. */
+  /** Keeps the target's line endings, so a text with CRLF doesn't change on every line. */
   const sameLineEndings = (current: string, proposed: string): string =>
     current.includes("\r\n") && !proposed.includes("\r\n") ? proposed.replace(/\n/g, "\r\n") : proposed;
 
-  /** A free folder for a fork of a built-in skill: `<name>-custom`, then `-2`, `-3`… */
-  const forkFolder = (name: string): { name: string; dir: string } => {
+  /** A free name for the user's copy of a built-in skill: `<name>-custom`, then `-custom-2`, `-3`… */
+  const copyName = (name: string): string => {
     for (let n = 1; ; n++) {
-      const folder = n === 1 ? `${name}-custom` : `${name}-custom-${n}`;
-      const dir = join(deps.userHome, FORK_ROOT, folder);
-      if (!existsSync(dir)) return { name: folder, dir };
+      const candidate = n === 1 ? `${name}-custom` : `${name}-custom-${n}`;
+      if (!deps.skills.find(candidate)) return candidate;
     }
   };
 
-  /** Saves a built-in skill with the change as a global skill and points every setting that used the built-in at it. */
-  const fork = (which: "review" | "plan", body: string): string => {
-    const builtin = BUILTINS[which];
-    const { name, dir } = forkFolder(builtin.name);
-    const path = join(dir, "SKILL.md");
-    mkdirSync(dir, { recursive: true });
-    const text = `---\nname: ${name}\ndescription: ${builtin.description}\n---\n\n${body.trim()}\n`;
-    writeFileSync(path, text, { encoding: "utf8", flag: "wx" });
-    const ref = { source: "global" as const, name, path };
-    try {
-      core.write(() => {
-        const field = which === "review" ? "reviewSkill" : "planSkill";
-        if (deps.settings.get()[field].source === "builtin") deps.settings.update({ [field]: ref });
-        for (const project of deps.projects.list()) {
-          if (project[field]?.source === "builtin") deps.projects.update(project.id, { [field]: ref });
+  /**
+   * Keeps a changed built-in skill as the user's own (built-ins change with the app only), and points every setting
+   * and custom automation that named the built-in at it. One write: a step that fails leaves nothing behind.
+   */
+  const copyBuiltin = (builtin: BoardSkill, body: string): string =>
+    core.write(() => {
+      const name = deps.skills.add({ name: copyName(builtin.name), body }).name;
+      const ref = boardSkillRef(name);
+      const settings = deps.settings.get();
+      if (same(reviewSkillName(settings.reviewSkill), builtin.name)) deps.settings.update({ reviewSkill: ref });
+      if (same(planSkillName(settings.planSkill), builtin.name)) deps.settings.update({ planSkill: ref });
+      for (const project of deps.projects.list()) {
+        if (project.reviewSkill && same(reviewSkillName(project.reviewSkill), builtin.name)) {
+          deps.projects.update(project.id, { reviewSkill: ref });
         }
-      });
-    } catch (error) {
-      // Nothing points at it, so don't leave a skill the user never chose (and the next try would take `-2`).
-      rmSync(dir, { recursive: true, force: true });
-      throw error;
-    }
-    return path;
-  };
+        if (project.planSkill && same(planSkillName(project.planSkill), builtin.name)) {
+          deps.projects.update(project.id, { planSkill: ref });
+        }
+      }
+      for (const custom of deps.customAutomations.list()) {
+        if (custom.action.kind === "agent" && custom.action.skill && same(custom.action.skill, builtin.name)) {
+          deps.customAutomations.update(custom.id, { action: { ...custom.action, skill: name } });
+        }
+      }
+      return name;
+    });
 
   /** Writes the change to its target and says what it did. */
   const apply = (prompt: EditablePrompt, current: string, proposed: string): string => {
     const { target } = prompt;
     switch (target.kind) {
-      case "skill":
-        writeFileSync(target.path, sameLineEndings(current, proposed), "utf8");
-        return prompt.inRepo
-          ? `Wrote ${target.path}. It is in a project's repository: commit the change there.`
-          : `Wrote ${target.path}.`;
+      case "skill": {
+        const skill = skillOf(target.name);
+        if (skill.source === "builtin") {
+          const name = copyBuiltin(skill, proposed);
+          return `Saved as your own skill ${name}, and switched what used ${skill.name} to it.`;
+        }
+        deps.skills.update(skill.name, sameLineEndings(current, proposed));
+        return `Updated the skill ${skill.name}. Every machine gets the new text with its next skill sync.`;
+      }
       case "automation": {
         const custom = deps.customAutomations.get(target.automationId);
         if (custom.action.kind !== "agent") throw notFound("Editable prompt", prompt.key);
         deps.customAutomations.update(custom.id, { action: { ...custom.action, prompt: proposed.trim() } });
         return `Updated the prompt of custom automation ${custom.name}.`;
       }
-      case "builtin":
-        return `Saved as your own skill at ${fork(target.skill, proposed)} and switched Settings to it.`;
     }
   };
 
@@ -297,7 +261,10 @@ export function createSuggestionsService(
     // Line endings don't count: accepting keeps the target's, and the diff the user sees ignores them.
     const normal = (text: string) => text.replace(/\r\n/g, "\n").trim();
     if (normal(proposed) === normal(current)) return "The proposed text is the same as the current text";
-    if (prompt.target.kind !== "automation") return null;
+    if (prompt.target.kind === "skill") {
+      const body = SaveSkillInput.shape.body.safeParse(proposed);
+      return body.success ? null : `A skill's text: ${body.error.issues[0]?.message}`;
+    }
     const custom = deps.customAutomations.get(prompt.target.automationId);
     if (custom.action.kind !== "agent") return null;
     const next = proposed.trim();
@@ -317,12 +284,7 @@ export function createSuggestionsService(
         current = "missing";
       }
     }
-    return {
-      ...suggestion,
-      current,
-      inRepo: prompt?.inRepo ?? false,
-      builtin: suggestion.target.kind === "builtin",
-    };
+    return { ...suggestion, current, builtin: prompt?.builtin ?? false };
   };
 
   return {
@@ -390,8 +352,6 @@ export function createSuggestionsService(
 
     accept(id, actor) {
       const suggestion = open(id);
-      // One that came with a restored backup: it stays open rather than going stale.
-      if (!canSave(suggestion.target)) throw needsRunner("Saving a skill");
       let prompt: EditablePrompt;
       let current: string;
       try {

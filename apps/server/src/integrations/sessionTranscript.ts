@@ -36,7 +36,12 @@ export interface SessionTranscriptReader {
   /** The condensed transcript of one Claude Code session linked to the task, a page at a time. */
   read(
     taskId: string,
-    input: { session?: string | undefined; offset?: number | undefined },
+    input: {
+      session?: string | undefined;
+      offset?: number | undefined;
+      /** Only sessions that ran on this machine (by its id on the board), for a run held to one machine's. */
+      machineId?: string | undefined;
+    },
   ): Promise<SessionTranscript>;
 }
 
@@ -87,11 +92,21 @@ export function createSessionTranscriptReader(deps: {
   };
   return {
     readSession,
-    async read(taskId, { session, offset }) {
-      const task = deps.services().tasks.summary(taskId);
+    async read(taskId, { session, offset, machineId }) {
+      const services = deps.services();
+      const task = services.tasks.summary(taskId);
+      const ranThere = (l: SessionLink) =>
+        !machineId || (!!l.ref.machine && services.fleet.byInstance(l.ref.machine.id)?.id === machineId);
       const sessions = task.links.filter(
-        (l): l is SessionLink => l.kind === "agent_session" && l.ref.harness === "claude-code",
+        (l): l is SessionLink => l.kind === "agent_session" && l.ref.harness === "claude-code" && ranThere(l),
       );
+      if (machineId && sessions.length === 0) {
+        const name = services.fleet.list().find((m) => m.id === machineId)?.name ?? "this machine";
+        throw new AppError(
+          "NOT_FOUND",
+          `${taskLabel(task)} has no Claude Code session that ran on ${name}, and this run reads only those.`,
+        );
+      }
       if (sessions.length === 0) {
         const others = [
           ...(task.links.some((l) => l.kind === "t3_thread") ? ["T3 Code threads"] : []),

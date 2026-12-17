@@ -785,6 +785,30 @@ export function useUpdateSailEngine() {
   });
 }
 
+/**
+ * Lets machines suggest improvements to an automation (Improve automations' opt-in), or stops them. Written into the
+ * overview at once; the sail.changed it publishes refetches it.
+ */
+export function useSetImprove() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ automation, improve }: { automation: string; improve: boolean }) =>
+      api<void>(`/api/sail/improve/${encodeURIComponent(automation)}`, { method: "PUT", body: { improve } }),
+    onSuccess: (_, { automation, improve }) =>
+      queryClient.setQueryData<SailOverview>(queryKeys.sail, (current) =>
+        current
+          ? { ...current, automations: current.automations.map((a) => (a.key === automation ? { ...a, improve } : a)) }
+          : current,
+      ),
+    onError: (error) =>
+      toastManager.add({
+        type: "error",
+        title: "Couldn't change whether machines suggest improvements",
+        description: error instanceof Error ? error.message : String(error),
+      }),
+  });
+}
+
 /** Pause Sail, and back. Runs already going finish; the board's sail status arrives over /events. */
 export function useSetSailPaused() {
   const queryClient = useQueryClient();

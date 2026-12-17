@@ -82,7 +82,7 @@ export function createTestHarness(
     /** Where T3 Code's runtime file is looked for: a temp folder, so a test decides whether T3 is running. */
     t3Home?: string;
     sessionDirs?: SessionDirs;
-    /** The user's home folder, where global skills are found and built-in ones are forked to. */
+    /** The user's home folder, where global skills are found. */
     userHome?: string;
     harnessHomes?: Config["harnessHomes"];
     worktreesDir?: string;

@@ -4,6 +4,7 @@ import {
   ResumeAutoPauseInput,
   ListSailRunsQuery,
   SAIL_ORCHESTRATE,
+  SetImproveInput,
   SetOrchestrateMachineInput,
   UpdateSailEngineInput,
   UpdateSailLimitsInput,
@@ -44,6 +45,14 @@ export function registerSailRoutes(app: Hono, { services, integrations, config }
   app.put(
     "/api/sail/fleet/:id/limits",
     handle(async (c) => c.json(sail.setMachineLimits(idParam(c), await parseBody(c, UpdateSailLimitsInput)))),
+  );
+  // Improve automations' opt-in, on each automation's page: whether machines suggest improvements to it.
+  app.put(
+    "/api/sail/improve/:automation",
+    handle(async (c) => {
+      sail.setImprove(automationParam(c), (await parseBody(c, SetImproveInput)).improve);
+      return c.body(null, 204);
+    }),
   );
   app.post(
     "/api/sail/pause",

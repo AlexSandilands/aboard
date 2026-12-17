@@ -2,6 +2,7 @@ import {
   FIX_GAVE_UP_KEY_PREFIX,
   MAIN_HOLD_KEY_PREFIX,
   SAIL_FIX_PRS,
+  SAIL_IMPROVE,
   SAIL_MERGE_EPIC_PRS,
   type SailEngineSettings,
   type SailModeRow,
@@ -14,7 +15,10 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { improveAutomations } from "../sail/automations/improveAutomations.ts";
 import { orchestrate } from "../sail/automations/orchestrate.ts";
+import { SAIL_IMPROVE_KEY } from "../services/sailKeys.ts";
+import { EXPORTED_SETTINGS } from "../services/settings.ts";
 import { defineAutomation } from "../sail/types.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -119,6 +123,31 @@ describe("Sail REST routes", () => {
     ]) {
       expect((await h.request("/api/sail/engine", { method: "PATCH", json })).status).toBe(400);
     }
+  });
+
+  it("lets machines suggest improvements to an agent automation only when switched on, kept in backups", async () => {
+    const asker = defineAutomation({ ...archive, key: "asker", title: "Asker", needsAgent: true });
+    const h = await asOwnerBrowser(
+      createTestHarness({ integrations: { automations: [archive, asker, improveAutomations] } }),
+    );
+    const improveOf = async () =>
+      Object.fromEntries(
+        ((await (await h.request("/api/sail")).json()) as SailOverview).automations.map((a) => [a.key, a.improve]),
+      );
+    // Off until switched on; none for what starts no agent, or for Improve itself.
+    expect(await improveOf()).toEqual({ archive: null, asker: false, [SAIL_IMPROVE]: null });
+    const put = (key: string, improve: boolean) =>
+      h.request(`/api/sail/improve/${key}`, { method: "PUT", json: { improve } });
+    expect((await put("asker", true)).status).toBe(204);
+    expect(h.events.at(-1)?.type).toBe("sail.changed");
+    expect(await improveOf()).toMatchObject({ asker: true });
+    expect(h.services.sail.improveOptIns()).toEqual(["asker"]);
+    expect(EXPORTED_SETTINGS.has(SAIL_IMPROVE_KEY)).toBe(true);
+    expect((await put("archive", true)).status).toBe(400);
+    expect((await put(SAIL_IMPROVE, true)).status).toBe(400);
+    expect((await put("nope", true)).status).toBe(404);
+    expect((await put("asker", false)).status).toBe(204);
+    expect(h.services.sail.improveOptIns()).toEqual([]);
   });
 
   it("pauses and resumes, publishing sail.changed, and the board snapshot carries it", async () => {
