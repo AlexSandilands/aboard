@@ -339,11 +339,14 @@ function SessionHistoryPart({ machine }: { machine: Machine }) {
           Share session history
         </label>
       </div>
-      <Hint>Other machines&apos; agents and the board can read {machine.name}&apos;s agent sessions.</Hint>
-      {machine.machineSharesSessions === false && (
+      {machine.machineSharesSessions === false ? (
         <Hint>
-          Off on {machine.name} itself. Only its owner can turn it on there:{" "}
-          <code className="font-mono text-xs">{shareSessionsCommand(true)}</code>
+          Off on {machine.name} itself, so nothing reads its agent sessions from here. Only its owner can turn it on
+          there: <code className="font-mono text-xs">{shareSessionsCommand(true)}</code>
+        </Hint>
+      ) : (
+        <Hint>
+          While it&apos;s on, other machines&apos; agents and the board can read {machine.name}&apos;s agent sessions.
         </Hint>
       )}
     </Part>

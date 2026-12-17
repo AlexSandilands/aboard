@@ -1947,6 +1947,10 @@ on. Cortex refuses before asking while that last status says off. A status is re
 after the owner turns it on again Cortex still refuses; the machine refuses on its own as soon as the owner turns it
 off.
 
+The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), nothing more. Work the board
+runs on the machine still reads its sessions there, with neither switch asked: an Improve run's agent and the activity
+report read the machine's own session files, and the token counts in Usage come from them too.
+
 #### Images
 
 A task's pasted images are Cortex's. An agent on the machine gets them by asking: `get_task` names each

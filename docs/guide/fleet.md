@@ -270,7 +270,8 @@ its panel says where it is: **On devbox**.
   a task went. To keep a machine's sessions to itself, switch off **Share session history** on its card. Whoever
   owns the machine can also keep them there whatever the board says: `aboard-server share-sessions off` on the machine
   (`on` shares them again, and with no argument it says how both switches are). Nothing on the board can turn that
-  one back on, and its card then says it is off on the machine.
+  one back on, and its card then says it is off on the machine. Either switch stops transcripts being read from
+  elsewhere; work the board runs on the machine (an Improve run, the activity report) still reads its sessions there.
 - **New Claude Code, Codex or Antigravity sessions** from the hand-off menu start on the machine, in `tmux`, so they
   keep going with no terminal open; attach to them on the machine. They need `tmux` and the CLI installed there. The
   hand-off menu shows a session that can't open there greyed, with what's missing and a link to the machine's card.
