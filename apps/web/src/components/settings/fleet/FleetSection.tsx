@@ -3,6 +3,7 @@ import {
   MACHINE_NOTE_MAX,
   MachineTrust,
   SERVER_LAUNCHER_NAME,
+  shareSessionsCommand,
   type Machine,
   type FleetResponse,
 } from "@repo/contracts";
@@ -318,7 +319,8 @@ function NotePart({ machine }: { machine: Machine }) {
 
 /**
  * Share session history: whether the transcripts of the agent sessions that ran on the machine may be read from
- * elsewhere. The machine's for every board; it refuses too when it is off.
+ * elsewhere. Two switches, and either off refuses a read: this one, the board's, for every board; and the machine's own,
+ * which only its owner sets, on the machine (`share-sessions`). The board shows the machine's as it last reported it.
  */
 function SessionHistoryPart({ machine }: { machine: Machine }) {
   const save = useUpdateMachine();
@@ -338,6 +340,12 @@ function SessionHistoryPart({ machine }: { machine: Machine }) {
         </label>
       </div>
       <Hint>Other machines&apos; agents and the board can read {machine.name}&apos;s agent sessions.</Hint>
+      {machine.machineSharesSessions === false && (
+        <Hint>
+          Off on {machine.name} itself. Only its owner can turn it on there:{" "}
+          <code className="font-mono text-xs">{shareSessionsCommand(true)}</code>
+        </Hint>
+      )}
     </Part>
   );
 }

@@ -17,6 +17,7 @@ import {
   FLEET_SETTINGS_PATH,
   FLEET_T3_PATH,
   FLEET_TRANSCRIPT_PATH,
+  keptOnMachine,
   notSharingSessions,
   SessionsNotShared,
   FLEET_PROVIDERS_PATH,
@@ -233,7 +234,7 @@ export type JobEnding =
 export function createRemoteWork(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "request" | "can"> &
-    Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts">>;
+    Partial<Pick<FleetIntegration, "check" | "comingUp" | "checkouts" | "machineSharesSessions">>;
   /** Puts an image's file on disk where it is only in the bucket (a cloud server). */
   bringImage?: (id: string) => Promise<void>;
   runGit: RunGit;
@@ -1061,9 +1062,13 @@ export function createRemoteWork(deps: {
           ),
         );
       }
-      // Checked here first; the machine's copy mirrors this one and catches a read this check missed.
+      // Both switches are checked here first: the board's, and the machine's own as it last reported it. The machine
+      // checks both again (its own at every ask), so a read these miss, or one its owner switched off since, is refused.
       if (!services().fleet.sharesSessions(machine.id)) {
         return Promise.reject(new AppError("CONFLICT", notSharingSessions(name)));
+      }
+      if (deps.fleet.machineSharesSessions?.(machine.id) === false) {
+        return Promise.reject(new AppError("CONFLICT", keptOnMachine(name)));
       }
       return (async () => {
         let res: Response;
@@ -1086,9 +1091,13 @@ export function createRemoteWork(deps: {
               .json()
               .catch(() => null),
           );
-          // Its own copy of the switch is off: said with the name this board knows it by.
-          if (SessionsNotShared.safeParse(body.data?.error.details).success) {
-            throw new AppError("CONFLICT", notSharingSessions(name));
+          // One of its switches is off: said with the name this board knows it by.
+          const refused = SessionsNotShared.safeParse(body.data?.error.details).data;
+          if (refused) {
+            throw new AppError(
+              "CONFLICT",
+              refused.sessions === "kept-on-machine" ? keptOnMachine(name) : notSharingSessions(name),
+            );
           }
           throw new AppError(
             res.status === 404 ? "NOT_FOUND" : "CONFLICT",

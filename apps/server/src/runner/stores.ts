@@ -16,6 +16,7 @@ import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { MachinePairing } from "../integrations/fleet/outward.ts";
 import { ASK_WITHIN_MS, type CortexLink } from "../integrations/fleet/cortexLink.ts";
+import { createSessionSharingFile } from "../integrations/fleet/sessionSharing.ts";
 import type { RunnerScope } from "./types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
 import { callNames, fromBrowser, toolCallOf } from "../http/toolCall.ts";
@@ -121,6 +122,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   let closed = false;
 
   const all = (): Store[] => [firstStore, ...stores.values()];
+  // In the runner's data dir, which every store's config shares; a board's store has only its own files in its folder.
+  const sessionSharing = createSessionSharingFile(config.homeDir, log);
   const workInFlight = () => all().reduce((sum, store) => sum + store.ctx.integrations.runnerHost.workInFlight(), 0);
   const scopeOf = (boardId: string | null): RunnerScope => ({
     boardId,
@@ -133,6 +136,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         seen: store.ctx.integrations.runnerHost.seenAgents,
       })),
     dropStore: (deleted) => drop(deleted),
+    sessionSharing,
     cortex: () => {
       const outward = first.outward;
       const cortex = outward?.cortex();

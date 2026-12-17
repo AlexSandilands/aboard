@@ -46,6 +46,7 @@ import {
   MachineJobQuery,
   MachineSettingsInput,
   MachineTranscriptRequest,
+  keptOnMachine,
   notSharingSessions,
   type SessionsNotShared,
   UpdateMachineRequest,
@@ -165,6 +166,11 @@ export function registerFleetApiRoutes(
   );
 
   const { logins, readiness, updater, folders } = integrations.runnerHost;
+  /**
+   * The machine's own Share session history switch, read from its file at every ask so the owner's change applies at
+   * once. A store with no runner around it is a test's: it has no file, so it is on, as a machine without one is.
+   */
+  const machineSharesSessions = (): boolean => runner?.sessionSharing.read() ?? true;
   /** Each of the board's projects here with a repository, and the folder the user chose for it (ADR 0019). */
   const checkouts = (): MachineCheckout[] =>
     services.workingCopies.checkouts().map(({ boardId, title, checkout }) => ({
@@ -206,6 +212,7 @@ export function registerFleetApiRoutes(
         sudo: ready?.sudo ?? null,
         timeZone: localTimeZone(),
         checkouts: checkouts(),
+        sharesSessions: machineSharesSessions(),
       } satisfies MachineStatusInput);
     }),
   );
@@ -432,6 +439,7 @@ export function registerFleetApiRoutes(
       );
       work.applySettings(settings, cliPaths);
       readiness.setConfiguredProviders(configuredProviders);
+      // Only this store's copy of Cortex's switch: the machine's own is a file its owner writes, which nothing sent here can.
       if (shareSessions !== undefined) copies.setSessionsShared(shareSessions);
       if (revision !== undefined) copies.setSettingsRevision(revision);
       logInfo(console, "fleet", `took the board's settings${revision === undefined ? "" : ` (revision ${revision})`}`);
@@ -439,17 +447,23 @@ export function registerFleetApiRoutes(
     }),
   );
   // A session that ran here, read where its files are. Found under the harness's own folder by its id, never by a
-  // path the request names. Refused here too while this machine's copy of Share session history is off. That copy is
-  // what Cortex last sent and holds across a restart, so the machine still refuses a read Cortex's own check missed.
-  // It mirrors Cortex's choice: whoever runs Cortex sets it, so it doesn't keep the sessions from them
-  // (fleet.md#sessions-usage-and-transcripts).
+  // path the request names (fleet.md#sessions-usage-and-transcripts). Refused while either Share session history is off:
+  // - the machine's own, which its owner sets here with `share-sessions` and nothing Cortex sends can change, so it keeps
+  //   the sessions even from whoever runs Cortex;
+  // - this store's copy of Cortex's, what Cortex last sent, held across a restart: it refuses a read Cortex's own check
+  //   missed, but whoever runs Cortex sets it.
   app.post(
     FLEET_TRANSCRIPT_PATH,
     handle(async (c) => {
       const { sessionId, cwd, offset } = await parseBody(c, MachineTranscriptRequest);
+      const machineName = services.settings.get().machineName;
+      if (!machineSharesSessions()) {
+        const details: SessionsNotShared = { sessions: "kept-on-machine" };
+        throw new AppError("CONFLICT", keptOnMachine(machineName), details);
+      }
       if (!copies.sessionsShared()) {
         const details: SessionsNotShared = { sessions: "not-shared" };
-        throw new AppError("CONFLICT", notSharingSessions(services.settings.get().machineName), details);
+        throw new AppError("CONFLICT", notSharingSessions(machineName), details);
       }
       return c.json(await integrations.readSessionTranscript({ sessionId, cwd }, offset));
     }),
