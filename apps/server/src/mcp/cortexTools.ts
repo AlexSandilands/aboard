@@ -26,7 +26,8 @@ export const CORTEX_INSTRUCTIONS =
   "is one made through the runner inside the board on their own computer. Each other machine has a trust level the " +
   'user sets: on Ask, the default, its agents\' tasks say "Approval: needed" until the user turns Sail on for one, moves ' +
   "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes; on " +
-  "Trusted they are approved and land in Backlog, and only the user moves them to Planned; on Full trust they are " +
+  "Trusted they are approved and land in Backlog, but nothing starts on one until the user moves it to Planned or " +
+  "starts it, which only they can do; on Full trust they are " +
   "approved and land where they would. Never turn Sail on for a task unless the user told you to. Create " +
   'tasks freely, and pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
   "title, description, plan, project or machine by anyone but the user (or the machine whose trust approved it) " +

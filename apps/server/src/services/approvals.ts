@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
+  awaitsGo,
   isGated,
   notStartedYet,
   RUN_HERE,
@@ -101,6 +102,9 @@ export function approveMachineReplaced(repos: Repos, gone: string): void {
  */
 export const isUncovered = ({ approval }: TaskRecord): boolean => !approval || (approval.drifted && !approval.begun);
 
+/** Whether nothing may start on the task yet: the owner hasn't approved it, or hasn't given a Trusted machine's the go. */
+const isHeldBack = (task: TaskRecord): boolean => isUncovered(task) || awaitsGo(task.approval);
+
 /**
  * `TaskGate.version`: what a yes to the task would approve now. The steps' notes are in it too. They are where progress
  * is written, so a change to them cancels no approval, but nobody should say yes to notes they haven't seen.
@@ -110,7 +114,8 @@ export function versionOf(
   task: TaskRecord,
   phases: ReadonlyArray<{ title: string; steps: ReadonlyArray<{ title: string; notes: string | null }> }>,
 ): string | null {
-  if (!isUncovered(task)) return null;
+  // A Trusted machine's task has one too: the owner's move into Planned sends it back, as their go.
+  if (!isHeldBack(task)) return null;
   const plan = phases.map((phase) => [phase.title, phase.steps.map((s) => [s.title, s.notes ?? ""])]);
   const text = [task.title, task.description ?? "", task.planContext ?? "", plan, task.projectId];
   // Apart, so that picking a machine while reading a task doesn't take over a text changed meanwhile (approvingFrom).
@@ -144,11 +149,14 @@ export interface ApprovalsService {
   start(taskId: string, opts: { seen?: string | undefined; machineId?: string }): void;
   /** Throws NEEDS_APPROVAL on a cloud board for anyone but the owner, who alone moves a held task to another machine. */
   assertMayReassign(taskId: string): void;
-  /** Throws NEEDS_APPROVAL for a task the owner hasn't approved, whatever its status. Changes nothing. */
+  /**
+   * Throws NEEDS_APPROVAL for a task the owner hasn't approved, or a Trusted machine's they haven't given the go,
+   * whatever its status. Changes nothing.
+   */
   assertApproved(taskId: string): void;
   /**
    * The owner, signed in, turned Sail on for the task or moved it to Planned, inside the write that did, having seen
-   * `seen`: that approves it (ADR 0046). Nothing happens for anyone else, for a task that is approved, or for one that
+   * `seen`: that approves it (ADR 0046), and gives a Trusted machine's task its go. Nothing happens for anyone else, for a task that is approved, or for one that
    * changed since they saw it, which keeps waiting. Returns whether it approved.
    */
   ownerFlagged(taskId: string, how: "sail" | "planned", seen: string | undefined): boolean;
@@ -188,6 +196,13 @@ export function createApprovalsService(
       `${taskLabel(task)} needs approval: nothing starts on it until the user has read it and approved it, by turning ` +
         "Sail on for it, moving it to Planned or starting it on the board, or by telling their connector. Don't start " +
         "it another way.",
+    );
+
+  const waitsForGo = (task: TaskRecord): AppError =>
+    new AppError(
+      "NEEDS_APPROVAL",
+      `${taskLabel(task)} came from ${task.approval?.by?.name ?? "a Trusted machine"}, which is Trusted: nothing starts ` +
+        "on it until the user moves it to Planned or starts it, on the board. Don't start it another way.",
     );
 
   const ownersOnly = (what: string): AppError =>
@@ -338,7 +353,7 @@ export function createApprovalsService(
       if (inCloud && isOwner()) {
         // A follow-up on a finished task is a start as well. An epic, a manual task and an archived one have nothing
         // to approve, and no machine takes them.
-        if (task.kind === "epic" || task.manual || task.archivedAt !== null || !isUncovered(task)) return;
+        if (task.kind === "epic" || task.manual || task.archivedAt !== null || !isHeldBack(task)) return;
         assertSeen(task, seen);
         record(task, "start");
         return;
@@ -362,13 +377,17 @@ export function createApprovalsService(
     assertApproved(taskId) {
       if (!on()) return;
       const task = taskOf(taskId);
-      if (task.kind !== "epic" && isUncovered(task)) throw refusal(task);
+      if (task.kind === "epic") return;
+      if (isUncovered(task)) throw refusal(task);
+      if (awaitsGo(task.approval)) throw waitsForGo(task);
     },
 
     ownerFlagged(taskId, how, seen) {
       if (!inCloud || !on() || !isOwner() || seen === undefined) return false;
       const task = taskOf(taskId);
-      if (!isGated(task) || !isUncovered(task)) return false;
+      // A Trusted machine's task gets its go from the move into Planned, or Sail turned on once it is there.
+      const go = awaitsGo(task.approval) && (how === "planned" || task.status === "planned");
+      if (!isGated(task) || !(isUncovered(task) || go)) return false;
       if (seen !== deps.detail(task.id).gate?.version) return false;
       record(task, how);
       return true;

@@ -458,7 +458,8 @@ Each machine's row in **Settings → Integrations → Fleet** has a **Trust** se
 
 - **Ask**, the default: they wait for your approval, as above.
 - **Trusted**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
-  flagged for Sail; no agent can move it there, the machine's own or another's.
+  flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, and nothing starts
+  on it before then even if an agent moves it on to In progress or Review.
 - **Full trust**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
   when you told it to. You are asked before you give a machine full trust.
 

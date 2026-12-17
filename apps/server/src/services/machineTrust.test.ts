@@ -193,7 +193,7 @@ describe("what a machine's agents make", () => {
   });
 
   it("from a Trusted machine waits in Backlog for the owner to move it to Planned", async () => {
-    const { services, trust, make, asMachine } = await cloud();
+    const { services, trust, make, asMachine, gate } = await cloud();
     const engine = addMachine(services);
     trust(engine.id, "trusted");
     const task = make(engine.id, { status: "planned", sail: true });
@@ -201,8 +201,39 @@ describe("what a machine's agents make", () => {
     expect(() => asMachine(engine.id, () => services.tasks.move(task.id, { status: "planned" }, "agent"))).toThrow(
       "is Trusted: the user moves its tasks to Planned",
     );
-    asOwner(() => services.tasks.move(task.id, { status: "planned" }, "user"));
+    asOwner(() => services.tasks.move(task.id, { status: "planned", approving: gate(task.id).version! }, "user"));
     expect(notStartable(services.tasks.summary(task.id))).toBeNull();
+  });
+
+  it("from a Trusted machine starts nothing until the owner's go, whatever its status", async () => {
+    const { services, trust, make, asMachine, gate } = await cloud();
+    const engine = addMachine(services);
+    trust(engine.id, "trusted");
+    const task = make(engine.id, { sail: true });
+    // Its agent may take it past Planned, to In progress or Review with a PR: that is no go.
+    asMachine(engine.id, () => services.tasks.move(task.id, { status: "review" }, "agent"));
+    expect(gate(task.id)).toMatchObject({ needed: false, approval: { how: "trusted" } });
+    expect(isUnapproved(services.tasks.summary(task.id))).toBe(true);
+    expect(() => services.approvals.assertApproved(task.id)).toThrow(
+      "nothing starts on it until the user moves it to Planned or starts it",
+    );
+    // Turning Sail on outside Planned isn't the go either.
+    asOwner(() => services.tasks.update(task.id, { sail: true, approving: gate(task.id).version! }, "user"));
+    expect(isUnapproved(services.tasks.summary(task.id))).toBe(true);
+    // The owner's move into Planned, having seen it as it is, is.
+    asOwner(() => services.tasks.move(task.id, { status: "planned", approving: gate(task.id).version! }, "user"));
+    expect(gate(task.id)).toMatchObject({ approval: { how: "planned" }, version: null });
+    expect(notStartable(services.tasks.summary(task.id))).toBeNull();
+
+    // So is the owner starting it.
+    const started = make(engine.id);
+    asOwner(() => services.approvals.start(started.id, { seen: gate(started.id).version! }));
+    expect(gate(started.id).approval).toMatchObject({ how: "start" });
+    expect(isUnapproved(services.tasks.summary(started.id))).toBe(false);
+
+    // A Full trust machine's needs no go.
+    trust(engine.id, "full");
+    expect(isUnapproved(services.tasks.summary(make(engine.id).id))).toBe(false);
   });
 
   it("from a Trusted machine is moved to Planned by the owner only, not by another machine's agent", async () => {

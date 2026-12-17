@@ -85,7 +85,8 @@ export const TaskGate = z.object({
   needed: z.boolean(),
   /**
    * Names what a yes would approve, as it is now: `<the text, the plan and the project>.<the machine>`. It goes back
-   * with the yes, so one given to a text that has changed since is refused. Null for a task that is approved.
+   * with the yes, so one given to a text that has changed since is refused. Null for a task that is approved, and set
+   * for one a Trusted machine's trust approved that waits for the owner's go (`awaitsGo`).
    */
   version: z.string().nullable(),
 });
@@ -127,11 +128,19 @@ export const isGated = (task: {
 export const notStartedYet = (status: TaskStatus): boolean => status === "backlog" || status === "planned";
 
 /**
- * Whether no agent may be started on the task, whatever its status: the owner hasn't approved what it says. Always false
- * on a board without the gate, and for an epic, which has none.
+ * Whether no agent may be started on the task, whatever its status: the owner hasn't approved what it says, or it came
+ * from a Trusted machine and the owner hasn't given the go yet (`awaitsGo`). Always false on a board without the gate,
+ * and for an epic, which has none.
  */
 export const isUnapproved = (task: { gate?: TaskGate | null | undefined }): boolean =>
   task.gate != null && (task.gate.approval === null || task.gate.version !== null);
+
+/**
+ * Whether the approval is a Trusted machine's, which counts only once the owner gives the go (ADR 0046): moving the task
+ * to Planned or starting it. Until then the task shows as approved, but nothing starts on it, whatever its status.
+ */
+export const awaitsGo = (approval: Pick<TaskApproval, "how" | "trust"> | null | undefined): boolean =>
+  approval?.how === "trusted" && approval.trust?.level === "trusted";
 
 /** Whether the task shows as waiting for the owner's approval. Always false on a board without the gate. */
 export const needsApproval = (task: { gate?: TaskGate | null | undefined }): boolean => task.gate?.needed === true;

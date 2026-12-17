@@ -1,5 +1,6 @@
 import type { UsageService } from "./usage.ts";
 import {
+  awaitsGo,
   taskLabel,
   deriveEpicRollup,
   deriveEpicStatus,
@@ -1069,10 +1070,10 @@ export function createTasksService(
         }
         // A Trusted machine's approval leaves the go to the user: nobody else sends its task towards Sail.
         const approval = current.approval;
-        if (intoPlanned && approval?.how === "trusted" && approval.trust?.level === "trusted" && !actsAsOwner()) {
+        if (intoPlanned && awaitsGo(approval) && !actsAsOwner()) {
           throw new AppError(
             "VALIDATION",
-            `${taskLabel(current)} came from ${approval.by?.name ?? "a Trusted machine"}, which is Trusted: the user ` +
+            `${taskLabel(current)} came from ${approval?.by?.name ?? "a Trusted machine"}, which is Trusted: the user ` +
               "moves it to Planned themselves, on the board, and approving it again doesn't change that. Leave it where " +
               "it is; if the user asked you to move it, tell them to drag it to Planned on the board.",
           );

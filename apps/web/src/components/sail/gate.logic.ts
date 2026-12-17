@@ -1,4 +1,4 @@
-import { approvalText, originText, type TaskGate, type TaskStatus, type TaskSummary } from "@repo/contracts";
+import { approvalText, awaitsGo, originText, type TaskGate, type TaskStatus, type TaskSummary } from "@repo/contracts";
 
 /**
  * Where a task stands at the approval gate (docs/features/cortex.md#approval), for its Sail
@@ -42,5 +42,9 @@ export function gateNotice(
   if (!gate.approval) return null;
   // A task approved as the owner made it says where it came from in the approval itself.
   const added = gate.origin && gate.approval.how !== "own" ? `Added by ${originText(gate.origin)}. ` : "";
-  return { needed: false, text: `${added}Approved ${approvalText(gate.approval)}`, at: gate.approval.at };
+  // A Trusted machine's task is approved, but the owner's move into Planned is its go.
+  const go = awaitsGo(gate.approval)
+    ? ". Nothing starts on it until you move it to Planned or start a thread from the hand-off menu."
+    : "";
+  return { needed: false, text: `${added}Approved ${approvalText(gate.approval)}${go}`, at: gate.approval.at };
 }
