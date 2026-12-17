@@ -1,5 +1,14 @@
 import { boardSkillFile, BRAND, brandEnv, SKILLS_SYNC_OPERATION, type SyncedSkill } from "@repo/contracts";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -43,6 +52,28 @@ function setup() {
 }
 
 describe("skills.sync on a machine", () => {
+  // A Mac's or Windows' disk reads `Deploy/` and `deploy/` as one folder. Linux's can't, so a link stands in for it:
+  // the folder the board wrote as `Deploy` is also there as `deploy`. Those disks are the real thing, and a link needs
+  // rights on Windows, so this runs where the stand-in is needed.
+  it.skipIf(process.platform === "win32" || process.platform === "darwin")(
+    "keeps a skill renamed by case alone, in one sync, on a disk that ignores case",
+    () => {
+      for (const text of ["Deploy it.", "Deploy it, now with checks."]) {
+        const { at, read, sync } = setup();
+        sync([skill("Deploy", "Deploy it.", { "ref/steps.md": "steps" })]);
+        renameSync(dirname(at("Deploy")), dirname(at("deploy")));
+        symlinkSync(dirname(at("deploy")), dirname(at("Deploy")));
+
+        const renamed = sync([skill("deploy", text)]);
+        expect(renamed.harnesses[0]).toMatchObject({ installed: ["deploy"], differs: [], removed: ["Deploy"] });
+        expect(read("deploy")).toBe(skill("deploy", text).body);
+        expect(existsSync(at("deploy", "ref/steps.md"))).toBe(false);
+        // The board keeps it as its own: the next sync of the same skill finds it as written.
+        expect(sync([skill("deploy", text)]).harnesses[0]).toMatchObject({ installed: ["deploy"], differs: [] });
+      }
+    },
+  );
+
   it("installs the skills it is sent, updates them, and takes away one no longer sent", () => {
     const { at, read, sync } = setup();
     const first = sync([skill(BRAND.id, "v1"), skill("triage", "Triage.", { "ref/notes.md": "notes" })]);

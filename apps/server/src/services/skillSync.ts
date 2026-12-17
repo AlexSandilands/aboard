@@ -220,6 +220,16 @@ export function createSkillSyncService(
           kept: [],
         };
         const wanted = listed ? skills : [];
+        const names = new Set(wanted.map((s) => s.name));
+        // Taken away before anything is placed: on a Mac's or Windows' disk `Deploy/` and `deploy/` are one folder, so
+        // a skill renamed by case alone would otherwise be placed and then deleted as the old name.
+        for (const [name, installed] of Object.entries(record)) {
+          if (names.has(name)) continue;
+          const outcome = takeAway(harness, name, installed);
+          if (outcome !== "gone") result[outcome].push(name);
+          // Either way the board gives it up: one kept is the user's now.
+          delete record[name];
+        }
         for (const skill of wanted) {
           try {
             result[place(harness, skill, record, forced.has(skill.name.toLowerCase()))].push(skill.name);
@@ -227,14 +237,6 @@ export function createSkillSyncService(
             console.warn(`[skills] couldn't install ${skill.name} for ${harness}: ${(error as Error).message}`);
             result.differs.push(skill.name);
           }
-        }
-        const names = new Set(wanted.map((s) => s.name));
-        for (const [name, installed] of Object.entries(record)) {
-          if (names.has(name)) continue;
-          const outcome = takeAway(harness, name, installed);
-          if (outcome !== "gone") result[outcome].push(name);
-          // Either way the board gives it up: one kept is the user's now.
-          delete record[name];
         }
         installs[harness] = record;
         if (listed || result.removed.length > 0 || result.kept.length > 0) results.push(result);

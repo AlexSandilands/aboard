@@ -565,7 +565,9 @@ card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 - A skill the board no longer sends (deleted, switched off there, or its agent app switched off) is taken away if
   the board wrote it and it is unchanged; a changed one is kept and becomes the user's. A folder that was there before
   the board's first copy (adopted, or written over with Overwrite) is only forgotten, never deleted (`adopted`). Other skill folders are never
-  touched, and one board's sync never takes away another's.
+  touched, and one board's sync never takes away another's. A sync takes away before it installs: on a Mac's or
+  Windows' disk `Deploy/` and `deploy/` are one folder, so a skill renamed by case alone would otherwise be installed
+  and then deleted as the old name.
 - The harness folder is the one the harness reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set, else
   `~/.claude`, `~/.copilot` or `~/.codex`; Antigravity's is always `~/.gemini/config` (`harnessHomesFrom`).
 
