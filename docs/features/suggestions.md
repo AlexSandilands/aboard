@@ -137,7 +137,10 @@ how it runs as an automation: [sail.md](sail.md#automations).
   another machine's or project's run, a custom automation or the user's own session is never touched. It rejects,
   oldest first, those for a kind of target the `targets` setting doesn't allow, those for the prompt of an automation
   that isn't one of the opted-in ones this machine ran (`improveTargetAllowed`; built-in automations have no editable
-  prompt, so their runs lead to skill suggestions), and those past the first `max`, each with an `outcome` saying why
+  prompt, so their runs lead to skill suggestions), those for a skill those automations don't run with
+  (`improveSkills`: a custom agent automation's skill, and the skill chosen in a built-in's settings, such as Start
+  planned's Implement skill; a built-in's own built-in skill isn't one, as accepting a change to it switches the
+  board's review and planning settings instead), and those past the first `max`, each with an `outcome` saying why
   (not a verdict of the user's). A rejected suggestion that had replaced the target's open one (`suggest` supersedes
   it) gives that one back, if nothing else is open for the target. Its `suggestion` notification has already been
   sent. The run's summary says how many it kept and dropped.

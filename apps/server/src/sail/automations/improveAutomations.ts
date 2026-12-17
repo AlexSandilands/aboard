@@ -101,8 +101,8 @@ export const improveMachineOf = (candidate: Pick<Candidate, "data">): string | n
   ImproveCandidateData.safeParse(candidate.data).data?.machineId ?? null;
 
 const TARGET_WORDS: Record<ImproveConfig["targets"], string> = {
-  all: "skills (targets whose key starts with skill:) and the prompts of the automations below (automation:)",
-  skills: "skills: targets whose key starts with skill:",
+  all: "the skills below (targets whose key starts with skill:) and the prompts of the automations below (automation:)",
+  skills: "the skills below: targets whose key starts with skill:",
   prompts: "the prompts of the automations below: targets whose key starts with automation:",
 };
 
@@ -129,6 +129,8 @@ export function improvePrompt(input: {
   machine: Pick<RunMachine, "name">;
   /** The opted-in automations this machine ran in the window, by title. */
   automations: readonly string[];
+  /** The skills they run with, by name (`improveSkills`): the only skills it may suggest changes to. */
+  skills?: readonly string[];
   config: Pick<ImproveConfig, "lookBackDays" | "maxSuggestions" | "targets">;
   skill: { name: string; text: string };
   handover: string | null;
@@ -138,6 +140,9 @@ export function improvePrompt(input: {
     `You are ${BRAND.name} Sail's Improve automation for the project "${project.title}", on the machine "${machine.name}". You run once a week, unattended: nobody is watching and you can't ask questions. Audit how agents did in this project's runs on ${machine.name} of the automations the user asked to have improved, and propose improvements to the prompts and skills they run with, following the skill "${input.skill.name}" below.`,
     [
       `- The automations: ${input.automations.join(", ")}. The user switched on "Let machines suggest improvements" for each; leave the others alone.`,
+      input.skills?.length
+        ? `- The skills they run with: ${input.skills.map((name) => `${name} (skill:${name})`).join(", ")}. Other skills are not theirs.`
+        : "- The skills they run with: none of the board's own, so no skill: target is yours this run.",
       `- The window is the last ${config.lookBackDays} days: call board_logbook with since "${config.lookBackDays}d" and projectId "${project.id}". It lists only the Sail runs on ${machine.name}, and get_session_transcript reads only sessions that ran there: other machines review their own.`,
       `- Propose at most ${config.maxSuggestions} changes. Fewer is fine, and none is fine. Suggestions past ${config.maxSuggestions} are dropped.`,
       `- You may suggest changes to ${TARGET_WORDS[config.targets]}. Other targets in list_editable_prompts are not yours this run, and suggestions to them are dropped.`,
@@ -152,20 +157,52 @@ export function improvePrompt(input: {
 
 /**
  * Whether a run may keep a suggestion for a target: one of the kinds `targets` allows, and for a prompt, one of an
- * automation in `automations` (opted-in custom automations' keys; built-in ones have no editable prompt).
+ * automation in `automations` (opted-in custom automations' keys; built-in ones have no editable prompt); for a skill,
+ * one in `skills`, the skills those automations run with (`improveSkills`).
  */
 export const improveTargetAllowed = (
   targets: ImproveConfig["targets"],
   automations: readonly string[],
+  skills: readonly string[],
   targetKey: string,
 ): boolean => {
   if (!targetAllowed(targets, targetKey)) return false;
-  if (!targetKey.startsWith("automation:")) return true;
+  if (!targetKey.startsWith("automation:")) {
+    return skills.some((name) => editableTargetKey({ kind: "skill", name }) === targetKey);
+  }
   return automations.some((key) => {
     const id = customAutomationId(key);
     return id !== null && editableTargetKey({ kind: "automation", automationId: id }) === targetKey;
   });
 };
+
+/**
+ * The skills these automations run with in the project, by name: a custom agent automation's, and the one chosen in a
+ * built-in's settings (Implement skill, a review skill). A built-in's own built-in skill isn't one: accepting a change
+ * to it switches the board's review and planning settings, not the automation's.
+ */
+export function improveSkills(services: Services, projectId: string, automations: readonly string[]): string[] {
+  const names = new Set<string>();
+  const byKey = new Map(services.sail.automations().map((a) => [a.key, a]));
+  for (const key of automations) {
+    const id = customAutomationId(key);
+    if (id !== null) {
+      try {
+        const custom = services.customAutomations.get(id);
+        if (custom.action.kind === "agent" && custom.action.skill) names.add(custom.action.skill);
+      } catch {
+        // Deleted since it ran: nothing of it to improve.
+      }
+      continue;
+    }
+    const automation = byKey.get(key);
+    if (!automation) continue;
+    const config = services.sail.resolve(automation, projectId).config as { skill?: unknown } | null;
+    const chosen = ReviewSkillRef.safeParse(config?.skill);
+    if (chosen.success && chosen.data.source !== "builtin") names.add(chosen.data.name);
+  }
+  return [...names];
+}
 
 /**
  * Improve automations (#133): once a week, per project, Cortex sends an agent to each machine that ran an automation
@@ -314,13 +351,14 @@ export const improveAutomations = defineAutomation({
       .automations()
       .filter((a) => ran.has(a.key))
       .map((a) => a.title);
+    const skills = improveSkills(services, project.id, [...ran]);
     const runActor = improveRunActor(run.id);
     // Held to its limits however it ends: a run that writes six suggestions and then runs out of budget is the one
     // most likely to have gone wrong, and its suggestions are still open.
     const holdToLimits = () =>
       services.suggestions.limitRun(
         runActor,
-        { max: config.maxSuggestions, allowed: (key) => improveTargetAllowed(config.targets, [...ran], key) },
+        { max: config.maxSuggestions, allowed: (key) => improveTargetAllowed(config.targets, [...ran], skills, key) },
         actor,
       );
     let result;
@@ -332,6 +370,7 @@ export const improveAutomations = defineAutomation({
           project,
           machine,
           automations: titles,
+          skills,
           config,
           skill,
           handover: services.sail.lastHandover(SAIL_IMPROVE, project.id, machine.id),
