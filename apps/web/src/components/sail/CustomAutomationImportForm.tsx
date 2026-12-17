@@ -1,6 +1,6 @@
 import { actionScripts, type AutomationBundle, customAllowedTools, type AutomationExample } from "@repo/contracts";
-import { BotIcon, FileUpIcon, TriangleAlertIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { FileUpIcon, TriangleAlertIcon } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 import { EditorFooter, EditorHeader, EditorPanel, EditorTitle } from "~/components/settings/EditorFrame";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -8,15 +8,8 @@ import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { toastManager } from "~/components/ui/toast";
-import {
-  useAutomationDraft,
-  useCustomAutomations,
-  useDismissAutomationDraft,
-  useImportCustomAutomation,
-  useTurnOnCustomAutomation,
-} from "~/state/customAutomations";
+import { useImportCustomAutomation, useTurnOnCustomAutomation } from "~/state/customAutomations";
 import { useBoard, useSettings } from "~/state/queries";
-import { AutomationChangeReview } from "./AutomationChangeReview";
 import { formFromBundle, formSentence } from "./builder.logic";
 import { CustomAutomationEditorForm } from "./CustomAutomationEditorForm";
 import {
@@ -58,23 +51,19 @@ function Code({ children, tall }: { children: string; tall?: boolean }) {
 }
 
 /**
- * The builder's review step for an automation someone else wrote: a shared file, or an agent's draft
- * (docs/features/sail.md#drafts). Read everything it would run (it runs on this machine), fill in its inputs and
- * tool slots, choose projects, then Import it (in Preview or on), or Edit first in the builder. Nothing is saved until
- * then. A draft that replaces one of the user's automations opens the before/after review instead.
+ * The builder's review step for an automation someone else wrote, in a shared file. Read everything it would run (it
+ * runs on this machine), fill in its inputs and tool slots, choose projects, then Import it (in Preview or on), or Edit
+ * first in the builder. Nothing is saved until then.
  */
 export function CustomAutomationImportForm({
   examples,
   initial,
-  draftId,
   onDone,
   onCancel,
 }: {
   examples?: readonly AutomationExample[];
   /** A bundle to open with (a recipe from the Add gallery), read like a file; the user can still load another. */
   initial?: AutomationBundle | undefined;
-  /** An agent's draft to open; importing it deletes it. */
-  draftId?: string | undefined;
   /** Called with the new automation's id. */
   onDone: (id: string) => void;
   onCancel: () => void;
@@ -85,21 +74,13 @@ export function CustomAutomationImportForm({
   const fileInput = useRef<HTMLInputElement>(null);
   const board = useBoard().data;
   const importing = useImportCustomAutomation();
-  const agentDraft = useAutomationDraft(draftId);
-  const dismissing = useDismissAutomationDraft();
-  // The draft shown, until another file or example replaces it.
-  const [fromDraft, setFromDraft] = useState<string | null>(null);
-  const opened = useRef<string | null>(null);
   const projects = (board?.projects.filter((p) => p.archivedAt === null) ?? []).sort((a, b) =>
     a.position < b.position ? -1 : a.position > b.position ? 1 : 0,
   );
-  const customs = useCustomAutomations();
   const turnOn = useTurnOnCustomAutomation();
   const [mode, setMode] = useState<"preview" | "on">("preview");
-  // "Edit first": the builder, opened on what this would import (or, for a change, on the automation it changes).
-  const [editing, setEditing] = useState<{ form: CustomForm; customId: string | null; confirmScript: boolean } | null>(
-    null,
-  );
+  // "Edit first": the builder, opened on what this would import.
+  const [editing, setEditing] = useState<{ form: CustomForm; confirmScript: boolean } | null>(null);
   const settings = useSettings().data;
   const boardVariables = settings?.automationVariables ?? [];
   const needs =
@@ -111,24 +92,11 @@ export function CustomAutomationImportForm({
         )
       : [];
 
-  const load = (next: AutomationBundle, draftFrom: string | null = null) => {
+  const load = (next: AutomationBundle) => {
     setBundle(next);
     setDraft(initialDraft(next));
     setError(null);
-    setFromDraft(draftFrom);
   };
-
-  // Once per draft: a refetch (another window's change) mustn't wipe what the user filled in.
-  const loaded = agentDraft.data;
-  useEffect(() => {
-    if (!loaded || opened.current === loaded.id) return;
-    opened.current = loaded.id;
-    setBundle(loaded.bundle);
-    setDraft(initialDraft(loaded.bundle));
-    setError(null);
-    setFromDraft(loaded.id);
-  }, [loaded]);
-  const shownDraft = fromDraft && loaded?.id === fromDraft ? loaded : null;
 
   const readFile = async (file: File) => {
     if (file.size > FILE_MAX_BYTES) {
@@ -140,7 +108,6 @@ export function CustomAutomationImportForm({
     else {
       setBundle(null);
       setDraft(null);
-      setFromDraft(null);
       setError(read.error);
     }
   };
@@ -150,7 +117,7 @@ export function CustomAutomationImportForm({
 
   const submit = () => {
     if (!bundle || !draft || problem || needsScriptConfirm(bundle, draft)) return;
-    importing.mutate(draftToRequest(bundle, draft, shownDraft?.id), {
+    importing.mutate(draftToRequest(bundle, draft), {
       onSuccess: ({ automation, skill }) => {
         if (skill?.renamed) {
           toastManager.add({
@@ -177,7 +144,7 @@ export function CustomAutomationImportForm({
         slots: Object.fromEntries(Object.entries(draft.slots).map(([name, text]) => [name, parseAllowedTools(text)])),
         projectIds: draftToRequest(bundle, draft).projectIds ?? [],
       });
-      setEditing({ form, customId: null, confirmScript: actionScripts(bundle.action).length > 0 });
+      setEditing({ form, confirmScript: actionScripts(bundle.action).length > 0 });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
@@ -186,17 +153,14 @@ export function CustomAutomationImportForm({
   if (editing) {
     return (
       <CustomAutomationEditorForm
-        customId={editing.customId}
+        customId={null}
         initial={editing.form}
         startStep={2}
-        draftId={shownDraft?.id}
         confirmScript={editing.confirmScript}
-        title={editing.customId ? "Edit the change first" : "Edit before importing"}
+        title="Edit before importing"
         notice={
           <p className="text-sm text-muted-foreground">
-            {editing.customId
-              ? "The change is filled in. Saving changes the automation in place and removes the draft."
-              : `Saving makes it as you leave it${shownDraft ? " and removes the draft" : ""}.`}
+            Saving makes it as you leave it.
             {bundle?.skill
               ? ` The skill it carries (${bundle.skill.name}) isn't saved this way: import it as it is to save the skill.`
               : ""}
@@ -206,45 +170,6 @@ export function CustomAutomationImportForm({
         onCancel={() => setEditing(null)}
       />
     );
-  }
-
-  const target = shownDraft?.replaces ? customs.data?.find((c) => c.id === shownDraft.replaces) : undefined;
-  if (shownDraft?.replaces) {
-    if (target) {
-      return (
-        <AutomationChangeReview
-          draft={shownDraft}
-          current={target}
-          onDone={onDone}
-          onCancel={onCancel}
-          onEditFirst={(form, confirmScript) => setEditing({ form, customId: target.id, confirmScript })}
-        />
-      );
-    }
-    if (customs.data) {
-      return (
-        <>
-          <EditorHeader>
-            <EditorTitle>Review a change</EditorTitle>
-          </EditorHeader>
-          <p role="alert" className="px-3 text-sm text-muted-foreground sm:px-4">
-            The automation this draft changes was deleted, so there is nothing to apply it to.
-          </p>
-          <EditorFooter>
-            <Button variant="ghost" onClick={onCancel}>
-              Back
-            </Button>
-            <Button
-              variant="outline"
-              disabled={dismissing.isPending}
-              onClick={() => dismissing.mutate(shownDraft.id, { onSuccess: onCancel })}
-            >
-              Dismiss draft
-            </Button>
-          </EditorFooter>
-        </>
-      );
-    }
   }
 
   // What it does in one sentence, read like the builder's last step; a file that can't make a form shows none.
@@ -268,12 +193,10 @@ export function CustomAutomationImportForm({
   return (
     <>
       <EditorHeader>
-        <EditorTitle>{shownDraft ? "Review the draft" : "Import an automation"}</EditorTitle>
+        <EditorTitle>Import an automation</EditorTitle>
         <p className="text-sm text-muted-foreground">
-          {shownDraft
-            ? "Read what it would run before you import it: fill in its inputs and the tools it needs, and choose where it applies."
-            : "Pick a file someone shared. You read what it would run, fill in its inputs and the tools it needs, and choose where it applies."}{" "}
-          It comes in in Preview, recording what it would do, unless you choose On.
+          Pick a file someone shared. You read what it would run, fill in its inputs and the tools it needs, and choose
+          where it applies. It comes in in Preview, recording what it would do, unless you choose On.
         </p>
       </EditorHeader>
       <EditorPanel className="space-y-4">
@@ -304,27 +227,6 @@ export function CustomAutomationImportForm({
           <p role="alert" className="text-xs text-destructive-foreground">
             {error}
           </p>
-        ) : null}
-        {draftId && agentDraft.isError ? (
-          <p role="alert" className="text-xs text-destructive-foreground">
-            {agentDraft.error.message}
-          </p>
-        ) : draftId && agentDraft.isPending ? (
-          <p className="text-xs text-muted-foreground">Loading the draft...</p>
-        ) : null}
-        {shownDraft ? (
-          <Alert variant="info">
-            <BotIcon />
-            <AlertTitle>Drafted by an agent ({shownDraft.createdBy})</AlertTitle>
-            <AlertDescription>
-              {shownDraft.note ? <p className="whitespace-pre-wrap">{shownDraft.note}</p> : null}
-              <p>
-                An agent can only draft an automation: nothing is saved until you import it, and then it only records
-                what it would do (in Preview) until you turn it on. Read it as carefully as a file from someone else. It
-                is kept until {shownDraft.expiresAt.slice(0, 10)}.
-              </p>
-            </AlertDescription>
-          </Alert>
         ) : null}
 
         {bundle && draft && action ? (
@@ -539,15 +441,6 @@ export function CustomAutomationImportForm({
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        {shownDraft ? (
-          <Button
-            variant="outline"
-            disabled={dismissing.isPending}
-            onClick={() => dismissing.mutate(shownDraft.id, { onSuccess: onCancel })}
-          >
-            Dismiss draft
-          </Button>
-        ) : null}
         {bundle && draft ? (
           <Button variant="outline" onClick={editFirst}>
             Edit first

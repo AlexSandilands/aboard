@@ -112,7 +112,7 @@ previews every automation at once.
 - **Elsewhere.** The merge gate counts Review PRs in Preview (or under Preview everything) as on, so a merge still
   waits for its review: that review doesn't come until it is turned on, which holds merges back rather than letting a
   PR through unreviewed. A Recurring section in Preview says no task is made.
-- **New automations save in Preview.** Creating, importing or importing a draft writes a board row in Preview
+- **New automations save in Preview.** Creating or importing one writes a board row in Preview
   (`customAutomations` insert), with `last_on_mode` Preview.
 - **The last on-mode.** `sail_settings.last_on_mode` (migration 043, which also widens the mode CHECK) keeps the
   last of On or Preview a scope was set to, through Off and Inherit; the row stays while it holds one. Such a row, at
@@ -1607,7 +1607,7 @@ those projects: each keeps the state it had (its own row, or the board's), the b
 out and their epics' rows go to Inherit. An `epicId` filter becomes that epic's own row at the state the epic had (off
 when its project was off or left out), every other row of the automation goes to Inherit, and Tasks in epics turns off.
 Rows keep their config and last on-mode. Since Tasks in epics replaced the epic filter, it counts as where it runs: an
-agent's change (`replaces`, `applyDraft` and `proposedDefinition`) and a `PATCH` whose filters leave it out keep the
+agent's change (`replaces` and `proposedDefinition`) and a `PATCH` whose filters leave it out keep the
 automation's own. Details for a
 command ("Which command?") or a script ("The script") has a small amber **Runs as you** pill by its heading
 (`RunsAsYouBadge` in `ScriptWarning.tsx`) instead of an alert: its card opens on hover, on click or tap, and on
@@ -1616,7 +1616,7 @@ as the user, with their logins, can do anything they can in the project's folder
 from anyone who can comment; and, since the server runs nothing itself, that it runs on the machine the work is on,
 in that machine's own clone, as the user its runner runs as (`OnMachinesNote`); a command's adds the Windows advice (let the program read the variable itself, since
 PowerShell doesn't escape quotes and npm and pnpm hand arguments to cmd.exe). Code someone else wrote keeps the full
-`ScriptWarning`: the import page, an agent's draft or change, and the script confirmation.
+`ScriptWarning`: the import page, what an agent proposes, and the script confirmation.
 Each row of
 `sail_custom` (name, `trigger_json`, `filters_json`, `action_json`, `armed_at`) is a catalogue entry
 `custom:<id>`, built by `customAutomation` (`sail/custom.ts`). The service's catalogue is a function
@@ -2028,9 +2028,7 @@ Agents can't switch a custom automation on, but they can write one for the user 
 and nothing runs until the owner says yes (`services/automationRequests.ts`). The whole of it is in
 [Cortex](cortex.md#automations-agents-write).
 
-The older kind of draft, kept for the user to import from a file-like preview, is still in the code (`sail_drafts`, migrations 037
-and 044; `customAutomations.draft` and `applyDraft`; `/api/sail/drafts`; the import page's `?draft=` and
-`AutomationChangeReview`), but no tool makes one now: only the sandbox's seed data does.
+The older kind of draft, a file kept for the user to import, is gone: migration 101 dropped its table (`sail_drafts`).
 
 ### Runners
 
@@ -3117,8 +3115,8 @@ task panel's Sail section) is in [board-layout.md](board-layout.md#sail-on-the-b
   - **Needs you** (`sail.automations.needs-you`, hidden when empty), from `overview.needsYou` (`SailNeed`,
     built by the service's `overview()`): failed runs whose flag still stands on their task (one per task, the latest;
     **Retry** when `canRetryRun`, **Dismiss**), other people's PRs Review PRs found clean that only the user can
-    approve (kind `pr_approval`, oldest first, **Open PR**), drafts agents wrote (**Review** opens the import page,
-    **Dismiss**), and automations that can't run as set up, their `blocked` or `needs` (**Fix** picks the built-in, or opens a
+    approve (kind `pr_approval`, oldest first, **Open PR**), automations and changes agents proposed (kind
+    `automation_request`, **Review** opens its review page, **Dismiss** a change, **Delete** a new one), and automations that can't run as set up, their `blocked` or `needs` (**Fix** picks the built-in, or opens a
     custom one's editor).
   - **The list and detail** (`AutomationsSplit`), the Providers page's `SplitCard`. Every automation is listed once,
     under its `group` heading (`AUTOMATION_GROUPS`: Ship work, Pull requests, Upkeep, then Yours for custom
@@ -3240,7 +3238,7 @@ The prompts name the `aboard-automations` skill and `draft_automation`. A custom
 definition (as a shared-file bundle, cut at 6,000 characters), and the agent drafts a replacement for the user to
 review; a built-in's tells the agent it can't change settings and should say which to change. A fix prompt carries the
 run's summary, error, exit code and the last lines of its output, and `retry_sail_run` when the run was on a
-task. They all say a draft isn't active until the user imports it. A session in a CLI harness isn't offered: those
+task. They all say what the agent writes isn't active until the user says yes to it on the board. A session in a CLI harness isn't offered: those
 launchers are task- and planning-specific.
 
 - **Runs** (`/settings/sail/runs/$automation`): the [run history](#run-history) of every automation (`all`) or

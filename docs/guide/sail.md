@@ -105,7 +105,7 @@ An automation in Preview has an amber **Preview** badge in the list. Its page sa
 week, with **See them** (its runs) and **Turn on**. Turning it on doesn't go back over what Preview saw: it acts on what
 happens from then. A project or an epic can be in Preview on its own too, from its Sail pill or settings.
 
-Automations you make, import or accept from an agent's draft start in Preview. The switch in the list remembers the
+Automations you make or import start in Preview. The switch in the list remembers the
 mode an automation was last on in, so switching it off and on again brings back Preview or On; one that has never run
 comes back in Preview.
 

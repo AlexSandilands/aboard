@@ -7,8 +7,8 @@ import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 // The "Ask an agent" hand-offs on Settings → Sail: a prompt to paste into the user's own agent, or to start a
 // T3 Code thread with. There is no chat box: the agent already has the board's MCP tools, so each prompt points it at
 // the skill and the one tool that fits, and holds it to what it can do. An agent can't switch an automation on or
-// change Sail's settings; `draft_automation` only saves what the user then reads and turns on: a draft to import at home,
-// an automation that is off in the cloud.
+// change Sail's settings; `draft_automation` only saves what the user then reads and turns on: an automation that is
+// off, or a change kept beside one.
 
 const SKILL = `${BRAND.id}-automations`;
 const OUTPUT_TAIL_CHARS = 1500;

@@ -878,6 +878,26 @@ describe("migrations", () => {
     db.close();
   });
 
+  it("drops the drafts agents wrote and keeps the custom automations (101)", () => {
+    dir = mkdtempSync(join(tmpdir(), "board-db-"));
+    const path = join(dir, "board.db");
+    const old = openDatabase(path, { migrateTo: "100_no_passed_session_requests.sql" });
+    const at = "2026-12-01T09:00:00.000Z";
+    old.exec(`
+      INSERT INTO sail_drafts (id, bundle_json, note, created_by, created_at, expires_at)
+        VALUES ('d1', '{}', '', 'claude-code', '${at}', '${at}');
+      INSERT INTO sail_custom (id, name, trigger_json, action_json, armed_at, created_at, updated_at)
+        VALUES ('c1', 'Ping', '{}', '{}', '${at}', '${at}', '${at}');
+    `);
+    old.close();
+
+    const db = openDatabase(path);
+    const column = (sql: string) => (db.prepare(sql).all() as Array<Record<string, unknown>>).map((r) => r.v);
+    expect(column("SELECT name AS v FROM sqlite_master WHERE tbl_name = 'sail_drafts'")).toEqual([]);
+    expect(column("SELECT id AS v FROM sail_custom")).toEqual(["c1"]);
+    db.close();
+  });
+
   describe("the provider for the user's own MCP servers (067)", () => {
     const after = (providers: string | null): DatabaseSync => {
       dir = mkdtempSync(join(tmpdir(), "board-db-"));
