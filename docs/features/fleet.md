@@ -1426,14 +1426,16 @@ there when it comes back. It is filled from:
 
 - each report (`projectFolders.report` from `reached()` in `integrations/fleet/index.ts`): rows the report no longer
   lists are dropped, the rest updated, and nothing written unless something changed or the row is ten minutes old;
-- a set-up or a clone from the board (`machineProjects.set` and `startClone`, `projectFolders.chosen`), at once;
+- a set-up or a clone from the board (`machineProjects.set` and `startClone`, `projectFolders.chosen`), at once, with
+  `seen_at` empty until the machine's next report lists it;
 - a project keyed by a folder on a machine: its key (`projects.machine_id`, `machine_folder`, which stay: they are the
   folder as agents name it and its unique index) is also that machine's row, written whenever the key changes
   (`keepKeyFolder` in `services/projects.ts`) and never dropped by a report. 097 copied the existing keys in.
 
 `machineProjects.state` and `view` read the live report first and the map when there is none; `view` then says when
 (`seenAt`). A machine's rows go with it (`ON DELETE CASCADE`) and move with its replacement (`NAMES_A_MACHINE`); a
-project's go with it, and stay behind on a [project move](project-moves.md) (the new project is set up afresh). The map
+project's go with it, and stay behind on a [project move](project-moves.md) (the new project is set up afresh; a
+folder project's key is written as its machine's row on the other board, `loadInto`). The map
 is in no backup, as the machines say it again ([Backup](backup.md)).
 
 | State        | Means                                                                                       |
