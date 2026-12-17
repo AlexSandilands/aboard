@@ -801,7 +801,7 @@ describe("migrations", () => {
     db.close();
   });
 
-  it("drops the digest, its switches, runs, usage, inbox items and model choice, and keeps the rest (090)", () => {
+  it("drops the digest, its switches, runs, usage, inbox items and model choice, and keeps the rest (092)", () => {
     dir = mkdtempSync(join(tmpdir(), "board-db-"));
     const path = join(dir, "board.db");
     const old = openDatabase(path, { migrateTo: "089_machine_reports.sql" });

@@ -30,7 +30,7 @@ import {
 } from "@repo/contracts";
 import type { Db } from "./database.ts";
 
-/** The digest automation's key, which the migrations before 090 (090_no_digest.sql drops it) still move. */
+/** The digest automation's key, which the migrations before 092 (092_no_digest.sql drops it) still move. */
 const OLD_DIGEST = "digest";
 
 /**
