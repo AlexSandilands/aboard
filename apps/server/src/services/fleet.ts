@@ -88,7 +88,10 @@ export interface FleetService {
 /** Where Share session history is kept: the server's list of machines, as it is the machine's for every board. */
 export interface SessionSharing {
   of(machineId: string): boolean;
+  /** Throws CONFLICT when the machine can't be switched (`settable`). */
   set(machineId: string, on: boolean): void;
+  /** Whether `set` will take the machine once its row is written, so an update can refuse before it writes anything. */
+  settable(machineId: string): boolean;
 }
 
 /** A board with no server around it (a test of one board) keeps it in memory. */
@@ -96,6 +99,7 @@ function sharingInMemory(): SessionSharing {
   const off = new Set<string>();
   return {
     of: (machineId) => !off.has(machineId),
+    settable: () => true,
     set(machineId, on) {
       if (on) off.delete(machineId);
       else off.add(machineId);
@@ -207,6 +211,13 @@ export function createFleetService(
     },
 
     update(id, input) {
+      // Refused before the write, so a rename sent with it isn't saved under an error.
+      if (input.shareSessions !== undefined && !sharing.settable(id)) {
+        throw new AppError(
+          "CONFLICT",
+          "This machine isn't on the server's list of machines, so Share session history can't be changed for it",
+        );
+      }
       const updated = core.write(() => {
         const machine = get(id);
         if (input.prefix !== undefined && input.prefix !== machine.prefix) {

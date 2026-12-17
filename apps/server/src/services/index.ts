@@ -174,7 +174,7 @@ export interface ServiceDeps {
     /** The server's machines, which work for every board here (ADR 0038). */
     machines?: Pick<
       SharedMachines,
-      "changedOn" | "ready" | "limitsOf" | "setTotals" | "sharesSessions" | "setSharesSessions"
+      "changedOn" | "ready" | "limitsOf" | "setTotals" | "sharesSessions" | "setSharesSessions" | "canShareSessions"
     >;
     /** Moves of projects between the boards here: where a task that went is now (ADR 0040). */
     projectMoves?: () => Pick<ProjectMoves, "whereIs">;
@@ -420,6 +420,7 @@ export function createServices(deps: ServiceDeps): Services {
       ? {
           of: (machineId) => sharedMachines.sharesSessions(machineId),
           set: (machineId, on) => sharedMachines.setSharesSessions(machineId, on),
+          settable: (machineId) => sharedMachines.canShareSessions(machineId),
         }
       : undefined,
   );

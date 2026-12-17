@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { MachineRoute } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { createCore } from "./core.ts";
+import { createFleetService } from "./fleet.ts";
 
 const routes: MachineRoute[] = [{ kind: "socket" as const, deviceId: "device-1" }];
 
@@ -17,6 +20,30 @@ const codeOf = (fn: () => unknown): string | null => {
 };
 
 describe("fleet", () => {
+  it("refuses Share session history for a machine the server can't switch before saving anything else sent with it", () => {
+    const h = createTestHarness();
+    const core = createCore({
+      db: h.db,
+      bus: h.bus,
+      repos: createRepos(h.db),
+      t3Status: () => h.integrations.t3Status(),
+    });
+    const fleet = createFleetService(core, {
+      of: () => true,
+      settable: () => false,
+      set: () => {
+        throw new AppError("CONFLICT", "not on the list");
+      },
+    });
+    const engine = fleet.add({ instanceId: randomUUID(), name: "engine", routes });
+    expect(() => fleet.update(engine.id, { name: "renamed", shareSessions: false })).toThrow(
+      "isn't on the server's list of machines",
+    );
+    expect(fleet.get(engine.id).name).toBe("engine");
+    // Without it, the rename goes through.
+    expect(fleet.update(engine.id, { name: "renamed" }).name).toBe("renamed");
+  });
+
   it("adds a machine with a prefix suggested from its name, unique among machines", () => {
     const { services } = createTestHarness();
     const engine = services.fleet.add({ instanceId: randomUUID(), name: "engine", routes });

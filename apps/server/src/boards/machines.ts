@@ -88,6 +88,11 @@ export interface SharedMachines {
    * isn't on the list.
    */
   setSharesSessions(machineId: string, on: boolean): void;
+  /**
+   * Whether `setSharesSessions` will take the machine once its board has written its row: it is on the list, or the
+   * list is in use, where that write puts it on.
+   */
+  canShareSessions(machineId: string): boolean;
 }
 
 export interface SharedMachinesDeps {
@@ -369,6 +374,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     },
 
     sharesSessions: (machineId) => repo.sharesSessions(machineId),
+    canShareSessions: (machineId) => shared.ready() || repo.get(machineId) !== undefined,
     setSharesSessions(machineId, on) {
       // Not on the list (a second board's row for a machine that works for the first): saying nothing would leave it
       // sharing while the switch answered as if it had changed.
