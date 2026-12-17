@@ -91,6 +91,8 @@ describe("machine descriptor", () => {
         "activityReports",
         "baseMergeChecks",
         "imports",
+        "fsBrowse",
+        "projectIcons",
         "checkouts",
         "t3Projects",
       ],

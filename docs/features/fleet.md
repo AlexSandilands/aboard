@@ -1410,15 +1410,33 @@ Each of the board's projects has one folder on each machine, which the user choo
 with no repository is a folder on one machine instead ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)):
 Cortex sends that folder with the project to its machine only (`CopiedProject.folder`), which adopts it
 (`workingCopies.folderProject`), and no other machine is set up for it. The runner records each folder in its mapping
-of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth; Cortex keeps
-what the runner last reported in memory, from `checkouts` in `/fleet/status`, beside `pushes`, so it is in no backup.
+of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
+reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
+
+**The board's map** (`project_folders`, migration 097; `services/projectFolders.ts`) holds what Cortex last knew of each
+project's folder on each machine: the path as the machine reports it (with `~`), the repository, `ready` or `missing`,
+and when it was last said (`seen_at`). It is what placement and the web read while a machine isn't heard from, so a
+project set up on a machine that is offline still shows its folder, "as engine last said", and a task still goes
+there when it comes back. It is filled from:
+
+- each report (`projectFolders.report` from `reached()` in `integrations/fleet/index.ts`): rows the report no longer
+  lists are dropped, the rest updated, and nothing written unless something changed or the row is ten minutes old;
+- a set-up or a clone from the board (`machineProjects.set` and `startClone`, `projectFolders.chosen`), at once;
+- a project keyed by a folder on a machine: its key (`projects.machine_id`, `machine_folder`, which stay: they are the
+  folder as agents name it and its unique index) is also that machine's row, written whenever the key changes
+  (`keepKeyFolder` in `services/projects.ts`) and never dropped by a report. 097 copied the existing keys in.
+
+`machineProjects.state` and `view` read the live report first and the map when there is none; `view` then says when
+(`seenAt`). A machine's rows go with it (`ON DELETE CASCADE`) and move with its replacement (`NAMES_A_MACHINE`); a
+project's go with it, and stay behind on a [project move](project-moves.md) (the new project is set up afresh). The map
+is in no backup, as the machines say it again ([Backup](backup.md)).
 
 | State        | Means                                                                                       |
 | ------------ | ------------------------------------------------------------------------------------------- |
 | `ready`      | The folder the user chose is there                                                          |
 | `missing`    | It was chosen and isn't there any more                                                      |
 | `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019            |
-| `unknown`    | Cortex's only: not heard from the machine since it started, or a runner without `checkouts` |
+| `unknown`    | Cortex's only: no report from the machine nor row in the map, or a runner without `checkouts` |
 
 **Setting one up** (`integrations/fleet/projects.ts` on Cortex, `projectFolders.ts` on the runner):
 
@@ -1439,6 +1457,20 @@ what the runner last reported in memory, from `checkouts` in `/fleet/status`, be
   projects on the machine already push over (`pushes`) first.
 - Cortex sends what it calls the machine (`machineName`) with a set-up, so the runner's sentences name it as the user
   does.
+
+**Picking the folder.** Cortex has no disk of the user's, so its folder pickers ask the machine: the web picks a
+machine first (`MachinePicker`: this computer in the desktop app, offline machines disabled with "Offline since …"),
+then browses it (`FolderBrowser` in `components/machines/`, over `GET /api/fleet/:id/fs/browse?path=`, the owner's at
+a browser), which is the task-less operation `fs.browse` (scope `machine`, capability `fsBrowse`, 15 seconds): the
+folders only, no files, of `path` (from the home folder when relative or absent, `~` expanded), hidden ones left out, in name order. The
+Set up dialog, a project's Folder row (machine and folder for a project keyed by one) and the palette's "add a folder
+as a project" all use it; what is chosen goes to the map as above.
+
+**Its images** for the icon picker are the operation `project.icons` (scope `project`, capability `projectIcons`, 30
+seconds; `GET /api/projects/:id/icon-candidates?machine=`, the owner's at a browser): the candidates
+`projectIcons.ts` finds in the project's folder there, each with its bytes as a data URL, at most 512 KiB each, 4 MiB
+and 40 in all. The picker picks a machine first (one where the project is set up and there), then the image, which it
+resizes and saves inline with the project, so the icon shows with every machine offline.
 
 **Forgetting one** (`machineProjects.forget`, `DELETE /fleet/projects/:id?machineName=`): when the board no longer has
 a project, because it was deleted or moved to another board of the server ([Project moves](project-moves.md#machines)),
@@ -1710,7 +1742,9 @@ commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the 
 - **Where it runs.** `{scope: "machine"}` runs in the home folder of the user the runner runs as. `{scope:
 "project", projectId}` (the board's id) runs in the project's folder on the machine
   ([projects on a machine](#projects-on-a-machine)); a project it has no folder for is refused with a CONFLICT saying
-  so.
+  so. For a project keyed by a folder on that machine, the target carries the project with its folder
+  (`folderTarget`), so a machine that hasn't run one of its tasks yet makes its copy there first, as carried work
+  does.
 - **Which machine.** When nobody named one, Cortex picks with `operationMachine` (`integrations/fleet/operationMachine.ts`):
   [Any machine](#any-machine)'s rules plus the operation's need (`tasklessJobs` and any capability of its own, a
   checkout for a project scope, a signed-in agent for one that runs an agent), with the machine that holds the task or
@@ -1749,6 +1783,8 @@ commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the 
   machine's own CLI with Cortex's prompt ([issue-import.md](issue-import.md#on-a-machine)). A ticket system can name
   the machine; the `MachinePicker` takes it with `anyLabel` ("Any connected machine" as null), which keeps a choice
   whose machine is offline.
+- **Folders and images** for the pickers on Cortex: `fs.browse` and `project.icons`
+  (`integrations/fleet/folderOperations.ts`, [projects on a machine](#projects-on-a-machine)).
 - **Refusals.** Cortex refuses a machine without `tasklessJobs` (an older runner: "update it first") and one that
   hasn't answered yet, before sending anything. What the runner refuses (an operation its version doesn't know,
   arguments it can't take, a project it hasn't got) comes back as an AppError with the runner's code and sentence.
@@ -2333,7 +2369,9 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/stopTask.ts`                                                  | Stopping what works on a task on this computer                                                                                                     |
 | `apps/server/src/integrations/fleet/freshness.ts`                                           | Whether a machine's log has been read since a wake                                                                                                 |
 | `apps/server/src/integrations/fleet/checkouts.ts`, `projectFolders.ts`                      | On a runner: the board's projects' folders, checking a folder for a checkout, clone targets, suggestions                                           |
-| `apps/server/src/integrations/fleet/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones                                                                                         |
+| `apps/server/src/integrations/fleet/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones, browsing a machine's folders, a project's images                                       |
+| `apps/server/src/services/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
+| `apps/server/src/integrations/fleet/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
 | `packages/contracts/src/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
 | `packages/contracts/src/projectChecks.ts`                                                   | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the view                                                     |
 | `apps/server/src/integrations/projectChecklist.ts`                                          | Cortex's side of a checklist proposal: the machine, the prompt, reading the rows                                                                   |

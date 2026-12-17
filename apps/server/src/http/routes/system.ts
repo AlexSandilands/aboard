@@ -15,7 +15,6 @@ import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import { manualFix } from "../../sail/automations/fixPrs.ts";
-import { browseDirectory } from "../../fs.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
 
 /** Board snapshot, links, settings, integrations and the folder picker. */
@@ -198,13 +197,5 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
   app.post(
     "/api/integrations/t3/connect",
     handle(async (c) => c.json(await integrations.connectT3((await parseBody(c, ConnectT3Input)).value))),
-  );
-
-  app.get(
-    "/api/fs/browse",
-    handle((c) => {
-      const { path } = parseQuery(c, z.object({ path: z.string().optional() }));
-      return c.json(browseDirectory(path));
-    }),
   );
 }

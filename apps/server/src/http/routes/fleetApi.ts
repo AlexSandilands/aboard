@@ -113,6 +113,8 @@ export const CAPABILITIES: MachineCapability[] = [
   "activityReports",
   "baseMergeChecks",
   "imports",
+  "fsBrowse",
+  "projectIcons",
 ];
 
 /**

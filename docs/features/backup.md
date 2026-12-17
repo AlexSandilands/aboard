@@ -78,6 +78,10 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   tasks, or was still to be told to give one up, gets a lost hold for it, so the next hand-back pass tells it to stop
   and push, as when a task is taken back. A task the backup lacks is gone, as if deleted, and nothing is sent for it. The counters are in the dump, so the highest number each machine's prefix reached
   (`machine_task_number:<prefix>`, from older data: machines no longer number tasks) survives a restore.
+- **Each project's folder on each machine** (`project_folders`, [Fleet](fleet.md#projects-on-a-machine)) is what the
+  machines last reported, so it stays out: they report it again. Restoring the whole board from Settings drops the rows
+  of projects the backup doesn't bring back and writes each restored folder project's key as its machine's row
+  (`restoreBoardLive`).
 - **Which machine does the board's work without a task** ([Cortex](cortex.md#work-without-a-task)): the machine
   picked for Orchestrate in a project (`sail_machines`) and the machine each piece of work is with now (`sail_work`).
   A machine gets a new id on each server it is connected to, so in a new database a pick would name nothing; restoring

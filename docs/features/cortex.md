@@ -690,7 +690,6 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts but of a session on a connected machine, plan limits, agent apps and their models, and T3 Code but for a task's thread on a connected machine |
 | Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill |
-| A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread` and `message_task_thread`, before their own checks, which would blame T3 Code or the task |
 
 Some of it is allowed in part (`PARTLY`). A task's CLI session starts, and opens again, on the machine that holds the
@@ -1037,7 +1036,9 @@ machine it is on and the folder there: `Project.onMachine` (`{machineId, folder}
 `machine_folder` and `machine_folder_key` (migration `085`). The folder has a column of its own, not `workspace_root`,
 which stays null in Cortex, as code reads it as a folder on this computer. One machine has one project for a folder:
 a unique index on the machine and the folder's key (`normalizeWorkspaceKey`). A project has a repository or a folder on
-a machine, never both; General has neither.
+a machine, never both; General has neither. The key is also the project's row on that machine in the board's map of
+folders (`project_folders`, [Projects on a machine](fleet.md#projects-on-a-machine)), kept in step whenever it changes,
+so its Folder row and placement read it as they read any project's folder there.
 
 - **Naming it.** Only a call an agent's machine [passes on](fleet.md) names it by `workspacePath`. Its runner sends the
   folder: a linked worktree's main checkout, a repository's root, or the folder itself (`passEveryCallOn.projectOf`),
@@ -1062,7 +1063,10 @@ a machine, never both; General has neither.
 - **A removed machine** leaves its projects, with nothing running for them: Sail says `MACHINE_REMOVED`, and the
   project's settings show **Machine removed**.
 - **Settings › Projects › General › Folder** shows the machine and the folder, and **Change** points the project at a
-  folder on that machine or another. A project with neither key, as a move can leave one, gets **Choose**. **Run on**
+  folder on that machine or another: a machine first (`MachinePicker`), then the folder, typed or found with
+  **Browse…**, which lists that machine's folders (`fs.browse`). A project with neither key, as a move can leave one,
+  gets **Choose**. The palette's folder mode (typing a path) picks the machine the same way and makes a project of
+  the folder there. **Run on**
   shows its machine only, others disabled with the reason.
 - **Giving it a repository** in the Repository row keys it by the repository from then on (the folder is dropped).
   Until then a folder that gains an `origin` still files into its project: when no project has that repository, the

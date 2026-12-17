@@ -66,6 +66,9 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   // again from the start (stats.md#commits), and these go with the project's row here.
   machine_commits: "stays",
   activity_watermarks: "stays",
+  // Where the project is on each machine, as they last said: each machine reports it to the other board once it has
+  // the project there (fleet.md#projects-on-a-machine).
+  project_folders: "stays",
   // Moves through a git backup: what this board's folder in the repository says, read by other machines.
   task_transfers: "stays",
   applied_transfers: "stays",

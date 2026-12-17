@@ -2,6 +2,12 @@ import {
   ApiErrorBody,
   CLONE_PROJECT_OPERATION,
   FLEET_PROJECTS_PATH,
+  FS_BROWSE_OPERATION,
+  FsBrowseOperationResult,
+  PROJECT_ICONS_OPERATION,
+  ProjectIconsResult,
+  type FsBrowseResult,
+  type ProjectIconCandidates,
   MachineCheckoutCheck,
   MachineProjectsResponse,
   fleetProjectPath,
@@ -23,8 +29,9 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { messageOf, type Logger } from "../util.ts";
-import { repositoryOf } from "./repositoryOf.ts";
+import { folderTarget, repositoryOf } from "./repositoryOf.ts";
 import type { FleetIntegration } from "./index.ts";
+import { operationMachine } from "./operationMachine.ts";
 import type { ProjectChecks } from "./projectChecks.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 
@@ -54,6 +61,13 @@ export interface MachineProjects {
   t3(machineId: string, projectId: string): Promise<MachineProjectT3>;
   /** Adds the checkout to the machine's T3 Code, unless it has it already. Throws the machine's sentence. */
   addToT3(machineId: string, projectId: string): Promise<MachineProjectT3>;
+  /** The machine's sub-folders of `path` (its user's home folder when empty), for a folder picker. */
+  browse(machineId: string, path: string | undefined): Promise<FsBrowseResult>;
+  /**
+   * The images in the project's folder on the machine (or one that has the project, when none is named) that the icon
+   * picker offers, with their bytes, so the chosen one is stored with the project.
+   */
+  icons(projectId: string, machineId: string | null): Promise<ProjectIconCandidates>;
   /**
    * Tells the machine the board no longer has the project (moved to another board, or deleted), so its folder there
    * stops being this board's. Never throws: null once it is forgotten (or the machine never had it), otherwise why
@@ -67,7 +81,10 @@ const FORGET_RETRY_MS = 10 * 60_000;
 
 export function createMachineProjects(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "can" | "checkouts" | "clonesProjects" | "refresh" | "list">;
+  fleet: Pick<
+    FleetIntegration,
+    "request" | "can" | "checkouts" | "clonesProjects" | "refresh" | "list" | "waitFor" | "reading"
+  >;
   work: Pick<RemoteWork, "taskless">;
   /** The project's checklist on the machine, shown on its row, and what a folder just set starts (#228). */
   checks?: Pick<ProjectChecks, "forMachine" | "checkoutSet">;
@@ -235,7 +252,8 @@ export function createMachineProjects(deps: {
       },
     )) as { path?: unknown } | null;
     const path = typeof result?.path === "string" ? result.path : input.path;
-    await put(machineId, { project, path, dryRun: false });
+    const check = await put(machineId, { project, path, dryRun: false });
+    deps.services().projectFolders.chosen(machineId, project.id, check.path ?? path, project.remote);
   };
 
   async function forget(machineId: string, projectId: string): Promise<string | null> {
@@ -262,26 +280,88 @@ export function createMachineProjects(deps: {
     }
   }
 
+  /**
+   * What the machine answered, or why not as a refusal the picker shows: a job's failure comes back as a plain error
+   * ("Folder not found: …"), which a route would otherwise answer as an internal one.
+   */
+  const refusal = async <T>(answer: Promise<T>): Promise<T> => {
+    try {
+      return await answer;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError("CONFLICT", messageOf(error));
+    }
+  };
+
+  /** The machine's own report when it can be read now; null while blocked or not heard from. */
+  const live = (machineId: string) => (blockedReason(machineId) ? null : deps.fleet.checkouts(machineId));
+
   return {
     forget,
 
+    async browse(machineId, path) {
+      const machine = deps.services().fleet.get(machineId);
+      if (deps.fleet.can(machineId, "fsBrowse") === false) {
+        throw new AppError("CONFLICT", `${machine.name} runs a version that can't list its folders; update it first`);
+      }
+      const raw = await refusal(
+        deps.work.taskless(machineId, { scope: "machine" }, FS_BROWSE_OPERATION, path ? { path } : {}),
+      );
+      return FsBrowseOperationResult.parse(raw);
+    },
+
+    async icons(projectId, machineId) {
+      const services = deps.services();
+      const project = services.projects.get(projectId);
+      const chosen =
+        machineId ?? operationMachine(services, deps.fleet, { projectId, capability: "projectIcons" }).machineId;
+      const machine = services.fleet.get(chosen);
+      if (deps.fleet.can(chosen, "projectIcons") === false) {
+        throw new AppError(
+          "CONFLICT",
+          `${machine.name} runs a version that can't read a project's images; update it first`,
+        );
+      }
+      const raw = await refusal(
+        deps.work.taskless(
+          chosen,
+          { scope: "project", projectId, ...folderTarget(project, chosen) },
+          PROJECT_ICONS_OPERATION,
+          {},
+        ),
+      );
+      return { machineId: chosen, ...ProjectIconsResult.parse(raw) };
+    },
+
     state(machineId, projectId) {
-      if (blockedReason(machineId)) return "unknown";
-      const report = deps.fleet.checkouts(machineId);
-      if (!report) return "unknown";
+      if (deps.fleet.clonesProjects(machineId)) return "unknown";
+      const report = live(machineId);
       // A project the machine never had is one not set up there, as in `view`.
-      return report.find((c) => c.projectId === projectId)?.state ?? "not-set-up";
+      if (report) return report.find((c) => c.projectId === projectId)?.state ?? "not-set-up";
+      // Not heard from now: what it last said, kept on the board. A project it said nothing of is still unknown, as
+      // the map has no row for a machine that hasn't reported since it was made.
+      return deps.services().projectFolders.get(machineId, projectId)?.state ?? "unknown";
     },
 
     async view(machineId) {
       const blocked = blockedReason(machineId);
-      const report = deps.fleet.checkouts(machineId);
+      const report = live(machineId);
       const reported = new Map((report ?? []).map((c) => [c.projectId, c]));
+      // While it can't be asked, its folders as it last said: shown, with when, and nothing to change from here.
+      const kept = new Map(
+        report || deps.fleet.clonesProjects(machineId)
+          ? []
+          : deps
+              .services()
+              .projectFolders.forMachine(machineId)
+              .map((row) => [row.projectId, row]),
+      );
       const projects: MachineProjectView[] = [];
       for (const project of deps.services().projects.list()) {
         const found = await repositoryOf(project, deps.runGit);
         if (!found) continue;
         const checkout = reported.get(project.id);
+        const last = kept.get(project.id);
         let clone = clones.get(cloneKey(machineId, project.id));
         if (clone?.finished && checkout?.state === "ready") {
           clones.delete(cloneKey(machineId, project.id));
@@ -292,8 +372,9 @@ export function createMachineProjects(deps: {
           title: project.title,
           remote: found.remote,
           // A project the machine never had is one not set up there, once the machine says anything at all.
-          state: blocked || !report ? "unknown" : (checkout?.state ?? "not-set-up"),
-          path: checkout?.path ?? null,
+          state: report ? (checkout?.state ?? "not-set-up") : (last?.state ?? "unknown"),
+          path: checkout?.path ?? last?.path ?? null,
+          seenAt: report ? null : (last?.seenAt ?? null),
           cloneUrls: cloneUrlsOf(machineId, found.remoteUrl),
           clone: clone ? { state: clone.state, path: clone.path, progress: clone.progress, error: clone.error } : null,
           checks: deps.checks?.forMachine(machineId, project.id) ?? null,
@@ -324,7 +405,9 @@ export function createMachineProjects(deps: {
 
     async set(machineId, projectId, path) {
       assertCan(machineId);
-      const check = await put(machineId, { project: await copiedOf(projectId), path, dryRun: false });
+      const project = await copiedOf(projectId);
+      const check = await put(machineId, { project, path, dryRun: false });
+      deps.services().projectFolders.chosen(machineId, projectId, check.path ?? path, project.remote);
       // Shown at once, not after the next half-minute check.
       await deps.fleet.refresh(machineId);
       deps.checks?.checkoutSet(machineId, projectId);

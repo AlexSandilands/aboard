@@ -844,6 +844,40 @@ describe("migrations", () => {
     db.close();
   });
 
+  it("makes each folder project's key its machine's row of the map of folders, unless the machine is gone (097)", () => {
+    dir = mkdtempSync(join(tmpdir(), "board-db-"));
+    const path = join(dir, "board.db");
+    const old = openDatabase(path, { migrateTo: "093_activity_reports.sql" });
+    const at = "2026-12-01T09:00:00.000Z";
+    old.exec(`
+      INSERT INTO fleet (id, instance_id, name, prefix, routes_json, created_at)
+        VALUES ('m1', 'i1', 'engine', 'E', '[]', '${at}');
+      INSERT INTO projects (id, title, position, created_at, updated_at, machine_id, machine_folder, machine_folder_key,
+        machine_folder_remote) VALUES
+        ('notes', 'Notes', 0, '${at}', '${at}', 'm1', '/home/me/notes', '/home/me/notes', 'github.com/me/notes'),
+        ('gone', 'Gone', 1, '${at}', '${at}', 'removed', '/home/me/gone', '/home/me/gone', NULL),
+        ('app', 'App', 2, '${at}', '${at}', NULL, NULL, NULL, NULL);
+    `);
+    old.close();
+
+    const db = openDatabase(path);
+    expect(db.prepare("SELECT * FROM project_folders").all()).toEqual([
+      {
+        project_id: "notes",
+        machine_id: "m1",
+        path: "/home/me/notes",
+        remote: "github.com/me/notes",
+        state: "ready",
+        seen_at: null,
+      },
+    ]);
+    // The key stays on the project, as agents name it.
+    expect(db.prepare("SELECT machine_folder AS v FROM projects WHERE id = 'notes'").get()).toEqual({
+      v: "/home/me/notes",
+    });
+    db.close();
+  });
+
   describe("the provider for the user's own MCP servers (067)", () => {
     const after = (providers: string | null): DatabaseSync => {
       dir = mkdtempSync(join(tmpdir(), "board-db-"));

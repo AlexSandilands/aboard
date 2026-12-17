@@ -1086,6 +1086,61 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
+  it("fits the map of folders to the restored projects: rows of projects gone dropped, folder keys written", () => {
+    const { dump, db } = fileBoard();
+    try {
+      const repos = createRepos(db);
+      repos.fleet.insert({
+        id: "m1",
+        instanceId: "instance-m1",
+        name: "studio",
+        prefix: "S",
+        prefixFixed: false,
+        routes: [],
+        version: null,
+        protocolVersion: null,
+        platform: null,
+        logins: null,
+        lastSeenAt: null,
+        disconnectedAt: null,
+        note: null,
+        timeZone: null,
+        replacedAt: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      db.prepare(
+        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('gone', 'G', 'z0', '', '')",
+      ).run();
+      repos.projectFolders.put({
+        projectId: "gone",
+        machineId: "m1",
+        path: "~/g",
+        remote: null,
+        state: "ready",
+        seenAt: null,
+      });
+      // The backup has a project keyed by a folder on that machine, whose row here points elsewhere.
+      const projects = dump.projects as Array<Record<string, unknown>>;
+      const keyed = projects.find((p) => p.title === "Alpha")!;
+      Object.assign(keyed, { machine_id: "m1", machine_folder: "/notes", machine_folder_key: "/notes" });
+      repos.projectFolders.put({
+        projectId: String(keyed.id),
+        machineId: "m1",
+        path: "/old",
+        remote: null,
+        state: "missing",
+        seenAt: "2026-01-02T00:00:00.000Z",
+      });
+
+      restoreBoardLive(db, dump);
+      expect(db.prepare("SELECT project_id, path, state FROM project_folders").all()).toEqual([
+        { project_id: keyed.id, path: "/notes", state: "ready" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("tells a machine to stop and push the tasks it held, since the restored tasks are the board's own", () => {
     const { dump, db, a, idea } = fileBoard();
     try {

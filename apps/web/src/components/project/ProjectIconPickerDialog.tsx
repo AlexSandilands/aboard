@@ -1,5 +1,12 @@
 // Adapted from T3 Code (MIT) — see NOTICE.
-import { deriveProjectIdentity, ProjectIcon, type ProjectIconColor } from "@repo/contracts";
+import {
+  deriveProjectIdentity,
+  ProjectIcon,
+  type Machine,
+  type ProjectIconCandidate,
+  type ProjectIconColor,
+  type ProjectOnMachine,
+} from "@repo/contracts";
 import { ProjectMonogram } from "./ProjectMonogram";
 import { DynamicIcon, type IconName } from "lucide-react/dynamic";
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
@@ -25,10 +32,14 @@ import {
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
-import { iconCandidateSrc } from "~/lib/api";
+import { Spinner } from "~/components/ui/spinner";
+import { MachinePicker } from "~/components/machines/MachinePicker";
+import { dataUrlBlob, iconMachineFilter } from "~/components/machines/folderBrowser.logic";
+import { useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useIconCandidates } from "~/state/queries";
 
 const DEFAULT_ICON: IconName = "folder-code";
+const NO_MACHINES: Machine[] = [];
 
 function isMonogramText(text: string, color: ProjectIconColor): boolean {
   return ProjectIcon.safeParse({ kind: "monogram", text, color }).success;
@@ -43,14 +54,20 @@ function iconLabel(name: string): string {
 
 export function ProjectIconPickerDialog({
   projectId = null,
+  onMachine = null,
   title,
   value: current,
   open,
   onOpenChange,
   onSave,
 }: {
-  /** The project whose folder is searched for images to offer; without one the Image tab has no suggestions. */
+  /**
+   * The project whose folder, on a machine the user picks, is searched for images to offer; without one the Image tab
+   * has no suggestions.
+   */
   readonly projectId?: string | null;
+  /** The machine and folder the project is keyed by, when it is (its images are on that machine only). */
+  readonly onMachine?: ProjectOnMachine | null;
   readonly title: string;
   readonly value: ProjectIcon | null;
   readonly open: boolean;
@@ -91,7 +108,15 @@ export function ProjectIconPickerDialog({
     previousOpenRef.current = open;
   }, [current, open, automatic.color, automatic.monogram]);
 
-  const candidates = useIconCandidates(projectId, open && mode === "image");
+  // The machine first, then its images: Cortex has no folder of the project's to look in (fleet.md#projects-on-a-machine).
+  const lookingForImages = open && mode === "image" && projectId !== null;
+  const machines = useFleet(lookingForImages).data?.machines ?? NO_MACHINES;
+  const machineIds = useMemo(() => machines.map((m) => m.id), [machines]);
+  const checkouts = useProjectCheckouts(projectId ?? undefined, machineIds, lookingForImages);
+  const unavailable = iconMachineFilter({ onMachine }, checkouts.checkoutOf);
+  const [imageMachine, setImageMachine] = useState<string | null>(null);
+  const candidates = useIconCandidates(projectId, imageMachine, lookingForImages);
+  const machineName = machines.find((m) => m.id === imageMachine)?.name ?? "the machine";
   const icons = useMemo(() => filterProjectIconNames(query), [query]);
   const selectedColorClassName = projectIconColorClassName(color);
   const monogram = letters.normalize("NFKC").trim().toUpperCase();
@@ -126,16 +151,17 @@ export function ProjectIconPickerDialog({
       setImageError(error instanceof IconImageError ? error.message : "That image couldn't be used.");
     }
   };
-  const takeCandidate = async (path: string) => {
-    if (!projectId) return;
-    // Fetched like a dropped file would be read, so the same resize and size checks apply.
-    const response = await fetch(iconCandidateSrc(projectId, path)).catch(() => null);
-    if (!response?.ok) {
+  // Read like a dropped file, so the same resize and size checks apply; the bytes came with the list.
+  const takeCandidate = async (candidate: ProjectIconCandidate) => {
+    let blob: Blob;
+    try {
+      blob = dataUrlBlob(candidate.dataUrl);
+    } catch {
       imageRequestRef.current += 1;
-      setImageError("That image couldn't be read. It may have been moved or deleted.");
+      setImageError("That image couldn't be read.");
       return;
     }
-    await takeImageFile(await response.blob());
+    await takeImageFile(blob);
   };
   const imageFrom = (items: DataTransferItemList) =>
     [...items]
@@ -259,30 +285,43 @@ export function ProjectIconPickerDialog({
             </div>
           ) : mode === "image" ? (
             <>
-              {projectId && candidates.data && candidates.data.length > 0 ? (
-                <div>
-                  <div className="mb-2 text-xs font-medium text-muted-foreground">Found in project</div>
-                  <ScrollArea scrollFade className="max-h-40">
-                    <div className="grid grid-cols-8 gap-1 p-0.5 sm:grid-cols-10">
-                      {candidates.data.map((candidate) => (
-                        <button
-                          key={candidate.path}
-                          type="button"
-                          title={candidate.path}
-                          aria-label={candidate.path}
-                          className="flex aspect-square items-center justify-center rounded-md border border-transparent p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                          onClick={() => void takeCandidate(candidate.path)}
-                        >
-                          <img
-                            src={iconCandidateSrc(projectId, candidate.path)}
-                            alt=""
-                            loading="lazy"
-                            className="size-full object-contain"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  </ScrollArea>
+              {projectId ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <span className="shrink-0">Found in the project on</span>
+                    <MachinePicker
+                      value={imageMachine}
+                      onChange={setImageMachine}
+                      unavailable={unavailable}
+                      label="Machine to look on"
+                    />
+                  </div>
+                  {!imageMachine ? null : candidates.error ? (
+                    <p className="text-xs break-words text-destructive-foreground">{candidates.error.message}</p>
+                  ) : !candidates.data ? (
+                    <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Spinner className="size-3" /> Asking {machineName} for the project's images…
+                    </p>
+                  ) : candidates.data.candidates.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">No images in the project's folder on {machineName}.</p>
+                  ) : (
+                    <ScrollArea scrollFade className="max-h-40">
+                      <div className="grid grid-cols-8 gap-1 p-0.5 sm:grid-cols-10">
+                        {candidates.data.candidates.map((candidate) => (
+                          <button
+                            key={candidate.path}
+                            type="button"
+                            title={candidate.path}
+                            aria-label={candidate.path}
+                            className="flex aspect-square items-center justify-center rounded-md border border-transparent p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                            onClick={() => void takeCandidate(candidate)}
+                          >
+                            <img src={candidate.dataUrl} alt="" loading="lazy" className="size-full object-contain" />
+                          </button>
+                        ))}
+                      </div>
+                    </ScrollArea>
+                  )}
                 </div>
               ) : null}
               <div className="flex items-center gap-4 rounded-lg border border-dashed border-border p-4">

@@ -99,6 +99,7 @@ export * from "./machineProjectJobs.ts";
 export * from "./machineSail.ts";
 export * from "./sailLimits.ts";
 export * from "./machineProjects.ts";
+export * from "./machineFolders.ts";
 export * from "./projectChecks.ts";
 export * from "./repoVerify.ts";
 export * from "./baseMergeCheck.ts";

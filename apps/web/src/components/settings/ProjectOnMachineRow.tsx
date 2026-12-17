@@ -12,7 +12,8 @@ import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { FolderBrowser } from "~/components/machines/FolderBrowser";
+import { MachinePicker } from "~/components/machines/MachinePicker";
 import { api } from "~/lib/api";
 import { useBoards } from "~/state/boards";
 import { useFleet } from "~/state/fleet";
@@ -71,17 +72,21 @@ export function ProjectOnMachineRow({
   const updateProject = useUpdateProject();
   const [editing, setEditing] = useState(false);
   const name = onMachine ? onMachineName(onMachine, machines) : null;
-  const [machineId, setMachineId] = useState("");
+  const [machineId, setMachineId] = useState<string | null>(null);
   const [folder, setFolder] = useState("");
+  const [browsing, setBrowsing] = useState(false);
   // Filled as the form opens, not at mount: the machines may not have loaded then, and a cancelled draft isn't kept.
   const openEdit = () => {
-    setMachineId(onMachine && name ? onMachine.machineId : (machines[0]?.id ?? ""));
+    // The picker moves an offline machine's choice to one that can be asked, and starts on this computer in the app.
+    setMachineId(onMachine && name ? onMachine.machineId : null);
     setFolder(onMachine?.folder ?? "");
+    setBrowsing(false);
     setEditing(true);
   };
   const save = () => {
+    if (!machineId) return;
     const next = { machineId, folder: folder.trim() };
-    if (!next.machineId || !next.folder) return;
+    if (!next.folder) return;
     if (next.machineId === onMachine?.machineId && next.folder === onMachine.folder) return setEditing(false);
     updateProject.mutate({ id: project.id, onMachine: next }, { onSuccess: () => setEditing(false) });
   };
@@ -166,43 +171,55 @@ export function ProjectOnMachineRow({
         </Alert>
       ) : null}
       {editing ? (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Select
-            items={machines.map((m) => ({ value: m.id, label: m.name }))}
-            value={machineId}
-            onValueChange={(id) => id && setMachineId(id)}
-          >
-            <SelectTrigger size="sm" className="sm:w-44" aria-label="Machine">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              {machines.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.name}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          <Input
-            aria-label="Folder on the machine"
-            size="sm"
-            className="min-w-0 flex-1 font-mono"
-            placeholder="/home/me/notes"
-            value={folder}
-            onChange={(event) => setFolder(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") save();
-              if (event.key === "Escape") setEditing(false);
-            }}
-          />
-          <div className="flex gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-            <Button size="sm" disabled={!machineId || !folder.trim() || updateProject.isPending} onClick={save}>
-              Save
-            </Button>
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {/* The machine first: its folders are what Browse lists, and offline ones can't be asked. */}
+            <MachinePicker
+              value={machineId}
+              onChange={(id) => {
+                if (id !== machineId) setBrowsing(false);
+                setMachineId(id);
+              }}
+              label="Machine"
+              className="sm:w-44"
+            />
+            <Input
+              aria-label="Folder on the machine"
+              size="sm"
+              className="min-w-0 flex-1 font-mono"
+              placeholder="/home/me/notes"
+              value={folder}
+              onChange={(event) => setFolder(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") save();
+                if (event.key === "Escape") setEditing(false);
+              }}
+            />
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={!machineId} onClick={() => setBrowsing((open) => !open)}>
+                Browse…
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+              <Button size="sm" disabled={!machineId || !folder.trim() || updateProject.isPending} onClick={save}>
+                Save
+              </Button>
+            </div>
           </div>
+          {browsing && machineId ? (
+            <FolderBrowser
+              key={machineId}
+              machineId={machineId}
+              machineName={machines.find((m) => m.id === machineId)?.name ?? "the machine"}
+              start={folder}
+              onPick={(path) => {
+                setFolder(path);
+                setBrowsing(false);
+              }}
+              onCancel={() => setBrowsing(false)}
+            />
+          ) : null}
         </div>
       ) : null}
     </SettingsRow>

@@ -127,6 +127,10 @@ export const MachineCapability = z.enum([
    * or summarises a GitHub issue Cortex read (docs/features/issue-import.md#on-a-machine).
    */
   "imports",
+  /** The `fs.browse` operation: its folders, for the board's folder pickers (`FS_BROWSE_OPERATION`). */
+  "fsBrowse",
+  /** The `project.icons` operation: the images in a project's folder, with their bytes, for the icon picker. */
+  "projectIcons",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
