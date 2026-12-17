@@ -253,6 +253,11 @@ export const CallToolParams = z.object({
    * arguments, as an agent may name another project's repository from a folder with none of its own.
    */
   origins: z.record(z.string(), z.string()).optional(),
+  /**
+   * The name the agent's MCP client gave the machine (`initialize`, else its User-Agent), which says which harness it
+   * is: Cortex asks it to link its own session by it.
+   */
+  client: z.string().max(128).optional(),
 });
 export type CallToolParams = z.infer<typeof CallToolParams>;
 

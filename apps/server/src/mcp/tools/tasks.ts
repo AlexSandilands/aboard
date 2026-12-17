@@ -16,7 +16,7 @@ import type { AppContext } from "../../app.ts";
 import { cameFromField, needsApprovalNote } from "./approvals.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import { resolutionText, socialBreakHint, statusLabel } from "../format.ts";
+import { missingScreenshotsWarning, resolutionText, socialBreakHint, statusLabel } from "../format.ts";
 import { machineField, machineHint, machineRef, setNewTaskMachine } from "../machines.ts";
 import { openRoundInstructions } from "./reviews.ts";
 import {
@@ -319,9 +319,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           ctx,
           task.id,
           `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}${refused}`,
-          {
-            planningHints: true,
-          },
+          { planningHints: true, passedOn },
         );
       }),
   );
@@ -394,10 +392,13 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           } catch (error) {
             // The epic exists either way; say why its delivery didn't change rather than fail the whole call.
             const why = error instanceof AppError ? error.message : String(error);
-            return taskResult(ctx, epic.id, `${headline} Its delivery wasn't set: ${why}`, { deliveryHint: true });
+            return taskResult(ctx, epic.id, `${headline} Its delivery wasn't set: ${why}`, {
+              deliveryHint: true,
+              passedOn,
+            });
           }
         }
-        return taskResult(ctx, epic.id, headline, { deliveryHint: true });
+        return taskResult(ctx, epic.id, headline, { deliveryHint: true, passedOn });
       }),
   );
 
@@ -454,9 +455,18 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
             review && summary.links.some((l) => l.kind === "pr")
               ? "A pull request is already linked. Finish the local review loop below first, and push every fix to that PR; don't open another. Until the loop ends, Sail holds off its own review of the PR."
               : null;
-          // No screenshots are asked for: the board can't read the agent's files, so they go in the PR.
-          return taskResult(ctx, id, [moved, early, review].filter(Boolean).join("\n\n"), {
+          // Only the move into Review: the capture is checked before the PR, not on every later move. Only an agent on a
+          // machine, whose runner reads the files it attaches; one calling Cortex itself puts them in the PR.
+          const screenshots =
+            summary.status === "review" && args.status === "review" && passedOn
+              ? missingScreenshotsWarning(services.tasks.detail(id))
+              : null;
+          return taskResult(ctx, id, [moved, screenshots, early, review].filter(Boolean).join("\n\n"), {
             closing: summary.kind !== "epic" && summary.status === "done" && !wasDone,
+            passedOn,
+            ...(summary.status === "in_progress" && args.status === "in_progress"
+              ? { selfLink: `Implementing ${taskLabel(summary)}` }
+              : {}),
           });
         },
         { PLAN_REQUIRED: PLAN_REQUIRED_HINT },
@@ -500,7 +510,14 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         const withIt = open.length
           ? ` Closed its open tasks with it as won't do: ${open.map((c) => taskLabel(c)).join(", ")}.`
           : "";
-        return taskResult(ctx, id, `Closed ${taskLabel(task)} as ${resolutionText(task) ?? task.resolution}.${withIt}`);
+        return taskResult(
+          ctx,
+          id,
+          `Closed ${taskLabel(task)} as ${resolutionText(task) ?? task.resolution}.${withIt}`,
+          {
+            passedOn,
+          },
+        );
       }),
   );
 
@@ -629,7 +646,11 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         if (runOn !== undefined) services.tasks.setRunOn(id, runOn, actor(args.actor));
         // After the other fields, so a refused switch (git, or tasks already started) leaves them saved and says why.
         if (args.delivery !== undefined) await ctx.integrations.setEpicDelivery(id, args.delivery, actor(args.actor));
-        return taskResult(ctx, task.id, `Updated ${taskLabel(task)}.`);
+        // Labels usually arrive after the plan is saved, so this is when a new ui label can ask for the capture step.
+        return taskResult(ctx, task.id, `Updated ${taskLabel(task)}.`, {
+          passedOn,
+          captureHint: args.labels !== undefined,
+        });
       }),
   );
 

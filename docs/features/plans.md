@@ -107,12 +107,12 @@ is attached to the task:
   the agent to put it before any review or PR step for a task that changes what the user sees (components,
   styles, layout, or the `ui` label), with the states to capture in its notes. The agent judges what is UI work;
   the board only has the label to go on. `set_plan` and `update_plan` results hint when a `ui` task's plan has no
-  such step.
+  such step, for an agent on a machine (whose runner passes its calls on and reads the images it attaches).
 - **Implementing** does it: the work prompt (`taskHandoffPrompt`, also what Sail and subagents are sent) and
   the board skill say the step is required. The agent opens the surface in a real browser in each state the change
   introduced, saves JPEG or WebP screenshots, looks at every one, fixes what is wrong and captures again, then
   calls `update_step(step, status: "done", images: [...])`. The images show as thumbnails under the step.
-- **Checking:** moving a `ui` task to Review with no capture attached to a step warns but moves; the reviewer (agent or the
+- **Checking:** moving a `ui` task to Review with no capture attached to a step warns an agent on a machine but moves; the reviewer (agent or the
   board reviewer) opens the images and records a finding when they are missing, miss a state or show a bug
   ([local-review.md](local-review.md#the-board-reviewer)).
 
