@@ -1,6 +1,7 @@
 import {
   ASK_SETTINGS_OPERATION,
   AskSettingsResult,
+  limitProviders,
   PARTS_ON_CONNECT,
   PROVIDER_REPORT_FRESH_MS,
   ProviderReportPart,
@@ -92,9 +93,10 @@ export function createMachineProviders(deps: {
     const running = inFlight.get(key);
     if (running) return running;
     const asking = (async () => {
+      await sendSettings(machineId);
       const answer = await deps.remoteWork.providerReport(machineId, { parts, refresh });
       if (answer.kind === "answered") {
-        fleet().storeReport(machineId, answer.report);
+        fleet().storeReport(machineId, receivedNow(answer.report));
         deps.publish({ type: "machineProviders.changed", machineId });
       }
       return answer;
@@ -103,9 +105,44 @@ export function createMachineProviders(deps: {
     return asking;
   };
 
+  /**
+   * The board's settings, before the machine is asked anything: it reads its limits and MCP servers, and runs the Ask,
+   * for the providers they switch on. Nothing is sent when it already has them; one it can't take yet still answers.
+   */
+  const sendSettings = (machineId: string): Promise<void> =>
+    deps.remoteWork.syncSettings(machineId).catch((error: unknown) => {
+      log.warn(`[fleet] couldn't send a machine the board's settings before asking it: ${messageOf(error)}`);
+    });
+
+  /**
+   * Each part stamped with when this server got it, not when the machine says it read it: freshness is judged by this
+   * server's clock, so a machine whose clock is behind isn't asked again at every read (each answer refetching every
+   * open page), and one whose clock is ahead isn't served past its window.
+   */
+  const receivedNow = (report: MachineProviderReport): MachineProviderReport => {
+    const readAt = new Date(now()).toISOString();
+    return Object.fromEntries(
+      Object.entries(report).flatMap(([part, read]) => (read ? [[part, { ...read, readAt }]] : [])),
+    ) as MachineProviderReport;
+  };
+
+  /** Whether a part read lists every provider switched on now: one switched on since it was read makes it stale. */
+  const covers = (report: MachineProviderReport, part: ProviderReportPart): boolean => {
+    const enabled = () => limitProviders(deps.services().settings.get());
+    if (part === "limits" && report.limits?.ok) {
+      const listed = new Set(report.limits.value.providers.map((p) => p.provider));
+      return enabled().every((h) => listed.has(h));
+    }
+    if (part === "userMcp" && report.userMcp?.ok) {
+      const listed = report.userMcp.value;
+      return enabled().every((h) => h in listed);
+    }
+    return true;
+  };
+
   const fresh = (report: MachineProviderReport, part: ProviderReportPart): boolean => {
     const at = report[part]?.readAt;
-    return at !== undefined && now() - Date.parse(at) < PROVIDER_REPORT_FRESH_MS[part];
+    return at !== undefined && now() - Date.parse(at) < PROVIDER_REPORT_FRESH_MS[part] && covers(report, part);
   };
 
   const pick = (report: MachineProviderReport, parts: readonly ProviderReportPart[]): MachineProviderReport =>
@@ -260,6 +297,8 @@ export function createMachineProviders(deps: {
             .find((m) => m.replacedAt === null && m.disconnectedAt === null);
       if (!machine) return { ok: false, error: "Ask runs on one of your machines, and none is connected." };
       if (machine.disconnectedAt !== null) return { ok: false, error: `${machine.name} isn't connected.` };
+      // Its CLIs and the Ask's model as the board has them now, not as they were at the machine's last sync.
+      await sendSettings(machine.id);
       try {
         const answer = await deps.remoteWork.taskless(
           machine.id,

@@ -60,6 +60,45 @@ describe("asking a machine for its agents", () => {
     expect(asked()).toBe(2);
   });
 
+  it("judges what it keeps by its own clock, not a machine's that runs behind", async () => {
+    const { board, asked } = await pair();
+    const remote = board.integrations.remoteWork;
+    const answer = remote.providerReport.bind(remote);
+    // The machine stamps its reads ten minutes in the past.
+    vi.spyOn(remote, "providerReport").mockImplementation(async (id, req) => {
+      const got = await answer(id, req);
+      if (got.kind !== "answered") return got;
+      const behind = new Date(Date.now() - 10 * 60_000).toISOString();
+      const report = Object.fromEntries(Object.entries(got.report).map(([p, r]) => [p, { ...r, readAt: behind }]));
+      return { ...got, report };
+    });
+    await board.integrations.machineProviders.read({ parts: ["providers"] });
+    await board.integrations.machineProviders.read({ parts: ["providers"] });
+    expect(asked()).toBe(1);
+  });
+
+  it("sends a provider switched on since to the machine, and reads its limits again for it", async () => {
+    const { board, runner, asked } = await pair();
+    const limitsOf = async () => {
+      const { machines } = await board.integrations.machineProviders.read({ parts: ["limits"] });
+      const part = machines[0]!.report.limits;
+      return part?.ok ? part.value.providers.map((p) => p.provider) : null;
+    };
+    expect(await limitsOf()).toEqual(["claude-code"]);
+    board.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true },
+        { id: "codex", enabled: true },
+      ],
+    });
+    // Within the limits' five minutes, but they don't list Codex: the machine is sent the settings and asked again.
+    expect(await limitsOf()).toEqual(["claude-code", "codex"]);
+    expect(asked()).toBe(2);
+    expect(runner.services.settings.get().providers.find((p) => p.id === "codex")?.enabled).toBe(true);
+    await limitsOf();
+    expect(asked()).toBe(2);
+  });
+
   it("doesn't ask a machine that is offline, and shows what it said yesterday", async () => {
     const { board, machine, asked } = await pair();
     const readAt = yesterday();
