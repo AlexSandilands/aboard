@@ -18,6 +18,7 @@ import {
   type FleetResponse,
   type ProjectChecklistView,
   type ReplaceMachineInput,
+  type SetMachineTrustInput,
   type SetProjectChecklistInput,
   type UpdateMachineInput,
 } from "@repo/contracts";
@@ -59,6 +60,18 @@ export function useUpdateMachine() {
     mutationFn: ({ id, ...input }: UpdateMachineInput & { id: string }) =>
       api<Machine>(`/api/fleet/${enc(id)}`, { method: "PATCH", body: input }),
     onError: failed("Couldn't save the machine"),
+  });
+}
+
+/** The machine's trust level. The server refuses this computer's own runner, which is always trusted. */
+export function useSetMachineTrust() {
+  return useMutation({
+    mutationFn: ({ id, ...input }: SetMachineTrustInput & { id: string }) =>
+      api<Machine>(`/api/fleet/${enc(id)}/trust`, {
+        method: "PUT",
+        body: input,
+      }),
+    onError: failed("Couldn't change the machine's trust"),
   });
 }
 

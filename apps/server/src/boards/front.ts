@@ -150,6 +150,8 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     devices,
     machines: host.machines,
     credentialRevoked: host.credentialRevoked,
+    // A board that can't be read has no Fleet to tell this computer's runner by: its credential says the rest.
+    trustOf: (deviceId) => devices.trustOf(deviceId),
     redirectOf: (deviceId) => connectorAccess.redirectOf(deviceId),
     passkeys,
     refusal: () => host.serverMoves?.devicesRefusal() ?? null,

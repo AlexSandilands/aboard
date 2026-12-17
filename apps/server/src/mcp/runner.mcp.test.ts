@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { CLOUD_MCP_NAME, LOCAL_MCP_NAME } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -30,6 +31,14 @@ async function connect(h: ReturnType<typeof createTestHarness>) {
 
 const text = (result: Awaited<ReturnType<Client["callTool"]>>): string =>
   (result as CallToolResult).content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+
+describe("what a runner calls itself", () => {
+  it("is cortex, the name agents register it under, as Cortex's own server is", async () => {
+    const agent = await connect(createTestHarness({ role: "runner" }));
+    expect(agent.getServerVersion()?.name).toBe(CLOUD_MCP_NAME);
+    expect(agent.getServerVersion()?.name).not.toBe(LOCAL_MCP_NAME);
+  });
+});
 
 describe("the tools on a machine connected to no board", () => {
   it("refuse every call, and say how to connect it", async () => {

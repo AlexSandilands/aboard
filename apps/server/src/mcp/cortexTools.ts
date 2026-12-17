@@ -22,11 +22,16 @@ export const CORTEX_INSTRUCTIONS =
   "machine, ask the user which one it should run on, or whether the board should pick (Any machine), and set it with " +
   'update_task(machine: "<name>" or "any"); never choose for them, even when only one is connected. The machine can ' +
   "change until the task starts.\n" +
-  "- Nothing starts on a task here until the user has approved it. A task they create on the board is approved; any other, " +
-  'yours included, says "Approval: needed" until they start a thread on it from its hand-off menu on the board, or tell their connector yes. Create ' +
+  "- Nothing starts on a task here until the user has approved it. A task they create on the board is approved, and so " +
+  "is one made through the runner inside the board on their own computer. Each other machine has a trust level the " +
+  'user sets: on Ask, the default, its agents\' tasks say "Approval: needed" until the user turns Sail on for one, moves ' +
+  "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes; on " +
+  "Trusted they are approved and land in Backlog, but nothing starts on one until the user moves it to Planned or " +
+  "starts it, which only they can do; on Full trust they are " +
+  "approved and land where they would. Never turn Sail on for a task unless the user told you to. Create " +
   'tasks freely, and pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
-  "title, description, plan, project or machine by anyone but the user cancels the approval, so don't make one they " +
-  "haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +
+  "title, description, plan, project or machine by anyone but the user (or the machine whose trust approved it) " +
+  "cancels the approval, so don't make one they haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +
   "- This server reaches GitHub through a GitHub App of its own, which the user connects in Settings: pull requests " +
   "show its reading, and merge_task_pr merges as the app. When a " +
   "result says the app isn't installed on a repository, tell the user to install it from Settings, under GitHub; " +

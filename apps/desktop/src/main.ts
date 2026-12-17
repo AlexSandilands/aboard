@@ -107,6 +107,7 @@ import {
   parseDesktopNotification,
   pendingWhatsNew,
   shouldClearCache,
+  trayMcpItem,
   updateMenuItem,
   updateMode,
   updateNotification,
@@ -344,12 +345,15 @@ const plainFetch: ServerFetch = (url, init) => netFetch(url, { ...init, credenti
 /** The variables a command of the bundle needs to act on this computer's runner: its data dir and port. */
 const runnerEnv = () => ({ [brandEnv("HOME")]: runner.home, [brandEnv("PORT")]: String(runner.port) });
 
+/** Where this computer's runner answers: inside this computer's Cortex, or the runner alone. Null while none runs. */
+const runnerUrl = (): string | null => {
+  if (!server) return null;
+  return serverSetup === "elsewhere" ? server.url : `http://127.0.0.1:${runner.port}`;
+};
+
 /** This computer's runner when the app shows a Cortex: inside this computer's Cortex, or the app's own (ownRunner.ts). */
 const ownRunner = createOwnRunner({
-  url: () => {
-    if (!server) return null;
-    return serverSetup === "elsewhere" ? server.url : `http://127.0.0.1:${runner.port}`;
-  },
+  url: runnerUrl,
   problem: () => localProblem,
   fetch: localFetch,
   instanceId: () => {
@@ -1091,6 +1095,7 @@ function buildTrayMenu(): Menu {
   const dark = menuIsDark();
   const update = updater.state;
   const updateItem = updateMenuItem(update);
+  const copyMcp = trayMcpItem(runnerUrl(), prefs.cortexUrl);
   // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Electron's factory returns a real Menu; the rule only trusts `new Menu()`
   return Menu.buildFromTemplate([
     { label: `Open ${productName}`, icon: menuIcon("app-window", dark), click: showWindow },
@@ -1100,12 +1105,11 @@ function buildTrayMenu(): Menu {
       submenu: boardMenuItems(dark),
     },
     {
-      label: "Copy MCP URL",
+      label: copyMcp.label,
       icon: menuIcon("copy", dark),
-      enabled: mcpUrl() !== null,
+      enabled: copyMcp.url !== null,
       click: () => {
-        const url = mcpUrl();
-        if (url) void clipboard.writeText(url);
+        if (copyMcp.url) void clipboard.writeText(copyMcp.url);
       },
     },
     {
@@ -1204,9 +1208,6 @@ function trayToolTip(): string {
   const where = name ? ` · ${name} (Cortex)` : "";
   return `${productName}${where}${localProblem && !server ? " · this computer's server isn't running" : ""}`;
 }
-
-/** The MCP address of the Cortex the app shows; one `/mcp` serves all of its boards. Never carries the runner's token. */
-const mcpUrl = (): string | null => (prefs.cortexUrl ? `${prefs.cortexUrl}/mcp` : null);
 
 /** The tray's board list: Cortex's boards, or a line saying why there are none, with what to do about it. */
 function boardMenuItems(dark: boolean): MenuItemConstructorOptions[] {

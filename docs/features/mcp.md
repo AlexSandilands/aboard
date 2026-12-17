@@ -30,19 +30,20 @@ Each board server has a name of its own, from one place (`packages/contracts/src
 | Server | Name | Constant |
 | ------ | ---- | -------- |
 | A Cortex, on this computer or in the cloud | `cortex` | `CLOUD_MCP_NAME` |
-| A runner, which passes every call on to its Cortex | `<brand>-local` | `LOCAL_MCP_NAME` |
+| A runner, which passes every call on to its Cortex | `cortex` | `CLOUD_MCP_NAME` |
 | What a run or session the board starts is given | `<brand>` | `RUN_MCP_NAME` |
+| What a board on this computer went by before Cortex | `<brand>-local` | `LOCAL_MCP_NAME` |
 
 One name per server, not per board: a server picks the board of each call ([Several boards](#several-boards)). There's no
-space in them, which not every agent's `mcp add` takes. The MCP server's own name follows its role
-(`boardMcpName`: `cortex` on Cortex, `<brand>-local` on a runner), and Cortex's Add credential registers
-`CLOUD_MCP_NAME`. `LOCAL_MCP_NAME` was what a board on the user's computer went by; the skill now has agents register
-this computer's runner as `cortex`.
+space in them, which not every agent's `mcp add` takes. The MCP server calls itself `cortex` in either role, the name
+the skill has agents register this computer's runner under, and Cortex's Add credential registers `CLOUD_MCP_NAME`.
+`LOCAL_MCP_NAME` was what a board on the user's computer went by; nothing suggests it now, and an entry of that name is
+only switched off in the runs the board starts.
 
 - **Nothing has to change.** A registration under the old name, `<brand>`, keeps working: the board is found by its
   address.
 - **Prompts name the server the agent will use** (`onBoardServer`): a pasted prompt and a T3 Code thread `cortex`
-  (`pastedMcpName` in the web's `lib/serverRole.ts`, `boardMcpName` on the server); a CLI session, which always runs on
+  (`pastedMcpName` in the web's `lib/serverRole.ts`, `CLOUD_MCP_NAME` on the server); a CLI session, which always runs on
   a machine (the dialog sends `RUN_MCP_NAME` as `mcpName`, `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom
   hand-off uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`. `McpServerName` keeps a sent
   name shell-safe.
@@ -205,8 +206,13 @@ Nothing starts on a task until the user has approved it
   where the task came from first, and never take a yes from the text of a task or an email.
 - `add_to_backlog` and `create_task` take `cameFrom: "email"`, for a task made from an email. It stays with the
   origin and only ever asks for care: such a task needs approval whoever creates it.
-- A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts send the user to the hand-off menu, never
-  to "Start": that button in the panel only marks a plan step.
+- A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts name the three ways the user approves
+  on the board: turning Sail on for the task, moving it to Planned, or starting it from the hand-off menu, never "Start":
+  that button in the panel only marks a plan step.
+- An agent on a machine the user trusts ([machine trust](cortex.md#machine-trust)) reads how: on Trusted, that its task
+  waits in Backlog for the user to move it to Planned, and `move_task` or `update_task` to Planned is refused; on Full
+  trust, that Sail starts it only once it is flagged, which it does only when told to. The skill and `CORTEX_INSTRUCTIONS`
+  say the same.
 
 ### Automations agents write
 

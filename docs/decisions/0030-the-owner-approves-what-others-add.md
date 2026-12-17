@@ -5,7 +5,10 @@ the owner moves to the cloud count as approved by the move. Amended by
 [0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md): Any machine is approved as a machine is.
 Since #401 no board moves to Cortex: tasks brought in from an old board's folder ([0045](0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)) count as approved in
 the same way (`how: "moved"`), and a board file keeps its approvals as they were. Every server is a Cortex, and with `local`
-sign-in a caller on its computer is the owner ([0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md))
+sign-in a caller on its computer is the owner ([0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)).
+Amended by [0046](0046-machine-trust-is-a-property-of-its-credential.md): the owner gives each machine a trust level on
+its credential, which can approve its agents' tasks (approving a source once, turned down below, for a machine), and
+turning Sail on for a task or moving it to Planned approves it as a start does; there is still no Approve button.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
 

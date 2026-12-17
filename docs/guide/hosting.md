@@ -432,19 +432,41 @@ the automation goes on as it was until you accept it.
 
 ## Approving tasks
 
-A task you add yourself, signed in, is ready to start. One that an agent, an import or an automation added waits for your
-approval, however it is flagged, so nothing that came in by itself runs on your machines before you have read it.
+A task you add yourself, signed in, is ready to start, and so is one an agent on the computer the server runs on adds
+when you sign in as `local`. One that an agent on another machine, an import or an automation added waits for your
+approval, however it is flagged, so nothing that came in by itself runs on your machines before you have read it, unless
+you [trust the machine](#trusting-a-machine).
 
 - The task's **Sail** section says **Needs approval** and where the task came from. To see all of them, turn on **Needs
   approval** in the board's filter menu.
-- To approve one, start it: **New T3 Code thread** in its hand-off menu approves and starts it in one go. If an agent
-  changes the task while you have it open, the start is refused, so you can read the change first.
+- To approve one, do what you would to have it done: turn **Sail** on for it, move it to **Planned**, or start it with
+  **New T3 Code thread** in its hand-off menu, which approves and starts it in one go. There is no separate Approve button.
+- What you approve is the task as you see it. If an agent changes it while you have it open, a start is refused, so you
+  can read the change first; Sail turns on or the card moves all the same, and the task keeps waiting, which its Sail
+  section says. Turn Sail off and on again to approve what it says now.
+- Sail turned on by an agent approves nothing, and neither does a move an agent made.
 - Only you start a thread on a task. An agent with a credential can't, even on a task you approved.
 - Only you change the board's settings, Sail, the machines and a project's settings. An agent can read them.
 - If an agent changes the title, description, plan, project or machine before the task starts, it needs your approval again.
   Your own changes keep it, and once work has started nothing takes it back.
 
 Tasks that were on the server before it had approvals count as approved.
+
+### Trusting a machine
+
+Each machine's row in **Settings → Integrations → Fleet** has a **Trust** setting for the tasks its agents add:
+
+- **Ask**, the default: they wait for your approval, as above.
+- **Trusted**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
+  flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, and nothing starts
+  on it before then even if an agent moves it on to In progress or Review.
+- **Full trust**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
+  when you told it to. You are asked before you give a machine full trust.
+
+The computer the server runs on, when you sign in as `local`, is always trusted: its agents act for you. Trust belongs to
+the machine's credential, not its name: revoking the credential in **Settings → Devices**, or joining the machine again,
+puts it back to Ask, as does removing it from the Fleet. Lowering a machine's trust, or revoking its credential, sends the tasks its trust approved back to
+waiting for you if they haven't started.
 
 ## Backups
 
