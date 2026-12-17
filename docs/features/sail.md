@@ -658,16 +658,22 @@ approves, asks for changes or hands them to the user.
     2.38+): the same tree is a clean merge, a different one (conflicts resolved by hand, or an edit slipped into the
     merge) a resolved one. Anything else (a commit of the PR's own, a rewrite or force-push, a merge of another
     branch, the base merged the other way round) is a change. On a clean merge it first compares the verify file
-    at the merged head with the one on `origin/<base>` (by blob id, a missing file included): when they differ, the
-    PR changes its own gate, so it answers `verifyChanged` and runs nothing. Otherwise it adds a throwaway worktree
+    at the merged head with the one on `origin/<base>`, in git, every spelling of its path that differs only in case
+    included (by mode, blob id and spelling, a missing file included), and the files its command names directly (the
+    program, or an argument that is a path in the repository) with the PR's own changes (`origin/<base>...<reviewed
+    head>`, ignoring case): when the file differs, or the PR touches a file it names, the PR changes its own gate, so
+    it answers `verifyChanged` with that file and runs nothing. A file the step reaches only indirectly (a script
+    another one calls, a package script, a Makefile recipe) isn't compared: the review being kept judged the PR's diff,
+    and an edit in the merge always gets a fresh review. Otherwise it adds a throwaway worktree
     at the merged head (`git worktree add --detach` in the system's temp folder, never the checkout, which may have
     work in it), runs the project's accepted checklist there with the same runner as `project.checks`
     (`runProjectChecks`), then reads the repository's verify file at that head and runs its command
     ([a project's checklist](fleet.md#a-projects-checklist)): no shell, a program with a path resolved inside the
     worktree, `CI=1`, its own `timeoutMinutes`. The worktree is removed when the job ends, also on a cancel or
-    timeout. The answer is `{ headMove, verifyChanged, checks, verify }` (`BaseMergeCheckResult`), and a verify run
+    timeout. The answer is `{ headMove, verifyChanged, verifyChangedFile, checks, verify }` (`BaseMergeCheckResult`), and a verify run
     is recorded on the project as the checklist's `lastVerify`, which the checklist section shows. The worktree has
-    nothing installed, so a verify command must install what it needs (`pnpm install --frozen-lockfile && …` in a script).
+    nothing installed, so a verify command must install what it needs (`pnpm install --frozen-lockfile && …` in a script
+    the verify file names itself, so the script is pinned too).
   - **The verdict is kept only when nothing could have changed what was reviewed** (`judgeBaseMerge`;
     [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)): a base merge
     with no conflicts, and every gate the project has passing on the merged head. The gates are CI at the new head,
@@ -684,7 +690,8 @@ approves, asks for changes or hands them to the user.
     PRs' to act on (once: its trigger key is the review id, which the keep keeps).
   - **Anything else is a fresh, full review**, a counted round: conflicts resolved by hand (or an edit in the
     merge), a PR that changes the verify file ("the PR changes the verify step (`<path>`), so it can't vouch for
-    itself": its version isn't the owner's until it merges), a failing checklist check, a verify step that fails,
+    itself": its version isn't the owner's until it merges) or a file its command names ("the PR changes
+    `scripts/verify.sh`, which the verify step runs, so it can't vouch for itself"), a failing checklist check, a verify step that fails,
     times out or isn't a valid file, failing CI, a
     project with neither CI nor a verify step (nothing proved the merged branch still builds), or no machine able to
     check (none connected with the checkout, a fetch that fails, a commit git doesn't have). The prompt gets a "Why

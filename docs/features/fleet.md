@@ -1580,17 +1580,29 @@ step, or why it isn't one) and nothing is suggested. When it hasn't, the agent m
 scripts, a Makefile, a justfile or the CI workflows (`suggestedVerify`: the command, its timeout and why), held to
 `RepoVerifyStep`; one that isn't is dropped. The prompt tells it the command runs in a fresh worktree with nothing
 installed and no shell, so it asks for one that installs the dependencies itself (a repository script, a target that
-installs first, or a tool that fetches as it builds) and to suggest none rather than a bare `pnpm check`, which would
+installs first, or a tool that fetches as it builds; the script named itself rather than through a target, so the base
+merge check pins it) and to suggest none rather than a bare `pnpm check`, which would
 fail every base merge's check and so cost a fresh review each time. A suggestion only reaches the user as a file to copy and commit: neither
 the agent nor Cortex writes it into the repository.
 
 Once committed, it is a gate on Review PRs keeping a verdict across a base merge
 ([sail.md](sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
 the checkout's branch, and runs its command in a throwaway worktree of that head (`runVerifyStep` in
-`fleet/baseMergeOperation.ts`). It also reads the file as it is on the base branch being merged in (`origin/<base>`,
-the base the check is given), comparing the two by blob id. When they differ (the PR added, removed or changed the
-file), it runs nothing and answers `verifyChanged`: the PR changes the verify step, so it can't vouch for itself, and
-Review PRs gives the head a fresh full review. The step only counts once the owner has committed it to the base. The program is found as a check's is, or inside the worktree when it has a path; it runs
+`fleet/baseMergeOperation.ts`). It reads the file from git, never the worktree's disk, and also as it is on the base
+branch being merged in (`origin/<base>`, the base the check is given). Both sides list every entry at the path ignoring
+case, folder included (`entriesIgnoringCase`), because a Mac's or Windows' disk reads `.ABOARD/verify.json` as the
+verify file too, and compare them by mode, blob id and spelling (`verifyFileChange`). When they differ (the PR added,
+removed, changed or respelt the file, or the head holds two spellings), it runs nothing and answers `verifyChanged`
+with the file (`verifyChangedFile`): the PR changes the verify step, so it can't vouch for itself, and Review PRs gives
+the head a fresh full review. The same goes for a file the command names directly: the program, or an argument that is
+a path in the repository (`namedRepoPaths`), which the PR's own changes touch (`git diff --name-only
+origin/<base>...<reviewed head>`, compared ignoring case): "the PR changes `scripts/verify.sh`, which the verify step
+runs". A file the step reaches only indirectly (a script another script calls, a `package.json` script, a Makefile
+recipe, a file behind a link) isn't compared: the review whose verdict is kept judged the PR's diff, those files
+included, and an edit in the merge always gets a fresh review
+([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md#the-repositorys-verify-step)). So
+the verify file should name the script that does the checking itself. The step only counts once the owner has
+committed it to the base. The program is found as a check's is, or inside the worktree when it has a path; it runs
 with no shell, `CI=1` and the file's timeout, and the end of what it printed comes back (`VerifyRun`, cut at
 `VERIFY_TAIL_MAX`). The worktree has nothing installed, so the command installs what it needs. Each run is recorded on
 the checklist as `lastVerify` (`recordLastVerify`: when, which machine, which PR and branch, the run), and the checklist

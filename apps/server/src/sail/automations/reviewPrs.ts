@@ -1110,6 +1110,13 @@ type BaseMergeGate =
   | { kind: "wait" }
   | { kind: "review"; reason: string; fresh: FreshReview | null };
 
+/** `a/b/c` → `a`, `a/b`: the folders on a path's way. */
+const folderPrefixes = (path: string): string[] =>
+  path
+    .split("/")
+    .slice(0, -1)
+    .map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+
 /** The name a failing gate goes by in the prompt and the summary. */
 const verifyName = (command: readonly string[] | null) =>
   command ? `the verify step (\`${verifyCommandLine(command)}\`)` : "the verify step";
@@ -1144,9 +1151,16 @@ export function judgeBaseMerge(input: {
       `merging \`${baseRef}\` in needed conflicts resolved by hand, or edits in the merge (${move.resolved.map(shortSha).join(", ")})`,
     );
   }
-  // The step is the owner's only as the base branch has it: a PR that changes it can't vouch for itself (ADR 0047).
+  // The step is the owner's only as the base branch has it: a PR that changes it, or the script it runs, can't vouch
+  // for itself (ADR 0047).
   if (result.verifyChanged) {
-    return fresh(`the PR changes the verify step (\`${verifyFilePath()}\`), so it can't vouch for itself`);
+    const file = result.verifyChangedFile;
+    // The verify file in another spelling, or a link on its way, is the verify file as a Mac's or Windows' disk reads it.
+    const verifyPath = verifyFilePath().toLowerCase();
+    if (file === null || [verifyPath, ...folderPrefixes(verifyPath)].includes(file.toLowerCase())) {
+      return fresh(`the PR changes the verify step (\`${file ?? verifyFilePath()}\`), so it can't vouch for itself`);
+    }
+    return fresh(`the PR changes \`${file}\`, which the verify step runs, so it can't vouch for itself`);
   }
   const passed = ["no conflicts"];
   const observed = new Map((result.checks ?? []).map((o) => [o.id, o]));

@@ -1484,7 +1484,13 @@ describe("review PRs: a base merge", () => {
   };
 
   it("keeps the verdict with no agent when CI is green and the verify step passes on the merged branch", async () => {
-    const b = await merged({ headMove: CLEAN, verifyChanged: false, checks: null, verify: verifyRun() });
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: verifyRun(),
+    });
     kept(b);
     expect(b.asked).toMatchObject([
       { args: { pr: { number: 7, headRef: "feat/thing" }, before: SHA_A, after: SHA_B, base: "main", checks: [] } },
@@ -1502,14 +1508,22 @@ describe("review PRs: a base merge", () => {
   });
 
   it("keeps it with CI alone, green", async () => {
-    const b = await merged({ headMove: CLEAN, verifyChanged: false, checks: null, verify: NO_VERIFY });
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: NO_VERIFY,
+    });
     kept(b);
     expect(b.notes().at(-1)).toContain(": no conflicts, CI green on the merged branch.");
   });
 
   it("keeps it with the verify step alone, passing on the merged branch, in a repository with no CI", async () => {
-    const b = await merged({ headMove: CLEAN, verifyChanged: false, checks: null, verify: verifyRun() }, NO_CI, (x) =>
-      x.setClockOffset(15 * 60_000),
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: verifyRun() },
+      NO_CI,
+      (x) => x.setClockOffset(15 * 60_000),
     );
     kept(b);
     expect(b.notes().at(-1)).toContain(": no conflicts, verify step passed (pnpm check, 6m) on the merged branch.");
@@ -1519,7 +1533,13 @@ describe("review PRs: a base merge", () => {
     let id = "";
     const b = await merged(
       () =>
-        Promise.resolve({ headMove: CLEAN, verifyChanged: false, checks: [observed(id, "11.2.0")], verify: NO_VERIFY }),
+        Promise.resolve({
+          headMove: CLEAN,
+          verifyChanged: false,
+          verifyChangedFile: null,
+          checks: [observed(id, "11.2.0")],
+          verify: NO_VERIFY,
+        }),
       NO_CI,
       (x) => {
         x.setClockOffset(15 * 60_000);
@@ -1531,15 +1551,17 @@ describe("review PRs: a base merge", () => {
   });
 
   it("reviews afresh with no CI, no verify step and no checklist", async () => {
-    const b = await merged({ headMove: CLEAN, verifyChanged: false, checks: null, verify: NO_VERIFY }, NO_CI, (x) =>
-      x.setClockOffset(15 * 60_000),
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: NO_VERIFY },
+      NO_CI,
+      (x) => x.setClockOffset(15 * 60_000),
     );
     expect(fresh(b)).toContain("nothing proved the merged branch still builds");
   });
 
   it("reviews afresh when CI fails at the merged head, whatever the verify step says", async () => {
     const b = await merged(
-      { headMove: CLEAN, verifyChanged: false, checks: null, verify: verifyRun() },
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: verifyRun() },
       { checks: "failing" },
     );
     expect(fresh(b)).toContain("CI fails at the merged head");
@@ -1550,6 +1572,7 @@ describe("review PRs: a base merge", () => {
     const b = await merged({
       headMove: CLEAN,
       verifyChanged: false,
+      verifyChangedFile: null,
       checks: null,
       verify: verifyRun({ ok: false, exitCode: 1, tail }),
     });
@@ -1561,7 +1584,13 @@ describe("review PRs: a base merge", () => {
   });
 
   it("reviews afresh when the PR changes the verify file: the step can't vouch for the PR that changes it", async () => {
-    const b = await merged({ headMove: CLEAN, verifyChanged: true, checks: null, verify: null });
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: true,
+      verifyChangedFile: null,
+      checks: null,
+      verify: null,
+    });
     const prompt = fresh(b);
     expect(prompt).toContain(
       `the PR changes the verify step (\`${verifyFilePath()}\`), so it can't vouch for itself. Review the whole pull request`,
@@ -1569,15 +1598,56 @@ describe("review PRs: a base merge", () => {
     expect(b.s.projects.get(b.project.id).checklist?.lastVerify ?? null).toBeNull();
   });
 
+  it("names the verify file as the PR spells it, and a script the step runs that the PR changes", async () => {
+    const variant = verifyFilePath().toUpperCase();
+    let b = await merged({
+      headMove: CLEAN,
+      verifyChanged: true,
+      verifyChangedFile: variant,
+      checks: null,
+      verify: null,
+    });
+    expect(fresh(b)).toContain(`the PR changes the verify step (\`${variant}\`), so it can't vouch for itself`);
+
+    // A link where the verify file's folder would be is the verify file too, as a disk reads through it.
+    const folder = verifyFilePath().split("/")[0]!.toUpperCase();
+    b = await merged({ headMove: CLEAN, verifyChanged: true, verifyChangedFile: folder, checks: null, verify: null });
+    expect(fresh(b)).toContain(`the PR changes the verify step (\`${folder}\`)`);
+
+    b = await merged({
+      headMove: CLEAN,
+      verifyChanged: true,
+      verifyChangedFile: "scripts/verify.sh",
+      checks: null,
+      verify: null,
+    });
+    expect(fresh(b)).toContain(
+      "the PR changes `scripts/verify.sh`, which the verify step runs, so it can't vouch for itself. Review the whole pull request",
+    );
+    expect(b.s.projects.get(b.project.id).checklist?.lastVerify ?? null).toBeNull();
+  });
+
   it("reviews afresh when the verify step timed out", async () => {
     const timedOut = verifyRun({ ok: false, exitCode: null, timedOut: true, durationMs: 20 * 60_000, tail: "…" });
-    const b = await merged({ headMove: CLEAN, verifyChanged: false, checks: null, verify: timedOut });
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: timedOut,
+    });
     expect(fresh(b)).toContain("timed out after 20m");
   });
 
   it("reviews afresh when the verify file isn't valid: the repo meant to have one", async () => {
     const invalid = verifyRun({ command: null, ok: false, exitCode: null, durationMs: 0, tail: "command Required" });
-    const b = await merged({ headMove: CLEAN, verifyChanged: false, checks: null, verify: invalid });
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: invalid,
+    });
     const prompt = fresh(b);
     expect(prompt).toContain("the verify step isn't a valid verify file");
     expect(prompt).toContain("command Required");
@@ -1587,7 +1657,13 @@ describe("review PRs: a base merge", () => {
     let id = "";
     const b = await merged(
       () =>
-        Promise.resolve({ headMove: CLEAN, verifyChanged: false, checks: [observed(id, "10.4.1")], verify: NO_VERIFY }),
+        Promise.resolve({
+          headMove: CLEAN,
+          verifyChanged: false,
+          verifyChangedFile: null,
+          checks: [observed(id, "10.4.1")],
+          verify: NO_VERIFY,
+        }),
       {},
       (x) => {
         id = withCheck(x);
@@ -1602,7 +1678,14 @@ describe("review PRs: a base merge", () => {
     let id = "";
     const missing = (checkId: string) => ({ ...observed(checkId, ""), found: false, exitCode: null });
     const b = await merged(
-      () => Promise.resolve({ headMove: CLEAN, verifyChanged: false, checks: [missing(id)], verify: NO_VERIFY }),
+      () =>
+        Promise.resolve({
+          headMove: CLEAN,
+          verifyChanged: false,
+          verifyChangedFile: null,
+          checks: [missing(id)],
+          verify: NO_VERIFY,
+        }),
       {},
       (x) => {
         id = withCheck(x);
@@ -1614,7 +1697,13 @@ describe("review PRs: a base merge", () => {
 
   it("reviews afresh when conflicts were resolved by hand in the merge, as a counted round", async () => {
     const resolved = { kind: "base_merge_resolved" as const, merges: [SHA_B], resolved: [SHA_B] };
-    const b = await merged({ headMove: resolved, verifyChanged: false, checks: null, verify: null });
+    const b = await merged({
+      headMove: resolved,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: null,
+    });
     expect(fresh(b)).toContain("merging `main` in needed conflicts resolved by hand");
     expect(b.s.projects.get(b.project.id).checklist).toBeNull();
   });
@@ -1629,6 +1718,7 @@ describe("review PRs: a base merge", () => {
     const b = await merged({
       headMove: { kind: "changed", reason: "b2c3d4e is a commit of the PR's own" },
       verifyChanged: false,
+      verifyChangedFile: null,
       checks: null,
       verify: null,
     });
@@ -1638,7 +1728,7 @@ describe("review PRs: a base merge", () => {
 
   it("waits for CI that hasn't reported, without a run per pass, then keeps the verdict once it is green", async () => {
     const b = await merged(
-      { headMove: CLEAN, verifyChanged: false, checks: null, verify: verifyRun() },
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: verifyRun() },
       { checks: "pending" },
     );
     expect(b.requests).toHaveLength(1);
@@ -1655,10 +1745,14 @@ describe("review PRs: a base merge", () => {
   });
 
   it("puts a base merge that isn't kept to the user once every round is used", async () => {
-    const b = await merged({ headMove: CLEAN, verifyChanged: false, checks: null, verify: NO_VERIFY }, NO_CI, (x) => {
-      x.setClockOffset(15 * 60_000);
-      x.prSettings({ rounds: 1 });
-    });
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: NO_VERIFY },
+      NO_CI,
+      (x) => {
+        x.setClockOffset(15 * 60_000);
+        x.prSettings({ rounds: 1 });
+      },
+    );
     expect(b.requests).toHaveLength(1);
     expect(b.runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
     expect(b.runs()[0]!.summary).toContain("the project has neither CI nor a verify step");

@@ -134,8 +134,12 @@ agent itself only reads the pull request and reports its findings; Sail posts th
   commits one ([what each project needs](fleet.md#what-each-project-needs-there)). A machine with the project's checkout
   checks this, at the merged commit. The task's note names what passed. A project with neither CI nor a verify step,
   conflicts resolved by hand, a failing check, or no machine to check on gets a full new review, told why. So does a
-  pull request that changes the verify file itself (adds, removes or edits it): the verify step counts only as the
-  base branch has it, so a pull request can't vouch for itself with a step of its own.
+  pull request that changes the verify file itself (adds, removes or edits it, in any spelling of its name), or a file
+  its command names (the script it runs): the verify step counts only as the base branch has it, so a pull request
+  can't vouch for itself with a step of its own. Files the step reaches only through another (a script that script
+  calls, a `package.json` script, a Makefile recipe) aren't checked this way; the review being kept already read the
+  pull request's changes to them. So point the verify file straight at the script that does the checking, such as
+  `["sh", "scripts/verify.sh"]` rather than `["pnpm", "verify"]`.
 - With local review on for the task, the PR waits: it is reviewed once the task is in Review and its local review has
   finished. A PR on a task still in Backlog, Planned or In Progress isn't reviewed until then.
 - From the second round it looks for regressions and for points still not fixed, and keeps new small points in an

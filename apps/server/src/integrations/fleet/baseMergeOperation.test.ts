@@ -3,7 +3,13 @@ import { dirname, join } from "node:path";
 import { BaseMergeCheckResult, PR_BASE_MERGE_CHECK_OPERATION, verifyFilePath } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
-import { baseMergeCheckOperation } from "./baseMergeOperation.ts";
+import {
+  baseMergeCheckOperation,
+  changedNamedFile,
+  namedRepoPaths,
+  verifyFileChange,
+  type TreeEntry,
+} from "./baseMergeOperation.ts";
 import { readRepoVerifyFile } from "./checklistOperation.ts";
 import { operationExec, type CheckHost } from "./operations.ts";
 
@@ -46,6 +52,21 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     write(repo.checkout, file, text);
     git(repo.checkout, "add", "-A");
     git(repo.checkout, "commit", "--quiet", "-m", `edit ${file}`);
+    git(repo.checkout, "push", "--quiet", "origin", branch);
+    return git(repo.checkout, "rev-parse", "HEAD");
+  };
+  /**
+   * Commits an entry as git holds it, whatever the disk can: two spellings of one path, which a Mac's or Windows' disk
+   * can't hold side by side, or a link (mode 120000), which Windows checks out as a plain file.
+   */
+  const commitEntry = (branch: string, mode: string, file: string, text: string) => {
+    git(repo.checkout, "checkout", "--quiet", branch);
+    const blob = join(repo.root, "blob.tmp");
+    writeFileSync(blob, text);
+    const oid = git(repo.checkout, "hash-object", "-w", blob);
+    git(repo.checkout, "update-index", "--add", "--cacheinfo", `${mode},${oid},${file}`);
+    git(repo.checkout, "commit", "--quiet", "-m", `add ${file}`);
+    git(repo.checkout, "reset", "--hard", "--quiet");
     git(repo.checkout, "push", "--quiet", "origin", branch);
     return git(repo.checkout, "rev-parse", "HEAD");
   };
@@ -140,6 +161,84 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     commit("main", "last.txt", "last\n");
     result = await check(reviewed, mergeMain());
     expect(result).toMatchObject({ headMove: { kind: "base_merge_clean" }, verifyChanged: true, verify: null });
+    leftNothing();
+  });
+
+  it("takes the verify file in any case for the verify file: a PR that adds one in another spelling changes the step", async () => {
+    // Base has none; the PR adds one a Mac or Windows would read as the verify file, whose step passes.
+    const variant = verifyFilePath().toUpperCase();
+    commit("feature", variant, verifyFile([node, "-e", "process.exit(0)"]));
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", "other.txt", "other\n");
+    const result = await check(reviewed, mergeMain());
+    expect(result).toMatchObject({ verifyChanged: true, verifyChangedFile: variant, checks: null, verify: null });
+    expect(readdirSync(scratch)).toEqual([]);
+  });
+
+  // Those disks can't hold both spellings in one checkout, which the test commits from; git can, so Linux shows it.
+  it.skipIf(process.platform === "win32" || process.platform === "darwin")(
+    "counts a second spelling of the verify file beside the base's as changing the step",
+    async () => {
+      commit("main", verifyFilePath(), verifyFile([node, "-e", "process.exit(1)"]));
+      mergeMain();
+      const [folder, name] = verifyFilePath().split("/") as [string, string];
+      const variant = `${folder}/${name.toUpperCase()}`;
+      commitEntry("feature", "100644", variant, verifyFile([node, "-e", "process.exit(0)"]));
+      const reviewed = git(repo.checkout, "rev-parse", "feature");
+      commit("main", "other.txt", "other\n");
+      const result = await check(reviewed, mergeMain());
+      expect(result).toMatchObject({ verifyChanged: true, verifyChangedFile: variant, verify: null });
+      leftNothing();
+    },
+  );
+
+  it("runs a verify file the base branch spells in another case, read from git", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    const variant = verifyFilePath().toUpperCase();
+    commit("main", variant, verifyFile([node, "-e", "console.log('ran the base step')"]));
+    const result = await check(reviewed, mergeMain());
+    expect(result).toMatchObject({ verifyChanged: false, verifyChangedFile: null });
+    expect(result.verify).toMatchObject({ declared: true, ok: true });
+    expect(result.verify?.declared && result.verify.tail).toContain("ran the base step");
+    leftNothing();
+  });
+
+  it("refuses a verify file committed as a link, without reading what it points at", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    const secret = join(repo.root, "secret.json");
+    writeFileSync(secret, verifyFile([node, "-e", "process.exit(0)"]));
+    commitEntry("main", "120000", verifyFilePath(), secret);
+    const result = await check(reviewed, mergeMain());
+    expect(result.verify).toMatchObject({
+      declared: true,
+      ok: false,
+      command: null,
+      tail: `${verifyFilePath()} is a symbolic link; commit the file itself`,
+    });
+    leftNothing();
+  });
+
+  it("runs nothing when the PR changes a file the verify command names: the script it runs can't vouch for it", async () => {
+    commit("main", "scripts/verify.mjs", "console.log('the real checks'); process.exit(1);\n");
+    commit("main", verifyFilePath(), verifyFile([node, "./scripts/verify.mjs"]));
+    mergeMain();
+    // The PR's own changes leave the script alone: the base's step runs, and fails.
+    let reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", "other.txt", "other\n");
+    let result = await check(reviewed, mergeMain());
+    expect(result).toMatchObject({ verifyChanged: false, verify: { declared: true, ok: false, exitCode: 1 } });
+
+    // It edits the script to pass.
+    commit("feature", "scripts/verify.mjs", "process.exit(0);\n");
+    reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", "more.txt", "more\n");
+    result = await check(reviewed, mergeMain());
+    expect(result).toMatchObject({
+      verifyChanged: true,
+      verifyChangedFile: "scripts/verify.mjs",
+      checks: null,
+      verify: null,
+    });
     leftNothing();
   });
 
@@ -253,5 +352,54 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     writeFileSync(join(other, verifyFilePath()), "ghp_abcdefghijklmnopqrstuvwxyz\n");
     const plain = readRepoVerifyFile(other);
     expect(plain?.error).toBe(`${verifyFilePath()} isn't JSON`);
+  });
+});
+
+describe("what counts as the PR changing the verify step", () => {
+  const entry = (path: string, oid = "a".repeat(40), mode = "100644"): TreeEntry => ({
+    mode,
+    type: mode === "040000" ? "tree" : "blob",
+    oid,
+    size: 10,
+    path,
+  });
+  const path = verifyFilePath();
+  const variant = path.toUpperCase();
+
+  it("compares every spelling of the verify file, its mode and its content", () => {
+    expect(verifyFileChange([], [])).toBeNull();
+    expect(verifyFileChange([entry(path)], [entry(path)])).toBeNull();
+    expect(verifyFileChange([entry(variant)], [entry(variant)])).toBeNull();
+    expect(verifyFileChange([], [entry(variant)])).toBe(variant);
+    expect(verifyFileChange([entry(path)], [])).toBe(path);
+    expect(verifyFileChange([entry(path)], [entry(path, "b".repeat(40))])).toBe(path);
+    expect(verifyFileChange([entry(path)], [entry(path, "a".repeat(40), "100755")])).toBe(path);
+    // Renamed by case alone: the disk reads the same name, but git holds another file.
+    expect(verifyFileChange([entry(path)], [entry(variant)])).toBe(variant);
+    // Two spellings at the head, even both the base's: which a disk checks out isn't the base's choice.
+    expect(verifyFileChange([entry(path)], [entry(path), entry(variant)])).toBe(variant);
+    expect(verifyFileChange([entry(path), entry(variant)], [entry(path), entry(variant)])).toBe(path);
+  });
+
+  it("reads the program and each argument as a path from the repository's root", () => {
+    expect(
+      namedRepoPaths([
+        "node",
+        "./scripts/../scripts/verify.mjs",
+        "tools\\ci.ps1",
+        "dir/",
+        "/usr/bin/env",
+        "C:\\tools\\x.exe",
+        "../outside.sh",
+        ".",
+      ]),
+    ).toEqual(["node", "scripts/verify.mjs", "tools/ci.ps1", "dir"]);
+  });
+
+  it("finds a named file among the PR's changes ignoring case, as git spells it", () => {
+    const named = namedRepoPaths(["sh", "./Scripts/Verify.sh"]);
+    expect(changedNamedFile(named, ["src/a.ts", "scripts/verify.sh"])).toBe("scripts/verify.sh");
+    expect(changedNamedFile(named, ["src/a.ts", "scripts/verify.sh.bak"])).toBeNull();
+    expect(changedNamedFile(named, [])).toBeNull();
   });
 });

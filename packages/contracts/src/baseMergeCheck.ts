@@ -62,12 +62,15 @@ export type HeadMoveResult = z.infer<typeof HeadMoveResult>;
 
 /**
  * `pr.baseMergeCheck`'s result. `checks` and `verify` are null unless the move was a clean base merge, and when
- * `verifyChanged`: the verify file at the merged head isn't the one on the base branch, so the PR changes the step that
- * would vouch for it, and nothing was run.
+ * `verifyChanged`: the PR changes the step that would vouch for it, so nothing was run. Either the verify file at the
+ * merged head isn't the one on the base branch (compared ignoring case, as a Mac's or Windows' disk reads a path), or
+ * the PR's own changes touch a file the step's command names: `verifyChangedFile` says which.
  */
 export const BaseMergeCheckResult = z.object({
   headMove: HeadMoveResult,
   verifyChanged: z.boolean(),
+  /** The file that makes `verifyChanged`, as git spells it: the verify file, or a file its command names. */
+  verifyChangedFile: z.string().max(1_000).nullable().default(null),
   /** The checklist's checks run at the merged head; null when none were sent or none ran. */
   checks: z.array(ObservedCheck).nullable(),
   verify: VerifyRun.nullable(),

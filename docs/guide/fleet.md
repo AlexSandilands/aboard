@@ -172,7 +172,9 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   ([Review PRs](sail.md#review-prs)). It runs there in a fresh copy of the branch with nothing installed, so the
   command must install what it needs: `pnpm check` on its own would fail every time, while a script that runs
   `pnpm install --frozen-lockfile` and then `pnpm check` works. When the repository has no such command, the agent
-  suggests none; add a script that does both and commit the file yourself. The page shows its last run: on which machine and PR, whether it passed, and
+  suggests none; add a script that does both and commit the file yourself. Name that script in the file itself
+  (`["sh", "scripts/verify.sh"]`, not `["pnpm", "verify"]`): a pull request that edits a script the file names gets a
+  new review rather than vouching for itself with its own version ([Review PRs](sail.md#review-prs)). The page shows its last run: on which machine and PR, whether it passed, and
   the end of its output when it failed.
 - The agent's run uses **Project checklists** in Settings › Agents › Models (the light tier unless you choose another)
   and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them from the cards.

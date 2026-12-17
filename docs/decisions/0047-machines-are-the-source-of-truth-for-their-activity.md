@@ -65,10 +65,13 @@ it to the other. Copies of a checkout or a home go stale and need a second path 
 
 1. **The command lives in the repository**, in `.<product id>/verify.json` (`verifyFilePath()`), a strict
    `RepoVerifyStep`: the program and its arguments, and a timeout. Cortex never sends a command line. The machine reads
-   the file at the merged head, not from the checkout's branch, and also reads it as it is on the base branch being
-   merged in (`origin/<base>`, the base the check is given). When the two differ (the PR added, removed or changed the
-   file), the verify gate fails without running anything: the PR changes the verify step, so it can't vouch for itself,
-   and the head gets a fresh full review.
+   the file from git at the merged head, not from the checkout's branch or a disk, and also as it is on the base branch
+   being merged in (`origin/<base>`, the base the check is given), taking any spelling of the path that differs only in
+   case for it, as a Mac's or Windows' disk would. When the two differ (the PR added, removed, changed or respelt the
+   file, or the head holds two spellings), or when the PR's own changes (its reviewed head against the base) touch a
+   file the command names directly (the program, or an argument that is a file's path in the repository, compared
+   ignoring case), the verify gate fails without running anything: the PR changes the verify step, so it can't vouch for
+   itself, and the head gets a fresh full review.
 2. **It runs on a machine with the checkout, in a throwaway worktree of the merged head**, never in the checkout: no
    shell, `CI=1`, the file's own timeout. The worktree has nothing installed, so the command installs what it needs.
 3. **A verdict survives a base merge only with no conflicts and every gate passing**: CI at the new head when the PR
@@ -79,7 +82,7 @@ it to the other. Copies of a checkout or a home go stale and need a second path 
 5. **While CI is pending and everything else passed, Sail waits** for it without spending attempts.
 6. **Everything else is a fresh, counted, full review** whose prompt says why, with the failing gate's name and the end
    of its output: conflicts resolved by hand, an edit in the merge, any failing gate, a verify step that times out or a
-   file that isn't valid, a PR that changes the verify file, and no machine that can be reached to check.
+   file that isn't valid, a PR that changes the verify file or a file its command names, and no machine that can be reached to check.
 7. **The conflict resolution review, and its cap of 5 per PR, are removed.** A hand-resolved merge is a change like any
    other.
 8. **The check is the task-less operation `pr.baseMergeCheck`**, behind the `baseMergeChecks` capability, whose job id
@@ -88,8 +91,18 @@ it to the other. Copies of a checkout or a home go stale and need a second path 
    end of its output.
 
 **Why the command is in the repository.** It takes effect only once the owner commits it, through the same review as
-any other change: a PR that changes the file isn't reviewed yet, so its version never vouches for that PR (point 1), and the agents that work there already run the repository's code (its scripts, its tests), so a
-machine running it in a worktree adds no new exposure. A command Cortex held and sent would be a second place that can
+any other change: a PR that changes the file, or the script it names, never vouches for that PR with its version
+(point 1), and the agents that work there already run the repository's code (its scripts, its tests), so a machine
+running it in a worktree adds no new exposure.
+
+**What the pin doesn't cover.** Only the file and the files its command names directly are compared. A file the step
+reaches only indirectly is not: a script that another script calls, a `package.json` script behind `["pnpm",
+"verify"]`, a Makefile target's recipe, a file reached through a link, or the tests and configuration the step runs. A
+PR that edits one of those keeps its verdict when the step passes with its version. That is accepted: the PR's own
+diff, those files included, was judged by the review whose verdict is being kept, and an edit in the merge itself is
+never a clean merge, so it always gets a fresh review. Following every file a command may read would mean running it.
+So the owner points the verify file straight at the script that does the checking (`["sh", "scripts/verify.sh"]`
+rather than `["pnpm", "verify"]`), which makes that script part of what is pinned. A command Cortex held and sent would be a second place that can
 make every machine run something. So the checklist stays limited to `--version` and `config get` (0021), and an agent's
 or Cortex's suggestion for a verify step only ever reaches the owner as a file to commit.
 

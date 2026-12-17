@@ -25,7 +25,7 @@ import { defineOperation, type MachineOperation } from "./operations.ts";
 /** How long the agent may read; the operation's own timeout leaves room to start it. */
 const CHECKLIST_TIMEOUT_MS = 4 * 60_000;
 /** The largest verify file read: it is a command line and a number. */
-const VERIFY_FILE_MAX_BYTES = 16_000;
+export const VERIFY_FILE_MAX_BYTES = 16_000;
 
 const nullableString = (description: string) => ({ type: ["string", "null"], description });
 
