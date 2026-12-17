@@ -37,7 +37,7 @@ import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
 import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
-import { isOwner, trustedMachine } from "./requester.ts";
+import { actsAsOwner, isOwner, trustedMachine } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { ImportsModule } from "./imports.ts";
 import type { LabelsModule } from "./labels.ts";
@@ -1014,10 +1014,13 @@ export function createTasksService(
     },
 
     move(id, input, actor, because) {
+      // Only a move into Planned approves (ADR 0046): reordering a card already there doesn't.
+      let intoPlanned = false;
       core.write((fx) => {
         const current = record(id);
         const status = input.status ?? current.status;
         const statusChanged = status !== current.status;
+        intoPlanned = statusChanged && status === "planned";
         if (statusChanged && current.kind === "epic" && current.resolution !== null) {
           if (current.archivedAt !== null) {
             throw new AppError("VALIDATION", `Epic ${taskLabel(current)} is archived; unarchive it first`);
@@ -1058,10 +1061,19 @@ export function createTasksService(
           throw planRequired(taskNumberValue(current));
         }
         const trusted = trustedMachine();
-        if (statusChanged && status === "planned" && trusted !== null) {
+        if (intoPlanned && trusted !== null) {
           throw new AppError(
             "VALIDATION",
             `${trusted} is Trusted: the user moves its tasks to Planned. Leave ${taskLabel(current)} where it is.`,
+          );
+        }
+        // A Trusted machine's approval leaves the go to the user: nobody else sends its task towards Sail.
+        const approval = current.approval;
+        if (intoPlanned && approval?.how === "trusted" && approval.trust?.level === "trusted" && !actsAsOwner()) {
+          throw new AppError(
+            "VALIDATION",
+            `${taskLabel(current)} came from ${approval.by?.name ?? "a Trusted machine"}, which is Trusted: the user ` +
+              "moves it to Planned. Leave it where it is.",
           );
         }
         if (!statusChanged && !input.beforeId && !input.afterId) return;
@@ -1105,7 +1117,7 @@ export function createTasksService(
         } else fx.task(id);
       });
       // The owner moving a task to Planned approves what they saw (ADR 0046).
-      if (input.status === "planned") deps.approvals().ownerFlagged(id, "planned", input.approving);
+      if (intoPlanned) deps.approvals().ownerFlagged(id, "planned", input.approving);
       return service.summary(id);
     },
 

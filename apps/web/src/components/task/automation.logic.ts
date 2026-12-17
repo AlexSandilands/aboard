@@ -42,7 +42,7 @@ export type AutomationChange =
   | { setting: "operationModel"; op: TaskOperationId; choice: TaskOperationChoice | null };
 
 /** A task as the owner sees it: its gate's version is what their Sail-on or move into Planned approves. */
-type Seen = { gate?: Pick<TaskGate, "version"> | null };
+type Seen = { gate?: Pick<TaskGate, "version"> | null; status?: TaskStatus };
 
 /**
  * Turning Sail on or off for a task. On approves the task as the owner sees it (docs/features/cortex.md#approval): the
@@ -51,9 +51,12 @@ type Seen = { gate?: Pick<TaskGate, "version"> | null };
 export const sailUpdate = (task: Seen, on: boolean): { sail: true | null; approving?: string } =>
   on ? { sail: true, ...approvingWith(task) } : { sail: null };
 
-/** Moving a task. Into Planned approves it as the owner sees it, as turning Sail on does. */
+/**
+ * Moving a task. Into Planned approves it as the owner sees it, as turning Sail on does; reordering a card that is
+ * already there approves nothing.
+ */
 export const moveUpdate = <S extends TaskStatus>(task: Seen, status: S): { status: S; approving?: string } =>
-  status === "planned" ? { status, ...approvingWith(task) } : { status };
+  status === "planned" && task.status !== "planned" ? { status, ...approvingWith(task) } : { status };
 
 function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean, task: Seen) {
   switch (flag) {

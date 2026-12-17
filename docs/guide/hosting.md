@@ -457,14 +457,14 @@ Tasks that were on the server before it had approvals count as approved.
 Each machine's row in **Settings → Integrations → Fleet** has a **Trust** setting for the tasks its agents add:
 
 - **Ask**, the default: they wait for your approval, as above.
-- **Trusted**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned**; the machine's
-  agents can't move it there themselves.
+- **Trusted**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
+  flagged for Sail; no agent can move it there, the machine's own or another's.
 - **Full trust**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
   when you told it to. You are asked before you give a machine full trust.
 
 The computer the server runs on, when you sign in as `local`, is always trusted: its agents act for you. Trust belongs to
 the machine's credential, not its name: revoking the credential in **Settings → Devices**, or joining the machine again,
-puts it back to Ask. Lowering a machine's trust, or revoking its credential, sends the tasks its trust approved back to
+puts it back to Ask, as does removing it from the Fleet. Lowering a machine's trust, or revoking its credential, sends the tasks its trust approved back to
 waiting for you if they haven't started.
 
 ## Backups

@@ -105,7 +105,7 @@ export const TRUST_LEVELS: ReadonlyArray<{
   {
     value: "trusted",
     label: "Trusted",
-    line: "Its agents' tasks are approved and land in Backlog. Sail starts one once you move it to Planned.",
+    line: "Its agents' tasks are approved and land in Backlog. Sail starts one once you move it to Planned and it is flagged.",
   },
   {
     value: "full",

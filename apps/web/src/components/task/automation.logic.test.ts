@@ -85,6 +85,8 @@ describe("what the owner's Sail-on and move into Planned approve", () => {
       status: "in_progress",
     });
     expect(moveUpdate(approved, "planned")).toEqual({ status: "planned" });
+    // A reorder inside Planned isn't a move into it.
+    expect(moveUpdate({ ...waiting, status: "planned" }, "planned")).toEqual({ status: "planned" });
   });
 
   it("gives each card of a bulk move its own version", () => {

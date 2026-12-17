@@ -870,14 +870,16 @@ The owner sets it on the machine's row in Settings › Integrations › Fleet (`
 | Level | Its agents' tasks |
 | ----- | ----------------- |
 | Ask (the default) | Wait for the owner, as above |
-| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. The machine can't move one to Planned: the owner's move is the go |
+| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned (`tasks.move` refuses anyone else): their move is the go |
 | Full trust | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them |
 | This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its instance id (`ownRunner()`). With any other sign-in it is a machine like the rest |
 
 `services/machineTrust.ts` reads the level for a machine (through its socket route's credential) and gives the
 requester of a call the machine passes on (`machineTrust.requester`). Joining again makes a new credential, which starts
 at Ask. Lowering the level, or revoking the credential, cancels the trust approvals of that machine's tasks that haven't
-started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reason `trust` or `revoked`), on every board.
+started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reason `trust` or `revoked`), on every board,
+whichever way the credential goes: revoked under Devices, the machine removed from the Fleet, joined again or replaced
+(the Fleet integration's `revoked`).
 Raising it approves nothing already waiting.
 
 ### Sail

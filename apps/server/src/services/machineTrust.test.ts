@@ -205,6 +205,24 @@ describe("what a machine's agents make", () => {
     expect(notStartable(services.tasks.summary(task.id))).toBeNull();
   });
 
+  it("from a Trusted machine is moved to Planned by the owner only, not by another machine's agent", async () => {
+    const { services, trust, make, asMachine, gate } = await cloud();
+    const engine = addMachine(services);
+    const other = addMachine(services);
+    trust(engine.id, "trusted");
+    trust(other.id, "full");
+    const task = make(engine.id, { sail: true });
+    expect(() => asMachine(other.id, () => services.tasks.move(task.id, { status: "planned" }, "agent"))).toThrow(
+      "which is Trusted: the user moves it to Planned",
+    );
+    expect(services.tasks.summary(task.id).status).toBe("backlog");
+    // Other moves are anyone's, and the owner's into Planned is the go.
+    asMachine(other.id, () => services.tasks.move(task.id, { status: "in_progress" }, "agent"));
+    asOwner(() => services.tasks.move(task.id, { status: "backlog" }, "user"));
+    asOwner(() => services.tasks.move(task.id, { status: "planned" }, "user"));
+    expect(gate(task.id).needed).toBe(false);
+  });
+
   it("from a machine with full trust is Sail's once flagged, and never flagged by itself", async () => {
     const { services, trust, make } = await cloud();
     const engine = addMachine(services);
@@ -267,6 +285,13 @@ describe("trust taken back", () => {
       payload: { reason: "trust" },
     });
 
+    // Removed from the Fleet, or replaced by a new credential: revoked all the same.
+    const removed = addMachine(services);
+    trust(removed.id, "full");
+    const left = make(removed.id);
+    await h.integrations.fleet.remove(removed.id);
+    expect(gate(left.id)).toMatchObject({ needed: true, approval: null });
+
     // Raising another machine's trust leaves what waits waiting.
     const other = addMachine(services);
     const asked = make(other.id);
@@ -306,6 +331,15 @@ describe("the owner approving by turning Sail on or moving to Planned", () => {
     });
     expect(moved.status).toBe(200);
     expect(gate(move.id).approval).toMatchObject({ how: "planned" });
+  });
+
+  it("approves nothing when the owner only reorders a task already in Planned", async () => {
+    const { services, make, gate } = await cloud();
+    const engine = addMachine(services);
+    const task = make(engine.id);
+    expect(services.tasks.summary(task.id).status).toBe("planned");
+    asOwner(() => services.tasks.move(task.id, { status: "planned", approving: gate(task.id).version! }, "user"));
+    expect(gate(task.id).needed).toBe(true);
   });
 
   it("approves a flagged task moved to Planned", async () => {

@@ -89,6 +89,11 @@ export interface FleetDeps {
     /** Replaces the machine on this board with `run`, and has the server's other boards follow (SharedMachines). */
     replace<T>(oldId: string, freshId: string, actor: string, run: () => T): T;
   };
+  /**
+   * A machine's credential was revoked here (removed, joined again, replaced): what its trust approved is withdrawn on
+   * every board (ADR 0046). Without it, on this board's own tasks.
+   */
+  revoked?: (deviceId: string) => void;
   log?: Logger;
 }
 
@@ -573,6 +578,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   function revokeDevice(deviceId: string, why: string): void {
     if (activeDevice(deviceId)) deps.services().devices.revoke(deviceId);
     deps.connections.drop(deviceId, why);
+    trustGone(deviceId);
+  }
+
+  /** A revoked credential can't leave approvals behind (ADR 0046), whichever way it was revoked. */
+  function trustGone(deviceId: string): void {
+    if (deps.revoked) deps.revoked(deviceId);
+    else deps.services().approvals.trustWithdrawn(deviceId, "ask", "revoked");
   }
 
   /**
@@ -762,7 +774,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       const { machine, revoked } = deps.boards ? deps.boards.replace(id, fresh.id, actor, here) : here();
       // Done already, by the click before this one.
       if (!joining) return compose(machine);
-      for (const deviceId of revoked) deps.connections.drop(deviceId, "Another install has this machine's place.");
+      for (const deviceId of revoked) {
+        deps.connections.drop(deviceId, "Another install has this machine's place.");
+        trustGone(deviceId);
+      }
       // Nothing of what either said of itself holds for the record as it is now.
       for (const gone of [joining.id, id]) {
         closeLink(live.get(gone));
