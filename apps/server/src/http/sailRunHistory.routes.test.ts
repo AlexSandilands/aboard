@@ -313,8 +313,12 @@ describe("POST /api/sail/runs/delete", () => {
       keptReasons: [{ reason: "machine_worktree", count: 1 }],
     });
     expect(count()).toBe(1);
-    // Handed back, which had the machine clean up its worktrees: the run may go.
+    // Taken back while the machine was away: it still has to be told, and cleans up then, so the row stays.
     holds.delete(task.id);
+    holds.setLost({ taskId: task.id, machineId: machine.id, lostAt: new Date().toISOString() });
+    expect(await del({ filter: { automation: "all" } })).toMatchObject({ deleted: 0 });
+    // Told, which had the machine clean up its worktrees: the run may go.
+    holds.deleteLost(task.id, machine.id);
     expect(await del({ filter: { automation: "all" } })).toMatchObject({ deleted: 1 });
   });
 

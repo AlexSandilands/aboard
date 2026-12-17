@@ -430,7 +430,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * Telling a machine the board has done with a task there (ADR 0042): it removes the worktrees it made for it that hold
    * nothing to lose, and answers the ones it kept. Throws when the machine can't be reached or is busy with the task.
    */
-  async function cleanThere(task: TaskSummary, machineId: string): Promise<KeptWorktree[]> {
+  async function cleanThere(
+    task: TaskSummary,
+    machineId: string,
+    opts: { onlyMerged?: boolean } = {},
+  ): Promise<KeptWorktree[]> {
     const machine = services().fleet.get(machineId);
     // Cortex has no worktrees of its own: a run's is the machine's. The machine keeps only those under its own folder.
     const worktrees = services()
@@ -440,6 +444,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       carried: await carriedTo(task.id, machineId),
       mergedHeads: mergedHeadsOf(task.links),
       worktrees: [...new Set(worktrees)],
+      onlyMerged: opts.onlyMerged ?? false,
     };
     const res = await deps.fleet.request(machineId, fleetTaskCleanPath(task.id), json(body), {
       timeoutMs: HAND_BACK_TIMEOUT_MS,
@@ -623,7 +628,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const key = `${machineId}:${[...heads].sort().join(",")}`;
     if (cleanedFor.get(task.id) === key || stillWorking(task, machineId)) return;
     try {
-      const kept = await cleanThere(task, machineId);
+      // The task is still open there: only what its merged PRs hold goes.
+      const kept = await cleanThere(task, machineId, { onlyMerged: true });
       cleanedFor.set(task.id, key);
       logInfo(log, "fleet", `cleaned up ${taskLabel(task)}'s merged work there; kept ${kept.length} worktree(s)`);
     } catch (error) {

@@ -129,7 +129,10 @@ export interface RunDeleteFacts {
   worktreePath: string | null;
   /** The machine the run's work was done on (its own run there, sent there, or counted there), else null. */
   machineId: string | null;
-  /** Its task is still held by a machine, which hasn't been told to clean up after it yet. */
+  /**
+   * Its task is still held by a machine, or was taken from one that hasn't been told yet: either way the machine hasn't
+   * been told to clean up after it.
+   */
   heldTask: boolean;
   /** On a task that isn't done or archived. */
   openTask: boolean;
@@ -296,7 +299,10 @@ export function createSailRunsRepo(sql: Sql) {
         }>(
           `SELECT r.id, r.automation, r.task_id, r.status, r.created_at, r.runner, r.worktree_path,
              COALESCE(r.machine_id, r.sent_to_id, r.ran_on_id) AS machine,
-             r.task_id IS NOT NULL AND EXISTS (SELECT 1 FROM task_holds h WHERE h.task_id = r.task_id) AS held_task,
+             r.task_id IS NOT NULL AND (
+               EXISTS (SELECT 1 FROM task_holds h WHERE h.task_id = r.task_id)
+               OR EXISTS (SELECT 1 FROM lost_holds l WHERE l.task_id = r.task_id)
+             ) AS held_task,
              r.task_id IS NOT NULL AND EXISTS (
                SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.status <> 'done' AND t.archived_at IS NULL
                  AND t.deleted_at IS NULL

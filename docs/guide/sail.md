@@ -134,7 +134,7 @@ agent itself only reads the pull request and reports its findings; Sail posts th
   "FYI (no action needed)" section. On the last round only major and blocking points count.
 - The findings stay on GitHub, not on the board, so they don't mix with local review findings. The task gets a
   note "Sail reviewed PR #N at …" linking the review. **All runs** on an automation (and in a scheduled custom automation's editor) opens the same list for that
-automation alone.
+  automation alone.
 - Points at or above the **fix threshold** (Fix PRs' **Fix findings at or above**, major by default) are the ones a
   fix would address. When the last
   round still has some, the card says "Sail gave up" under Needs attention and you get a notification.
@@ -552,7 +552,7 @@ delete can't be undone. Sail never deletes runs by itself.
 
 Some runs stay even when you ask, because Sail still reads them. The box says how many it kept and why:
 
-- runs that are queued or running, or whose worktree is still on disk, or on the machine still working on its task;
+- runs that are queued or running, or whose worktree is still on disk, or on a machine that still has its task or hasn't yet been told to let it go;
 - runs on a task that isn't Done yet (they decide how many review rounds and fix attempts are left);
 - Auto-archive and custom automation runs on a task;
 - the latest answer of each scheduled agent in each project (its next run is handed that handover);

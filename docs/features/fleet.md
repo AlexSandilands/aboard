@@ -295,7 +295,15 @@ project as the machine finds its folder), since the machine keeps no copy
   "version": "1.4.2",
   "protocolVersion": 2,
   "role": "runner",
-  "capabilities": ["status", "update", "runs", "t3", "sessions", "checkouts", "…"],
+  "capabilities": [
+    "status",
+    "update",
+    "runs",
+    "t3",
+    "sessions",
+    "checkouts",
+    "…"
+  ],
   "paired": true,
   "updatesWithApp": false
 }
@@ -601,7 +609,11 @@ While a machine is connected Cortex reads `GET /fleet/status` on every check and
   "runsInFlight": 0,
   "logins": [
     { "name": "claude", "state": "ok", "detail": null },
-    { "name": "codex", "state": "missing", "detail": "`codex` isn't on the runner's PATH." },
+    {
+      "name": "codex",
+      "state": "missing",
+      "detail": "`codex` isn't on the runner's PATH."
+    },
     { "name": "gh", "state": "ok", "detail": null },
     {
       "name": "git",
@@ -632,11 +644,24 @@ While a machine is connected Cortex reads `GET /fleet/status` on every check and
       "detail": "CLI sessions run in tmux there, so they keep going when the terminal closes.",
       "fix": { "command": "sudo pacman -S tmux", "where": "machine" }
     },
-    { "id": "cli:claude-code", "group": "cli", "state": "ok", "detail": null, "fix": null }
+    {
+      "id": "cli:claude-code",
+      "group": "cli",
+      "state": "ok",
+      "detail": null,
+      "fix": null
+    }
   ],
   "sudo": "asks",
   "timeZone": "Europe/London",
-  "checkouts": [{ "projectId": "<the board's id>", "title": "aboard", "path": "~/Projects/aboard", "state": "ready" }]
+  "checkouts": [
+    {
+      "projectId": "<the board's id>",
+      "title": "aboard",
+      "path": "~/Projects/aboard",
+      "state": "ready"
+    }
+  ]
 }
 ```
 
@@ -1234,7 +1259,9 @@ A Review task goes to Done once its PRs are finished, and is handed back then. O
 Progress, or with another PR still open) would keep its merged worktree until the retention: the machine's own sweep
 can't see the merge, having no copy of the task. So the same pass, for each held task that isn't finished, has merged
 PRs and nothing still working on it, sends the machine the same `POST /fleet/tasks/:id/clean` (`cleanMerged`), without
-dropping the hold. The machine removes the worktrees whose tip is in what merged and keeps the rest as above. It is
+dropping the hold, and with `onlyMerged`: the machine removes only the worktrees whose tip is in what merged, and leaves
+every other one alone, even one with nothing to lose, since it may be another open PR's that an idle agent comes back
+to. It is
 sent once per machine and set of merged heads; a refusal is asked again by a later pass. Only the server log says so.
 
 ### Archiving, deleting and moving a held task
@@ -1622,7 +1649,7 @@ checks (#228), the board reviewer's run for a task's review round. It goes as a 
   the scopes it runs in, a zod schema of its arguments, its longest run) is shared: Cortex checks the arguments before
   sending, the runner again before running. A feature that needs one adds its spec and what it does.
 - **Where it runs.** `{scope: "machine"}` runs in the home folder of the user the runner runs as. `{scope:
-  "project", projectId}` (the board's id) runs in the project's folder on the machine
+"project", projectId}` (the board's id) runs in the project's folder on the machine
   ([projects on a machine](#projects-on-a-machine)); a project it has no folder for is refused with a CONFLICT saying
   so.
 - **Timeout and cancel.** Each job runs for at most the shorter of what Cortex asks and its spec's time (an hour

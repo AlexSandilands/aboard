@@ -71,7 +71,7 @@ export const KEPT_REASON_TEXT: Record<SailKeptReason, string> = {
   active: "still queued or running",
   worktree: "its worktree is still on disk",
   machine_worktree:
-    "its worktree is on the machine still holding its task, which cleans it up once the task comes back",
+    "its worktree is on a machine that still holds its task or hasn't yet been told to let it go, which cleans it up then",
   open_task: "on a task that isn't done (its counts and dedupe keys are still read)",
   task_key: "a custom or Auto-archive run on a task, whose dedupe key stops it acting on the task again",
   latest_answer: "the latest answer of a scheduled agent, which its next run is handed",

@@ -356,8 +356,8 @@ automation's editor link to its own. It is for reading what scheduled agents did
 - **What is always kept.** Runs are more than history: the engine reads them. A delete leaves a run alone, with the
   first of these as the reason, when it is: **queued or running**; one whose **worktree is still on disk** (the
   worktree cleanup finds worktrees through the row), or, for a run on a machine, one whose **worktree is on the
-  machine still holding its task** (`machine_worktree`: Cortex sends the machine its runs' worktrees to clean up when it
-  lets the task go, and never looks for that path on its own disk); **on a task that isn't done or archived**, since dedupe keys
+  machine still holding its task**, or still to be told it lost it (`machine_worktree`: Cortex sends the machine its runs'
+  worktrees to clean up when it lets the task go, and never looks for that path on its own disk); **on a task that isn't done or archived**, since dedupe keys
   (`hasRun`), Review PRs rounds, Fix PRs attempts, Merge ready PRs tries and the attention flag read the task's
   runs; a **custom or Auto-archive run on a task** (their dedupe keys follow the task's own state, so without the run Auto-archive would archive a task someone unarchived, and a custom trigger that still holds would fire again); the **latest succeeded answer of a scheduled agent** in its project (`lastScheduledAnswer`, what the next run is
   handed); or **less than a day old** (`RUN_DELETE_MIN_AGE_MS`), so deleting a just-finished run can't free a slot's

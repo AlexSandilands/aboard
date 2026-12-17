@@ -295,7 +295,7 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
 });
 
 describe("a task on a machine whose PR merged", () => {
-  it("has its machine remove the worktree that is in the PR while the task is still open there, once only", async () => {
+  it("has its machine remove the worktree that is in the PR while the task is still open there, once only, and no other", async () => {
     const repo = repoWithWorktrees();
     const pair = await setup({ runnerWorktreesDir: repo.worktrees });
     const { board, task } = pair;
@@ -304,22 +304,34 @@ describe("a task on a machine whose PR merged", () => {
     repo.git(merged, "add", ".");
     repo.git(merged, "commit", "-m", "feature");
     const head = repo.git(merged, "rev-parse", "HEAD");
-    // Its agent's session ran there and has ended.
-    const sessionId = SESSION;
-    board.services.links.add(
-      task.id,
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId,
-          cwd: merged,
-          machine: { id: pair.runner.instanceId, name: "engine" },
+    // Another PR of the task's, still open: its work is pushed, so its worktree has nothing to lose, but its agent will
+    // come back to it.
+    const other = repo.worktree("1-bbbbbbbb", "sail/1-bbbbbbbb");
+    writeFileSync(join(other, "other.txt"), "other\n");
+    repo.git(other, "add", ".");
+    repo.git(other, "commit", "-m", "other");
+    repo.git(other, "push", "origin", "sail/1-bbbbbbbb");
+    // Their agents' sessions ran there and have ended.
+    const sessionIds = [SESSION, SESSION.replace(/.$/, "9")];
+    [merged, other].forEach((cwd, i) =>
+      board.services.links.add(
+        task.id,
+        {
+          agentSession: {
+            harness: "claude-code",
+            sessionId: sessionIds[i]!,
+            cwd,
+            machine: { id: pair.runner.instanceId, name: "engine" },
+          },
         },
-      },
-      "claude",
+        "claude",
+      ),
     );
     vi.spyOn(pair.runner.integrations, "linkStatus").mockResolvedValue({
-      sessions: [{ sessionId, snapshot: { status: "not_running", inApp: false } as never }],
+      sessions: sessionIds.map((sessionId) => ({
+        sessionId,
+        snapshot: { status: "not_running", inApp: false } as never,
+      })),
       threads: [],
     });
     // Still In Progress (a Review task goes to Done once its PRs are finished, and is handed back then).
@@ -347,6 +359,7 @@ describe("a task on a machine whose PR merged", () => {
     expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
     expect(pair.cleans()).toHaveLength(1);
     expect(existsSync(merged)).toBe(false);
+    expect(existsSync(other)).toBe(true);
     await pair.handBack();
     expect(pair.cleans()).toHaveLength(1);
   });
