@@ -245,25 +245,38 @@ describe("a run for a task a machine holds", () => {
 });
 
 describe("the board's settings sent to a machine", () => {
+  type Put = {
+    settings: { providers?: unknown };
+    revision?: string;
+    configuredProviders?: string[];
+    cliPaths?: Record<string, string>;
+  };
   function work(inUse: string[] = ["claude-code"]) {
-    const puts: Array<{ revision?: string; configuredProviders?: string[] }> = [];
+    const puts: Put[] = [];
+    const machine = { cliPaths: null as Record<string, string> | null };
     const remote = createRemoteWork({
       providersInUse: () => inUse as never,
       services: () =>
         ({
-          settings: { get: () => ({ autoReview: true, reviewSkill: { source: "builtin" } }) },
-          fleet: { get: () => ({ name: "engine", version: "1.0.0" }) },
+          settings: {
+            get: () => ({
+              autoReview: true,
+              reviewSkill: { source: "builtin" },
+              providers: [{ id: "claude-code", enabled: true, cliPath: "/board/only/claude" }],
+            }),
+          },
+          fleet: { get: () => ({ name: "engine", version: "1.0.0" }), cliPaths: () => machine.cliPaths },
         }) as never,
       fleet: {
         request: (_id, _path, init) => {
-          puts.push(JSON.parse(init?.body as string) as { revision?: string; configuredProviders?: string[] });
+          puts.push(JSON.parse(init?.body as string) as Put);
           return Promise.resolve(new Response(null, { status: 204 }));
         },
         can: () => true,
       },
       runGit: defaultRunGit,
     });
-    return { remote, puts, inUse };
+    return { remote, puts, inUse, machine };
   }
 
   it("go again to a machine that says it has none, or others, but not on every round", async () => {
@@ -297,6 +310,19 @@ describe("the board's settings sent to a machine", () => {
     await remote.syncSettings("m");
     expect(puts).toHaveLength(2);
     expect(puts[1]).toMatchObject({ revision, configuredProviders: ["claude-code", "codex"] });
+  });
+
+  it("carry the CLI paths set for that machine, never the board's own, and go again when they change", async () => {
+    const { remote, puts, machine } = work();
+    remote.observeSettings("m", undefined);
+    await remote.syncSettings("m");
+    expect(puts[0]!.settings.providers).toEqual([{ id: "claude-code", enabled: true }]);
+    // None set from the board: the machine keeps its own.
+    expect(puts[0]!.cliPaths).toBeUndefined();
+    machine.cliPaths = { "claude-code": "/opt/claude" };
+    await remote.syncSettings("m");
+    expect(puts).toHaveLength(2);
+    expect(puts[1]!.cliPaths).toEqual({ "claude-code": "/opt/claude" });
   });
 
   it("go to an older machine, which says nothing of them, only when they changed", async () => {

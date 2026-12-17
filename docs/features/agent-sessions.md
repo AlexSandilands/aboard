@@ -16,10 +16,10 @@ already link back to their conversation ([agent hand-off](agent-handoff.md)); th
 a terminal, and gives a session inside T3 Code a way out to one.
 
 Cortex, the only server, has no terminal and runs no CLI itself, so every session the board starts or opens runs on a
-connected machine ([On a machine](#on-a-machine)). What this page says of a terminal, the providers' detection and the
-model scans on "this machine" is code the server still has, which Cortex refuses with `NEEDS_RUNNER`
-(`CLOUD_STANDS` in `integrations/cortex.ts`); their settings UI was removed in #401, and a follow-up brings Providers
-back through a runner.
+connected machine ([On a machine](#on-a-machine)). What this page says of a terminal on "this machine" is code the
+server still has, which Cortex refuses with `NEEDS_RUNNER` (`CLOUD_STANDS` in `integrations/cortex.ts`). The providers'
+detection and the model scans run on each machine, and Cortex keeps what each last reported
+([Plan limits](plan-limits.md#each-machines-report)).
 
 ## How it works
 
@@ -271,9 +271,10 @@ sessions, [ADR 0010](../decisions/0010-board-starts-new-sessions.md).
 A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers.ts`) is
 opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Agents →
 Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
-tasks. Each CLI, its path and its login are the machine's own, and its card under Settings → Integrations → Fleet says which are
-ready ([Fleet](fleet.md#status-and-logins)). The board's editors for a provider (its CLI path, MCP entry, Re-check and the
-Add provider dialog) were removed in #401 and aren't on Cortex yet; a follow-up brings them back through a runner. A
+tasks. Each CLI, its path and its login are the machine's own: **On each machine**, under the switches, has a card per
+machine with each switched-on provider's CLI (found, version, a path set for that machine), the board's MCP entry in
+it, its models and **Rescan**, and its card under Settings → Integrations → Fleet says which are ready
+([Fleet](fleet.md#status-and-logins)). A
 provider that isn't added, or is switched off, shows nowhere else: not in the plan dialogs and T3 menus
 (`canStartProjectT3Thread`), the Models page's columns, or the model pickers' provider tabs. A provider the board
 doesn't offer (`ProviderInfo.offered`, false for GitHub Copilot until it has been tested end to end,
@@ -285,9 +286,10 @@ path from the list (none looks the CLI's name up on PATH); the board reviewer, i
 sessions, resumes and headless runs all use it. See [ADR 0011](../decisions/0011-opt-in-providers.md).
 
 `GET /api/providers` (`createProviders` in `integrations/providers.ts`) is where a server detects them on its own
-computer, for every provider whether added or not. Cortex answers it with `NEEDS_RUNNER`, and the web app doesn't ask
-(`ASK_SERVER_COMPUTER` in `state/queries.ts`); a machine runs the same checks for its card
-([Fleet](fleet.md#status-and-logins)). Per provider it returns:
+computer, for every provider whether added or not. On Cortex, which has no computer of its own to check, it answers
+from the machines' reports: each provider as the first machine that found its CLI has it, else the first one's. The
+cards read the reports themselves (`GET /api/fleet/providers`, [Plan limits](plan-limits.md#each-machines-report)),
+which is this same answer, read on each machine. Per provider it returns:
 
 - `cli`: the configured path (else the name on PATH) resolved, its version, or why it isn't usable. Null for T3 Code.
 - `mcp`: whether an entry with the board's MCP URL exists, its name and scope, and whether the harness says it
@@ -332,8 +334,8 @@ and, on each launch, links the user's `~/.gemini/config/skills` and `~/.gemini/a
 file at either link path makes that fail on every launch with only a logged warning (t3code #45309), so the board skills
 never reach Antigravity threads in T3. `t3AntigravityLinks.ts` finds such files for the Antigravity provider's
 `t3Links` (a full check outside the minute's cache: it is a few `lstat`s, never on a runner), and
-`POST /api/providers/antigravity/t3-links/repair` deletes one. Both are part of the providers' detection, which Cortex
-refuses with `NEEDS_RUNNER`, and the editor that offered the repair was removed in #401.
+`POST /api/providers/antigravity/t3-links/repair` deletes one. Each machine's report carries `t3Links`, but Cortex
+refuses the repair with `NEEDS_RUNNER`, and the editor that offered it was removed in #401.
 
 It is the one place the board touches T3's private folder, which holds Antigravity's sign-in, so it is kept narrow:
 
@@ -386,8 +388,8 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
 - a model, filled in from **Settings → Agents → Models** (the custom model's or the tier's `cli[harness]`) for a work prompt; **Default
   model**, and planning, use the CLI's default. It is the shared model picker locked to the CLI (`CliModelPicker` in
   `components/models/`, with `defaultLabel`); a name it doesn't list can be typed. It lists the models the CLI's scan
-  found (`GET /api/agent-models`), which Cortex doesn't run ([Choosing a CLI's model](#choosing-a-clis-model)), so
-  today a model is typed. Model names are `CliModel`: letters, digits and `. : @ / [ ] -`;
+  found on the machines (`GET /api/agent-models`, [Choosing a CLI's model](#choosing-a-clis-model)); one only some
+  machines list says **Only on** and names them. Model names are `CliModel`: letters, digits and `. : @ / [ ] -`;
 - an effort next to it (`--effort` for Claude Code and Antigravity, `-c model_reasoning_effort=<level>` for Codex,
   `--reasoning-effort` for Copilot CLI; `CliEffortMenu`), filled in
   from the same model's `cliEffort[harness]` (`options.efforts`) and followed by the plan toggle like the model. It
@@ -651,9 +653,11 @@ see [token-usage.md](token-usage.md).
 ## Choosing a CLI's model
 
 **Settings → Agents → Models** picks each tier's (and each custom model's) CLI model, from a list the CLI itself gives
-where the server can ask the CLI. Cortex can't: `GET /api/agent-models` answers `NEEDS_RUNNER` there and the web app
-doesn't ask (`ASK_SERVER_COMPUTER`), so on Cortex the list is empty and a model is typed. A follow-up brings the
-scans back through a runner. The rest of this section is the scan the server still has. Each cell is the shared model picker ([board-layout.md](board-layout.md#the-model-picker))
+where it can be asked. Cortex has no CLI, so `GET /api/agent-models` there answers from what each connected machine's
+scan last found ([Plan limits](plan-limits.md#each-machines-report)): every model any machine lists, once, and on a
+model only some of them list, `machines` with their names, which the picker shows as **Only on …** (`modelDetail` in
+`choicePicker.logic.ts`). **Rescan models** on the Models page has every connected machine scan again. The rest of
+this section is the scan each machine runs. Each cell is the shared model picker ([board-layout.md](board-layout.md#the-model-picker))
 locked to the CLI: a button with the CLI's mark, the model's name and its effort opens a searchable list of the
 models, each with its name, its value and what the CLI says about it, and the effort column beside it. Search text the
 list doesn't have can be used as typed (`claude-opus-5-5`, `sonnet[1m]`; checked as a `CliModel`). A saved model the

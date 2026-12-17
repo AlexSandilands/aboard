@@ -16,7 +16,7 @@ import {
   type T3ModelCatalog,
   type T3ModelSelection,
 } from "@repo/contracts";
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { selectionLabel } from "~/components/handoff/handoff.logic";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
@@ -25,6 +25,7 @@ import { PickerIcon } from "~/components/models/PickerIcon";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { cn } from "~/lib/utils";
+import { useRescanMachineProviders } from "~/state/fleet";
 import { useUpdateSettings } from "~/state/mutations";
 import { useT3ModelCatalog } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
@@ -111,6 +112,9 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
     catalogError: catalog.error?.message ?? null,
   };
   const profiles = settings.modelProfiles;
+  // The CLIs are on the machines: Rescan asks each connected one for its models again.
+  const anyCli = shown.some((p) => p !== "t3");
+  const rescan = useRescanMachineProviders();
 
   // The item the user picked; a reload keeps the one in the URL hash, and a link to a tier or custom model (search,
   // a picker's "set in Settings") picks it, the way a folded section opens for a link to one of its rows.
@@ -140,7 +144,25 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
   return (
     <SettingsSubsection id="agents.models">
       <section className="space-y-2.5">
-        <SettingsSectionHeader title="Models" />
+        <SettingsSectionHeader
+          title="Models"
+          headerAction={
+            anyCli ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                className="-me-2"
+                disabled={rescan.isPending}
+                aria-busy={rescan.isPending}
+                onClick={() => rescan.mutate({ parts: ["models"] })}
+                title="Ask every connected machine which models its CLIs offer"
+              >
+                <RefreshCwIcon className={cn(rescan.isPending && "animate-spin")} />
+                <span className="hidden sm:inline">{rescan.isPending ? "Rescanning…" : "Rescan models"}</span>
+              </Button>
+            ) : null
+          }
+        />
         <SplitCard
           list={
             <SplitList label="Tiers and custom models">

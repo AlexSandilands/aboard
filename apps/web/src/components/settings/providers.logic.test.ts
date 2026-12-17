@@ -1,7 +1,10 @@
-import { type ProviderSetting, type ProviderStatus } from "@repo/contracts";
+import { EMPTY_MODEL_TIERS, type MachineProviders, type ProviderSetting, type ProviderStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   activeHarnesses,
+  askMachine,
+  askMachines,
+  askStatus,
   addableProviders,
   mcpProviderItems,
   mcpProviderState,
@@ -64,7 +67,8 @@ describe("provider dots", () => {
     expect(cliDot("Claude Code", agent())).toEqual({ tone: "success", label: "Ready" });
     expect(cliDot("Claude Code", agent({ cli: { found: false, error: "claude isn't on PATH" } }))).toEqual({
       tone: "warning",
-      label: "Claude Code CLI not working: claude isn't on PATH",
+      // Only named: the card's Not working line says why.
+      label: "Claude Code CLI not working",
     });
     expect(cliDot("Claude Code", agent({ mcp: { registered: false, connected: null } }))).toEqual({
       tone: "warning",
@@ -212,5 +216,112 @@ describe("the provider for the user's own MCP servers", () => {
     const rules = ["mcp__jira__get_issue", "mcp__jira", "mcp__linear__x", "WebFetch"];
     expect(serversMissing(rules, ["jira"])).toEqual(["linear"]);
     expect(serversMissing(rules, null)).toEqual([]);
+  });
+});
+
+describe("askStatus", () => {
+  const settings = (providers: ProviderSetting[]) => ({
+    providers,
+    modelTiers: EMPTY_MODEL_TIERS,
+    modelProfiles: [],
+    operationModels: {},
+  });
+  const PROVIDERS_LIST = { entryId: "agents.providers", label: "Open Providers" };
+  const machine = (name: string, found: boolean | null, over: Partial<MachineProviders> = {}): MachineProviders => ({
+    machine: { id: name, instanceId: `inst-${name}`, name },
+    state: "live",
+    error: null,
+    lastSeenAt: null,
+    cliPaths: {},
+    report:
+      found === null
+        ? {}
+        : {
+            providers: {
+              ok: true,
+              value: { mcpUrl: "", checkedAt: "", providers: [agent({ cli: { found } })] },
+              readAt: "2026-12-17T08:00:00.000Z",
+            },
+          },
+    ...over,
+  });
+
+  it("isn't known until the settings load", () => {
+    expect(askStatus(undefined, undefined)).toMatchObject({ unavailable: null, provider: null, setUp: PROVIDERS_LIST });
+  });
+
+  it("names the provider, its model and the machine that answers", () => {
+    const status = askStatus(
+      {
+        ...settings([on("claude-code")]),
+        operationModels: { ask: { provider: "claude-code", model: "haiku" } },
+      },
+      machine("engine", true),
+    );
+    expect(status).toMatchObject({
+      unavailable: null,
+      provider: "Claude Code",
+      runsOn: "Claude Code · haiku on engine",
+    });
+    // The machines haven't loaded, or it hasn't said: shown as available.
+    expect(askStatus(settings([on("claude-code")]), undefined).unavailable).toBeNull();
+    expect(askStatus(settings([on("claude-code")]), machine("engine", null)).unavailable).toBeNull();
+  });
+
+  it("refuses with no machine connected, and points at the Fleet", () => {
+    expect(askStatus(settings([on("claude-code")]), null)).toMatchObject({
+      unavailable: "Ask runs on one of your machines, and none is connected.",
+      setUp: { entryId: "integrations.fleet", label: "Open Fleet" },
+    });
+  });
+
+  it("points the button at the CLI path when the machine can't find the CLI", () => {
+    expect(
+      askStatus(
+        settings([on("claude-code")]),
+        machine("engine", false, { cliPaths: { "claude-code": "/opt/claude" } }),
+      ),
+    ).toMatchObject({
+      unavailable: "The Claude Code CLI wasn't found at /opt/claude on engine.",
+      setUp: { entryId: "agents.providers.claude-code.cli-path", label: "Set the Claude Code CLI path" },
+    });
+    expect(askStatus(settings([on("claude-code")]), machine("engine", false)).unavailable).toBe(
+      "The Claude Code CLI (claude) wasn't found on engine's PATH.",
+    );
+  });
+
+  it("opens the CLI path on the card of the machine picked, when it isn't the first", () => {
+    // engine's card comes first and carries the provider's own row; devbox, picked and without the CLI, has its own.
+    expect(askStatus(settings([on("claude-code")]), machine("devbox", false), "engine")).toMatchObject({
+      unavailable: "The Claude Code CLI (claude) wasn't found on devbox's PATH.",
+      setUp: { entryId: "agents.providers.machine-devbox.claude-code.cli-path" },
+    });
+    expect(askStatus(settings([on("claude-code")]), machine("engine", false), "engine").setUp?.entryId).toBe(
+      "agents.providers.claude-code.cli-path",
+    );
+  });
+
+  it("refuses, and points at Providers, when nothing switched on can run it", () => {
+    const status = askStatus(settings([on("claude-code", false)]), machine("engine", true));
+    expect(status.unavailable).toContain("Ask needs a provider");
+    expect(status).toMatchObject({ provider: null, runsOn: null, setUp: PROVIDERS_LIST });
+  });
+});
+
+describe("askMachine", () => {
+  const entry = (name: string, state: MachineProviders["state"]) =>
+    ({ machine: { id: name, instanceId: name, name }, state }) as MachineProviders;
+
+  it("takes the first machine that is connected and new enough", () => {
+    expect(askMachine([entry("a", "offline"), entry("b", "needsUpdate"), entry("c", "live")])?.machine.name).toBe("c");
+    expect(askMachine([entry("a", "offline")])).toBeNull();
+  });
+
+  it("takes the machine picked while it can answer, and the first that can once it can't", () => {
+    const machines = [entry("a", "live"), entry("b", "unanswered"), entry("c", "offline")];
+    expect(askMachines(machines).map((m) => m.machine.name)).toEqual(["a", "b"]);
+    expect(askMachine(machines, "b")?.machine.name).toBe("b");
+    expect(askMachine(machines, "c")?.machine.name).toBe("a");
+    expect(askMachine(machines, "gone")?.machine.name).toBe("a");
   });
 });

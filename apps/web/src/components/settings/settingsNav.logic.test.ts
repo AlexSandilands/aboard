@@ -50,11 +50,17 @@ describe("parseSettingsTarget", () => {
       group: "agents",
       anchor: "agents.providers.claude-code.cli-path",
     });
-    expect(redirectSettingsTarget("integrations.copilot")).toBe("agents.providers.copilot-cli");
-    expect(redirectSettingsTarget("integrations.copilot.cli")).toBe("agents.providers.copilot-cli.mcp");
-    expect(redirectSettingsTarget("integrations.copilot.cli-path")).toBe("agents.providers.copilot-cli.cli-path");
-    expect(redirectSettingsTarget("integrations.t3-code.connection")).toBe("agents.providers.t3-code.status");
-    expect(redirectSettingsTarget("integrations.codex.status")).toBe("agents.providers.codex.status");
+    // A provider the board no longer offers lands on the Providers section.
+    expect(redirectSettingsTarget("integrations.copilot")).toBe("agents.providers");
+    expect(redirectSettingsTarget("integrations.copilot.cli-path")).toBe("agents.providers");
+    // Status, MCP and pairing rows went with each machine's card, which the CLI path row opens.
+    expect(redirectSettingsTarget("integrations.t3-code.connection")).toBe("agents.providers.t3-code");
+    expect(redirectSettingsTarget("agents.providers.t3-code.pairing")).toBe("agents.providers.t3-code");
+    expect(redirectSettingsTarget("integrations.codex.status")).toBe("agents.providers.codex.cli-path");
+    expect(redirectSettingsTarget("agents.providers.claude-code.mcp")).toBe("agents.providers.claude-code.cli-path");
+    expect(redirectSettingsTarget("agents.providers.t3-code.open-links-in")).toBe(
+      "agents.providers.t3-code.open-links-in",
+    );
     // What stayed in Integrations stays put, and a lookalike prefix isn't moved.
     expect(redirectSettingsTarget("integrations.github.poll-prs")).toBe("integrations.github.poll-prs");
     expect(redirectSettingsTarget("integrations.codexes")).toBe("integrations.codexes");
@@ -188,7 +194,7 @@ describe("settingsPaletteEntries", () => {
   it("sends the project page's old sections to its overrides", () => {
     expect(redirectSettingsTarget("project.plan-skill.skill")).toBe("project.overrides.plan-skill");
     expect(redirectSettingsTarget("project.plan-skill")).toBe("project.overrides");
-    expect(redirectSettingsTarget("project.review-skill.skill")).toBe("project.overrides.review-skill");
+    expect(redirectSettingsTarget("project.review-skill.skill")).toBe("project.overrides");
     expect(redirectSettingsTarget("project.models.reviewer")).toBe("project.overrides.reviewer");
     expect(redirectSettingsTarget("project.models")).toBe("project.overrides");
     expect(redirectSettingsTarget("project.recurring")).toBe("sail.automations.recurring");
@@ -200,7 +206,6 @@ describe("settingsPaletteEntries", () => {
 
   it("sends a board row a project overrides, in that project's scope, to the project's row", () => {
     expect(redirectSettingsTarget("tasks.planning.skill", "p1")).toBe("project.overrides.plan-skill");
-    expect(redirectSettingsTarget("tasks.review.skill", "p1")).toBe("project.overrides.review-skill");
     expect(redirectSettingsTarget("agents.operations.reviewer", "p1")).toBe("project.overrides.reviewer");
     // Through an older move too.
     expect(redirectSettingsTarget("tasks.review.model", "p1")).toBe("project.overrides.reviewer");

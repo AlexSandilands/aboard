@@ -268,7 +268,8 @@ Every call but the descriptor comes over the connection the runner opened ([belo
 | `POST /fleet/tasks/:id/give-up` | The task has left the machine: stop, push what is left, say what was done ([below](#the-old-machine-gives-up))        |
 | `POST /fleet/tasks/:id/clean`   | A finished task: remove its worktrees that hold nothing to lose ([below](#handing-a-finished-task-back))              |
 | `POST /fleet/links/status`      | How the sessions and T3 Code threads started there are doing                                                          |
-| `PUT /fleet/settings`           | Cortex's settings the machine works by, and the providers in use ([ready for](#ready-for))                            |
+| `PUT /fleet/settings`           | Cortex's settings the machine works by, the providers in use and their CLI paths there ([ready for](#ready-for))      |
+| `POST /fleet/providers`         | Its agent CLIs, their models, plan limits and the user's MCP servers ([plan limits](plan-limits.md#each-machines-report)) |
 | `PUT /fleet/sail`               | Cortex's Sail settings and the machine's limits ([below](#sail-on-the-machine))                                       |
 | `POST /fleet/transcript`        | A page of the transcript of a session that ran on the machine                                                         |
 | `PUT /fleet/attachments/:id`    | An image pasted into a launch, for the session there ([images](#images))                                              |
@@ -1665,6 +1666,9 @@ checks (#228), the board reviewer's run for a task's review round. It goes as a 
   and inherited git config (`childEnvironment`). It keeps the last 8,000 characters of the interleaved output and
   the first 64,000 of stdout, with secrets taken out by the transcript redactor; an operation's error is redacted
   the same way.
+- **The settings Ask** is one too, `settings.ask` (`ASK_SETTINGS_OPERATION` in contracts, scope `machine`, 90
+  seconds): Cortex has no agent to put the question to, so `askSettings` sends it to the machine named, else the first
+  connected one, and the machine runs its own Ask (`settingsAskOperation.ts`).
 - **Refusals.** Cortex refuses a machine without `tasklessJobs` (an older runner: "update it first") and one that
   hasn't answered yet, before sending anything. What the runner refuses (an operation its version doesn't know,
   arguments it can't take, a project it hasn't got) comes back as an AppError with the runner's code and sentence.
@@ -2219,6 +2223,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/fixes.ts`                                               | On Cortex: starting fixes, following them, checking they are offered                                                                               |
 | `apps/server/src/integrations/fleet/checkScript.ts`, `readiness.ts`                         | The one check script and its reading; the runner's check of tmux, the CLIs in use, the OS and sudo                                                 |
 | `apps/server/src/integrations/fleet/providersInUse.ts`                                      | The providers in use, from the settings and Sail                                                                                                   |
+| `apps/server/src/integrations/fleet/machineProviders.ts`                                    | On Cortex: reading, keeping and merging each machine's CLIs, models and plan limits; CLI paths per machine; the settings Ask |
+| `apps/server/src/integrations/fleet/settingsAskOperation.ts`                                | On a runner: the settings Ask as a task-less operation                                                                                             |
 | `apps/server/src/integrations/fleet/selfUpdate.ts`                                          | The runner updating itself                                                                                                                         |
 | `apps/server/src/http/routes/fleet.ts`                                                      | `/api/fleet`                                                                                                                                       |
 | `packages/contracts/src/carriedTask.ts`                                                     | `CarriedTask`: the task as a call to its machine carries it                                                                                        |

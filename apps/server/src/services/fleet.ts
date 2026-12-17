@@ -5,8 +5,12 @@ import {
   MachinePrefix,
   MachineRoute as MachineRouteSchema,
   suggestMachinePrefix,
+  MachineCliPaths,
+  MachineProviderReport,
+  ProviderReportPart,
   type MachineLogin,
   type MachineRoute,
+  type ProviderId,
   type UpdateMachineInput,
 } from "@repo/contracts";
 import { z } from "zod";
@@ -69,6 +73,14 @@ export interface FleetService {
    * row, which keeps what it heard and its own prefix. One new here gets the list's prefix if no machine has it here.
    */
   mirror(machine: ServerMachineRecord): MachineRecord;
+  /** What the machine last said of its agent CLIs, part by part (machine_reports); empty before it said anything. */
+  report(id: string): MachineProviderReport;
+  /** Keeps each part of a report it just gave, over what it said before. A machine removed meanwhile is ignored. */
+  storeReport(id: string, report: MachineProviderReport): void;
+  /** The CLI paths set for the machine from this board; null while none was set, and it keeps its own. */
+  cliPaths(id: string): MachineCliPaths | null;
+  /** Sets where one provider's CLI is on the machine; null runs it from PATH there. Throws NOT_FOUND. */
+  setCliPath(id: string, provider: ProviderId, path: string | null): MachineCliPaths;
 }
 
 /**
@@ -104,6 +116,14 @@ export function shareMachineChanges(
     changedOn(ids.map((id) => ({ id, record: repo.get(id) })));
   });
 }
+
+const parseStored = (json: string): unknown => {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+};
 
 export function createFleetService(core: Pick<Core, "repos" | "now" | "write">): FleetService {
   const repo = core.repos.fleet;
@@ -259,6 +279,45 @@ export function createFleetService(core: Pick<Core, "repos" | "now" | "write">):
     },
 
     suggestPrefix: (name) => suggestMachinePrefix(name, prefixes()),
+
+    report(id) {
+      const out: Record<string, unknown> = {};
+      for (const { part, json } of repo.reports(id)) {
+        const name = ProviderReportPart.safeParse(part);
+        if (!name.success) continue;
+        // One a later version shaped differently is left out, as if never read.
+        const read = MachineProviderReport.shape[name.data].safeParse(parseStored(json));
+        if (read.success && read.data) out[name.data] = read.data;
+      }
+      return out;
+    },
+
+    storeReport(id, report) {
+      core.write(() => {
+        if (!repo.get(id)) return;
+        for (const part of ProviderReportPart.options) {
+          const read = report[part];
+          if (read) repo.putReport(id, part, JSON.stringify(read), read.readAt);
+        }
+      });
+    },
+
+    cliPaths(id) {
+      const stored = repo.cliPaths(id);
+      return stored === null ? null : (MachineCliPaths.safeParse(stored).data ?? {});
+    },
+
+    setCliPath(id, provider, path) {
+      return core.write(() => {
+        get(id);
+        const stored = repo.cliPaths(id);
+        // A cleared path stays as null, so the machine stops using a path of its own for it too; a provider never set
+        // from here is left out, and keeps what the machine has.
+        const paths: MachineCliPaths = { ...MachineCliPaths.safeParse(stored).data, [provider]: path || null };
+        repo.setCliPaths(id, paths);
+        return paths;
+      });
+    },
 
     mirror(listed) {
       const { prefix } = listed;

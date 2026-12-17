@@ -899,6 +899,8 @@ export const BoardEvent = z.discriminatedUnion("type", [
    * something new. Sent whole: the list is short.
    */
   z.object({ type: z.literal("providers.changed"), providers: ProviderSettings }),
+  /** A connected machine's report of its agent CLIs, models or plan limits was read again (machineProviders.ts). */
+  z.object({ type: z.literal("machineProviders.changed"), machineId: z.string() }),
   /** A cloud board's time zone was set: its times show in it, in every window. */
   z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
