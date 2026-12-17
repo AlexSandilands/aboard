@@ -1,10 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
-  attachmentExtension,
   implementingThread,
-  MACHINE_IMAGE_PREFIX,
   MachineReview,
   REVIEW_TASK_OPERATION,
   reviewJobId,
@@ -14,33 +9,21 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import type { ThreadWorkspace } from "../t3.ts";
-import type { HeadlessReview, RunHeadless } from "../headlessReview.ts";
+import {
+  REVIEW_OUTPUT_SCHEMA,
+  REVIEW_TIMEOUT_MS,
+  ReviewOutput,
+  type HeadlessReview,
+  type RunHeadless,
+} from "../headlessReview.ts";
 import { machineWorktreeOf, type MachineReviewJob } from "../reviewFallbacks.ts";
+import { runAgentOperation, type AgentRunner } from "./agentOperation.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 
 // A Cortex's board review of a task that runs here (ADR 0042): Cortex writes the prompt and picks the model, this
 // machine runs its own headless reviewer in the task's worktree and answers what it found. The task's images come
 // with it: written to a folder of the review's own, which the reviewer may read, and removed once it has finished.
-
-/** Writes the review's images to a new folder and names each in the prompt by its path there. */
-function withImages(
-  prompt: string,
-  images: readonly ReviewImage[],
-  tempDir: string,
-): { prompt: string; dir: string | null } {
-  if (images.length === 0) return { prompt, dir: null };
-  const dir = mkdtempSync(join(tempDir, "review-images-"));
-  const paths = new Map<string, string>();
-  for (const image of images) {
-    // By its id, never the name it was pasted with: the id is checked, the name could be anything.
-    const path = join(dir, `${image.id}.${attachmentExtension(image.mime) ?? "img"}`);
-    writeFileSync(path, Buffer.from(image.data, "base64"));
-    paths.set(image.id, path);
-  }
-  const pattern = new RegExp(`${MACHINE_IMAGE_PREFIX}([0-9a-zA-Z-]{8,64})`, "g");
-  return { prompt: prompt.replace(pattern, (whole, id: string) => paths.get(id) ?? whole), dir };
-}
 
 export function reviewTaskOperation(deps: {
   /** This machine, which the task's sessions here are linked with. */
@@ -67,22 +50,38 @@ export function reviewTaskOperation(deps: {
           `${taskLabel(task)} has no worktree on this machine to review in: its work was done elsewhere, or its worktree was cleaned up`,
         );
       }
-      const { prompt, dir } = withImages(args.prompt, args.images, (deps.tempDir ?? tmpdir)());
-      try {
-        return await deps.runHeadless({
-          provider: args.provider,
-          cli: deps.cliFor(args.provider),
+      // The reviewer keeps its own runner, which holds Claude Code to the reviewer's argv byte for byte.
+      const reviewer: AgentRunner = async (run) => {
+        const { summary, findings, costUsd, usage } = await deps.runHeadless({
+          provider: run.provider,
+          cli: run.cli,
+          cwd: run.cwd,
+          prompt: run.prompt,
+          budgetUsd: run.budgetUsd,
+          model: run.model,
+          effort: run.effort,
+          // Outside the worktree: the reviewer is let read that folder too.
+          ...(run.addDirs.length ? { addDirs: run.addDirs } : {}),
+        });
+        return { output: { summary, findings }, costUsd, usage: usage ?? [] };
+      };
+      const { output, costUsd, usage } = await runAgentOperation(
+        { agent: reviewer, cliFor: deps.cliFor, ...(deps.tempDir ? { tempDir: deps.tempDir } : {}) },
+        {
           cwd,
-          prompt,
-          budgetUsd: args.budgetUsd,
+          prompt: args.prompt,
+          provider: args.provider,
           model: args.model,
           effort: args.effort,
-          // Outside the worktree: the reviewer is let read that folder too.
-          ...(dir ? { addDirs: [dir] } : {}),
-        });
-      } finally {
-        if (dir) rmSync(dir, { recursive: true, force: true });
-      }
+          budgetUsd: args.budgetUsd,
+          shape: "boardReviewer",
+          timeoutMs: REVIEW_TIMEOUT_MS,
+          what: "review",
+          output: { jsonSchema: REVIEW_OUTPUT_SCHEMA, schema: ReviewOutput },
+          images: args.images,
+        },
+      );
+      return { ...output, costUsd, usage };
     },
   });
 }

@@ -19,7 +19,7 @@ import { messageOf } from "./util.ts";
 // and held apart from the user's MCP servers, returning its findings as structured output for the board to record. A
 // fallback for rounds no agent runs.
 
-const RUN_TIMEOUT_MS = 20 * 60_000;
+export const REVIEW_TIMEOUT_MS = 20 * 60_000;
 
 /** What `--json-schema` asks the reviewer to return. */
 export const REVIEW_OUTPUT_SCHEMA = {
@@ -140,7 +140,8 @@ function reviewSkillText(skill: ReviewSkillRef): string {
   }
 }
 
-const ReviewOutput = z.object({
+/** The reviewer's answer, checked. */
+export const ReviewOutput = z.object({
   summary: z.string(),
   findings: z.array(
     z.object({
@@ -195,7 +196,7 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
       cwd,
       ...(addDirs?.length ? { readDirs: addDirs } : {}),
       prompt,
-      timeoutMs: RUN_TIMEOUT_MS,
+      timeoutMs: REVIEW_TIMEOUT_MS,
       input: {
         ...requestLockdown("boardReviewer"),
         ephemeral: true,

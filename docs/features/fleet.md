@@ -1664,6 +1664,13 @@ checks (#228), the board reviewer's run for a task's review round. It goes as a 
   caller-filtered ones disabled and their reason, starts on this computer in the desktop app (its runner's
   `instanceId`), else the first that can take the work, and says so in its place when none can. The server checks the
   pick again, as the machine may have gone since.
+- **An agent.** An operation that runs an agent (the board reviewer's round, `review.task`) runs it with
+  `runAgentOperation` (`integrations/fleet/agentOperation.ts`): Cortex's prompt, provider, model, effort and budget, on
+  the machine's own CLI (its path from the machine's settings), in the operation's folder, under the request shape's
+  lockdown (`requestLockdown`), keeping no session. Images Cortex sent go to a folder of the run's own that the agent
+  may read, named in the prompt by their path there (`MACHINE_IMAGE_PREFIX<id>`), and removed when the run ends. The
+  answer is checked against the job's schema and comes back with the tokens and cost the run reported, as Cortex has no
+  session to read them from.
 - **Timeout and cancel.** Each job runs for at most the shorter of what Cortex asks and its spec's time (an hour
   at most). Past it, or when Cortex cancels (`DELETE` while it runs), the job's signal aborts: what it started
   through `exec` is killed with its whole tree (SIGTERM, then SIGKILL 5 seconds on), and the job ends `failed`
