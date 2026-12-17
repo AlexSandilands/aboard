@@ -195,7 +195,8 @@ number from before the move is answered with where the task is now and its uuid.
 
    Only the connector has \`approve_automation\`: it says in plain words what the automation does, when, where, and that
    it runs a command or script on their machine if it does, and calls the tool, with the version \`get_automation\` gave,
-   only once the user has said yes to that automation.
+   only once the user has said yes to that automation. One that brings a skill is said yes to on its page on the board
+   only, where the skill's text is shown.
 
 5. **Keep steps current.** \`update_step\` to \`in_progress\` when you start a step and \`done\` as soon as
    it's finished: one call per step, the moment it changes, never saved up for the end of a phase. The
@@ -484,8 +485,9 @@ Three things to know when you write one:
   \`slots\`, all as the user said. It can't be switched on with an empty slot or a variable that has no value.
 - It runs on one of the user's machines: the project's, or for a schedule the one named in \`machine\`, or \`"any"\` for
   whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
-- It can bring a skill of its own (\`skill\`, named by its agent action's \`skill\`): the user sees it with the
-  automation, and their yes keeps it in the board's skills, which go to each of their machines.
+- It can bring a skill of its own (\`skill\`, named by its agent action's \`skill\`): the user reads it with the
+  automation on its page on the board, and their yes there (not to their connector) keeps it in the board's skills,
+  which go to each of their machines.
 
 Read what is there with \`get_automation\`. To correct one that still waits, call \`draft_automation\` again with \`replaces\`.
 

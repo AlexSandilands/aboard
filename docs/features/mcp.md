@@ -225,7 +225,8 @@ and what stops a yes, and never that it is set up.
   `version` a yes needs.
 - `approve_automation(automation, version)` records the user's spoken yes. It is registered like `approve_task`, only for a
   `connector` device, and the service refuses everyone else. Its description has the connector say in plain words what it does,
-  when and where, and that it runs a command or script on the user's machine if it does.
+  when and where, and that it runs a command or script on the user's machine if it does. It refuses one that brings a
+  skill: that yes is given on the automation's page on the board, where the skill's text is shown.
 
 ### The connector
 
@@ -535,17 +536,22 @@ Skills lists them.
 - **Yours:** a `SKILL.md` the owner pasted or picked (Add skill), named by its frontmatter unless they gave a name.
 - **From automations:** the skill an automation's file brought, kept when it is imported or a draft applied, or when
   the owner says yes to an agent's proposal that brought one (`keepFromAutomation`). The same text is reused; a name
-  taken by another skill gets `-2`, `-3`, and the automation is pointed at it. Deleting the automation leaves the
-  skill, the owner's now.
+  taken by another skill gets `-2`, `-3` (the name cut to fit 64 characters, `numberedSkillName`), and the automation
+  is pointed at it. Brought again, the automation's own skill (by `automation_id`, under either name) is replaced in
+  place. Deleting the automation leaves the skill, the owner's now.
 
 Those two live in the board's `skills` table (migration 091; a project move copies the skills its automations
 brought). Each machine can have a skill **off** or give it **its own text** (`machine_skills`; the board's text,
-the default, is no row).
+the default, is no row). The service checks a name and the text once its frontmatter names it (64 characters, 100,000)
+and holds at most `SKILLS_SYNC_MAX` (200) skills, built-ins included, what one sync sends. A stored row a machine
+couldn't take anyway (from a restore, say) is left out of what is sent, and logged, so it never fails every machine's
+sync.
 
 **Sync.** Cortex sends each connected machine the whole list it should have, and the agent apps to install it in
 (those of the providers switched on, `skillHarnesses`), as the task-less job `skills.sync` (behind the machine
-capability `skills`, [fleet.md](fleet.md)). It does so when the machine connects (not again within half an hour),
-half a second after a skill, a machine's choice or the providers change, and from **Sync now**. The machine
+capability `skills`, [fleet.md](fleet.md)). It does so when the machine connects (not again within half an hour,
+unless the last sync failed or what the machine should have changed since: Cortex keeps a hash of what each machine was
+last sent), half a second after a skill, a machine's choice or the providers change, and from **Sync now**. The machine
 (`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
 and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
 board didn't put there. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
@@ -553,9 +559,11 @@ card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 
 - The machine records, per board and agent app, the hash of what it wrote (line endings ignored, kept in that board's
   settings, `skillInstalls`) and only rewrites a file that still has it. A copy changed by hand **differs** and is left
-  alone until the owner chooses Overwrite for it. A copy that matches the board's text already is adopted.
+  alone until the owner chooses Overwrite for it, which only the sync it asked for does, even when that one fails. A
+  copy that matches the board's text already is adopted.
 - A skill the board no longer sends (deleted, switched off there, or its agent app switched off) is taken away if
-  the board wrote it and it is unchanged; a changed one is kept and becomes the user's. Other skill folders are never
+  the board wrote it and it is unchanged; a changed one is kept and becomes the user's. A folder that was there before
+  the board's first copy (adopted, or written over with Overwrite) is only forgotten, never deleted (`adopted`). Other skill folders are never
   touched, and one board's sync never takes away another's.
 - The harness folder is the one the harness reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set, else
   `~/.claude`, `~/.copilot` or `~/.codex`; Antigravity's is always `~/.gemini/config` (`harnessHomesFrom`).

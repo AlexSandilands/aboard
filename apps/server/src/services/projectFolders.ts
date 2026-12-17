@@ -21,7 +21,7 @@ export interface ProjectFoldersService {
    * whatever the machine says: it is where the project is, even before the machine has taken it up.
    */
   report(machineId: string, checkouts: readonly MachineCheckout[]): void;
-  /** A folder just set up there, or cloned and set: ready, as the machine recorded it. */
+  /** A folder just set up there, or cloned and set: ready, as the machine recorded it, and not yet seen in a report. */
   chosen(machineId: string, projectId: string, path: string, remote: string | null): void;
 }
 
@@ -77,7 +77,8 @@ export function createProjectFoldersService(core: Core): ProjectFoldersService {
           path,
           remote,
           state: "ready",
-          seenAt: core.now().toISOString(),
+          // Seen only once the machine reports it: until then an offline machine's folder claims nothing.
+          seenAt: null,
         });
       });
     },

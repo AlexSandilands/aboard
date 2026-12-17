@@ -410,6 +410,12 @@ describe("the board's map of each project's folder on each machine", () => {
     expect(board.services.tasks.setRunOn(task.id, machine.id, "user").runOn).toBe(machine.id);
   });
 
+  it("says a folder chosen there was seen only once the machine reports it", async () => {
+    const { board, machine, project } = await setup();
+    board.services.projectFolders.chosen(machine.id, project.id, "~/Projects/app", "github.com/acme/app");
+    expect(board.services.projectFolders.get(machine.id, project.id)).toMatchObject({ state: "ready", seenAt: null });
+  });
+
   it("follows what the machine reports: a folder gone is missing, and placement goes by it while away", async () => {
     const pair = await setup();
     const { board, machine, project, projects } = pair;

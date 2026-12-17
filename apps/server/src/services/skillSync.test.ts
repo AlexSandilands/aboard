@@ -94,6 +94,24 @@ describe("skills.sync on a machine", () => {
     // Adopted: the board updates it from now on.
     sync([skill("triage", "v2")]);
     expect(readFileSync(at("triage"), "utf8")).toContain("v2");
+    // But the folder was the user's before: no longer sent, the board only forgets it.
+    const off = sync([]);
+    expect(off.harnesses[0]).toMatchObject({ removed: [], kept: [] });
+    expect(readFileSync(at("triage"), "utf8")).toContain("v2");
+    // Forgotten: sent again later, it is adopted again rather than counted as the board's own.
+    sync([skill("triage", "v2")]);
+    expect(sync([]).harnesses[0]).toMatchObject({ removed: [] });
+    expect(existsSync(at("triage"))).toBe(true);
+  });
+
+  it("never deletes a folder of the user's it wrote over with Overwrite", () => {
+    const { put, at, sync } = setup();
+    put(at("triage"), "---\nname: triage\n---\nMine");
+    expect(sync([skill("triage")]).harnesses[0]).toMatchObject({ differs: ["triage"] });
+    sync([skill("triage")], { overwrite: ["triage"] });
+    expect(readFileSync(at("triage"), "utf8")).toContain("Do it.");
+    expect(sync([]).harnesses[0]).toMatchObject({ removed: [] });
+    expect(existsSync(at("triage"))).toBe(true);
   });
 
   it("takes the skills out of an agent app no longer listed, and installs into each one listed", () => {

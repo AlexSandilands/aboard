@@ -1,15 +1,18 @@
 import {
   builtinSkills,
+  numberedSkillName,
   parseSkillFrontmatter,
   SaveSkillInput,
   SetMachineSkillInput,
+  SKILL_BODY_MAX,
   SkillName,
+  SKILLS_SYNC_MAX,
   skillInstructions,
+  SyncedSkill,
   withFrontmatterName,
   type BoardSkill,
   type BundleSkill,
   type MachineSkillChoice,
-  type SyncedSkill,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
@@ -70,6 +73,13 @@ export interface SkillsService {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** Whether `kept` is the name a skill brought as `brought` was kept by: its own, or it numbered (`-2`). */
+const keptAs = (kept: string, brought: string): boolean => {
+  if (same(kept, brought)) return true;
+  const n = /-(\d+)$/.exec(kept)?.[1];
+  return n !== undefined && same(kept, numberedSkillName(brought, Number(n)));
+};
+
 const builtins = (): BoardSkill[] =>
   builtinSkills().map((s) => ({
     name: s.name,
@@ -110,6 +120,36 @@ export function createSkillsService(core: Core): SkillsService {
 
   const choicesOf = (machineId: string) => new Map(repos.skills.choices(machineId).map((c) => [c.name, c]));
 
+  /** The text kept for `name`: its frontmatter names it, which may make it longer than the board keeps or sends. */
+  const textFor = (body: string, name: string): string => {
+    const text = withFrontmatterName(body, name);
+    if (text.length > SKILL_BODY_MAX) {
+      throw new AppError(
+        "VALIDATION",
+        `${name}'s SKILL.md is over ${SKILL_BODY_MAX.toLocaleString("en")} characters once its name is set`,
+      );
+    }
+    return text;
+  };
+
+  /** A new skill would take the board past what one sync sends a machine. */
+  const roomForOne = () => {
+    if (list().length >= SKILLS_SYNC_MAX) {
+      throw new AppError("CONFLICT", `The board holds ${SKILLS_SYNC_MAX} skills, the most it sends a machine`);
+    }
+  };
+
+  /**
+   * Only what a machine can take: a row that doesn't parse (from a restore, a move or an older version) is left out,
+   * and logged, rather than failing every machine's sync.
+   */
+  const sendable = (skill: SyncedSkill): SyncedSkill | null => {
+    const parsed = SyncedSkill.safeParse(skill);
+    if (parsed.success) return parsed.data;
+    console.warn(`[skills] ${skill.name} isn't sent to machines: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+    return null;
+  };
+
   return {
     list,
     find,
@@ -126,10 +166,12 @@ export function createSkillsService(core: Core): SkillsService {
       const name = parsed.data;
       const taken = find(name);
       if (taken) throw new AppError("CONFLICT", `The board has a skill called ${taken.name} already`);
+      roomForOne();
+      const text = textFor(body, name);
       return core.write((fx) => {
         repos.skills.put({
           name,
-          body: withFrontmatterName(body, name),
+          body: text,
           files: {},
           source: "user",
           automationId: null,
@@ -142,11 +184,11 @@ export function createSkillsService(core: Core): SkillsService {
 
     update(name, body) {
       const skill = owned(name);
-      const text = SaveSkillInput.shape.body.parse(body);
+      const text = textFor(SaveSkillInput.shape.body.parse(body), skill.name);
       return core.write((fx) => {
         repos.skills.put({
           name: skill.name,
-          body: withFrontmatterName(text, skill.name),
+          body: text,
           files: skill.files,
           source: skill.source as "user" | "automation",
           automationId: skill.automationId,
@@ -171,26 +213,31 @@ export function createSkillsService(core: Core): SkillsService {
         const put = (name: string) =>
           repos.skills.put({
             name,
-            body: withFrontmatterName(skill.body, name),
+            body: textFor(skill.body, name),
             files: {},
             source: "automation",
             automationId,
             updatedAt: now,
           });
         const all = list();
-        const taken = all.find((s) => same(s.name, skill.name));
-        // The automation's own, brought again by a change to it: replaced in place.
-        if (taken?.source === "automation" && taken.automationId === automationId) {
-          put(taken.name);
+        // The automation's own, brought again by a change to it: replaced in place, under the name it was kept by,
+        // which is another (`-2`) when its own was taken.
+        const own = all.find(
+          (s) => s.source === "automation" && s.automationId === automationId && keptAs(s.name, skill.name),
+        );
+        if (own) {
+          put(own.name);
           fx.skills();
-          return { name: taken.name, renamed: taken.name !== skill.name };
+          return { name: own.name, renamed: own.name !== skill.name };
         }
+        const taken = all.find((s) => same(s.name, skill.name));
         // The same skill under its own name already (the file imported twice): that one serves.
         if (taken && taken.body === withFrontmatterName(skill.body, taken.name)) {
           return { name: taken.name, renamed: taken.name !== skill.name };
         }
         let name = skill.name;
-        for (let n = 2; all.some((s) => same(s.name, name)); n++) name = `${skill.name}-${n}`;
+        for (let n = 2; all.some((s) => same(s.name, name)); n++) name = numberedSkillName(skill.name, n);
+        roomForOne();
         put(name);
         fx.skills();
         return { name, renamed: name !== skill.name };
@@ -217,7 +264,7 @@ export function createSkillsService(core: Core): SkillsService {
           repos.skills.setChoice(machineId, {
             name: skill.name,
             mode: choice.mode,
-            body: choice.mode === "override" ? withFrontmatterName(choice.body, skill.name) : null,
+            body: choice.mode === "override" ? textFor(choice.body, skill.name) : null,
             updatedAt: core.now().toISOString(),
           });
         }
@@ -228,12 +275,18 @@ export function createSkillsService(core: Core): SkillsService {
 
     forMachine(machineId) {
       const choices = choicesOf(machineId);
-      return list().flatMap((skill) => effective(skill, choices.get(skill.name)) ?? []);
+      return list()
+        .flatMap((skill) => {
+          const copy = effective(skill, choices.get(skill.name));
+          return (copy && sendable(copy)) ?? [];
+        })
+        .slice(0, SKILLS_SYNC_MAX);
     },
 
     forRun(machineId, name) {
       const skill = find(name);
-      return skill ? effective(skill, choicesOf(machineId).get(skill.name)) : null;
+      const copy = skill ? effective(skill, choicesOf(machineId).get(skill.name)) : null;
+      return copy && sendable(copy);
     },
 
     instructions(name, machineId) {

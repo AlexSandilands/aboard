@@ -999,8 +999,10 @@ script really runs in it.
   left out still left out, or only where it had been on by itself since (`sail_settings.last_on_at`). When none of that is left it can't be switched on this way,
   rather than going on everywhere.
 - **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for.
-- **A skill it brings** waits with the proposal, shown in full on the review page and by `get_automation`, and the yes
-  keeps it in the board's skills ([MCP](mcp.md#the-boards-skills)), where every machine gets it.
+- **A skill it brings** waits with the proposal, shown in full on the review page (`get_automation` names it), and the
+  yes keeps it in the board's skills ([MCP](mcp.md#the-boards-skills)), where every machine gets it. Since every later
+  session on every machine reads it, only the owner's yes on that page, where its text is, takes it: `approve_automation`
+  refuses one that brings a skill (`NEEDS_APPROVAL`), and `get_automation` tells the connector to send the user there.
 
 `services/automationRequests.ts` is the whole of it. The rest of `/api/sail` stays the owner's: any other credential gets a 403, and
 no tool switches an automation off. An automation that starts an agent on a task still waits for the

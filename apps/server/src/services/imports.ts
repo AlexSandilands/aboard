@@ -214,11 +214,17 @@ export function createImportsService(
       });
     },
 
-    sentTo(taskId, machineName) {
+    sentTo(taskId, machine) {
       core.write((fx) => {
         const record = repos.imports.get(taskId);
         if (record?.status !== "pending") return;
-        repos.imports.update({ ...record, machineName, waiting: null, updatedAt: nowIso() });
+        repos.imports.update({
+          ...record,
+          machineName: machine.name,
+          machineId: machine.machineId,
+          waiting: null,
+          updatedAt: nowIso(),
+        });
         fx.detail(taskId);
       });
     },
@@ -269,6 +275,7 @@ export function createImportsService(
           status: "done",
           error: null,
           machineName: null,
+          machineId: null,
           waiting: null,
           updatedAt: nowIso(),
         });
@@ -287,6 +294,7 @@ export function createImportsService(
           status: "failed",
           error,
           machineName: null,
+          machineId: null,
           waiting: null,
           updatedAt: nowIso(),
         });
@@ -305,6 +313,7 @@ export function createImportsService(
           error: null,
           attempts: 0,
           machineName: null,
+          machineId: null,
           waiting: null,
           updatedAt: nowIso(),
         });
@@ -326,6 +335,7 @@ export function createImportsService(
         error: null,
         attempts: 0,
         machineName: null,
+        machineId: null,
         waiting: null,
         createdAt: now,
         updatedAt: now,

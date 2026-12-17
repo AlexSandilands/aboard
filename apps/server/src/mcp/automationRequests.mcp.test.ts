@@ -454,8 +454,21 @@ describe("automations agents write on a cloud board", () => {
     // Nothing is kept before the yes.
     expect(h.services.skills.find("tidy")).toBeNull();
 
-    const said = await connector.call("approve_automation", { automation: "Tidy", version: await version("Tidy") });
-    expect(said.isError).toBe(false);
+    // It goes to every machine, so its text is read on the board's page: the connector can't take the yes.
+    const shown = await connector.call("get_automation", { automation: "Tidy" });
+    expect(shown.text).toContain("the user says yes to it on its page on the board, where the skill's text is shown");
+    expect(shown.text).not.toContain("approve_automation(automation:");
+    const read = (await request("Tidy"))!.version;
+    const refused = await connector.call("approve_automation", { automation: "Tidy", version: read });
+    expect(refused).toMatchObject({ isError: true, text: expect.stringContaining('It brings the skill "tidy"') });
+    expect(h.services.skills.find("tidy")).toBeNull();
+    expect(custom("Tidy").approval ?? null).toBeNull();
+
+    const said = await owner.request(`/api/sail/custom/${custom("Tidy").id}/approve`, {
+      method: "POST",
+      json: { version: read },
+    });
+    expect(said.status).toBe(200);
     expect(h.services.skills.get("tidy")).toMatchObject({ source: "automation", automationId: custom("Tidy").id });
     expect(custom("Tidy").action).toMatchObject({ skill: "tidy" });
   });

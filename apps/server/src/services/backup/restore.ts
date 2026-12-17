@@ -443,6 +443,11 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
       ON CONFLICT (project_id, machine_id) DO UPDATE SET path = excluded.path, remote = excluded.remote,
         state = CASE WHEN path = excluded.path THEN state ELSE 'ready' END,
         seen_at = CASE WHEN path = excluded.path THEN seen_at ELSE NULL END`);
+    // Session usage comes back as the backup has it, so how far each machine's activity was read means nothing now:
+    // the next read starts from the beginning (usage replaces, commits dedupe by hash). Commits aren't in a backup, as
+    // the machines' reflogs say them again; a project's go with it.
+    db.exec(`DELETE FROM activity_watermarks;
+      DELETE FROM machine_commits WHERE project_id NOT IN (SELECT id FROM projects)`);
     const lose = db.prepare(
       `INSERT OR IGNORE INTO lost_holds (task_id, machine_id, lost_at)
        SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ?) AND EXISTS (SELECT 1 FROM fleet WHERE id = ?)`,

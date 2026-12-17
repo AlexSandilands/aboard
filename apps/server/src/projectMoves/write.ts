@@ -172,6 +172,17 @@ export function loadInto(
     "session_usage_thread",
   ]);
   for (const table of MOVED_TABLES) insert(db, table, shaped[table], { ignore: once.has(table) });
+  // The map of folders stays with each board, but a folder project's key is its machine's row of it, as migration 097
+  // and a restore give it: without one its folder would show as unknown here while that machine is away.
+  if (ownProject) {
+    db.prepare(
+      `INSERT INTO project_folders (project_id, machine_id, path, remote, state, seen_at)
+       SELECT p.id, p.machine_id, p.machine_folder, p.machine_folder_remote, 'ready', NULL
+       FROM projects p JOIN fleet f ON f.id = p.machine_id
+       WHERE p.id = ? AND p.machine_folder IS NOT NULL
+       ON CONFLICT (project_id, machine_id) DO NOTHING`,
+    ).run(projectId);
+  }
 
   const kept = [...plan.numbers.values()];
   db.prepare("UPDATE counters SET value = max(value, ?) WHERE name = 'task_number'").run(plan.counter);

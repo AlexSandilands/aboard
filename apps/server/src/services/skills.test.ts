@@ -1,5 +1,5 @@
-import { BRAND, builtinSkills } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { BRAND, builtinSkills, SKILL_BODY_MAX, SKILLS_SYNC_OPERATION } from "@repo/contracts";
+import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 
@@ -118,5 +118,58 @@ describe("the board's skills", () => {
     });
     skills.forgetAutomation("a1");
     expect(skills.get("triage")).toMatchObject({ source: "automation", automationId: null });
+  });
+
+  it("replaces an automation's skill kept under another name in place, rather than adding one each time", () => {
+    const { skills } = setup();
+    skills.add({ body: SKILL });
+    expect(skills.keepFromAutomation({ name: "triage", body: "v1" }, "a2")).toEqual({
+      name: "triage-2",
+      renamed: true,
+    });
+    expect(skills.keepFromAutomation({ name: "triage", body: "v2" }, "a2")).toEqual({
+      name: "triage-2",
+      renamed: true,
+    });
+    expect(
+      skills
+        .list()
+        .filter((s) => s.name.startsWith("triage"))
+        .map((s) => s.name),
+    ).toEqual(["triage", "triage-2"]);
+    expect(skills.get("triage-2").body).toBe("---\nname: triage-2\n---\nv2");
+    expect(skills.get("triage").source).toBe("user");
+  });
+
+  it("cuts a long name so its number fits, and never keeps a text too long once its name is set", () => {
+    const { skills } = setup();
+    const long = "a".repeat(64);
+    skills.add({ name: long, body: "Mine" });
+    const kept = skills.keepFromAutomation({ name: long, body: "Theirs" }, "a1");
+    expect(kept).toEqual({ name: `${"a".repeat(62)}-2`, renamed: true });
+    expect(skills.forMachine("m").map((s) => s.name)).toContain(kept.name);
+    expect(() => skills.add({ name: "a".repeat(65), body: "x" })).toThrow(/at most 64/);
+    // Just under the limit, the frontmatter the board adds would take it over.
+    expect(() => skills.add({ name: "full", body: "x".repeat(SKILL_BODY_MAX) })).toThrow(/over 100,000 characters/);
+  });
+
+  it("leaves a stored skill no machine could take out of the list it sends, and sends the rest", () => {
+    const { h, skills } = setup();
+    skills.add({ body: SKILL });
+    createRepos(h.db).skills.put({
+      name: "b".repeat(70),
+      body: "Brought by a restore",
+      files: {},
+      source: "user",
+      automationId: null,
+      updatedAt: new Date().toISOString(),
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const sent = skills.forMachine("m");
+    expect(sent.map((s) => s.name)).toContain("triage");
+    expect(sent.map((s) => s.name)).not.toContain("b".repeat(70));
+    expect(SKILLS_SYNC_OPERATION.args.safeParse({ skills: sent, harnesses: ["claude"] }).success).toBe(true);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("isn't sent to machines"));
+    warn.mockRestore();
   });
 });

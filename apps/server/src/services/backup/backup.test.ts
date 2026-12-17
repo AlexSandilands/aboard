@@ -1141,6 +1141,48 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
+  it("reads every machine's activity again from the start, since usage comes back as the backup has it", () => {
+    const { dump, db } = fileBoard();
+    try {
+      const repos = createRepos(db);
+      repos.fleet.insert({
+        id: "m1",
+        instanceId: "instance-m1",
+        name: "studio",
+        prefix: "S",
+        prefixFixed: false,
+        routes: [],
+        version: null,
+        protocolVersion: null,
+        platform: null,
+        logins: null,
+        lastSeenAt: null,
+        disconnectedAt: null,
+        note: null,
+        timeZone: null,
+        replacedAt: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      const alpha = String((dump.projects as Array<Record<string, unknown>>).find((p) => p.title === "Alpha")!.id);
+      db.prepare(
+        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('gone', 'G', 'z0', '', '')",
+      ).run();
+      for (const project of [alpha, "gone"]) {
+        repos.activity.setReadTo("m1", project, "2026-03-01T00:00:00.000Z", "2026-03-01T00:00:00.000Z");
+        db.prepare(
+          `INSERT INTO machine_commits (project_id, hash, patch_id, authored_at, machine_id, task_id, branch, subject)
+           VALUES (?, ?, 'p', '2026-03-01T00:00:00Z', 'm1', NULL, 'main', 's')`,
+        ).run(project, `h-${project}`);
+      }
+
+      restoreBoardLive(db, dump);
+      expect(repos.activity.readTo("m1", alpha)).toBeNull();
+      expect(db.prepare("SELECT project_id FROM machine_commits").all()).toEqual([{ project_id: alpha }]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("tells a machine to stop and push the tasks it held, since the restored tasks are the board's own", () => {
     const { dump, db, a, idea } = fileBoard();
     try {

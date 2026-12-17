@@ -595,10 +595,10 @@ export interface ImportsService {
   /** Counts a run against the import. Null when it is no longer pending (finished, or its task is gone). */
   claim(taskId: string): ImportRecord | null;
   /** Records the machine a pending import was sent to, which the task shows. */
-  sentTo(taskId: string, machineName: string): void;
+  sentTo(taskId: string, machine: { machineId: string; name: string }): void;
   /**
    * Records why a pending import waits, while no machine can run it; it starts again when one can. Nothing changes when
-   * it already waits for that reason.
+   * it already waits for that reason. The machine it was sent to before stays recorded (`machineId`).
    */
   wait(taskId: string, reason: string): void;
   /**
