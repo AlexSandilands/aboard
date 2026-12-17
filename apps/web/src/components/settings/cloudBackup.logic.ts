@@ -7,7 +7,14 @@ import {
   type DeployKeyCheck,
 } from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
-import type { RemoteVerdict } from "./backupSetup.logic";
+
+/** A check or outcome in words, and whether setup can go on. */
+export interface RemoteVerdict {
+  /** Whether setup can go on with this remote. */
+  ok: boolean;
+  tone: "success" | "warning" | "error";
+  message: string;
+}
 
 /** GitHub's page for a new repository, filled in: private, and named after the product. */
 export const NEW_REPOSITORY_URL = `https://github.com/new?${new URLSearchParams({

@@ -14,15 +14,12 @@ import type {
   BackupDiff,
   BackupMachine,
   BackupSource,
-  BackupRemoteCheck,
-  BackupSetupInfo,
   BackupStatus,
   CloudBackups,
   DeployKey,
   DeployKeyCheck,
   EpicDelivery,
   ConnectT3Result,
-  CreateBackupRepoResult,
   GitHostStatus,
   LinkInput,
   MergeMethod,
@@ -344,12 +341,6 @@ export interface Integrations {
   backupMachineTasks(machine: string): Promise<MachineTasks>;
   /** Moves or copies tasks from another machine's latest backup onto this board. */
   importBackupTasks(input: ImportTasksInput, actor: string): Promise<ImportTasksResult>;
-  /** What the backup setup dialog starts from: gh's sign-in, the default folder and the current setup. */
-  backupSetupInfo(): Promise<BackupSetupInfo>;
-  /** Creates a private GitHub repo for backups with gh. Throws CONFLICT when the account has one of that name. */
-  createBackupRepo(name: string): Promise<CreateBackupRepoResult>;
-  /** Whether this machine's git can read a remote, and the machine folders already in it. */
-  checkBackupRemote(remote: string): Promise<BackupRemoteCheck>;
   /** How a cloud server's copies in its bucket and its GitHub backup are doing. The rest throw VALIDATION at home too. */
   cloudBackups(): CloudBackups;
   /** Makes a deploy key for a repository, or gives the one that waits to be used there. */

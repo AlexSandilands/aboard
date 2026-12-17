@@ -68,7 +68,6 @@ export const queryKeys = {
   settings: SETTINGS_QUERY_KEY,
   integrations: ["integrations"] as const,
   backupStatus: ["backupStatus"] as const,
-  backupSetupInfo: ["backupSetupInfo"] as const,
   cloudBackups: ["cloudBackups"] as const,
   notifications: ["notifications"] as const,
   socialFeed: ["socialFeed"] as const,

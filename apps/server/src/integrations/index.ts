@@ -49,7 +49,6 @@ import { createRepoGate } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
 import { createTaskStopper } from "./stopTask.ts";
-import { createBackupSetup } from "./backupSetup.ts";
 import { createBackupKeys, createCloudBackup, type CloudBackup } from "./cloudBackup.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
@@ -492,14 +491,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     return cloudBackup;
   };
   const bringImage = async (id: string) => bucket?.bringImage(id);
-  const backupSetup = createBackupSetup({
-    services: deps.services,
-    host: github,
-    runGit: backupGit ?? defaultRunGit,
-    defaultDir: deps.config.backupDefaultDir,
-    instanceId: deps.config.instanceId,
-    otherRemote: () => deps.server?.otherBackupRemote() ?? null,
-  });
   /**
    * A moved thread's options (#234): the task's branches as its links name them, each on origin's refs so the new
    * worktree starts from what was pushed (the machine fetches first), and no worktree a machine kept from before.
@@ -1491,9 +1482,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     restoreBackupBoard: (input) => backup.restoreBoard(input),
     backupMachineTasks: (machine) => backup.machineTasks(machine),
     importBackupTasks: (input, actor) => backup.importTasks(input, actor),
-    backupSetupInfo: () => backupSetup.info(),
-    createBackupRepo: (name) => backupSetup.createRepo(name),
-    checkBackupRemote: (remote) => backupSetup.checkRemote(remote),
     cloudBackups: () => inCloud().status(),
     backupDeployKey: (repository) => inCloud().deployKey(repository),
     checkBackupDeployKey: async () => inCloud().check(),

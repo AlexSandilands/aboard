@@ -226,8 +226,6 @@ describe("a cloud server's guard", () => {
     // A route added later shows up here: is it something a start is made of?
     expect([...open].toSorted()).toEqual([
       "POST /api/attachments",
-      "POST /api/backup/check-remote",
-      "POST /api/backup/github-repo",
       "POST /api/backup/import-tasks",
       "POST /api/backup/restore-task",
       "POST /api/backup/restore-tasks",

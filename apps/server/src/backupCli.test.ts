@@ -91,7 +91,7 @@ it("is about the first board, running or not, unless it is told another", { time
   expect((await backup("export", "--dir", join(home, "main"))).out).toContain("Exported 0 task(s)");
   const restore = (...more: string[]) => backup("restore-task", dump, "1", "--force", ...more);
   // A running Cortex takes a restored task only from a device, whichever board it is for.
-  expect((await restore("--board", personal.id)).out).toContain("A cloud server is running");
+  expect((await restore("--board", personal.id)).out).toContain("A server is running");
 
   await s.stop();
   const archived = 'The board "Main" is archived';

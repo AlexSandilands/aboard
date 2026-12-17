@@ -3,9 +3,7 @@ import {
   BackupSource,
   BoardDump,
   CLOUD_BACKUPS_PATH,
-  CheckBackupRemoteInput,
   ConnectCloudBackupInput,
-  CreateBackupRepoInput,
   DeployKeyInput,
   ImportTasksInput,
   RestoreBoardInput,
@@ -25,7 +23,7 @@ const RestoreTaskBody = z.object({
 });
 
 /**
- * Git backup status, the repo's machine folders, "Back up now", the guided setup, putting one task back from a backup
+ * Git backup status, the repo's machine folders, "Back up now", putting one task back from a backup
  * (the CLI's restore-task), and restoring from the backup repo's commits (Settings → Board → Data → Restore).
  */
 export function registerBackupRoutes(app: Hono, { services, integrations }: AppContext): void {
@@ -66,24 +64,6 @@ export function registerBackupRoutes(app: Hono, { services, integrations }: AppC
   app.post(
     "/api/backup/import-tasks",
     handle(async (c) => c.json(await integrations.importBackupTasks(await parseBody(c, ImportTasksInput), actorOf(c)))),
-  );
-  app.get(
-    "/api/backup/setup-info",
-    handle(async (c) => c.json(await integrations.backupSetupInfo())),
-  );
-  app.post(
-    "/api/backup/github-repo",
-    handle(async (c) => {
-      const { name } = await parseBody(c, CreateBackupRepoInput);
-      return c.json(await integrations.createBackupRepo(name));
-    }),
-  );
-  app.post(
-    "/api/backup/check-remote",
-    handle(async (c) => {
-      const { remote } = await parseBody(c, CheckBackupRemoteInput);
-      return c.json(await integrations.checkBackupRemote(remote));
-    }),
   );
   app.get(
     CLOUD_BACKUPS_PATH,

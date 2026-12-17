@@ -17,7 +17,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { useCopy } from "~/hooks/useCopy";
 import { api } from "~/lib/api";
 import { queryKeys } from "~/state/queries";
-import type { RemoteVerdict } from "./backupSetup.logic";
+import type { RemoteVerdict } from "./cloudBackup.logic";
 import { connectOutcome, folderVerdict, keyVerdict, NEW_REPOSITORY_URL, PUBLIC_REPOSITORY } from "./cloudBackup.logic";
 
 const post = <T,>(path: string, body: unknown) => api<T>(`${CLOUD_BACKUPS_PATH}/${path}`, { method: "POST", body });

@@ -135,10 +135,6 @@ export const CLOUD_STANDS = {
   restoreBackupBoard: HERE,
   backupMachineTasks: HERE,
   importBackupTasks: HERE,
-  backupSetupInfo: HERE,
-  // These lean on the computer's own sign-in to GitHub. The server has a deploy key instead.
-  createBackupRepo: PARTLY,
-  checkBackupRemote: PARTLY,
   cloudBackups: HERE,
   backupDeployKey: HERE,
   checkBackupDeployKey: HERE,
@@ -154,14 +150,6 @@ const rejecting = (feature: string) => () => Promise.reject(needsRunner(feature)
 const throwing = (feature: string) => (): never => {
   throw needsRunner(feature);
 };
-
-const usesDeployKey = () =>
-  Promise.reject(
-    new AppError(
-      "VALIDATION",
-      "A board in the cloud backs up with a deploy key: connect a repository under Settings → Board → Data",
-    ),
-  );
 
 const CHOOSE_MACHINE = "Choose a connected machine under Run on first, and it starts there.";
 const PASTE_IT = "Copy its command and run it on the machine the session ran on.";
@@ -300,8 +288,6 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     providerLimits: () => all.machineProviders.providerLimits(false),
     userMcpServers: (provider) => all.machineProviders.userMcpServers(provider),
     askSettings: (input) => all.machineProviders.askSettings(input),
-    createBackupRepo: usesDeployKey,
-    checkBackupRemote: usesDeployKey,
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.
     t3ThreadUsage: () => Promise.resolve(null),
     // A session's transcript is read on the machine it ran on, which must be connected and share its session history.

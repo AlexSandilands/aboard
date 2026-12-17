@@ -3,7 +3,7 @@
  *
  *   pnpm backup export [--dir <folder> | --file <file>]       default: <data dir>/backup
  *   pnpm backup import <folder|file> [--machine <name>] [--force]                 replaces the whole board; the server must be stopped
- *   pnpm backup restore-task <folder|file> <number> [--machine <name>] [--force]  puts one task back; works while the server runs, except a cloud server
+ *   pnpm backup restore-task <folder|file> <number> [--machine <name>] [--force]  puts one task back; stop the server first
  *
  * Each takes `--board <name or id>`; without it, it is about the first board, whether or not the server runs.
  * A folder is a dump (a machine folder, or a flat backup from before machine folders) or a git backup repo, whose
@@ -12,15 +12,7 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import {
-  ACTOR_HEADER,
-  BRAND,
-  boardBasePath,
-  parseTaskNumberRef,
-  taskNumberValue,
-  type BoardDump,
-  type TaskNumberValue,
-} from "@repo/contracts";
+import { BRAND, parseTaskNumberRef, taskNumberValue, type BoardDump, type TaskNumberValue } from "@repo/contracts";
 import { boardConfig } from "./boards/folders.ts";
 import { boardsOnDisk } from "./boards/onDisk.ts";
 import { loadConfig, type Config } from "./config.ts";
@@ -41,10 +33,9 @@ const USAGE = `Usage:
 Each takes --board <name or id>, for another board than the first one.
 A backup repo with several machines needs --machine: the machine's folder or name.`;
 
-/** The board a command is about: its own config, and what is in front of its paths on the server that runs. */
+/** The board a command is about, and its own config. */
 interface Target {
   config: Config;
-  basePath: string;
   /** Its name, once the server has a list of boards. */
   name: string | null;
   archived: boolean;
@@ -55,7 +46,7 @@ function targetOf(config: Config, ref: string | undefined): Target {
   const boards = boardsOnDisk(config.homeDir) ?? [];
   if (boards.length === 0) {
     if (ref) throw new AppError("NOT_FOUND", `There is no list of boards in ${config.homeDir}: start the server once`);
-    return { config, basePath: "", name: null, archived: false };
+    return { config, name: null, archived: false };
   }
   const wanted = ref?.trim().toLowerCase();
   const board = wanted
@@ -67,7 +58,6 @@ function targetOf(config: Config, ref: string | undefined): Target {
   }
   return {
     config: boardConfig(config, board),
-    basePath: boardBasePath(board.id),
     name: board.name,
     archived: board.archived,
   };
@@ -167,38 +157,22 @@ async function restoreTask(
   const dump = readDump(from.path);
   const attachmentsFrom = from.folder;
   const running = await runningServerUrl(dataDir);
-  let result: { taskId: string; number: TaskNumberValue };
-  if (running && config.role === "cortex") {
-    // It takes a device's credential at its public address only, and this command has neither.
+  if (running) {
+    // Cortex takes a restored task only from a device's credential at its public address, and this command has neither.
     throw new AppError(
       "CONFLICT",
-      `A cloud server is running on ${dataDir}. Stop it, then restore the task, or send the backup to it ` +
+      `A server is running on ${dataDir}. Stop it, then restore the task, or send the backup to it ` +
         "with a device's credential (docs/features/cortex.md).",
     );
   }
   refuseArchived(target);
-  if (running) {
-    // Through the server, so open boards update and its database connection isn't bypassed.
-    const res = await fetch(`${running}${target.basePath}/api/backup/restore-task`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        [ACTOR_HEADER]: "user",
-        ...(config.token ? { authorization: `Bearer ${config.token}` } : {}),
-      },
-      body: JSON.stringify({ dump, number, force, attachmentsFrom }),
-    });
-    const body = (await res.json()) as { error?: { message: string } } & typeof result;
-    if (!res.ok) throw new Error(body.error?.message ?? `The server answered ${res.status}`);
-    result = body;
-  } else {
-    requireDatabase(target);
-    const ctx = createContext({ ...config, pollers: false });
-    try {
-      result = ctx.services.backup.restoreTask(dump, number, { force, actor: "user", attachmentsFrom });
-    } finally {
-      ctx.db.close();
-    }
+  requireDatabase(target);
+  const ctx = createContext({ ...config, pollers: false });
+  let result: { taskId: string; number: TaskNumberValue };
+  try {
+    result = ctx.services.backup.restoreTask(dump, number, { force, actor: "user", attachmentsFrom });
+  } finally {
+    ctx.db.close();
   }
   console.log(
     result.number === number
