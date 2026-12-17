@@ -51,6 +51,11 @@ export function SettingsAskRow({
   onPickMachine: (id: string) => void;
 }) {
   const { unavailable, warning } = status;
+  // Offered wherever the chosen machine is the problem too (its CLI missing, its answer failing), so a pick can be undone.
+  const picker =
+    machines.length > 1 && machineId ? (
+      <MachinePicker machines={machines} machineId={machineId} onPick={onPickMachine} />
+    ) : null;
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the focused combobox input takes the keys
     <div
@@ -80,18 +85,23 @@ export function SettingsAskRow({
       {unavailable !== null ? (
         <div className="mt-1 space-y-1.5 text-xs text-sidebar-muted-foreground">
           <p>{unavailable}</p>
-          {status.setUp && (
-            <Button
-              type="button"
-              size="compact"
-              variant="outline"
-              onClick={(event) => {
-                event.stopPropagation();
-                onSetUp();
-              }}
-            >
-              {status.setUp.label}
-            </Button>
+          {(status.setUp || picker) && (
+            <div className="flex flex-wrap items-center gap-1">
+              {status.setUp && (
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="outline"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSetUp();
+                  }}
+                >
+                  {status.setUp.label}
+                </Button>
+              )}
+              {picker}
+            </div>
           )}
         </div>
       ) : state.kind === "idle" ? (
@@ -105,9 +115,7 @@ export function SettingsAskRow({
                 , with a note<span className="sr-only">: {warning}</span>
               </>
             )}
-            {machines.length > 1 && machineId ? (
-              <MachinePicker machines={machines} machineId={machineId} onPick={onPickMachine} />
-            ) : null}
+            {picker}
           </div>
         )
       ) : state.kind === "pending" ? (
@@ -143,6 +151,7 @@ export function SettingsAskRow({
       ) : (
         <div role="alert" className="mt-1 text-xs whitespace-normal text-destructive-foreground">
           {state.result.error} <span className="text-sidebar-muted-foreground">Click to try again.</span>
+          {picker}
         </div>
       )}
     </div>

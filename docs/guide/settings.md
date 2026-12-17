@@ -28,8 +28,9 @@ Models section before a provider is switched on) lands on the part of the page t
 The first row of the results is **Ask: your question**, which puts your question about the settings to one of your
 agents and shows its answer with links to the settings it names. Cortex runs no agent itself, so the question goes to
 a connected machine, this computer first when it is one, and the row says which machine and model will answer. With
-more than one connected, **Change machine** in the row picks another. With
-no machine connected, or none with the CLI the Ask runs on, the row says so; search by the words above instead.
+more than one connected, **Change machine** in the row picks another, also when the one picked lacks the CLI or
+doesn't answer. With no machine connected, or none with the CLI the Ask runs on, the row says so; search by the words
+above instead.
 
 ## The pages
 

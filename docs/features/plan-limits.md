@@ -95,7 +95,9 @@ caught on its own:
   opens.
 - **Never failing on one machine.** A machine counted as disconnected isn't asked (`offline`, with when it was last
   seen); one that doesn't answer is `unanswered` with why; one without `providerReports` is `needsUpdate`. Each still
-  answers what it last said, and the others answer as usual.
+  answers what it last said, and the others answer as usual. A machine whose last read failed is asked again at the
+  next read however fresh its parts are, so the refetch that another machine's answer sets off after a Rescan doesn't
+  show it as fine, and one that is back says so at once.
 - **Live.** Each stored answer publishes `machineProviders.changed {machineId}`, which refetches the reports, the
   model lists and the MCP servers in every open page.
 

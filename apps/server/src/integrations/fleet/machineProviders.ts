@@ -81,6 +81,11 @@ export function createMachineProviders(deps: {
   const inFlight = new Map<string, Promise<MachineProviderAnswer>>();
   /** When each machine was last read because it connected. */
   const readOnConnect = new Map<string, number>();
+  /**
+   * Machines whose last read failed. They are asked again rather than served from what is kept, so a page refetched
+   * after a Rescan that went unanswered doesn't show them as fine, and one that is back says so at its next read.
+   */
+  const missed = new Set<string>();
 
   const ask = (machineId: string, parts: ProviderReportPart[], refresh: boolean): Promise<MachineProviderAnswer> => {
     const key = `${machineId}|${parts.join(",")}|${refresh ? 1 : 0}`;
@@ -127,7 +132,7 @@ export function createMachineProviders(deps: {
   ): Promise<MachineProviders> => {
     if (machine.disconnectedAt !== null) return entryOf(machine, parts, "offline", null);
     const stored = fleet().report(machine.id);
-    const stale = refresh ? [...parts] : parts.filter((p) => !fresh(stored, p));
+    const stale = refresh || missed.has(machine.id) ? [...parts] : parts.filter((p) => !fresh(stored, p));
     if (stale.length === 0) return entryOf(machine, parts, "live", null);
     let answer: MachineProviderAnswer;
     try {
@@ -136,6 +141,8 @@ export function createMachineProviders(deps: {
       // A report that can't be read, or a machine removed meanwhile: the others still answer.
       answer = { kind: "unanswered", error: messageOf(error) };
     }
+    if (answer.kind === "answered") missed.delete(machine.id);
+    else if (answer.kind !== "offline") missed.add(machine.id);
     switch (answer.kind) {
       case "answered":
         return entryOf(machine, parts, "live", null);

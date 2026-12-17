@@ -112,10 +112,13 @@ export function choiceRowKey(value: ModelChoice | null, hasUnset = false, hasInh
   return modelRowKey(value.provider, value.model);
 }
 
-/** A model's line in the picker: its description, and the machines that list it when not all of them do. */
+/**
+ * A model's line in the picker: the machines that list it when not all of them do, then its description. The machines
+ * come first because the row cuts its line short, and the description is the part that can go.
+ */
 export function modelDetail(model: Pick<AgentModel, "description" | "machines">): string | null {
   const on = model.machines?.length ? `Only on ${listWords(model.machines)}` : null;
-  return [model.description, on].filter(Boolean).join(" · ") || null;
+  return [on, model.description].filter(Boolean).join(" · ") || null;
 }
 
 const scannedModels = (scanned: AgentModels | undefined, harness: AgentHarness): readonly AgentModel[] =>

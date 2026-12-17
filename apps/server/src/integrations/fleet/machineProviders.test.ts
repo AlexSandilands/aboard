@@ -89,6 +89,24 @@ describe("asking a machine for its agents", () => {
     expect(machines[0]!.error).toMatch(/^engine didn't answer/);
   });
 
+  it("asks a machine that didn't answer again, rather than calling what it kept fresh", async () => {
+    const { board, link, asked } = await pair();
+    await board.integrations.machineProviders.read({ parts: ["providers"] });
+    await link(false);
+    const rescan = await board.integrations.machineProviders.read({ parts: ["providers"], refresh: true });
+    expect(rescan.machines[0]!.state).toBe("unanswered");
+    // What it kept is still fresh, but the page that refetches after the Rescan still hears it didn't answer.
+    const again = await board.integrations.machineProviders.read({ parts: ["providers"] });
+    expect(again.machines[0]!.state).toBe("unanswered");
+    await link(true);
+    const before = asked();
+    const back = await board.integrations.machineProviders.read({ parts: ["providers"] });
+    expect(back.machines[0]!.state).toBe("live");
+    expect(asked()).toBe(before + 1);
+    await board.integrations.machineProviders.read({ parts: ["providers"] });
+    expect(asked()).toBe(before + 1);
+  });
+
   it("says a machine too old to answer needs an update", async () => {
     const { board, machine, net } = await pair();
     net.rewrite = (path, res) => (path === FLEET_PROVIDERS_PATH ? new Response("Not found", { status: 404 }) : res);

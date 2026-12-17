@@ -371,7 +371,7 @@ describe("modelLevels", () => {
 describe("modelDetail", () => {
   it("says which machines list a model when not all of them do", () => {
     expect(modelDetail({ description: "Fast", machines: ["engine", "laptop"] })).toBe(
-      "Fast · Only on engine and laptop",
+      "Only on engine and laptop · Fast",
     );
     expect(modelDetail({ description: null, machines: ["engine"] })).toBe("Only on engine");
     expect(modelDetail({ description: "Fast" })).toBe("Fast");
