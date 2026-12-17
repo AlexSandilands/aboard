@@ -236,7 +236,8 @@ worktree for the task, fails the round with the reason.
   the round back to pending and sends it again; while the machine is still running that job it answers with it, so
   Cortex reads the review going there to its end rather than paying for a second. A finished one isn't reused
   (`joinsRunningOnly` on the operation): a round that failed and was reopened is reviewed afresh, on the code as it is
-  now. A round with a submission is never sent again: only a pending round is claimed.
+  now. The cost: a review that finished on the machine while Cortex was down, before Cortex read it, runs a second
+  time, as the machine can't tell that resend from a reopened round. A round with a submission is never sent again: only a pending round is claimed.
 
 ## Decisions
 
