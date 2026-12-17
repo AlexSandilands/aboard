@@ -326,8 +326,7 @@ const MOVED_TARGETS: ReadonlyArray<[string, string]> = [
   ["project.review-skill.model", "project.overrides.reviewer"],
   ["project.models.reviewer", "project.overrides.reviewer"],
   ["project.models", "project.overrides"],
-  // The project's own review skill has no row on Cortex yet, so it lands on the overrides it would be among.
-  ["project.review-skill.skill", "project.overrides"],
+  ["project.review-skill.skill", "project.overrides.review-skill"],
   ["project.review-skill", "project.overrides"],
   ["project.plan-skill.skill", "project.overrides.plan-skill"],
   ["project.plan-skill", "project.overrides"],
@@ -381,6 +380,7 @@ export function automationOfTarget(target: string | null | undefined): string | 
  */
 const PROJECT_OVERRIDE_ROWS: ReadonlyArray<[string, string]> = [
   ["tasks.planning.skill", "project.overrides.plan-skill"],
+  ["tasks.review.skill", "project.overrides.review-skill"],
   ["agents.operations.reviewer", "project.overrides.reviewer"],
 ];
 

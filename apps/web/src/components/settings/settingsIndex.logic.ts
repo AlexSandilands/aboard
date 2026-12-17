@@ -347,6 +347,38 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "What a session started with Plan tasks… follows to plan the picked tasks with you. A project can pick one of its own under Projects.",
     ["plan tasks", "bulk planning", "planner", "prompt", "skill"],
   ),
+  // Tasks › Review
+  draft(
+    "tasks.review.before-pr",
+    "Review before the PR",
+    "When an agent moves a task to Review, it runs a review loop with a fresh reviewer subagent and fixes what it finds before opening the pull request.",
+    ["local review", "auto review", "reviewer", "subagent", "pull request"],
+  ),
+  draft(
+    "tasks.review.skill",
+    "Review skill",
+    "What the reviewer follows: the built-in skill, one of the board's skills or one a machine has. A project can pick its own under Projects.",
+    ["local review", "reviewer", "prompt", "skill"],
+  ),
+  draft(
+    "tasks.review.rounds",
+    "Review rounds",
+    "The agent stops after this many rounds; open blocking or major findings then flag the card.",
+    ["rounds", "local review", "limit", "findings", "max rounds"],
+  ),
+  draft(
+    "tasks.review.board-reviewer",
+    "Board reviewer",
+    "When no agent reviews a round, the board runs an agent headless and read-only to review it, on the machine the task runs on.",
+    ["local review", "headless", "claude", "codex", "fallback", "automatic"],
+  ),
+  draft("tasks.review.budget", "Budget per review", "The most one board review may spend, in US dollars.", [
+    "board reviewer",
+    "cost",
+    "spend",
+    "dollars",
+    "limit",
+  ]),
   // Sail › automations
   draft(
     "sail.automations.pause-sail",
@@ -737,6 +769,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Project's planning skill",
     "The skill a Plan tasks… session in this project follows instead of the board's: one of its folder's, or yours.",
     ["plan tasks", "planner", "skill", "per project", "override"],
+  ),
+  draft(
+    "project.overrides.review-skill",
+    "Project's review skill",
+    "The skill the reviewer of this project's tasks follows instead of the board's.",
+    ["local review", "reviewer", "skill", "per project", "override"],
   ),
   draft(
     "project.overrides.reviewer",

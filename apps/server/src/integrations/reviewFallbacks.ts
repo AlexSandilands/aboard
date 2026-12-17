@@ -158,7 +158,7 @@ export function createReviewFallbacks(deps: {
       round: round.round,
       cycleRound: task.review?.round ?? 1,
       maxRounds: s.settings.get().reviewMaxRounds,
-      skill: s.reviews.skillFor(task.id),
+      skill: s.reviews.briefSkillFor(task.id),
       modelLine: s.reviews.modelLineFor(task.id),
     });
     try {
@@ -203,8 +203,11 @@ export function createReviewFallbacks(deps: {
         prompt: headlessPrompt({
           taskNumber: taskNumberValue(task),
           round: round.round,
-          taskText: sent.leftOut.length ? `${taskText}\n${leftOutLine(sent.leftOut)}` : taskText,
-          skill: s.reviews.skillFor(task.id),
+          taskText: sent.leftOut.length
+            ? `${taskText}
+${leftOutLine(sent.leftOut)}`
+            : taskText,
+          skill: s.reviews.briefSkillFor(task.id),
           baseRef: null,
           hasImages: images.length > 0,
         }),

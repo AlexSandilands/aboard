@@ -289,9 +289,11 @@ export function createServices(deps: ServiceDeps): Services {
     notifications,
     polls: deps.prHostHoldsTasks ?? ((host) => host === "github.com"),
   });
+  const skills = createSkillsService(core);
   reviews = createReviewsService(core, {
     task: tasks.record,
     notifications,
+    skills,
     // On Cortex a task's working tree is on the machine it runs on, where its reviewer runs too (ADR 0042).
     ...(inCloud ? { local: (taskId: string) => core.repos.holds.get(taskId) !== null } : {}),
   });
@@ -338,7 +340,6 @@ export function createServices(deps: ServiceDeps): Services {
     const { id: machineId, name: machineName } = where.machine;
     return { machineId, machineName, projectId, folder: deps.heldWork?.folder(machineId, projectId) ?? null };
   };
-  const skills = createSkillsService(core);
   const customAutomations = createCustomAutomationsService(core, {
     runScript: inCloud ? taskScript : runScriptFile,
     ...(inCloud ? { testOn } : {}),

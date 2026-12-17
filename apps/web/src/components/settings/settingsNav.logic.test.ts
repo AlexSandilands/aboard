@@ -191,7 +191,7 @@ describe("settingsPaletteEntries", () => {
   it("sends the project page's old sections to its overrides", () => {
     expect(redirectSettingsTarget("project.plan-skill.skill")).toBe("project.overrides.plan-skill");
     expect(redirectSettingsTarget("project.plan-skill")).toBe("project.overrides");
-    expect(redirectSettingsTarget("project.review-skill.skill")).toBe("project.overrides");
+    expect(redirectSettingsTarget("project.review-skill.skill")).toBe("project.overrides.review-skill");
     expect(redirectSettingsTarget("project.models.reviewer")).toBe("project.overrides.reviewer");
     expect(redirectSettingsTarget("project.models")).toBe("project.overrides");
     expect(redirectSettingsTarget("project.recurring")).toBe("sail.automations.recurring");

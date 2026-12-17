@@ -34,6 +34,7 @@ import type {
   ResumeMode,
   ResumeResult,
   ReviewFinding,
+  TaskReview,
   StartPlanningSessionInput,
   StartPlanningThreadInput,
   StartSessionInput,
@@ -410,12 +411,19 @@ export function isPlanRequired(error: unknown): boolean {
 
 // ── Local review ─────────────────────────────────────────────────────────
 
+/** Opens a round past the limit (the user asked); the server refuses while no machine holds the task. */
+export const useStartReview = (opts?: MutationOpts) =>
+  useApiMutation((taskId: string) => api<TaskReview>(`/api/tasks/${enc(taskId)}/reviews`, { body: {} }), opts);
 export const useResolveFinding = (opts?: MutationOpts) =>
   useApiMutation(
     ({ taskId, finding, ...input }: ResolveFindingInput & { taskId: string; finding: string }) =>
       api<ReviewFinding>(`/api/tasks/${enc(taskId)}/findings/${enc(finding)}`, { method: "PATCH", body: input }),
     opts,
   );
+
+/** The loop prompt (or, after a board review, the fix instructions) to paste into any agent session. */
+export const fetchReviewPrompt = async (taskId: string): Promise<string> =>
+  (await api<{ prompt: string }>(`/api/tasks/${enc(taskId)}/review-prompt`)).prompt;
 
 // ── Plans ────────────────────────────────────────────────────────────────
 

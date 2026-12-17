@@ -290,7 +290,7 @@ names appear to their left.
 
 - **What it lists.** `navEntries` in `sections.logic.ts`: **Top**, then the shown sections in the saved order; in the
   window's two columns, the main column's, a line, then the side column's. Hidden sections are left out, and so are the
-  ones this task has no use for (`sectionApplies`: an epic's Plan, Local review on a task that was never reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
+  ones this task has no use for (`sectionApplies`: an epic's Plan, Local review on a closed task or one for a person that was never reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
   (`sectionIsEmpty`) is dimmed.
 - **Opening.** CSS only: `:hover` (after 150 ms, so passing over it does nothing) or `:focus-visible` inside it. Not any
   focus: a clicked entry keeps focus, and the list must still close when the pointer leaves. Touch has no hover, so a tap on
@@ -702,8 +702,9 @@ route's `beforeLoad`): `integrations.<provider>…` and `providers.…` go to `a
 `models.custom…` and `models.operations…` to their place on Agents (`MOVED_TO_AGENTS`).
 
 The reviewer and issue-import models live only under Operations. Tasks has no rows of its own for them: its Issue
-import and Review sections are each a note that the feature needs a runner (`NeedsRunnerSection`), as the board's
-settings rows for them were removed in #401. Targets from before the page (`models.tiers.custom*`, `tasks.review.model`, `tasks.new-tasks.import-model`) redirect to where they
+import section is a note that the feature needs a runner (`NeedsRunnerSection`), as the board's settings rows for it
+were removed in #401, and its Review section has the [local review](local-review.md#the-loop) settings, with a line per
+reviewer saying what it runs on and linking to its row there (`OperationModelLink`). Targets from before the page (`models.tiers.custom*`, `tasks.review.model`, `tasks.new-tasks.import-model`) redirect to where they
 are now (`MOVED_TARGETS`). The editors are sub-routes: `tasks/templates/<id>`, `sail/custom/<id>` and
 `project/recurring/<id>`, with `new` for one not saved yet. The rule editor's path stays under `project/` for old
 links, but its crumbs and the rail say Sail and leaving it returns to the Recurring tasks automation

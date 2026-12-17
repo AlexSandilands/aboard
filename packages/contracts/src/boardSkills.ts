@@ -68,6 +68,9 @@ export function parseSkillFrontmatter(text: string): { name: string | null; desc
   return { name: field("name"), description: field("description") };
 }
 
+/** A SKILL.md's instructions: its text without the frontmatter block, for a prompt that carries the skill. */
+export const skillInstructions = (text: string): string => text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
+
 /**
  * The skill's text with its frontmatter `name:` set to `name` (added, with a frontmatter block, when there is none).
  * Harnesses go by that name before the folder's, so it has to be the one the board keeps it by, whatever the file

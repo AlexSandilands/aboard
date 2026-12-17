@@ -46,7 +46,7 @@ export function registerReviewRoutes(app: Hono, { services }: AppContext): void 
           round: open ? latest.round : (latest?.round ?? 0) + 1,
           cycleRound: open ? cycleRounds : cycleRounds + 1,
           maxRounds,
-          skill: services.reviews.skillFor(id),
+          skill: services.reviews.briefSkillFor(id),
           modelLine: services.reviews.modelLineFor(id),
         }),
       });
