@@ -20,6 +20,7 @@ import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
 import { currentRequester } from "./requester.ts";
 import type { SailService } from "./sail.ts";
+import type { SkillsService } from "./skills.ts";
 import type { SettingsService } from "./types.ts";
 
 // What agents ask for on a cloud board's custom automations, and the owner's yes to it
@@ -67,6 +68,7 @@ export function createAutomationRequestsService(
     sail: SailService;
     settings: SettingsService;
     notifications: NotificationsService;
+    skills: Pick<SkillsService, "keepFromAutomation">;
   },
 ): AutomationRequestsService {
   const { repos } = core;
@@ -238,6 +240,7 @@ export function createAutomationRequestsService(
       refusal,
       skips: lacking.map((p) => p.title),
       note: proposal?.note ?? "",
+      skill: proposal?.skill ?? null,
       by: proposal?.by ?? null,
       at: proposal?.at ?? null,
     };
@@ -305,11 +308,16 @@ export function createAutomationRequestsService(
         };
         const asked = custom.proposal?.machineId;
         customAutomations.setProposal(id, { proposal: null, approval });
+        // The skill the file brought is kept now, and the action names it as kept (another skill may have its name).
+        const kept = request.skill ? deps.skills.keepFromAutomation(request.skill, id) : null;
+        const usingKept = <D extends Pick<CustomDefinition, "action">>(def: D): D =>
+          kept && def.action.kind === "agent" ? { ...def, action: { ...def.action, skill: kept.name } } : def;
+        if (!change && kept) customAutomations.update(id, usingKept(definitionOf(custom)));
         if (change) {
           // The pin goes first when it goes: an automation set off by tasks has none.
           const pins = request.next.trigger.kind === "schedule";
           if (!pins && custom.machineId) customAutomations.setMachine(id, null);
-          customAutomations.update(id, request.next);
+          customAutomations.update(id, usingKept(request.next));
           // One removed since it was asked for leaves it to each project's machine, as `machineIn` showed.
           if (pins && asked !== undefined)
             customAutomations.setMachine(id, asked && repos.fleet.get(asked) ? asked : null);

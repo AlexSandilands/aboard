@@ -198,7 +198,7 @@ export function AutomationChangeReview({
                 <p className="text-2xs text-muted-foreground">
                   {sameSkillName
                     ? `It has the name of the skill the automation uses now. Saving it writes a copy under a new name and switches the automation to it; leave it off to keep using yours.`
-                    : "Saved to your skills folder (~/.claude/skills), never over one you have. Without it the automation runs with no skill."}
+                    : "Kept in the board's skills, which go to each of your machines, never over one you have. Without it the automation runs with no skill."}
                 </p>
               </Block>
             ) : null}

@@ -80,6 +80,8 @@ export const queryKeys = {
   projectT3LaunchOptions: (projectId: string) => ["projectT3LaunchOptions", projectId] as const,
   t3Models: ["t3Models"] as const,
   skills: (projectId: string | null) => ["skills", projectId] as const,
+  /** The board's skills, Settings › Agents › Skills (state/skills.ts). */
+  skillLibrary: ["skillLibrary"] as const,
   sail: ["sail"] as const,
   /** Every scope's query, for invalidation. */
   sailScopeAll: ["sailScope"] as const,
@@ -896,6 +898,12 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.machineProviders });
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
         void queryClient.invalidateQueries({ queryKey: ["providers", "mcpServers"] });
+      }
+      // A skill or a machine's choice for one changed: the library, each machine's choices, and the skills pickers.
+      if (event.type === "skills.changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.skillLibrary });
+        void queryClient.invalidateQueries({ queryKey: [...queryKeys.fleet, "skills"] });
+        void queryClient.invalidateQueries({ queryKey: ["skills"] });
       }
       // A board was made, renamed, archived, restored or deleted.
       if (event.type === "boards.changed") {

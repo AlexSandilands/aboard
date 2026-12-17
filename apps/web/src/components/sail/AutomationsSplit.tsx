@@ -78,17 +78,16 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Switch } from "~/components/ui/switch";
-import { toastManager } from "~/components/ui/toast";
-import { downloadText } from "~/lib/download";
 import { cn } from "~/lib/utils";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
-import { useDeleteCustomAutomation, useExportCustomAutomation } from "~/state/customAutomations";
+import { useDeleteCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
 import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
 import { useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
+import { ExportAutomationButton } from "./ExportAutomationButton";
 import {
   advancedChangedCount,
   advancedFieldNames,
@@ -120,7 +119,6 @@ import {
 import { AddAutomationDialog } from "./AddAutomationDialog";
 import { AskToChange } from "./AskAgentButtons";
 import type { QuickSetupState } from "./QuickSetup";
-import { bundleFilename } from "./customAutomationImport.logic";
 import { BlockedWarning, NeedsVariablesWarning } from "./InputsAndSlots";
 import { HintNotice, PausedRows, WeekSection } from "./HealthSections";
 import { hintsFor, pausedText, pausesFor } from "./health.logic";
@@ -947,26 +945,10 @@ function AdvancedSection({
 /** A custom automation's own actions in the header: Export and Delete (Edit has a row of its own). */
 function CustomActions({ custom }: { custom: CustomAutomation }) {
   const remove = useDeleteCustomAutomation();
-  const exporting = useExportCustomAutomation();
   const [deleting, setDeleting] = useState(false);
-  const onExport = () =>
-    exporting.mutate(custom.id, {
-      onSuccess: (bundle) => {
-        downloadText(bundleFilename(custom.name), `${JSON.stringify(bundle, null, 2)}\n`);
-        if (bundle.skill) {
-          toastManager.add({
-            type: "info",
-            title: `The skill ${bundle.skill.name} is in the file`,
-            description: "Only its SKILL.md travels, not other files beside it. Check it for anything private.",
-          });
-        }
-      },
-    });
   return (
     <>
-      <Button size="xs" variant="ghost-muted" disabled={exporting.isPending} onClick={onExport}>
-        Export
-      </Button>
+      <ExportAutomationButton custom={custom} />
       <EditingControls>
         <Button size="xs" variant="ghost-destructive" onClick={() => setDeleting(true)}>
           Delete

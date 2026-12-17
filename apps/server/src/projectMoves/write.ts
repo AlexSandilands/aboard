@@ -160,6 +160,7 @@ export function loadInto(
   insert(db, "label_colors", plan.labelColors, { ignore: true });
   insert(db, "task_templates", plan.templates, { ignore: true });
   insert(db, "sail_custom", plan.automations, { ignore: true });
+  insert(db, "skills", plan.skills, { ignore: true });
   // Rows a board keeps once whatever brings them (a dedupe key, a pull request, a session read twice): the other board
   // already has them, from its own run or read, and the move adds nothing to its count.
   const once = new Set<MovedTable>([

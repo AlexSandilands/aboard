@@ -1,5 +1,6 @@
 import type {
   AgentSessionRef,
+  CarriedSkills,
   T3ThreadRef,
   AgentHarness,
   SailEngineSettings,
@@ -359,6 +360,13 @@ export interface RunnerRequest {
    * (its session's or thread's link, a note) goes to `onSession`, `onThread` and the run's detail instead.
    */
   carriedTask?: TaskSummary;
+  /**
+   * The skill the agent is told to use (a custom automation's). Sent to a machine, the run carries the board's copy of
+   * it as that machine should have it (`carriedSkills`), which the machine installs before the agent starts.
+   */
+  skill?: string;
+  /** Set where Cortex sends the run to a machine: the skills it installs there first (docs/features/agent-sessions.md#skills). */
+  carriedSkills?: CarriedSkills;
   /** With `carriedTask`: told of the agent's session, which Cortex links on the task. */
   onSession?: (ref: AgentSessionRef) => void;
   /** With `carriedTask`: told of the T3 Code thread started for the task, which Cortex links on it. */

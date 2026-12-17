@@ -135,6 +135,18 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "placeholder",
         "sandbox",
       ]),
+      section("agents.skills", "Skills", [
+        "skill",
+        "skills",
+        "skill.md",
+        "skill sync",
+        "sync now",
+        "overwrite",
+        "differs",
+        "add skill",
+        "board skill",
+        "snippet",
+      ]),
       section("agents.operations", "Operations", [
         "operation",
         "reviewer model",

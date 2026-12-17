@@ -76,6 +76,7 @@ import type { LoginDetector } from "./fleet/logins.ts";
 import type { MachineFixes } from "./fleet/fixes.ts";
 import type { MachineProjects } from "./fleet/projects.ts";
 import type { ProjectChecks } from "./fleet/projectChecks.ts";
+import type { SkillSyncs } from "./fleet/skillSyncs.ts";
 import type { ReadinessDetector } from "./fleet/readiness.ts";
 import type { RunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { RemoteWork } from "./fleet/remoteWork.ts";
@@ -165,6 +166,8 @@ export interface Integrations {
   readonly machineProjects: MachineProjects;
   /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/fleet.md#a-projects-checklist). */
   readonly projectChecks: ProjectChecks;
+  /** The board's skills on each machine: sending them, what each answered (docs/features/agent-sessions.md#skills). */
+  readonly skillSyncs: SkillSyncs;
   /** The card's Fix and Fix with agent: fixes asked of each machine, as they go. */
   readonly machineFixes: MachineFixes;
   /**

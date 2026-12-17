@@ -444,10 +444,23 @@ describe("automations agents write on a cloud board", () => {
     });
   });
 
-  it("refuses one that brings a skill, an unknown project, and a machine for one that runs on tasks", async () => {
+  it("keeps the skill one brings with it, and puts it in the board's skills on the user's yes", async () => {
     const skill = { name: "tidy", body: "---\nname: tidy\ndescription: Tidies\n---\nTidy." };
-    const withSkill = { ...triage, action: { ...triage.action, skill: "tidy" }, skill };
-    expect((await agent.call("draft_automation", { automation: withSkill })).text).toContain("brings a skill");
+    const withSkill = { ...nightly, name: "Tidy", action: { kind: "agent", prompt: "Tidy up.", skill: "tidy" }, skill };
+    const drafted = await agent.call("draft_automation", { automation: withSkill });
+    expect(drafted.isError).toBe(false);
+    expect(drafted.text).toContain('It brings the skill "tidy"');
+    expect(await request("Tidy")).toMatchObject({ skill });
+    // Nothing is kept before the yes.
+    expect(h.services.skills.find("tidy")).toBeNull();
+
+    const said = await connector.call("approve_automation", { automation: "Tidy", version: await version("Tidy") });
+    expect(said.isError).toBe(false);
+    expect(h.services.skills.get("tidy")).toMatchObject({ source: "automation", automationId: custom("Tidy").id });
+    expect(custom("Tidy").action).toMatchObject({ skill: "tidy" });
+  });
+
+  it("refuses an unknown project, and a machine for one that runs on tasks", async () => {
     expect((await agent.call("draft_automation", { automation: nightly, projects: ["Gamma"] })).text).toContain(
       'No project "Gamma"',
     );

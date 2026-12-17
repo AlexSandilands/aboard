@@ -114,6 +114,9 @@ const requestText = (ctx: ToolContext["ctx"], request: AutomationRequest): strin
   return [
     head,
     ...(request.note ? [`Note: ${request.note}`] : []),
+    ...(request.skill
+      ? [`It brings the skill "${request.skill.name}", kept in the board's skills once the user says yes.`]
+      : []),
     `When: ${describeCustomTrigger(request.next.trigger)}. ${runsText(request.next)}`,
     ...whereText(request),
     ...(request.skips.length > 0 && !request.refusal
@@ -162,7 +165,7 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
         "correct a new one that still waits, call again with replaces.",
       inputSchema: {
         automation: automationField.describe(
-          `${automationField.description} On this board a file with a \`skill\` of its own is refused: put what it says in the prompt.`,
+          `${automationField.description} A file with a \`skill\` of its own brings it: the user sees it with the automation, and their yes keeps it in the board's skills, which go to their machines.`,
         ),
         inputs: z
           .record(z.string(), z.string())

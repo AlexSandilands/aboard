@@ -125,6 +125,8 @@ import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
 import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
 import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
+import { skillOperations } from "./fleet/skillOperations.ts";
+import { createSkillSyncs } from "./fleet/skillSyncs.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
@@ -885,6 +887,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       void reattacher.correct(machineId);
       // What its agents are, for Settings: in the background, and not while tests drive the link by hand.
       if (deps.config.pollers) machineProviders.connected(machineId);
+      // The board's skills, unless it had them within the half hour.
+      if (deps.config.pollers) skillSyncs.connected(machineId);
     },
     onHeard: (machineId) => contact.heard(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -915,6 +919,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bus: deps.bus,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  const skillSyncs = createSkillSyncs({
+    services: deps.services,
+    fleet,
+    work: remoteWork,
+    bus: deps.bus,
+    ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
+  let unfollowSkills: (() => void) | null = null;
   const machineProjects = createMachineProjects({
     services: deps.services,
     fleet,
@@ -1070,6 +1083,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           threadWorkspace: (link) => ownT3.threadWorkspace(link),
         }),
         settingsAskOperation(settingsAsker),
+        ...skillOperations(() => deps.services().skillSync),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
@@ -1154,6 +1168,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     machineProviders,
     machineProjects,
     projectChecks,
+    skillSyncs,
     machineFixes,
     reattach: async (runs) => {
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
@@ -1201,6 +1216,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         fleetSync.start();
         sailSync.start();
         projectChecks.start();
+        // A skill, a machine's choice or the providers switched on changed: the machines get the new list.
+        unfollowSkills = deps.bus.subscribe((event) => {
+          if (event.type === "skills.changed" || event.type === "providers.changed") skillSyncs.changed();
+        });
       }
       if (isCortex) return;
       providers.seedFromDetection().catch((error: unknown) => {
@@ -1227,6 +1246,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       fleetSync.stop();
       sailSync.stop();
       projectChecks.stop();
+      unfollowSkills?.();
+      unfollowSkills = null;
+      skillSyncs.stop();
       // The machine's, which the first store stops.
       if (!deps.runner?.machine) runnerHost.updater.stop();
       // Cortex's read of the log held open here ends now, rather than when its wait runs out on a closed database.

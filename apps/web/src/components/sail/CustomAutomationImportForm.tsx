@@ -349,7 +349,7 @@ export function CustomAutomationImportForm({
               <>
                 <Section
                   title="Prompt the agent starts with"
-                  hint={`Model: ${actionModelLabel(action.model, settings?.modelProfiles ?? [], bundle.trigger.kind === "schedule")}.${action.onPrBranch ? " Works on the pull request's branch." : ""}${action.skill && !bundle.skill ? ` It is told to use a skill called ${action.skill}, which isn't in the file: you need it installed already.` : ""}`}
+                  hint={`Model: ${actionModelLabel(action.model, settings?.modelProfiles ?? [], bundle.trigger.kind === "schedule")}.${action.onPrBranch ? " Works on the pull request's branch." : ""}${action.skill && !bundle.skill ? ` It is told to use a skill called ${action.skill}, which isn't in the file: it must be in the board's skills or on the machine it runs on.` : ""}`}
                 >
                   <Code tall>{action.prompt}</Code>
                 </Section>
@@ -418,7 +418,7 @@ export function CustomAutomationImportForm({
             {bundle.skill ? (
               <Section
                 title={`Skill: ${bundle.skill.name}`}
-                hint="Written to ~/.claude/skills; a name you use already is kept apart."
+                hint="Kept in the board's skills, which go to each of your machines; a name you use already is kept apart."
               >
                 <Code tall>{bundle.skill.body}</Code>
                 <div className="flex items-center justify-between gap-4">

@@ -39,6 +39,8 @@ import {
   type MachineT3Request,
   type ProviderId,
   taskLabel,
+  skillHarnesses,
+  type CarriedSkills,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -734,6 +736,17 @@ export function createRemoteWork(deps: {
     };
   };
 
+  /**
+   * The skill a run names, as the machine should have it, for it to install before the agent starts: nothing for one
+   * the board doesn't hold (the machine's own), one switched off there, or a machine from before skill sync.
+   */
+  const carriedSkills = (machineId: string, name: string | undefined): { carriedSkills?: CarriedSkills } => {
+    if (!name || deps.fleet.can(machineId, "skills") === false) return {};
+    const skill = services().skills.forRun(machineId, name);
+    const harnesses = skillHarnesses(services().settings.get());
+    return skill && harnesses.length > 0 ? { carriedSkills: { skills: [skill], harnesses } } : {};
+  };
+
   /** Sends an agent run that no machine holds a task for to the machine it was recorded for (ADR 0032). */
   const sendRun = async (
     machine: { id: string; name: string },
@@ -763,6 +776,7 @@ export function createRemoteWork(deps: {
         ...sent,
         options: { ...request.options, ...options },
         ...(task ? { carriedTask: task } : {}),
+        ...carriedSkills(machine.id, request.skill),
       },
     });
     if (task) job.taskId = task.id;

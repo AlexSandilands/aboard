@@ -106,6 +106,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "boards",
   "goAhead",
   "providerReports",
+  "skills",
 ];
 
 /**

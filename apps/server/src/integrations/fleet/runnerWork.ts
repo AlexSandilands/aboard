@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import {
+  CarriedSkills,
   SailRun,
   MACHINE_OPERATION_KIND,
   MAX_OPERATION_TIMEOUT_MS,
@@ -439,6 +440,9 @@ export function createRunnerWork(deps: {
         update({ checkoutPath });
         try {
           if (task) await deps.ensureEpicBranch?.(task);
+          // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
+          const skills = CarriedSkills.safeParse(sent.carriedSkills);
+          if (skills.success) s.skillSync.install(skills.data);
           const request = asRunnerRequest(
             {
               ...sent,

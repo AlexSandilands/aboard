@@ -63,6 +63,8 @@ export const CLOUD_STANDS = {
   machineProviders: HERE,
   machineProjects: HERE,
   projectChecks: PARTLY,
+  // Sent to the connected machines (skillSyncs.ts).
+  skillSyncs: HERE,
   machineFixes: HERE,
   reattach: HERE,
   readSessionTranscript: { rejects: "Reading a session's transcript" },

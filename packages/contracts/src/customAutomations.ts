@@ -8,6 +8,7 @@ import { INHERIT, ModelChoice } from "./modelProfiles.ts";
 import type { OperationNeed } from "./operations.ts";
 import { requestNeeds, type RequestShapeId } from "./requestShapes.ts";
 import { localStamp, nextDue, WeeklySchedule } from "./recurring.ts";
+import { SkillBody, SkillName } from "./skillSync.ts";
 import { CustomToolRule, userMcpServers } from "./toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "./schemas.ts";
 
@@ -253,6 +254,8 @@ export const AutomationProposal = z.object({
   projectIds: z.array(z.string()).default([]),
   /** To the owner, from whoever wrote it. */
   note: z.string().default(""),
+  /** The skill the file brought, kept in the board's skills on the owner's yes and named by the action then. */
+  skill: z.object({ name: SkillName, body: SkillBody }).nullable().default(null),
   by: Requester,
   at: z.string(),
 });
@@ -339,6 +342,8 @@ export interface AutomationRequest {
   /** Projects it would skip, for want of a value for one of its variables. */
   skips: string[];
   note: string;
+  /** The skill a yes keeps in the board's skills, for the action to use; null when it brings none. */
+  skill: { name: string; body: string } | null;
   by: Requester | null;
   at: string | null;
 }

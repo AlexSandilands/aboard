@@ -24,7 +24,8 @@ Three things to know when you write one:
   `slots`, all as the user said. It can't be switched on with an empty slot or a variable that has no value.
 - It runs on one of the user's machines: the project's, or for a schedule the one named in `machine`, or `"any"` for
   whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
-- It can't bring a skill of its own. Put what the skill says in the prompt.
+- It can bring a skill of its own (`skill`, named by its agent action's `skill`): the user sees it with the
+  automation, and their yes keeps it in the board's skills, which go to each of their machines.
 
 Read what is there with `get_automation`. To correct one that still waits, call `draft_automation` again with `replaces`.
 

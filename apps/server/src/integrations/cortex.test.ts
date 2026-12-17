@@ -246,12 +246,17 @@ describe("a cloud server's backups", () => {
 describe("a cloud server's routes", () => {
   it.each([
     ["GET", "/api/fs/browse?path=/"],
-    ["GET", "/api/skill-sync"],
     ["GET", "/api/integrations/t3/projects"],
   ])("%s %s answers 409 NEEDS_RUNNER", async (method, path) => {
     const response = await cloud().request(path, { method });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: "NEEDS_RUNNER" } });
+  });
+
+  it("answers its skills' state on each machine, with none yet", async () => {
+    const response = await cloud().request("/api/skill-sync");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([]);
   });
 
   it("answers what its agent CLIs are from its machines, with none to ask yet", async () => {

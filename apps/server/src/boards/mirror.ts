@@ -4,7 +4,6 @@ import { createSettingsRepo } from "../db/repos/settings.ts";
 import { createSql } from "../db/repos/sql.ts";
 import { messageOf, type Logger } from "../integrations/util.ts";
 import { SERVER_COPY_KEY, TIME_ZONE_CHANGED_KEY } from "../services/settings.ts";
-import { SKILL_SYNC_KEY } from "../services/skillSync.ts";
 import { TIME_ZONE_KEY } from "../services/timeZone.ts";
 import type { ServerStore } from "./store.ts";
 
@@ -17,7 +16,7 @@ import type { ServerStore } from "./store.ts";
  * The settings that describe the process or this computer, so every board here goes by one of each. `hostedRunner` is an
  * older version's (whether its board ran tasks for another board), kept so going back to one keeps it.
  */
-export const SERVER_SETTINGS = [TIME_ZONE_KEY, TIME_ZONE_CHANGED_KEY, "hostedRunner", SKILL_SYNC_KEY] as const;
+export const SERVER_SETTINGS = [TIME_ZONE_KEY, TIME_ZONE_CHANGED_KEY, "hostedRunner"] as const;
 
 /** In the server's settings: set once the first board's have been taken over. */
 const TAKEN_OVER_KEY = "takenOver";

@@ -60,6 +60,8 @@ export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
   "integrations.tickets.system-",
   "project.general.machine-folder.",
   "agents.providers.machine-",
+  "agents.skills.skill-",
+  "agents.skills.machine-",
 ];
 
 /** Orchestrate's row in the Sail list, which opens its detail. */
@@ -472,6 +474,25 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Providers on each machine",
     "What each machine has of the providers switched on: each CLI's version and path, the board's MCP server in it, its models and your own MCP servers, as the machine last said. Rescan asks again.",
     ["machine", "fleet", "rescan", "version", "installed", "cli path", "offline", "last report", "this computer"],
+  ),
+  // Agents › Skills
+  draft(
+    "agents.skills.library",
+    "The board's skills",
+    "The skills every machine gets: the built-ins, yours and those automations brought. Add one by pasting or picking a SKILL.md, and switch one off or give it its own text on a machine.",
+    ["skill", "skill.md", "add skill", "built-in", "automation skill", "off", "override", "own text", "machine"],
+  ),
+  draft(
+    "agents.skills.machines",
+    "Skills on each machine",
+    "Whether each machine has the board's skills as they are now, a copy changed there by hand, and Sync now. Overwrite puts the board's text over a changed copy.",
+    ["skill sync", "sync now", "overwrite", "differs", "up to date", "machine", "fleet"],
+  ),
+  draft(
+    "agents.skills.snippet",
+    "For agents without skills",
+    "The AGENTS.md snippet to copy for an agent that reads no skills.",
+    ["agents.md", "snippet", "copy", "instructions"],
   ),
   // Integrations › GitHub, Ticket systems
   draft(
@@ -888,6 +909,7 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "tasks.new-tasks.issue-import",
   "agents.models.tiers.list",
   "agents.models.custom.list",
+  "agents.skills.library",
   ...OPERATION_GROUPS.map((group) => `agents.operations.${group.id}`),
   "sail.limits.variables",
 ]);
