@@ -172,16 +172,20 @@ export function wouldStart(services: Services, task: TaskSummary): boolean {
 /**
  * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
  * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
+ * `starting` are tasks this pass is deciding on: a held one among them isn't counted as waiting, or its own start would
+ * need a second slot.
  */
 export function machineTaken(
   services: Services,
   machineId: string,
   now: Date,
+  starting: ReadonlySet<string> = new Set(),
 ): { taken: number; wanting: boolean; pending: number } {
   const { sail, tasks, holds } = services;
   const planned = tasks.summaries({ status: "planned" });
   // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
-  const waiting = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
+  const held = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
+  const waiting = held.filter((task) => !starting.has(task.id));
   // Cortex's own start of a task set to run on the machine is one too, until the hand-over that comes with it. Once the
   // machine holds the task, the start counts as its active run (`sail.usage`, ADR 0042), in Planned or out of it.
   const onTheWay = planned.filter(
@@ -199,7 +203,7 @@ export function machineTaken(
   const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
   // Only a task Start planned would start takes a turn: one that is blocked, say, would hold the other boards back.
   const wanting =
-    waiting.length > 0 ||
+    held.length > 0 ||
     planned.some(
       (task) =>
         !holds.get(task.id) && taskRunsOn(services, task.id).machineId === machineId && wouldStart(services, task),
@@ -221,8 +225,13 @@ export function machineRoom(services: Services, machineId: string, now: Date): n
  * machineRoom, with how many of the tasks it counts the machine holds or is being handed without having started them
  * (`pending`): what the machine's own count of its free slots doesn't know of yet (picking.ts).
  */
-export function machineRoomOf(services: Services, machineId: string, now: Date): { room: number; pending: number } {
-  const { taken, pending } = machineTaken(services, machineId, now);
+export function machineRoomOf(
+  services: Services,
+  machineId: string,
+  now: Date,
+  starting?: ReadonlySet<string>,
+): { room: number; pending: number } {
+  const { taken, pending } = machineTaken(services, machineId, now, starting);
   const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
   const room = Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
   return { room, pending };
@@ -239,7 +248,9 @@ function withinRoom(
   picksFor?: (taskId: string, roomOf: (machineId: string) => number) => string | null,
 ): Candidate[] {
   const room = new Map<string, number>();
-  const roomOf = (machineId: string) => room.get(machineId) ?? machineRoom(services, machineId, now);
+  // Each candidate takes one slot below, so the room leaves out the held ones it already counts as waiting.
+  const starting = new Set(candidates.map((c) => c.taskId!));
+  const roomOf = (machineId: string) => room.get(machineId) ?? machineRoomOf(services, machineId, now, starting).room;
   return candidates.filter((c) => {
     const where = taskRunsOn(services, c.taskId!);
     const machineId = where.machineId ?? (where.any && picksFor ? picksFor(c.taskId!, roomOf) : null);

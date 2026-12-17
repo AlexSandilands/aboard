@@ -287,6 +287,41 @@ describe("POST /api/sail/runs/delete", () => {
     expect(count()).toBe(1);
   });
 
+  it("keeps a run whose worktree is on the machine still holding its task, wherever Cortex looks on its own disk", async () => {
+    const { h, alpha, insert, del, count } = await setup();
+    const machine = h.services.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d-1" }],
+    });
+    const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
+    const task = h.services.tasks.create({ projectId: alpha.id, title: "Done there", plan });
+    h.services.tasks.move(task.id, { status: "done" }, "user");
+    // Done, but its thread still works there, so the machine holds it (sync.ts' stillWorking).
+    const holds = createRepos(h.db).holds;
+    holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+    // The path is the machine's: there is nothing at it here.
+    insert({
+      taskId: task.id,
+      automation: "start_planned",
+      runner: "headless",
+      worktreePath: "/home/someone/.aboard-runner/worktrees/app/1-aaaaaaaa",
+      sentTo: { id: machine.id, name: "engine" },
+    });
+    expect(await del({ filter: { automation: "all" } })).toMatchObject({
+      deleted: 0,
+      keptReasons: [{ reason: "machine_worktree", count: 1 }],
+    });
+    expect(count()).toBe(1);
+    // Taken back while the machine was away: it still has to be told, and cleans up then, so the row stays.
+    holds.delete(task.id);
+    holds.setLost({ taskId: task.id, machineId: machine.id, lostAt: new Date().toISOString() });
+    expect(await del({ filter: { automation: "all" } })).toMatchObject({ deleted: 0 });
+    // Told, which had the machine clean up its worktrees: the run may go.
+    holds.deleteLost(task.id, machine.id);
+    expect(await del({ filter: { automation: "all" } })).toMatchObject({ deleted: 1 });
+  });
+
   it("keeps runs on a task that isn't done, and lets go of them once it is done or archived", async () => {
     const { h, alpha, insert, del, count } = await setup();
     const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };

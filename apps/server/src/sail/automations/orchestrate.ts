@@ -180,7 +180,7 @@ function fingerprintTasks(services: Services, projectId: string, now: Date) {
  * outlived Orchestrate's looks, and a skipped slot runs no agent to ask the user, so the check asks them itself, once:
  * the request makes the task wait on the user, so it drops out of the fingerprint until someone answers it, which is
  * activity and starts its quiet over. One found that quiet without such a look (just switched on, or after an upgrade)
- * gets that look first. A task a connected machine holds is that machine's Orchestrate's to ask about.
+ * gets that look first. A task a machine holds is asked about here too: only Cortex runs Orchestrate (ADR 0042).
  */
 function escalateStuck(
   services: Services,
@@ -191,7 +191,7 @@ function escalateStuck(
   const asked: string[] = [];
   for (const t of tasks) {
     if (orchestrateStallBucket(t.quietSince, now) < ORCHESTRATE_ESCALATE_BUCKET) continue;
-    if (t.hold || !orchestrateSeenStuck(last, orchestrateEntry(t, now))) continue;
+    if (!orchestrateSeenStuck(last, orchestrateEntry(t, now))) continue;
     try {
       services.attention.request(
         t.id,

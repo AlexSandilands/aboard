@@ -263,7 +263,8 @@ describe("a cloud server's sign-in", () => {
     expect(() => cortex({ ...nothing, BIND: "private" })).toThrow(brandEnv("WORKOS_API_KEY"));
     const here = cortex({ ...nothing, SIGN_IN: "local" });
     expect(here.signIn).toMatchObject({ provider: { kind: "local" }, origin: null });
-    expect(boardUrlOf(here)).toBe(`http://127.0.0.1:${DEFAULT_CORTEX_PORT}`);
+    // Not built, as under `pnpm dev`: its pages are Vite's (the next test has the rest).
+    expect(boardUrlOf({ ...here, webDist: null })).toBe(`http://127.0.0.1:${here.webPort}`);
     // Other computers on the user's network reach it with a credential (publicGuard.ts).
     expect(cortex({ ...nothing, SIGN_IN: "local", BIND: "private" }).signIn?.provider.kind).toBe("local");
     // Exposed, it needs WorkOS, and says so rather than let everyone in as the owner.
@@ -272,6 +273,24 @@ describe("a cloud server's sign-in", () => {
       expect(() => cortex({ ...nothing, SIGN_IN: "local", ...exposed })).toThrow(
         /SIGN_IN=passkey, oidc, tailscale or workos/,
       );
+    }
+  });
+
+  it("links to the board where the user opens it: the sign-in's origin, else Cortex when it serves the web app, else Vite", () => {
+    const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
+    const built = mkdtempSync(join(tmpdir(), "web-dist-"));
+    try {
+      // `pnpm dev` and the sandbox: no built web app, so the board is Vite's page.
+      const dev = cortex({ ...nothing, SIGN_IN: "local", WEB_DIST: join(built, "missing"), WEB_PORT: "5999" });
+      expect(boardUrlOf(dev)).toBe("http://127.0.0.1:5999");
+      // Installed: Cortex serves the built web app itself.
+      expect(boardUrlOf(cortex({ ...nothing, SIGN_IN: "local", WEB_DIST: built, WEB_PORT: "5999" }))).toBe(
+        `http://127.0.0.1:${DEFAULT_CORTEX_PORT}`,
+      );
+      // In the cloud, the address its owner signs in at, built or not.
+      expect(boardUrlOf(cortex({ WEB_DIST: join(built, "missing") }))).toBe("https://board.example.com");
+    } finally {
+      rmSync(built, { recursive: true, force: true });
     }
   });
 

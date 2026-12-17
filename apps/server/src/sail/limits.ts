@@ -111,10 +111,14 @@ export function roomOnMachine(share: (OthersOnMachine & { totals: SailLimits }) 
 /** The automations whose T3 runs end once their thread is up, with the agent still at work on the task. */
 export const STARTS_AGENTS: ReadonlySet<string> = new Set([SAIL_START_PLANNED, SAIL_TASK_SESSIONS]);
 
+/** The statuses in which a task's agent takes a slot. */
+const OPEN_STATUSES: ReadonlySet<string> = new Set(["planned", "in_progress", "review"]);
+
 /**
  * On a board: the agents a machine's Sail started in T3 threads that are still at work, by the runs and thread
  * snapshots of its the board has read. Such a run has ended, so `usage` doesn't count it, but the machine's Start planned leaves room for
- * it (startPlanned.ts' workingAgents) as long as its thread works.
+ * it (startPlanned.ts' workingAgents) as long as its thread works. Only an open task (Planned, In Progress or Review)
+ * counts, as there: a Done task frees its slot even while the machine still holds it because its thread runs on.
  */
 export function machineWorkingAgents(s: Services, machineId: string, at: Date): number {
   return s.holds.forMachine(machineId).filter((hold) => {
@@ -124,7 +128,7 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
     } catch {
       return false;
     }
-    if (task.kind === "epic" || task.archivedAt !== null) return false;
+    if (task.kind === "epic" || task.archivedAt !== null || !OPEN_STATUSES.has(task.status)) return false;
     const run = s.sail
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");

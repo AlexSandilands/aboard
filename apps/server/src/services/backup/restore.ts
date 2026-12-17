@@ -419,12 +419,24 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
   const kept = (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[]).filter(
     (r) => !EXPORTED_SETTINGS.has(String(r.key)) && !RETIRED_EXPORTED_SETTINGS.has(String(r.key)),
   );
+  // What machines had of the board being replaced, read before loadDump wipes the tables it fills.
+  const had = db
+    .prepare("SELECT task_id, machine_id FROM task_holds UNION SELECT task_id, machine_id FROM lost_holds")
+    .all() as Array<{ task_id: string; machine_id: string }>;
   // Off outside the transaction (SQLite ignores it inside one): see loadDump.
   db.exec("PRAGMA foreign_keys = OFF");
   try {
     loadDump(db, current, kept);
-    // Which machine held what was about the board that was replaced: the restored tasks are the board's own.
+    // The restored tasks are the board's own, so no machine holds one any more. A machine that held or was still to
+    // give up one the backup has is told to stop and push it, as for a task taken back (the next hand-back pass reads
+    // lost_holds). One the backup lacks is gone, as if deleted: there is nothing on the board for its work to go to.
     db.exec("DELETE FROM task_holds; DELETE FROM lost_holds; DELETE FROM machine_picks");
+    const lose = db.prepare(
+      `INSERT OR IGNORE INTO lost_holds (task_id, machine_id, lost_at)
+       SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ?) AND EXISTS (SELECT 1 FROM fleet WHERE id = ?)`,
+    );
+    const at = now.toISOString();
+    for (const { task_id, machine_id } of had) lose.run(task_id, machine_id, at, task_id, machine_id);
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
