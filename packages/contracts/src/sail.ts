@@ -619,7 +619,7 @@ export type SailHint = z.infer<typeof SailHint>;
 /**
  * Something in Sail only the user can sort out, for the Needs you list: a failed run still flagged on its task
  * (a task-less failure isn't flagged; its automation's row shows it),
- * a draft an agent wrote for them to review, or an automation that can't run as set up (a tool slot or variable
+ * an automation or a change an agent proposed, or an automation that can't run as set up (a tool slot or variable
  * missing).
  */
 export const SailNeed = z.discriminatedUnion("kind", [
@@ -630,15 +630,6 @@ export const SailNeed = z.discriminatedUnion("kind", [
     title: z.string(),
     /** "#12 Rewrite the cart drawer". Only a run on a task is flagged, so there always is one. */
     task: z.string(),
-  }),
-  z.object({
-    kind: z.literal("draft"),
-    draftId: z.string(),
-    name: z.string(),
-    /** The custom automation it proposes a new version of (its current name), or null for a new one. */
-    replaces: z.object({ id: z.string(), name: z.string() }).nullable(),
-    createdBy: z.string(),
-    createdAt: z.string(),
   }),
   /** On a cloud board: an automation an agent wrote, or a change to one, that waits for the owner's yes. */
   z.object({

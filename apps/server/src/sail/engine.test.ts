@@ -651,29 +651,26 @@ describe("failures and attention", () => {
       expect(s.sail.overview().needsYou).toMatchObject([{ kind: "failed_run", run: { id: standing.id } }]);
     });
 
-    it("lists drafts after failed runs and automations missing setup last, leaving out expired drafts", () => {
+    it("lists proposed automations before automations missing setup", () => {
       const { s } = setup();
-      const draft = (name: string) =>
-        s.customAutomations.draft(
-          {
-            automation: {
-              name,
-              trigger: { kind: "status_change", to: "review" },
-              action: { kind: "agent", prompt: "Summarise it." },
-            },
+      s.customAutomations.propose(
+        {
+          automation: {
+            name: "Proposed",
+            trigger: { kind: "status_change", to: "review" },
+            action: { kind: "agent", prompt: "Summarise it." },
           },
-          "claude-code",
-        );
-      draft("Old draft");
-      vi.setSystemTime(Date.now() + 30 * 86_400_000);
-      const fresh = draft("Fresh draft");
+        },
+        { inputs: {}, slots: {} },
+        { by: { kind: "client", id: null, name: "claude-code" } },
+      );
       s.customAutomations.create({
         name: "Triage",
         trigger: { kind: "status_change", to: "review" },
         action: { kind: "agent", prompt: "Triage it.", slots: [{ name: "tracker", label: "Tracker search" }] },
       });
       expect(s.sail.overview().needsYou).toMatchObject([
-        { kind: "draft", draftId: fresh.id, name: "Fresh draft", createdBy: "claude-code" },
+        { kind: "automation_request", name: "Proposed", change: false, createdBy: "claude-code" },
         { kind: "setup", title: "Triage", reason: expect.stringContaining("Tracker search") },
       ]);
     });

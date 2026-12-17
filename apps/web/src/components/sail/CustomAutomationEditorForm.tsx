@@ -4,7 +4,6 @@ import { EditorFooter, EditorHeader, EditorTitle } from "~/components/settings/E
 import { Button } from "~/components/ui/button";
 import {
   useCreateCustomAutomation,
-  useDismissAutomationDraft,
   useTurnOnCustomAutomation,
   useUpdateCustomAutomation,
 } from "~/state/customAutomations";
@@ -44,7 +43,6 @@ export function CustomAutomationEditorForm({
   onDone,
   onCancel,
   startStep,
-  draftId,
   title,
   notice,
   confirmScript = false,
@@ -56,13 +54,11 @@ export function CustomAutomationEditorForm({
   onCancel: () => void;
   /** Where it opens: Review for an existing automation, When for a new one, unless said otherwise. */
   startStep?: BuilderStep;
-  /** The agent's draft this was opened from ("Edit first"), dismissed once it is saved. */
-  draftId?: string | undefined;
   title?: string;
   /** Shown above the steps: where what is being edited came from. */
   notice?: ReactNode;
   /**
-   * It was opened on a script someone else wrote (Edit first on a file or an agent's draft): saving waits for the same
+   * It was opened on a script someone else wrote (Edit first on a file): saving waits for the same
    * "I've read it" confirmation an import does, so editing first is no way around it.
    */
   confirmScript?: boolean;
@@ -81,7 +77,6 @@ export function CustomAutomationEditorForm({
   const create = useCreateCustomAutomation();
   const update = useUpdateCustomAutomation();
   const turnOn = useTurnOnCustomAutomation();
-  const dismiss = useDismissAutomationDraft();
   const pending = create.isPending || update.isPending || turnOn.isPending;
   // A saved one's Where step edits its switches in place, so it needs its catalogue entry.
   const overview = useSailOverview(customId !== null).data;
@@ -134,11 +129,6 @@ export function CustomAutomationEditorForm({
     goTo((step + 1) as BuilderStep);
   };
 
-  const finish = (id: string) => {
-    if (draftId) dismiss.mutate(draftId);
-    onDone(id);
-  };
-
   // Only while it still runs a script: one switched to an agent without a check has nothing to read.
   const mustConfirm = confirmScript && !scriptRead && formRunsScript(form);
 
@@ -159,7 +149,7 @@ export function CustomAutomationEditorForm({
     if (customId) {
       // Where it runs was saved as it was picked: the definition is the rest.
       const { name, trigger, filters, action } = result.input;
-      update.mutate({ id: customId, name, trigger, filters, action }, { onSuccess: () => finish(customId) });
+      update.mutate({ id: customId, name, trigger, filters, action }, { onSuccess: () => onDone(customId) });
       return;
     }
     create.mutate(result.input, {
@@ -168,9 +158,9 @@ export function CustomAutomationEditorForm({
         if (on) {
           turnOn.mutate(
             { id: custom.id, projectIds: result.input.projectIds ?? [] },
-            { onSettled: () => finish(custom.id) },
+            { onSettled: () => onDone(custom.id) },
           );
-        } else finish(custom.id);
+        } else onDone(custom.id);
       },
     });
   };

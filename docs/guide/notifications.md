@@ -18,7 +18,7 @@ The board tells you when something needs you, so you don't have to keep it open.
   your agents do this, in your prompts or custom instructions, e.g. "after writing the plans, ask me to review them".
   The task also shows under **Needs attention** with what they asked, and a **Dismiss** button in its panel.
 - An agent **suggests a change** to one of your prompts or skills ([suggested changes](settings.md#suggested-changes)).
-- An agent **drafts an automation** for you to review and import ([custom automations](custom-automations.md#asking-an-agent-for-one)).
+- An agent **writes an automation**, or a change to one, for you to say yes to ([custom automations](custom-automations.md#asking-an-agent-for-one)).
 
 A machine that [disconnects](fleet.md#when-a-machine-disconnects) isn't announced: its tasks show under **Needs
 attention**.

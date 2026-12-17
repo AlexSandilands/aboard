@@ -1,5 +1,4 @@
 import {
-  ApplyAutomationDraftInput,
   ApproveAutomationInput,
   actionRunsCode,
   automationBundle,
@@ -37,7 +36,7 @@ function assertShellFromPage(c: Context, onCortex: boolean, action: CustomAction
 
 /**
  * Custom automations (docs/features/sail.md#custom-automations). REST only, like the rest of Sail: over MCP an
- * agent can only draft one (draft_automation), which the user reviews and imports here, so it can't define work for
+ * agent can only propose one (draft_automation), which waits for the user's yes here, so it can't define work for
  * itself or a command to run.
  */
 export function registerCustomAutomationRoutes(app: Hono, { config, services, integrations }: AppContext): void {
@@ -119,37 +118,6 @@ export function registerCustomAutomationRoutes(app: Hono, { config, services, in
         throw new AppError("VALIDATION", "Skills can only be installed from the board's settings page");
       }
       return c.json(custom.importBundle(input), 201);
-    }),
-  );
-  // Drafts agents wrote (docs/features/sail.md#drafts). Reading and dismissing one saves nothing; importing goes
-  // through the import route above, with its guards, and deletes the draft.
-  app.get(
-    "/api/sail/drafts",
-    handle((c) => c.json(custom.drafts())),
-  );
-  app.get(
-    "/api/sail/drafts/:id",
-    handle((c) => c.json(custom.getDraft(idParam(c)))),
-  );
-  // A draft that replaces an automation, applied in place. The same rails as an import: its scripts and skill run as the
-  // user, so only the board's page may apply one that has them.
-  app.post(
-    "/api/sail/drafts/:id/apply",
-    handle(async (c) => {
-      const input = await parseBody(c, ApplyAutomationDraftInput);
-      const { bundle } = custom.getDraft(idParam(c));
-      assertShellFromPage(c, onCortex, bundle.action);
-      if (bundle.skill && input.installSkill && !fromPage(c, onCortex)) {
-        throw new AppError("VALIDATION", "Skills can only be installed from the board's settings page");
-      }
-      return c.json(custom.applyDraft(idParam(c), input));
-    }),
-  );
-  app.delete(
-    "/api/sail/drafts/:id",
-    handle((c) => {
-      custom.dismissDraft(idParam(c));
-      return noContent(c);
     }),
   );
   // What an agent asks for on a cloud board (docs/features/cortex.md#automations-agents-write): null when nothing waits.
