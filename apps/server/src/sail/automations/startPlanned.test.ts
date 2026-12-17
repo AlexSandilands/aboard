@@ -5,7 +5,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import { boardPlacement, cloudPlacement } from "../placement.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
-import { RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
 import { SAIL_START_PLANNED, notStartable, START_POLL_MS, startPlanned } from "./startPlanned.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { Services } from "../../services/types.ts";
@@ -864,7 +864,7 @@ describe("start planned tasks: skipped when no longer eligible", () => {
       services: s,
       runner: { start: () => Promise.reject(new Error("must not run")) },
       gitHosts: NO_GIT_HOSTS,
-      runGit: () => Promise.reject(new Error("must not run git")),
+      baseMergeCheck: NO_BASE_MERGE_CHECK,
       engine: s.sail.engine(),
       boardUrl: "http://127.0.0.1:5317",
       config: startPlanned.defaults,

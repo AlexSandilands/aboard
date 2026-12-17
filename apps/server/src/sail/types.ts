@@ -1,4 +1,6 @@
 import type {
+  BaseMergeCheckResult,
+  PR_BASE_MERGE_CHECK_OPERATION,
   AgentSessionRef,
   CarriedSkills,
   T3ThreadRef,
@@ -15,7 +17,6 @@ import type {
   TaskSummary,
 } from "@repo/contracts";
 import type { z } from "zod";
-import type { RunGit } from "../integrations/backup.ts";
 import type { GitHostActions } from "../integrations/gitHosts.ts";
 import type { AgentAccess } from "../integrations/headlessAgent.ts";
 import type { RunModelUsage } from "../integrations/runUsage.ts";
@@ -128,8 +129,8 @@ export interface ActionContext<C> {
   runner: { start(request: RunnerRequest): Promise<RunnerResult> };
   /** What it may do on the git host a PR is on (gitHostActions). */
   gitHosts: GitHostActions;
-  /** The machine's git, for reading a project's repository (its fetches wait their turn per repository). */
-  runGit: RunGit;
+  /** Has a machine with the project's checkout check how a PR's head moved, and the merged head (Review PRs). */
+  baseMergeCheck: BaseMergeCheck;
   engine: SailEngineSettings;
   /** Where the user opens the board, e.g. `http://127.0.0.1:5317`, for prompts that point an agent at a task. */
   boardUrl: string;
@@ -442,6 +443,26 @@ export interface Runner {
 }
 
 /** The runner until one is configured: every agent action fails with a clear reason. */
+/** What a machine's `pr.baseMergeCheck` found, and which machine it was. */
+export interface BaseMergeCheckOutcome {
+  machine: { id: string; name: string };
+  result: BaseMergeCheckResult;
+}
+
+/**
+ * Runs `pr.baseMergeCheck` for a task's PR on the machine that holds the task, else one with the project's checkout.
+ * Throws when no machine can take it now, or it fails there.
+ */
+export type BaseMergeCheck = (request: {
+  taskId: string;
+  projectId: string;
+  args: z.input<typeof PR_BASE_MERGE_CHECK_OPERATION.args>;
+}) => Promise<BaseMergeCheckOutcome>;
+
+/** Where no machine can be asked (a test, a server with no Fleet): every move is reviewed. */
+export const NO_BASE_MERGE_CHECK: BaseMergeCheck = () =>
+  Promise.reject(new Error("no machine is connected to check it on"));
+
 export const NO_RUNNER: Runner = {
   start: () => Promise.reject(new Error("No agent runner is available yet")),
 };

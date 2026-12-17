@@ -56,7 +56,7 @@ describe("classifying how a PR's head moved", { timeout: 30_000 }, () => {
     expect(move.kind === "base_merge_clean" && move.merges).toHaveLength(2);
   });
 
-  it("calls a merge whose conflict was resolved by hand resolved, with the resolution's remerge-diff", async () => {
+  it("calls a merge whose conflict was resolved by hand resolved", async () => {
     commit("feature", "README.md", "feature's hello\n");
     const reviewed = head("feature");
     commit("main", "README.md", "main's hello\n");
@@ -65,8 +65,6 @@ describe("classifying how a PR's head moved", { timeout: 30_000 }, () => {
     expect(move.kind).toBe("base_merge_resolved");
     if (move.kind !== "base_merge_resolved") return;
     expect(move.resolved).toEqual([now]);
-    expect(move.diff).toContain("both hellos");
-    expect(move.truncated).toBe(false);
   });
 
   it("calls an edit slipped into an otherwise clean merge resolved", async () => {
@@ -79,8 +77,7 @@ describe("classifying how a PR's head moved", { timeout: 30_000 }, () => {
     git(repo.checkout, "commit", "--quiet", "--no-edit");
     git(repo.checkout, "push", "--quiet", "origin", "feature");
     const move = await classify(reviewed, head("feature"));
-    expect(move.kind).toBe("base_merge_resolved");
-    expect(move.kind === "base_merge_resolved" && move.diff).toContain("sneaky");
+    expect(move).toMatchObject({ kind: "base_merge_resolved", resolved: [head("feature")] });
   });
 
   it("calls a commit of the PR's own after a base merge changed", async () => {
@@ -127,10 +124,10 @@ describe("classifying how a PR's head moved", { timeout: 30_000 }, () => {
     commit("main", "other.txt", "other\n");
     const now = mergeIntoFeature("main");
     const oldGit: RunGit = (args, cwd) =>
-      args[0] === "merge-tree" || args.includes("--remerge-diff")
+      args[0] === "merge-tree"
         ? Promise.resolve({ code: 129, stdout: "", stderr: "unknown option" })
         : defaultRunGit(args, cwd);
-    expect(await classify(reviewed, now, oldGit)).toMatchObject({ kind: "base_merge_resolved", diff: null });
+    expect(await classify(reviewed, now, oldGit)).toMatchObject({ kind: "base_merge_resolved", resolved: [now] });
   });
 
   it("throws, rather than guessing, when git doesn't have the commit", async () => {

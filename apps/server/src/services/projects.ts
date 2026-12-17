@@ -3,6 +3,7 @@ import {
   normalizeWorkspaceKey,
   overrideValue,
   proposeChecks,
+  withLastVerify,
   repositoryAddressOf,
   repositoryName,
   RUN_HERE,
@@ -647,6 +648,15 @@ export function createProjectsService(
         repos.projects.update(next);
         fx.project(id);
         return { project: next, capped };
+      });
+    },
+
+    recordLastVerify(id, lastVerify) {
+      core.write((fx) => {
+        const current = get(id);
+        const next: Project = { ...current, checklist: withLastVerify(current.checklist ?? null, lastVerify) };
+        repos.projects.update(next);
+        fx.project(id);
       });
     },
 

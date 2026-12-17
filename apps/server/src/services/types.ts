@@ -21,6 +21,7 @@ import type {
   PlanStepInput,
   Project,
   ChecklistSource,
+  LastVerifyRun,
   ProjectCheckFields,
   SetProjectChecklistInput,
   PrChanges,
@@ -237,6 +238,8 @@ export interface ProjectsService {
     proposed: readonly ProjectCheckFields[],
     source: ChecklistSource,
   ): { project: Project; capped: number };
+  /** Keeps the verify step's last run on a merged branch with the checklist (Review PRs' base-merge check). */
+  recordLastVerify(id: string, lastVerify: LastVerifyRun): void;
   /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and
    * creates it again when it was deleted (or never made).

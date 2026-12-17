@@ -1,6 +1,5 @@
 import { SAIL_ACTOR, clockTime, taskLabel, type SailEngineSettings, type SailRun, type Project } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { rateLimitOf, type RateLimitHit } from "../integrations/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
 import type { HeldFreshness } from "../integrations/fleet/freshness.ts";
@@ -12,12 +11,14 @@ import { agentHold, machineAgentHold } from "./limits.ts";
 import type { Placement } from "./placement.ts";
 import { sendReminders } from "./reminders.ts";
 import {
+  NO_BASE_MERGE_CHECK,
   NO_RUNNER,
   MachineWaitError,
   RunAbandonedError,
   type ActionResult,
   type Automation,
   type AutomationConfig,
+  type BaseMergeCheck,
   type Candidate,
   type Runner,
   type RunPatch,
@@ -61,8 +62,8 @@ export function createSailEngine(deps: {
   bus: EventBus;
   runner?: Runner;
   gitHosts?: GitHostActions;
-  /** Git for actions that read a project's repository (Review PRs classifying a head move). */
-  runGit?: RunGit;
+  /** A machine's check of how a PR's head moved, for Review PRs (`pr.baseMergeCheck`). */
+  baseMergeCheck?: BaseMergeCheck;
   /** The repository a project's folder pushes to (its `origin`), for checks that read the git host. */
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
   /** Where the user opens the board; actions put it in agent prompts. */
@@ -88,7 +89,6 @@ export function createSailEngine(deps: {
 }): SailEngine {
   const runner = deps.runner ?? NO_RUNNER;
   const gitHosts = deps.gitHosts ?? NO_GIT_HOSTS;
-  const runGit = deps.runGit ?? defaultRunGit;
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? console;
   const inFlight = new Set<Promise<void>>();
@@ -177,7 +177,7 @@ export function createSailEngine(deps: {
           services: s,
           runner: { start: (request) => runner.start(request, update) },
           gitHosts,
-          runGit,
+          baseMergeCheck: deps.baseMergeCheck ?? NO_BASE_MERGE_CHECK,
           engine: s.sail.engine(),
           boardUrl: deps.boardUrl?.() ?? DEFAULT_BOARD_URL,
           config,

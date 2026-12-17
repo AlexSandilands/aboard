@@ -47,7 +47,7 @@ import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
 import { createAgentModels, type AgentModelProbes } from "./agentModels.ts";
 import { createAgentSessionsIntegration, type ProcessProbe, sessionKey } from "./agentSessions.ts";
-import { createRepoGate, gateFetches } from "../sail/repoGate.ts";
+import { createRepoGate } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
 import { createTaskStopper } from "./stopTask.ts";
@@ -125,7 +125,9 @@ import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { t3LinksReadinessItem } from "./t3AntigravityLinks.ts";
-import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
+import { createReviewFallbacks } from "./reviewFallbacks.ts";
+import { createBaseMergeChecks } from "./fleet/baseMergeChecks.ts";
+import { baseMergeCheckOperation } from "./fleet/baseMergeOperation.ts";
 import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
 import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
 import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
@@ -403,16 +405,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const reviews = createReviewFallbacks({
     services: deps.services,
     t3,
-    executor: headless,
-    // A task on a machine is reviewed by its board, in the machine's worktree for it: the machine keeps no copy of the
+    // A task on a machine is reviewed by Cortex, in the machine's worktree for it: the machine keeps no copy of the
     // task to run rounds of its own (ADR 0042).
     reviewOn: (...args) => reviewOnMachine(remoteWork)(...args),
-    ...(deps.config.role === "runner"
-      ? {
-          worktreeOf: (task) => machineWorktreeOf(task, deps.config.instanceId),
-        }
-      : {}),
-    ...(overrides.runHeadless ? { runHeadless: overrides.runHeadless } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // The user's MCP servers in each CLI, read from the CLI's own list (never written), as it lists them from a folder: a
@@ -781,7 +776,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     bus: deps.bus,
     runner,
-    runGit: gateFetches(overrides.sailGit ?? defaultRunGit, repoGate),
+    baseMergeCheck: createBaseMergeChecks({
+      services: deps.services,
+      fleet: () => fleet,
+      work: () => remoteWork,
+      ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
+    }),
     gitHosts:
       overrides.sailGitHosts ??
       gitHostActions(hosts, merges, {
@@ -1053,6 +1053,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
   });
   const machineWorkInFlight = () => deps.runner?.workInFlight() ?? workInFlight();
+  // How a project's checks find and start programs on this machine: the checklist's, and a base merge's.
+  const checkHost = {
+    loginPath: createLoginPath(),
+    platform: process.platform,
+    ...(process.env.PATHEXT ? { pathExt: process.env.PATHEXT } : {}),
+    ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
+  };
   const runnerHost: RunnerHost = {
     seenAgents,
     folders,
@@ -1082,15 +1089,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runShell: overrides.runShell ?? runShellCommand,
       runScript: overrides.runScript ?? runScript,
       operations: overrides.runnerHost?.operations ?? [
-        ...machineOperations({
-          folders,
-          checks: {
-            loginPath: createLoginPath(),
-            platform: process.platform,
-            ...(process.env.PATHEXT ? { pathExt: process.env.PATHEXT } : {}),
-            ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
-          },
-        }),
+        ...machineOperations({ folders, checks: checkHost }),
+        baseMergeCheckOperation({ checks: checkHost, gate: repoGate }),
         ...fixOperations({
           readiness: runnerReadiness,
           logins: runnerLogins,

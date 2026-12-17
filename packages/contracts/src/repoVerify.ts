@@ -53,3 +53,34 @@ export function readVerifyFile(text: string): { ok: true; step: RepoVerifyStep }
   const where = issue.path.length ? issue.path.join(".") : "the file";
   return { ok: false, error: `${verifyFilePath()}: ${where} ${issue.message}` };
 }
+
+/** How much of a verify step's output a machine sends back: the end, where a failure says why. */
+export const VERIFY_TAIL_MAX = 4_096;
+
+/**
+ * A verify step's run on a machine, at the commit it checked: whether the repository declares one there and, when it
+ * does, how its run went. An invalid file is declared and failed, with no command and its reason as the tail.
+ */
+export const VerifyRun = z.discriminatedUnion("declared", [
+  z.object({ declared: z.literal(false) }),
+  z.object({
+    declared: z.literal(true),
+    /** Null when the file isn't a verify step (`tail` says why). */
+    command: z.array(z.string()).nullable(),
+    ok: z.boolean(),
+    /** Null when it didn't end by itself (a timeout), or never started. */
+    exitCode: z.number().int().nullable(),
+    timedOut: z.boolean(),
+    /** How long it ran. */
+    durationMs: z.number().int().nonnegative(),
+    /** The end of what it printed, stdout and stderr interleaved, with secrets taken out; at most VERIFY_TAIL_MAX. */
+    tail: z.string(),
+  }),
+]);
+export type VerifyRun = z.infer<typeof VerifyRun>;
+
+/** "6m", "45s": how long a verify step ran, as a Logbook line or the web says it. */
+export const verifyDuration = (ms: number): string => {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.round(seconds / 60)}m`;
+};

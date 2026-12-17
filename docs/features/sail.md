@@ -216,7 +216,7 @@ key that should act again changes (`review:pr:<headSha>`, `start:<taskId>:<statu
 **Retrying by hand.** A real run that ended `failed` or `skipped` can be handed back to the engine
 (`SailService.retry`): the Sail section's **Retry** on the run, `POST /api/sail/runs/:id/retry`, or
 the MCP tool `retry_sail_run(task, automation?)` (the task's newest such run, optionally of one automation by key
-or title, leaving Review PRs' notices that a PR's rounds or conflict reviews are used up until nothing else can be
+or title, leaving Review PRs' notices that a PR's rounds are used up until nothing else can be
 retried, since retrying one grants a review). A run the same automation has made a real run since (on the same task, or for a task-less run in the
 same project) is superseded (`isSupersededRun`): the service refuses it with a `CONFLICT` and the panel shows no Retry on
 it, since retrying would redo nothing yet drop it from the rounds and attempts. Review PRs makes several runs on a task
@@ -438,8 +438,8 @@ further down. Both use `FlagRetryButton`, which shows it only when the run's row
 `sail.logic.ts`: the `dismissableRun` run, not deferred, its automation not paused in the project, and
 `canRetryRun` against the task's runs, so a notice a later run superseded offers only Dismiss). It calls the same
 retry, which lifts the flag. The tooltip says what a retry does for that automation (`retryTitle`, also used on the
-run row): one more review round, or one more conflict resolution review, for a Review PRs run that stopped at that
-limit (its output's `REVIEW_ROUNDS_USED_UP` or `CONFLICT_REVIEWS_USED_UP`), a fresh set of attempts for Fix PRs' gave-up
+run row): one more review round for a Review PRs run that stopped at that
+limit (its output's `REVIEW_ROUNDS_USED_UP`), a fresh set of attempts for Fix PRs' gave-up
 notice, otherwise "Let Sail try this again on its next pass". UI only: the server and MCP are unchanged.
 
 "After" is decided by stored times, so a status change never ties with a flag: `statusChangeTime` in
@@ -634,52 +634,61 @@ approves, asks for changes or hands them to the user.
 - **One at a time, and rounds.** While a review of the PR is queued or running, a new head commit waits; the next
   pass reviews the latest head with the earlier review in view. A PR gets at most **Rounds per PR** reviews (`rounds`,
   default 3): the rounds used are its real review runs, a failed one included and a skipped one (which
-  posted nothing) not, and neither a carried verdict nor a resolution review (below: their output has a `basis`,
+  posted nothing) not, and not a kept verdict (below: its output has a `basis`,
   `isCountedReview`). Every new head still gets a run, rounds left or not, so nothing is skipped silently (see Head
   moves, below). Fix PRs counts its
   attempts on Sail's review and failing checks against a limit of its own (`attempts`, also 3 by default); each
   fix is followed by at most one new head and so one review. Other people's comments have a budget of their own
   (`commentAttempts`, below).
-- **Head moves: base merges and the last round.** When the PR already has a verdict, `act` first asks git how the head
-  got from that verdict's head to the new one (`sail/headMove.ts`): `fetchForHeadMove` fetches the PR's base and
-  head branches into the project's checkout (its fetch waits its turn at the same per-repository gate as the runner's
-  worktrees), then `classifyHeadMove` reads the history. Only merges of the base branch in leave the PR's own change as
-  it was reviewed, so only those are let off a round: every first-parent commit since the reviewed head must be a
-  two-parent merge whose other parent is already on `origin/<baseRef>`. Each is then checked against git's own
-  merge (`git merge-tree --write-tree`, git 2.38+): the same tree is a clean merge, a different one (conflicts
-  resolved by hand, or an edit slipped into the merge) a resolved one. Anything else (a commit of the PR's own, a
-  rewrite or force-push, a merge of another branch, the base merged the other way round) is a change.
-  - **Clean base merge: the verdict is carried.** No agent runs and nothing is posted: the run succeeds with the last
-    verdict at the new head (`basis: "carried"`, `carriedFrom: <old head>`, the same `round`, `handoff` and review
-    id), and the task gets a note "Sail carried its review of PR #N … No review round used". This holds for any
-    verdict, so a clean one lets Merge ready PRs merge and a `fix` one is still Fix PRs' to act on (once: its
-    trigger key is the review id, which the carry keeps).
-  - **Hand-resolved base merge: a resolution review**, not counted. The prompt says round N already covered the
-    PR's own change and asks the reviewer to check only how the conflicts were resolved (a side's change lost or
-    doubled, code that no longer fits the other side, markers left in, unrelated edits), with `git show
---remerge-diff` of the resolved merges inlined as untrusted text (cut at `MAX_REMERGE_DIFF`, 40,000 characters).
-    It is posted like any review, headed "Conflict resolution review (not counted), after round N of M"; its output
-    has `basis: "conflict_review"` and the last counted round. Its verdict also counts what the review before it left
-    open (counts, `actionable` and so `handoff`; the posted body names that review, and `openFrom` points Fix PRs at
-    it), since the merge didn't change the
-    PR's own code: a clean resolution can't wave through points nobody fixed. A git too old to check a merge (no `merge-tree
---write-tree`) treats it as resolved, and one with no `--remerge-diff` gets a full review instead, still
-    uncounted. At most `CONFLICT_REVIEWS_PER_PR` (5) per PR, as many as Fix PRs' conflict attempts; past that the run
-    is skipped, flagged: "PR #N merged <base> in with conflicts resolved by hand again, after 5 conflict resolution
-    reviews …". A resolution review that fails is flagged like any failure but keeps its `basis`, so it costs no
-    round.
-  - **A change of the PR's own** is a counted round while rounds are left. With none left the run is skipped and
-    flagged, so the card says why the PR waits: "PR #N changed after Review PRs' last round (round 3, at `<sha>`):
-    `<reason>`. Review and merge it yourself, or retry this run to allow one more round." Retrying it (the run's
-    Retry, or `retry_sail_run`) grants exactly one more round for that PR at that head: the retried run keeps
-    `output.roundsUsedUp`, and a retried notice whose (retired) key is of the PR's current head adds one to its rounds.
-    A later head goes back to the configured rounds, and a notice of an older head can't be retried (the board calls it
-    history), so no round is banked for later. A resolution review after a granted round still says "round 4 of 4"
-    (`maxRounds` is at least that of the review it follows). Retrying the conflict-review notice
-    (`output.conflictReviewsUsedUp`) allows one more resolution review the same way.
-  - **When git can't tell** (a project with no folder, a base branch the poller hasn't read, a fetch that fails, a
-    commit git doesn't have), the move counts as a change: it may cost a round, but never lets code through
-    unreviewed. A PR with no verdict yet is always a counted round.
+- **Head moves: base merges and the last round.** When the PR already has a verdict, `act` asks a machine how the
+  head got from that verdict's head to the new one and, when only the base branch was merged in, whether the merged
+  branch still passes; only then is the verdict kept. Cortex has no checkout, so this is a task-less machine operation,
+  `pr.baseMergeCheck` (`PR_BASE_MERGE_CHECK_OPERATION`, project scope, behind the `baseMergeChecks` capability), sent by
+  `createBaseMergeChecks` (`integrations/fleet/baseMergeChecks.ts`) to the machine holding the task, else to any
+  connected machine with the project's checkout (`operationMachine`). Its job id is the pair of heads
+  (`baseMergeJobId`), so reviewers asking about the same move join one job, and Cortex keeps the answer for 30 minutes.
+  - **On the machine** (`integrations/fleet/baseMergeOperation.ts`), `fetchForHeadMove` fetches the PR's base and
+    head branches into the checkout (through the machine's per-repository fetch gate), then `classifyHeadMove`
+    (`sail/headMove.ts`) reads the history. Only merges of the base branch in leave the PR's own change as it was
+    reviewed: every first-parent commit since the reviewed head must be a two-parent merge whose other parent is
+    already on `origin/<baseRef>`. Each is then checked against git's own merge (`git merge-tree --write-tree`, git
+    2.38+): the same tree is a clean merge, a different one (conflicts resolved by hand, or an edit slipped into the
+    merge) a resolved one. Anything else (a commit of the PR's own, a rewrite or force-push, a merge of another
+    branch, the base merged the other way round) is a change. On a clean merge it adds a throwaway worktree at the
+    merged head (`git worktree add --detach` in the system's temp folder, never the checkout, which may have work
+    in it), runs the project's accepted checklist there with the same runner as `project.checks`
+    (`runProjectChecks`), then reads the repository's verify file at that head and runs its command
+    ([a project's checklist](fleet.md#a-projects-checklist)): no shell, a program with a path resolved inside the
+    worktree, `CI=1`, its own `timeoutMinutes`. The worktree is removed when the job ends, also on a cancel or
+    timeout. The answer is `{ headMove, checks, verify }` (`BaseMergeCheckResult`), and a verify run is recorded on
+    the project as the checklist's `lastVerify`, which the checklist section shows. The worktree has nothing
+    installed, so a verify command must install what it needs (`pnpm install --frozen-lockfile && …` in a script).
+  - **The verdict is kept only when nothing could have changed what was reviewed** (`judgeBaseMerge`): a base merge
+    with no conflicts, and every gate the project has passing on the merged head. The gates are CI at the new head,
+    when the PR has CI, and the verify step, when the repository declares one. The checklist only asks tools their
+    versions, so it is no gate on its own, but a check of it that fails at the merged head fails the merge. While
+    CI is pending and everything else passed, the run is skipped with `retry` and `waitingOnCi`, and the check holds
+    the head until CI reports (`checksWait`, so a PR whose CI never reports stops waiting), with no run per pass;
+    those tries don't count as attempts. A kept verdict runs no agent and posts nothing: the run succeeds with the
+    last verdict at the new head (`basis: "carried"`, `carriedFrom: <old head>`, the same `round`, `handoff` and
+    review id), and the task gets a note "Verdict on PR #N kept after merging `<base>` (`<old>` to `<new>`): no
+    conflicts, CI green, verify step passed (`<command>`, 6m) on the merged branch. No review round used", naming
+    what passed. This holds for any verdict, so a clean one lets Merge ready PRs merge and a `fix` one is still Fix
+    PRs' to act on (once: its trigger key is the review id, which the keep keeps).
+  - **Anything else is a fresh, full review**, a counted round: conflicts resolved by hand (or an edit in the
+    merge), a failing checklist check, a verify step that fails, times out or isn't a valid file, failing CI, a
+    project with neither CI nor a verify step (nothing proved the merged branch still builds), or no machine able to
+    check (none connected with the checkout, a fetch that fails, a commit git doesn't have). The prompt gets a "Why
+    this head is reviewed again" section: the round that reviewed the PR, at which head, why its verdict wasn't kept,
+    and the failing gate's name with the end of its output as untrusted text. A PR with no verdict yet, or a change
+    of the PR's own, is a counted round with no such section.
+  - **The last round.** With no rounds left, a head that needs a review is skipped and flagged, so the card says
+    why the PR waits: "PR #N changed after Review PRs' last round (round 3, at `<sha>`): `<reason>`. Review and merge
+    it yourself, or retry this run to allow one more round." Retrying it (the run's Retry, or `retry_sail_run`)
+    grants exactly one more round for that PR at that head: the retried run keeps `output.roundsUsedUp`, and a
+    retried notice whose (retired) key is of the PR's current head adds one to its rounds. A later head goes back to
+    the configured rounds, and a notice of an older head can't be retried (the board calls it history), so no round
+    is banked for later.
 - **Resolving its own threads.** From round 2 the prompt asks the reviewer to list, in the verdict's optional `fixed`,
   the comment ids of earlier Sail inline comments whose point is fixed at this commit. After posting,
   `resolveConfirmedThreads` reads the threads fresh (`reviewThreads`) and resolves those (`resolveReviewThread`), only where the thread's first comment is in
@@ -723,8 +732,7 @@ approves, asks for changes or hands them to the user.
   or a change, so once raised it raises the point again on every round (a declined reply doesn't settle it) until the
   task says it is settled or the user merges by hand. Fix PRs' prompt tells its agent to leave such a point alone and only reply that it waits. The server reads the
   title (`isNeedsPersonTitle`): such points are listed in the run's `needsPerson`, still count in `actionable` (so the
-  merge gate stays shut), and flag the run for the user's attention with the questions (see Hand-off). A conflict resolution review leaves the
-  section out.
+  merge gate stays shut), and flag the run for the user's attention with the questions (see Hand-off).
 
 - **The server posts.** The agent answers with a summary and every point (severity, file, line, body, suggestion,
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Sail review`
@@ -771,11 +779,10 @@ approves, asks for changes or hands them to the user.
   gave up…", which shows under Needs attention and sends a `sail_failed` notification) or `needs_person` (the
   only points left are "Needs a person" ones: Fix PRs has nothing to do, and the run ends flagged with the questions).
   A `fix` verdict that also has such points is flagged the same way, while Fix PRs fixes the rest. Across a base
-  merge they carry over: a carried verdict keeps them and stays flagged, and a resolution review adds the earlier
-  review's open ones to its own. With several reviewers no review run flags; the hand-off run flags once for what they
+  merge they carry over: a kept verdict keeps them and stays flagged. With several reviewers no review run flags; the hand-off run flags once for what they
   add up to ([several reviewers](#several-reviewers)). Each reviewer's verdict is
   `currentPrReview(runs, linkId, snapshot.headOid, slotId)`: its newest finished review of the link (highest round; on a
-  tie, which a carried verdict or a resolution review makes, the newer run), and only while its `headOid` is the PR's
+  tie, which a kept verdict makes, the newer run), and only while its `headOid` is the PR's
   current head, so a superseded or stale verdict is never acted on. Fix PRs and the merge gate act on what the
   reviewers' verdicts add up to (`prReviewsAtHead`); with one reviewer that is its verdict as it was given. The review
   ids on the runs are how Fix PRs tells Sail's own reviews from other people's.
@@ -808,8 +815,8 @@ applies to each.
   refuses it: it has no PR of its own.
 - **Each reviewer is its own run.** Its dedupe key is `review:pr:<linkId>:<headOid>` for the `default` slot, as
   before, and `review:pr:<linkId>:<headOid>@<slotId>` for the others (a try after a failure in passing appends
-  `:<n>`). One review at a time per reviewer, and reviewers don't wait for each other. Rounds, carried verdicts,
-  conflict resolution reviews and their caps are counted per reviewer (`reviewerRounds`), and so is a retry that
+  `:<n>`). One review at a time per reviewer, and reviewers don't wait for each other. Rounds and kept verdicts
+  are counted per reviewer (`reviewerRounds`), and so is a retry that
   grants one more. A reviewer's **Earlier reviews** and `last` verdict are only its own, and it resolves only threads
   its own reviews started. Its prompt says it is one of N independent reviewers, that comments whose mark names
   another reviewer are theirs, not to echo or answer them, and never to list their ids in `fixed`. The run's label
@@ -825,7 +832,7 @@ applies to each.
   left points open: their verdicts still carry over base merges, and a change of the PR's own asks the user, so
   nothing goes through unreviewed. Each expected reviewer is **done** (a verdict at this head), **pending** (still to
   run, running, or tried again after a failure in passing) or **stopped** (its run at this head failed, or stopped for
-  rounds or conflict reviews used up). A stopped one stays expected until its run is retried.
+  rounds used up). A stopped one stays expected until its run is retried.
 - **The combined verdict**, once none is pending: with one review and none stopped, that review's own handoff;
   otherwise `fix` when some review has points to fix (beyond "Needs a person" ones) and some reviewer can review again
   (a finished one below its last round, or a stopped one with rounds left), `gave_up` when none can, `needs_person`
@@ -833,8 +840,8 @@ applies to each.
   (`review@<id>` with one review, as Fix PRs keyed it before).
 - **The hand-off run.** Once there is a combined verdict, Review PRs makes one more run with no agent
   (`review:handoff:<linkId>:<headOid>:<key>`, output `ReviewHandoffOutput`). With several reviewers it writes the
-  task's one note: what the reviews add up to and a line per reviewer (its label, its round, or that it was carried
-  or a conflict resolution review, its counts and a link to its review; a stopped one says whether its run failed or
+  task's one note: what the reviews add up to and a line per reviewer (its label, its round, or that it was kept
+  across a base merge, its counts and a link to its review; a stopped one says whether its run failed or
   stopped, why, and that the PR can't merge until it reviews). When not every reviewer finished, the run's summary, the
   note and the thread message say how many did ("1 of 2 reviews") and name each that didn't with its run's reason
   (`ReviewerAtHead.stop`; the thread message leaves out a stopped run's, which tells the user what they can do), and the output has both counts (`reviewers`, `finished`). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
@@ -1270,7 +1277,7 @@ Sail explains integration branches and gives each target a sentence, its gate an
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several
   reviewers](#several-reviewers)) has reviewed it and found nothing actionable: one still pending or stopped there
   keeps the gate shut, and the reason names the reviewers it waits on (a verdict Review PRs
-  carried across a base merge counts, so a PR that only merged the epic's branch in after its last round still
+  kept across a base merge counts, so a PR that only merged the epic's branch in after its last round still
   merges; one whose own code changed after it waits, and Review PRs' run says why under Needs attention); no reviewer
   requested
   changes on GitHub; checks pass, or none has reported for long enough since the board first saw
@@ -3335,9 +3342,11 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/services/taskSessions.ts`, `db/repos/taskSessionRequests.ts`                                                           | `start_task_session`'s requests and `sessionRefusal`                                                                                                                                                     |
 | `apps/server/src/mcp/tools/sail.ts`, `mcp/tools/automations.ts`                                                                         | `retry_sail_run`; `draft_automation`                                                                                                                                                                     |
 | `apps/server/src/sail/reminders.ts`                                                                                                     | The quiet-task, waiting-thread and unblocked reminders (`sendReminders`)                                                                                                                                 |
-| `apps/server/src/sail/automations/reviewPrs.ts`                                                                                         | Review PRs: the trigger, the prompt, the verdict and the hand-off, carried verdicts and resolution reviews, a run per reviewer, the hand-off run and the thread message                                  |
+| `apps/server/src/sail/automations/reviewPrs.ts`                                                                                         | Review PRs: the trigger, the prompt, the verdict and the hand-off, keeping a verdict across a base merge (`judgeBaseMerge`), a run per reviewer, the hand-off run and the thread message                 |
 | `apps/server/src/sail/prReviewers.ts`                                                                                                   | A task's Review PRs reviewers and their verdicts at a head, read where the task is, for Review PRs, Fix PRs and the merge gate                                                                           |
 | `apps/server/src/sail/headMove.ts`                                                                                                      | `classifyHeadMove`: whether a PR's head moved only by merging its base in, and whether git made those merges on its own                                                                                  |
+| `apps/server/src/integrations/fleet/baseMergeOperation.ts`                                                                              | `pr.baseMergeCheck` on the machine: how the head moved, and the checklist and verify step at the merged head in a throwaway worktree                                                                     |
+| `apps/server/src/integrations/fleet/baseMergeChecks.ts`                                                                                 | Sending `pr.baseMergeCheck` from Cortex to a machine with the checkout, and keeping its answer a while                                                                                                   |
 | `apps/server/src/sail/automations/repoPrs.ts`, `repoPrAssess.ts`                                                                        | Review PRs' other people's PRs: settings, the poll, which PRs and their mode and gate, the prompt, posting and hand-offs                                                                                 |
 | `apps/server/src/integrations/githubRepoPrs.ts`                                                                                         | GitHub's reads and writes for other people's PRs: the open PRs, one PR in full, `unchangedSince`, comments                                                                                               |
 | `packages/contracts/src/repoPrReview.ts`                                                                                                | The other-people's-PR verdict, run output, markers, `/sail` commands and sensitive paths                                                                                                                 |
