@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { cloudPlacement } from "../placement.ts";
+import { placementTo } from "../../test/sail.ts";
 import { WorktreeHeadError, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { orchestrate } from "./orchestrate.ts";
 import { SAIL_TASK_SESSIONS, sessionWorkspace, taskSessions } from "./taskSessions.ts";
@@ -40,7 +40,7 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
   const repos = createRepos(h.db);
   // Placed as Cortex places it: a session hands the task to the machine its project runs on, which the test's machine
   // can always take. The fake runner stands in for the hand-over and the session sent with it.
-  const noMachine = { machine: null, wait: "none" } as const;
+  const noMachine = { machine: null, wait: { reason: "no-machine", detail: "" } } as const;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
@@ -54,11 +54,7 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
         return opts.agent ? opts.agent(request) : Promise.resolve({ runner: "headless", result: "done" });
       },
     },
-    placement: cloudPlacement(() => true, {
-      services: () => h.services,
-      workMachine: () => noMachine,
-      taskWorkMachine: () => noMachine,
-    }),
+    placement: placementTo(() => h.services, noMachine),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },

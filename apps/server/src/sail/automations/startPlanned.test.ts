@@ -2,7 +2,7 @@ import type { SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { cloudPlacement } from "../placement.ts";
+import { placementTo } from "../../test/sail.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
 import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
@@ -73,16 +73,12 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
   };
   // Placed as Cortex places it: a start hands the task to the machine its project runs on, which the test's machine
   // can always take. The fake runner stands in for the hand-over and the start sent with it.
-  const noMachine = { machine: null, wait: "none" } as const;
+  const noMachine = { machine: null, wait: { reason: "no-machine", detail: "" } } as const;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
-    placement: cloudPlacement(() => true, {
-      services: () => h.services,
-      workMachine: () => noMachine,
-      taskWorkMachine: () => noMachine,
-    }),
+    placement: placementTo(() => h.services, noMachine),
     boardUrl: () => "http://127.0.0.1:5317",
     debounceMs: 5,
     tickMs: 1_000_000,
