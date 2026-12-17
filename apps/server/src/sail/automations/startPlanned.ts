@@ -16,10 +16,9 @@ import { messageOf } from "../../integrations/util.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineAgentHold, machineWorkingAgents, roomOnMachine, STARTS_AGENTS, type AgentHold } from "../limits.ts";
+import { machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "../limits.ts";
 import {
   defineAutomation,
-  HandedOverError,
   MachineWaitError,
   RunAbandonedError,
   type ActionResult,
@@ -300,30 +299,6 @@ async function leftPlanned(
   }
 }
 
-/** When a machine's Sail starts a task handed to it, by what holds it back now. */
-const WHEN_THERE: Record<AgentHold, string> = {
-  "quiet hours": "once its quiet hours end",
-  concurrency: "once one of its agents finishes",
-  "daily run cap": "tomorrow, since it reached its daily run cap",
-  "daily spend cap": "tomorrow, since it reached its daily spend cap",
-};
-
-/** The summary of a start that handed its task to a machine whose own Sail starts it. */
-export function handedOverSummary(
-  services: Services,
-  task: TaskSummary,
-  handed: HandedOverError,
-  does = "starts it there",
-): string {
-  let hold: AgentHold | null = null;
-  try {
-    hold = machineAgentHold(services, handed.machineId, new Date());
-  } catch {
-    // The machine was removed meanwhile: there is nothing to say about when.
-  }
-  return `Handed ${taskLabel(task)} to ${handed.machineName}; its Sail ${does}${hold ? ` ${WHEN_THERE[hold]}` : ""}`;
-}
-
 const failed = (reason: string, patch: Partial<ActionResult> = {}): ActionResult => ({
   ...patch,
   status: "failed",
@@ -473,10 +448,6 @@ export const startPlanned = defineAutomation({
     } catch (error) {
       if (error instanceof RunAbandonedError) {
         return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${error.message}` };
-      }
-      // Nothing started here: the machine's own run of the start is the one that counts.
-      if (error instanceof HandedOverError) {
-        return { status: "skipped", summary: handedOverSummary(services, task, error) };
       }
       // The machine went away as it was handed over. The task goes on waiting for it, and the key is given up so the
       // pass after it is back starts it.

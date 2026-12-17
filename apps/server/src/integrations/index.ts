@@ -113,7 +113,7 @@ import { createActivityReports } from "./fleet/activityReports.ts";
 import { fixOperations } from "./fleet/fixOperations.ts";
 import { machineOperations, type MachineOperation } from "./fleet/operations.ts";
 import type { FolderRules } from "./fleet/projectFolders.ts";
-import { boardPlacement, cloudPlacement, runnerPlacement } from "../sail/placement.ts";
+import { cloudPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector, type LoginProbes } from "./fleet/logins.ts";
@@ -367,11 +367,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     });
   const isRunner = deps.config.role === "runner";
   const isCortex = deps.config.role === "cortex";
-  /**
-   * Whether a machine runs Sail for the tasks it holds: never, as it keeps no copy of them. This server's own Sail runs
-   * every task and sends its work there with the task (ADR 0042).
-   */
-  const runsSail = (): boolean | null => false;
   /** This server as a link made on it names it, on a runner. */
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
   // What this board starts on this computer reaches every board of the server over `/mcp`, so it is told which is its own.
@@ -750,13 +745,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             {
               services: deps.services,
               sync: fleetSync,
-              runsSail,
-              ...(isCortex
-                ? {
-                    waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId),
-                    pick: (taskId) => pickFor(deps.services(), fleet, taskId, new Date()),
-                  }
-                : {}),
+              waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId),
+              pick: (taskId) => pickFor(deps.services(), fleet, taskId, new Date()),
             },
             remoteWork.runner(stopper.runner(localRunner)),
           ).start(request, update),
@@ -765,18 +755,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
   const repoUrls = createRepoUrls(overrides.sailGit ?? defaultRunGit);
-  const onBoard = boardPlacement(deps.services, runsSail, (taskId) => fleetSync.handingOver(taskId));
-  const ownPlacement = isCortex
-    ? cloudPlacement(onBoard, (taskId) => canTakeNow(deps.services(), fleet, taskId), {
-        services: deps.services,
-        pick: (taskId, roomOf) => pickFor(deps.services(), fleet, taskId, new Date(), roomOf),
-        workMachine: (work, needsAgent) => workMachine(deps.services(), fleet, work, needsAgent, overrides.now?.()),
-        taskWorkMachine: (taskId, needsAgent) =>
-          taskWorkMachine(deps.services(), fleet, taskId, needsAgent, overrides.now?.()),
-        onMachine: (machineId, projectId, needsAgent) =>
-          namedWorkMachine(deps.services(), fleet, machineId, projectId, needsAgent),
-      })
-    : onBoard;
+  const cortexPlacement = () =>
+    cloudPlacement((taskId) => canTakeNow(deps.services(), fleet, taskId), {
+      services: deps.services,
+      handingOver: (taskId) => fleetSync.handingOver(taskId),
+      pick: (taskId, roomOf) => pickFor(deps.services(), fleet, taskId, new Date(), roomOf),
+      workMachine: (work, needsAgent) => workMachine(deps.services(), fleet, work, needsAgent, overrides.now?.()),
+      taskWorkMachine: (taskId, needsAgent) =>
+        taskWorkMachine(deps.services(), fleet, taskId, needsAgent, overrides.now?.()),
+      onMachine: (machineId, projectId, needsAgent) =>
+        namedWorkMachine(deps.services(), fleet, machineId, projectId, needsAgent),
+    });
   const sail = createSailEngine({
     services: deps.services,
     bus: deps.bus,
@@ -808,7 +797,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's (fleet.md).
-    placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId) : ownPlacement,
+    placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId) : cortexPlacement(),
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.now ? { now: overrides.now } : {}),

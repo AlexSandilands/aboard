@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import { createSailEngine } from "../../sail/engine.ts";
-import { boardPlacement, cloudPlacement } from "../../sail/placement.ts";
+import { cloudPlacement } from "../../sail/placement.ts";
 import { handOverAtStart, handOverFirst, waitAfterFailure } from "./startOn.ts";
 import { asOwner } from "../../test/signIn.ts";
 
@@ -105,10 +105,9 @@ describe("where a task runs, on the board", () => {
 
     const start = runFor({ board }, task.id);
     const startKey = start.run.dedupeKey;
-    expect(await handOverAtStart(board.services, sync, start, () => true)).toEqual({
+    expect(await handOverAtStart(board.services, sync, start)).toEqual({
       machineId: machine.id,
       machineName: machine.name,
-      sail: true,
     });
     expect(board.services.holds.get(task.id)).toMatchObject({
       machineId: machine.id,
@@ -116,12 +115,8 @@ describe("where a task runs, on the board", () => {
     expect(board.services.tasks.summary(task.id).hold).toMatchObject({
       machineName: machine.name,
     });
-    // The machine's own Sail starts it: the board's run gave up its key, so nothing shares it.
-    expect(board.services.sail.hasRun(SAIL_START_PLANNED, startKey, false)).toBe(false);
-    expect(board.services.sail.runsForTask(task.id)[0]).toMatchObject({
-      id: start.run.id,
-      dedupeKey: `handover:${task.id}:${start.run.id}`,
-    });
+    // The run is sent there with the task, under its own key.
+    expect(board.services.sail.runsForTask(task.id)[0]).toMatchObject({ id: start.run.id, dedupeKey: startKey });
     // A second start of the same task leaves the hold as it is.
     expect(await handOverAtStart(board.services, sync, runFor({ board }, task.id))).toBeNull();
     expect(board.services.holds.get(task.id)).toMatchObject({
@@ -134,7 +129,7 @@ describe("where a task runs, on the board", () => {
     asOwner(() => board.services.tasks.setRunOn(task.id, machine.id, "user"));
     await link(false);
     const start = runFor({ board }, task.id);
-    await expect(handOverAtStart(board.services, board.integrations.fleetSync, start, () => true)).rejects.toThrow(
+    await expect(handOverAtStart(board.services, board.integrations.fleetSync, start)).rejects.toThrow(
       /isn't connected/,
     );
     expect(board.services.holds.get(task.id)).toBeNull();
@@ -158,20 +153,12 @@ describe("where a task runs, on the board", () => {
           {
             services: () => s,
             sync: fleetSync,
-            runsSail: () => true,
             waitOn: (id, machineId) => waitAfterFailure(s, fleet, id, machineId),
           },
           { start: () => Promise.reject(new Error("nothing starts here")) },
         ),
         // As Cortex's, which found the machine able to take the task when it looked: it went away after.
-        placement: cloudPlacement(
-          boardPlacement(
-            () => s,
-            () => true,
-          ),
-          () => true,
-          { services: () => s, workMachine: nowhere, taskWorkMachine: nowhere },
-        ),
+        placement: cloudPlacement(() => true, { services: () => s, workMachine: nowhere, taskWorkMachine: nowhere }),
         log: { warn: () => {} },
       });
     const pass = async () => {
@@ -194,16 +181,6 @@ describe("where a task runs, on the board", () => {
     await link(true);
     await pass();
     expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
-  });
-
-  it("keeps the run's key for a machine that doesn't run Sail, which the run is sent to", async () => {
-    const { board, machine, task } = await setup();
-    asOwner(() => board.services.tasks.setRunOn(task.id, machine.id, "user"));
-    const start = runFor({ board }, task.id);
-    expect(await handOverAtStart(board.services, board.integrations.fleetSync, start, () => false)).toMatchObject({
-      sail: false,
-    });
-    expect(board.services.sail.runsForTask(task.id)[0]?.dedupeKey).toBe(start.run.dedupeKey);
   });
 
   it("keeps a task set to this machine here", async () => {

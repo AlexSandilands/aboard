@@ -395,11 +395,6 @@ export interface SailService {
   start(runId: string): SailRun;
   /** Runner details on a run in flight. */
   update(runId: string, patch: RunPatch): SailRun;
-  /**
-   * Gives a run another dedupe key: Start planned's run takes a hand-over key while it hands its task to a machine
-   * that starts it itself, and its own key back when the hand-over fails. CONFLICT when another run has that key.
-   */
-  rekey(runId: string, dedupeKey: string): SailRun;
   /** Ends a run with the action's result, logging it on the task. */
   finish(runId: string, result: ActionResult): SailRun;
   /**
@@ -1622,14 +1617,6 @@ export function createSailService(
     },
     update(runId, patch) {
       return save({ ...runOf(runId), ...patch, updatedAt: nowIso() });
-    },
-    rekey(runId, dedupeKey) {
-      const run = runOf(runId);
-      if (run.dedupeKey === dedupeKey) return run;
-      if (repos.sailRuns.exists(run.automation, dedupeKey, run.dryRun)) {
-        throw new AppError("CONFLICT", `Another ${run.automation} run already has the key ${dedupeKey}`);
-      }
-      return save({ ...run, dedupeKey, updatedAt: nowIso() });
     },
     finish(runId, result) {
       const run = runOf(runId);

@@ -1,7 +1,7 @@
 import { SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSailEngine } from "../../sail/engine.ts";
-import { boardPlacement, cloudPlacement } from "../../sail/placement.ts";
+import { cloudPlacement } from "../../sail/placement.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
@@ -51,26 +51,21 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
 
   const onBoard: RunnerRequest[] = [];
   // As the server's own: no machine runs a task's Sail, as none keeps a copy of it (ADR 0042).
-  const runsSail = () => false;
   const boardEngine = createSailEngine({
     services: () => board.services,
     bus: board.bus,
     // As Cortex's own runner: a start of a task set to run on a machine hands it over first.
     runner: handOverFirst(
-      { services: () => board.services, sync: board.integrations.fleetSync, runsSail },
+      { services: () => board.services, sync: board.integrations.fleetSync },
       agentOn(board, onBoard),
     ),
     // As Cortex's own: a start goes with the task to a machine that can take it now.
-    placement: cloudPlacement(
-      boardPlacement(() => board.services, runsSail),
-      (taskId) => canTakeNow(board.services, board.integrations.fleet, taskId),
-      {
-        services: () => board.services,
-        workMachine: (work, needsAgent) => workMachine(board.services, board.integrations.fleet, work, needsAgent),
-        taskWorkMachine: (taskId, needsAgent) =>
-          taskWorkMachine(board.services, board.integrations.fleet, taskId, needsAgent),
-      },
-    ),
+    placement: cloudPlacement((taskId) => canTakeNow(board.services, board.integrations.fleet, taskId), {
+      services: () => board.services,
+      workMachine: (work, needsAgent) => workMachine(board.services, board.integrations.fleet, work, needsAgent),
+      taskWorkMachine: (taskId, needsAgent) =>
+        taskWorkMachine(board.services, board.integrations.fleet, taskId, needsAgent),
+    }),
     log: { warn: () => {} },
   });
   const boardPass = async () => {

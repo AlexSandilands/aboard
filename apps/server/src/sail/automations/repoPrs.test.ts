@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StaleReviewError, type PostReviewInput, type PostedComment, type RepoPr } from "../../integrations/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { boardPlacement, cloudPlacement } from "../placement.ts";
+import { cloudPlacement } from "../placement.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import type { Runner, RunnerRequest, RunnerResult } from "../types.ts";
 import { reviewMarker } from "@repo/contracts";
@@ -176,14 +176,11 @@ function setup() {
     services: () => h.services,
     bus: h.bus,
     runner,
-    placement: cloudPlacement(
-      boardPlacement(
-        () => h.services,
-        () => false,
-      ),
-      () => true,
-      { services: () => h.services, workMachine: () => toMachine, taskWorkMachine: () => toMachine },
-    ),
+    placement: cloudPlacement(() => true, {
+      services: () => h.services,
+      workMachine: () => toMachine,
+      taskWorkMachine: () => toMachine,
+    }),
     gitHosts,
     repoOf: async () => ({ host: "github.com", repo: "acme/app" }),
     debounceMs: 5,

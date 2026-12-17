@@ -2,7 +2,7 @@ import type { SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { boardPlacement, cloudPlacement } from "../placement.ts";
+import { cloudPlacement } from "../placement.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
 import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
@@ -81,14 +81,11 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
     services: () => h.services,
     bus: h.bus,
     runner,
-    placement: cloudPlacement(
-      boardPlacement(
-        () => h.services,
-        () => false,
-      ),
-      () => true,
-      { services: () => h.services, workMachine: () => noMachine, taskWorkMachine: () => noMachine },
-    ),
+    placement: cloudPlacement(() => true, {
+      services: () => h.services,
+      workMachine: () => noMachine,
+      taskWorkMachine: () => noMachine,
+    }),
     boardUrl: () => "http://127.0.0.1:5317",
     debounceMs: 5,
     tickMs: 1_000_000,

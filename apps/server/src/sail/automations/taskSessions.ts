@@ -22,7 +22,6 @@ import {
 } from "../../services/taskSessions.ts";
 import {
   defineAutomation,
-  HandedOverError,
   MachineWaitError,
   RunAbandonedError,
   WorktreeHeadError,
@@ -31,7 +30,7 @@ import {
   type RunnerRequest,
 } from "../types.ts";
 import { orchestrateDefaults, orchestrateSchema } from "./orchestrate.ts";
-import { handedOverSummary, workingAgents } from "./startPlanned.ts";
+import { workingAgents } from "./startPlanned.ts";
 import { roomOnMachine } from "../limits.ts";
 
 export { SAIL_TASK_SESSIONS };
@@ -286,15 +285,6 @@ export const taskSessions = defineAutomation({
       };
     } catch (error) {
       if (error instanceof RunAbandonedError) return { status: "skipped", summary: `Skipped ${ref}: ${error.message}` };
-      if (error instanceof HandedOverError) {
-        try {
-          services.taskSessions.passOn(request.id, run.id);
-        } catch (refused) {
-          services.taskSessions.forget(request.id, messageOf(refused));
-          return { status: "skipped", summary: `Skipped ${ref}: ${messageOf(refused)}` };
-        }
-        return { status: "skipped", summary: handedOverSummary(services, task, error, "starts the session there") };
-      }
       if (error instanceof MachineWaitError) {
         services.taskSessions.putBack(request.id);
         return { status: "skipped", release: true, summary: `${ref} waits: ${error.message}` };

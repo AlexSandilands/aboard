@@ -376,20 +376,6 @@ export interface RunnerRequest {
 }
 
 /**
- * The run's task went to the machine it is set to run on, which runs Sail itself and starts it there: nothing
- * starts here (fleet.md#choosing-the-machine).
- */
-export class HandedOverError extends Error {
-  constructor(
-    readonly machineId: string,
-    readonly machineName: string,
-  ) {
-    super(`Handed the task to ${machineName}`);
-    this.name = "HandedOverError";
-  }
-}
-
-/**
  * The machine the run's task is set to run on went away as the task was handed to it, on a cloud server, where the task
  * waits for that machine (fleet.md#waiting-for-a-machine). The message says why, with no full stop.
  */

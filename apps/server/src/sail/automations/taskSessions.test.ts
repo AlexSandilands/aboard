@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { boardPlacement, cloudPlacement } from "../placement.ts";
+import { cloudPlacement } from "../placement.ts";
 import { WorktreeHeadError, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { orchestrate } from "./orchestrate.ts";
 import { SAIL_TASK_SESSIONS, sessionWorkspace, taskSessions } from "./taskSessions.ts";
@@ -58,14 +58,11 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
         return opts.agent ? opts.agent(request) : Promise.resolve({ runner: "headless", result: "done" });
       },
     },
-    placement: cloudPlacement(
-      boardPlacement(
-        () => h.services,
-        () => false,
-      ),
-      () => true,
-      { services: () => h.services, workMachine: () => noMachine, taskWorkMachine: () => noMachine },
-    ),
+    placement: cloudPlacement(() => true, {
+      services: () => h.services,
+      workMachine: () => noMachine,
+      taskWorkMachine: () => noMachine,
+    }),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },

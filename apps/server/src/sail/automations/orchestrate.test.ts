@@ -8,7 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { boardPlacement, cloudPlacement } from "../placement.ts";
+import { cloudPlacement } from "../placement.ts";
 import type { RunnerRequest, RunnerResult } from "../types.ts";
 import {
   SAIL_ORCHESTRATE,
@@ -64,14 +64,11 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
-    placement: cloudPlacement(
-      boardPlacement(
-        () => h.services,
-        () => false,
-      ),
-      () => true,
-      { services: () => h.services, workMachine: () => toMachine, taskWorkMachine: () => toMachine },
-    ),
+    placement: cloudPlacement(() => true, {
+      services: () => h.services,
+      workMachine: () => toMachine,
+      taskWorkMachine: () => toMachine,
+    }),
     runner: {
       start: (request) => {
         agentRuns.push(request);
