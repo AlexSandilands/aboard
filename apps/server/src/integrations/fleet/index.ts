@@ -150,6 +150,11 @@ export interface FleetIntegration {
    */
   checkouts(id: string): MachineCheckout[] | null;
   /**
+   * The machine's own Share session history switch, as its last status said (only its owner sets it, on the machine).
+   * Null when not known: not reached since the board started.
+   */
+  machineSharesSessions(id: string): boolean | null;
+  /**
    * Why the machine can't start a task of `project` now, from what it last said (contracts' machineWait); null when
    * it can. `providers`: the ones the work runs with, of which one must work there; the board's in use when absent.
    * Throws NOT_FOUND.
@@ -335,6 +340,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       replaces: replacesOf(record),
       worksHere: deps.boards?.worksHere(record.id) ?? true,
       shareSessions: fleet().sharesSessions(record.id),
+      // The machine's own switch, as it last reported it: only its owner sets it, so nothing here writes it.
+      machineSharesSessions: entry?.status?.sharesSessions ?? null,
       boards: deps.boards?.list(record.id) ?? null,
       trust: trust.level,
       thisComputer: trust.thisComputer,
@@ -915,6 +922,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     comingUp: (id) => (live.get(id)?.link.state().connection ?? "connecting") === "connecting",
 
     checkouts: (id) => live.get(id)?.status?.checkouts ?? null,
+    machineSharesSessions: (id) => live.get(id)?.status?.sharesSessions ?? null,
 
     clonesProjects: (id) => clonesProjects(live.get(id)),
 

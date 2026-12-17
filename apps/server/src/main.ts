@@ -16,6 +16,7 @@ const USAGE = `Usage:
   ${BRAND.id}-server connect <url> [code]  connect this machine to a board it can reach, such as one in the cloud
   ${BRAND.id}-server connect status        the board it connects to, and whether it is connected
   ${BRAND.id}-server connect stop          stop connecting to it
+  ${BRAND.id}-server share-sessions on|off  whether this machine lets others read its agent sessions' transcripts (only here)
   ${BRAND.id}-server sign-in setup         print a one-time link that adds a passkey to this computer's Cortex
   ${BRAND.id}-server old-boards            what this computer's board server from before Cortex has
   ${BRAND.id}-server old-boards export [file]  write its boards to a file, to import on a Cortex elsewhere
@@ -37,6 +38,9 @@ if (args[0] === "service") {
 } else if (args[0] === "connect") {
   const { runConnectCommand } = await import("./connectCli.ts");
   process.exitCode = await runConnectCommand(args.slice(1));
+} else if (args[0] === "share-sessions") {
+  const { runShareSessionsCommand } = await import("./shareSessionsCli.ts");
+  process.exitCode = runShareSessionsCommand(args.slice(1));
 } else if (args.includes("--version")) {
   console.log(BRAND.version);
 } else if (args.includes("--help") || args.includes("-h")) {
