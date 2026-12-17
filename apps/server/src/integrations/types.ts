@@ -44,7 +44,6 @@ import type {
   StartCustomHandoffInput,
   StartCustomHandoffResult,
   StartPlanningSessionInput,
-  StartPlanningThreadInput,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
@@ -54,7 +53,6 @@ import type {
   T3LaunchOptions,
   T3ModelCatalog,
   T3ProjectCandidate,
-  T3ThreadRef,
   TaskDetail,
   TaskLink,
   TerminalInfo,
@@ -242,8 +240,6 @@ export interface Integrations {
   machinePickNow(taskId: string): MachinePick | null;
   /** Saves where the task runs and hands it to that machine at once: the task panel's pick (ADR 0023). */
   chooseRunOn(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
-  /** The same for a thread about a whole project, such as Suggest epics. */
-  t3ProjectLaunchOptions(projectId: string): Promise<T3LaunchOptions>;
   /** T3 Code's providers and models, for choosing each model tier's T3 model in settings. */
   t3ModelCatalog(): Promise<T3ModelCatalog>;
   /**
@@ -254,10 +250,6 @@ export interface Integrations {
   resolveLinkInput(input: LinkInput, opts?: { fromMachine?: boolean }): Promise<{ input: LinkInput; warning?: string }>;
   /** Starts a T3 Code thread for a task and links it to the task. */
   startT3Thread(taskId: string, input: StartT3ThreadInput, actor: string): Promise<TaskLink>;
-  /** Starts a T3 Code thread about a whole project; nothing is linked, so it returns the thread. */
-  startT3ProjectThread(projectId: string, input: StartT3ThreadInput, title: string): Promise<T3ThreadRef>;
-  /** Starts a T3 Code thread that plans several of a project's tasks, and links it to each of them. */
-  startT3PlanningThread(projectId: string, input: StartPlanningThreadInput, actor: string): Promise<TaskLink[]>;
   /** Starts a T3 Code thread for a task without the dialog (see autoLaunchSettings) and links it. */
   launchT3TaskThread(taskId: string, input: TaskThreadInput, actor: string): Promise<TaskThreadLaunch>;
   /** Posts a message into a task's linked T3 Code thread, as if the user had typed it. */

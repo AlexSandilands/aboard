@@ -9,7 +9,6 @@ import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
 import { CliEffort } from "./modelTiers.ts";
 import { CliModel, SessionPermissions } from "./sessionLaunch.ts";
-import { StartT3ThreadInput } from "./t3Launch.ts";
 
 /**
  * Body of the board's built-in planning skill. `skills/aboard-plan/SKILL.md` ships the same text with
@@ -201,10 +200,6 @@ export const MAX_PLAN_TASKS = 50;
 
 /** The tasks a bulk planning session is about: references (`#N` or ids) in one project, in the order given. */
 export const PlanTaskIds = z.array(z.string().trim().min(1)).min(1).max(MAX_PLAN_TASKS);
-
-/** `POST /api/projects/:id/plan-thread`: a T3 thread that plans several tasks, linked to each. */
-export const StartPlanningThreadInput = StartT3ThreadInput.extend({ taskIds: PlanTaskIds });
-export type StartPlanningThreadInput = z.infer<typeof StartPlanningThreadInput>;
 
 /**
  * `POST /api/projects/:id/plan-session`: a CLI session that plans several tasks. It runs in

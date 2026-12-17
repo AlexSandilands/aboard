@@ -1,17 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
-import { signInBrowser } from "../test/signIn.ts";
 import { planSkillFor, tasksToPlan } from "./planning.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
 const plan = { phases: [{ title: "Build", steps: [{ title: "Do it" }] }] };
-const LAUNCH = {
-  prompt: "Plan them",
-  modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
-  runtimeMode: "full-access",
-  workspace: { mode: "current" },
-} as const;
 
 describe("bulk planning", () => {
   let h: Harness;
@@ -60,25 +53,5 @@ describe("bulk planning", () => {
     h.services.projects.update(projectId, { planSkill: local });
     expect(planSkillFor(h.services, projectId)).toEqual(local);
     expect(h.services.settings.get().planSkill).toEqual(global);
-  });
-
-  // Planning the tasks together starts a session on a machine (plan-session, integrations/sessionLaunch.test.ts):
-  // Cortex has no T3 Code of its own to start a thread in.
-  it("starts no T3 thread on Cortex, and links nothing", async () => {
-    const a = task("A");
-    let started = 0;
-    h.integrations.startT3ProjectThread = () => {
-      started++;
-      return Promise.resolve({ environmentId: "env-1", threadId: "th" });
-    };
-    const { request } = await signInBrowser(h);
-    const res = await request(`/api/projects/${projectId}/plan-thread`, {
-      method: "POST",
-      json: { ...LAUNCH, taskIds: [a.id] },
-    });
-    expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("NEEDS_RUNNER");
-    expect(started).toBe(0);
-    expect(h.services.tasks.summary(a.id).links).toEqual([]);
   });
 });

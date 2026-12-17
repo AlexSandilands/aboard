@@ -323,11 +323,8 @@ the loop to the subagent, so its prompt says to ignore that. Sessions the user s
 Grouping an existing backlog into epics by hand means reading every task. The lane header's **Suggest epics**
 (a sparkles icon) hands that to an agent instead:
 
-- **Suggest epics in a new T3 Code thread…** opens the launch dialog for the project
-  (`GET /api/projects/:id/t3-launch-options`, `POST /api/projects/:id/t3-thread`). The thread is named
-  `Suggest epics: <project>`, and nothing is linked, since there is no task to link it to. It shows on the same
-  conditions as a task's T3 launch (`canStartProjectT3Thread`).
-- **Copy prompt to suggest epics** works in any harness.
+- **Copy prompt to suggest epics** works in any harness. There is no thread to start from here: a thread starts in
+  a machine's T3 Code for a task that runs there, and a project's has no task.
 
 The prompt (`suggestEpicsPrompt` in `packages/contracts/src/handoff.ts`) has the agent:
 

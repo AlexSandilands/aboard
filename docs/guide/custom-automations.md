@@ -354,7 +354,7 @@ loudly and treats what it reads as data, and test it before handing it over. Wit
 just less guidance.
 
 You don't need to know what to ask. **Ask an agent** (beside **+ Add automation**, and in the Add dialog) gives you a
-prompt to paste into your own agent, or starts a new T3 Code thread with it, which you can edit first. The same menu is
+prompt to paste into your own agent. The same menu is
 on each automation as **Ask an agent to change this** (it hands over the automation's current definition and asks for a
 [change](#changes-to-one-you-have); for a built-in it tells you which settings to change) and on a failed run as **Ask an agent to fix**
 (with the error and the end of its output). There's no chat box: the agent works in your own session, and what it

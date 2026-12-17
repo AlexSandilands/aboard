@@ -14,7 +14,6 @@ import {
   taskLabel,
   epicBranchName,
   repositoryAt,
-  planningSessionLabel,
   type SailRun,
   type SailLimitsOverride,
   type StartSessionInput,
@@ -43,7 +42,6 @@ import { boardLabel } from "../boards/label.ts";
 import type { BoardScope } from "../boards/types.ts";
 import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import type { SignInProvider } from "./signIn/types.ts";
-import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
 import { createAgentModels, type AgentModelProbes } from "./agentModels.ts";
 import { createAgentSessionsIntegration, type ProcessProbe, sessionKey } from "./agentSessions.ts";
@@ -663,7 +661,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.sailGit ? { runGit: overrides.sailGit } : {}),
       userMcpServers: userMcpServersOf,
       sessionLinked: refreshSession,
-      // A runner has no terminal anyone sees: its board sends it terminal runs headless.
+      // A runner has no terminal anyone sees: Cortex sends it terminal runs headless.
       ...(isRunner
         ? { machine: thisMachine }
         : {
@@ -1413,7 +1411,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ]);
       return { ...options, taskBranches };
     },
-    t3ProjectLaunchOptions: (projectId) => t3.projectLaunchOptions(projectId),
     t3ModelCatalog: () => t3.modelCatalog(),
     startT3Thread: (taskId, input, actor) => {
       // A follow-up on finished work asks about it and writes no code, so it doesn't move the task (ADR 0020). Plan
@@ -1436,18 +1433,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
     machinePickNow: (taskId) => launchOn.pickNow(taskId),
     chooseRunOn: (taskId, runOn, actor) => launchOn.choose(taskId, runOn, actor),
-    startT3ProjectThread: (projectId, input, title) => t3.startProjectThread(projectId, input, title),
-    async startT3PlanningThread(projectId, { taskIds, ...input }, actor) {
-      const s = deps.services();
-      // Checked before the launch, so a list with a task that can't be planned starts nothing.
-      const tasks = tasksToPlan(s, projectId, taskIds);
-      const title = `${planningSessionLabel(tasks)}: ${s.projects.get(projectId).title}`;
-      // Through the object, so tests can stand in for T3 Code here.
-      const thread = await integrations.startT3ProjectThread(projectId, input, title);
-      const links = tasks.map((task) => s.links.add(task.id, { t3Thread: thread }, actor));
-      void t3.pollLive();
-      return links;
-    },
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),
     messageT3Thread: (link, text) => t3.sendToThread(link, text, randomUUID(), { asTyped: true }),
     async resolveLinkInput(input) {

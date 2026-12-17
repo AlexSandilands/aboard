@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { canStartProjectT3Thread } from "~/components/handoff/handoff.logic";
 import { PlanTasksMenuItems } from "~/components/handoff/HandoffActions";
 import { LabelChip, useLabelColors } from "~/components/labels/LabelChip";
 import { labelCounts } from "~/components/labels/labels.logic";
@@ -55,7 +54,7 @@ import { isPlannable } from "./boardSelection.logic";
  */
 export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
   const actions = useBulkActions();
-  const { projects, t3, settings } = useBoardContext();
+  const { projects } = useBoardContext();
   const plannable = tasks.filter(isPlannable);
   const plannableProjects = projects.filter((p) => plannable.some((t) => t.projectId === p.id));
   const closeable = bulkCloseable(tasks);
@@ -166,10 +165,7 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
             Plan with an agent
           </MenuSubTrigger>
           <MenuSubPopup>
-            <PlanTasksMenuItems
-              project={plannableProjects[0]}
-              canStartT3={canStartProjectT3Thread(plannableProjects[0], t3, settings)}
-            />
+            <PlanTasksMenuItems project={plannableProjects[0]} />
           </MenuSubPopup>
         </MenuSub>
       ) : (
@@ -180,7 +176,7 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
               Plan with an agent in {project.title}
             </MenuSubTrigger>
             <MenuSubPopup>
-              <PlanTasksMenuItems project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
+              <PlanTasksMenuItems project={project} />
             </MenuSubPopup>
           </MenuSub>
         ))

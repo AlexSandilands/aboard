@@ -3243,9 +3243,8 @@ are ordinary board switches, and the next Quick setup reads what is on then.
 
 #### Ask an agent
 
-There is no chat box. `AskAgentMenu` (`handoff/HandoffActions.tsx`) hands a prompt to the user's own agent as **New T3
-Code thread…** (one item per project that can start one, `canStartProjectT3Thread`; the dialog's `prompt` launch kind
-shows the prompt for editing first and starts it in a project thread linked to nothing) or **Copy prompt**. It sits
+There is no chat box. `AskAgentMenu` (`handoff/HandoffActions.tsx`) hands a prompt to the user's own agent as **Copy
+prompt**: a thread starts in a machine's T3 Code for a task that runs there, and these prompts have none. It sits
 beside **Add automation** (`createAutomationPrompt`), as **Ask an agent to change this** in each automation's detail
 header (`changeAutomationPrompt`) and as **Ask an agent to fix** on a failed run in Needs you and the Runs tab
 (`fixRunPrompt`), all in `packages/contracts/src/automationPrompts.ts`.
