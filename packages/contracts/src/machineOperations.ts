@@ -49,6 +49,11 @@ export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
   args: Args;
   /** How long it may run unless the board asks for less; at most MAX_OPERATION_TIMEOUT_MS. */
   timeoutMs: number;
+  /**
+   * Sent again under the id of a job the machine still has, it joins that job only while it runs; a finished one is
+   * started afresh. For work the board sends under a fixed id, whose finished outcome may be stale by the next send.
+   */
+  joinsRunningOnly?: boolean;
 }
 
 export const defineMachineOperation = <Args extends z.ZodType>(

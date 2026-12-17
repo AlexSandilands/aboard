@@ -291,6 +291,9 @@ export interface IntegrationOverrides {
 }
 
 /** Builds the git hosts (GitHub: GraphQL with a gh token) and T3 Code integrations, the review watchdog, backup and Sail. */
+/** How long a stop waits for Cortex to say a carried task's links before it goes by what it has. */
+const CURRENT_LINKS_WITHIN_MS = 10_000;
+
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
   // A cloud server reaches GitHub through its own app, shared by every board on it; a board elsewhere through gh
   // (ADR 0034).
@@ -700,9 +703,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3: ownT3,
     ownThread,
     sessions: () => sessions,
-    // A carried task's links as Cortex has them now; none while this machine works for no Cortex.
+    // A carried task's links as Cortex has them now; none while this machine works for no Cortex. Briefly: a stop
+    // waits on it.
     currentLinks: async (taskId) =>
-      deps.runner?.cortex() ? TaskLinksReply.parse(await bridge.request("taskLinks", { taskId })).links : null,
+      deps.runner?.cortex()
+        ? TaskLinksReply.parse(await bridge.request("taskLinks", { taskId }, CURRENT_LINKS_WITHIN_MS)).links
+        : null,
     instanceId: deps.config.instanceId,
     worktreesDir: deps.config.worktreesDir,
     ...(overrides.log ? { log: overrides.log } : {}),

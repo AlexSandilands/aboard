@@ -32,8 +32,8 @@ export const ReviewImage = z.object({
 export type ReviewImage = z.infer<typeof ReviewImage>;
 
 /**
- * The job id of a round's review on a machine: the same for every send of the round, so one sent again (Cortex
- * restarted while it ran) joins the review going there instead of starting a second.
+ * The job id of a round's review on a machine: the same for every send of the round, so one sent again while it runs
+ * there (Cortex restarted meanwhile) joins that review instead of starting a second.
  */
 export const reviewJobId = (roundId: string): string => `review-${roundId}`;
 
@@ -54,6 +54,8 @@ export const REVIEW_TASK_OPERATION = defineMachineOperation({
     images: z.array(ReviewImage).default([]),
   }),
   timeoutMs: REVIEW_TIMEOUT_MS,
+  // A round failed and reopened is sent under the same id: it is reviewed again, on the code as it is now.
+  joinsRunningOnly: true,
 });
 
 /** What the machine's reviewer found, for Cortex to submit. */

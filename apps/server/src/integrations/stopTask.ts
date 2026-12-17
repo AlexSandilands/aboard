@@ -68,11 +68,12 @@ export function createTaskStopper(deps: {
   };
 
   /**
-   * The links to stop: `given` (or this machine's copy's) and those Cortex has now, which may name a thread linked since
-   * the task was sent.
+   * The links to stop: `given`, which Cortex sent as it has them now; else this machine's copy's and those Cortex has
+   * now, which may name a thread a carried run started and linked since the task was sent.
    */
   const linksNow = async (taskId: string, given?: readonly TaskLink[]): Promise<TaskLink[]> => {
-    const known = given ? [...given] : linksOf(taskId);
+    if (given) return [...given];
+    const known = linksOf(taskId);
     const current = deps.currentLinks ? await deps.currentLinks(taskId).catch(() => null) : null;
     if (!current) return known;
     const ids = new Set(known.map((l) => l.id));
@@ -189,7 +190,7 @@ export function createTaskStopper(deps: {
           (late ? out.left : out.stopped).push(late ? `${run.name} (it is still ending)` : run.name);
         }),
       );
-      // After the runs: a thread one of them was starting is linked by now, on Cortex if the task was carried here.
+      // After the runs: a thread one of them was starting is linked by now.
       const all = await linksNow(taskId, links);
       await stopThreads(all, reason, out);
       await stopSessions(all, out);

@@ -923,8 +923,9 @@ While a machine holds a task, Cortex still has the task and does everything to i
   (`MachineSessionResult.session`, `CarriedThread`), and Cortex links it. In case that answer is lost, the machine also
   sends the link itself as a passed-on `link` call (`integrations/fleet/carriedLinks.ts`), tried again while Cortex
   can't be reached (5 and 30 seconds, 2 and 10 minutes, then every half hour for a day) and dropped at Cortex's answer,
-  a refusal too. `link` is idempotent, so a link that arrives both ways is one link; a follow-up thread linked only
-  this way has no follow-up role, which `link` can't set.
+  a refusal too. `link` is idempotent, so a link that arrives both ways is one link, and whichever comes first, a thread
+  Cortex links as a follow-up stays one (`links.add` sets the role on a thread linked before without it). A follow-up
+  thread whose answer was lost is linked without the role, which `link` can't set.
 - **Cortex's Sail runs every automation of the task** ([Sail on the machine](#sail-on-the-machine)).
 - **The machine's limits hold them.** An agent run of a task on a machine, or set to run on one, starts only when the
   machine's limits, quiet hours and daily caps let it, by the machine's clock: the engine asks `machineAgentHold` for
@@ -934,7 +935,7 @@ While a machine holds a task, Cortex still has the task and does everything to i
 - **Review.** Cortex keeps a task's [review rounds](local-review.md#a-task-a-machine-holds): its watchdog nudges the
   task's T3 thread on the machine (`withMachineThreads` sends the message as a job), then runs the board reviewer there
   through the task-less operation `review.task` (`contracts/reviewJobs.ts`, `integrations/fleet/reviewOperation.ts`),
-  with the task's images and under the round's own job id, so a round sent again joins the review going there.
+  with the task's images and under the round's own job id, so a round sent again while it runs there joins it.
 - **Its sessions' and threads' status is read from the machine.** Nothing on the machine links them, so after each read
   of its log Cortex asks for the status of the sessions and T3 threads linked to its tasks there
   (`POST /fleet/links/status`, `LinkStatusRequest`), read as the machine's own pollers read them
@@ -1341,10 +1342,10 @@ that machine meanwhile.
 | A CLI session in a worktree made for an agent     | Its process is ended ([agent sessions](agent-sessions.md#ending-a-session)) |
 | A session in any other folder, or one an app runs | Left, and named: it may be the user's own                                   |
 
-A task Cortex carried here comes with its links as they were when it was sent, and a thread a run started since is
-linked only after. So the machine also asks Cortex for the task's links as they are now (the `taskLinks` ask, the
-stopper's `currentLinks`) and stops this machine's threads and sessions among both; while Cortex can't say, the carried
-links are what it goes by. Only a session linked as this machine's is ever stopped or cleaned up here: a session another
+A stop Cortex sends comes with the task's links as Cortex has them then. A stop with none (a carried run told to stop,
+whose thread is linked on Cortex only after the run was sent) asks Cortex for the task's links as they are now (the
+`taskLinks` ask, the stopper's `currentLinks`, for 10 seconds at most) and stops this machine's threads and sessions
+among them; while Cortex can't say, it goes by what it has. Only a session linked as this machine's is ever stopped or cleaned up here: a session another
 machine ran names a folder there, whatever is at that path here (`worktreesOf` in `runnerRelease.ts`).
 
 ### Projects on a machine

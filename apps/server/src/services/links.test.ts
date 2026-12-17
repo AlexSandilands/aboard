@@ -326,3 +326,19 @@ describe("when a PR's head was first seen", () => {
     }
   });
 });
+
+describe("linking a T3 Code thread twice", () => {
+  it("makes it a follow-up when asked for as one, whichever link came first, and keeps one link", () => {
+    const { s, task } = setup("in_progress", []);
+    const thread = { environmentId: "env", threadId: "t-1", machine: { id: "m-1", name: "engine" } };
+    // The machine's own link of a thread it started arrived before the answer that says it is a follow-up.
+    s.links.add(task.id, { t3Thread: thread }, "user on engine");
+    s.links.add(task.id, { t3Thread: thread }, "user", { role: "followup" });
+    const threads = s.tasks.summary(task.id).links.filter((l) => l.kind === "t3_thread");
+    expect(threads).toHaveLength(1);
+    expect(threads[0]).toMatchObject({ role: "followup", ref: { threadId: "t-1", machine: { id: "m-1" } } });
+    // The other way round, a link without the role leaves it a follow-up.
+    s.links.add(task.id, { t3Thread: thread }, "user on engine");
+    expect(s.tasks.summary(task.id).links.find((l) => l.kind === "t3_thread")).toMatchObject({ role: "followup" });
+  });
+});

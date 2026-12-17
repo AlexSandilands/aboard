@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
+import { reviewJobId, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
 import { createReviewFallbacks, machineWorktreeOf } from "../reviewFallbacks.ts";
 import { InterpreterMissingError } from "../scriptRunner.ts";
 import { createRemoteWork } from "./remoteWork.ts";
@@ -185,6 +185,71 @@ describe("a board review sent to a machine again", () => {
     // The first send's read of the job may end either way: what matters is that one review ran.
     await first.catch(() => null);
     expect(calls).toBe(1);
+  });
+
+  it("reviews a round again once its review there finished: a round reopened isn't answered with an old outcome", async () => {
+    let calls = 0;
+    const pair = await createBoardAndRunner({
+      boardRole: "cortex",
+      runner: {
+        runHeadless: async () => {
+          calls++;
+          return { summary: `Review ${calls}`, findings: [], costUsd: 0.1, usage: [] };
+        },
+      },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    await pair.setUpFor({ id: project.id, title: "App", remote, remoteUrl: `https://${remote}` });
+    await board.integrations.fleet.check(machine.id);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const worktree = mkdtempSync(join(tmpdir(), "cortex-review-"));
+    stops.push(() => rmSync(worktree, { recursive: true, force: true }));
+    const engine = { id: runner.instanceId, name: "engine" };
+    board.services.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: "6f1c7f2e-2d8f-4f0b-9a57-0c7f0e5b1d2a",
+          cwd: worktree,
+          machine: engine,
+        },
+      },
+      "claude",
+    );
+    // The job as Cortex sends it; the machine keeps the finished one, as when Cortex lost its outcome.
+    const request = {
+      id: `operation-${reviewJobId("round-1")}`,
+      kind: "operation",
+      target: { scope: "project", projectId: project.id },
+      operation: "review.task",
+      args: {
+        carried: await board.integrations.remoteWork.carried(task.id, machine.id),
+        provider: "claude-code",
+        model: null,
+        effort: null,
+        budgetUsd: 1,
+        prompt: "Review it",
+      },
+      timeoutMs: 60_000,
+    };
+    const { work } = runner.integrations.runnerHost;
+    const ended = async () =>
+      vi.waitFor(async () => {
+        const state = await work.read(request.id, 0, 0);
+        expect(state.state).toBe("done");
+        return state;
+      });
+    work.start(request);
+    expect((await ended()).result).toMatchObject({ summary: "Review 1" });
+    work.start(request);
+    expect((await ended()).result).toMatchObject({ summary: "Review 2" });
+    expect(calls).toBe(2);
   });
 });
 

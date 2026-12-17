@@ -360,6 +360,8 @@ export function createRunnerWork(deps: {
         throw new Error(redact(messageOf(error)), { cause: error });
       }
     };
+    // A finished job of the same id is dropped first, so this send starts afresh rather than answering its outcome.
+    if (spec.joinsRunningOnly) deps.jobs.forget(request.id);
     return deps.jobs.start(request, logged(`operation ${spec.id} (job ${request.id})`, handler), {
       timeoutMs,
       cancellable: true,

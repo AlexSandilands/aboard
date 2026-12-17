@@ -138,7 +138,7 @@ describe("stopping a running task", () => {
     ]);
   });
 
-  it("stops a thread linked on Cortex after the task was carried here, as well as those carried", async () => {
+  it("stops a thread a carried run started and linked on Cortex since, when it stopped the run", async () => {
     const thread = (id: string, threadId: string) =>
       ({
         id,
@@ -146,20 +146,38 @@ describe("stopping a running task", () => {
         ref: { threadId, environmentId: "mine" },
         snapshot: { title: threadId, status: "working" },
       }) as unknown as TaskLink;
-    const carried = [thread("l1", "carried")];
+    const asked: string[] = [];
     const { stopper, calls } = setup([], {
-      // Cortex has the carried one too, and the thread a run started here since.
-      current: async (taskId) => (taskId === "task" ? [thread("l1", "carried"), thread("l2", "since")] : null),
+      // This machine has no copy of the task; Cortex has the thread its run started.
+      current: async (taskId) => {
+        asked.push(taskId);
+        return [thread("l2", "since")];
+      },
     });
-    await stopper.stop("task", "moved away", carried);
-    expect(calls).toEqual(["interrupt carried: moved away", "interrupt since: moved away"]);
+    const run = going();
+    // The run is told to stop, then its thread is linked: what it started is stopped when it ends.
+    const ended = stopper
+      .runner(run.inner)
+      .start(request("task"), () => {})
+      .catch(() => null);
+    await stopper.stop("task", "moved away");
+    await ended;
+    expect(calls).toContain("interrupt since: moved away");
+    expect(asked.length).toBeGreaterThan(0);
+
+    // Links Cortex sent with the stop are its own as they are now: nothing more is asked.
+    asked.length = 0;
+    calls.length = 0;
+    await stopper.stop("task", "moved away", [thread("l1", "sent")]);
+    expect(asked).toEqual([]);
+    expect(calls).toEqual(["interrupt sent: moved away"]);
   });
 
-  it("stops what was carried when Cortex can't say what the task has now", async () => {
-    const thread = { id: "l1", kind: "t3_thread", ref: { threadId: "carried", environmentId: "mine" } };
-    const { stopper, calls } = setup([], { current: () => Promise.reject(new Error("unreachable")) });
-    await stopper.stop("task", "moved away", [thread as unknown as TaskLink]);
-    expect(calls).toEqual(["interrupt carried: moved away"]);
+  it("stops what it knows of when Cortex can't say what the task has now", async () => {
+    const thread = { id: "l1", kind: "t3_thread", ref: { threadId: "known", environmentId: "mine" } };
+    const { stopper, calls } = setup([thread], { current: () => Promise.reject(new Error("unreachable")) });
+    await stopper.stop("task", "moved away");
+    expect(calls).toEqual(["interrupt known: moved away"]);
   });
 
   it("names a thread it couldn't reach only when it was working", async () => {
