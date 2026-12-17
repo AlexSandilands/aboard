@@ -44,6 +44,7 @@ import {
   tmuxState,
   type DetachedHost,
 } from "./detachedSessions.ts";
+import type { CarriedLinker } from "./carriedLinks.ts";
 
 // Interactive work a board starts on a task this runner holds (docs/features/fleet.md#interactive-work):
 // threads in this machine's own T3 Code, and the folder and link of a CLI session the board then opens over SSH, or,
@@ -136,6 +137,11 @@ export function createRunnerInteractive(deps: {
   machine: () => { id: string; name: string };
   /** Starts sessions here by itself, for a cloud board; absent where that can't be done. */
   detached?: DetachedHost;
+  /**
+   * Sends what this machine started for a carried task to Cortex as a link too, in case the answer that carries it is
+   * lost; absent where nothing is carried.
+   */
+  linker?: CarriedLinker;
   /** This runner's own MCP endpoint, given to a CLI it starts. */
   mcpUrl?: () => string;
   /** The token that endpoint asks for, when the runner's server has one. */
@@ -226,8 +232,10 @@ export function createRunnerInteractive(deps: {
             const root = deps.services().projects.get(task.projectId).workspaceRoot;
             if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
           }
-          // The thread goes back, and the board links it.
-          return deps.t3.startCarriedThread(task, request.input);
+          // The thread goes back, and the board links it; and is linked from here too, in case that answer is lost.
+          const started = await deps.t3.startCarriedThread(task, request.input);
+          void deps.linker?.link(task.id, { t3Thread: started.thread }, request.actor);
+          return started;
         }
         case "launch": {
           const { workspace, ...input } = request.input;
@@ -236,7 +244,9 @@ export function createRunnerInteractive(deps: {
           }
           // The board built the choice from its own settings and the hand-off; this machine only carries it out.
           const launch = { ...input, ...(workspace ? { workspace } : {}) };
-          return deps.t3.launchCarriedThread(task, launch);
+          const launched = await deps.t3.launchCarriedThread(task, launch);
+          void deps.linker?.link(task.id, { t3Thread: launched.thread }, request.actor);
+          return launched;
         }
         case "message": {
           const link = linkOf(request.linkId, request.carried);
@@ -353,6 +363,8 @@ export function createRunnerInteractive(deps: {
         }
         logInfo(console, "sessions", `started ${request.harness} for ${taskLabel(task)} in tmux ${request.tmux}`);
       }
+      // Linked from here too, in case the answer that carries it is lost.
+      if (session) void deps.linker?.link(task.id, { agentSession: session, label: request.label }, request.actor);
       return { cwd, branch, linkId: null, session };
     },
 

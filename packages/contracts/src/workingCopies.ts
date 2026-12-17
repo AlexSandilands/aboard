@@ -6,7 +6,7 @@ import { renamedChangeLogPayload } from "./legacyNames.ts";
 import { RepoPrReviewed } from "./repoPrReview.ts";
 import { SailRun } from "./sail.ts";
 import { NotificationKind } from "./notifications.ts";
-import { PrRef, T3ThreadSnapshot } from "./schemas.ts";
+import { PrRef, T3ThreadSnapshot, TaskLink } from "./schemas.ts";
 
 // What a board and a runner exchange (docs/features/fleet.md): the runner's change log of what its own Sail did and the
 // notifications it raised, which the board reads, and the board's calls about a task that runs there. A runner keeps no
@@ -208,9 +208,16 @@ export type ReassignInput = z.infer<typeof ReassignInput>;
 /**
  * What a runner may ask of its Cortex, over the connection the runner opened (ADR 0042): a tool call, a run's tool call
  * or pull request, one of a task's images for an agent on the machine to open, and which task a reference names, for a
- * machine that works for several boards.
+ * machine that works for several boards, and a task's links as they are now, for a machine stopping what works on it.
  */
-export const BridgeRequestMethod = z.enum(["callTool", "callRunTool", "findRunPr", "attachment", "findTask"]);
+export const BridgeRequestMethod = z.enum([
+  "callTool",
+  "callRunTool",
+  "findRunPr",
+  "attachment",
+  "findTask",
+  "taskLinks",
+]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
 
 /** An image file an agent on a machine named by its path there, read by the machine and sent with its call. */
@@ -268,6 +275,16 @@ export type AttachmentReply = z.infer<typeof AttachmentReply>;
 /** `findTask`: the task a reference ("#12", "E7", an id) names on the board, if any. */
 export const FindTaskParams = z.object({ ref: z.string() });
 export type FindTaskParams = z.infer<typeof FindTaskParams>;
+
+/**
+ * `taskLinks`: a task's links as Cortex has them now. A machine stopping what works on a task it was carried reads them,
+ * so a thread started there during a run, and linked only after the task was sent, is stopped too.
+ */
+export const TaskLinksParams = z.object({ taskId: z.string() });
+export type TaskLinksParams = z.infer<typeof TaskLinksParams>;
+
+export const TaskLinksReply = z.object({ links: z.array(TaskLink) });
+export type TaskLinksReply = z.infer<typeof TaskLinksReply>;
 
 export const FoundTaskReply = z.object({ id: z.string(), title: z.string(), label: z.string() }).nullable();
 export type FoundTaskReply = z.infer<typeof FoundTaskReply>;

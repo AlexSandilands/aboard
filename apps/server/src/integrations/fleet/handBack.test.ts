@@ -174,14 +174,14 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
    */
   const sessionsThere = (
     pair: Awaited<ReturnType<typeof setup>>,
-    sessions: Array<[cwd: string, status: string | null]>,
+    sessions: Array<[cwd: string, status: string | null, machine?: { id: string; name: string }]>,
   ) => {
     const engine = { id: pair.runner.instanceId, name: "engine" };
-    const ids = sessions.map(([cwd], i) => {
+    const ids = sessions.map(([cwd, , machine], i) => {
       const sessionId = SESSION.replace(/.$/, String(i));
       pair.board.services.links.add(
         pair.task.id,
-        { agentSession: { harness: "claude-code", sessionId, cwd, machine: engine } },
+        { agentSession: { harness: "claude-code", sessionId, cwd, machine: machine ?? engine } },
         "claude",
       );
       return sessionId;
@@ -209,6 +209,8 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
     const open = repo.worktree("1-dddddddd", "sail/1-dddddddd");
     // Linked a moment ago, its status not read yet: its new worktree stays too.
     const fresh = repo.worktree("1-eeeeeeee", "sail/1-eeeeeeee");
+    // A session another machine ran names a folder there, whatever is at that path here.
+    const elsewhere = repo.worktree("1-ffffffff", "sail/1-ffffffff");
     sessionsThere(pair, [
       [empty, "not_running"],
       [unpushed, "not_running"],
@@ -216,7 +218,13 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
       [repo.repo, "not_running"],
       [open, "idle"],
       [fresh, null],
+      [elsewhere, "not_running", { id: "another-machine", name: "another" }],
     ]);
+    // Its status is read from that machine, as ended: only which machine it ran on keeps it.
+    const theirs = board.services.tasks
+      .summary(task.id)
+      .links.find((l) => l.kind === "agent_session" && l.ref.cwd === elsewhere)!;
+    board.services.links.setSnapshot(theirs.id, { status: "not_running", inApp: false } as never);
     finish(pair, "wont_do");
 
     await pair.handBack();
@@ -229,6 +237,7 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
     expect(existsSync(join(repo.repo, "README.md"))).toBe(true);
     expect(existsSync(open)).toBe(true);
     expect(existsSync(fresh)).toBe(true);
+    expect(existsSync(elsewhere)).toBe(true);
     const released = board.services.tasks.detail(task.id).events.find((e) => e.type === "released");
     expect(released?.payload).toMatchObject({
       handedBack: "wont_do",

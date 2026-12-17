@@ -359,6 +359,16 @@ export function createLinksService(
               return toLink(repos.links.row(existing.id)!);
             }
           }
+          // A thread asked for as a follow-up is one, however it was linked before: a machine sends the link of a
+          // thread it started without the role, and that may arrive before the answer that carries the role.
+          if (classified.kind === "t3_thread" && opts.role === "followup") {
+            const stored = parseJson<{ role?: string }>(existing.ref_json);
+            if (stored?.role !== "followup") {
+              repos.links.setRef(existing.id, refJson(classified, undefined, "followup")!);
+              fx.task(task.id);
+              return toLink(repos.links.row(existing.id)!);
+            }
+          }
           return toLink(existing);
         }
         const row: LinkRow = {

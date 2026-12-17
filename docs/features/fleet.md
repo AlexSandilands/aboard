@@ -470,7 +470,8 @@ session's transcript and a pasted image, stay far below it.
   and only for a board that lists the machine (`boards/machines.ts`, `fleetSync.ask`); board `null` is the one the
   machine knows the server by. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
   task's image, for an agent there), `findTask` (which task a reference names, for
-  [routing among boards](#a-machine-for-several-boards)), and `callRunTool` and `findRunPr` for a run Cortex sent
+  [routing among boards](#a-machine-for-several-boards)), `taskLinks` (a task's links now, for
+  [stopping](#stopping-a-running-task) it), and `callRunTool` and `findRunPr` for a run Cortex sent
   ([asking the board](#asking-the-board)). The runner gives each ask a time limit (a minute, ten for the long tools) and
   fails every ask waiting on a socket that drops (`CortexUnreachableError`, `integrations/fleet/cortexLink.ts`), noting
   since when Cortex is out of reach.
@@ -919,7 +920,12 @@ While a machine holds a task, Cortex still has the task and does everything to i
   to its own folder (`workingCopies.carried`), makes the epic branch from what came, and starts the run with the
   runner the task asks for (T3 Code or headless; a terminal runner becomes headless). What a run records of the task,
   its session or thread, comes back in the job's updates (`agentSession`, `t3Thread`) or in the answer
-  (`MachineSessionResult.session`, `CarriedThread`), and Cortex links it.
+  (`MachineSessionResult.session`, `CarriedThread`), and Cortex links it. In case that answer is lost, the machine also
+  sends the link itself as a passed-on `link` call (`integrations/fleet/carriedLinks.ts`), tried again while Cortex
+  can't be reached (5 and 30 seconds, 2 and 10 minutes, then every half hour for a day) and dropped at Cortex's answer,
+  a refusal too. `link` is idempotent, so a link that arrives both ways is one link, and whichever comes first, a thread
+  Cortex links as a follow-up stays one (`links.add` sets the role on a thread linked before without it). A follow-up
+  thread whose answer was lost is linked without the role, which `link` can't set.
 - **Cortex's Sail runs every automation of the task** ([Sail on the machine](#sail-on-the-machine)).
 - **The machine's limits hold them.** An agent run of a task on a machine, or set to run on one, starts only when the
   machine's limits, quiet hours and daily caps let it, by the machine's clock: the engine asks `machineAgentHold` for
@@ -928,7 +934,8 @@ While a machine holds a task, Cortex still has the task and does everything to i
   or sent (`sail.ranOn`, for a machine picked on Any machine) and kept when the task leaves the machine.
 - **Review.** Cortex keeps a task's [review rounds](local-review.md#a-task-a-machine-holds): its watchdog nudges the
   task's T3 thread on the machine (`withMachineThreads` sends the message as a job), then runs the board reviewer there
-  through the task-less operation `review.task` (`contracts/reviewJobs.ts`, `integrations/fleet/reviewOperation.ts`).
+  through the task-less operation `review.task` (`contracts/reviewJobs.ts`, `integrations/fleet/reviewOperation.ts`),
+  with the task's images and under the round's own job id, so a round sent again while it runs there joins it.
 - **Its sessions' and threads' status is read from the machine.** Nothing on the machine links them, so after each read
   of its log Cortex asks for the status of the sessions and T3 threads linked to its tasks there
   (`POST /fleet/links/status`, `LinkStatusRequest`), read as the machine's own pollers read them
@@ -1335,6 +1342,15 @@ that machine meanwhile.
 | A CLI session in a worktree made for an agent     | Its process is ended ([agent sessions](agent-sessions.md#ending-a-session)) |
 | A session in any other folder, or one an app runs | Left, and named: it may be the user's own                                   |
 
+A stop Cortex sends comes with the task's links as Cortex has them then. A stop with none (a carried run told to stop,
+whose thread is linked on Cortex only after the run was sent), or one that found runs going, also asks Cortex for the
+task's links as they are now (the `taskLinks` ask, the stopper's `currentLinks`, for 10 seconds at most); while Cortex
+can't say, it goes by what it has. Cortex links a run's session or thread only once it reads the run's update or the
+machine's link call, so the stopper also keeps what each carried run reports through `onSession` and `onThread` and
+stops that too, after the runs settle and again when a stopped run ends, however it ends. It stops this machine's
+threads and sessions among all of these. Only a session linked as this machine's is ever stopped or cleaned up here: a session another
+machine ran names a folder there, whatever is at that path here (`worktreesOf` in `runnerRelease.ts`).
+
 ### Projects on a machine
 
 Each of the board's projects has one folder on each machine, which the user chooses there
@@ -1711,7 +1727,8 @@ own data dir (`keepFetched`, swept after a day) and puts its path in the answer.
 files on the machine and carries them along with the call (`files`), and Cortex stores them from what came
 ([tools on a machine](#tools-on-a-machine)). Images pasted into a launch for a task that runs on a machine are sent
 first with `PUT /fleet/attachments/:id` (no task id), and claimed for the task once it starts
-([attachments](attachments.md#on-a-connected-machine)).
+([attachments](attachments.md#on-a-connected-machine)). The board reviewer has no board tools to ask with, so its images come
+inside the `review.task` operation instead ([local review](local-review.md#a-task-a-machine-holds)).
 
 ### Sail on the machine
 
@@ -2141,6 +2158,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/join.ts`                                                | `joinBoard`: the machine's side of joining, for code to call                                                                                       |
 | `apps/server/src/integrations/fleet/outward.ts`, `connectionFile.ts`                        | The runner's end of the connection, and `connection.json`                                                                                          |
 | `apps/server/src/integrations/fleet/cortexLink.ts`, `bridgeChannel.ts`                      | A runner asking its Cortex, and waking Cortex's read of its log                                                                                    |
+| `apps/server/src/integrations/fleet/carriedLinks.ts`                                        | The machine linking on Cortex what it started for a carried task, in case the answer that carried it was lost                                      |
 | `apps/server/src/integrations/fleet/connections.ts`, `http/routes/fleetConnect.ts`          | Cortex's end: the machines connected now, and the path they connect at                                                                             |
 | `apps/server/src/integrations/fleet/socket.ts`                                              | Messages to bytes and back, and the pings                                                                                                          |
 | `packages/contracts/src/fleet.ts`                                                           | The machine API's schemas and paths, `Machine`, `MachineRoute`, prefixes, `MACHINE_PROTOCOL_VERSION`                                               |
