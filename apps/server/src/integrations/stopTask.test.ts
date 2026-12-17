@@ -173,6 +173,39 @@ describe("stopping a running task", () => {
     expect(calls).toEqual(["interrupt sent: moved away"]);
   });
 
+  it("stops what a carried run reported here, though Cortex has linked none of it and the stop came with links", async () => {
+    const { stopper, calls, worktrees } = setup([], { current: async () => [] });
+    const told: string[] = [];
+    const sessionId = "6b0f8f5e-3c1a-4d6e-9f1e-2a3b4c5d6e7f";
+    const carried = {
+      run: { id: "run", taskId: "task", automation: "startPlanned" },
+      label: "Start planned",
+      onThread: (ref: { threadId: string }) => told.push(`thread ${ref.threadId}`),
+      onSession: (ref: { sessionId: string }) => told.push(`session ${ref.sessionId}`),
+    };
+    // It starts a thread and a session, then fails as it is stopped: neither has reached Cortex.
+    const inner: Runner = {
+      start: (r) => {
+        r.onThread!({ environmentId: "mine", threadId: "fresh" });
+        r.onSession!({ harness: "claude-code", sessionId, cwd: join(worktrees, "one") });
+        return new Promise((_resolve, reject) =>
+          r.signal!.addEventListener("abort", () => reject(new Error("killed"))),
+        );
+      },
+    };
+    const ended = stopper
+      .runner(inner)
+      .start(carried as never, () => {})
+      .catch(() => null);
+    const out = await stopper.stop("task", "moved away", []);
+    await ended;
+    // Cortex still hears of both, as before.
+    expect(told).toEqual(["thread fresh", `session ${sessionId}`]);
+    expect(calls).toContain("interrupt fresh: moved away");
+    expect(calls).toContain(`end ${sessionId}`);
+    expect(out.stopped).toContain('the T3 Code thread "fresh"');
+  });
+
   it("stops what it knows of when Cortex can't say what the task has now", async () => {
     const thread = { id: "l1", kind: "t3_thread", ref: { threadId: "known", environmentId: "mine" } };
     const { stopper, calls } = setup([thread], { current: () => Promise.reject(new Error("unreachable")) });

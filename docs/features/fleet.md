@@ -1343,9 +1343,12 @@ that machine meanwhile.
 | A session in any other folder, or one an app runs | Left, and named: it may be the user's own                                   |
 
 A stop Cortex sends comes with the task's links as Cortex has them then. A stop with none (a carried run told to stop,
-whose thread is linked on Cortex only after the run was sent) asks Cortex for the task's links as they are now (the
-`taskLinks` ask, the stopper's `currentLinks`, for 10 seconds at most) and stops this machine's threads and sessions
-among them; while Cortex can't say, it goes by what it has. Only a session linked as this machine's is ever stopped or cleaned up here: a session another
+whose thread is linked on Cortex only after the run was sent), or one that found runs going, also asks Cortex for the
+task's links as they are now (the `taskLinks` ask, the stopper's `currentLinks`, for 10 seconds at most); while Cortex
+can't say, it goes by what it has. Cortex links a run's session or thread only once it reads the run's update or the
+machine's link call, so the stopper also keeps what each carried run reports through `onSession` and `onThread` and
+stops that too, after the runs settle and again when a stopped run ends, however it ends. It stops this machine's
+threads and sessions among all of these. Only a session linked as this machine's is ever stopped or cleaned up here: a session another
 machine ran names a folder there, whatever is at that path here (`worktreesOf` in `runnerRelease.ts`).
 
 ### Projects on a machine
