@@ -10,7 +10,7 @@ const SKILL_MAX_BYTES = 200_000;
 
 /**
  * A skill's instructions, without its front matter. It goes into the prompt, so an agent needn't read a file outside its folder (one with no tools can't). Only a
- * `SKILL.md` is read (the setting names a path, and the file's text goes to a model and into a stored digest).
+ * `SKILL.md` is read (the setting names a path, and the file's text goes to a model).
  */
 export function readSkillBody(path: string): string {
   if (basename(path).toLowerCase() !== "skill.md") throw new Error(`${path} isn't a SKILL.md`);

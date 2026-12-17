@@ -5,7 +5,6 @@ import {
   type SailConfig,
   type SailEngineSettings,
 } from "./sail.ts";
-import { SAIL_DIGEST } from "./digest.ts";
 import { describeCustomTrigger, type CustomDefinition } from "./customAutomations.ts";
 import { SAIL_MERGE_EPIC_PRS } from "./delivery.ts";
 import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, resolvePrReviewers } from "./prReview.ts";
@@ -64,7 +63,8 @@ function customSentence(custom: CustomDefinition): string {
 /**
  * What an automation does, given its effective config (defaults and every scope's keys). A custom automation is described from its trigger and action; anything unknown falls back to
  * its description.
- * `zone` is the board's, for a reader in another one: it is named behind the digest's time, which the board itself keeps.
+ * `zone` is the board's, for a reader in another one: it is named behind Improve automations' time, which the board
+ * itself keeps.
  * A cloud board's schedules go by its own clock too, wherever they run (ADR 0044).
  */
 export function automationSentence(
@@ -79,7 +79,7 @@ export function automationSentence(
     case SAIL_ORCHESTRATE:
       return `Every ${plural(num(config, "everyMinutes", 30), "minute")}, if a project has work in flight, an agent looks it over: nudges or restarts stalled threads, retries failed runs, lists what's ready to merge and flags what needs you.`;
     case SAIL_IMPROVE:
-      return `Every ${WEEKDAY_NAMES[Number(str(config, "weekday", "1"))] ?? "Monday"} at ${str(config, "time", "07:00")}, an agent reads the last ${plural(num(config, "lookBackDays", 7), "day")} of runs, failures and review rounds and suggests up to ${plural(num(config, "maxSuggestions", 3), "change")} to the prompts and skills agents run with. Nothing changes until you accept it in Settings → Suggestions.`;
+      return `Every ${WEEKDAY_NAMES[Number(str(config, "weekday", "1"))] ?? "Monday"} at ${str(config, "time", "07:00")}${options.zone ? ` (${options.zone})` : ""}, an agent reads the last ${plural(num(config, "lookBackDays", 7), "day")} of runs, failures and review rounds and suggests up to ${plural(num(config, "maxSuggestions", 3), "change")} to the prompts and skills agents run with. Nothing changes until you accept it in Settings → Suggestions.`;
     case SAIL_REVIEW_PRS: {
       const rounds = `, up to ${plural(num(config, "rounds", 3), "round")} per PR`;
       const drafts = config.reviewDrafts === true ? " (drafts too)" : "";
@@ -109,11 +109,6 @@ export function automationSentence(
       return "Make a task from a template whenever a recurring rule, in any project, comes due.";
     case AUTO_ARCHIVE:
       return `Archive tasks that have been in Done for ${plural(num(config, "days", 14), "day")}, and finished epics with their tasks.`;
-    case SAIL_DIGEST: {
-      const days = config.weekdaysOnly === true ? "Every weekday" : "Every day";
-      const what = config.mode === "summarised" ? "an agent's summary" : "a plain list";
-      return `${days} at ${str(config, "time", "09:00")}${options.zone ? ` (${options.zone})` : ""}, write ${what} of what changed on the board.`;
-    }
     default:
       return automation.description;
   }

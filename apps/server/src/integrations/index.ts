@@ -33,7 +33,6 @@ import {
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
 import { ensureEpicBranch } from "../sail/epicBranch.ts";
-import { createDigestGenerator } from "../sail/digest.ts";
 import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/runner.ts";
 import type { Automation, Runner } from "../sail/types.ts";
@@ -805,11 +804,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const digests = createDigestGenerator({
-    services: deps.services,
-    runner,
-    ...(overrides.now ? { now: overrides.now } : {}),
-  });
   const worktrees = createWorktreeCleanup({
     services: deps.services,
     ...(overrides.sailGit ? { runGit: overrides.sailGit } : {}),
@@ -1426,8 +1420,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       await sail.pass();
       await sail.idle();
     },
-    generateDigest: () => digests.generate(),
-    digestsIdle: () => digests.idle(),
     bringImage,
     backupStatus: () => backup.status(),
     runBackup: () => backup.run(),

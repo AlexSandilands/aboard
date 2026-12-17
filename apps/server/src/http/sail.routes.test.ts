@@ -5,8 +5,6 @@ import {
   SAIL_MERGE_EPIC_PRS,
   type SailEngineSettings,
   type SailModeRow,
-  type Digest,
-  type DigestList,
   type SailOverview,
   type SailRun,
   type SailScopeEntry,
@@ -628,71 +626,24 @@ describe("Sail REST routes", () => {
   });
 });
 
-describe("Digest REST routes", () => {
+describe("A scheduled automation's settings over REST", () => {
   const put = (h: Awaited<ReturnType<typeof asOwnerBrowser>>, config: Record<string, unknown>) =>
-    h.request("/api/sail/board/digest", {
+    h.request("/api/sail/board/improve_automations", {
       method: "PUT",
-      json: { mode: "on", config },
+      json: { mode: "off", config },
     });
-
-  it("makes a plain digest on request, lists it unread newest first, and marks it read", async () => {
-    const h = await asOwnerBrowser(createTestHarness());
-    const project = h.services.projects.create({
-      title: "P",
-      repository: "github.com/acme/p",
-    });
-    h.services.tasks.create({
-      projectId: project.id,
-      title: "T",
-      plan: { phases: [{ title: "a", steps: [{ title: "b" }] }] },
-    });
-    expect(await (await h.request("/api/sail/digests")).json()).toEqual({
-      items: [],
-      unread: 0,
-    });
-
-    const made = await h.request("/api/sail/digests", { method: "POST" });
-    expect(made.status).toBe(201);
-    const { digest } = (await made.json()) as { digest: Digest };
-    expect(digest).toMatchObject({
-      mode: "plain",
-      trigger: "manual",
-      readAt: null,
-    });
-    expect(digest.bodyMd).toContain("# Digest:");
-
-    const list = (await (await h.request("/api/sail/digests")).json()) as DigestList;
-    expect(list).toMatchObject({ items: [{ id: digest.id }], unread: 1 });
-    const read = await h.request(`/api/sail/digests/${digest.id}/read`, {
-      method: "POST",
-    });
-    expect(((await read.json()) as Digest).readAt).not.toBeNull();
-    expect(((await (await h.request("/api/sail/digests")).json()) as DigestList).unread).toBe(0);
-    expect((await h.request("/api/sail/digests/nope/read", { method: "POST" })).status).toBe(404);
-  });
 
   it("describes the settings, and refuses a time or skill that isn't one", async () => {
     const h = await asOwnerBrowser(createTestHarness());
     const overview = (await (await h.request("/api/sail")).json()) as SailOverview;
-    const entry = overview.automations.find((a) => a.key === "digest")!;
-    expect(entry).toMatchObject({
-      needsAgent: false,
-      epicScope: false,
-      defaults: { mode: "plain", time: "09:00", weekdaysOnly: false },
-    });
-    expect(entry.fields.map((f) => f.kind)).toEqual([
-      "select",
-      "time",
-      "boolean",
-      "skill",
-      "number",
-      "number",
-      "model",
-    ]);
+    const entry = overview.automations.find((a) => a.key === "improve_automations")!;
+    expect(entry).toMatchObject({ needsAgent: true, defaults: { time: "07:00" } });
+    expect(entry.fields.map((f) => f.kind)).toContain("time");
+    expect(entry.fields.map((f) => f.kind)).toContain("skill");
 
     expect((await put(h, { time: "9am" })).status).toBe(400);
-    expect((await put(h, { mode: "chatty" })).status).toBe(400);
+    expect((await put(h, { weekday: "8" })).status).toBe(400);
     expect((await put(h, { skill: { source: "global" } })).status).toBe(400);
-    expect((await put(h, { time: "07:30", weekdaysOnly: true })).status).toBe(200);
+    expect((await put(h, { time: "07:30", weekday: "3" })).status).toBe(200);
   });
 });

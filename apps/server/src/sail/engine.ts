@@ -27,7 +27,7 @@ export const SAIL_TICK_MS = 60_000;
 const DEFAULT_BOARD_URL = "http://127.0.0.1:5317";
 /** Board events come in bursts (a move publishes several); one pass after the burst is enough. */
 export const SAIL_DEBOUNCE_MS = 1_000;
-/** Background actions that aren't agents (shell commands, digests) going at once; the rest wait for a later pass. */
+/** Background actions that aren't agents (shell commands, scripts) going at once; the rest wait for a later pass. */
 export const SAIL_BACKGROUND_MAX = 4;
 /** How long a run deferred for a rate limit waits when the host didn't say when the limit resets. */
 export const RATE_LIMIT_FALLBACK_MS = 10 * 60_000;
@@ -412,7 +412,7 @@ export function createSailEngine(deps: {
       const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo, ranOn }));
       if (!run) continue;
       const done = launch(automation, run, candidate, config);
-      // Quick board changes run one after another; agent runs and slow actions (shell commands, digests) go on in
+      // Quick board changes run one after another; agent runs and slow actions (shell commands, scripts) go on in
       // the background.
       if (!automation.needsAgent && !automation.background) await done;
     }

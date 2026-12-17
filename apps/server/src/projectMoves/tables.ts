@@ -77,7 +77,6 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   passkey_setup_codes: "stays",
   secrets: "stays",
   image_copies: "stays",
-  sail_digests: "stays",
   sail_drafts: "stays",
   suggestions: "stays",
   social_posts: "stays",

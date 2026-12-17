@@ -7,7 +7,6 @@ import { createDevicesRepo } from "./devices.ts";
 import { createSailAutoPausesRepo } from "./sailAutoPauses.ts";
 import { createSailCustomRepo } from "./sailCustom.ts";
 import { createSailDraftsRepo } from "./sailDrafts.ts";
-import { createSailDigestsRepo } from "./sailDigests.ts";
 import { createSailRecurringRepo } from "./sailRecurring.ts";
 import { createSailRunsRepo } from "./sailRuns.ts";
 import { createSailSettingsRepo } from "./sailSettings.ts";
@@ -74,7 +73,6 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     sailRuns: createSailRunsRepo(sql),
     sailRecurring: createSailRecurringRepo(sql),
     sailCustom: createSailCustomRepo(sql),
-    sailDigests: createSailDigestsRepo(sql),
     sailDrafts: createSailDraftsRepo(sql),
     sailAutoPauses: createSailAutoPausesRepo(sql),
     sailWork: createSailWorkRepo(sql),

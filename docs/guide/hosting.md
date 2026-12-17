@@ -292,7 +292,7 @@ Once the server is up, point the desktop app at it. The app shows one Cortex, an
 ### Its time zone
 
 The first time you open the board, it takes your browser's time zone and says so once. Your automations' schedules,
-Orchestrate's checks, digests, recurring tasks, muted pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Board → Time zone**.
+Orchestrate's checks, recurring tasks, muted pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Board → Time zone**.
 
 - It stays the same when you travel. Times then show with the zone's name, such as "Mondays at 09:00 (Europe/London)",
   and the setting offers the zone your browser is in, with **Use it**.

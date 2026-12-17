@@ -847,7 +847,7 @@ export function createSailService(
   /**
    * The Needs you list: failed runs whose flag still stands on their task (one per task, the latest), drafts waiting
    * for review, then automations that can't run as set up. Only a run on a task is flagged (and can be dismissed), so
-   * a task-less failure (a digest's) shows on its automation's row instead.
+   * a task-less failure (a scheduled agent's) shows on its automation's row instead.
    */
   const needsYou = (described: readonly SailAutomation[]): SailNeed[] => {
     const seen = new Set<string>();

@@ -1,10 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SAIL_DIGEST, SAIL_RECURRING, localTimeZone, type RecurringSchedule } from "@repo/contracts";
+import { SAIL_RECURRING, localTimeZone, type RecurringSchedule } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createContext } from "../context.ts";
-import { digest } from "../sail/automations/digest.ts";
 import { recurring } from "../sail/automations/recurring.ts";
 import { createSailEngine, type SailEngine } from "../sail/engine.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -36,11 +35,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** A cloud server in London at noon there on the 11th, with a rule and the digest due every day at 9:00. */
+/** A cloud server in London at noon there on the 11th, with a rule due every day at 9:00. */
 function setup() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(utc(11, 11));
-  const h = createTestHarness({ role: "cortex", integrations: { automations: [recurring, digest] } });
+  const h = createTestHarness({ role: "cortex", integrations: { automations: [recurring] } });
   const s = h.services;
   s.settings.update({ timeZone: LONDON });
   const engine = createSailEngine({
@@ -54,7 +53,6 @@ function setup() {
   const project = s.projects.create({ title: "Alpha", repository: "github.com/o/alpha" });
   const template = s.templates.create({ name: "Bump", titlePattern: "Bump {{date}}" });
   const rule = s.recurring.create(project.id, { name: "Daily bump", templateId: template.id, schedule: daily });
-  s.sail.setScope("board", null, SAIL_DIGEST, { mode: "on", config: { time: "09:00", weekdaysOnly: false } });
   const pass = async (when: Date) => {
     vi.setSystemTime(when);
     await engine.pass();
@@ -64,7 +62,7 @@ function setup() {
     const tasks = s.tasks.summaries({ projectId: project.id, includeArchived: true });
     // Put away, so that the next slot isn't skipped for an open task.
     for (const t of tasks) if (t.archivedAt === null) s.tasks.update(t.id, { archived: true }, "user");
-    return { tasks: tasks.length, digests: s.digests.list().items.length };
+    return { tasks: tasks.length };
   };
   const due = () => s.recurring.list(project.id)[0]!.nextDueAt;
   const moveTo = (zone: string, when: Date) => {
@@ -142,16 +140,16 @@ describe("schedules after the time zone changed", () => {
   it("doesn't repeat what already ran when the clock goes back", async () => {
     const { pass, made, due, moveTo } = setup();
     await pass(utc(12, 8));
-    expect(made()).toEqual({ tasks: 1, digests: 1 });
+    expect(made()).toEqual({ tasks: 1 });
 
     // 10:00 in London is 5:00 in New York, so 9:00 comes round again.
     moveTo(NEW_YORK, utc(12, 9));
     expect(due()).toBe(utc(13, 13).toISOString());
     await pass(utc(12, 13));
     await pass(utc(13, 12, 59));
-    expect(made()).toEqual({ tasks: 1, digests: 1 });
+    expect(made()).toEqual({ tasks: 1 });
     await pass(utc(13, 13));
-    expect(made()).toEqual({ tasks: 2, digests: 2 });
+    expect(made()).toEqual({ tasks: 2 });
   });
 
   it("knows what already ran after the rule's marker moved past it", async () => {
@@ -163,7 +161,7 @@ describe("schedules after the time zone changed", () => {
     moveTo(NEW_YORK, utc(12, 9));
     expect(due()).toBe(utc(13, 13).toISOString());
     await pass(utc(12, 14));
-    expect(made()).toEqual({ tasks: 1, digests: 1 });
+    expect(made()).toEqual({ tasks: 1 });
   });
 
   it("runs what hadn't run yet at its hour on the clock that went back", async () => {
@@ -185,13 +183,13 @@ describe("schedules after the time zone changed", () => {
     expect(due()).toBe(utc(13, 3, 30).toISOString());
     await pass(utc(12, 7, 1));
     await pass(utc(12, 8));
-    expect(made()).toEqual({ tasks: 0, digests: 0 });
+    expect(made()).toEqual({ tasks: 0 });
     await pass(utc(13, 3, 30));
-    expect(made()).toEqual({ tasks: 1, digests: 1 });
+    expect(made()).toEqual({ tasks: 1 });
   });
 
   it("leaves them alone when the new name is the same zone", async () => {
-    const { s, pass, moveTo, due } = setup();
+    const { s, pass, made, moveTo, due } = setup();
     moveTo("Asia/Calcutta", utc(12, 12));
     const changedAt = s.settings.timeZoneChangedAt();
     const before = due();
@@ -201,7 +199,7 @@ describe("schedules after the time zone changed", () => {
     expect(s.settings.timeZoneChangedAt()).toBe(changedAt);
     expect(due()).toBe(before);
     await pass(utc(13, 3, 32));
-    expect(s.digests.list().items).toHaveLength(1);
+    expect(made()).toEqual({ tasks: 1 });
   });
 
   it("keeps the hour over summer time", async () => {
@@ -210,9 +208,9 @@ describe("schedules after the time zone changed", () => {
     await pass(utc(24, 8));
     expect(due()).toBe(utc(25, 9).toISOString());
     await pass(utc(25, 8, 59));
-    expect(made()).toEqual({ tasks: 1, digests: 1 });
+    expect(made()).toEqual({ tasks: 1 });
     await pass(utc(25, 9));
-    expect(made()).toEqual({ tasks: 2, digests: 2 });
+    expect(made()).toEqual({ tasks: 2 });
   });
 });
 

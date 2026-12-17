@@ -485,8 +485,7 @@ stays plain for any other language.
 ### Sail on the board
 
 Four things on the board show Sail, all from `BoardSnapshot.sail` (pause and the runs in flight,
-kept live by `sail.changed`) and none of them shown while the catalogue has no automations. A fifth, the
-[digest button](#digest-of-what-changed), is always there:
+kept live by `sail.changed`) and none of them shown while the catalogue has no automations:
 
 - **The lane's Sail pill**, after the lane's other header buttons (`SailPill`). Off (no automation
   is on for the project) is dim; on and idle is a calm ring; paused is warning-coloured with a pause icon; while
@@ -532,7 +531,7 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
   in the epic panel's top bar. It has the pill's four states and the same sweep (it wears `.sail-pill`, so
   reduced motion is respected), animates while a run on one of the epic's tasks is going (`epicId` on the active
   run; what it does is in the tooltip), and opens the same popover (`ScopePopover`) for the epic, whose rows switch the epic against its project (a row's
-  line is the widget's sentence, so "epic #5 Off" shows when it is). The epic's delivery control is a card of its own below the automations. Automations with `epicScope: false` (Digest) aren't listed and don't count. Off means nothing is on for the epic's
+  line is the widget's sentence, so "epic #5 Off" shows when it is). The epic's delivery control is a card of its own below the automations. Automations with `epicScope: false` (Recurring tasks) aren't listed and don't count. Off means nothing is on for the epic's
   tasks, whether the epic or its project says so. It isn't shown for an archived epic.
 - **The header's pause button** (`PauseSailButton`): Pause Sail, which turns into a labelled "Sail paused ·
   Resume" while set.
@@ -573,27 +572,6 @@ the tooltips and screen-reader labels of the pill, the epic button and the card 
   header leaves out its per-column counts and the project's name gives way first.
 - An activity stays on the pill for at least 2 seconds (`nextHeld`, `useHeldActivity`), and the pill stays lit that long,
   so a quick merge or archive can be read. The popover's list and the epic button aren't held.
-
-### Digest of what changed
-
-The digest (what it makes is in [sail.md](sail.md#automations)) has a button in the header, between the
-pause button and the notifications bell (`DigestButton`). It is always shown, since "Generate now" works with the
-automation off. A dot marks unread digests (with screen-reader text "Digest of what changed, N unread"), and the
-icon becomes a spinner while a run of the `digest` automation is active; it stays clickable then, so older digests
-can still be read. It opens the panel (`DigestDialog`, opened by `digestOpen` in `useDialogs`):
-
-- The newest digest: its period in local time (the board's [time zone](cortex.md#time-zone), named when the browser is in
-  another), a badge for Plain or Summarised, whether it was made on the schedule
-  or on request, the cost when there is one, and the `note` (why a summary came out plain) as a muted line. The
-  body is Markdown through the app's shared `Markdown` component with `taskLinks`: a `#N` that is a task on the
-  board becomes a link that closes the panel and opens the task (`taskRefs.logic.ts`, a remark plugin that skips
-  code and existing links; an archived task isn't on the snapshot, so its number stays text).
-- Older and Newer buttons and a select (the last 30, unread ones marked) in the footer. Opening the panel marks the
-  digest on screen read, and browsing to another marks that one; only the one being looked at is marked.
-- **Generate now** makes a digest; it is disabled while an agent is writing one, which shows as an info alert. A 409
-  shows a toast. The command palette's **Sail: digest now** opens the panel and generates.
-
-The list is a query (`useDigests`, `state/digests.ts`) refetched on every `sail.changed` and on reconnect.
 
 ### Dependency lines
 
@@ -908,7 +886,7 @@ Code's keybindings: a command, a key and a `when`, and when several match a key 
   loosest); empty means always. The flags (`KEYBINDING_CONTEXT_KEYS`) are `editableFocus`, `popupFocus`,
   `overlayOpen`, `paletteOpen`, `dialogOpen`, `settingsOpen`, `panelOpen`, `cardFocus` (a board card has focus) and
   `canGoBack`; `AppShell` builds them per
-  key event (`overlayOpen` is the palette or the digest, as it always was; `dialogOpen` is any app dialog, via
+  key event (`overlayOpen` is the palette; `dialogOpen` is any app dialog, via
   `anyDialogOpen`). The Settings and Stats windows are dialogs in the DOM but not for these flags: `popupFocus`
   (`isInsidePopup`) skips `[data-app-modal]`, and `dialogOpen` only counts the app dialogs, so the pages inside take
   shortcuts as a page does. `settingsOpen` is the Settings window, `panelOpen` is the task panel on the board (false
@@ -1001,7 +979,6 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/sail/sail.logic.ts` | Pill state, Inherit labels, config and limit parsing, run labels (tested) |
 | `apps/web/src/components/sail/activity.logic.ts` | What Sail is doing in words, the main activity, its minimum time on the pill (tested) |
 | `apps/web/src/components/sail/SailPill.tsx`, `SailEpicButton.tsx`, `ScopePopover.tsx`, `WorkingOnNow.tsx`, `PauseSailButton.tsx`, `SailBadge.tsx`, `SailSection.tsx` | The lane pill, the epic button, their shared popover, header pause, card badge, panel section |
-| `apps/web/src/components/digest/` (`digest.logic.ts` is tested), `state/digests.ts` | The header button, the panel and the digest queries |
 | `apps/web/src/components/markdown/taskRefs.logic.ts` | Linking `#N` task numbers in rendered Markdown (tested) |
 | `apps/web/src/components/task/sections.logic.ts`       | Section ids, defaults, summaries, layout validation (tested)      |
 | `apps/web/src/components/task/links.logic.ts`, `LinksSection.tsx`, `SessionsSection.tsx` | Which links are sessions, the two sections' rows, folding and "Show N more" (`groupLinks` and `previewRows` are tested) |

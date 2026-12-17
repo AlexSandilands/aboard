@@ -237,7 +237,6 @@ ORM.
 | `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
 | `sail_custom` | Custom automations: name, trigger, filters, action and when it was armed ([sail](features/sail.md#custom-automations)) |
 | `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, runner details, cost, error, needs attention             |
-| `sail_digests` | Digests of what changed: period, mode, Markdown body, cost, read state. The newest 30; not backed up ([sail](features/sail.md)) |
 | `suggestions`     | Agents' suggested changes to prompts and skills: target, base text and hash, proposed text, rationale, evidence, status ([suggestions](features/suggestions.md)) |
 | `notifications`   | The attention inbox: kind, task, title, body, dedupe key, read state. Pruned after 30 days, not backed up ([notifications](features/notifications.md)) |
 | `social_posts`    | The agents' social network: handle, kind, body, reply, private task and session refs. Pruned after 90 days, not backed up ([social](features/social.md)) |

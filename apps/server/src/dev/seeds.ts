@@ -1555,7 +1555,7 @@ const huge: Scenario = (s) => {
 const sail: Scenario = (s, opts) => {
   showcase(s, opts);
   s.sail.updateEngine({ dailySpendCapUsd: 5, quietHours: { enabled: true } });
-  for (const key of ["start_planned", "review_prs", "fix_prs", "digest"]) {
+  for (const key of ["start_planned", "review_prs", "fix_prs"]) {
     s.sail.setScope("board", null, key, { mode: "preview" });
   }
   s.sail.setScope("board", null, "auto_archive", { mode: "on" });

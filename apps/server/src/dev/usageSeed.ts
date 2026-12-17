@@ -239,7 +239,7 @@ export function seedUsage(s: Services, db: Db, opts: { cwd?: string | undefined 
     }
   }
   // Sail's own runs with no session kept, for the overhead tile and the by-automation bars.
-  const purposes = ["review_prs", "fix_prs", "review", "improve", "digest"];
+  const purposes = ["review_prs", "fix_prs", "review", "improve", "orchestrate"];
   for (let i = 0; i < 30; i++) {
     const purpose = purposes[Math.floor(next() * purposes.length)]!;
     rows.push(

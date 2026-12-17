@@ -445,7 +445,7 @@ function ModelRows({
           <SettingsRow
             title="Preferred provider"
             description="Tried first by Sail and the reviewer; else the first that can."
-            info="A headless run (a Sail task, the board reviewer, PR review, the digest) needs a CLI. It runs on this one when it can do what the run needs, else on the first provider in your list that can."
+            info="A headless run (a Sail task, the board reviewer, PR review, Ask) needs a CLI. It runs on this one when it can do what the run needs, else on the first provider in your list that can."
             control={
               <Select
                 items={choices.map((harness) => ({ value: harness, label: PROVIDERS[harness].label }))}

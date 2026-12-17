@@ -21,7 +21,7 @@ import type { Automation, Candidate } from "./types.ts";
 
 /**
  * The built-in automations a runner's engine loads: it holds no tasks, so of these it acts only on other people's PRs
- * a cloud server gave it (`reviewsOthersIn`). The rest are about the board (its lanes, digests, recurring tasks,
+ * a cloud server gave it (`reviewsOthersIn`). The rest are about the board (its lanes, recurring tasks,
  * Orchestrate's look over a project) and stay there.
  */
 export const RUNNER_AUTOMATIONS: ReadonlySet<string> = new Set([

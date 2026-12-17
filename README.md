@@ -144,7 +144,6 @@ working directory, so there's nothing to set up per repo.
 | [Settings](docs/guide/settings.md)                          | The settings page: its groups, sections and shortcuts                  |
 | [Templates](docs/guide/templates.md)                        | Bug, Spike, Feature and your own starting points for new tasks         |
 | [Recurring tasks](docs/guide/recurring-tasks.md)            | Tasks made from a template on a schedule                               |
-| [Digest of what changed](docs/guide/digest.md)              | A daily summary of the board, plain or written by an agent             |
 | [Custom automations](docs/guide/custom-automations.md)      | Your own Sail triggers and actions: an agent or a command              |
 | [Importing issues](docs/guide/importing-issues.md)          | Create a task from a ticket, GitHub issue or milestone URL             |
 | [Connecting agents](docs/guide/connect-agents.md)           | MCP setup for Claude Code, Codex, VS Code and Antigravity              |

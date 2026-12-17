@@ -51,7 +51,7 @@ export interface RunUsageRecord {
   sessionId: string | null;
   runId: string;
   taskId: string | null;
-  /** What it was for: an automation id or one of the board's own runs (review, import, ask, digest). */
+  /** What it was for: an automation id or one of the board's own runs (review, import, ask). */
   purpose: string;
   /** The model it ran on, for output that doesn't name one (Codex). */
   model: string | null;

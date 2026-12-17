@@ -399,4 +399,4 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/state/queries.ts` (`useStats`) | The query |
 | `apps/server/src/dev/seeds.ts` (`stats`) | The sandbox seed with twelve weeks of history; `usageSeed.ts` (`ageLinks`) dates its sessions into phases for the model comparison |
 
-The Sail series read `sail_runs`, which the user can delete by hand ([run history](sail.md#run-history)), so deleted runs drop out of past weeks. Digests and `board_logbook` read runs the same way.
+The Sail series read `sail_runs`, which the user can delete by hand ([run history](sail.md#run-history)), so deleted runs drop out of past weeks. `board_logbook` reads runs the same way.

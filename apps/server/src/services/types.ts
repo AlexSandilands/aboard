@@ -61,7 +61,6 @@ import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { AutomationRequestsService } from "./automationRequests.ts";
 import type { RecurringService } from "./recurring.ts";
 import type { LogbookService } from "./logbook.ts";
-import type { DigestsService } from "./digests.ts";
 import type { StatsService } from "./stats.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
@@ -114,7 +113,6 @@ export interface Services {
   recurring: RecurringService;
   customAutomations: CustomAutomationsService;
   automationRequests: AutomationRequestsService;
-  digests: DigestsService;
   logbook: LogbookService;
   stats: StatsService;
   notifications: NotificationsService;
