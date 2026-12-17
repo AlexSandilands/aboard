@@ -6,7 +6,6 @@ import {
   defaultHandoffMode,
   HANDOFF_MODES,
   handoffModeError,
-  agentAtWorkOn,
   implementingThread,
   T3_RUNTIME_MODES,
   type HandoffMode,
@@ -20,6 +19,7 @@ import {
   agentsMayStart,
   epicBranchOf,
   run,
+  startRefusal,
   taskField,
   textResult,
   type ToolRegistrar,
@@ -132,34 +132,8 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         const problem = handoffModeError(task, mode);
         if (problem) throw new AppError("VALIDATION", problem);
         assertLet(fallback(ref));
-        services.approvals.assertApproved(task.id);
-        // Like Start planned: a task waiting on unfinished blockers would build on work that isn't there yet.
-        if (task.blocked && mode === "work") {
-          const by = task.blockedBy
-            .filter((b) => b.status !== "done")
-            .map((b) => taskLabel(b))
-            .join(", ");
-          throw new AppError(
-            "CONFLICT",
-            `${taskLabel(task)} is blocked by ${by}, which aren't Done yet. Start it once they are.`,
-          );
-        }
-        // A follow-up only asks about finished work, so it may run beside the agent that did it.
-        const busy = mode === "followup" ? null : agentAtWorkOn(task);
-        if (busy) {
-          const state = busy.snapshot
-            ? busy.kind === "t3_thread"
-              ? `${busy.snapshot.title} (${busy.snapshot.status})`
-              : `a ${AGENT_HARNESSES[busy.ref.harness].label} session (${busy.snapshot.status})`
-            : "just started";
-          throw new AppError(
-            "CONFLICT",
-            `${taskLabel(task)} already has an agent at work on it: ${state}. ` +
-              (busy.kind === "t3_thread"
-                ? `Send it a message with message_task_thread(${ref}, ...) instead.`
-                : `Leave it an add_note on the task instead, which it reads on its next get_task.`),
-          );
-        }
+        const refused = startRefusal(services, task, mode);
+        if (refused) throw new AppError(refused.code, refused.message);
         let started: TaskLaunched;
         try {
           started = await ctx.integrations.launchTask(
@@ -226,7 +200,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         "nudge a stalled thread or redirect a task started with start_task_thread. Never goes to a thread the user " +
         "opened on the finished task to ask about it; with no other thread it is refused, so start_task_thread " +
         "instead. Only for T3 threads; for a session the user started, add_note on the task instead, which it reads " +
-        "on its next get_task.",
+        "on its next get_task. Refused until the user turns on Let agents start threads (Settings).",
       inputSchema: {
         task: taskField,
         text: z.string().trim().min(1).describe("The message, written to the agent working on the task."),

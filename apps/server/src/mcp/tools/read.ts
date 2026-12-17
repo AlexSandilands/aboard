@@ -46,6 +46,7 @@ import {
   safeProject,
   NOT_LET,
   agentsMayStart,
+  startRefusal,
   epicDeliveryHint,
   taskField,
   textResult,
@@ -119,6 +120,11 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
       into.set(name, [...(into.get(name) ?? []), label]);
     for (const task of open) {
       const label = taskLabel(task);
+      const before = startRefusal(services, task, defaultHandoffMode(task));
+      if (before) {
+        refused.push(`${label}: ${before.message.replace(/[.\s]+$/, "")}`);
+        continue;
+      }
       const thread = where(task.id, "t3");
       if ("machine" in thread) {
         add(t3, thread.machine?.name ?? "this machine", label);

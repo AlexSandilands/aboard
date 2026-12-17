@@ -9,7 +9,6 @@ import {
 import { startOfDay } from "../../sail/limits.ts";
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
-import type { RunGit } from "../backup.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 
@@ -44,7 +43,6 @@ export function createSailSync(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "request" | "can" | "list">;
   bus: EventBus;
-  runGit: RunGit;
   log?: Logger;
 }): SailSync {
   const log = deps.log ?? console;
@@ -61,10 +59,7 @@ export function createSailSync(deps: {
   let timer: NodeJS.Timeout | null = null;
   let unsubscribe: (() => void) | null = null;
 
-  /**
-   * The projects a pinned automation runs in, as the machine clones them: by repository, or a folder on that very
-   * machine (cortex.md#projects-by-machine-and-folder).
-   */
+  /** What a machine's Sail runs on, with a revision so an unchanged config isn't sent again. */
   const configFor = async (machineId: string): Promise<MachineSailConfig> => {
     const body = services().sail.machineConfig(machineId, {
       projectWork: deps.fleet.can(machineId, "projectWork") === true,

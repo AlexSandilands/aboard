@@ -1000,7 +1000,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     fleet,
     bus: deps.bus,
-    runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const workInFlight = () => deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run");

@@ -3,6 +3,10 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   SAIL_START_PLANNED,
+  AGENT_HARNESSES,
+  agentAtWorkOn,
+  type HandoffMode,
+  taskLabel,
   deliveryHintApplies,
   DueDate,
   activeProviderIds,
@@ -586,6 +590,51 @@ export const NOT_LET =
 /** Whether this caller may start or message a task's agent (start_task_thread, message_task_thread). */
 export const agentsMayStart = (tc: Pick<ToolContext, "services" | "fromRun">): boolean =>
   Boolean(tc.fromRun) || tc.services.settings.get().agentT3Threads;
+
+/**
+ * Why start_task_thread refuses a task in this mode before looking for a machine, or null: it isn't approved, it waits
+ * on blockers, or an agent is at work on it. epic_overview asks the same, so it never offers a start the tool refuses.
+ */
+export function startRefusal(
+  services: Services,
+  task: TaskSummary,
+  mode: HandoffMode,
+): { code: "NEEDS_APPROVAL" | "CONFLICT"; message: string } | null {
+  try {
+    services.approvals.assertApproved(task.id);
+  } catch (error) {
+    if (error instanceof AppError) return { code: "NEEDS_APPROVAL", message: error.message };
+    throw error;
+  }
+  // Like Start planned: a task waiting on unfinished blockers would build on work that isn't there yet.
+  if (task.blocked && mode === "work") {
+    const by = task.blockedBy
+      .filter((b) => b.status !== "done")
+      .map((b) => taskLabel(b))
+      .join(", ");
+    return {
+      code: "CONFLICT",
+      message: `${taskLabel(task)} is blocked by ${by}, which aren't Done yet. Start it once they are.`,
+    };
+  }
+  // A follow-up only asks about finished work, so it may run beside the agent that did it.
+  const busy = mode === "followup" ? null : agentAtWorkOn(task);
+  if (!busy) return null;
+  const state = busy.snapshot
+    ? busy.kind === "t3_thread"
+      ? `${busy.snapshot.title} (${busy.snapshot.status})`
+      : `a ${AGENT_HARNESSES[busy.ref.harness].label} session (${busy.snapshot.status})`
+    : "just started";
+  const ref = `"${taskLabel(task)}"`;
+  return {
+    code: "CONFLICT",
+    message:
+      `${taskLabel(task)} already has an agent at work on it: ${state}. ` +
+      (busy.kind === "t3_thread"
+        ? `Send it a message with message_task_thread(${ref}, ...) instead.`
+        : `Leave it an add_note on the task instead, which it reads on its next get_task.`),
+  };
+}
 
 export function safeProject(services: Services, id: string): Project | undefined {
   try {

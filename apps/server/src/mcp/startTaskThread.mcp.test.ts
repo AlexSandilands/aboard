@@ -149,6 +149,22 @@ describe("start_task_thread on Cortex", () => {
     expect(link?.kind === "agent_session" && link.ref.machine?.name).toBe("engine");
   });
 
+  it("hands a task over to the machine it is set to run on, then starts the thread there", async () => {
+    const { board, machine, project, plan, call, launches } = await setup();
+    const task = asOwner(() => {
+      const made = board.services.tasks.create({ projectId: project.id, title: "Not yet there", plan });
+      board.services.tasks.setRunOn(made.id, machine.id, "user");
+      return made;
+    });
+    expect(board.services.holds.get(task.id)).toBeNull();
+
+    const started = await call("start_task_thread", { task: taskLabel(task) });
+    expect(started.isError).toBe(false);
+    expect(started.text).toContain("on engine");
+    expect(launches()).toHaveLength(1);
+    expect(board.services.holds.get(task.id)?.machineId).toBe(machine.id);
+  });
+
   it("refuses a task on a machine that can't be reached, with the fallback", async () => {
     const { board, project, plan, laptop, call, launches } = await setup();
     const task = asOwner(() => {
@@ -205,6 +221,34 @@ describe("epic_overview on Cortex", () => {
     // And the tool does what the overview says.
     expect((await call("start_task_thread", { task: taskLabel(held) })).isError).toBe(false);
     expect((await call("start_task_thread", { task: taskLabel(away) })).isError).toBe(true);
+  });
+
+  it("says a task can't start when start_task_thread would refuse it before looking for a machine", async () => {
+    const { board, project, plan, call } = await setup();
+    const epic = asOwner(() => board.services.tasks.createEpic({ projectId: project.id, title: "Big" }, [], "user"));
+    const first = asOwner(() =>
+      board.services.tasks.create({ projectId: project.id, title: "First", plan, epicId: epic.id }),
+    );
+    await asOwner(() => board.integrations.fleetSync.handOver(first.id, board.services.fleet.list()[0]!.id, "user"));
+    const waiting = asOwner(() =>
+      board.services.tasks.create({
+        projectId: project.id,
+        title: "Waiting",
+        plan,
+        epicId: epic.id,
+        blockedBy: [first.id],
+      }),
+    );
+    // Made by the agent: it waits for the owner's approval.
+    await call("add_to_backlog", { projectId: project.id, title: "Mine" });
+    const mine = board.services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Mine")!;
+    board.services.tasks.update(mine.id, { epicId: epic.id }, "user");
+
+    const overview = await call("epic_overview", { task: taskLabel(epic) });
+    expect(overview.text).toContain(`${taskLabel(waiting)}: ${taskLabel(waiting)} is blocked by ${taskLabel(first)}`);
+    expect(overview.text).toMatch(new RegExp(`${taskLabel(mine)}: [^;]*approv`, "i"));
+    expect((await call("start_task_thread", { task: taskLabel(waiting) })).isError).toBe(true);
+    expect((await call("start_task_thread", { task: taskLabel(mine) })).isError).toBe(true);
   });
 
   it("says start_task_thread isn't available until the user lets agents start threads", async () => {
