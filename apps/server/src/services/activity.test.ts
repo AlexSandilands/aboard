@@ -99,6 +99,49 @@ describe("activity reports on the board", () => {
     expect(s.activity.readArgs(engine.id, project.id).since).toBe("2026-12-17T11:00:00.000Z");
   });
 
+  it("stores the usage of a session linked with capitals, which the machine reports lowercased", () => {
+    const { s, project, engine, task, on, repos } = setup();
+    const link = s.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: S1, cwd: "/w/app", machine: on(engine) } },
+      "t",
+    );
+    // A link written before ids were lowercased as they are linked, as a restore or an import brings one back.
+    const linked = S1.toUpperCase();
+    const row = repos.links.row(link.id)!;
+    repos.links.setRef(link.id, JSON.stringify({ ...JSON.parse(row.ref_json!), sessionId: linked }));
+    const asked = s.activity.readArgs(engine.id, project.id);
+    expect(asked.sessions).toMatchObject([{ sessionId: linked }]);
+    // The runner keys what it read by the lowercased id, as it stores its rows (usage.ts).
+    const report: ActivityReport = {
+      commits: [],
+      readTo: "2026-12-17T10:00:00.000Z",
+      usage: [
+        {
+          taskId: task.id,
+          harness: "claude-code",
+          sessionId: S1,
+          behind: [],
+          rows: [
+            {
+              harness: "claude-code",
+              sessionId: S1,
+              sourceFile: `${S1}.jsonl`,
+              day: "2026-12-17",
+              model: "claude-opus-5-5",
+              source: "transcript",
+              purpose: null,
+              tokens: { ...EMPTY_TOKEN_USAGE, input: 10, output: 4 },
+              reportedCostUsd: null,
+            },
+          ],
+        },
+      ],
+    };
+    expect(s.activity.store(engine.id, project.id, report, asked)).toBe(true);
+    expect(s.usage.taskUsage(task.id)!.tokens.output).toBe(4);
+  });
+
   it("names a task's branches, its Sail runs' among them, to the machine", () => {
     const { s, project, engine, task, repos } = setup();
     const at = new Date().toISOString();

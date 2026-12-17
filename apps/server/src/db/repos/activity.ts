@@ -45,17 +45,19 @@ export function createActivityRepo(sql: Sql) {
     },
     /**
      * Which of these sessions the board places on another machine than this one (`machineId`, known by `instanceId` in
-     * links): a task's link to it names another machine or none, or a Sail run on another machine made it.
+     * links): a task's link to it names another machine or none, or a Sail run on another machine made it. Ids compare
+     * ignoring case, and come back lowercased.
      */
     sessionsElsewhere(sessionIds: readonly string[], machineId: string, instanceId: string | null): Set<string> {
       if (sessionIds.length === 0) return new Set();
       const rows = sql.all<{ s: string }>(
-        `SELECT json_extract(ref_json, '$.sessionId') AS s FROM task_links
-         WHERE kind = 'agent_session' AND json_extract(ref_json, '$.sessionId') IN (SELECT value FROM json_each(?))
+        `SELECT lower(json_extract(ref_json, '$.sessionId')) AS s FROM task_links
+         WHERE kind = 'agent_session'
+           AND lower(json_extract(ref_json, '$.sessionId')) IN (SELECT lower(value) FROM json_each(?))
            AND COALESCE(json_extract(ref_json, '$.machine.id'), '') IS NOT ?
          UNION
-         SELECT session_id AS s FROM sail_runs
-         WHERE session_id IN (SELECT value FROM json_each(?))
+         SELECT lower(session_id) AS s FROM sail_runs
+         WHERE lower(session_id) IN (SELECT lower(value) FROM json_each(?))
            AND COALESCE(machine_id, sent_to_id, ran_on_id) IS NOT NULL AND COALESCE(machine_id, sent_to_id, ran_on_id) <> ?`,
         JSON.stringify(sessionIds),
         instanceId ?? "",

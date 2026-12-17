@@ -436,10 +436,13 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
   );
 }
 
-/** The section, for a project with a repository: one a machine sets up, and an agent there can read. */
+/**
+ * The section, for a project whose files a machine has and an agent there can read: one with a repository a machine
+ * sets up, or a folder on a machine (`onMachine`), which the checks and proposals run in as they do in a checkout.
+ */
 export function ProjectChecklistSection({ project }: { project: Project }) {
   const query = useProjectChecklist(project.id);
-  if (!project.repository) return null;
+  if (!project.repository && !project.onMachine) return null;
   return (
     <SettingsSubsection id="project.checks">
       <SettingsSection id="project.checks.settings" title="Checks on each machine">

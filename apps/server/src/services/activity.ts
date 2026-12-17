@@ -48,6 +48,10 @@ const MAX_LINKS = 5000;
 const MAX_SESSION_ID = 200;
 const MAX_CWD = 4096;
 
+/** A session as rows are matched: session ids compare ignoring case (a runner lowercases them). */
+const sessionKey = (harness: string, sessionId: string) => `${harness}:${sessionId.toLowerCase()}`;
+const readKey = (harness: string, sessionId: string, taskId: string) => `${sessionKey(harness, sessionId)}:${taskId}`;
+
 export function createActivityService(core: Core): ActivityService {
   const { repos } = core;
 
@@ -131,9 +135,11 @@ export function createActivityService(core: Core): ActivityService {
 
     store(machineId, projectId, report, asked) {
       const instanceId = repos.fleet.get(machineId)?.instanceId ?? null;
+      // The runner reports a session's id lowercased, as it stores its rows, while a link keeps the id as it was
+      // written: every match here ignores case, or a session linked with capitals would never count.
       const askedReads = new Set([
-        ...asked.sessions.map((x) => `${x.harness}:${x.sessionId}:${x.taskId}`),
-        ...asked.threads.map((x) => `t3:${x.threadId}:${x.taskId}`),
+        ...asked.sessions.map((x) => readKey(x.harness, x.sessionId, x.taskId)),
+        ...asked.threads.map((x) => readKey("t3", x.threadId, x.taskId)),
       ]);
       // A thread's sessions are the machine's word: one the board places elsewhere (linked on another machine, or with
       // none, or another machine's Sail run's) isn't its to replace.
@@ -157,12 +163,13 @@ export function createActivityService(core: Core): ActivityService {
         const byTask = new Map<string, Array<UsageRow & { ofTask: boolean }>>();
         for (const read of report.usage) {
           // Only what was asked about; a task gone since the read was asked for keeps nothing.
-          if (!askedReads.has(`${read.harness}:${read.sessionId}:${read.taskId}`)) continue;
+          if (!askedReads.has(readKey(read.harness, read.sessionId, read.taskId))) continue;
           if (!repos.tasks.getAny(read.taskId)) continue;
-          const sessions = read.harness === "t3" ? read.behind.filter((b) => !elsewhere.has(b.sessionId)) : [];
-          const own = new Set([read, ...sessions].map((x) => `${x.harness}:${x.sessionId}`));
+          const sessions =
+            read.harness === "t3" ? read.behind.filter((b) => !elsewhere.has(b.sessionId.toLowerCase())) : [];
+          const own = new Set([read, ...sessions].map((x) => sessionKey(x.harness, x.sessionId)));
           const rows = read.rows
-            .filter((row) => own.has(`${row.harness}:${row.sessionId}`))
+            .filter((row) => own.has(sessionKey(row.harness, row.sessionId)))
             .map((row) => ({
               ...row,
               // Counted under the task through its link, as a session read here is.
