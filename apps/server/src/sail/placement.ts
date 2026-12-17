@@ -234,13 +234,10 @@ export function cloudPlacement(
  * holds no tasks (ADR 0042), so none of their candidates is its own: the board runs every task's Sail and sends the
  * run here with the task.
  */
-export function runnerPlacement(services: () => Services, instanceId: string): Placement {
-  /**
-   * Whether work without a task is this machine's: what a cloud server gave it (ADR 0032), else what a board at home
-   * pinned to it.
-   */
-  const ownsWork = (automation: Automation, custom: CustomAutomation | null, projectId: string): boolean =>
-    services().runnerSail.ownsWork(automation.key, projectId) ?? custom?.machineId === instanceId;
+export function runnerPlacement(services: () => Services): Placement {
+  /** Whether work without a task is this machine's: what Cortex gave it (ADR 0032). */
+  const ownsWork = (automation: Automation, projectId: string): boolean =>
+    services().runnerSail.ownsWork(automation.key, projectId);
   return {
     runsHere(automation) {
       if (RUNNER_AUTOMATIONS.has(automation.key)) return true;
@@ -248,15 +245,13 @@ export function runnerPlacement(services: () => Services, instanceId: string): P
     },
     looksAt(automation, projectId) {
       const custom = customOf(services(), automation.key);
-      return custom?.trigger.kind !== "schedule" || ownsWork(automation, custom, projectId);
+      return custom?.trigger.kind !== "schedule" || ownsWork(automation, projectId);
     },
-    // A board on a computer reviews them itself; a cloud server gives each project's to one machine.
-    reviewsOthersIn: (projectId) => services().runnerSail.ownsWork(SAIL_REVIEW_PRS, projectId) === true,
+    // Cortex gives each project's to one machine.
+    reviewsOthersIn: (projectId) => services().runnerSail.ownsWork(SAIL_REVIEW_PRS, projectId),
     owns(candidate, automation) {
       if (candidate.taskId) return false;
-      return (
-        candidate.projectId != null && ownsWork(automation, customOf(services(), automation.key), candidate.projectId)
-      );
+      return candidate.projectId != null && ownsWork(automation, candidate.projectId);
     },
   };
 }

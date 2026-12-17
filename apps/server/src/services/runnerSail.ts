@@ -35,10 +35,10 @@ export interface RunnerSailService {
   /** Applies the config last sent again: a project adopted since gets its switches. Nothing when none was sent. */
   reapply(): void;
   /**
-   * Whether an automation's work without a task in one of this runner's projects is this machine's, by the list a
-   * cloud server gave it (ADR 0032). Null for a board on a computer, which gives none: pins decide there.
+   * Whether an automation's work without a task in one of this runner's projects is this machine's, by the list
+   * Cortex gave it (ADR 0032). None before the first list.
    */
-  ownsWork(automation: string, projectId: string): boolean | null;
+  ownsWork(automation: string, projectId: string): boolean;
   /** The PRs the board's tasks work on in one of this runner's projects, those of tasks held elsewhere included. */
   linkedPrs(projectId: string): MachineRepoPrs["linked"];
   /** The revision last taken; null when the board never sent one. */
@@ -218,7 +218,7 @@ export function createRunnerSailService(
     },
     ownsWork(automation, projectId) {
       if (given === undefined) given = workOf(stored());
-      return given ? given.has(`${automation}\n${projectId}`) : null;
+      return given?.has(`${automation}\n${projectId}`) ?? false;
     },
     linkedPrs: (projectId) => stored()?.otherPrs.find((prs) => projectFor(prs.projectId) === projectId)?.linked ?? [],
     revision: () => stored()?.revision ?? null,

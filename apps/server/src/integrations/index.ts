@@ -804,7 +804,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's (fleet.md).
-    placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId) : cortexPlacement(),
+    placement: isRunner ? runnerPlacement(deps.services) : cortexPlacement(),
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.now ? { now: overrides.now } : {}),
