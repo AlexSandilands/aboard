@@ -178,28 +178,25 @@ export const improveTargetAllowed = (
 
 /**
  * The skills these automations run with in the project, by name: a custom agent automation's, and the one chosen in a
- * built-in's settings (Implement skill, a review skill). A built-in's own built-in skill isn't one: accepting a change
- * to it switches the board's review and planning settings, not the automation's.
+ * built-in's settings (Implement skill, a review skill: `sail.chosenSkills`, which the suggestion targets list too). A
+ * built-in's own built-in skill isn't one: accepting a change to it switches the board's review and planning settings,
+ * not the automation's.
  */
 export function improveSkills(services: Services, projectId: string, automations: readonly string[]): string[] {
   const names = new Set<string>();
-  const byKey = new Map(services.sail.automations().map((a) => [a.key, a]));
+  const ran = new Set(automations);
   for (const key of automations) {
     const id = customAutomationId(key);
-    if (id !== null) {
-      try {
-        const custom = services.customAutomations.get(id);
-        if (custom.action.kind === "agent" && custom.action.skill) names.add(custom.action.skill);
-      } catch {
-        // Deleted since it ran: nothing of it to improve.
-      }
-      continue;
+    if (id === null) continue;
+    try {
+      const custom = services.customAutomations.get(id);
+      if (custom.action.kind === "agent" && custom.action.skill) names.add(custom.action.skill);
+    } catch {
+      // Deleted since it ran: nothing of it to improve.
     }
-    const automation = byKey.get(key);
-    if (!automation) continue;
-    const config = services.sail.resolve(automation, projectId).config as { skill?: unknown } | null;
-    const chosen = ReviewSkillRef.safeParse(config?.skill);
-    if (chosen.success && chosen.data.source !== "builtin") names.add(chosen.data.name);
+  }
+  for (const chosen of services.sail.chosenSkills(projectId)) {
+    if (ran.has(chosen.automation.key)) names.add(chosen.name);
   }
   return [...names];
 }

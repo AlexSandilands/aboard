@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SAIL_IMPROVE, SAIL_ORCHESTRATE, type RunMachine } from "@repo/contracts";
+import { SAIL_FIX_PRS, SAIL_IMPROVE, SAIL_ORCHESTRATE, SAIL_START_PLANNED, type RunMachine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RUN_TOOLS_PATH } from "../../mcp/runTools.ts";
 import { improveRunActor } from "../../sail/automations/improveAutomations.ts";
@@ -62,10 +62,10 @@ async function setup() {
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
   const spare = await pair.addRunner("spare");
 
-  /** A finished run of Orchestrate that went to `on`. */
-  const ranOn = (on: RunMachine, error: string) => {
+  /** A finished run of Orchestrate (or `automation`) that went to `on`. */
+  const ranOn = (on: RunMachine, error: string, automation = SAIL_ORCHESTRATE) => {
     const run = board.services.sail.record({
-      automation: SAIL_ORCHESTRATE,
+      automation,
       candidate: { dedupeKey: `look:${error}`, summary: "Look over App", projectId: project.id },
       dryRun: false,
       sentTo: on,
@@ -246,5 +246,53 @@ describe("Improve automations on Cortex", () => {
     expect(board.services.tasks.detail(board.services.tasks.resolveId(theirs)).attention).toMatchObject([
       { kind: "sail", message: "Broke on spare" },
     ]);
+  });
+
+  it("may suggest changes to the skill chosen in an opted-in built-in's settings, and to no other skill", async () => {
+    const { board, machine, agent, project, started, ranOn, call, switchOn, pass, later, improveRuns } = await setup();
+    const s = board.services;
+    s.skills.add({ name: "build", body: "---\nname: build\n---\nBuild it." });
+    s.skills.add({ name: "polish", body: "---\nname: polish\n---\nPolish it." });
+    const skillRef = (name: string) => ({ source: "global", name, path: `~/.claude/skills/${name}/SKILL.md` });
+    asOwner(() => {
+      s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on", config: { skill: skillRef("build") } });
+      // Fix PRs' skill is a target too, but Fix PRs isn't opted in: not this run's.
+      s.sail.setScope("board", null, SAIL_FIX_PRS, { mode: "off", config: { skill: skillRef("polish") } });
+      s.sail.setImprove(SAIL_START_PLANNED, true);
+    });
+    ranOn({ id: machine.id, name: machine.name }, "Built the wrong thing", SAIL_START_PLANNED);
+    expect(s.suggestions.editable().map((t) => [t.key, t.usedBy])).toEqual(
+      expect.arrayContaining([
+        ["skill:build", ["Implement skill of Start planned tasks in project App"]],
+        ["skill:polish", ["Fix skill of Fix PRs (board)"]],
+      ]),
+    );
+    switchOn();
+    later(60);
+    const said: Record<string, { text: string; isError: boolean }> = {};
+    agent.does = async (request) => {
+      for (const name of ["build", "polish"]) {
+        const read = await call(request, "get_editable_prompt", { target: `skill:${name}` });
+        said[`read ${name}`] = read;
+        said[name] = await call(request, "suggest_change", {
+          target: `skill:${name}`,
+          baseHash: /hash: (\w+)/.exec(read.text)?.[1] ?? "",
+          proposed: `---\nname: ${name}\n---\nDo it better.`,
+          rationale: "Runs went wrong",
+        });
+      }
+    };
+    await pass();
+    expect(improveRuns()[0]!.summary).toBe("Audited App's runs on engine: 1 suggestion, dropped 1 past the limits");
+    expect(said["read build"]!.isError).toBe(false);
+    expect(said.build!.isError).toBe(false);
+    expect(started[0]!.prompt).toContain("build (skill:build)");
+    const decided = s.suggestions.list().items.map((x) => [x.targetKey, x.status]);
+    expect(decided).toEqual(
+      expect.arrayContaining([
+        ["skill:build", "open"],
+        ["skill:polish", "rejected"],
+      ]),
+    );
   });
 });

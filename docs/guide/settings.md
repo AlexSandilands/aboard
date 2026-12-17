@@ -238,7 +238,8 @@ kept in this browser, not on the server: another browser (or the desktop app) ha
 ## Suggested changes
 
 Agents can suggest changes to the prompts and skills the board runs them with: the review and planning skills you
-chose (on the board or a project), your custom automations' prompts, and the skills those automations name. Each
+chose (on the board or a project), the skills you chose in Sail's automations (Start planned's Implement skill, Review
+PRs' and Fix PRs' skill), your custom automations' prompts, and the skills those automations name. Each
 suggestion waits under **Settings → Tasks → Suggestions**, with a count beside the section in the list and a
 notification when a new one arrives. Nothing changes until you decide. The
 [Improve automations](sail.md#improve-automations) automation can make them every week.

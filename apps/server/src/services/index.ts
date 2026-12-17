@@ -567,6 +567,7 @@ export function createServices(deps: ServiceDeps): Services {
       customAutomations,
       notifications,
       skills,
+      sail,
     }),
     skills,
     skillSync: createSkillSyncService(core, { userHome: deps.userHome, harnessHomes: deps.harnessHomes }),

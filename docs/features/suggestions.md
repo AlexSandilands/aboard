@@ -2,9 +2,9 @@
 
 Board task: #177.
 
-Agents run with prompts and skills the user chose: the review and planning skills in Settings, custom automations'
-prompts and the skills those name. An agent that sees one of them mislead agents or waste their time can suggest a
-rewrite, with its reasons and evidence. The user sees a diff in Settings and accepts or rejects it. Nothing is
+Agents run with prompts and skills the user chose: the review and planning skills in Settings, the skills chosen in
+built-in automations' settings, custom automations' prompts and the skills those name. An agent that sees one of them
+mislead agents or waste their time can suggest a rewrite, with its reasons and evidence. The user sees a diff in Settings and accepts or rejects it. Nothing is
 written without the user. It is built for the [Improve automations](#the-improve-automation) built-in, but any agent can use it.
 
 User-facing: [guide/settings.md](../guide/settings.md#suggested-changes).
@@ -15,11 +15,14 @@ User-facing: [guide/settings.md](../guide/settings.md#suggested-changes).
 
 `targets()` in `apps/server/src/services/suggestions.ts` builds the list fresh on every call, from what the board
 uses right now. Each target has a key agents pass around (`editableTargetKey` in
-`packages/contracts/src/suggestions.ts`):
+`packages/contracts/src/suggestions.ts`). A built-in automation's skill is one a `skill` field of its settings chooses
+(Start planned's Implement skill, Review PRs' and Fix PRs' skill: `SailService.chosenSkills`); one a project inherits
+from the board is listed once, as the board's:
 
 | Target                                                                  | Key               | Accepting writes                                  |
 | ----------------------------------------------------------------------- | ----------------- | ------------------------------------------------- |
 | A skill the review or planning setting names, on the board or a project | `skill:<name>`    | The board's skill (a built-in one: see below)     |
+| A skill a built-in automation's settings choose, on board or project    | `skill:<name>`    | The board's skill                                 |
 | A skill a custom automation names                                       | `skill:<name>`    | The board's skill                                 |
 | A custom automation's agent prompt                                      | `automation:<id>` | The automation's prompt                           |
 
@@ -139,8 +142,9 @@ how it runs as an automation: [sail.md](sail.md#automations).
   that isn't one of the opted-in ones this machine ran (`improveTargetAllowed`; built-in automations have no editable
   prompt, so their runs lead to skill suggestions), those for a skill those automations don't run with
   (`improveSkills`: a custom agent automation's skill, and the skill chosen in a built-in's settings, such as Start
-  planned's Implement skill; a built-in's own built-in skill isn't one, as accepting a change to it switches the
-  board's review and planning settings instead), and those past the first `max`, each with an `outcome` saying why
+  planned's Implement skill, read through the same `SailService.chosenSkills` that puts it among the targets; a
+  built-in's own built-in skill isn't one, as accepting a change to it switches the board's review and planning
+  settings instead), and those past the first `max`, each with an `outcome` saying why
   (not a verdict of the user's). A rejected suggestion that had replaced the target's open one (`suggest` supersedes
   it) gives that one back, if nothing else is open for the target. Its `suggestion` notification has already been
   sent. The run's summary says how many it kept and dropped.

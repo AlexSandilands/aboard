@@ -21,6 +21,7 @@ import { AppError, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
+import type { SailService } from "./sail.ts";
 import type { SkillsService } from "./skills.ts";
 import type { ProjectsService, SettingsService } from "./types.ts";
 
@@ -48,7 +49,10 @@ const boardSkillRef = (name: string) => ({
 });
 
 export interface SuggestionsService {
-  /** What agents may propose changes to: the skills the board's settings and custom automations use, and their prompts. */
+  /**
+   * What agents may propose changes to: the skills the board's settings, built-in automations' settings and custom
+   * automations use, and custom automations' prompts.
+   */
   editable(): EditablePrompt[];
   /** One editable prompt with its current text and hash. NOT_FOUND for a key `editable` doesn't list. */
   read(key: string): EditablePromptText;
@@ -91,6 +95,7 @@ export function createSuggestionsService(
     customAutomations: CustomAutomationsService;
     notifications: NotificationsService;
     skills: SkillsService;
+    sail: Pick<SailService, "chosenSkills">;
   },
 ): SuggestionsService {
   const { repos } = core;
@@ -125,9 +130,20 @@ export function createSuggestionsService(
     const settings = deps.settings.get();
     addSkillRef("review", settings.reviewSkill, "Review skill (board)");
     addSkillRef("plan", settings.planSkill, "Planning skill (board)");
+    // The skills chosen in built-in automations' settings, which an Improve run may suggest changes to: one a project
+    // inherits from the board is listed once, as the board's.
+    const onBoard = new Set<string>();
+    for (const { automation, field, name } of deps.sail.chosenSkills(null)) {
+      onBoard.add(`${automation.key}:${field}:${name}`);
+      addSkill(name, `${field} of ${automation.title} (board)`);
+    }
     for (const project of deps.projects.list()) {
       if (project.reviewSkill) addSkillRef("review", project.reviewSkill, `Review skill of project ${project.title}`);
       if (project.planSkill) addSkillRef("plan", project.planSkill, `Planning skill of project ${project.title}`);
+      for (const { automation, field, name } of deps.sail.chosenSkills(project.id)) {
+        if (onBoard.has(`${automation.key}:${field}:${name}`)) continue;
+        addSkill(name, `${field} of ${automation.title} in project ${project.title}`);
+      }
     }
     for (const custom of deps.customAutomations.list()) {
       if (custom.action.kind !== "agent") continue;

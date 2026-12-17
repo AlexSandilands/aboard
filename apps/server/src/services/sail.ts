@@ -36,6 +36,7 @@ import {
   isSupersededRun,
   parseLogins,
   resolveSail,
+  ReviewSkillRef,
   RateLimitDeferralOutput,
   RETRIED_PREFIX,
   RUN_DELETE_MIN_AGE_MS,
@@ -254,6 +255,12 @@ export interface SailService {
    * `epicId` (an epic that is archived or in another project doesn't count).
    */
   resolve(automation: Automation, projectId: string | null, epicId?: string | null): ResolvedAutomation;
+  /**
+   * The skills of the user's own chosen in built-in automations' skill settings (Implement skill, Review skill…) for the
+   * board (null) or a project, by name, with the automation and the field. A built-in skill isn't one: it is the
+   * board's, and the automation's setting names no skill to change.
+   */
+  chosenSkills(projectId: string | null): Array<{ automation: Automation; field: string; name: string }>;
   /**
    * Projects with an epic, not archived, that switches the automation on (or, unless `live`, into Preview): the engine
    * must look there even when the project is off.
@@ -1188,6 +1195,18 @@ export function createSailService(
     };
   };
 
+  const resolveAutomation: SailService["resolve"] = (automation, projectId, epicId = null) => {
+    const epic = epicScoped(automation) && countsAsScope(epicId, projectId) ? epicId : null;
+    const resolved = resolveSail(chainFor(repos.sailSettings.all(), automation.key, projectId, epic));
+    const parsed = parseConfig(automation, resolved.config);
+    return {
+      enabled: automation.alwaysOn ? true : resolved.enabled,
+      preview: automation.alwaysOn ? false : resolved.preview,
+      source: resolved.source,
+      config: parsed.success ? parsed.data : null,
+    };
+  };
+
   return {
     overview: () => {
       const engine = loadSailEngine(repos);
@@ -1379,16 +1398,18 @@ export function createSailService(
       if (epicsStarted.length > 0) deps.onEpicEnabled?.(key, epicsStarted);
       return entries(kind, scopeId, projectId);
     },
-    resolve(automation, projectId, epicId = null) {
-      const epic = epicScoped(automation) && countsAsScope(epicId, projectId) ? epicId : null;
-      const resolved = resolveSail(chainFor(repos.sailSettings.all(), automation.key, projectId, epic));
-      const parsed = parseConfig(automation, resolved.config);
-      return {
-        enabled: automation.alwaysOn ? true : resolved.enabled,
-        preview: automation.alwaysOn ? false : resolved.preview,
-        source: resolved.source,
-        config: parsed.success ? parsed.data : null,
-      };
+    resolve: resolveAutomation,
+    chosenSkills(projectId) {
+      return deps.automations().flatMap((automation) =>
+        automation.fields.flatMap((field) => {
+          if (field.kind !== "skill") return [];
+          const config = resolveAutomation(automation, projectId).config;
+          const chosen = ReviewSkillRef.safeParse(config?.[field.key]);
+          return chosen.success && chosen.data.source !== "builtin"
+            ? [{ automation, field: field.label, name: chosen.data.name }]
+            : [];
+        }),
+      );
     },
     epicsWithOwnSetting: (automation) => new Set(epicsWithOwnSetting(automation)),
     projectsWithEpicOn(automation, live = false) {
