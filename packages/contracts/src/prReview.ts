@@ -7,7 +7,7 @@ import { ModelChoice, modelChoiceKey, sameModelChoice } from "./modelProfiles.ts
 import { PROVIDERS, type ProviderId } from "./providers.ts";
 import { FINDING_SEVERITIES, FindingSeverity, type SeverityCounts } from "./reviews.ts";
 
-// Sail's PR review (docs/features/sail.md#review-prs): a read-only agent reviews a linked pull request and
+// Sail's PR review (docs/guide/sail.md#review-prs): a read-only agent reviews a linked pull request and
 // answers with its findings; the server posts them on GitHub as a comment review. The board keeps only the verdict,
 // on the run, and the fix automation reads it from there.
 
@@ -28,7 +28,7 @@ export const reviewsTaskPrs = (resolved: { source: string; config: Record<string
  */
 export const REVIEW_ROUNDS_USED_UP = "roundsUsedUp";
 
-/** The fix automation's key (docs/features/sail.md#fix-prs), which acts on the reviews' hand-off. */
+/** The fix automation's key (docs/guide/sail.md#fix-prs), which acts on the reviews' hand-off. */
 export const SAIL_FIX_PRS = "fix_prs";
 
 /** The start of the dedupe key of every run that records Fix PRs giving up (`fix:gave_up:<link>[:<head>|:conflicts]`). */

@@ -1442,7 +1442,7 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
 - **Merging.** Never (#127): `merge_task_pr` is always denied, and the prompt tells it to list the Review tasks whose
   PR looks ready, saying which are flagged for auto-merge, and leave merging to Merge ready PRs. Its old **May merge**
   setting is gone: migration `043_merge_ready_prs` switched Merge ready PRs on with Into main wherever Orchestrate was
-  on with May merge (see [Merge ready PRs](#merge-ready-prs) above), and dropped the stored values.
+  on with May merge (see [Merge ready PRs](../guide/sail.md#merge-ready-prs) above), and dropped the stored values.
 - <a id="work-on-another-machine"></a>**Work on another machine** (#411). The server's tasks run on connected machines,
   so the run sees only what is pushed. `machine_status(task)` reads what the machine the
   task runs on has (`remoteWork.codeState`): the board finds the task's machine (its hold) and, unless the machine counts

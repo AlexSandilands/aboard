@@ -20,10 +20,11 @@ import { syncEpicStatus } from "../tasks.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import { assertOwnRows, broughtBy, insertRows, upgradeDump } from "./restore.ts";
 
-// Moving and copying tasks between boards through the backup repo (docs/features/backup.md#moving-tasks-between-
-// machines). The board taking a task keeps its uuid, gives it a number of its own and, for a move, records a transfer;
-// the board it came from reads that transfer from the repo and archives its copy through applyTransfer, the one way
-// a transfer is acted on, so one that arrives twice (by git, later by a live link) is applied once.
+// Moving and copying tasks between boards through the backup repo
+// (docs/features/backup.md#moving-tasks-between-machines). The board taking a task keeps its uuid, gives it a number of
+// its own and, for a move, records a transfer; the board it came from reads that transfer from the repo and archives
+// its copy through applyTransfer, the one way a transfer is acted on, so one that arrives twice (by git, later by a
+// live link) is applied once.
 
 /** Where a task went when it was moved off a board. */
 export interface MovedAway {

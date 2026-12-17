@@ -114,7 +114,7 @@ export const MachineCapability = z.enum([
   "activityReports",
   /**
    * The `pr.baseMergeCheck` operation: how a PR's head moved, and on a clean base merge the checklist and the repo's
-   * verify step at the merged head (`PR_BASE_MERGE_CHECK_OPERATION`, docs/features/sail.md#review-prs).
+   * verify step at the merged head (`PR_BASE_MERGE_CHECK_OPERATION`, docs/guide/sail.md#review-prs).
    */
   "baseMergeChecks",
   /**

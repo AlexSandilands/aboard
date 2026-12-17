@@ -3,7 +3,7 @@ import { defineMachineOperation, MAX_OPERATION_TIMEOUT_MS } from "./machineOpera
 import { CheckToRun, ObservedCheck, PROJECT_CHECKS_MAX } from "./projectChecks.ts";
 import { VerifyRun } from "./repoVerify.ts";
 
-// Review PRs' base-merge check on a machine (docs/features/sail.md#review-prs): when a PR's head moved since its last
+// Review PRs' base-merge check on a machine (docs/guide/sail.md#review-prs): when a PR's head moved since its last
 // verdict, a machine with the project's checkout tells how it moved, and when it only merged the base branch in, checks
 // the merged head before Cortex keeps that verdict. Cortex sends commits, branch names and the project's accepted checks;
 // the verify step's command is read from the repository at the merged head there, never sent, and counts only while the

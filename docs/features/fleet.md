@@ -1587,7 +1587,7 @@ fail every base merge's check and so cost a fresh review each time. A suggestion
 the agent nor Cortex writes it into the repository.
 
 Once committed, it is a gate on Review PRs keeping a verdict across a base merge
-([sail.md](sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
+([sail.md](../guide/sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
 the checkout's branch, and runs its command in a throwaway worktree of that head (`runVerifyStep` in
 `fleet/baseMergeOperation.ts`). It reads the file from git, never the worktree's disk, and also as it is on the base
 branch being merged in (`origin/<base>`, the base the check is given). Both sides list every entry at the path ignoring

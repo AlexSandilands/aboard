@@ -4,7 +4,7 @@ import type { BaseMergeCheck, BaseMergeCheckOutcome } from "../../sail/types.ts"
 import { operationMachine, type OperationFleet } from "./operationMachine.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 
-// Cortex's side of Review PRs' base-merge check (docs/features/sail.md#review-prs): Cortex has no checkout to ask git,
+// Cortex's side of Review PRs' base-merge check (docs/guide/sail.md#review-prs): Cortex has no checkout to ask git,
 // so a machine with one reads how the PR's head moved and checks the merged head (fleet/baseMergeOperation.ts). The
 // machine that holds the task goes first, as its checkout is the one the task's work is in; otherwise any machine with
 // the project's checkout that can take it.

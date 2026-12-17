@@ -277,7 +277,7 @@ function taskSection(task: ReviewPromptInput["task"]): string[] {
 }
 
 /**
- * Why the last verdict wasn't kept for the PR's new head (docs/features/sail.md#review-prs): the move wasn't only a merge
+ * Why the last verdict wasn't kept for the PR's new head (docs/guide/sail.md#review-prs): the move wasn't only a merge
  * of the base branch, git couldn't make that merge on its own, a gate failed on the merged branch, or no machine could
  * tell. `gate` names the gate that failed, with the end of what it printed when it printed something.
  */
@@ -1101,7 +1101,7 @@ async function actHandoff(
 }
 
 /**
- * What the PR's new head means for its last verdict (docs/features/sail.md#review-prs, ADR 0047): `keep` it, with what
+ * What the PR's new head means for its last verdict (docs/guide/sail.md#review-prs, ADR 0047): `keep` it, with what
  * passed; `wait` for CI to report; or `review` the head as a counted round, `fresh` saying why the verdict wasn't kept
  * when the move was a base merge or couldn't be read (null for a change of the PR's own, which is any round).
  */

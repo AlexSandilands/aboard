@@ -10,7 +10,7 @@ import type { Services } from "../../services/types.ts";
 import { approvalRefusal, awaitsApproval, isPrLink, NEEDS_APPROVAL, type PrLink } from "../mergeGate.ts";
 import type { ActionResult, Candidate } from "../types.ts";
 
-// Merge ready PRs' Into main (docs/features/sail.md#merge-ready-prs): a task the user flagged for auto-merge has
+// Merge ready PRs' Into main (docs/guide/sail.md#merge-ready-prs): a task the user flagged for auto-merge has
 // its one open PR merged into the default branch once merge_task_pr's own rules (autoMergeVerdict) say it's ready, one
 // PR at a time per repository, and only once every other candidate there has been read again since the last merge.
 
