@@ -93,10 +93,7 @@ function github() {
 }
 
 /** `everywhere` switches it on for the board, so every machine has the setting, whether or not it has the project. */
-async function setup(
-  config: Record<string, unknown> = {},
-  { everywhere = false, atHome = false }: { everywhere?: boolean; atHome?: boolean } = {},
-) {
+async function setup(config: Record<string, unknown> = {}, { everywhere = false }: { everywhere?: boolean } = {}) {
   const hub = github();
   const answer = { verdict: { decision: "approve", summary: "Does what it says.", issues: [] } as RepoPrReviewVerdict };
   const machineOverrides = (asked: RunnerRequest[]) => ({
@@ -119,7 +116,7 @@ async function setup(
   const asked: RunnerRequest[] = [];
   const onServer: RunnerRequest[] = [];
   const pair = await createBoardAndRunner({
-    ...(atHome ? {} : { boardRole: "cortex" as const }),
+    boardRole: "cortex",
     board: machineOverrides(onServer),
     runner: machineOverrides(asked),
   });
@@ -303,13 +300,6 @@ describe("other people's PRs in a cloud server's project", () => {
     hub.change(42, { state: "merged" });
     await pass(board);
     expect(waiting()).toEqual([]);
-  });
-
-  it("are read by no machine of a board at home, which reviews them itself", async () => {
-    const { runner, hub, asked, pass, sync } = await setup({}, { everywhere: true, atHome: true });
-    await sync();
-    await pass(runner);
-    expect([hub.read.lists, asked.length]).toEqual([0, 0]);
   });
 
   it("wait while the machine can't be reached, and are reviewed once it can be", async () => {

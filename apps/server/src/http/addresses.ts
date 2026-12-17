@@ -72,7 +72,7 @@ export function joinAddressOf(
   { signIn, port, bind }: Pick<Config, "signIn" | "port"> & Partial<Pick<Config, "bind">>,
   tailnet: () => string | null = tailnetAddress,
 ): JoinAddress {
-  // A Cortex with `local` sign-in is reached from other computers as a board at home is (ADR 0041).
+  // A Cortex with `local` sign-in has no public address: other computers reach it at this computer's (ADR 0041).
   if (signIn && signIn.provider.kind !== "local")
     return { url: publicOrigin(signIn, port), listens: true, fixed: true };
   const address = tailnet();

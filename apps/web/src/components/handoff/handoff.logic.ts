@@ -53,7 +53,8 @@ export function followupEpicBranch(
 }
 
 /**
- * "New T3 Code thread" needs a running T3, a token and a project T3 could know (by id or folder). A task
+ * "New T3 Code thread" needs T3 Code added and on in Settings → Agents → Providers and not hidden from the menus, a
+ * running T3, a token and a project T3 could know (by id or folder). A task
  * can have several threads (a follow-up for conflicts, a review, …), so linked ones don't hide it. Whether T3 really has the project is only known once the dialog loads its options.
  */
 export function canStartT3Thread(
@@ -62,25 +63,8 @@ export function canStartT3Thread(
   t3: Pick<T3IntegrationStatus, "detected">,
   settings: HandoffSettings | undefined,
 ): boolean {
-  return showHandoffActions(task) && canStartProjectT3Thread(project, t3, settings);
-}
-
-/** The skill a project's planning sessions follow: its own, else the board's, else the built-in one. */
-export const planSkillOf = (
-  project: Pick<Project, "planSkill">,
-  settings: Pick<AppSettings, "planSkill"> | undefined,
-): PlanSkillRef => project.planSkill ?? settings?.planSkill ?? { source: "builtin" };
-
-/**
- * A thread about a project as a whole (Suggest epics) needs the same: T3 Code added and on in Settings → Agents → Providers, a
- * running T3, a token, a folder. Either way the user can hide T3 from the menus in settings.
- */
-export function canStartProjectT3Thread(
-  project: Pick<Project, "t3ProjectId" | "workspaceRoot"> | undefined,
-  t3: Pick<T3IntegrationStatus, "detected">,
-  settings: HandoffSettings | undefined,
-): boolean {
   return (
+    showHandoffActions(task) &&
     t3.detected &&
     settings?.t3TokenSet === true &&
     providerActive(settings, "t3-code") &&
@@ -88,6 +72,12 @@ export function canStartProjectT3Thread(
     !!(project?.t3ProjectId || project?.workspaceRoot)
   );
 }
+
+/** The skill a project's planning sessions follow: its own, else the board's, else the built-in one. */
+export const planSkillOf = (
+  project: Pick<Project, "planSkill">,
+  settings: Pick<AppSettings, "planSkill"> | undefined,
+): PlanSkillRef => project.planSkill ?? settings?.planSkill ?? { source: "builtin" };
 
 type HandoffSettings = Pick<AppSettings, "t3TokenSet" | "providers"> & Partial<Pick<AppSettings, "handoffMenus">>;
 
@@ -349,7 +339,6 @@ export interface Picks {
 export function initialPicks(
   options: T3LaunchOptions,
   subject: {
-    checkout?: boolean;
     integrationBranch?: string | null;
     fixBranch?: string | null;
     /** A custom hand-off's workspace, which the dialog opens on. */
@@ -362,7 +351,6 @@ export function initialPicks(
     options.defaults.runtimeMode,
     options.providers.find((p) => p.instanceId === selection?.instanceId),
   );
-  if (subject.checkout) return { selection, runtimeMode, choice: { mode: "current", ref: null } };
   const preset = subject.workspace
     ? presetWorkspaceChoice(options, subject.workspace, subject.integrationBranch ?? null)
     : null;

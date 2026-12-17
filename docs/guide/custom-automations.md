@@ -37,7 +37,7 @@ says what to fix.
      [inputs](#inputs-and-required-tools) as `{{inputs.name}}`; the task's title, labels, PR and description are added after it. Optionally name a
      skill the agent should use, a model (inherit, a tier, a custom model or any provider's model), and whether to work on the task's pull request branch. The runner,
      budget and timeout are the automation's settings under **Advanced** in the Sail list, like any agent automation's
-     ([Sail](sail.md#runners)). On a schedule the agent has no task: it runs headless in an empty
+     ([Sail](../features/sail.md#runners)). On a schedule the agent has no task: it runs headless in an empty
      temporary folder, not the project's own, and is told the project's name and folder (and not to edit the folder, which is only a request: nothing stops it); it can use the board's
      tools to find its work, with the same edit access as any Sail agent (it is told not to push to the default
      branch or merge). It always runs headless, whatever the runner setting says, and can't work on a pull request's
@@ -354,7 +354,7 @@ loudly and treats what it reads as data, and test it before handing it over. Wit
 just less guidance.
 
 You don't need to know what to ask. **Ask an agent** (beside **+ Add automation**, and in the Add dialog) gives you a
-prompt to paste into your own agent, or starts a new T3 Code thread with it, which you can edit first. The same menu is
+prompt to paste into your own agent. The same menu is
 on each automation as **Ask an agent to change this** (it hands over the automation's current definition and asks for a
 [change](#changes-to-one-you-have); for a built-in it tells you which settings to change) and on a failed run as **Ask an agent to fix**
 (with the error and the end of its output). There's no chat box: the agent works in your own session, and what it

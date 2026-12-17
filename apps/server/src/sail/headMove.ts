@@ -1,7 +1,7 @@
 import type { HeadMoveResult } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
 
-// How a PR's head moved since Review PRs last gave a verdict (docs/features/sail.md#review-prs). Read on a machine with
+// How a PR's head moved since Review PRs last gave a verdict (docs/guide/sail.md#review-prs). Read on a machine with
 // the project's checkout (`pr.baseMergeCheck`, integrations/fleet/baseMergeOperation.ts): a move that only merges the
 // PR's base branch in, each merge exactly what git makes on its own, may keep the verdict once the merged head passes
 // the project's gates; anything else is reviewed afresh.

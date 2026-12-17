@@ -295,8 +295,10 @@ band across the columns its tasks are in, with a roll-up of how many are done.
   anything needing attention, its live T3 thread, latest note and newest activity. `list_tasks(epic: "#N")`
   lists just its tasks.
 - **Orchestrating** an epic means starting its tasks in other sessions and seeing them through. The user
-  usually hands you the epic's orchestrating prompt; follow it. When `epic_overview` says T3 Code is available,
-  `start_task_thread(task)` starts a task in its own T3 thread and worktree, and `message_task_thread` talks to it.
+  usually hands you the epic's orchestrating prompt; follow it. For the tasks `epic_overview` says it can start,
+  `start_task_thread(task)` starts a task in its own T3 Code thread and worktree on the machine the task runs on
+  (`via: "session"` starts a CLI session there instead), and `message_task_thread` talks to a T3 thread. Both need
+  the user to have turned on Let agents start threads.
   Otherwise `get_handoff_prompt(task)` gives the prompt
   for a session the user starts, and `get_handoff_prompt(task, subagent: true)` the one for a subagent you
   start. Draft plans for Backlog tasks, get the user's approval, then `set_plan` and move them to `planned` before starting them.

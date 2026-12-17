@@ -292,8 +292,8 @@ Esc or a plain click drops the pick.
 ## Planning several tasks at once
 
 To plan a batch of tasks in one go, Ctrl-click (⌘-click on a Mac) their cards to pick them, then use **Plan tasks…**
-in the project's lane header (the button shows how many of the picked tasks can be planned; Esc or a plain click drops the pick). Choose a new
-T3 Code thread, a Claude Code, Codex or Antigravity session, or **Copy planning prompt**, tick the tasks you want in the list
+in the project's lane header (the button shows how many of the picked tasks can be planned; Esc or a plain click drops the pick). Choose a
+Claude Code, Codex or Antigravity session, or **Copy planning prompt**, tick the tasks you want in the list
 (picked cards are already ticked), and continue. One agent then walks you through a plan for each task: it looks into
 the code, shows you its draft and asks its questions, lets you approve simple tasks together and goes through bigger
 ones one at a time, and saves each plan with its suggested model and labels. The thread or session is linked to every

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Variables for custom automations (docs/features/sail.md#variables): named values set board-wide in Settings →
+// Variables for custom automations (docs/guide/custom-automations.md#variables): named values set board-wide in Settings →
 // Sail, which a project can override, so one automation reads `{{vars.jira_key}}` instead of branching on the
 // project. Kept apart from customAutomations.ts, which imports the project schema this one is part of.
 

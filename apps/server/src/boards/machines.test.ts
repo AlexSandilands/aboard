@@ -5,7 +5,6 @@ import { DEFAULT_SAIL_ENGINE, DEVICES_PATH, limitsOf, type AddDeviceResult, type
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
-import type { SignInConfig } from "../signInConfig.ts";
 import { openDatabase } from "../db/database.ts";
 import { createFleetRepo, type MachineRecord } from "../db/repos/fleet.ts";
 import { createSql } from "../db/repos/sql.ts";
@@ -13,7 +12,7 @@ import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { CAPABILITIES } from "../http/routes/fleetApi.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
-import { serverConfig } from "../test/serverConfig.ts";
+import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/automations/startPlanned.ts";
 import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
@@ -32,12 +31,6 @@ afterEach(async () => {
 const quiet = { warn: () => {}, info: () => {} };
 
 /** `local` sign-in, as the Cortex on this computer has it: a page of its own needs no credential there (ADR 0041). */
-const LOCAL_SIGN_IN: SignInConfig = {
-  provider: { kind: "local" },
-  ownerEmail: "",
-  origin: null,
-  cookieSecret: "a cookie secret that only tests use",
-};
 
 /** A whole server: a runner, or else a Cortex on this computer. */
 async function start(config: Partial<Config>): Promise<RunningServer> {

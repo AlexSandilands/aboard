@@ -1102,14 +1102,6 @@ describe("T3 thread launch", () => {
     });
   });
 
-  it("starts a thread about a whole project, titled by the caller, without linking it", async () => {
-    const { t3, socket, added } = setup((frame) => success(frame.id, { threadId: "th-proj", resumed: false }));
-    const ref = await t3.startProjectThread("proj-acme", LAUNCH, "Suggest epics: Acme");
-    expect(socket.sent[0]!.payload).toMatchObject({ projectId: "t3-p1", title: "Suggest epics: Acme" });
-    expect(ref).toEqual({ environmentId: ENV_ID, threadId: "th-proj" });
-    expect(added).toEqual([]);
-  });
-
   describe("right after a restart", () => {
     const optionsReply = (frame: SentFrame) =>
       frame.tag === "server.getConfig"
@@ -1338,14 +1330,6 @@ describe("T3 thread launch", () => {
       );
       expect(t3Uploads.posts).toEqual([]);
       expect(socket.sent.map((f) => f.tag)).not.toContain("orchestration.launchThread");
-    });
-
-    it("leaves a project thread's images unclaimed, and makes a thread id when none was given", async () => {
-      const { t3, socket, claimed } = setup(reply, "tok", uploads().fetch, images());
-      await t3.startProjectThread("proj-acme", { ...LAUNCH, attachmentIds: [IMAGE_A] }, "Suggest epics: Acme");
-      const launch = socket.sent.find((f) => f.tag === "orchestration.launchThread")!.payload as { threadId: string };
-      expect(launch.threadId).toMatch(/^[0-9a-f-]{36}$/);
-      expect(claimed).toEqual([]);
     });
 
     it("sends no thread id and no attachments without images", async () => {

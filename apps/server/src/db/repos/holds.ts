@@ -1,6 +1,6 @@
 import { jsonList, type Sql } from "./sql.ts";
 
-/** A task handed to a machine, as the board stores it. */
+/** A task handed to a machine, as Cortex stores it. */
 export interface HoldRecord {
   taskId: string;
   machineId: string;
@@ -14,7 +14,7 @@ export interface LostHoldRecord {
   lostAt: string;
 }
 
-/** How far the board has applied a machine's change log. */
+/** How far Cortex has applied a machine's change log. */
 export interface FleetSyncRecord {
   machineId: string;
   epoch: string | null;
@@ -33,7 +33,7 @@ const toHold = (r: HoldRow): HoldRecord => ({
   heldAt: r.held_at,
 });
 
-/** Typed access to what a board keeps about tasks on its machines: the holds, the losses, the log positions. */
+/** Typed access to what Cortex keeps about tasks on its machines: the holds, the losses, the log positions. */
 export function createHoldsRepo(sql: Sql) {
   return {
     get(taskId: string): HoldRecord | null {

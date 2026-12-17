@@ -1,5 +1,8 @@
 import {
   AGENT_HARNESSES,
+  initialEffort,
+  initialModel,
+  initialWhere,
   CliModel,
   SessionPermissions,
   taskNumberList,
@@ -7,36 +10,14 @@ import {
   type CliEffort,
   type CustomHandoffWorkspace,
   type SessionLaunchOptions,
+  type SessionWhere,
   type SessionWorkspace,
   type StartSessionResult,
 } from "@repo/contracts";
-import { initialEffort } from "./cliEffort.logic";
 import type { BranchRow, PinnedBranchRow } from "./handoff.logic";
 
-/**
- * Where the dialog will start the session: a new worktree from a branch, a task's existing worktree, or the project's
- * checkout.
- */
-export type SessionWhere =
-  | { mode: "new_worktree"; baseRef: string | null }
-  | { mode: "existing_worktree"; worktreePath: string; branch: string }
-  | { mode: "current" };
-
-/**
- * A new worktree when the folder is a repository, else the checkout itself. The worktree starts from the task's
- * integration branch when its epic has one (origin's copy first, as the T3 dialog does), else the default branch.
- */
-export function initialWhere(
-  options: Pick<SessionLaunchOptions, "isRepo" | "defaultBaseRef"> & Partial<Pick<SessionLaunchOptions, "branches">>,
-  integrationBranch: string | null = null,
-): SessionWhere {
-  if (!options.isRepo) return { mode: "current" };
-  const branches = options.branches ?? [];
-  const epicRef = integrationBranch
-    ? (branches.find((b) => b === `origin/${integrationBranch}`) ?? branches.find((b) => b === integrationBranch))
-    : undefined;
-  return { mode: "new_worktree", baseRef: epicRef ?? options.defaultBaseRef };
-}
+// The dialog's first picks are shared with start_task_thread, which makes them without it (@repo/contracts).
+export { initialModel, initialWhere, toSessionWorkspace, type SessionWhere } from "@repo/contracts";
 
 /**
  * Where a custom hand-off's dialog starts: the checkout, the task's own worktree when it has one, else what the dialog
@@ -50,25 +31,6 @@ export function presetWhere(
   if (workspace === "current") return { mode: "current" };
   const own = workspace === "task_worktree" && options.isRepo ? taskWorktreeWhere(options) : null;
   return own ?? initialWhere(options, integrationBranch);
-}
-
-/** The workspace to send, or null while a worktree has no branch to start from. */
-export function toSessionWorkspace(where: SessionWhere): SessionWorkspace | null {
-  if (where.mode === "current") return { mode: "current" };
-  if (where.mode === "existing_worktree") return where;
-  return where.baseRef ? { mode: "new_worktree", baseRef: where.baseRef } : null;
-}
-
-/**
- * The model a launch starts on: the suggested tier's model for this CLI when working; planning keeps the CLI's
- * default, as the tier is about implementing (the same rule as the T3 dialog).
- */
-export function initialModel(
-  options: Pick<SessionLaunchOptions, "models">,
-  harness: AgentHarness,
-  plan: boolean,
-): string {
-  return plan ? "" : (options.models[harness] ?? "");
 }
 
 /** The dialog's choices: the model ("" for the CLI's default), its effort, and where the session runs. */

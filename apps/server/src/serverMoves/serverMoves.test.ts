@@ -7,7 +7,6 @@ import {
   brandEnv,
   DEVICES_PATH,
   LOCAL_SERVER_MOVES_PATH,
-  SIGN_IN_PATH,
   type CurrentServerMove,
   type ServerMovePreview,
   type ServerMoveView,
@@ -17,11 +16,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardHost } from "../boards/host.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
-import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { startServer, type RunningServer, type ServiceParts } from "../server.ts";
 import { loadSignIn } from "../signInConfig.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
+import { ownerBrowser } from "../test/moves.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
 import { signInFileEnv } from "./signInFile.ts";
@@ -68,44 +67,6 @@ async function cortex(
     });
   hook(current);
   return { now: () => current, restarted: () => restarting };
-}
-
-/** The owner's browser on one Cortex: it keeps its cookie and follows nothing by itself. */
-async function ownerBrowser(server: BoardsServer) {
-  const cookies = new Map<string, string>();
-  const request = async (path: string, init: RequestInit & { json?: unknown } = {}) => {
-    const { json, ...rest } = init;
-    const headers = new Headers(rest.headers);
-    if (cookies.size > 0) headers.set("cookie", [...cookies].map(([n, v]) => `${n}=${v}`).join("; "));
-    if (rest.method && rest.method !== "GET") headers.set("origin", server.server.url);
-    headers.set("accept", json === undefined ? "text/html" : "application/json");
-    if (json !== undefined) headers.set("content-type", "application/json");
-    const res = await fetch(new URL(path, server.server.url), {
-      ...rest,
-      headers,
-      redirect: "manual",
-      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
-    });
-    for (const line of res.headers.getSetCookie()) {
-      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
-      cookies.set(name!, value!);
-    }
-    return res;
-  };
-  const started = await request(SIGN_IN_PATH);
-  const standIn = new URL(started.headers.get("location")!, server.server.url);
-  expect(standIn.pathname).toBe(STAND_IN_PATH);
-  const code = `owner.${standIn.searchParams.get("code_challenge")}`;
-  const signedIn = await request(
-    `/auth/callback?${new URLSearchParams({ state: standIn.searchParams.get("state")!, code }).toString()}`,
-  );
-  expect(signedIn.status).toBe(302);
-  const json = async <T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> => {
-    const res = await request(path, init);
-    if (!res.ok) throw new Error(`${path} answered ${res.status}: ${await res.text()}`);
-    return (await res.json()) as T;
-  };
-  return { request, json };
 }
 
 const byId = (a: string[], b: string[]) => a[0]!.localeCompare(b[0]!);

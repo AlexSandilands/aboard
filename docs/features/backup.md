@@ -213,15 +213,9 @@ clone's last pull).
 ### The setup for a folder of the user's own
 
 A board on a computer once set up its backup in a folder the user chose, with any remote, signed in with the
-computer's own git logins, through a guided dialog. That dialog and the section's Clear and Reset rows were removed in
-#401 with the board role. The routes are still there (`apps/server/src/integrations/backupSetup.ts`), and Cortex
-refuses the two that need the computer's sign-in to GitHub:
-
-- `GET /api/backup/setup-info`: the git host's CLI (gh) and whether it is signed in, the default folder
-  `<data dir>/backup`, the current folder, remote and machine name, the repo name to offer (`<product id>-backup`), and
-  the remote another board of the server uses (`otherBoardsRemote`).
-- `POST /api/backup/github-repo` (`gh repo create <name> --private`) and `POST /api/backup/check-remote`
-  (`git ls-remote`): refused on Cortex with "backs up with a deploy key" (`usesDeployKey` in `integrations/cortex.ts`).
+computer's own git logins, through a guided dialog. That dialog went in #401 with the board role, and its routes
+(setup info, making the repo with `gh repo create`, checking a remote) went after it. Cortex's backup signs in with a
+deploy key instead ([Cortex](cortex.md#backup-to-a-github-repository)), and checks the repository through that.
 
 `PATCH /api/settings` still takes `backupDir: null` and the other backup settings, though Cortex's clone ignores
 `backupDir`.
@@ -435,7 +429,6 @@ together: rows without their cursors would be read again and counted twice. See 
 | `apps/server/src/backupCli.ts`                                              | `pnpm backup export / import / restore-task`                                                                                   |
 | `apps/server/src/serverFile.ts`                                             | `server.json` in the data dir, so the CLI can tell a server is up                                                              |
 | `apps/server/src/db/database.ts`                                            | `migrate(db, upTo)` and `schemaVersion`                                                                                        |
-| `apps/server/src/integrations/backupSetup.ts`                               | Setup info, making the repo on the git host, checking a remote (the last two refused on Cortex)                                |
 | `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts`               | Signing in with a deploy key ([Cortex](cortex.md#backup-to-a-github-repository))                                               |
 | `apps/web/src/components/settings/CloudBackupSection.tsx`, `backupRows.tsx` | The Settings → Board → Data → Backup section: the repository, interval, Back up now, Restore and Move tasks                    |
 | `apps/web/src/components/settings/RestoreDialog.tsx`                        | The Restore dialog: machine and commit, tasks or the whole board                                                               |

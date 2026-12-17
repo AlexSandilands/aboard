@@ -87,7 +87,7 @@ describe("gateNotice", () => {
     expect(trusted("full")).toBe("Added by an agent on engine. Approved because you gave engine full trust");
   });
 
-  it("says nothing on a board at home, or for a task the gate doesn't hold", () => {
+  it("says nothing for a task with no gate, or one the gate doesn't hold", () => {
     const waiting = { origin: origin(), approval: null, needed: true, version: "v1" };
     expect(notice(undefined)).toBeNull();
     expect(notice(waiting, { kind: "epic" })).toBeNull();

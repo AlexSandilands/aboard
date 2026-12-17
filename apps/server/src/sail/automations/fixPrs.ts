@@ -952,7 +952,7 @@ export interface FixRunOutput {
 const isActive = (run: SailRun) => run.status === "queued" || run.status === "running";
 
 /**
- * Fixes pull requests linked to tasks (docs/features/sail.md#fix-prs): failing checks, merge conflicts, a review
+ * Fixes pull requests linked to tasks (docs/guide/sail.md#fix-prs): failing checks, merge conflicts, a review
  * requesting changes, new review comments, and Sail's own review handing off. The task's live T3 thread is
  * nudged; otherwise a fix session starts on the PR's branch. Triggers that fire together go into one attempt, and each
  * trigger fires once. At most two attempts per head commit, and per PR as many as each budget allows (`FixBudget`);

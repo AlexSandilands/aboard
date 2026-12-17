@@ -14,15 +14,12 @@ import type {
   BackupDiff,
   BackupMachine,
   BackupSource,
-  BackupRemoteCheck,
-  BackupSetupInfo,
   BackupStatus,
   CloudBackups,
   DeployKey,
   DeployKeyCheck,
   EpicDelivery,
   ConnectT3Result,
-  CreateBackupRepoResult,
   GitHostStatus,
   LinkInput,
   MergeMethod,
@@ -44,7 +41,6 @@ import type {
   StartCustomHandoffInput,
   StartCustomHandoffResult,
   StartPlanningSessionInput,
-  StartPlanningThreadInput,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
@@ -54,7 +50,6 @@ import type {
   T3LaunchOptions,
   T3ModelCatalog,
   T3ProjectCandidate,
-  T3ThreadRef,
   TaskDetail,
   TaskLink,
   TerminalInfo,
@@ -91,6 +86,7 @@ import type { SelfUpdater } from "./fleet/selfUpdate.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { SessionTranscript, SessionTranscriptReader, TranscriptRead, TranscriptRef } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
+import type { TaskLaunchInput, TaskLaunched } from "./taskLaunch.ts";
 import type { SeenAgents } from "../runner/share.ts";
 
 /** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */
@@ -242,8 +238,6 @@ export interface Integrations {
   machinePickNow(taskId: string): MachinePick | null;
   /** Saves where the task runs and hands it to that machine at once: the task panel's pick (ADR 0023). */
   chooseRunOn(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
-  /** The same for a thread about a whole project, such as Suggest epics. */
-  t3ProjectLaunchOptions(projectId: string): Promise<T3LaunchOptions>;
   /** T3 Code's providers and models, for choosing each model tier's T3 model in settings. */
   t3ModelCatalog(): Promise<T3ModelCatalog>;
   /**
@@ -254,12 +248,19 @@ export interface Integrations {
   resolveLinkInput(input: LinkInput, opts?: { fromMachine?: boolean }): Promise<{ input: LinkInput; warning?: string }>;
   /** Starts a T3 Code thread for a task and links it to the task. */
   startT3Thread(taskId: string, input: StartT3ThreadInput, actor: string): Promise<TaskLink>;
-  /** Starts a T3 Code thread about a whole project; nothing is linked, so it returns the thread. */
-  startT3ProjectThread(projectId: string, input: StartT3ThreadInput, title: string): Promise<T3ThreadRef>;
-  /** Starts a T3 Code thread that plans several of a project's tasks, and links it to each of them. */
-  startT3PlanningThread(projectId: string, input: StartPlanningThreadInput, actor: string): Promise<TaskLink[]>;
   /** Starts a T3 Code thread for a task without the dialog (see autoLaunchSettings) and links it. */
   launchT3TaskThread(taskId: string, input: TaskThreadInput, actor: string): Promise<TaskThreadLaunch>;
+  /**
+   * start_task_thread's launch: a T3 Code thread or a CLI session on the task, on the defaults the card's dialogs open
+   * on, linked to the task (taskLaunch.ts). The caller has checked the task is approved.
+   */
+  launchTask(taskId: string, input: TaskLaunchInput, actor: string): Promise<TaskLaunched>;
+  /**
+   * The machine launchTask would start on now: the one holding the task, else the one it would be handed to. Throws an
+   * AppError saying why when none can take it now. On Cortex a task with no machine is refused too; elsewhere it
+   * starts where it is (null).
+   */
+  launchWhere(taskId: string, via: TaskLaunchInput["via"]): { id: string; name: string } | null;
   /** Posts a message into a task's linked T3 Code thread, as if the user had typed it. */
   messageT3Thread(link: ThreadLink, text: string): Promise<void>;
   /** Re-runs T3 discovery + a live-status request and returns the resulting status. */
@@ -340,12 +341,6 @@ export interface Integrations {
   backupMachineTasks(machine: string): Promise<MachineTasks>;
   /** Moves or copies tasks from another machine's latest backup onto this board. */
   importBackupTasks(input: ImportTasksInput, actor: string): Promise<ImportTasksResult>;
-  /** What the backup setup dialog starts from: gh's sign-in, the default folder and the current setup. */
-  backupSetupInfo(): Promise<BackupSetupInfo>;
-  /** Creates a private GitHub repo for backups with gh. Throws CONFLICT when the account has one of that name. */
-  createBackupRepo(name: string): Promise<CreateBackupRepoResult>;
-  /** Whether this machine's git can read a remote, and the machine folders already in it. */
-  checkBackupRemote(remote: string): Promise<BackupRemoteCheck>;
   /** How a cloud server's copies in its bucket and its GitHub backup are doing. The rest throw VALIDATION at home too. */
   cloudBackups(): CloudBackups;
   /** Makes a deploy key for a repository, or gives the one that waits to be used there. */

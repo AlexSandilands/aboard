@@ -18,7 +18,7 @@ import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
 import { SAIL_BACKGROUND_MAX, createSailEngine, type SailEngine } from "./engine.ts";
-import { boardPlacement, cloudPlacement } from "./placement.ts";
+import { cloudPlacement } from "./placement.ts";
 import type { RunnerRequest, RunnerResult } from "./types.ts";
 
 const plan: PlanInput = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
@@ -108,19 +108,12 @@ async function setup(
       },
     },
     // As Cortex's own: each run goes to the machine its project runs on (ADR 0044).
-    placement: cloudPlacement(
-      boardPlacement(
-        () => h.services,
-        () => false,
-      ),
-      () => true,
-      {
-        services: () => h.services,
-        workMachine: (work, needsAgent) => workMachine(h.services, h.integrations.fleet, work, needsAgent, now()),
-        taskWorkMachine: (taskId, needsAgent) =>
-          taskWorkMachine(h.services, h.integrations.fleet, taskId, needsAgent, now()),
-      },
-    ),
+    placement: cloudPlacement(() => true, {
+      services: () => h.services,
+      workMachine: (work, needsAgent) => workMachine(h.services, h.integrations.fleet, work, needsAgent, now()),
+      taskWorkMachine: (taskId, needsAgent) =>
+        taskWorkMachine(h.services, h.integrations.fleet, taskId, needsAgent, now()),
+    }),
     now,
     debounceMs: 5,
     tickMs: 1_000_000,

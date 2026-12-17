@@ -136,7 +136,7 @@ export interface FleetIntegration {
   connectT3(id: string, value: string): Promise<ConnectMachineT3Response>;
   /**
    * A request to a connected machine's API, over the route in use. Throws CONFLICT unless the machine is connected:
-   * nothing is exchanged with one that is unreachable, unpaired or on another protocol version.
+   * nothing is exchanged with one that is unreachable, revoked or on another protocol version.
    */
   request(id: string, path: string, init?: RequestInit, options?: { timeoutMs?: number }): Promise<Response>;
   /**
@@ -355,7 +355,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       await deps.client.session(targetOf(machine, url));
     } catch (error) {
       if (!(error instanceof FleetClientError) || error.reason !== "revoked") throw error;
-      return { state: "unpaired", descriptor };
+      return { state: "revoked", descriptor };
     }
     return { state: "connected", descriptor };
   }
@@ -457,7 +457,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     if (
       releaseAvailable &&
       behind &&
-      found.state !== "unpaired" &&
+      found.state !== "revoked" &&
       descriptor.capabilities.includes("update") &&
       // Part of the app on that machine, which updates it: it is reported as behind, never moved from here.
       !descriptor.updatesWithApp &&
@@ -653,7 +653,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     return machine;
   }
 
-  /** What `remove` does on this board, once the machine is unpaired and its link closed. */
+  /** What `remove` does on this board, once the machine is removed and its link closed. */
   function forgetHere(machine: MachineRecord): void {
     const { id } = machine;
     // Its tasks come back to the board: nothing of them was ever kept there.

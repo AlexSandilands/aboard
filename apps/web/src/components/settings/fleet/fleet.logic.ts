@@ -73,7 +73,7 @@ export function machineSummary(machine: Machine, providersInUse?: readonly Provi
     connecting: ["muted", "Connecting"],
     unreachable: ["danger", "Can't be reached"],
     "needs-update": ["warning", "Needs updating"],
-    unpaired: ["warning", "Not paired"],
+    revoked: ["warning", "Credential revoked"],
   };
   const [tone, text] = states[machine.connection];
   const runs = machine.runsInFlight ? ` · ${plural(machine.runsInFlight, "run")}` : "";
@@ -84,7 +84,7 @@ export function machineSummary(machine: Machine, providersInUse?: readonly Provi
     attention:
       machine.connection === "unreachable" ||
       machine.connection === "needs-update" ||
-      machine.connection === "unpaired" ||
+      machine.connection === "revoked" ||
       missing > 0 ||
       failingPushes > 0 ||
       update === "failed",

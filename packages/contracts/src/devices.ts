@@ -127,7 +127,7 @@ export const ListedDevice = Device.extend({
 });
 export type ListedDevice = z.infer<typeof ListedDevice>;
 
-/** `GET /api/devices`. `current` is the browser that asked; null on a board at home, where nobody signs in. */
+/** `GET /api/devices`. `current` is the browser that asked; null when nobody signed in (`local` sign-in). */
 export const DeviceList = z.object({ devices: z.array(ListedDevice), current: z.string().nullable() });
 export type DeviceList = z.infer<typeof DeviceList>;
 

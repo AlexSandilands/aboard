@@ -6,8 +6,8 @@ import { clockTime, NO_CHECKS_WAIT_MS } from "@repo/contracts";
 import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { asOwner } from "../test/signIn.ts";
 import { WORKFLOW_REFUSED } from "../integrations/prMerge.ts";
+import { holdOnMachine } from "../test/tasks.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -357,13 +357,7 @@ describe("merge_task_pr", () => {
     const task = await reviewTask({ autoMerge: true });
     const s = h.services;
     // On a Cortex a local review runs on the machine that holds the task.
-    const machine = s.fleet.add({
-      instanceId: crypto.randomUUID(),
-      name: "engine",
-      routes: [{ kind: "socket", deviceId: "device-engine" }],
-    });
-    asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate?.version ?? ""));
-    s.holds.place(task.id, machine.id, "user");
+    holdOnMachine(s, task.id);
     s.tasks.update(task.id, { autoReview: true }, "user");
     s.tasks.move(task.id, { status: "in_progress" }, "agent");
     s.tasks.move(task.id, { status: "review" }, "agent");

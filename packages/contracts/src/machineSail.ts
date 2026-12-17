@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { SailEngineSettings, SailRun, SailSetting } from "./sail.ts";
+import { SailEngineSettings, SailSetting } from "./sail.ts";
 import { SailLimits } from "./sailLimits.ts";
 import { AutomationVariables } from "./automationVariables.ts";
 import { MachineConnection } from "./fleet.ts";
-import { CopiedProject } from "./workingCopies.ts";
-import { MachineRepoPrs } from "./repoPrReview.ts";
 import { SailWork } from "./workPlace.ts";
 
 // Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): a runner runs the same
@@ -52,11 +50,6 @@ export const MachineSailConfig = z.object({
   settings: z.array(SailSetting),
   custom: z.array(MachineCustomAutomation),
   /**
-   * Projects a scheduled automation pinned to the machine runs in: the runner clones the ones it doesn't have, as it
-   * does for a hand-over.
-   */
-  projects: z.array(CopiedProject).default([]),
-  /**
    * Where an automation paused itself after failing in a row, by the board's project id. The board counts the
    * failures, the machine's replayed runs included, so the pause is lifted in one place.
    */
@@ -69,24 +62,10 @@ export const MachineSailConfig = z.object({
     .object({ board: AutomationVariables, projects: z.record(z.string(), AutomationVariables) })
     .default({ board: [], projects: {} }),
   /**
-   * What the scheduled automations pinned to the machine already did on the board, so a slot or a check item done
-   * there isn't done again after the pin. Dedupe keys name the board's project ids; the runner maps them to its own.
-   */
-  history: z.array(SailRun).default([]),
-  /**
-   * Task-less runs of the automations pinned to the machine that the board retried (the machine's own, or history it
-   * was sent): the runner retires their keys too, so its engine acts on the work again. A held task's runs are
-   * retried through its edits instead.
-   */
-  retried: z.array(z.string()).default([]),
-  /**
-   * The work without a task that is this machine's, by the board's project ids (ADR 0032). Only a cloud server says it,
-   * and then the machine acts on nothing else without a task, whatever an automation's `machineId` says. Absent from a
-   * board on a computer, whose machines go by that.
+   * The work without a task that is this machine's, by the board's project ids (ADR 0032). The machine acts on nothing
+   * else without a task, whatever an automation's `machineId` says. Absent for a machine without `projectWork`.
    */
   work: z.array(SailWork).optional(),
-  /** For each project in `work` whose other people's PRs the machine reviews, what only the board knows of them. */
-  otherPrs: z.array(MachineRepoPrs).default([]),
   /** The board has the approval gate (approvals.ts): the machine starts no task the owner hasn't approved. */
   approvals: z.boolean().default(false),
 });

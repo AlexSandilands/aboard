@@ -17,18 +17,11 @@ import { openServerDatabase } from "../db/serverDatabase.ts";
 import { startServer } from "../server.ts";
 import type { Config } from "../config.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
-import type { SignInConfig } from "../signInConfig.ts";
 import { boardsServer as startBoards, stopServers, type BoardsServer } from "../test/boards.ts";
 import { withoutProcesses } from "../test/harness.ts";
-import { serverConfig } from "../test/serverConfig.ts";
+import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 
 /** `local` sign-in, as the Cortex on this computer has it: a page of its own needs no credential there (ADR 0041). */
-const LOCAL_SIGN_IN: SignInConfig = {
-  provider: { kind: "local" },
-  ownerEmail: "",
-  origin: null,
-  cookieSecret: "a cookie secret that only tests use",
-};
 /** The boards of a Cortex on this computer, which its own pages reach as the owner. */
 const boardsServer = (given: Partial<Config> = {}, overrides?: IntegrationOverrides) =>
   startBoards({ signIn: LOCAL_SIGN_IN, ...given }, overrides);

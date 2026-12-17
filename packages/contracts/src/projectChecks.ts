@@ -149,7 +149,7 @@ export const ChecklistMachine = z.object({ machineId: z.string(), name: z.string
 export type ChecklistMachine = z.infer<typeof ChecklistMachine>;
 
 /**
- * The verify step as Review PRs last ran it on a merged branch (docs/features/sail.md#review-prs): where, on which PR's
+ * The verify step as Review PRs last ran it on a merged branch (docs/guide/sail.md#review-prs): where, on which PR's
  * branch, and how it went. The newest of any PR of the project.
  */
 export const LastVerifyRun = z.object({

@@ -4,8 +4,6 @@ import {
   type ProjectChecklistView,
   type ProjectIconCandidates,
   StartPlanningSessionInput,
-  StartPlanningThreadInput,
-  StartT3ThreadInput,
   UpdateProjectInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
@@ -102,27 +100,6 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
       const { machine } = parseQuery(c, z.object({ machine: z.string().min(1).max(200).optional() }));
       const found = await integrations.machineProjects.icons(idParam(c), machine ?? null);
       return c.json(found satisfies ProjectIconCandidates);
-    }),
-  );
-  app.get(
-    "/api/projects/:id/t3-launch-options",
-    handle(async (c) => c.json(await integrations.t3ProjectLaunchOptions(services.projects.get(idParam(c)).id))),
-  );
-  // Suggest epics; a planning thread has its own route, as it is linked to the tasks it plans.
-  app.post(
-    "/api/projects/:id/t3-thread",
-    handle(async (c) => {
-      const project = services.projects.get(idParam(c));
-      const input = await parseBody(c, StartT3ThreadInput);
-      return c.json(await integrations.startT3ProjectThread(project.id, input, `Suggest epics: ${project.title}`), 201);
-    }),
-  );
-  app.post(
-    "/api/projects/:id/plan-thread",
-    handle(async (c) => {
-      const project = services.projects.get(idParam(c));
-      const input = await parseBody(c, StartPlanningThreadInput);
-      return c.json(await integrations.startT3PlanningThread(project.id, input, actorOf(c)), 201);
     }),
   );
   app.post(

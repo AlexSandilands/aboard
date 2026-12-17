@@ -1442,7 +1442,7 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
 - **Merging.** Never (#127): `merge_task_pr` is always denied, and the prompt tells it to list the Review tasks whose
   PR looks ready, saying which are flagged for auto-merge, and leave merging to Merge ready PRs. Its old **May merge**
   setting is gone: migration `043_merge_ready_prs` switched Merge ready PRs on with Into main wherever Orchestrate was
-  on with May merge (see [Merge ready PRs](#merge-ready-prs) above), and dropped the stored values.
+  on with May merge (see [Merge ready PRs](../guide/sail.md#merge-ready-prs) above), and dropped the stored values.
 - <a id="work-on-another-machine"></a>**Work on another machine** (#411). The server's tasks run on connected machines,
   so the run sees only what is pushed. `machine_status(task)` reads what the machine the
   task runs on has (`remoteWork.codeState`): the board finds the task's machine (its hold) and, unless the machine counts
@@ -3243,9 +3243,8 @@ are ordinary board switches, and the next Quick setup reads what is on then.
 
 #### Ask an agent
 
-There is no chat box. `AskAgentMenu` (`handoff/HandoffActions.tsx`) hands a prompt to the user's own agent as **New T3
-Code thread…** (one item per project that can start one, `canStartProjectT3Thread`; the dialog's `prompt` launch kind
-shows the prompt for editing first and starts it in a project thread linked to nothing) or **Copy prompt**. It sits
+There is no chat box. `AskAgentMenu` (`handoff/HandoffActions.tsx`) hands a prompt to the user's own agent as **Copy
+prompt**: a thread starts in a machine's T3 Code for a task that runs there, and these prompts have none. It sits
 beside **Add automation** (`createAutomationPrompt`), as **Ask an agent to change this** in each automation's detail
 header (`changeAutomationPrompt`) and as **Ask an agent to fix** on a failed run in Needs you and the Runs tab
 (`fixRunPrompt`), all in `packages/contracts/src/automationPrompts.ts`.

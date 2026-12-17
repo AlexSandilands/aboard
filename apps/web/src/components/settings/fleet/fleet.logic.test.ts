@@ -91,7 +91,7 @@ describe("a machine's row", () => {
     const of = (connection: Machine["connection"]) => machineSummary(machine({ connection, activeRoute: null }));
     expect(of("unreachable")).toMatchObject({ tone: "danger", text: "Can't be reached", attention: true });
     expect(of("needs-update")).toMatchObject({ tone: "warning", text: "Needs updating", attention: true });
-    expect(of("unpaired")).toMatchObject({ tone: "warning", text: "Not paired", attention: true });
+    expect(of("revoked")).toMatchObject({ tone: "warning", text: "Credential revoked", attention: true });
     expect(of("connecting")).toMatchObject({ tone: "muted", text: "Connecting", attention: false });
   });
 
