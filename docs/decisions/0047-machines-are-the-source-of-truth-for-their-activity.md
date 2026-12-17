@@ -74,6 +74,7 @@ it to the other. Copies of a checkout or a home go stale and need a second path 
 3. **A verdict survives a base merge only with no conflicts and every gate passing**: CI at the new head when the PR
    has CI, and the verify step when the repository declares one. With neither, the head always gets a fresh review.
 4. **A version-only checklist is no gate on its own**, but a checklist check that fails at the merged head fails the
+   merge. One whose tool the machine that checked lacks, or that didn't answer, is left out: it says nothing of the
    merge.
 5. **While CI is pending and everything else passed, Sail waits** for it without spending attempts.
 6. **Everything else is a fresh, counted, full review** whose prompt says why, with the failing gate's name and the end

@@ -672,7 +672,8 @@ approves, asks for changes or hands them to the user.
     [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)): a base merge
     with no conflicts, and every gate the project has passing on the merged head. The gates are CI at the new head,
     when the PR has CI, and the verify step, when the repository declares one. The checklist only asks tools their
-    versions, so it is no gate on its own, but a check of it that fails at the merged head fails the merge. While
+    versions, so it is no gate on its own, but a check of it that fails at the merged head fails the merge (one
+    whose tool the machine that checked lacks, or that didn't answer, is left out: that says nothing of the merge). While
     CI is pending and everything else passed, the run is skipped with `retry` and `waitingOnCi`, and the check holds
     the head until CI reports (`checksWait`, so a PR whose CI never reports stops waiting), with no run per pass;
     those tries don't count as attempts. A kept verdict runs no agent and posts nothing: the run succeeds with the

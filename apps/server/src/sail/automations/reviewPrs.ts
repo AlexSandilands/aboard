@@ -1119,7 +1119,8 @@ const verifyName = (command: readonly string[] | null) =>
  * the base branch in with no conflicts and every gate passes on the merged head. The gates are CI at the head, when the
  * PR has CI, and the repository's verify step, when it declares one; with neither, nothing proves the merged branch
  * still builds, so the head is reviewed. The checklist only asks tools their versions, so it is no gate on its own,
- * but a check of it that fails there fails the merge.
+ * but a check of it that fails there fails the merge; one whose tool the machine lacks, or that didn't answer, is left
+ * out.
  */
 export function judgeBaseMerge(input: {
   result: BaseMergeCheckResult;
@@ -1153,8 +1154,10 @@ export function judgeBaseMerge(input: {
   for (const check of input.checks) {
     const seen = observed.get(check.id);
     if (!seen) continue;
-    ran += 1;
     const verdict = evaluateCheck(check, seen, machine);
+    // A tool missing on the machine that checked, or one that didn't answer, says nothing of the merge: no gate.
+    if (verdict.state === "missing" || verdict.state === "unknown") continue;
+    ran += 1;
     if (verdict.state !== "ok") {
       return fresh(`the checklist check "${check.label}" failed on the merged branch`, {
         name: `the checklist check \`${checkCommand(check)}\``,

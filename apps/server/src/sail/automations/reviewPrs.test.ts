@@ -1598,6 +1598,20 @@ describe("review PRs: a base merge", () => {
     expect(prompt).toContain("this project needs 11 or later");
   });
 
+  it("leaves out a checklist check whose tool the machine that checked lacks: that says nothing of the merge", async () => {
+    let id = "";
+    const missing = (checkId: string) => ({ ...observed(checkId, ""), found: false, exitCode: null });
+    const b = await merged(
+      () => Promise.resolve({ headMove: CLEAN, verifyChanged: false, checks: [missing(id)], verify: NO_VERIFY }),
+      {},
+      (x) => {
+        id = withCheck(x);
+      },
+    );
+    kept(b);
+    expect(b.notes().at(-1)).toContain(": no conflicts, CI green on the merged branch.");
+  });
+
   it("reviews afresh when conflicts were resolved by hand in the merge, as a counted round", async () => {
     const resolved = { kind: "base_merge_resolved" as const, merges: [SHA_B], resolved: [SHA_B] };
     const b = await merged({ headMove: resolved, verifyChanged: false, checks: null, verify: null });
