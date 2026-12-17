@@ -77,6 +77,7 @@ import type { MachineFixes } from "./fleet/fixes.ts";
 import type { MachineProjects } from "./fleet/projects.ts";
 import type { ProjectChecks } from "./fleet/projectChecks.ts";
 import type { SkillSyncs } from "./fleet/skillSyncs.ts";
+import type { ActivityReports } from "./fleet/activityReports.ts";
 import type { ReadinessDetector } from "./fleet/readiness.ts";
 import type { RunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { RemoteWork } from "./fleet/remoteWork.ts";
@@ -170,6 +171,8 @@ export interface Integrations {
   readonly skillSyncs: SkillSyncs;
   /** The card's Fix and Fix with agent: fixes asked of each machine, as they go. */
   readonly machineFixes: MachineFixes;
+  /** What each machine made in its checkouts and what its agents used, read for Stats (docs/features/stats.md#commits). */
+  readonly activity: ActivityReports;
   /**
    * Reads again the jobs of the runs a restart left going on machines (`SailService.recover`'s `reattach`) and
    * ends each run by how its job ended. Resolves once all have ended; never throws.

@@ -978,6 +978,7 @@ export function createSailRunner(deps: {
       ...(sessionId ? { sessionId } : {}),
       ...(worktreePath ? { worktreePath } : {}),
       ...(outcome.costUsd !== null ? { costUsd: outcome.costUsd } : {}),
+      ...(outcome.usage.length > 0 ? { usage: outcome.usage } : {}),
       result: outcome.result,
       ...(request.outputSchema ? { output: outcome.output } : {}),
     };
@@ -1060,6 +1061,7 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
         runner: "headless",
         ...(sessionId ? { sessionId } : {}),
         ...(outcome.costUsd !== null ? { costUsd: outcome.costUsd } : {}),
+        ...(outcome.usage.length > 0 ? { usage: outcome.usage } : {}),
         result: outcome.result,
         ...(request.outputSchema ? { output: outcome.output } : {}),
       };

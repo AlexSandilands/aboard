@@ -1,4 +1,5 @@
 import type { Db } from "../database.ts";
+import { createActivityRepo } from "./activity.ts";
 import { createAttachmentsRepo } from "./attachments.ts";
 import { createAttentionDismissalsRepo } from "./attentionDismissals.ts";
 import { createPasskeysRepo } from "./passkeys.ts";
@@ -84,6 +85,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     repoPrReviews: createRepoPrReviewsRepo(sql),
     taskSessionRequests: createTaskSessionRequestsRepo(sql),
     sessionUsage: createSessionUsageRepo(sql),
+    activity: createActivityRepo(sql),
     devices: createDevicesRepo(sql),
     connectors: createConnectorAccessRepo(sql),
     passkeys: createPasskeysRepo(sql),

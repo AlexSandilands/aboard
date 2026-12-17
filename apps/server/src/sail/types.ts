@@ -18,6 +18,7 @@ import type { z } from "zod";
 import type { RunGit } from "../integrations/backup.ts";
 import type { GitHostActions } from "../integrations/gitHosts.ts";
 import type { AgentAccess } from "../integrations/headlessAgent.ts";
+import type { RunModelUsage } from "../integrations/runUsage.ts";
 import type { RunToolScope } from "../mcp/runTokens.ts";
 import type { Services } from "../services/types.ts";
 
@@ -424,6 +425,11 @@ export interface RunnerResult extends RunPatch {
   result: string | null;
   /** The structured output, when an output schema was asked for. */
   output?: unknown;
+  /**
+   * A headless run's tokens, as its own output reported them: a run on a machine sends them back with its job, and the
+   * board stores them as the run's usage (token-usage.md#on-a-connected-machine). Never part of the run's record.
+   */
+  usage?: readonly RunModelUsage[];
 }
 
 /**

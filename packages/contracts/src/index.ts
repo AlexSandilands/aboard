@@ -75,6 +75,7 @@ export * from "./savedViews.ts";
 export * from "./social.ts";
 export * from "./suggestions.ts";
 export * from "./usage.ts";
+export * from "./activity.ts";
 export * from "./modelPricing.ts";
 export * from "./providerLimits.ts";
 export * from "./devices.ts";

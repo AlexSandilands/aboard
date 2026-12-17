@@ -108,6 +108,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "providerReports",
   "checklistProposals",
   "skills",
+  "activityReports",
 ];
 
 /**

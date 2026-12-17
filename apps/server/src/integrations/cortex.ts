@@ -67,6 +67,7 @@ export const CLOUD_STANDS = {
   // Sent to the connected machines (skillSyncs.ts).
   skillSyncs: HERE,
   machineFixes: HERE,
+  activity: HERE,
   reattach: HERE,
   readSessionTranscript: { rejects: "Reading a session's transcript" },
   linkStatus: { rejects: "Reading a session's status" },

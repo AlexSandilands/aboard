@@ -31,6 +31,8 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
     "/api/stats",
     handle(async (c) => {
       const { weeks, projectIds } = parseQuery(c, StatsQuery);
+      // What the machines made and used since their last read, when that is a while ago (stats.md#commits).
+      await integrations.activity.freshen(projectIds?.length ? projectIds : null);
       return c.json(await services.stats.weekly(weeks, projectIds));
     }),
   );

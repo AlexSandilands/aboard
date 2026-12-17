@@ -112,6 +112,11 @@ export const MachineCapability = z.enum([
    * one of the machine's own (docs/features/mcp.md#the-boards-skills), and a run carries its automation's skill.
    */
   "skills",
+  /**
+   * The `activity.read` operation: the commits made in its checkouts and its agents' token usage
+   * (`ACTIVITY_READ_OPERATION`, docs/features/stats.md#commits).
+   */
+  "activityReports",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

@@ -1664,7 +1664,8 @@ the project, as the user the runner runs as, with the values in its environment.
 #### Jobs without a task
 
 Some work on a machine belongs to no task: a project's clone (#202), a missing prerequisite's fix (#203), a project's
-checks (#228), the board reviewer's run for a task's review round. It goes as a job of the kind `operation`, behind the
+checks (#228), the board reviewer's run for a task's review round, the hourly activity report (`activity.read`:
+commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the kind `operation`, behind the
 `tasklessJobs` capability:
 
 ```text
@@ -1805,7 +1806,7 @@ id and name, set as Cortex links what the job or the machine answered, and by `l
 | What             | Where it is read                             | How Cortex gets it                                                                                      |
 | ---------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Status and title | On the machine, as its own pollers read them | `POST /fleet/links/status` in each hand-back pass ([tasks on a machine](#tasks-on-a-machine-of-cortex)) |
-| Token usage      | The run's own output                         | With the job's result                                                                                   |
+| Token usage      | On the machine, by its own readers           | A run's with the job's result; linked sessions' and threads' in `activity.read`                         |
 | Transcript       | On the runner, by session id and folder      | `POST /fleet/transcript`, when `get_session_transcript` asks                                            |
 
 Cortex never reads or polls a session whose link names another machine. A T3 Code thread started on the machine is
