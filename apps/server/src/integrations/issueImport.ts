@@ -52,6 +52,11 @@ export interface IssueImporter {
   retryWaiting(): void;
   /** Resolves when nothing is running or queued. */
   idle(): Promise<void>;
+  /**
+   * Stops it with the board's integrations: the restart's recheck is cleared and nothing more is queued, as the board's
+   * database may be closed next (archived, moved or deleted). Imports already running finish or fail on their own.
+   */
+  stop(): void;
 }
 
 /** The user's machines, as an import's agent runs on one (docs/features/issue-import.md#on-a-machine). */
@@ -91,6 +96,7 @@ export function createIssueImporter(deps: {
   const now = deps.now ?? Date.now;
   const startedAt = now();
   let recheck: NodeJS.Timeout | null = null;
+  let stopped = false;
   /**
    * The machine a pending import was sent to before the board restarted: it is only ever pending with one recorded
    * then, as a run in this process ends done or failed. `waitFor` while the restart is recent.
@@ -382,8 +388,19 @@ export function createIssueImporter(deps: {
         }
         s.imports.wait(taskId, `No machine can read it now: ${machine.reason}.`);
         // Once the restart is no longer recent, any machine may take it, though none connects to say so.
-        if (previous?.waitFor && !recheck) {
-          recheck = setTimeout(() => api.retryWaiting(), Math.max(0, startedAt + RESENT_WAIT_MS - now()));
+        if (previous?.waitFor && !recheck && !stopped) {
+          recheck = setTimeout(
+            () => {
+              recheck = null;
+              // A throw here would be uncaught and take the whole process down, every board with it.
+              try {
+                api.retryWaiting();
+              } catch (error) {
+                log.warn(`[import] couldn't look at the imports waiting for a machine: ${messageOf(error)}`);
+              }
+            },
+            Math.max(0, startedAt + RESENT_WAIT_MS - now()),
+          );
           recheck.unref?.();
         }
         return;
@@ -426,7 +443,7 @@ export function createIssueImporter(deps: {
   };
 
   const enqueue = (taskId: string): void => {
-    if (running.has(taskId) || queue.includes(taskId)) return;
+    if (stopped || running.has(taskId) || queue.includes(taskId)) return;
     queue.push(taskId);
     pump();
   };
@@ -434,10 +451,19 @@ export function createIssueImporter(deps: {
   const api: IssueImporter = {
     start: enqueue,
     resume() {
+      if (stopped) return;
       for (const record of deps.services().imports.pending()) enqueue(record.taskId);
     },
     retryWaiting() {
+      if (stopped) return;
       for (const record of deps.services().imports.pending()) if (record.waiting) enqueue(record.taskId);
+    },
+    stop() {
+      stopped = true;
+      if (recheck) clearTimeout(recheck);
+      recheck = null;
+      queue.length = 0;
+      notifyIdle();
     },
     idle: () =>
       running.size === 0 && queue.length === 0 ? Promise.resolve() : new Promise((r) => idleWaiters.push(r)),

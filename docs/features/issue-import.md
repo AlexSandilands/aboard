@@ -118,7 +118,10 @@ capability):
   first, then one that hasn't said. One that said it lacks them is never tried: with only those, the import waits.
 - An import that was sent to a machine before the board restarted (`task_imports.machine_id`, 099) goes back to it
   whenever it can take it, so the job still running there is joined rather than a second agent started elsewhere. A
-  ticket waits for it for ten minutes after the restart (`RESENT_WAIT_MS`), then any machine may take it.
+  ticket waits for it for ten minutes after the restart (`RESENT_WAIT_MS`), then any machine may take it: a timer looks
+  at the waiting imports again then, as no machine connects to say so. The board's integrations clear it when they stop
+  (`importer.stop()`, on a restart or when the board is archived, moved or deleted), and it logs rather than throws if
+  the board can't be read, as an uncaught throw there would end the whole server.
 - A GitHub issue or milestone runs on any connected machine. With none, it imports as written.
 
 **Waiting.** A ticket no machine can take stays **pending** with the reason ("No machine can read it now: engine is

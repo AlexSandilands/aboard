@@ -6,7 +6,7 @@ import {
   type TicketSystem,
 } from "@repo/contracts";
 import { tmpdir } from "node:os";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
 
@@ -595,6 +595,64 @@ describe("issue import", () => {
     await importer.idle();
     expect(needs.at(-1)).toMatchObject({ previous: { machineId: ENGINE.machineId, waitFor: false } });
     expect(s.imports.get(later.id)?.status).toBe("done");
+  });
+
+  describe("the recheck once a restart is no longer recent", () => {
+    /** A ticket sent to engine before the restart, which waits for engine while the restart is recent. */
+    async function waiting() {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const clock = { at: Date.parse("2026-12-01T10:00:00.000Z") };
+      const got = setup({
+        now: () => clock.at,
+        pick: (need) =>
+          need.previous?.waitFor
+            ? { machineId: null, reason: "it was sent to engine before the board restarted", waits: true }
+            : { machineId: "machine-2", name: "spare" },
+      });
+      const task = got.create("PROJ-7");
+      got.s.imports.claim(task.id);
+      got.s.imports.sentTo(task.id, ENGINE);
+      got.importer.resume();
+      await got.importer.idle();
+      expect(got.s.imports.get(task.id)?.waiting).toContain("sent to engine before the board restarted");
+      expect(vi.getTimerCount()).toBe(1);
+      return { ...got, task, clock };
+    }
+    afterEach(() => vi.useRealTimers());
+
+    it("sends a waiting import to any machine once the wait is over, though no machine connects to say so", async () => {
+      const { s, importer, task, clock, sent } = await waiting();
+      clock.at += RESENT_WAIT_MS;
+      vi.advanceTimersByTime(RESENT_WAIT_MS);
+      await importer.idle();
+      expect(sent).toEqual([{ machineId: "machine-2", operation: "import.ticket", jobId: `import-${task.id}` }]);
+      expect(s.imports.get(task.id)?.status).toBe("done");
+    });
+
+    it("never fires once the board's integrations stop, as its database may be closed by then", async () => {
+      const { s, importer, task, clock, sent } = await waiting();
+      const pending = vi.spyOn(s.imports, "pending");
+      importer.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      clock.at += RESENT_WAIT_MS;
+      vi.advanceTimersByTime(RESENT_WAIT_MS);
+      importer.retryWaiting();
+      importer.start(task.id);
+      await importer.idle();
+      expect(pending).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+    });
+
+    it("logs, rather than throws, when the board can't be read as it fires", async () => {
+      const { s, importer, clock, warnings } = await waiting();
+      vi.spyOn(s.imports, "pending").mockImplementation(() => {
+        throw new Error("database is not open");
+      });
+      clock.at += RESENT_WAIT_MS;
+      expect(() => vi.advanceTimersByTime(RESENT_WAIT_MS)).not.toThrow();
+      await importer.idle();
+      expect(warnings.at(-1)).toContain("database is not open");
+    });
   });
 
   it("says which machine reads it while it runs", async () => {

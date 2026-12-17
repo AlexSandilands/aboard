@@ -1300,6 +1300,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       unfollowSkills = null;
       skillSyncs.stop();
       activityReports.stop();
+      importer.stop();
       // The machine's, which the first store stops.
       if (!deps.runner?.machine) runnerHost.updater.stop();
       // Cortex's read of the log held open here ends now, rather than when its wait runs out on a closed database.
