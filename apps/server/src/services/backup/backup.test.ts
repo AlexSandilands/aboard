@@ -104,14 +104,14 @@ function seed() {
     trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 6 } },
     action: { kind: "script", language: "python", body: "print(1)\n  # kept as written\n" },
   });
-  // An open suggestion: the user hasn't decided yet, so a restore keeps it. Stored as is: on Cortex the service takes
-  // suggestions to automations' prompts only, and a dump carries the row whatever its target.
-  const baseText = "Review the change.";
+  // An open suggestion: the user hasn't decided yet, so a restore keeps it. Stored as is: a dump carries the row
+  // whether or not anything uses its target.
+  const baseText = "Look at each defect.";
   repos.suggestions.insert({
     id: "suggestion-1",
-    targetKey: "builtin:review",
-    target: { kind: "builtin", skill: "review" },
-    title: "Review skill",
+    targetKey: "skill:triage",
+    target: { kind: "skill", name: "triage" },
+    title: "Skill triage",
     baseText,
     baseHash: promptHash(baseText),
     proposed: "Be brief.",

@@ -11,17 +11,14 @@ import { actorField, run, textResult, type ToolRegistrar } from "../shared.ts";
 const targetField = z
   .string()
   .min(1)
-  .describe('The key list_editable_prompts gives, e.g. "builtin:review", "automation:<id>" or "skill:<path>".');
+  .describe('The key list_editable_prompts gives, e.g. "automation:<id>" or "skill:<name>".');
 
 const NOT_LISTED = "list_editable_prompts lists the targets you can use.";
 
 /** One line per target: its key, what it is and where it is used. */
 const promptLine = (p: EditablePrompt): string => {
-  const notes = [
-    p.builtin ? "built-in: accepting saves it as the user's own skill" : null,
-    p.inRepo ? "a file in a project's repository" : null,
-  ].filter(Boolean);
-  return `- ${p.key}  ${p.title}${notes.length > 0 ? ` (${notes.join("; ")})` : ""}\n  used by: ${p.usedBy.join(", ")}`;
+  const note = p.builtin ? " (built-in: accepting saves it as the user's own skill)" : "";
+  return `- ${p.key}  ${p.title}${note}\n  used by: ${p.usedBy.join(", ")}`;
 };
 
 /** One line per earlier suggestion: when, what became of it, and the first line of its rationale. */
@@ -39,9 +36,10 @@ export const registerSuggestionTools: ToolRegistrar = (server, { services, actor
       title: "List the prompts and skills you can suggest changes to",
       description:
         "The prompts and skills the user's board runs agents with, which you may suggest changes to: the review and " +
-        "planning skills chosen in Settings (the board's built-in ones or SKILL.md files), custom automations' prompts " +
-        "and the skills they name. Call it when you have evidence that one of them misleads agents or wastes their time. " +
-        "Then read one with get_editable_prompt and propose a rewrite with suggest_change.",
+        "planning skills chosen in Settings and the skills custom automations name, as the board holds them and " +
+        "installs them on every machine (built-in ones included), and custom automations' prompts. Call it when you " +
+        "have evidence that one of them misleads agents or wastes their time. Then read one with get_editable_prompt " +
+        "and propose a rewrite with suggest_change.",
       inputSchema: {},
     },
     () =>
@@ -72,16 +70,13 @@ export const registerSuggestionTools: ToolRegistrar = (server, { services, actor
               `${prompt.title}  (target: ${prompt.key})`,
               `hash: ${prompt.hash}`,
               `used by: ${prompt.usedBy.join(", ")}`,
-              prompt.path ? `file: ${prompt.path}` : null,
               earlier.length > 0
                 ? `earlier suggestions (newest first):\n${earlier.map(earlierLine).join("\n")}`
                 : "earlier suggestions: none",
               "",
               "----- current text -----",
               prompt.text,
-            ]
-              .filter((line) => line !== null)
-              .join("\n"),
+            ].join("\n"),
           );
         },
         { NOT_FOUND: NOT_LISTED },

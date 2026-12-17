@@ -247,10 +247,12 @@ Each one shows why the agent suggests it, the evidence (tasks open on the board,
 change as a diff; **Show the whole proposed text** shows all of it. Read it before you accept: it is an agent's
 text, and it will steer later agents.
 
-- **Accept** writes the change to the automation's prompt. A change to a skill is a file on a computer of yours, which
-  Cortex can't write: accepting one isn't available on Cortex yet, so make the change in the skill yourself.
+- **Accept** writes the change: to the automation's prompt, or to the board's copy of the skill, which every machine
+  gets with its next skill sync. A built-in skill changes with the app, so accepting a change to one keeps it as your
+  own skill (**Settings → Agents → Skills**), named after the built-in with `-custom`, and switches the settings and
+  automations that used the built-in to it.
 - **Reject** drops it.
-- If the text changed after the agent read it (you edited the file, say), the suggestion can't be applied: it says
+- If the text changed after the agent read it (you edited the skill, say), the suggestion can't be applied: it says
   so, and accepting marks it out of date. An agent can suggest it again on the new text.
 - A new suggestion for the same prompt or skill replaces the open one.
 

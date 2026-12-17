@@ -85,7 +85,7 @@ import { useDeleteCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
 import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
-import { useSetSailScope } from "~/state/mutations";
+import { useSetImprove, useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
 import { ExportAutomationButton } from "./ExportAutomationButton";
 import {
@@ -663,6 +663,7 @@ function AutomationDetail({
         ) : essential.length > 0 ? (
           <DetailSection title="Settings">{essential.map(field)}</DetailSection>
         ) : null}
+        {automation.improve === null ? null : <ImproveSection automation={automation} improve={automation.improve} />}
       </EditingControls>
       {switchless ? null : <ProjectsOwnSettings automation={automation} />}
       {custom ? (
@@ -724,6 +725,31 @@ function AutomationDetail({
       ) : null}
       {board.dialog}
     </DetailBody>
+  );
+}
+
+/**
+ * Improve automations' opt-in (docs/features/suggestions.md#the-improve-automation): each machine that ran this
+ * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Suggestions.
+ */
+function ImproveSection({ automation, improve }: { automation: SailAutomation; improve: boolean }) {
+  const setImprove = useSetImprove();
+  return (
+    <DetailSection title="Improvements">
+      <SettingsRow
+        id={`sail.automations.${automation.key}.improve`}
+        title="Let machines suggest improvements"
+        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Suggestions."
+        control={
+          <Switch
+            aria-label={`Let machines suggest improvements to ${automation.title}`}
+            checked={improve}
+            disabled={setImprove.isPending}
+            onCheckedChange={(checked) => setImprove.mutate({ automation: automation.key, improve: checked })}
+          />
+        }
+      />
+    </DetailSection>
   );
 }
 

@@ -1,5 +1,6 @@
 import {
   SAIL_FIX_PRS,
+  SAIL_IMPROVE,
   SAIL_MERGE_EPIC_PRS,
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
@@ -12,6 +13,7 @@ import {
 } from "@repo/contracts";
 import { taskRunsOn } from "../services/runOn.ts";
 import type { Services } from "../services/types.ts";
+import { improveMachineOf } from "./automations/improveAutomations.ts";
 import type { Automation, Candidate } from "./types.ts";
 
 // Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). The board runs every task's Sail and
@@ -81,7 +83,8 @@ export const runsWithoutComputer = (automation: Pick<Automation, "key" | "needsA
 
 /**
  * The automations a cloud server has switches for though it starts no agent: a machine runs them over the tasks it
- * holds, and Orchestrate's look over a project, which the server decides on, on the one the project runs on.
+ * holds, Orchestrate's look over a project, which the server decides on, on the one the project runs on, and Improve
+ * automations' review of each machine's own runs, on that machine.
  */
 const CLOUD_MACHINE_AUTOMATIONS: ReadonlySet<string> = new Set([
   SAIL_START_PLANNED,
@@ -90,6 +93,7 @@ const CLOUD_MACHINE_AUTOMATIONS: ReadonlySet<string> = new Set([
   SAIL_MERGE_EPIC_PRS,
   SAIL_ORCHESTRATE,
   SAIL_TASK_SESSIONS,
+  SAIL_IMPROVE,
 ]);
 
 /** What a cloud server does of these is give the task to its machine, whose own Sail then starts the agent. */
@@ -176,6 +180,8 @@ export function cloudPlacement(
     workMachine: (work: { automation: string; projectId: string }, needsAgent: boolean) => WorkMachine;
     /** Where a run of an automation set off by a task no machine holds goes now. */
     taskWorkMachine: (taskId: string, needsAgent: boolean) => WorkMachine;
+    /** Whether a run of work in a project can go to this machine now: Improve automations' run for its own runs. */
+    onMachine?: (machineId: string, projectId: string, needsAgent: boolean) => WorkMachine;
     /** The machine for a task on Any machine now (integrations/fleet/picking.ts). */
     pick?: (taskId: string, roomOf?: (machineId: string) => number) => MachinePick;
   },
@@ -196,6 +202,12 @@ export function cloudPlacement(
     const custom = customOf(s, automation.key) !== null;
     // Recorded only, a failed check say, or a variable missing: nothing runs for it anywhere.
     if (candidate.startsNoAgent) return undefined;
+    // Each machine reviews its own runs: the run waits for that machine, and goes nowhere else.
+    if (automation.key === SAIL_IMPROVE) {
+      const machineId = improveMachineOf(candidate);
+      if (!machineId || !candidate.projectId || !deps.onMachine) return null;
+      return deps.onMachine(machineId, candidate.projectId, automation.needsAgent).machine;
+    }
     if (candidate.taskId) {
       // A start gives the task to its machine first (handOverFirst), and what starts no agent only changes the board.
       if (!custom && (HANDS_OVER.has(automation.key) || !automation.needsAgent)) return undefined;
@@ -231,7 +243,10 @@ export function cloudPlacement(
       if (customOf(deps.services(), automation.key)) return true;
       // A task's automations too, the server sending each run to the task's machine (ADR 0042).
       return (
-        runsWithoutComputer(automation) || RUNNER_AUTOMATIONS.has(automation.key) || automation.key === SAIL_ORCHESTRATE
+        runsWithoutComputer(automation) ||
+        RUNNER_AUTOMATIONS.has(automation.key) ||
+        automation.key === SAIL_ORCHESTRATE ||
+        automation.key === SAIL_IMPROVE
       );
     },
     // Every project: the server runs a schedule's slots and its check script itself.

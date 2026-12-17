@@ -190,7 +190,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           if (!project) return textResult(`No Logbook for ${projectRefText(args)}: no such project.`);
           projectId = project.id;
         }
-        return textResult(renderLogbook(services.logbook.between(from, to, projectId)));
+        return textResult(renderLogbook(services.logbook.between(from, to, projectId, tc.onlyMachine)));
       }),
   );
 

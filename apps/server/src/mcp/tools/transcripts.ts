@@ -3,7 +3,7 @@ import { renderTranscript } from "../format.ts";
 import { run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
 
 /** get_session_transcript: a condensed, redacted view of a linked Claude Code session (docs/features/agent-sessions.md#transcripts). */
-export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx }) => {
+export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx, onlyMachine }) => {
   server.registerTool(
     "get_session_transcript",
     {
@@ -43,6 +43,7 @@ export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx }
             await ctx.integrations.sessionTranscript(services.tasks.resolveId(args.task), {
               session: args.session,
               offset: args.offset,
+              ...(onlyMachine ? { machineId: onlyMachine } : {}),
             }),
           ),
         ),

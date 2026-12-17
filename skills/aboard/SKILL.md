@@ -333,8 +333,8 @@ hovering a card draws green lines to the tasks it unblocks and red lines to its 
 
 ## Suggesting changes to prompts and skills
 
-The review and planning skills the user chose, and their custom automations' prompts, steer every agent the board
-starts. When you have evidence that one of them misleads agents or wastes their time (reviews missing the same kind of
+The review and planning skills the user chose, their custom automations' prompts and the skills those name steer
+every agent the board starts. The board holds those skills and installs them on every machine. When you have evidence that one of them misleads agents or wastes their time (reviews missing the same kind of
 bug, a prompt that keeps sending agents the wrong way), suggest a change instead of editing it:
 
 1. `list_editable_prompts` lists what can be changed, each with a `target` key and where it is used.
@@ -345,7 +345,8 @@ bug, a prompt that keeps sending agents the wrong way), suggest a change instead
 
 The user reads the diff in Settings and accepts or rejects it; nothing changes until then. A `CONFLICT` means the
 text changed since you read it: read it again and rework your change. A newer suggestion for the same target
-replaces your open one. Never edit those skill files yourself, and never ask the user to accept a change unseen.
+replaces your open one. Never edit those skills or prompts yourself (an installed copy is overwritten by the board's
+anyway), and never ask the user to accept a change unseen.
 
 ## Local review
 

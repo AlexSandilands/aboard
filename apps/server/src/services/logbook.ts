@@ -183,8 +183,11 @@ export interface BoardLogbook {
 
 /** What happened on the board in a window, read from the Logbook, reviews and Sail runs. */
 export interface LogbookService {
-  /** Everything in `[from, to)`, for one project or all of them. */
-  between(from: Date, to: Date, projectId?: string): BoardLogbook;
+  /**
+   * Everything in `[from, to)`, for one project or all of them. With `machineId`, only the Sail runs that worked on
+   * that machine: an Improve automations run reviews its own machine's.
+   */
+  between(from: Date, to: Date, projectId?: string, machineId?: string): BoardLogbook;
 }
 
 export function createLogbookService(
@@ -194,7 +197,7 @@ export function createLogbookService(
   const { repos } = core;
 
   return {
-    between(from, to, projectId) {
+    between(from, to, projectId, machineId) {
       const [start, end] = [from.toISOString(), to.toISOString()];
       const project = projectId ? repos.projects.get(projectId) : null;
       const projectOf = new Map<string, string>();
@@ -294,7 +297,7 @@ export function createLogbookService(
         if (!stalls.has(key)) stalls.set(key, stall);
       };
       let sailReportedUsd = 0;
-      for (const run of repos.sailRuns.between(start, end, [])) {
+      for (const run of repos.sailRuns.between(start, end, [], machineId ?? null)) {
         if (!inScope(run.taskId, run.projectId)) continue;
         sailReportedUsd += run.costUsd ?? 0;
         const ref = taskRef(run.taskId);

@@ -860,8 +860,8 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
   ([Sail](sail.md#work-on-another-machine)). A fix goes through `start_task_session`, which runs on that machine.
 - Merge ready PRs merges here, through the [app](#merging-on-the-server), the tasks nobody holds. A task taken back by force
   from a machine that was away waits until that machine has let go of it ([Fleet](fleet.md#taking-a-task-back)).
-- **Blocked**, with the reason on the row: Improve automations, whose agent isn't sent to a machine. It can't be switched on,
-  and isn't listed under **Needs you**, since nothing the user can set up unblocks it.
+- Improve automations sends a run to each machine that ran an automation the user opted in, which reads only that
+  machine's runs and sessions ([Suggestions](suggestions.md#the-improve-automation)).
 
 ### Work without a task
 

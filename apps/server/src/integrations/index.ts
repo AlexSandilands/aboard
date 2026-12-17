@@ -88,7 +88,7 @@ import { createSailSync } from "./fleet/sailSync.ts";
 import { createRunnerRelease } from "./fleet/runnerRelease.ts";
 import { pickFor } from "./fleet/picking.ts";
 import { canTakeNow, handOverFirst, waitAfterFailure } from "./fleet/startOn.ts";
-import { sailPlace, sailPlaces, taskWorkMachine, workMachine } from "./fleet/workWait.ts";
+import { namedWorkMachine, sailPlace, sailPlaces, taskWorkMachine, workMachine } from "./fleet/workWait.ts";
 import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
 import { createMachineJobs } from "./fleet/jobs.ts";
 import { createReattacher } from "./fleet/reattach.ts";
@@ -770,6 +770,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         workMachine: (work, needsAgent) => workMachine(deps.services(), fleet, work, needsAgent, overrides.now?.()),
         taskWorkMachine: (taskId, needsAgent) =>
           taskWorkMachine(deps.services(), fleet, taskId, needsAgent, overrides.now?.()),
+        onMachine: (machineId, projectId, needsAgent) =>
+          namedWorkMachine(deps.services(), fleet, machineId, projectId, needsAgent),
       })
     : onBoard;
   const sail = createSailEngine({

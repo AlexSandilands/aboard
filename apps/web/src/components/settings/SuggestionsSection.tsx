@@ -123,24 +123,17 @@ function Notes({ suggestion: s }: { suggestion: SuggestionView }) {
     });
   }
   if (s.current === "missing") {
-    notes.push({ tone: "warning", text: "This prompt or skill is no longer in use, or its file can't be read." });
-  }
-  if (s.target.kind === "skill") {
-    notes.push({
-      tone: "warning",
-      text: "Saving a skill needs a runner: it is a file on your computer, which the server hasn't got.",
-    });
+    notes.push({ tone: "warning", text: "This prompt or skill is no longer in use, or the board no longer has it." });
   }
   if (s.builtin) {
     notes.push({
       tone: "info",
-      text: "This is a built-in skill, which can't be edited. Accepting saves the changed text as your own global skill and switches Settings to it.",
+      text: "This is a built-in skill, which changes with the app. Accepting saves the changed text as your own skill and switches the settings and automations that used the built-in one to it.",
     });
-  }
-  if (s.inRepo && s.target.kind === "skill") {
+  } else if (s.target.kind === "skill") {
     notes.push({
       tone: "info",
-      text: `Accepting changes ${s.target.path}, a file in a project's repository: commit it there.`,
+      text: "Accepting changes the board's copy of this skill, which every machine gets with its next skill sync.",
     });
   }
   if (notes.length === 0) return null;

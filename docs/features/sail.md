@@ -1338,10 +1338,13 @@ Sail explains integration branches and gives each target a sentence, its gate an
   epic PR is left alone. Nothing in Sail merges it.
 
 **Improve automations** (`improve_automations`, #133; `automations/improveAutomations.ts`). Needs an agent, is in the
-Upkeep group and is off until switched on. A weekly (`weekday`, `time`) task-less headless agent per project that audits
-recent runs, failures and review rounds and writes at most `maxSuggestions` Suggestions through `suggest_change`; the
-design, tools and cap are in [suggestions.md](suggestions.md#the-improve-automation). Its `improve` operation defaults to
-the Deep tier.
+Upkeep group and is off until switched on. It reviews only the automations whose page has **Let machines suggest
+improvements** switched on (off by default; on every automation that starts an agent, built-in or custom). Weekly
+(`weekday`, `time`), per project, Cortex sends a task-less headless agent to each machine that ran one of those
+automations in the window, and that agent sees only that machine's runs and sessions. It audits their runs, failures
+and review rounds and writes at most `maxSuggestions` Suggestions, to those automations' prompts and the board's skills,
+through `suggest_change`; nothing changes until the owner accepts one in Settings › Suggestions. The design, tools and
+cap are in [suggestions.md](suggestions.md#the-improve-automation). Its `improve` operation defaults to the Deep tier.
 
 **Orchestrate** (`orchestrate`, #138; `automations/orchestrate.ts`). Needs an agent and is off until switched on.
 The built-in version of the T3 Code "babysitter" threads: a scheduled agent per project that keeps its work moving. The server

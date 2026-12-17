@@ -16,6 +16,7 @@ import {
   engineHints,
   failureStreak,
   SAIL_FIX_PRS,
+  SAIL_IMPROVE,
   SAIL_REVIEW_PRS,
   BOARD_RESTARTED_ERROR,
   CUSTOM_AUTOMATION_PREFIX,
@@ -81,7 +82,13 @@ import type { Repos } from "../db/repos/index.ts";
 import type { RunDeleteFacts } from "../db/repos/sailRuns.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
-import { ADOPTED_PREFIX, SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import {
+  ADOPTED_PREFIX,
+  SAIL_ENGINE_KEY,
+  SAIL_IMPROVE_KEY,
+  SAIL_MACHINE_TOTALS_KEY,
+  SAIL_PAUSED_KEY,
+} from "./sailKeys.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { Services } from "./types.ts";
 
@@ -143,11 +150,19 @@ export function loadSailStatus(repos: Repos): SailStatus {
   };
 }
 
-/** `defaults`: what applies where no scope sets a key, the board's agent defaults included. */
+/** Whether Improve automations can learn from an automation's runs: they start an agent, and it isn't Improve itself. */
+export const improvable = (a: Pick<Automation, "key" | "needsAgent">): boolean =>
+  a.needsAgent && a.key !== SAIL_IMPROVE;
+
+/**
+ * `defaults`: what applies where no scope sets a key, the board's agent defaults included. `improve`: whether the user
+ * let machines suggest improvements to it, for one that can have them (`improvable`).
+ */
 export const describeAutomation = (
   a: Automation,
   needs: string | null = null,
   defaults: SailAutomation["defaults"] = a.defaults,
+  improve = false,
 ): SailAutomation => ({
   key: a.key,
   title: a.title,
@@ -161,6 +176,7 @@ export const describeAutomation = (
   needs,
   fields: a.fields,
   defaults,
+  improve: improvable(a) ? improve : null,
 });
 
 /** An automation's effective state for one project (or the board, with null). */
@@ -206,6 +222,13 @@ export interface SailService {
    */
   machineShareOn(machineId: string, at: Date): (OthersOnMachine & { totals: SailLimits }) | null;
   updateEngine(input: UpdateSailEngineInput): SailEngineSettings;
+  /**
+   * The automations whose runs Improve automations may review on each machine and suggest changes to (opt-in, each
+   * on its own page): keys of ones the board has that it can learn from (`improvable`).
+   */
+  improveOptIns(): string[];
+  /** Lets machines suggest improvements to an automation, or stops them. VALIDATION for one Improve can't learn from. */
+  setImprove(automation: string, improve: boolean): void;
   /** Pause Sail: no new runs start; runs already going finish. */
   setPaused(paused: boolean): SailStatus;
   /**
@@ -268,7 +291,12 @@ export interface SailService {
    * The handover the last successful run of a scheduled agent left in a project, for its next run; null when it has
    * none yet. A failed run leaves none, so the one before it is passed on.
    */
-  lastHandover(automation: string, projectId: string): string | null;
+  lastHandover(automation: string, projectId: string, sentTo?: string): string | null;
+  /**
+   * The machines real runs of these automations in the project worked on since `since` (ISO), by id: where Improve
+   * automations sends its runs, one to each.
+   */
+  machinesThatRan(projectId: string, automations: readonly string[], since: string): string[];
   /** The run that made this headless session; null when Sail didn't. */
   runForSession(sessionId: string): SailRun | null;
   /**
@@ -981,6 +1009,16 @@ export function createSailService(
       .sort()
       .at(-1) ?? null;
 
+  /** Stored as a list of keys; one the board no longer has (a deleted custom automation) drops out here. */
+  const improveOptIns = (): string[] => {
+    const stored = repos.settings.all().get(SAIL_IMPROVE_KEY);
+    const keys = new Set(Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : []);
+    return deps
+      .automations()
+      .filter((a) => keys.has(a.key) && improvable(a))
+      .map((a) => a.key);
+  };
+
   const dismissedHints = (): string[] => {
     const stored = repos.settings.all().get(SAIL_DISMISSED_HINTS_KEY);
     return Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : [];
@@ -1143,11 +1181,17 @@ export function createSailService(
   return {
     overview: () => {
       const engine = loadSailEngine(repos);
+      const optedIn = new Set(improveOptIns());
       const automations = deps
         .automations()
         .filter((automation) => !automation.partOf)
         .map((automation) =>
-          describeAutomation(automation, needsOf(automation), defaultsOf(automation, engine.agentDefaults)),
+          describeAutomation(
+            automation,
+            needsOf(automation),
+            defaultsOf(automation, engine.agentDefaults),
+            optedIn.has(automation.key),
+          ),
         );
       const parts = deps
         .automations()
@@ -1209,6 +1253,18 @@ export function createSailService(
         fx.sail();
       });
       return next.data;
+    },
+    improveOptIns,
+    setImprove(key, improve) {
+      const automation = automationOf(key);
+      if (!improvable(automation)) {
+        throw new AppError("VALIDATION", `${automation.title} starts no agent, so there is nothing to improve`);
+      }
+      const kept = improveOptIns().filter((k) => k !== key);
+      core.write((fx) => {
+        repos.settings.set(SAIL_IMPROVE_KEY, improve ? [...kept, key] : kept);
+        fx.sail();
+      });
     },
     setPaused(paused) {
       const wasPaused = loadSailStatus(repos).paused;
@@ -1405,12 +1461,13 @@ export function createSailService(
       });
     },
     hasRun: (automation, dedupeKey, dryRun) => repos.sailRuns.exists(automation, dedupeKey, dryRun),
-    lastHandover(automation, projectId) {
+    lastHandover(automation, projectId, sentTo) {
       const parsed = ScheduledAgentRunOutput.safeParse(
-        repos.sailRuns.lastScheduledAnswer(automation, projectId)?.output,
+        repos.sailRuns.lastScheduledAnswer(automation, projectId, sentTo ?? null)?.output,
       );
       return parsed.success && parsed.data.handover ? capHandover(parsed.data.handover) : null;
     },
+    machinesThatRan: (projectId, automations, since) => repos.sailRuns.machinesSince(projectId, automations, since),
     runForSession: (sessionId) => repos.sailRuns.forSession(sessionId),
     settingChangedAt,
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),

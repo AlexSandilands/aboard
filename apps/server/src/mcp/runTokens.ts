@@ -35,6 +35,11 @@ export interface BoardSlice {
    * knows the run and decides what it may do. This slice then only says which tools to show.
    */
   onServer?: boolean;
+  /**
+   * Only this machine's runs and sessions can be read (by its id on the board): an Improve automations run, which
+   * reviews the runs on the machine it was sent to and no other's.
+   */
+  machineId?: string;
 }
 
 /** Pull requests and CI of the project's repositories: reads, and rerunning a failed CI run (ADR 0018). */

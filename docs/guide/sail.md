@@ -502,16 +502,20 @@ the task flags it again.
 ## Improve automations
 
 **Improve automations** audits how agents did and suggests changes to the text they run with. It is off until you
-switch it on, and it runs once a week (**Day** and **Time**, Monday 07:00 by default) in each project it is on in.
-It reads what happened over the last **Look back** days (7): review rounds and findings, failed or retried
-Sail runs, blocked steps, stalls and agents' notes. It looks closer at the few tasks that went worst, and at
-their session transcripts only when the notes don't say why. Then it suggests at most **Most suggestions per run**
-(3) rewrites of your review and planning skills, your custom automations' prompts and the skills they name
-(**May suggest changes to** narrows that to skills or prompts). You decide each one under
-**Settings → Tasks → Suggestions** ([Suggested changes](settings.md#suggested-changes)). It never edits anything
-itself: its only tools besides reading are `suggest_change` and an attention request, and a suggestion over the limit,
-or for a kind of target you didn't allow, is dropped. A project where nothing happened in the look-back window is
-skipped, so an idle project costs nothing.
+switch it on, and it looks only at the automations you choose: on an automation's page, switch on **Let machines
+suggest improvements** (off by default, on any automation that starts an agent, yours included).
+
+It runs once a week (**Day** and **Time**, Monday 07:00 by default) in each project it is on in, and sends one run to
+each machine that ran one of those automations there over the last **Look back** days (7). Each machine reviews its
+own runs: its run sees only the Sail runs and session transcripts of that machine, never another's. It reads review
+rounds and findings, failed or retried runs, blocked steps, stalls and agents' notes, looks closer at the few tasks that
+went worst, and at their session transcripts only when the notes don't say why. Then it suggests at most **Most
+suggestions per run** (3) rewrites of those automations' prompts and the skills agents run with (**May suggest changes
+to** narrows that to skills or prompts). You decide each one under **Settings → Tasks → Suggestions**
+([Suggested changes](settings.md#suggested-changes)). It never edits anything itself: its only tools besides reading are
+`suggest_change` and an attention request, and a suggestion over the limit, for another automation's prompt, or for a
+kind of target you didn't allow, is dropped. A machine that ran none of the automations you chose gets no run, so an
+idle week costs nothing.
 
 Its skill is built in, so it can't run without it and quietly propose nothing. The skill keeps suggestions few and lean:
 
@@ -521,7 +525,7 @@ Its skill is built in, so it can't run without it and quietly propose nothing. T
 - one behaviour per suggestion, no generic advice ("be careful"), the target's own wording and layout kept;
 - with weak evidence it suggests nothing, which is a good week.
 
-To use your own rules instead, pick a skill under **Improve skill**. If that skill's file has gone missing the run
+To use your own rules instead, pick a skill under **Improve skill**. If the board no longer has that skill the run
 fails and says which skill it couldn't read, instead of running without one; pick another, or **Built-in**.
 
 Its handover remembers what it suggested, so the next run sees whether you accepted it and whether the problem went

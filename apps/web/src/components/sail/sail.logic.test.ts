@@ -175,6 +175,7 @@ describe("config forms", () => {
     needs: null,
     fields: [],
     defaults: { budget: 2 },
+    improve: null,
   } satisfies SailAutomation;
 
   it("stands in for an entry that hasn't loaded", () => {

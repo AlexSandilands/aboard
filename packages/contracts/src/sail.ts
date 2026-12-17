@@ -329,8 +329,17 @@ export const SailAutomation = z.object({
   fields: z.array(SailField),
   /** Every field's value when no scope sets it. */
   defaults: SailConfig,
+  /**
+   * Whether the user let Improve automations review its runs on each machine and suggest changes to its prompt and
+   * skills (off until switched on); null for one it can't learn from: it starts no agent, or it is Improve itself.
+   */
+  improve: z.boolean().nullable().default(null),
 });
 export type SailAutomation = z.infer<typeof SailAutomation>;
+
+/** `PUT /api/sail/improve/:automation`: let machines suggest improvements to one automation, or stop. */
+export const SetImproveInput = z.object({ improve: z.boolean() });
+export type SetImproveInput = z.infer<typeof SetImproveInput>;
 
 /** An automation as seen from one scope: its own setting there and what it resolves to. */
 export const SailScopeEntry = z.object({

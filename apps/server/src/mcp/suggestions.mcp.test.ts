@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { BUILTIN_REVIEW_SKILL_NAME } from "@repo/contracts";
 import { createTestHarness } from "../test/harness.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
@@ -42,7 +43,6 @@ describe("suggestion tools", () => {
   });
 
   it("lists, reads and suggests, and only the user decides", async () => {
-    // A cloud board keeps no skill file: an automation's prompt is what an agent can suggest a change to there.
     const custom = h.services.customAutomations.create({
       name: "Nudge",
       trigger: { kind: "stale", status: "in_progress", hours: 24 },
@@ -51,7 +51,10 @@ describe("suggestion tools", () => {
     const target = `automation:${custom.id}`;
     const list = await call("list_editable_prompts");
     expect(list.text).toContain(`- ${target}  Prompt of custom automation Nudge\n  used by: Custom automation Nudge`);
-    expect(list.text).not.toContain("builtin:review");
+    // The board's skills Settings name, by name: here its built-in review skill, which accepting copies.
+    expect(list.text).toContain(
+      `- skill:${BUILTIN_REVIEW_SKILL_NAME}  Built-in skill ${BUILTIN_REVIEW_SKILL_NAME} (built-in: accepting saves it as the user's own skill)\n  used by: Review skill (board)`,
+    );
 
     const read = await call("get_editable_prompt", { target });
     const hash = /^hash: (\w+)$/m.exec(read.text)?.[1];
@@ -89,9 +92,7 @@ describe("suggestion tools", () => {
     const again = await call("get_editable_prompt", { target });
     expect(again.text).toMatch(/\nearlier suggestions \(newest first\):\n- \d{4}-\d{2}-\d{2} rejected: Shorter\.\n/);
 
-    // Nor does it name a skill file, which a cloud board doesn't keep.
-    const builtin = await call("get_editable_prompt", { target: "builtin:review" });
-    expect(builtin.text).toMatch(/^NOT_FOUND: /);
+    // A skill is named, never a file.
     const unknown = await call("get_editable_prompt", { target: "skill:/etc/passwd" });
     expect(unknown.text).toMatch(/^NOT_FOUND: .*\nlist_editable_prompts lists the targets you can use\.$/);
   });
