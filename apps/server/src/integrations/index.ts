@@ -28,6 +28,7 @@ import {
   remoteRepo,
   tmuxAttachCommand,
   type TaskSummary,
+  type LinkStatusReply,
 } from "@repo/contracts";
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
@@ -75,6 +76,7 @@ import { createIssueImporter } from "./issueImport.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import type { RunnerScope } from "../runner/types.ts";
+import { createSeenAgents } from "../runner/share.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
 import { createCarriedLinker } from "./fleet/carriedLinks.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
@@ -988,6 +990,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.sailGit ?? defaultRunGit,
     machineName: () => deps.services().settings.get().machineName,
   };
+  const seenAgents = createSeenAgents();
   const runnerLogins = createLoginDetector(overrides.runnerHost?.logins, {
     machineName: () => deps.services().settings.get().machineName,
     pushTargets: () =>
@@ -1018,6 +1021,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const machineWorkInFlight = () => deps.runner?.workInFlight() ?? workInFlight();
   const runnerHost: RunnerHost = {
+    seenAgents,
     folders,
     jobs,
     release: createRunnerRelease({
@@ -1154,13 +1158,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         sessions.statusOf(request.sessions),
         ownT3.threadStatus(request.threads),
       ]);
-      return {
+      const reply: LinkStatusReply = {
         sessions: request.sessions.flatMap((ref) => {
           const snapshot = sessionsRead.get(sessionKey(ref));
           return snapshot ? [{ sessionId: ref.sessionId, snapshot }] : [];
         }),
         threads: [...(threads ?? [])].map(([threadId, snapshot]) => ({ threadId, snapshot })),
       };
+      // Kept for this runner's own count of its agents at work (runner/share.ts), which has no links to read.
+      seenAgents.record(reply, new Date());
+      return reply;
     },
     start() {
       if (!deps.config.pollers || started) return;

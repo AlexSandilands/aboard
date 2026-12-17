@@ -9,6 +9,7 @@ import { RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts"
 import { SAIL_START_PLANNED, notStartable, START_POLL_MS, startPlanned } from "./startPlanned.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { Services } from "../../services/types.ts";
+import { machineWorkingAgents } from "../limits.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
 const ownersTask = (s: Services, ...args: Parameters<Services["tasks"]["create"]>) =>
@@ -210,6 +211,30 @@ describe("start planned tasks: eligibility", () => {
     expect(notStartable({ ...held, hold, status: "in_progress" })).toBe("it's no longer in Planned");
   });
 
+  it("starts a held Planned task on a machine with room for one: it is counted waiting there, not twice", async () => {
+    const { machineCap, machine, s, task, pass, requests, turnOn } = setup();
+    const a = task("A");
+    task("B");
+    asOwner(() => s.holds.place(a.id, machine.id, "user"));
+    turnOn();
+    machineCap(1);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
+  });
+
+  it("starts two held Planned tasks at a cap of two, and keeps a third, unheld one waiting", async () => {
+    const { machineCap, machine, s, task, pass, requests, turnOn } = setup();
+    const a = task("A");
+    const b = task("B");
+    task("C");
+    asOwner(() => s.holds.place(a.id, machine.id, "user"));
+    asOwner(() => s.holds.place(b.id, machine.id, "user"));
+    turnOn();
+    machineCap(2);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  });
+
   it("leaves a flagged task in a project with no repository, instead of failing a run for it", async () => {
     const { s, pass, runs, requests, project } = setup();
     const general = s.projects.create({ title: "General" });
@@ -393,6 +418,36 @@ describe("start planned tasks: limits", () => {
     thread(a.id, "idle");
     await pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  });
+
+  it("frees a machine's slot once its task is Done, though the machine still holds it while the thread works", async () => {
+    const { machineCap, machine, s, task, pass, requests, turnOn, thread } = setup();
+    const a = task("A");
+    turnOn();
+    machineCap(1);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
+    thread(a.id, "working");
+    s.tasks.move(a.id, { status: "done" }, "agent");
+    // The hold outlives Done while the thread works (sync.ts' stillWorking), but the slot is free.
+    expect(s.holds.get(a.id)?.machineId).toBe(machine.id);
+    expect(machineWorkingAgents(s, machine.id, new Date())).toBe(0);
+    const b = task("B");
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  });
+
+  it("counts a machine's working thread against its slots while the task is open", async () => {
+    const { machineCap, machine, s, task, pass, turnOn, thread } = setup();
+    const a = task("A");
+    turnOn();
+    machineCap(1);
+    await pass();
+    thread(a.id, "working");
+    for (const status of ["in_progress", "review", "planned"] as const) {
+      s.tasks.move(a.id, { status }, "agent");
+      expect(machineWorkingAgents(s, machine.id, new Date())).toBe(1);
+    }
   });
 
   it("keeps counting a working thread whose task was turned manual", async () => {

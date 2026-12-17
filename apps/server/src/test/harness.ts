@@ -116,7 +116,7 @@ export function createTestHarness(
         boardId: null,
         workInFlight: () => ctx.integrations.runnerHost.workInFlight(),
         machine: null,
-        stores: () => [{ boardId: null, services: ctx.services }],
+        stores: () => [{ boardId: null, services: ctx.services, seen: ctx.integrations.runnerHost.seenAgents }],
         dropStore: () => null,
         cortex,
       }

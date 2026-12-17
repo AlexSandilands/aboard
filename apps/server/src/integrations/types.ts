@@ -91,6 +91,7 @@ import type { SelfUpdater } from "./fleet/selfUpdate.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { SessionTranscript, TranscriptRead } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
+import type { SeenAgents } from "../runner/share.ts";
 
 /** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */
 export interface RunnerHost {
@@ -124,6 +125,8 @@ export interface RunnerHost {
   release: RunnerRelease;
   /** Stops what works on a task on this computer. */
   stopper: TaskStopper;
+  /** What this runner last read of the threads and sessions its runs started, for its count of agents at work. */
+  seenAgents: SeenAgents;
 }
 
 /** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
