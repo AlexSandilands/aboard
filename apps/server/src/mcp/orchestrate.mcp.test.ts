@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createTestHarness } from "../test/harness.ts";
-import { asOwner } from "../test/signIn.ts";
+import { holdOnMachine } from "../test/tasks.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -119,14 +119,7 @@ describe("orchestrating an epic over MCP", () => {
   it("start_review hands back the open round a subagent stopped at, without opening another", async () => {
     h.services.settings.update({ autoReview: true });
     // On a Cortex a local review runs on the machine that holds the task, the subagent's.
-    const s = h.services;
-    const machine = s.fleet.add({
-      instanceId: crypto.randomUUID(),
-      name: "engine",
-      routes: [{ kind: "socket", deviceId: "device-engine" }],
-    });
-    asOwner(() => s.approvals.approve(taskId, s.tasks.summary(taskId).gate?.version ?? ""));
-    s.holds.place(taskId, machine.id, "user");
+    holdOnMachine(h.services, taskId);
     h.services.tasks.move(taskId, { status: "in_progress" }, "subagent");
     const subagent = await connect(h, "subagent");
     const moved = await call(subagent, "move_task", { task: "#2", status: "review" });
