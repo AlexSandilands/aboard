@@ -1,4 +1,4 @@
-import type { Device, DeviceKind } from "@repo/contracts";
+import { MachineTrust, type Device, type DeviceKind } from "@repo/contracts";
 import type { Sql } from "./sql.ts";
 
 export interface DeviceRecord extends Device {
@@ -7,6 +7,8 @@ export interface DeviceRecord extends Device {
   instanceId: string | null;
   /** The board a machine's credential was made for; null for the other kinds, and in a board's own table, where it goes without saying. */
   boardId: string | null;
+  /** A machine's credential's: how far the owner trusts its agents (ADR 0046). `ask` for every other kind. */
+  trust: MachineTrust;
 }
 
 interface DeviceRow {
@@ -20,6 +22,7 @@ interface DeviceRow {
   instance_id: string | null;
   /** Only in the server's table (db/serverDatabase.ts). */
   board_id?: string | null;
+  trust: string;
 }
 
 const recordOf = (r: DeviceRow): DeviceRecord => ({
@@ -32,6 +35,8 @@ const recordOf = (r: DeviceRow): DeviceRecord => ({
   expiresAt: r.expires_at,
   instanceId: r.instance_id,
   boardId: r.board_id ?? null,
+  // Read as `ask` unless it is one this version knows: a level it can't read gives nothing.
+  trust: MachineTrust.safeParse(r.trust).data ?? "ask",
 });
 
 /**
@@ -57,11 +62,15 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
         last_used_at: d.lastUsedAt,
         expires_at: d.expiresAt,
         instance_id: d.instanceId,
+        trust: d.trust,
         ...(inServer ? { board_id: d.boardId } : {}),
       });
     },
     rename(id: string, name: string): void {
       sql.run("UPDATE devices SET name = ? WHERE id = ?", name, id);
+    },
+    setTrust(id: string, trust: MachineTrust): void {
+      sql.run("UPDATE devices SET trust = ? WHERE id = ?", trust, id);
     },
     touch(id: string, at: string): void {
       sql.run("UPDATE devices SET last_used_at = ? WHERE id = ?", at, id);

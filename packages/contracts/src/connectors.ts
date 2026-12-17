@@ -4,11 +4,15 @@ import { BRAND } from "./brand.ts";
 // What agent apps call the board's MCP server (docs/features/mcp.md#connector-names). One name per server, not per
 // board: a call names its board (ADR 0033). A dash, not a space: not every agent's `mcp add` takes one.
 
-/** The boards on this computer, as the board suggests registering them. Older registrations under `BRAND.id` still work. */
+/**
+ * What the board on this computer was once registered as. Nothing suggests it any more; an old entry of that name is
+ * still switched off in the runs the board starts, so a run has exactly one board.
+ */
 export const LOCAL_MCP_NAME = `${BRAND.id}-local`;
 
 /**
- * A cloud server's boards: not the name the board on this computer goes by there, as an app can have both.
+ * The name to register the board under, and what the server calls itself: Cortex's own `/mcp` and this computer's
+ * runner alike, as an agent reaches the same boards through either.
  */
 export const CLOUD_MCP_NAME = "cortex";
 
@@ -19,10 +23,7 @@ export const CLOUD_MCP_NAME = "cortex";
  */
 export const RUN_MCP_NAME = BRAND.id;
 
-/** The name to register a server's boards under: Cortex's, or this computer's. */
-export const boardMcpName = (inCloud: boolean): string => (inCloud ? CLOUD_MCP_NAME : LOCAL_MCP_NAME);
-
-/** "on the `aboard-local` MCP server", for prompts: `name` is what the agent reading it calls the board. */
+/** "on the `cortex` MCP server", for prompts: `name` is what the agent reading it calls the board. */
 export const onBoardServer = (name: string): string => `on the ${name} MCP server`;
 
 /**
@@ -36,10 +37,9 @@ export const userMcpName = (
     | null
     | undefined,
   harness: string | null,
-  inCloud: boolean,
 ): string => {
   const mcp = harness ? status?.providers.find((p) => p.id === harness)?.mcp : null;
-  return mcp?.registered && mcp.name ? mcp.name : boardMcpName(inCloud);
+  return mcp?.registered && mcp.name ? mcp.name : CLOUD_MCP_NAME;
 };
 
 /**

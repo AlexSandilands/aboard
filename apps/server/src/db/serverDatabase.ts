@@ -206,6 +206,11 @@ const MIGRATIONS: readonly string[] = [
   `
   DROP TABLE IF EXISTS moves;
   `,
+  // How far the owner trusts a machine's agents (ADR 0046), on its credential: revoking it, or joining again with a new
+  // one, starts over at ask.
+  `
+  ALTER TABLE devices ADD COLUMN trust TEXT NOT NULL DEFAULT 'ask';
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

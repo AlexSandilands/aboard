@@ -26,6 +26,7 @@ const device = (over: Partial<ListedDevice>): ListedDevice => ({
   expiresAt: null,
   machine: null,
   app: null,
+  trust: null,
   ...over,
 });
 const engine = { id: "m1", name: "engine", online: true, lastSeenAt: "2026-12-15T11:58:00.000Z" };
@@ -112,6 +113,27 @@ describe("deviceView", () => {
     });
   });
 
+  it("shows a joined machine's trust beside it, and nothing for Ask", () => {
+    const joined = {
+      kind: "runner",
+      name: "by hand",
+      machine: engine,
+    } as const;
+    expect(view({ ...joined, trust: "ask" }).badge).toBeNull();
+    expect(view({ ...joined, trust: "trusted" }).badge).toEqual({
+      tone: "info",
+      label: "Trusted",
+    });
+    expect(view({ ...joined, trust: "full" }).badge).toEqual({
+      tone: "info",
+      label: "Full trust",
+    });
+    expect(view({ ...joined, trust: "self" }).badge).toEqual({
+      tone: "info",
+      label: "Always trusted",
+    });
+  });
+
   it("shows a machine's credential by its own name until one joins with it", () => {
     const waiting = { kind: "runner", name: "by hand" } as const;
     expect(view({ ...waiting, expiresAt: IN_NINE })).toEqual({
@@ -136,6 +158,10 @@ describe("revokeQuestion", () => {
     expect(machine.inFleet).toBe(true);
     expect(machine.text).toContain("agents at work there carry on");
     expect(machine.text).toContain("stay in the Fleet");
+    expect(machine.text).not.toContain("trust");
+    const trusted = ask({ kind: "runner", machine: engine, trust: "full" });
+    expect(trusted.text).toContain("if it joins again it starts at Ask");
+    expect(trusted.text).toContain("the tasks its trust approved that haven't started wait for your approval");
   });
 });
 

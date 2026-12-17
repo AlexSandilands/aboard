@@ -245,12 +245,13 @@ then **Passkeys** ([above](#passkeys)). Then three groups:
 | ----- | ----- | ---------- | --------- |
 | Browsers and apps | `browser` | Last used, signed in until; **This browser** | Renamed, revoked |
 | Agents | `client`, `connector` | Last used, added; **Not used yet** with the time left | Renamed, revoked |
-| Machines | `runner` | The Fleet's name, online or not, last contact; **Not joined yet** under the credential's own name | Opened in the Fleet, revoked |
+| Machines | `runner` | The Fleet's name, online or not, last contact, its [trust](#machine-trust) when it isn't Ask; **Not joined yet** under the credential's own name | Opened in the Fleet, revoked |
 
 - **A machine's row goes by the Fleet** (`machine` in `GET /api/devices`), never by `lastUsedAt`, which is only when it last
   connected. Renaming, replacing and removing it stay on its Fleet card.
 - **Revoking asks first** and says what it does. For this browser it is the sidebar's sign-out. A machine's agents carry on, and it and
-  its tasks stay in the Fleet.
+  its tasks stay in the Fleet. A trusted machine's question adds that its trust goes with the credential, and that the
+  tasks its trust approved that haven't started wait for the owner again.
 - **Sign out all other browsers** leaves agents and machines alone.
 - **Add → Agent** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
   `packages/contracts/src/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
@@ -662,7 +663,9 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
 
 Agents on this computer reach Cortex's MCP over loopback with no token, by [local sign-in](#local-sign-in). An agent that
 calls the runner instead reaches the same board: the runner asks Cortex over its connection for every call
-([tools on a machine](fleet.md#tools-on-a-machine), ADR 0042), as every runner of a Cortex does.
+([tools on a machine](fleet.md#tools-on-a-machine), ADR 0042), as every runner of a Cortex does. Those calls count as the
+owner's, as a caller on this computer does ([machine trust](#machine-trust)), and the runner introduces itself as
+`cortex`, the name agents register it under. The desktop app's **Copy MCP URL** copies the runner's address.
 
 ### Bringing boards here
 
@@ -767,7 +770,9 @@ Nothing starts on a task until the owner has approved it. The [Sail flag](sail.m
 agent can set it. Why is in [ADR 0030](../decisions/0030-the-owner-approves-what-others-add.md). A board on a
 computer has no gate: its tasks have no `gate` in the API, and nothing below applies. On a Cortex with
 [`local` sign-in](#local-sign-in) every caller on its computer is the owner, so what an agent there makes or starts is
-the owner's and needs no approval; what comes from other machines' credentials does.
+the owner's and needs no approval, whether it calls Cortex or [this computer's runner](#this-computers-runner), which
+passes its calls on. What comes from other machines' credentials waits, unless the owner [trusts the
+machine](#machine-trust).
 
 **Where a task came from.** `tasks.origin_json` keeps who made it, from the credential of the request and never from the
 actor's name, which anyone can type. `services/requester.ts` carries that beside the call (`asRequester`,
@@ -779,17 +784,26 @@ one part the maker says for itself, and it only ever makes a task wait.
 
 | `how` | When |
 | ----- | ---- |
-| `own` | The owner made the task, signed in, and not from an email |
+| `own` | The owner made the task, signed in, and not from an email; or an agent made it through this computer's runner, with `local` sign-in |
 | `start` | The owner started it from the board: a T3 Code thread, a custom hand-off, or a hand-over to a machine (`POST /api/tasks/:id/hold`). It stands if the start itself then fails |
+| `sail` | The owner turned Sail on for it on the board (`PATCH /api/tasks/:id` with `sail: true` and `approving`) |
+| `planned` | The owner moved it to Planned on the board (`POST /api/tasks/:id/move` with `approving`) |
+| `trusted` | An agent on a [Trusted or Full trust](#machine-trust) machine made it; `trust` keeps the machine, its credential and the level |
 | `spoken` | The connector called `approve_task` |
 | `before_gate` | The task is older than the gate (migration 074) |
+| `moved` | The task was brought in from an old board's folder ([ADR 0045](../decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)) |
 
 Choosing a machine approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
 **Up next** has no Start button while a task needs approval, so it isn't taken for one.)
 
 **A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes and its project,
 then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
-the board's starts, and as `version` in `approve_task`. If the task has changed since, the yes is refused with `CONFLICT`.
+the board's starts, Sail-ons and moves to Planned, and as `version` in `approve_task`. If the task has changed since, a
+start or `approve_task` is refused with `CONFLICT`. A Sail-on or a move still happens, and the task keeps waiting: the
+panel says the flag or the move didn't approve it (`approvals.ownerFlagged`). Each card of a bulk action or a drag sends
+its own version (`sailUpdate`, `moveUpdate` in the web's `automation.logic.ts`). Only the owner's own browser approves
+this way; an agent's flag or move approves nothing. Sail's health hint that flags several tasks at once sends no
+version, as the owner didn't read each.
 The launch dialog keeps the text's half from when it opened and takes the machine's from the task as it is
 (`approvingFrom`), since it shows the machine and the owner can pick another there.
 
@@ -808,7 +822,8 @@ plan's context, phases and steps, the project and the machine. Before every writ
 again (`review` in `services/approvals.ts`), so no service has to remember to:
 
 - In Backlog or Planned, a difference made by anyone but the owner cancels the approval, with an `approval_cancelled` Logbook entry. So
-  does a plan written again in the same words. The owner's own edit keeps it.
+  does a plan written again in the same words. The owner's own edit keeps it, and so does one by the machine whose
+  trust approved the task, while it still has that trust on the same credential.
 - Progress, step notes and their images, task notes, labels, the tier and the flag aren't in the fingerprint.
 - After that nothing cancels it. A started task that was changed is marked `drifted`, so moving it back to Planned
   doesn't pass off the new text as approved.
@@ -837,12 +852,33 @@ approval. A restore takes a whole dump from its caller, so its origin isn't beli
 trash included) keeps the one recorded here, and any other comes from whoever restored it (`broughtBy`), though one the
 dump says came from an email still says so. A task with rows that belong to another is refused (`assertOwnRows`), on every board.
 
-**On the board**, the task panel's Sail section says "Needs approval" and where the task came from, or how and when it
-was approved (`gate.logic.ts`). The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
+**On the board**, the task panel's Sail section says "Needs approval", where the task came from and the three ways to
+approve it, or how and when it was approved (`gate.logic.ts`). A waiting task that is flagged or in Planned says that
+didn't approve it: someone else did it, or it changed since. The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
 attention flag. Agents are told in `get_task` and the lists ([MCP](mcp.md#approval)).
 
 The connector is an app the owner [connects by signing in](#connecting-an-app). A `connector` made with `POST /api/devices`
 from the signed-in browser's console works the same way, over `/mcp` alone, with the same [10 minutes](#devices) to be used.
+
+#### Machine trust
+
+Each machine has a trust level, kept on its device credential
+(`devices.trust`) and never on its name ([ADR 0046](../decisions/0046-machine-trust-is-a-property-of-its-credential.md)).
+The owner sets it on the machine's row in Settings › Integrations › Fleet (`PUT /api/fleet/:id/trust`, owner-only under
+`OWNERS_WRITES`); each change is logged.
+
+| Level | Its agents' tasks |
+| ----- | ----------------- |
+| Ask (the default) | Wait for the owner, as above |
+| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. The machine can't move one to Planned: the owner's move is the go |
+| Full trust | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them |
+| This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its instance id (`ownRunner()`). With any other sign-in it is a machine like the rest |
+
+`services/machineTrust.ts` reads the level for a machine (through its socket route's credential) and gives the
+requester of a call the machine passes on (`machineTrust.requester`). Joining again makes a new credential, which starts
+at Ask. Lowering the level, or revoking the credential, cancels the trust approvals of that machine's tasks that haven't
+started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reason `trust` or `revoked`), on every board.
+Raising it approves nothing already waiting.
 
 ### Sail
 

@@ -328,6 +328,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     machines,
     projectMoves: () => host.projectMoves,
     serverMoves: () => host.serverMoves,
+    ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
     bringing: () => host.bringing,
     used() {
       const now = Date.now();
@@ -762,7 +763,13 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         ),
       ),
     credentialRevoked: (deviceId) => {
-      for (const { ctx } of runtimes.values()) ctx?.integrations.fleet.credentialRevoked(deviceId);
+      for (const { ctx } of runtimes.values()) {
+        ctx?.integrations.fleet.credentialRevoked(deviceId);
+        ctx?.services.approvals.trustWithdrawn(deviceId, "ask", "revoked");
+      }
+    },
+    trustLowered: (deviceId, level) => {
+      for (const { ctx } of runtimes.values()) ctx?.services.approvals.trustWithdrawn(deviceId, level, "lowered");
     },
 
     start() {

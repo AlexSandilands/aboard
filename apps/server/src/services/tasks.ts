@@ -37,7 +37,7 @@ import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
 import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
-import { isOwner } from "./requester.ts";
+import { isOwner, trustedMachine } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { ImportsModule } from "./imports.ts";
 import type { LabelsModule } from "./labels.ts";
@@ -180,7 +180,7 @@ export function createTasksService(
     imports: () => ImportsModule;
     templates: TemplatesService;
     relations: () => RelationsModule;
-    approvals: () => Pick<ApprovalsService, "forNew">;
+    approvals: () => Pick<ApprovalsService, "forNew" | "ownerFlagged">;
     attachments: AttachmentsService;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
     usage?: Pick<UsageService, "taskUsage">;
@@ -585,7 +585,9 @@ export function createTasksService(
         const hasSteps = (plan?.phases ?? []).some((p) => p.steps.length > 0);
         const now = nowIso();
         const numbering = opts.number ?? deps.numbering?.() ?? { prefix: "", number: repos.tasks.nextNumber() };
-        const status = input.status ?? (input.plan && hasSteps ? "planned" : "backlog");
+        // A Trusted machine's tasks wait in Backlog for the owner to move them to Planned (ADR 0046).
+        const wanted = input.status ?? (input.plan && hasSteps ? "planned" : "backlog");
+        const status = wanted === "planned" && trustedMachine() !== null ? "backlog" : wanted;
         if (status === "planned" && !hasSteps && !manual) {
           throw new AppError(
             "VALIDATION",
@@ -911,6 +913,8 @@ export function createTasksService(
         if (changed.includes("title")) linkTitleKeys(id, next.title, actor, current.title);
         fx.task(id);
       });
+      // The owner turning Sail on approves what they saw (ADR 0046): on again too, for a task an agent flagged.
+      if (input.sail === true) deps.approvals().ownerFlagged(id, "sail", input.approving);
       return service.detail(id);
     },
 
@@ -1053,6 +1057,13 @@ export function createTasksService(
         if (statusChanged && status !== "backlog" && !current.manual && repos.plans.countSteps(id) === 0) {
           throw planRequired(taskNumberValue(current));
         }
+        const trusted = trustedMachine();
+        if (statusChanged && status === "planned" && trusted !== null) {
+          throw new AppError(
+            "VALIDATION",
+            `${trusted} is Trusted: the user moves its tasks to Planned. Leave ${taskLabel(current)} where it is.`,
+          );
+        }
         if (!statusChanged && !input.beforeId && !input.afterId) return;
         if (input.beforeId === id || input.afterId === id) {
           throw new AppError("VALIDATION", "A task cannot be placed relative to itself");
@@ -1093,6 +1104,8 @@ export function createTasksService(
           if (current.parentId) syncEpic(current.parentId, actor, fx);
         } else fx.task(id);
       });
+      // The owner moving a task to Planned approves what they saw (ADR 0046).
+      if (input.status === "planned") deps.approvals().ownerFlagged(id, "planned", input.approving);
       return service.summary(id);
     },
 

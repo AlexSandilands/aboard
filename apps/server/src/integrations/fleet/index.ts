@@ -275,6 +275,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
   const compose = (record: MachineRecord): Machine => {
     const entry = live.get(record.id);
+    const trust = deps.services().machineTrust.of(record);
     const state: LinkState = entry?.link.state() ?? {
       connection: "connecting",
       error: null,
@@ -323,6 +324,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       replaces: replacesOf(record),
       worksHere: deps.boards?.worksHere(record.id) ?? true,
       boards: deps.boards?.list(record.id) ?? null,
+      trust: trust.level,
+      thisComputer: trust.thisComputer,
       ...demoReports.get(record.id),
     };
   };

@@ -70,6 +70,7 @@ import type { DevicesService } from "./devices.ts";
 import type { PasskeysService } from "./passkeys.ts";
 import type { JoinCodesService } from "./joinCodes.ts";
 import type { WorkPlacesService } from "./workPlaces.ts";
+import type { MachineTrustService } from "./machineTrust.ts";
 import type { FleetService } from "./fleet.ts";
 import type { MergeClaims } from "./mergeClaims.ts";
 import type { HoldsService } from "./holds.ts";
@@ -134,6 +135,8 @@ export interface Services {
   joinCodes: JoinCodesService;
   /** The machines this board is connected to, as stored. */
   fleet: FleetService;
+  /** How far the owner trusts each machine's agents (ADR 0046). */
+  machineTrust: MachineTrustService;
   workPlaces: WorkPlacesService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;

@@ -11,7 +11,7 @@ import {
   TerminalOpenIn,
   TerminalSetting,
 } from "./agentSessions.ts";
-import { CameFrom, TaskGate } from "./approvals.ts";
+import { ApprovingVersion, CameFrom, TaskGate } from "./approvals.ts";
 import { AutomationVariables } from "./automationVariables.ts";
 import { BackupSettings, MachineName } from "./backup.ts";
 import { ModelChoice } from "./modelProfiles.ts";
@@ -1079,6 +1079,11 @@ export const UpdateTaskInput = z.object({
   addBlockedBy: z.array(z.string().trim().min(1)).optional(),
   /** Blockers to remove. Removing a relation that doesn't exist does nothing. */
   removeBlockedBy: z.array(z.string().trim().min(1)).optional(),
+  /**
+   * With `sail: true` from the owner, signed in: the `TaskGate.version` they saw, which turning Sail on approves (ADR
+   * 0046). One the task has changed from since leaves it waiting; the flag is set all the same.
+   */
+  approving: ApprovingVersion.optional(),
 });
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInput>;
 
@@ -1091,6 +1096,8 @@ export const MoveTaskInput = z.object({
   beforeId: z.string().nullable().optional(),
   /** Place after this task (same project+status). */
   afterId: z.string().nullable().optional(),
+  /** With a move to Planned from the owner, signed in: the version they saw, which the move approves, as `UpdateTaskInput`'s. */
+  approving: ApprovingVersion.optional(),
 });
 export type MoveTaskInput = z.infer<typeof MoveTaskInput>;
 

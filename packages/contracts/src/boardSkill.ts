@@ -34,10 +34,14 @@ While Cortex can't be reached, every call through the runner answers \`UNAVAILAB
 on the code and try the call again later. One that says the answer was lost may have been made: read the task again
 before you repeat it.
 
-Nothing starts on a task until the user has approved it. A task they create on the board is approved; any
-other says **Approval: needed** in \`get_task\`, with where it came from, and waits until they start a thread on it
-from its hand-off menu on the board (**New T3 Code thread**), or tell their connector yes. The **Start** next to a plan step
-only marks the step, so don't send them there. Create tasks as usual, and pass \`cameFrom: "email"\` for one made from an email. Until an approved
+Nothing starts on a task until the user has approved it. A task they create on the board is approved, and so is one
+an agent creates through the runner inside the board on their own computer. Every other machine has a trust level the
+user sets: on **Ask**, the default, a task its agents create says **Approval: needed** in \`get_task\`, with where it came
+from, and waits until the user turns Sail on for it, moves it to Planned or starts a thread on it from its hand-off menu
+on the board (**New T3 Code thread**), or tells their connector yes. On **Trusted** it is approved and lands in Backlog,
+and only the user moves it to Planned. On **Full trust** it is approved and lands where it would. Whatever the level,
+don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to: for an approved task that alone lets Sail
+start it. \`get_task\` says which applies. The **Start** next to a plan step only marks the step, so don't send them there. Create tasks as usual, and pass \`cameFrom: "email"\` for one made from an email. Until an approved
 task starts, changing its title, description, plan, project or machine takes the approval back, so make only the changes
 the user asked for; step progress, notes, labels and the Sail flag don't. \`NEEDS_APPROVAL\` means the same: tell the user,
 and don't start the work another way. Only the user's connector has \`approve_task\`: it says what the task is and where it

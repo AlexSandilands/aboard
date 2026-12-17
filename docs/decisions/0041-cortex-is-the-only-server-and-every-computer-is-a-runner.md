@@ -1,6 +1,8 @@
 # 0041 Cortex is the only server, and every computer, its own included, is a runner of it
 
-Status: Accepted. Built (#E8, #394-#399, #401, #405, #410); working offline (#400) is later work
+Status: Accepted. Built (#E8, #394-#399, #401, #405, #410); working offline (#400) is later work. Corrected by
+[0046](0046-machine-trust-is-a-property-of-its-credential.md): a call this computer's runner passes on was a machine's,
+not the owner's; with `local` sign-in it is the owner's now, and every other machine has the trust the owner gives it.
 
 Supersedes "Local boards stay" in [0025](0025-cortex-cloud-server.md#one-server-one-protocol), and with it the local
 board's guard of [0003](0003-localhost-guard.md) for the server: 0003 stays the guard of a runner. Retires

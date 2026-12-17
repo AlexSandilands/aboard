@@ -12,6 +12,7 @@ const device = (id: string): ListedDevice => ({
   expiresAt: "2026-12-15T12:10:00.000Z",
   app: null,
   machine: null,
+  trust: null,
 });
 
 const fetched = vi.fn<typeof fetch>();

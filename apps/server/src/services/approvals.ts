@@ -5,7 +5,11 @@ import {
   notStartedYet,
   RUN_HERE,
   taskLabel,
+  trustRank,
   type ApprovalHow,
+  type ApprovalTrust,
+  type CallerTrust,
+  type Requester,
   type CameFrom,
   type TaskDetail,
   type TaskOrigin,
@@ -15,7 +19,7 @@ import type { Repos } from "../db/repos/index.ts";
 import type { StoredApproval, TaskRecord } from "../db/repos/tasks.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects, WriteMarks } from "./core.ts";
-import { currentRequester, isOwner } from "./requester.ts";
+import { actsAsOwner, currentRequester, isOwner } from "./requester.ts";
 
 // The approval gate of a board in the cloud (docs/features/cortex.md#approval, ADR 0030). Agents and the connector may
 // make any task and flag it for Sail; nothing starts on it until the owner has said yes, which is recorded here with the
@@ -119,6 +123,7 @@ const MACHINE_LENGTH = 6;
 
 /** A yes just given: what it is for is filled in as it is written. */
 const UNREAD = { content: null, place: null, drifted: false, begun: false } as const;
+const UNTRUSTED = { trust: null } as const;
 
 export interface ApprovalsService {
   /** Whether this server has the gate: a cloud board, and a machine of one. */
@@ -141,6 +146,17 @@ export interface ApprovalsService {
   assertMayReassign(taskId: string): void;
   /** Throws NEEDS_APPROVAL for a task the owner hasn't approved, whatever its status. Changes nothing. */
   assertApproved(taskId: string): void;
+  /**
+   * The owner, signed in, turned Sail on for the task or moved it to Planned, inside the write that did, having seen
+   * `seen`: that approves it (ADR 0046). Nothing happens for anyone else, for a task that is approved, or for one that
+   * changed since they saw it, which keeps waiting. Returns whether it approved.
+   */
+  ownerFlagged(taskId: string, how: "sail" | "planned", seen: string | undefined): boolean;
+  /**
+   * A machine's credential is now trusted only as far as `level` (`ask` once it is revoked): the approvals its trust
+   * gave beyond that are cancelled on the tasks nothing has started on. Raising it approves nothing.
+   */
+  trustWithdrawn(deviceId: string, level: CallerTrust, why: "lowered" | "revoked"): void;
   /** Fills in what was approved for tasks from before the gate: at start, and after a restore. */
   seal(): void;
   /** After a restore: only the owner's keeps the approvals the backup has. */
@@ -169,8 +185,9 @@ export function createApprovalsService(
   const refusal = (task: TaskRecord): AppError =>
     new AppError(
       "NEEDS_APPROVAL",
-      `${taskLabel(task)} needs approval: nothing starts on it until the user has read it and approved it, by starting ` +
-        "a thread from its hand-off menu on the board or by telling their connector. Don't start it another way.",
+      `${taskLabel(task)} needs approval: nothing starts on it until the user has read it and approved it, by turning ` +
+        "Sail on for it, moving it to Planned or starting it on the board, or by telling their connector. Don't start " +
+        "it another way.",
     );
 
   const ownersOnly = (what: string): AppError =>
@@ -192,9 +209,11 @@ export function createApprovalsService(
    * owner made the change. One that has started keeps it, marked, so moving it back doesn't pass for the approved one.
    */
   const review = ({ tasks, replanned, workedOn }: WriteMarks, fx: Effects): void => {
-    const owner = isOwner();
+    const asOwner = actsAsOwner();
     for (const task of repos.tasks.getMany(tasks)) {
       if (!task.approval) continue;
+      // The machine whose trust approved a task may go on writing it: what it writes is what the trust was for.
+      const owner = asOwner || byItsTrustedMachine(task.approval, currentRequester());
       const started = !notStartedYet(task.status);
       // Agents start on machines only, and only there can one be told from a task somebody moved. On Cortex the machine
       // keeps no copy and passes its agents' calls on as itself (ADR 0042): the one the task runs on vouches for its own
@@ -225,6 +244,28 @@ export function createApprovalsService(
     }
   };
 
+  /** A trusted machine's yes to what its own agents make: the level and the credential it is on, or null. */
+  const trustOf = (by: Requester | null): ApprovalTrust | null => {
+    if (by?.kind !== "runner" || by.id === null || !by.trust) return null;
+    const { level, deviceId } = by.trust;
+    return level === "trusted" || level === "full" ? { machineId: by.id, deviceId, level } : null;
+  };
+
+  /**
+   * Whether `by` is the machine whose trust approved the task, with the same credential and as trusted still: a
+   * lowered level, or a new credential, is somebody else.
+   */
+  const byItsTrustedMachine = (approval: StoredApproval, by: Requester | null): boolean => {
+    if (approval.how !== "trusted" || !approval.trust) return false;
+    const now = trustOf(by);
+    return (
+      now !== null &&
+      now.machineId === approval.trust.machineId &&
+      now.deviceId === approval.trust.deviceId &&
+      trustRank(now.level) >= trustRank(approval.trust.level)
+    );
+  };
+
   const on = (): boolean => repos.gated();
   core.beforeCommit((marks, fx) => {
     if (on()) review(marks, fx);
@@ -240,8 +281,8 @@ export function createApprovalsService(
     core.write((fx) => {
       const by = currentRequester();
       const at = core.now().toISOString();
-      repos.tasks.setApproval(task.id, sealed(task, { how, by, at, ...UNREAD }));
-      fx.log(task.id, how === "start" ? "user" : (by?.name ?? "user"), "approved", { how });
+      repos.tasks.setApproval(task.id, sealed(task, { how, by, at, ...UNTRUSTED, ...UNREAD }));
+      fx.log(task.id, how === "spoken" ? (by?.name ?? "user") : "user", "approved", { how });
     });
 
   const service: ApprovalsService = {
@@ -255,10 +296,13 @@ export function createApprovalsService(
       const origin: TaskOrigin = imports
         ? { kind: "import", id: null, name: imports, cameFrom: cameFrom ?? null }
         : { ...maker, cameFrom: cameFrom ?? null };
-      if (origin.kind !== "owner" || cameFrom) return { origin, approval: null };
+      if (cameFrom || origin.kind === "import") return { origin, approval: null };
       const at = core.now().toISOString();
       // What was approved is filled in before the write commits, once the plan is there.
-      return { origin, approval: { how: "own", by, at, ...UNREAD } };
+      if (actsAsOwner()) return { origin, approval: { how: "own", by, at, ...UNTRUSTED, ...UNREAD } };
+      const trust = trustOf(by);
+      if (!trust) return { origin, approval: null };
+      return { origin, approval: { how: "trusted", by, at, trust, ...UNREAD } };
     },
 
     approve(taskId, seen) {
@@ -319,6 +363,36 @@ export function createApprovalsService(
       if (!on()) return;
       const task = taskOf(taskId);
       if (task.kind !== "epic" && isUncovered(task)) throw refusal(task);
+    },
+
+    ownerFlagged(taskId, how, seen) {
+      if (!inCloud || !on() || !isOwner() || seen === undefined) return false;
+      const task = taskOf(taskId);
+      if (!isGated(task) || !isUncovered(task)) return false;
+      if (seen !== deps.detail(task.id).gate?.version) return false;
+      record(task, how);
+      return true;
+    },
+
+    trustWithdrawn(deviceId, level, why) {
+      if (!inCloud) return;
+      const gone = repos.tasks
+        .list({ includeArchived: true })
+        .filter(
+          (task) =>
+            task.approval?.how === "trusted" &&
+            task.approval.trust?.deviceId === deviceId &&
+            trustRank(task.approval.trust.level) > trustRank(level) &&
+            notStartedYet(task.status) &&
+            !repos.holds.get(task.id),
+        );
+      if (gone.length === 0) return;
+      core.write((fx) => {
+        for (const task of gone) {
+          repos.tasks.setApproval(task.id, null);
+          fx.log(task.id, "user", "approval_cancelled", { reason: why === "revoked" ? "revoked" : "trust" });
+        }
+      });
     },
 
     seal() {

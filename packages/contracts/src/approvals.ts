@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CallerTrust, MachineTrust } from "./devices.ts";
 import type { TaskKind, TaskStatus } from "./schemas.ts";
 
 // The approval gate of a board in the cloud (docs/features/cortex.md#approval, ADR 0030): which credential a task came
@@ -23,11 +24,20 @@ export type CameFrom = z.infer<typeof CameFrom>;
 export const RequesterKind = z.enum(["owner", "client", "connector", "runner", "automation", "import", "board"]);
 export type RequesterKind = z.infer<typeof RequesterKind>;
 
+/** How far the owner trusts the machine a `runner` requester is (ADR 0046), and the credential that trust is on. */
+export const RequesterTrust = z.object({
+  level: CallerTrust,
+  deviceId: z.string().nullable(),
+});
+export type RequesterTrust = z.infer<typeof RequesterTrust>;
+
 export const Requester = z.object({
   kind: RequesterKind,
   /** The device, machine or automation it was. */
   id: z.string().nullable(),
   name: z.string().nullable(),
+  /** A `runner`'s only: read from its credential when the call came in. */
+  trust: RequesterTrust.optional(),
 });
 export type Requester = z.infer<typeof Requester>;
 
@@ -41,15 +51,28 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
  * - `spoken`: the owner said yes to the connector, which called approve_task.
  * - `before_gate`: the task is older than the gate.
  * - `moved`: the owner brought the board it is on into Cortex, signed in (#410), or moved it here before (ADR 0037).
+ * - `trusted`: an agent on a machine the owner trusts made it (ADR 0046); `TaskApproval.trust` says which, and how far.
+ * - `sail`: the owner turned Sail on for it, signed in.
+ * - `planned`: the owner moved it to Planned, signed in.
  */
-export const ApprovalHow = z.enum(["own", "start", "spoken", "before_gate", "moved"]);
+export const ApprovalHow = z.enum(["own", "start", "spoken", "before_gate", "moved", "trusted", "sail", "planned"]);
 export type ApprovalHow = z.infer<typeof ApprovalHow>;
+
+/** The machine whose trust approved a task, its credential then, and the level: lowering it or revoking it cancels. */
+export const ApprovalTrust = z.object({
+  machineId: z.string(),
+  deviceId: z.string().nullable(),
+  level: MachineTrust.exclude(["ask"]),
+});
+export type ApprovalTrust = z.infer<typeof ApprovalTrust>;
 
 export const TaskApproval = z.object({
   how: ApprovalHow,
   /** The credential it came with; null for a task from before the gate. */
   by: Requester.nullable(),
   at: z.string(),
+  /** Set for `trusted` only. */
+  trust: ApprovalTrust.nullable().default(null),
 });
 export type TaskApproval = z.infer<typeof TaskApproval>;
 
@@ -81,6 +104,13 @@ export function approvingFrom(read: string | null | undefined, now: string | nul
   const machine = now?.split(".")[1];
   return machine === undefined ? read : `${read.split(".")[0]}.${machine}`;
 }
+
+/**
+ * What the owner's Sail-on or move into Planned sends with it: the version of the task they were looking at, which the
+ * change approves. Nothing for a task that has nothing to approve.
+ */
+export const approvingWith = (task: { gate?: Pick<TaskGate, "version"> | null }): { approving?: string } =>
+  task.gate?.version ? { approving: task.gate.version } : {};
 
 /**
  * Whether a task is one that asks for approval: an epic and a manual task are never started, and a finished one is over.
@@ -123,7 +153,7 @@ export function originText(origin: TaskOrigin, owner = "you"): string {
 }
 
 /** How a task was approved, to follow "approved". `owner` as in `originText`. */
-export function approvalText(approval: Pick<TaskApproval, "how" | "by">, owner = "you"): string {
+export function approvalText(approval: Pick<TaskApproval, "how" | "by" | "trust">, owner = "you"): string {
   switch (approval.how) {
     case "own":
       return `when ${owner} created it`;
@@ -135,5 +165,13 @@ export function approvalText(approval: Pick<TaskApproval, "how" | "by">, owner =
       return "before the approval gate";
     case "moved":
       return `by ${owner}, moving the board here`;
+    case "trusted":
+      return approval.trust?.level === "full"
+        ? `because ${owner} gave ${approval.by?.name ?? "its machine"} full trust`
+        : `because ${owner} ${owner === "you" ? "trust" : "trusts"} ${approval.by?.name ?? "its machine"}`;
+    case "sail":
+      return `by ${owner}, turning Sail on`;
+    case "planned":
+      return `by ${owner}, moving it to Planned`;
   }
 }

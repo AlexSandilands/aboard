@@ -1,4 +1,12 @@
-import type { ModelChoice, TaskOperationChoice, TaskOperationId, TaskOperationModelsInput } from "@repo/contracts";
+import {
+  approvingWith,
+  type ModelChoice,
+  type TaskGate,
+  type TaskOperationChoice,
+  type TaskOperationId,
+  type TaskOperationModelsInput,
+  type TaskStatus,
+} from "@repo/contracts";
 
 /**
  * What may happen to a task without a person: Sail starts it (Start planned tasks), a local review round opens
@@ -33,10 +41,24 @@ export type AutomationChange =
   | { setting: "reviewModel"; model: ModelChoice | null }
   | { setting: "operationModel"; op: TaskOperationId; choice: TaskOperationChoice | null };
 
-function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean) {
+/** A task as the owner sees it: its gate's version is what their Sail-on or move into Planned approves. */
+type Seen = { gate?: Pick<TaskGate, "version"> | null };
+
+/**
+ * Turning Sail on or off for a task. On approves the task as the owner sees it (docs/features/cortex.md#approval): the
+ * server approves only that version, so a task that changed since keeps waiting.
+ */
+export const sailUpdate = (task: Seen, on: boolean): { sail: true | null; approving?: string } =>
+  on ? { sail: true, ...approvingWith(task) } : { sail: null };
+
+/** Moving a task. Into Planned approves it as the owner sees it, as turning Sail on does. */
+export const moveUpdate = <S extends TaskStatus>(task: Seen, status: S): { status: S; approving?: string } =>
+  status === "planned" ? { status, ...approvingWith(task) } : { status };
+
+function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean, task: Seen) {
   switch (flag) {
     case "start":
-      return { sail: on ? true : null };
+      return sailUpdate(task, on);
     case "merge":
       return { autoMerge: on ? true : null };
     case "review":
@@ -52,15 +74,16 @@ function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean) {
 export function automationUpdate(
   change: AutomationChange,
   globalReview: boolean,
+  task: Seen = {},
 ):
-  | { sail: boolean | null }
+  | { sail: boolean | null; approving?: string }
   | { autoMerge: boolean | null }
   | { autoReview: boolean | null }
   | { reviewModel: ModelChoice | null }
   | { operationModels: TaskOperationModelsInput } {
   switch (change.setting) {
     case "may":
-      return mayUpdate(change.flag, change.on, globalReview);
+      return mayUpdate(change.flag, change.on, globalReview, task);
     case "reviewModel":
       return { reviewModel: change.model };
     case "operationModel":

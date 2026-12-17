@@ -382,11 +382,21 @@ export function eventText(event: LogbookEntry): string {
       break;
     case "approved": {
       const how = ApprovalHow.safeParse(p.how).data ?? "start";
-      what = `the user approved it ${how === "spoken" ? `with a spoken yes to ${event.actor}` : "by starting a thread on the board"}`;
+      const by = {
+        spoken: `with a spoken yes to ${event.actor}`,
+        sail: "by turning Sail on",
+        planned: "by moving it to Planned",
+      } as Partial<Record<ApprovalHow, string>>;
+      what = `the user approved it ${by[how] ?? "by starting a thread on the board"}`;
       break;
     }
     case "approval_cancelled":
-      what = "approval cancelled: the task changed before it started";
+      what =
+        p.reason === "revoked"
+          ? "approval cancelled: the credential of the machine whose trust approved it was revoked"
+          : p.reason === "trust"
+            ? "approval cancelled: the user trusts the machine that approved it less now"
+            : "approval cancelled: the task changed before it started";
       break;
     case "became_epic":
       what = "turned into an epic: the imported issue is one";
@@ -1152,15 +1162,24 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
       `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it until the user approves it. ` +
       (canApprove
         ? `Tell them what it is and where it came from, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
-        : "They do that by starting a thread from its hand-off menu on the board, or by telling their connector; there is no tool for you to do it, so don't start it another way")
+        : "They do that on the board, by turning Sail on for it, moving it to Planned or starting it, or by telling their connector; there is no tool for you to do it, so don't start it another way")
     );
   }
   if (!gate.approval) return null;
   const at = `${gate.approval.at.slice(0, 16).replace("T", " ")} UTC`;
+  const trust = gate.approval.how === "trusted" ? gate.approval.trust : null;
+  const machine = gate.approval.by?.name ?? "its machine";
   const cancels = notStartedYet(task.status)
-    ? " Until it starts, a change to its title, description, plan, project or machine by anyone but the user cancels that"
+    ? ` Until it starts, a change to its title, description, plan, project or machine by anyone but the user${trust ? ` or ${machine}` : ""} cancels that`
     : "";
-  return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${cancels}`;
+  // What the level leaves to the user (ADR 0046): a Trusted machine's task waits in Backlog for them.
+  const next =
+    trust?.level === "trusted" && task.status === "backlog"
+      ? ` ${machine} is Trusted, so the user moves it to Planned when they want it done; leave it in Backlog.`
+      : trust
+        ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
+        : "";
+  return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${next}${cancels}`;
 }
 
 /** Short post-mutation rendering: header, current step and the plan. */

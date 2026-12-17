@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   taskLabel,
   AGENT_HARNESSES,
-  boardMcpName,
+  CLOUD_MCP_NAME,
   RUN_MCP_NAME,
   customHandoffLabel,
   customHandoffModel,
@@ -210,11 +210,7 @@ export function createCustomHandoffLauncher(deps: {
       // the launch dialog: a task not handed over yet but set to run on a machine starts there too.
       const options = harness ? await deps.sessionOptions(task.id) : null;
       const onMachine = Boolean(deps.inCloud) || Boolean(task.hold) || Boolean(options?.machine);
-      const mcpName = harness
-        ? onMachine
-          ? RUN_MCP_NAME
-          : (input.mcpName ?? boardMcpName(false))
-        : boardMcpName(deps.inCloud ?? false);
+      const mcpName = harness ? (onMachine ? RUN_MCP_NAME : (input.mcpName ?? CLOUD_MCP_NAME)) : CLOUD_MCP_NAME;
       const prompt = renderCustomHandoffPrompt(handoff, task, input.boardUrl ?? deps.boardUrl(), mcpName);
       const started =
         harness && options

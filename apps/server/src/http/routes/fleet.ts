@@ -13,11 +13,13 @@ import {
   RequestMachineUpdateInput,
   UpdateMachineInput,
   MachineBoardInput,
+  SetMachineTrustInput,
   type FleetResponse,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
+import { lowers } from "../../services/machineTrust.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
 
 /**
@@ -25,8 +27,28 @@ import { handle, idParam, noContent, parseBody } from "../respond.ts";
  * board's routes only: a runner connects to no machines. Machines join with a code (joinCodes); nothing here returns a
  * credential.
  */
-export function registerFleetRoutes(app: Hono, { integrations }: AppContext): void {
+export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
+  const { integrations, services } = ctx;
   const { fleet } = integrations;
+  // How far the owner trusts the machine's agents (ADR 0046). Only the owner's browser writes under /api/fleet
+  // (publicGuard's OWNERS_WRITES), and an agent can't make itself trusted from there.
+  app.put(
+    "/api/fleet/:id/trust",
+    handle(async (c) => {
+      const id = idParam(c);
+      const { trust } = await parseBody(c, SetMachineTrustInput);
+      const { before, deviceId } = services.machineTrust.set(id, trust);
+      if (lowers(before, trust)) {
+        if (ctx.server) ctx.server.boards.trustLowered(deviceId, trust);
+        else services.approvals.trustWithdrawn(deviceId, trust, "lowered");
+      }
+      if (before !== trust) {
+        console.info(`[fleet] ${services.fleet.get(id).name} is trusted ${trust} (was ${before})`);
+        ctx.bus.publish({ type: "fleet.changed" });
+      }
+      return c.json(fleet.list().machines.find((m) => m.id === id) ?? null);
+    }),
+  );
   app.get(
     "/api/fleet",
     handle((c) => c.json(fleet.list() satisfies FleetResponse)),

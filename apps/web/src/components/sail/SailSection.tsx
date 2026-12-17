@@ -91,7 +91,7 @@ export function SailSection({ task }: { task: TaskDetail }) {
 
 /**
  * That the task needs approval and where it came from, or how it was approved. There is no
- * button for it, since starting the task is what approves it.
+ * button for it: turning Sail on, moving it to Planned or starting it is what approves it.
  */
 function Approval({ task }: { task: TaskDetail }) {
   const notice = gateNotice(task);

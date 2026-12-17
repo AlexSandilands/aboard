@@ -26,6 +26,16 @@ export function currentRequester(): Requester | null {
 export const isOwner = (): boolean => currentRequester()?.kind === "owner";
 
 /**
+ * Whether what the running code makes or changes counts as the owner's own for the approval gate: theirs, or an agent's
+ * on this computer through its runner, on a Cortex with `local` sign-in (ADR 0046), which is the owner there when it
+ * calls Cortex itself. Nothing else the owner alone does: that stays `isOwner`.
+ */
+export const actsAsOwner = (): boolean => {
+  const requester = currentRequester();
+  return requester?.kind === "owner" || (requester?.kind === "runner" && requester.trust?.level === "self");
+};
+
+/**
  * Runs `fn` for `requester`, whoever the code calling it acts for. What it leaves running once it is done (its promise
  * settled, if it made one) no longer counts as the owner's.
  */
@@ -52,3 +62,14 @@ const KINDS = { browser: "owner", client: "client", connector: "connector", runn
 /** A request without a credential is the server's own (a tool it runs for a machine). */
 export const requesterOf = (device: Device | null): Requester =>
   device ? { kind: KINDS[device.kind], id: device.id, name: device.name } : { kind: "board", id: null, name: null };
+
+/**
+ * The name of the machine the running code acts for when the owner made it Trusted (ADR 0046), whose agents' tasks the
+ * owner alone moves to Planned; null for anyone else.
+ */
+export const trustedMachine = (): string | null => {
+  const requester = currentRequester();
+  return requester?.kind === "runner" && requester.trust?.level === "trusted"
+    ? (requester.name ?? "This machine")
+    : null;
+};
