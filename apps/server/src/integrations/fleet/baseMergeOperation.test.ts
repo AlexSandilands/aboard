@@ -90,9 +90,43 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
 
     const result = await check(reviewed, merged);
     expect(result.headMove).toMatchObject({ kind: "base_merge_clean", merges: [merged] });
+    // The file came from the base branch: the PR leaves it as the base has it.
+    expect(result.verifyChanged).toBe(false);
     expect(result.verify).toMatchObject({ declared: true, ok: true, exitCode: 0, timedOut: false });
     const tail = result.verify?.declared ? result.verify.tail : "";
     expect(tail).toContain("verified in scratch");
+    leftNothing();
+  });
+
+  it("runs nothing when the PR changes the verify file: added, changed or removed, the step can't vouch for it", async () => {
+    // Added: the base has none, and the PR's own makes the step pass.
+    let reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("feature", verifyFilePath(), verifyFile(["true"]));
+    reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", "other.txt", "other\n");
+    let result = await check(reviewed, mergeMain());
+    expect(result).toMatchObject({ headMove: { kind: "base_merge_clean" }, verifyChanged: true, verify: null });
+    expect(readdirSync(scratch)).toEqual([]);
+
+    // Changed: the base's step fails, and the PR swaps it for one that passes.
+    commit("main", verifyFilePath(), verifyFile([node, "-e", "process.exit(1)"]));
+    git(repo.checkout, "checkout", "--quiet", "feature");
+    git(repo.checkout, "merge", "--quiet", "--no-edit", "-X", "ours", "main");
+    git(repo.checkout, "push", "--quiet", "origin", "feature");
+    reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", "more.txt", "more\n");
+    result = await check(reviewed, mergeMain());
+    expect(result).toMatchObject({ headMove: { kind: "base_merge_clean" }, verifyChanged: true, verify: null });
+
+    // Removed: the PR deletes the base's file.
+    git(repo.checkout, "checkout", "--quiet", "feature");
+    git(repo.checkout, "rm", "--quiet", verifyFilePath());
+    git(repo.checkout, "commit", "--quiet", "-m", "drop the verify step");
+    git(repo.checkout, "push", "--quiet", "origin", "feature");
+    reviewed = git(repo.checkout, "rev-parse", "HEAD");
+    commit("main", "last.txt", "last\n");
+    result = await check(reviewed, mergeMain());
+    expect(result).toMatchObject({ headMove: { kind: "base_merge_clean" }, verifyChanged: true, verify: null });
     leftNothing();
   });
 

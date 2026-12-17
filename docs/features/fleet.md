@@ -1584,7 +1584,10 @@ the agent nor Cortex writes it into the repository.
 Once committed, it is a gate on Review PRs keeping a verdict across a base merge
 ([sail.md](sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
 the checkout's branch, and runs its command in a throwaway worktree of that head (`runVerifyStep` in
-`fleet/baseMergeOperation.ts`). The program is found as a check's is, or inside the worktree when it has a path; it runs
+`fleet/baseMergeOperation.ts`). It also reads the file as it is on the base branch being merged in (`origin/<base>`,
+the base the check is given), comparing the two by blob id. When they differ (the PR added, removed or changed the
+file), it runs nothing and answers `verifyChanged`: the PR changes the verify step, so it can't vouch for itself, and
+Review PRs gives the head a fresh full review. The step only counts once the owner has committed it to the base. The program is found as a check's is, or inside the worktree when it has a path; it runs
 with no shell, `CI=1` and the file's timeout, and the end of what it printed comes back (`VerifyRun`, cut at
 `VERIFY_TAIL_MAX`). The worktree has nothing installed, so the command installs what it needs. Each run is recorded on
 the checklist as `lastVerify` (`recordLastVerify`: when, which machine, which PR and branch, the run), and the checklist

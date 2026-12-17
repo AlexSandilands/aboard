@@ -133,7 +133,9 @@ agent itself only reads the pull request and reports its findings; Sail posts th
   it: its CI, when the pull request has CI (Sail waits while it runs), and its verify step, when the repository
   commits one ([what each project needs](fleet.md#what-each-project-needs-there)). A machine with the project's checkout
   checks this, at the merged commit. The task's note names what passed. A project with neither CI nor a verify step,
-  conflicts resolved by hand, a failing check, or no machine to check on gets a full new review, told why.
+  conflicts resolved by hand, a failing check, or no machine to check on gets a full new review, told why. So does a
+  pull request that changes the verify file itself (adds, removes or edits it): the verify step counts only as the
+  base branch has it, so a pull request can't vouch for itself with a step of its own.
 - With local review on for the task, the PR waits: it is reviewed once the task is in Review and its local review has
   finished. A PR on a task still in Backlog, Planned or In Progress isn't reviewed until then.
 - From the second round it looks for regressions and for points still not fixed, and keeps new small points in an

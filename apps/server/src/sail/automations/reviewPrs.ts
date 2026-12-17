@@ -58,6 +58,7 @@ import {
   runnableChecks,
   verifyCommandLine,
   verifyDuration,
+  verifyFilePath,
   type BaseMergeCheckResult,
   type ProjectCheck,
 } from "@repo/contracts";
@@ -1141,6 +1142,10 @@ export function judgeBaseMerge(input: {
     return fresh(
       `merging \`${baseRef}\` in needed conflicts resolved by hand, or edits in the merge (${move.resolved.map(shortSha).join(", ")})`,
     );
+  }
+  // The step is the owner's only as the base branch has it: a PR that changes it can't vouch for itself (ADR 0047).
+  if (result.verifyChanged) {
+    return fresh(`the PR changes the verify step (\`${verifyFilePath()}\`), so it can't vouch for itself`);
   }
   const passed = ["no conflicts"];
   const observed = new Map((result.checks ?? []).map((o) => [o.id, o]));

@@ -5,7 +5,8 @@ import { verifyFilePath } from "./brand.ts";
 // owner at `verifyFilePath()`. A machine reads it from the commit it checks and runs it there with no shell; Cortex only
 // ever asks a machine to run "this project's verify step" and never sends a command line. Unlike a checklist's checks,
 // which only ask a tool its version (checkRefusal), it runs whatever the repo's own scripts do: it is the repo's code,
-// which agents on that machine run already, and takes effect only once the owner commits it.
+// which agents on that machine run already, and takes effect only once the owner commits it: a PR whose merged head has
+// a different file than its base branch can't vouch for itself with it (`verifyChanged` in baseMergeCheck.ts).
 
 export const VERIFY_TIMEOUT_DEFAULT_MINUTES = 20;
 export const VERIFY_TIMEOUT_MAX_MINUTES = 60;

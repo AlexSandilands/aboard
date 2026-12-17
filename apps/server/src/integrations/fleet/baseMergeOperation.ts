@@ -8,6 +8,7 @@ import {
   type BaseMergeCheckResult,
   type ObservedCheck,
   type VerifyRun,
+  verifyFilePath,
 } from "@repo/contracts";
 import type { RunGit } from "../backup.ts";
 import { classifyHeadMove, fetchForHeadMove } from "../../sail/headMove.ts";
@@ -29,6 +30,8 @@ import {
 // project's checklist and the repository's own verify step. Both run in a worktree of the merged head made for the
 // check, never in the checkout, which may be on any branch with work in it, and the worktree goes when the check ends,
 // however it ends. The verify step's command comes from the file committed at the merged head: Cortex never sends one.
+// It counts only while the PR leaves the file as the base branch has it (ADR 0047): a PR that adds, removes or changes
+// it would be vouching for itself, so the check says so and runs nothing.
 
 /** Characters cmd.exe reads as syntax: a `.cmd` shim runs through it, so an argument with one can't go as given. */
 const CMD_SYNTAX = /[&|<>^%!"()\r\n]/;
@@ -121,7 +124,17 @@ export function baseMergeCheckOperation(deps: {
       const input = { fromOid: args.before, toOid: args.after, baseRef: args.base, headRef: args.pr.headRef };
       await fetchForHeadMove(git, cwd, input);
       const headMove = await classifyHeadMove(git, cwd, input);
-      if (headMove.kind !== "base_merge_clean") return { headMove, checks: null, verify: null };
+      if (headMove.kind !== "base_merge_clean") return { headMove, verifyChanged: false, checks: null, verify: null };
+      // The file as committed, by blob id: null where there is none.
+      const verifyBlob = async (commit: string) => {
+        const got = await git(["rev-parse", "--verify", "--quiet", `${commit}:${verifyFilePath()}`], cwd);
+        return got.code === 0 ? got.stdout.trim() : null;
+      };
+      const [onBase, atHead] = await Promise.all([
+        verifyBlob(`refs/remotes/origin/${args.base}`),
+        verifyBlob(args.after),
+      ]);
+      if (onBase !== atHead) return { headMove, verifyChanged: true, checks: null, verify: null };
 
       update({ progress: "Checking out the merged head" });
       const scratch = mkdtempSync(join(deps.tempDir?.() ?? tmpdir(), `${BRAND.id}-merge-check-`));
@@ -138,7 +151,7 @@ export function baseMergeCheckOperation(deps: {
         }
         update({ progress: "Running the verify step" });
         const verify = await runVerifyStep(deps.checks, tree, { exec, signal });
-        return { headMove, checks, verify };
+        return { headMove, verifyChanged: false, checks, verify };
       } finally {
         // Also once the job was cancelled or timed out, so not through its exec, which is stopped by then.
         rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

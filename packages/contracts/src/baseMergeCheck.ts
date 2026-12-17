@@ -6,7 +6,8 @@ import { VerifyRun } from "./repoVerify.ts";
 // Review PRs' base-merge check on a machine (docs/features/sail.md#review-prs): when a PR's head moved since its last
 // verdict, a machine with the project's checkout tells how it moved, and when it only merged the base branch in, checks
 // the merged head before Cortex keeps that verdict. Cortex sends commits, branch names and the project's accepted checks;
-// the verify step's command is read from the repository at the merged head there, never sent.
+// the verify step's command is read from the repository at the merged head there, never sent, and counts only while the
+// PR leaves the base's verify file as it is (ADR 0047).
 
 const Oid = z.string().regex(/^[0-9a-f]{40,64}$/, "is a full commit id");
 
@@ -22,7 +23,8 @@ const Branch = z
  * `pr.baseMergeCheck`: in the project's checkout on the machine, fetches the PR's base and head branches and classifies
  * the move from `before` (the head the last verdict was about) to `after`. When it only merged `base` in with nothing
  * resolved by hand, it checks `after` out in a worktree of its own, runs `checks` there, then the repository's verify
- * step as committed at `after`, and removes the worktree.
+ * step as committed at `after`, and removes the worktree. When the verify file at `after` isn't the one on
+ * `origin/<base>` (added, removed or changed), the PR changes its own gate: it says so and runs nothing.
  */
 export const PR_BASE_MERGE_CHECK_OPERATION = defineMachineOperation({
   id: "pr.baseMergeCheck",
@@ -53,9 +55,14 @@ export const HeadMoveResult = z.discriminatedUnion("kind", [
 ]);
 export type HeadMoveResult = z.infer<typeof HeadMoveResult>;
 
-/** `pr.baseMergeCheck`'s result. `checks` and `verify` are null unless the move was a clean base merge. */
+/**
+ * `pr.baseMergeCheck`'s result. `checks` and `verify` are null unless the move was a clean base merge, and when
+ * `verifyChanged`: the verify file at the merged head isn't the one on the base branch, so the PR changes the step that
+ * would vouch for it, and nothing was run.
+ */
 export const BaseMergeCheckResult = z.object({
   headMove: HeadMoveResult,
+  verifyChanged: z.boolean(),
   /** The checklist's checks run at the merged head; null when none were sent or none ran. */
   checks: z.array(ObservedCheck).nullable(),
   verify: VerifyRun.nullable(),
