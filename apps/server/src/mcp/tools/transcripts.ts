@@ -18,7 +18,8 @@ export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx, 
         "session is read, and the header names the others; pass session (its id, from get_task's links) to read " +
         "another. The session is read on the machine it ran on, whichever machine you are on, so that machine must be " +
         "connected, and its owner can refuse with its Share session history switch: when the result says it doesn't " +
-        "share its session history, carry on without it and don't ask for it another way.",
+        "share its session history, carry on without it and don't ask for it another way. A session whose link doesn't " +
+        "record the machine it ran on (an older link) can't be read anywhere.",
       inputSchema: {
         task: taskField,
         session: z

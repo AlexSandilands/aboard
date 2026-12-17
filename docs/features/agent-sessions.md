@@ -616,7 +616,8 @@ What is above is the reading the machine with the transcript files does. Cortex 
 session ran on (`ref.machine`) for a page (`POST /fleet/transcript`, by session id and folder,
 `remoteWork.transcript`), so an agent on any machine reads a session that ran on another. That machine must be
 connected, and its owner can refuse with **Share session history** under Fleet, which both Cortex and the machine
-check ([Fleet](fleet.md#sessions-usage-and-transcripts)). A link that names no machine answers `NEEDS_RUNNER`.
+check ([Fleet](fleet.md#sessions-usage-and-transcripts)); the machine's check mirrors what Cortex sent it. A link
+that names no machine answers `NOT_FOUND`: it doesn't record where the session ran, so no runner could read it.
 
 ### On the card and in the panel
 

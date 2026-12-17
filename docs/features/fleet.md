@@ -1888,13 +1888,19 @@ the task is taken back, for as long as the machine is connected.
 `get_session_transcript` goes to Cortex from whichever machine the agent is on, so an agent on one machine reads a
 session that ran on another; Cortex asks the machine the session ran on (`sessionTranscript` and
 `readSessionTranscript` are `PARTLY` in `CLOUD_STANDS`, `remoteWork.transcript`). A link that names no machine can't
-be read: Cortex has no sessions of its own. **Share session history**, a switch on each machine's row under Fleet, on
+be read: Cortex has no sessions of its own, so it answers `NOT_FOUND` saying the link doesn't record the machine
+(`noMachineRecorded`), whichever machine asks. **Share session history**, a switch on each machine's row under Fleet, on
 by default, lets the owner keep a machine's sessions to itself. It is the machine's for every board
 (`machines.share_sessions` in the server's database, `Machine.shareSessions`, set with `PATCH /api/fleet/:id`), and
 Cortex sends it to the machine with its settings (`shareSessions` in `PUT /fleet/settings`), which keeps its own copy
 (`runner_state`, so it holds across a restart). Off, both refuse, with "<machine> doesn't share its session history":
-Cortex before it asks, and the machine when asked, as whoever runs Cortex may not be the machine's owner. The
-machine's refusal carries `details: { sessions: "not-shared" }`, so Cortex says it with its own name for the machine.
+Cortex before it asks, and the machine when asked. The machine's check mirrors Cortex's choice: it catches a read that
+Cortex's own check missed, but whoever runs Cortex sets the switch and can turn it back on, so it doesn't keep a
+machine's sessions from them. That is enough while Cortex has one user, who owns every machine; a Cortex with users
+who don't own its machines would need a switch only the machine's owner can set, on the machine. The machine's refusal
+carries `details: { sessions: "not-shared" }`, so Cortex says it with its own name for the machine. A machine that
+isn't on the server's list of machines (a second board's row for one that works for the first) can't be switched:
+`PATCH /api/fleet/:id` answers `CONFLICT` rather than leaving it sharing.
 
 #### Images
 

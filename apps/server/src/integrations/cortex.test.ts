@@ -83,10 +83,12 @@ describe("a cloud server's integrations", () => {
     const task = services.tasks.create({ title: "Task", projectId: id });
     const sessionId = "291830e0-c85c-4b9b-be22-95f586487e55";
     const ref = { harness: "claude-code" as const, sessionId, cwd: "/work/app" };
-    // One that names no machine has its files nowhere Cortex can reach.
-    expect(await codeOf(() => integrations.readSessionTranscript(ref, 0))).toBe("NEEDS_RUNNER");
+    // One that names no machine has its files nowhere Cortex can reach: not found, which a runner can't change.
+    expect(await codeOf(() => integrations.readSessionTranscript(ref, 0))).toBe("NOT_FOUND");
     services.links.add(task.id, { agentSession: ref }, "user");
-    expect(await codeOf(() => integrations.sessionTranscript(task.id, {}))).toBe("NEEDS_RUNNER");
+    await expect(integrations.sessionTranscript(task.id, {})).rejects.toThrow(
+      "link doesn't record which machine it ran on",
+    );
     // One on a machine the board doesn't have can't be asked.
     const elsewhere = { ...ref, machine: { id: crypto.randomUUID(), name: "Laptop" } };
     await expect(integrations.readSessionTranscript(elsewhere, 0)).rejects.toThrow(

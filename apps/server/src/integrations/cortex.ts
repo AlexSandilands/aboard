@@ -12,6 +12,7 @@ import { AppError, needsRunner } from "../errors.ts";
 import { defaultRunGit } from "./backup.ts";
 import { headlessDriverFor } from "./headlessDrivers.ts";
 import type { IntegrationOverrides } from "./index.ts";
+import { noMachineRecorded } from "./sessionTranscript.ts";
 import { copyCommand } from "./terminal.ts";
 import type { Integrations } from "./types.ts";
 
@@ -290,11 +291,9 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.
     t3ThreadUsage: () => Promise.resolve(null),
     // A session's transcript is read on the machine it ran on, which must be connected and share its session history.
-    // One that names no machine has its files nowhere this server can reach.
+    // One that names no machine has its files nowhere this server can reach, wherever the caller is.
     readSessionTranscript: (ref, offset) =>
-      ref.machine
-        ? all.readSessionTranscript(ref, offset)
-        : Promise.reject(needsRunner(`Reading session ${ref.sessionId}, which names no machine it ran on,`)),
+      ref.machine ? all.readSessionTranscript(ref, offset) : Promise.reject(noMachineRecorded(ref.sessionId)),
     sessionTranscript: (taskId, input) => all.sessionTranscript(taskId, input),
   };
   const refusals = Object.entries(CLOUD_STANDS).flatMap(([name, stands]: [string, Stands[keyof Integrations]]) => {

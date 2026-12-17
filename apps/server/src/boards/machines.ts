@@ -83,7 +83,10 @@ export interface SharedMachines {
   boardDeleted(boardId: string): void;
   /** Share session history: whether the machine's sessions may be read from elsewhere, for every board. */
   sharesSessions(machineId: string): boolean;
-  /** Switches it for every board, which each send the machine with their settings. */
+  /**
+   * Switches it for every board, which each send the machine with their settings. Throws CONFLICT for a machine that
+   * isn't on the list.
+   */
   setSharesSessions(machineId: string, on: boolean): void;
 }
 
@@ -367,7 +370,15 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     sharesSessions: (machineId) => repo.sharesSessions(machineId),
     setSharesSessions(machineId, on) {
-      if (!repo.get(machineId) || repo.sharesSessions(machineId) === on) return;
+      // Not on the list (a second board's row for a machine that works for the first): saying nothing would leave it
+      // sharing while the switch answered as if it had changed.
+      if (!repo.get(machineId)) {
+        throw new AppError(
+          "CONFLICT",
+          "This machine isn't on the server's list of machines, so Share session history can't be changed for it",
+        );
+      }
+      if (repo.sharesSessions(machineId) === on) return;
       store.write(() => repo.setSharesSessions(machineId, on));
       for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
     },
