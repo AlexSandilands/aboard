@@ -67,6 +67,7 @@ describe("saving", () => {
       proposedOn: null,
       suggestedVerify: null,
       verifyFile: null,
+      lastVerify: null,
     };
     expect(checklistInput(list, (checks) => checks.map((c) => ({ ...c, accepted: true })))).toEqual({
       enabled: true,
@@ -89,6 +90,7 @@ describe("where the checklist came from", () => {
     proposedOn: { machineId: "m1", name: "engine" },
     suggestedVerify: null,
     verifyFile: null,
+    lastVerify: null,
   };
   const ago = () => "3 hours ago";
 

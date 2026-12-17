@@ -100,6 +100,7 @@ export * from "./sailLimits.ts";
 export * from "./machineProjects.ts";
 export * from "./projectChecks.ts";
 export * from "./repoVerify.ts";
+export * from "./baseMergeCheck.ts";
 export * from "./taskNumbers.ts";
 export * from "./runOn.ts";
 export * from "./workPlace.ts";

@@ -117,6 +117,11 @@ export const MachineCapability = z.enum([
    * (`ACTIVITY_READ_OPERATION`, docs/features/stats.md#commits).
    */
   "activityReports",
+  /**
+   * The `pr.baseMergeCheck` operation: how a PR's head moved, and on a clean base merge the checklist and the repo's
+   * verify step at the merged head (`PR_BASE_MERGE_CHECK_OPERATION`, docs/features/sail.md#review-prs).
+   */
+  "baseMergeChecks",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

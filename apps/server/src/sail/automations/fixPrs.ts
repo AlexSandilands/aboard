@@ -704,12 +704,6 @@ export function fixPrompt({
           lines.push(
             `${who} (round ${review.round} of ${review.maxRounds}, ${review.reviewUrl}): ${toFix} point${toFix === 1 ? "" : "s"} at or above **${review.threshold}** to fix (${describeCounts(review.counts)}${review.fyi > 0 ? `, ${review.fyi} FYI` : ""}). Read it with ${read}. Fix only the points rated ${review.threshold} or above. Leave the ones below it and everything under "FYI (no action needed)" alone.`,
           );
-          if (review.openFrom) {
-            const from = review.openFrom;
-            lines.push(
-              `${several ? "    " : "  "}That review only checked how merge conflicts were resolved. Most of the points to fix were raised in the earlier review ${from.reviewUrl} and are still open: read it with ${from.reviewId !== null ? `\`${hints.review(from.reviewId)}\` and \`${hints.reviewComments(from.reviewId)}\`` : "that link"}.`,
-            );
-          }
         }
         if (several) {
           lines.push(

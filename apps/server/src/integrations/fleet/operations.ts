@@ -5,6 +5,7 @@ import {
   PROJECT_CHECK_STDOUT_MAX,
   PROJECT_CHECK_TIMEOUT_MS,
   PROJECT_CHECKS_OPERATION,
+  type CheckToRun,
   type MachineOperationSpec,
   type ObservedCheck,
   type ProjectChecksResult,
@@ -258,9 +259,50 @@ export function checkInvocation(
 }
 
 /**
- * `project.checks`: each of a project's accepted checks in its checkout here, one after another, each with its own
- * timeout. What each showed goes back to the board, which judges it, with the checkout's stack; nothing here installs
- * or fixes anything.
+ * Runs each check in `cwd`, one after another, each with its own timeout, and says what each showed: the one way a
+ * checklist runs on a machine, in the project's checkout (`project.checks`) or a worktree of a merged branch
+ * (`pr.baseMergeCheck`). Nothing here installs or fixes anything.
+ */
+export async function runProjectChecks(
+  host: CheckHost,
+  checks: readonly CheckToRun[],
+  { cwd, exec, signal }: Pick<OperationContext<unknown>, "cwd" | "exec" | "signal">,
+): Promise<ObservedCheck[]> {
+  const path = await host.loginPath();
+  const env = checkEnvironment(path);
+  const results: ObservedCheck[] = [];
+  for (const check of checks) {
+    signal.throwIfAborted();
+    const file = resolveProgram(check.program, path, host.platform, host.pathExt);
+    if (!file) {
+      results.push({ id: check.id, found: false, exitCode: null, timedOut: false, stdout: "", output: "" });
+      continue;
+    }
+    const invocation = checkInvocation(file, check.args, host);
+    const got = await exec(invocation.exe, invocation.args, {
+      cwd,
+      env,
+      timeoutMs: host.checkTimeoutMs ?? PROJECT_CHECK_TIMEOUT_MS,
+    }).catch((error: unknown) => {
+      if (signal.aborted) throw error;
+      // It was there and wouldn't start (a broken shim): it ran and failed, as far as the user can tell.
+      return { exitCode: 127, output: String(error), stdout: "", stdoutTruncated: false, timedOut: false };
+    });
+    results.push({
+      id: check.id,
+      found: true,
+      exitCode: got.timedOut ? null : got.exitCode,
+      timedOut: got.timedOut,
+      stdout: got.stdout.slice(0, PROJECT_CHECK_STDOUT_MAX),
+      output: got.output.slice(-500),
+    });
+  }
+  return results;
+}
+
+/**
+ * `project.checks`: each of a project's accepted checks in its checkout here. What each showed goes back to the board,
+ * which judges it, with the checkout's stack.
  */
 export function projectChecksOperation(host: CheckHost): MachineOperation<typeof PROJECT_CHECKS_OPERATION.args> {
   return defineOperation({
@@ -268,34 +310,7 @@ export function projectChecksOperation(host: CheckHost): MachineOperation<typeof
     async run({ args, cwd, exec, signal }): Promise<ProjectChecksResult> {
       // What the checklist's agent would read now: Cortex tells by it when the checklist may be out of date.
       const fingerprint = stackFingerprint(cwd);
-      const path = await host.loginPath();
-      const env = checkEnvironment(path);
-      const results: ObservedCheck[] = [];
-      for (const check of args.checks) {
-        signal.throwIfAborted();
-        const file = resolveProgram(check.program, path, host.platform, host.pathExt);
-        if (!file) {
-          results.push({ id: check.id, found: false, exitCode: null, timedOut: false, stdout: "", output: "" });
-          continue;
-        }
-        const invocation = checkInvocation(file, check.args, host);
-        const got = await exec(invocation.exe, invocation.args, {
-          env,
-          timeoutMs: host.checkTimeoutMs ?? PROJECT_CHECK_TIMEOUT_MS,
-        }).catch((error: unknown) => {
-          if (signal.aborted) throw error;
-          // It was there and wouldn't start (a broken shim): it ran and failed, as far as the user can tell.
-          return { exitCode: 127, output: String(error), stdout: "", stdoutTruncated: false, timedOut: false };
-        });
-        results.push({
-          id: check.id,
-          found: true,
-          exitCode: got.timedOut ? null : got.exitCode,
-          timedOut: got.timedOut,
-          stdout: got.stdout.slice(0, PROJECT_CHECK_STDOUT_MAX),
-          output: got.output.slice(-500),
-        });
-      }
+      const results = await runProjectChecks(host, args.checks, { cwd, exec, signal });
       return { results, fingerprint };
     },
   });

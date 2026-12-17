@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AgentHarness } from "./agentSessions.ts";
 import { defineMachineOperation } from "./machineOperations.ts";
 import { CliEffort } from "./modelTiers.ts";
-import { RepoVerifyStep } from "./repoVerify.ts";
+import { RepoVerifyStep, VerifyRun } from "./repoVerify.ts";
 import { TokenUsage } from "./usage.ts";
 
 // Each project's checklist on a machine (docs/features/fleet.md#a-projects-checklist, ADR 0021): checks of
@@ -148,6 +148,20 @@ export type FoundVerifyFile = z.infer<typeof FoundVerifyFile>;
 export const ChecklistMachine = z.object({ machineId: z.string(), name: z.string() });
 export type ChecklistMachine = z.infer<typeof ChecklistMachine>;
 
+/**
+ * The verify step as Review PRs last ran it on a merged branch (docs/features/sail.md#review-prs): where, on which PR's
+ * branch, and how it went. The newest of any PR of the project.
+ */
+export const LastVerifyRun = z.object({
+  at: z.string(),
+  machine: ChecklistMachine,
+  /** The PR's branch, at the head that merged its base branch in. */
+  branch: z.string(),
+  pr: z.number().int().positive(),
+  run: VerifyRun,
+});
+export type LastVerifyRun = z.infer<typeof LastVerifyRun>;
+
 /** A project's checklist, stored on the project. */
 export const ProjectChecklist = z.object({
   /** Off: no check runs, and machine cards show none of the project's. */
@@ -163,6 +177,8 @@ export const ProjectChecklist = z.object({
   suggestedVerify: SuggestedVerify.nullable().default(null),
   /** The repository's own verify file, when the machine found one; null when it has none. */
   verifyFile: FoundVerifyFile.nullable().default(null),
+  /** The verify step's last run on a merged branch; null before Review PRs checked a base merge. */
+  lastVerify: LastVerifyRun.nullable().default(null),
 });
 export type ProjectChecklist = z.infer<typeof ProjectChecklist>;
 
@@ -211,6 +227,19 @@ export const sameCheck = (
 // --- On the machine ---
 
 /**
+ * One accepted check as a machine is sent it to run: its id and command line, no more. The machine holds every check to
+ * the same rules again, so a board's token alone can't send it anything else.
+ */
+export const CheckToRun = z
+  .object({
+    id: z.string().min(1).max(40),
+    program: CheckFieldsShape.shape.program,
+    args: CheckFieldsShape.shape.args,
+  })
+  .superRefine(refuseRunning);
+export type CheckToRun = z.infer<typeof CheckToRun>;
+
+/**
  * `project.checks`: runs a project's accepted checks in its checkout on the machine, one after another, each found
  * on a login shell's PATH and run without a shell, with corepack kept from downloading. The machine answers what
  * each run showed; the board judges it against the check (evaluateCheck).
@@ -219,19 +248,7 @@ export const PROJECT_CHECKS_OPERATION = defineMachineOperation({
   id: "project.checks",
   scopes: ["project"],
   args: z.object({
-    checks: z
-      .array(
-        // The machine holds every check to the same rules again: a board's token alone can't send it anything else.
-        z
-          .object({
-            id: z.string().min(1).max(40),
-            program: CheckFieldsShape.shape.program,
-            args: CheckFieldsShape.shape.args,
-          })
-          .superRefine(refuseRunning),
-      )
-      .min(1)
-      .max(PROJECT_CHECKS_MAX),
+    checks: z.array(CheckToRun).min(1).max(PROJECT_CHECKS_MAX),
   }),
   // Every check at its longest, and time to find the PATH.
   timeoutMs: PROJECT_CHECKS_MAX * PROJECT_CHECK_TIMEOUT_MS + 30_000,
@@ -482,6 +499,7 @@ export function editChecklist(
     proposedOn: current?.proposedOn ?? null,
     suggestedVerify: current?.suggestedVerify ?? null,
     verifyFile: current?.verifyFile ?? null,
+    lastVerify: current?.lastVerify ?? null,
   };
 }
 
@@ -513,11 +531,26 @@ export function proposeChecks(
       proposedOn: source.proposedOn ?? null,
       suggestedVerify: source.suggestedVerify ?? null,
       verifyFile: source.verifyFile ?? null,
+      lastVerify: current?.lastVerify ?? null,
     },
     capped: Math.max(0, drafts.length - room),
   };
 }
 
 /** The checks that run: accepted ones, and none while the checklist is off. */
+/** The checklist with the verify step's last run on a merged branch; a project with none yet gets an empty one. */
+export const withLastVerify = (current: ProjectChecklist | null, lastVerify: LastVerifyRun): ProjectChecklist => ({
+  ...(current ?? {
+    enabled: true,
+    checks: [],
+    generatedAt: null,
+    fingerprint: null,
+    proposedOn: null,
+    suggestedVerify: null,
+    verifyFile: null,
+  }),
+  lastVerify,
+});
+
 export const runnableChecks = (checklist: ProjectChecklist | null | undefined): ProjectCheck[] =>
   checklist?.enabled ? checklist.checks.filter((c) => c.accepted) : [];

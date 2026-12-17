@@ -1,0 +1,166 @@
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { BaseMergeCheckResult, PR_BASE_MERGE_CHECK_OPERATION, verifyFilePath } from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createGitFixture, git } from "../../test/gitRepo.ts";
+import { baseMergeCheckOperation } from "./baseMergeOperation.ts";
+import { operationExec, type CheckHost } from "./operations.ts";
+
+// `pr.baseMergeCheck` against real git: the machine's checkout (`reader`) only sees what was pushed, as a runner's does.
+describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
+  let repo: ReturnType<typeof createGitFixture>;
+  let reader: string;
+  /** Where the operation makes its worktree, so a test can see it gone. */
+  let scratch: string;
+  beforeEach(() => {
+    repo = createGitFixture();
+    reader = join(repo.root, "reader");
+    git(repo.root, "clone", "--quiet", repo.origin, reader);
+    scratch = join(repo.root, "scratch");
+    mkdirSync(scratch);
+  }, 30_000);
+  afterEach(() => repo.cleanup());
+
+  const host: CheckHost = { loginPath: () => Promise.resolve(process.env.PATH ?? ""), platform: process.platform };
+  const operation = () => baseMergeCheckOperation({ checks: host, tempDir: () => scratch });
+
+  const write = (cwd: string, file: string, text: string) => {
+    mkdirSync(dirname(join(cwd, file)), { recursive: true });
+    writeFileSync(join(cwd, file), text);
+  };
+  const commit = (branch: string, file: string, text: string) => {
+    git(repo.checkout, "checkout", "--quiet", branch);
+    write(repo.checkout, file, text);
+    git(repo.checkout, "add", "-A");
+    git(repo.checkout, "commit", "--quiet", "-m", `edit ${file}`);
+    git(repo.checkout, "push", "--quiet", "origin", branch);
+    return git(repo.checkout, "rev-parse", "HEAD");
+  };
+  const verifyFile = (command: string[], timeoutMinutes = 1) => `${JSON.stringify({ command, timeoutMinutes })}\n`;
+  /** Merges main into the feature branch and pushes it: the PR's new head. */
+  const mergeMain = () => {
+    git(repo.checkout, "checkout", "--quiet", "feature");
+    git(repo.checkout, "merge", "--quiet", "--no-edit", "main");
+    git(repo.checkout, "push", "--quiet", "origin", "feature");
+    return git(repo.checkout, "rev-parse", "HEAD");
+  };
+
+  async function check(
+    before: string,
+    after: string,
+    opts: {
+      checks?: Array<{ id: string; program: string; args: string[] }>;
+      deadlineMs?: number;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<BaseMergeCheckResult> {
+    const signal = opts.signal ?? new AbortController().signal;
+    const raw = await operation().run({
+      args: PR_BASE_MERGE_CHECK_OPERATION.args.parse({
+        pr: { number: 7, headRef: "feature" },
+        before,
+        after,
+        base: "main",
+        checks: opts.checks ?? [],
+      }),
+      cwd: reader,
+      signal,
+      update: () => {},
+      exec: operationExec(reader, signal, Date.now() + (opts.deadlineMs ?? 60_000)),
+    });
+    return BaseMergeCheckResult.parse(raw);
+  }
+  /** Nothing left of the check: no folder of its own, and git keeps no worktree of it. */
+  const leftNothing = () => {
+    expect(readdirSync(scratch)).toEqual([]);
+    expect(git(reader, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+  };
+  const node = process.execPath;
+
+  it("reads the verify file at the merged head, not on the checkout's branch, and runs it there", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", verifyFilePath(), verifyFile([node, "-e", "console.log('verified in ' + process.cwd())"]));
+    const merged = mergeMain();
+    // The machine's checkout sits on a branch of its own whose verify file would fail.
+    git(reader, "checkout", "--quiet", "-b", "local");
+    write(reader, verifyFilePath(), verifyFile([node, "-e", "process.exit(3)"]));
+
+    const result = await check(reviewed, merged);
+    expect(result.headMove).toMatchObject({ kind: "base_merge_clean", merges: [merged] });
+    expect(result.verify).toMatchObject({ declared: true, ok: true, exitCode: 0, timedOut: false });
+    const tail = result.verify?.declared ? result.verify.tail : "";
+    expect(tail).toContain(`verified in ${scratch}`);
+    leftNothing();
+  });
+
+  it("runs the command with no shell: its arguments reach it as written", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    const command = [node, "-e", "console.log(process.argv.slice(1).join('|'))", "$HOME", "a && b", "*", "`id`"];
+    commit("main", verifyFilePath(), verifyFile(command));
+    const result = await check(reviewed, mergeMain());
+    expect(result.verify).toMatchObject({ declared: true, ok: true, command });
+    expect(result.verify?.declared && result.verify.tail).toContain("$HOME|a && b|*|`id`");
+  });
+
+  it("says when the repository declares no verify step, and runs the checklist at the merged head", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", "other.txt", "other\n");
+    const result = await check(reviewed, mergeMain(), {
+      checks: [{ id: "c1", program: "git", args: ["--version"] }],
+    });
+    expect(result.verify).toEqual({ declared: false });
+    expect(result.checks).toMatchObject([{ id: "c1", found: true, exitCode: 0 }]);
+    expect(result.checks![0]!.stdout).toContain("git version");
+    leftNothing();
+  });
+
+  it("counts an invalid verify file as a failed verify step, with the reason", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", verifyFilePath(), `{"comand": ["make"]}\n`);
+    const result = await check(reviewed, mergeMain());
+    expect(result.verify).toMatchObject({ declared: true, ok: false, command: null });
+    expect(result.verify?.declared && result.verify.tail).toContain(verifyFilePath());
+    leftNothing();
+  });
+
+  it("removes the worktree after a verify step that fails", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", verifyFilePath(), verifyFile([node, "-e", "console.error('2 tests failed'); process.exit(1)"]));
+    const result = await check(reviewed, mergeMain());
+    expect(result.verify).toMatchObject({ declared: true, ok: false, exitCode: 1, timedOut: false });
+    expect(result.verify?.declared && result.verify.tail).toContain("2 tests failed");
+    leftNothing();
+  });
+
+  it("stops a verify step at its time and removes the worktree", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", verifyFilePath(), verifyFile([node, "-e", "setTimeout(() => {}, 60000)"]));
+    const merged = mergeMain();
+    // The job's own end comes first here: the step is stopped there, as at its own timeout.
+    const result = await check(reviewed, merged, { deadlineMs: 4_000 });
+    expect(result.verify).toMatchObject({ declared: true, ok: false, exitCode: null, timedOut: true });
+    leftNothing();
+  });
+
+  it("removes the worktree when the job is cancelled mid-step", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", verifyFilePath(), verifyFile([node, "-e", "setTimeout(() => {}, 60000)"]));
+    const merged = mergeMain();
+    const cancel = new AbortController();
+    const going = check(reviewed, merged, { signal: cancel.signal });
+    // Once the step is running in the worktree.
+    while (readdirSync(scratch).length === 0) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 1_000));
+    cancel.abort();
+    await expect(going).rejects.toThrow(/abort/i);
+    leftNothing();
+  });
+
+  it("checks out nothing for a move that isn't a clean base merge", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    const own = commit("feature", "feature.txt", "more\n");
+    const result = await check(reviewed, own);
+    expect(result).toMatchObject({ headMove: { kind: "changed" }, checks: null, verify: null });
+    expect(readdirSync(scratch)).toEqual([]);
+  });
+});

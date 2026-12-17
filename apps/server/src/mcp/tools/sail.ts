@@ -1,7 +1,6 @@
 import {
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
-  CONFLICT_REVIEWS_USED_UP,
   REVIEW_ROUNDS_USED_UP,
   canRetryRun,
   FIX_GAVE_UP_KEY_PREFIX,
@@ -54,8 +53,8 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
         "pass, within a minute, the automation acts again if there is still work, under the user's switches, pause and " +
         "limits. Rounds and attempts no longer count the retried run. Use it instead of pushing an empty commit to " +
         "re-trigger a review. Retry a run once its cause is gone: one that fails the same way again wastes a run. " +
-        "Retrying Review PRs' notice that a PR changed after its last review round (or after its last conflict " +
-        "resolution review) allows that PR one more review: do that only when the user asks for it. Fix PRs' notices " +
+        "Retrying Review PRs' notice that a PR changed after its last review round allows that PR one more review: do " +
+        "that only when the user asks for it. Fix PRs' notices " +
         'that it gave up on a PR ("Sail gave up on PR #…") are left alone unless you pass freshBudget: true, ' +
         "which retries the newest one and gives that budget of attempts (or the attempts at that head commit) a fresh " +
         `start, at most ${FRESH_BUDGETS_PER_PR} times per budget per PR, after which it is refused with the reason; ` +
@@ -106,8 +105,7 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
         const retryable = runs.filter((r) => canRetryRun(r, all) && (args.freshBudget ? !staleHead(r) : !isNotice(r)));
         // Retrying one of these allows the PR one more review, which is the user's call: only when nothing else is left.
         const grantsReview = (r: (typeof all)[number]) =>
-          r.automation === SAIL_REVIEW_PRS &&
-          (r.output?.[REVIEW_ROUNDS_USED_UP] === true || r.output?.[CONFLICT_REVIEWS_USED_UP] === true);
+          r.automation === SAIL_REVIEW_PRS && r.output?.[REVIEW_ROUNDS_USED_UP] === true;
         // The newest notice whose budget still has a fresh start to give; with none, the newest one's refusal says why.
         const target = args.freshBudget
           ? (retryable.find((r) => freshBudgetRefusal(r, all) === null) ?? null)
